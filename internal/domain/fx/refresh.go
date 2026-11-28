@@ -51,6 +51,8 @@ type RefreshJob struct {
 
 	runMu sync.Mutex // one run at a time, scheduled or manual
 	st    runState
+	// deferFirst: Inherit saw a success, so the first cycle waits out the rest of Interval.
+	deferFirst bool // guarded by st.mu
 }
 
 // FirstBackoff is the wait after the first failed cycle; it doubles per
@@ -85,6 +87,14 @@ func (j *RefreshJob) Run(ctx context.Context) error {
 	}
 	failures := 0
 	idle := false
+	if wait := j.firstWait(); wait > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-after(wait):
+		case <-j.retargetCh():
+		}
+	}
 	for {
 		if j.CurrentTarget().IsZero() {
 			// Nothing to convert to: fetch nothing, and say so once per idle

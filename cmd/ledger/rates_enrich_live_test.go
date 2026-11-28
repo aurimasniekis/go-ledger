@@ -117,6 +117,11 @@ func TestRatesGroupChangesLive(t *testing.T) {
 
 // A build that fails keeps the service in force and shows the group failed;
 // nothing is rolled back (ADR-0066 point 17).
+//
+// There is no API-level twin of this test: the only inputs buildRates rejects
+// (an unusable base URL, a bad source, a non-positive limit) are refused by the
+// settings validation before the write, so a PATCH never reaches a failing
+// apply. The failure path is reachable only by calling Apply directly.
 func TestRatesApplyFailureKeepsTheServiceInForce(t *testing.T) {
 	f := newAPIFixture(t)
 	rl := bindRatesFixture(t, f)
@@ -159,6 +164,10 @@ func TestRatesAndEnrichmentGrants(t *testing.T) {
 	// reaches the gate, which wants the root token for every member.
 	if code, got := call("merchant_enrichment", `{"country":"LT"}`, "1", tok("settings:write")); code != 403 || got["code"] != "forbidden" {
 		t.Errorf("settings:write on merchant_enrichment: %d %v", code, got)
+	}
+	// A non-secret member is just as sensitive: every member of the group needs the root token.
+	if code, got := call("merchant_enrichment", `{"country":"LT"}`, "1", tok("integrations:write")); code != 403 || got["code"] != "root_token_required" {
+		t.Errorf("country by an ordinary token: %d %v", code, got)
 	}
 	secret := `{"api_key":"` + settingsSecret + `"}`
 	if code, got := call("merchant_enrichment", secret, "1", tok("integrations:write")); code != 403 || got["code"] != "root_token_required" {
@@ -318,11 +327,52 @@ func TestMerchantEnrichmentUnreadableKey(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), settingsSecret) {
 		t.Fatalf("enrichmentConfig with the wrong KEK: %v (%+v)", err, cfg.Enabled)
 	}
-	if e.Service().Remote == nil {
-		t.Error("the source in force was dropped")
-	}
 	if got := other.Snapshot().SecretInfo(enrichmentKey); !got.Unreadable {
 		t.Errorf("the secret is not shown as unreadable: %+v", got)
+	}
+}
+
+// The same at the API: the settings service that serves the routes cannot open
+// the stored key (the key-encryption key changed), so a write to another member
+// of the group (country) fails its apply as secret_unreadable and the remote
+// source in force is neither dropped nor replaced.
+func TestMerchantEnrichmentUnreadableKeyOverTheAPI(t *testing.T) {
+	ctx := context.Background()
+	remote := newRemoteDouble(t)
+	var live *enrichLive
+	var before *enrichment.Service
+	e := newSignInEnvWith(t, nil, func(e *signInEnv, _ config.Auth) {
+		first, _ := newSettingsRig(t, e.db, e.al, map[string]string{"LEDGER_KEK_VALUE": "first-" + settingsSecret})
+		if _, err := first.Update(ctx, audit.System, "merchant_enrichment", 1, map[string]json.RawMessage{
+			"enabled": json.RawMessage("true"), "url": json.RawMessage(`"` + remote.URL + `"`), "api_key": json.RawMessage(`"` + settingsSecret + `"`)}); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := enrichmentConfig(first.Snapshot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc, infos, _, err := buildEnrichment(cfg, nil, nil)
+		if err != nil || svc.Remote == nil {
+			t.Fatalf("setup: %v", err)
+		}
+		live, before = newEnrichLive(svc, infos, nil, nil), svc
+		wrong, _ := newSettingsRig(t, e.db, e.al, map[string]string{"LEDGER_KEK_VALUE": "second-" + settingsSecret})
+		e.parts.settings = wrong
+		t.Cleanup(bindEnrichment(wrong, live, discardLog()))
+	})
+	alice, _ := e.signIn("alice")
+	root := e.createToken(alice, `{"name":"terraform","root":true}`)
+	hdr := bearer(root.Secret)
+	hdr["If-Match"] = `"2"`
+	w := e.req("PATCH", "/api/v1/settings/merchant_enrichment", `{"country":"LT"}`, nil, hdr)
+	var g map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &g)
+	as, _ := g["apply_state"].(map[string]any)
+	if w.Code != 200 || as["state"] != "failed" || as["code"] != "secret_unreadable" || strings.Contains(w.Body.String(), settingsSecret) {
+		t.Fatalf("PATCH country: %d %s", w.Code, w.Body.String())
+	}
+	if live.Service() != before || live.Service().Remote == nil {
+		t.Error("the failed apply replaced or dropped the remote source in force")
 	}
 }
 

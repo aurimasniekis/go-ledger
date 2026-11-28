@@ -98,6 +98,16 @@ type ratesState struct {
 	svc      *fx.Service
 	job      *fx.RefreshJob // nil unless rates.enabled
 	interval time.Duration
+	// endpoint identifies what the job's run history belongs to: provider,
+	// source and base URL. A rebuild with the same endpoint inherits it.
+	endpoint string
+}
+
+func ratesEndpoint(cfg config.Rates) string {
+	if !cfg.Enabled {
+		return ""
+	}
+	return frankfurter.Name + "|" + frankfurter.NormalizeSource(cfg.Source) + "|" + cfg.BaseURL
 }
 
 // ratesLive is the rates group in force (ADR-0066 point 16). The service and
@@ -125,7 +135,7 @@ func newRatesLive(cfg config.Rates, build func(config.Rates) (*fx.Service, *fx.R
 		return nil, err
 	}
 	r := &ratesLive{build: build, onBuilt: onBuilt, log: log}
-	r.cur.Store(&ratesState{svc: svc, job: job, interval: cfg.RefreshInterval})
+	r.cur.Store(&ratesState{svc: svc, job: job, interval: cfg.RefreshInterval, endpoint: ratesEndpoint(cfg)})
 	if onBuilt != nil {
 		onBuilt(svc)
 	}
@@ -212,6 +222,13 @@ func (r *ratesLive) Wait() {
 
 // Apply rebuilds the service and the job from cfg. A build error changes
 // nothing: the service in force keeps running.
+//
+// Apply holds r.mu (and, as a settings subscriber, the settings write lock)
+// while it waits for the old job goroutine. That wait is bounded: the job's
+// context is cancelled first and every provider call honours it, so the wait
+// ends within the in-flight HTTP call's cancellation, never a full refresh. A
+// manual refresh runs on the request's goroutine, not the job's, so it is not
+// waited for; it finishes with the old job.
 func (r *ratesLive) Apply(cfg config.Rates) error {
 	svc, job, err := r.build(cfg)
 	if err != nil {
@@ -220,7 +237,15 @@ func (r *ratesLive) Apply(cfg config.Rates) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stopLocked()
-	r.cur.Store(&ratesState{svc: svc, job: job, interval: cfg.RefreshInterval})
+	// The run history (last run, last success, last manual request) follows
+	// the job while provider, source and base URL are unchanged, so a write
+	// that only tunes a limit neither blanks the status, nor opens the manual
+	// gap, nor makes the next cycle fetch at once.
+	endpoint := ratesEndpoint(cfg)
+	if old := r.state(); job != nil && old.job != nil && old.endpoint == endpoint {
+		job.Inherit(old.job)
+	}
+	r.cur.Store(&ratesState{svc: svc, job: job, interval: cfg.RefreshInterval, endpoint: endpoint})
 	if r.onBuilt != nil {
 		r.onBuilt(svc)
 	}

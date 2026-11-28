@@ -305,7 +305,14 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	remoteCfg, err := enrichmentConfig(settingsSvc.Snapshot())
 	if err != nil {
 		// An unreadable stored key does not stop the server (ADR-0066 point
-		// 12): the remote source stays off and the group shows as failed.
+		// 12): the remote source stays off and the group shows as failed. Any
+		// other error stops startup, as for OIDC.
+		var ue *domsettings.SecretUnreadableError
+		if !errors.As(err, &ue) {
+			log.Error("invalid merchant enrichment settings", "error", err.Error())
+			_ = ln.Close()
+			return 1
+		}
 		remoteCfg.Enabled = false
 		log.Warn("the remote merchant source is off: the stored API key does not open with the configured key-encryption key",
 			"key", enrichmentKey,
