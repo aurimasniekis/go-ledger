@@ -59,18 +59,40 @@ type RatesDeps struct {
 	// Refresher is nil when no refresh job exists (rates.enabled is false or
 	// no reporting currency is set); a manual refresh is then 409.
 	Refresher RatesRefresher
+	// RefresherFunc, when set, replaces Refresher: the job is rebuilt while
+	// the server runs when the rates group changes (ADR-0066 point 16), so it
+	// is read per request. It returns nil when no refresh job exists.
+	RefresherFunc func() RatesRefresher
 	// Target returns the reporting currency rates are fetched to now (zero
 	// or a nil func: none). The currency can change while the server runs
 	// (ADR-0066 point 16), so it is read per request.
 	Target func() money.Currency
-	// Interval is rates.refresh_interval.
-	Interval time.Duration
+	// Interval is rates.refresh_interval. IntervalFunc, when set, replaces
+	// it and is read per request (the setting is live).
+	Interval     time.Duration
+	IntervalFunc func() time.Duration
 	// Timeout bounds one manual refresh; zero means only the request's own
 	// context.
 	Timeout time.Duration
 	// Audit records manual refreshes.
 	Audit audit.Recorder
 	Now   func() time.Time
+}
+
+// refresher returns the refresh job in force, nil when there is none.
+func (d *RatesDeps) refresher() RatesRefresher {
+	if d.RefresherFunc != nil {
+		return d.RefresherFunc()
+	}
+	return d.Refresher
+}
+
+// interval returns rates.refresh_interval in force.
+func (d *RatesDeps) interval() time.Duration {
+	if d.IntervalFunc != nil {
+		return d.IntervalFunc()
+	}
+	return d.Interval
 }
 
 func (d *RatesDeps) ready() bool {
@@ -303,23 +325,24 @@ func registerRates(s *Server, d *RatesDeps, now func() time.Time) {
 			return
 		}
 		fr := d.Policy.Freshness()
+		refresher := d.refresher()
 		var target money.Currency
 		if d.Target != nil {
 			target = d.Target()
 		}
 		out := ratesStatusJSON{Enabled: d.Policy.HasProvider(), Provider: d.Policy.ProviderName(), Source: d.Policy.Source(),
-			RefreshAvailable: d.Refresher != nil && !target.IsZero(), RefreshInterval: int(d.Interval / time.Second),
+			RefreshAvailable: refresher != nil && !target.IsZero(), RefreshInterval: int(d.interval() / time.Second),
 			RefreshAfterSeconds: int(fr.RefreshAfter / time.Second), StaleAfterDays: int(fr.StaleAfter / (24 * time.Hour)), AsOf: now().UTC()}
 		if !target.IsZero() {
 			c := target.Code()
 			out.ReportingCurrency = &c
 		}
-		if d.Refresher != nil {
-			if last, ok := d.Refresher.Last(); ok {
+		if refresher != nil {
+			if last, ok := refresher.Last(); ok {
 				run := toRateRunJSON(last)
 				out.LastRun = &run
 			}
-			out.LastSuccessAt = timePtr(d.Refresher.LastSuccess())
+			out.LastSuccessAt = timePtr(refresher.LastSuccess())
 		}
 		WriteJSON(w, http.StatusOK, out)
 	}))
@@ -342,7 +365,8 @@ func registerRates(s *Server, d *RatesDeps, now func() time.Time) {
 			unavailable(w, r)
 			return
 		}
-		if d.Refresher == nil {
+		refresher := d.refresher()
+		if refresher == nil {
 			WriteError(w, r, &Error{Status: http.StatusConflict, Code: CodeRatesRefreshUnavailable,
 				Message: "no exchange-rate refresh can run: set rates.enabled and a reporting currency (reporting.currency)"})
 			return
@@ -353,7 +377,7 @@ func registerRates(s *Server, d *RatesDeps, now func() time.Time) {
 			ctx, cancel = context.WithTimeout(ctx, d.Timeout)
 			defer cancel()
 		}
-		run, err := d.Refresher.Request(ctx)
+		run, err := refresher.Request(ctx)
 		var soon *fx.TooSoonError
 		switch {
 		case errors.As(err, &soon):

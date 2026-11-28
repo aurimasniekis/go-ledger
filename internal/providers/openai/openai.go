@@ -71,7 +71,8 @@ func New(o Options) (*Client, error) {
 		return nil, errors.New("openai: base URL must be https (http only on a loopback host)")
 	}
 	if o.HTTPClient == nil {
-		o.HTTPClient = &http.Client{}
+		// Redirects are never followed: the key must not travel to another host.
+		o.HTTPClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	if o.Now == nil {
 		o.Now = time.Now
@@ -105,6 +106,9 @@ func (c *Client) Call(ctx context.Context, req decisions.Request) (decisions.Res
 	}
 	if strings.TrimSpace(req.Model) == "" || len(req.Schema) == 0 {
 		return decisions.Response{}, fail(decisions.KindRejected, "bad_request", 0)
+	}
+	if (req.Output == decisions.OutputChoice || req.Output == decisions.OutputChoices) && len(req.Options) == 0 {
+		return decisions.Response{}, fail(decisions.KindRejected, "no_candidates", 0)
 	}
 	body, err := buildBody(req)
 	if err != nil {

@@ -38,7 +38,8 @@ validation) stays in `internal/domain/decisions`; the adapter only turns one
    (follow `x-should-retry` and `retry-after`): `x-should-retry: false` is never
    retried; 429 and 529 are retryable (`Retry-After` seconds or date honoured,
    capped at 24 hours) except the 429 that reports the monthly spend cap
-   (`enforced_spend_limit_reached`), which is unavailable; 408 is retryable; 500,
+   (`enforced_spend_limit_reached`), which is rejected (the L1 contract lists
+   spend limits as rejected); 408 is retryable; 500,
    502, 503 and 504 are retried **only** with `x-should-retry: true`
    (conservative, unverified: the docs say "retry unless false" for 500 only);
    400, 401, 402, 403, 404, 413 and 422 are rejected; every other status,
@@ -52,7 +53,7 @@ validation) stays in `internal/domain/decisions`; the adapter only turns one
    existing environment or file source. ADR-0066's sealed storage replaces
    that one function; the adapter is built only when a key is configured.
 6. The default model is chosen by configuration (`decisions.tasks.*.model`);
-   the adapter has none. Verified: `claude-haiku-5-5` supports tool use.
+   the adapter has none. Verified: `claude-haiku-5-5` supports tool use, and per the define-tools page forced tool use (`tool_choice` `tool`/`any`); the adapter still sends `tool_choice: auto`.
 
 ## Verified and unverified
 
@@ -64,8 +65,7 @@ values, the `temperature` removal, tool definitions and `tool_use` blocks,
 
 Unverified (kept listed, with the conservative behaviour in place): the
 retryability of 502, 503 and 504 and whether a failed call generated output;
-which JSON Schema features `output_config.format` accepts; whether
-`claude-haiku-5-5` supports forced tool use; any request flag for retention
+which JSON Schema features `output_config.format` accepts; any request flag for retention
 or training (none found, none set; retention follows the organization's
 arrangement); the lifetime of `2023-06-01`; the refusal and `usage` bodies.
 

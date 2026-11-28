@@ -49,7 +49,7 @@ a way back that needs no working sign-in: set the variable and restart.
   changed members, never a value.
 - `apply_state` is `applied`, `failed` (a component could not rebuild after the write; the setting stays stored) or
   `restart_required` (stored and valid, but the group has no live consumer yet, so it takes effect at the next start). Today
-  `logging`, `mcp`, `reporting` and the decision providers and tasks are applied live.
+  `logging`, `mcp`, `reporting`, `rates`, `merchant_enrichment`, `banking` and the decision providers and tasks are applied live.
 
 ## The reporting zone and currency
 
@@ -92,7 +92,7 @@ or secret; a `DELETE` that resets only ordinary members is an ordinary write. Or
 
 ## Secrets
 
-A secret member (today `oidc.client_secret`; later the decision-provider keys, the merchant-enrichment key, the Pulse
+A secret member (today `oidc.client_secret` and `merchant_enrichment.api_key`; later the decision-provider keys, the Pulse
 credentials and the bank applications' private keys) is **write-only**:
 
 - A non-empty string (at most 64 KiB) sets it; `null` clears it. It is never returned, compared or echoed in an error.
@@ -154,11 +154,13 @@ exists for the API (version 1 until first written), follows the rules above (mer
 - **Audit.** A patch is audited as `decision_provider.updated` or `decision_task.updated` (`group`, `fields`: member names,
   never values); a reset is `settings.reset`.
 - **Live.** After a write commits the decision service is rebuilt from the new settings: the next question uses the new route,
-  limits and key, and work in flight finishes with the instance it started with. If the rebuild fails (an enabled task whose
-  provider has no adapter in this build, or a stored key that does not open: `secret_unreadable`) the write stays and the
-  object reports `apply_state: failed` with the code (`provider_unavailable` or `secret_unreadable`); no previous instance
-  is kept, so no task runs until it is fixed. Startup is not refused for an unreadable stored key: `ledger serve` logs a
-  warning and starts with the decision tasks off.
+  limits and key, and work in flight finishes with the instance it started with. A task that names a provider with no
+  adapter in this build (TypeSafe today; OpenRouter, OpenAI and Anthropic are built in) is refused at write time: 400
+  `validation_failed` naming `decisions.tasks.<task>.provider` (or `.fallback`). If the rebuild still fails (a stored key
+  that does not open: `secret_unreadable`, or `provider_unavailable` for a stored row written around the API) the write
+  stays and the object reports `apply_state: failed` with the code; no previous instance is kept, so no task runs until it
+  is fixed. Startup is never refused for either: `ledger serve` logs a warning, starts with the decision tasks off and shows
+  the objects as failed. A task provider that a configuration layer (not the API) names without an adapter still stops startup.
 - **Command line.** `ledger decision-providers list|get|set|reset` and `ledger decision-tasks list|get|set|reset`. The key
   is read from a file or standard input and never shown: `ledger decision-providers set openai --api-key-file PATH` (or
   `--api-key-stdin`; `--clear-api-key` removes it). A command-line value for `api_key` is refused.
@@ -210,3 +212,20 @@ The environment is still the break-glass path for any single setting: a key set 
 - The configuration loaded before the stored layer is validated on its own. A configured setting that depends on a value
   stored through the API (for example `LEDGER_AUTH_OIDC_ENABLED=true` with the client secret stored only through the API)
   is refused at startup; enable OIDC through the API too, or configure the secret as well. Tracked for task S5.
+
+## Rates and merchant enrichment
+
+- **`rates`** (grant `settings`; `base_url` is sensitive) rebuilds the rate service and the refresh job when it changes: turning
+  the provider on or off, the Frankfurter source, the base URL, the refresh interval, the staleness limit and the timeout all
+  apply from the next request or refresh cycle. The old job is stopped and the new one starts at once; a conversion already in
+  flight finishes with the service it started with. Cached rates stay readable, with their age, while the provider is off. A
+  rebuild that fails leaves the service in force running and shows the group as `failed`. The refresh limits of ADR-0066 point
+  3 stay constants in code.
+- **`merchant_enrichment`** (grant `integrations`; every member is sensitive, so a token needs the root token) rebuilds the
+  remote merchant source when it changes. A pass already running keeps the source it started with; the next pass and
+  `GET /api/v1/merchants/sources` use the new one. The curated list and the person's confirmations are carried over.
+- **`merchant_enrichment.api_key`** is a write-only secret (see Secrets) sent as a bearer key to the configured URL only.
+  `LEDGER_MERCHANTS_ENRICHMENT_REMOTE_API_KEY` (or the file named by `merchants.enrichment.remote.api_key_file`, read at startup)
+  pins it. A stored key that does not open with the configured key-encryption key leaves the remote source off at startup
+  (with a warning naming the key and the recovery) and fails the apply of a write that would need it; the source is never
+  started without the key the person set.

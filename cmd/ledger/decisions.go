@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -95,6 +96,80 @@ func anthropicAdapter(cfg config.Decisions) decisions.Provider {
 		return nil
 	}
 	return p
+}
+
+// builtInDecisionProviders names the providers this binary has an adapter
+// for, whether or not a key is set (TypeSafe is task L5 and has none).
+var builtInDecisionProviders = []string{"openrouter", "openai", "anthropic"}
+
+// builtInDecisionDescriptors are the descriptors of the built-in adapters.
+func builtInDecisionDescriptors() []decisions.Descriptor {
+	var out []decisions.Descriptor
+	for _, d := range decisions.KnownProviders() {
+		if slices.Contains(builtInDecisionProviders, d.Name) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// checkDecisionWrite is the settings write hook (R201 F1, decision
+// C-S8-adapter-validation): a task write that names a provider (main route or
+// fallback) with no adapter in this build is refused, naming the key. Other
+// groups, and a task that is off, pass. Messages never carry a value other than
+// the provider name the caller wrote.
+func checkDecisionWrite(group string, cfg config.Config) []config.Problem {
+	task, ok := strings.CutPrefix(group, "decision_tasks.")
+	if !ok {
+		return nil
+	}
+	dc, _ := cfg.Decisions.Domain()
+	tc, ok := dc.Tasks[decisions.TaskName(task)]
+	if !ok || !tc.Enabled {
+		return nil
+	}
+	have := func(p string) bool {
+		return slices.ContainsFunc(builtInDecisionDescriptors(), func(d decisions.Descriptor) bool { return d.Name == p })
+	}
+	key := "decisions.tasks." + task
+	var ps []config.Problem
+	if !have(tc.Provider) && tc.Provider != "" {
+		ps = append(ps, config.Problem{Source: config.LayerAPI, Key: key + ".provider", Msg: fmt.Sprintf("provider %q has no adapter in this build (built in: %s)", tc.Provider, strings.Join(builtInDecisionProviders, ", "))})
+	}
+	for _, f := range tc.Fallback {
+		if !have(f.Provider) {
+			ps = append(ps, config.Problem{Source: config.LayerAPI, Key: key + ".fallback", Msg: fmt.Sprintf("fallback provider %q has no adapter in this build (built in: %s)", f.Provider, strings.Join(builtInDecisionProviders, ", "))})
+		}
+	}
+	return ps
+}
+
+// storedUnavailableTasks returns the settings groups of the enabled decision
+// tasks that name a provider with no adapter in this build, and whether every
+// one of them got that provider from the stored (API) layer. Only then does
+// startup tolerate the failure: a deployment configuration that names such a
+// provider is still an error (ADR-0066 S8 notes).
+func storedUnavailableTasks(snap *settings.Snapshot) (groups []string, allStored bool) {
+	cfg := snap.Config()
+	dc, _ := cfg.Decisions.Domain()
+	var names []string
+	for n := range dc.Tasks {
+		names = append(names, string(n))
+	}
+	slices.Sort(names)
+	allStored = true
+	for _, n := range names {
+		group := "decision_tasks." + n
+		if len(checkDecisionWrite(group, cfg)) == 0 {
+			continue
+		}
+		groups = append(groups, group)
+		// A provider or fallback from a configuration layer is a deployment choice.
+		if snap.Source("decisions.tasks."+n+".provider") != config.LayerAPI || (len(dc.Tasks[decisions.TaskName(n)].Fallback) > 0 && snap.Source("decisions.tasks."+n+".fallback") != config.LayerAPI) {
+			allStored = false
+		}
+	}
+	return groups, allStored && len(groups) > 0
 }
 
 // decisionProviderNames lists the providers whose key may be configured.

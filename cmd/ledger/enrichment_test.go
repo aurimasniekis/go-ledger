@@ -48,8 +48,11 @@ func TestBuildEnrichmentIsOfflineByDefault(t *testing.T) {
 	if !r.Enabled || len(r.SendsOffMachine) != 2 || r.Attribution == nil || *r.Attribution != "Data by Example" || r.RetentionHours == nil || *r.RetentionHours != 48 || r.StoresLogoRef {
 		t.Fatalf("%+v", r)
 	}
-	if _, _, _, err := buildEnrichment(config.MerchantRemote{Enabled: true, URL: "https://x.example.com", APIKeyFile: "/nonexistent/key"}, nil, nil); err == nil {
-		t.Fatal("an unreadable key file must be refused at startup")
+	// The key is the effective one the configuration loader resolved (the
+	// environment, a key file, or the settings API); it is returned for the
+	// redactor.
+	if _, _, key, err := buildEnrichment(config.MerchantRemote{Enabled: true, URL: "https://x.example.com", APIKey: "sentinel-key-value", Timeout: time.Second}, nil, nil); err != nil || key != "sentinel-key-value" {
+		t.Fatalf("key %q err %v", key, err)
 	}
 }
 

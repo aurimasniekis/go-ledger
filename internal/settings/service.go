@@ -186,6 +186,7 @@ type Service struct {
 	now    func() time.Time
 	kek    string
 	redact func(...string)
+	check  func(group string, cfg config.Config) []config.Problem
 
 	sealMu  sync.Mutex
 	sealers map[string]auth.Sealer // by owner type
@@ -220,6 +221,12 @@ type Options struct {
 	// whose effective configuration value is empty shows it, with source
 	// "captured", and a write is judged against it.
 	Captured map[string]json.RawMessage
+	// CheckWrite is an extra check of the would-be configuration of a write,
+	// for what only the host knows (the decision adapters built into this
+	// binary). It runs for writes only, never for the stored layer at Open: a
+	// stored row an older or different build accepted must not stop startup.
+	// Its problems are 400 validation_failed errors, one per configuration key.
+	CheckWrite func(group string, cfg config.Config) []config.Problem
 }
 
 // WriteOptions are the write-only members of a write request: never stored.
@@ -298,7 +305,7 @@ func Open(ctx context.Context, base *config.Result, st reg.Store, opts Options) 
 	if opts.Redact == nil {
 		opts.Redact = func(...string) {}
 	}
-	s := &Service{base: base, store: st, now: opts.Now, kek: opts.KEK, redact: opts.Redact, sealers: map[string]auth.Sealer{},
+	s := &Service{base: base, store: st, now: opts.Now, kek: opts.KEK, redact: opts.Redact, check: opts.CheckWrite, sealers: map[string]auth.Sealer{},
 		subs: map[string][]*subscription{}, apply: map[string]ApplyState{}}
 	groups := map[string]GroupState{}
 	secrets := map[string]secretState{}
@@ -453,6 +460,15 @@ func (s *Service) ApplyState(group string) ApplyState {
 		return st
 	}
 	return ApplyState{State: Applied}
+}
+
+// MarkFailed records that a component could not be built from a group at
+// startup (the group's stored value is kept), so its apply state reads failed
+// with code until the next write to the group. It carries no value.
+func (s *Service) MarkFailed(group, code string) {
+	s.subMu.Lock()
+	defer s.subMu.Unlock()
+	s.apply[group] = ApplyState{State: Failed, Code: code, At: s.now().UTC()}
 }
 
 // Update applies a merge patch to a group: each member is set to its value, or
@@ -667,6 +683,11 @@ func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, exp
 		}
 		if err != nil {
 			return reg.Change{}, validationFrom(err)
+		}
+		if s.check != nil {
+			if ps := s.check(g.Name, result.Config); len(ps) > 0 {
+				return reg.Change{}, validationFrom(&config.Error{Problems: ps})
+			}
 		}
 		// A write to a group whose effective configuration needs one of its
 		// stored secrets that does not open cannot be applied (point 12).

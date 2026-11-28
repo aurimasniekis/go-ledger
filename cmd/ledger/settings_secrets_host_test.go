@@ -124,6 +124,16 @@ func TestHostResetClearsStoredSecrets(t *testing.T) {
 	if got := auditDetails(t, dbPath, "integration_secret.cleared"); len(got) != 0 {
 		t.Errorf("a pinned secret was cleared: %q", got)
 	}
+	// A whole-group reset whose only stored rows are pinned secrets removes
+	// nothing and says so, instead of "removed the stored value of ".
+	// The first reset removes the plain rows; the pinned secret stays, so
+	// the second finds only that.
+	if code, out, errb := runHost(t, pinned, "reset", "--host", "oidc"); code != 0 || strings.Contains(out, "client_secret") {
+		t.Fatalf("pinned whole-group reset: %d %s %s", code, out, errb)
+	}
+	if code, out, errb := runHost(t, pinned, "reset", "--host", "oidc"); code != 0 || !strings.Contains(out, "nothing is stored") || strings.Contains(out, "removed the stored value") {
+		t.Errorf("pinned-only reset: %d %s %s", code, out, errb)
+	}
 
 	code, out, errb := runHost(t, hostOps(dbPath, nil), "reset", "--host", "oidc")
 	if code != 0 || !strings.Contains(out, "client_secret") {

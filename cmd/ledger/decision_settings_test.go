@@ -202,31 +202,37 @@ func TestDecisionSettingsOverTheAPI(t *testing.T) {
 	if code, got := call("PATCH", "/api/v1/decision-tasks/categorisation", `{}`, "3"); code != 200 || got["version"] != float64(3) {
 		t.Errorf("empty patch: %d %v", code, got)
 	}
-	// A rebuild that cannot succeed (no adapter for the provider in this
-	// build) does not roll the setting back and is visible; the previous
-	// instance is not kept.
-	call("PATCH", "/api/v1/decision-providers/typesafe", `{"api_key":"`+decisionKey+`-ts"}`, "1")
-	code, task = call("PATCH", "/api/v1/decision-tasks/categorisation", `{"provider":"typesafe","model":"x","fields":null}`, "3")
-	as, _ := task["apply_state"].(map[string]any)
-	if code != 200 || task["provider"] != "typesafe" || as["state"] != "failed" || as["code"] != "provider_unavailable" {
-		t.Fatalf("no adapter: %d %v", code, task)
+	// A task naming a provider with no adapter in this build (TypeSafe, task L5)
+	// is refused at write time, naming the key; nothing is stored or rebuilt
+	// (R201 F1, decision C-S8-adapter-validation). The provider's own key can
+	// still be written.
+	if code, got := call("PATCH", "/api/v1/decision-providers/typesafe", `{"api_key":"`+decisionKey+`-ts"}`, "1"); code != 200 {
+		t.Fatalf("typesafe key: %d %v", code, got)
 	}
-	if b := rig.last(t); b.service || b.err == nil {
-		t.Errorf("a failed rebuild kept an instance: %+v", b)
+	builds := rig.count()
+	for _, body := range []string{`{"provider":"typesafe","model":"x","fields":null}`, `{"fallback":["typesafe:x"]}`} {
+		code, got = call("PATCH", "/api/v1/decision-tasks/categorisation", body, "3")
+		want := "decisions.tasks.categorisation.provider"
+		if strings.Contains(body, "fallback") {
+			want = "decisions.tasks.categorisation.fallback"
+		}
+		if code != 400 || got["code"] != "validation_failed" || !strings.Contains(field(got), want) || !strings.Contains(jsonString(got), "no adapter in this build") {
+			t.Fatalf("no adapter: %d %v", code, got)
+		}
 	}
-	if code, got := call("GET", "/api/v1/decision-tasks", "", ""); code != 200 || !strings.Contains(jsonString(got), `"code":"provider_unavailable"`) {
-		t.Errorf("list does not show the failed state: %d %v", code, got)
+	if code, task = call("GET", "/api/v1/decision-tasks/categorisation", "", ""); code != 200 || task["provider"] != "openai" || task["version"] != float64(3) || rig.count() != builds {
+		t.Fatalf("a refused write changed something: %d %v builds %d/%d", code, task, builds, rig.count())
 	}
-	// Fixing it applies again.
-	code, task = call("PATCH", "/api/v1/decision-tasks/categorisation", `{"provider":"openai","model":"m"}`, "4")
-	if as, _ = task["apply_state"].(map[string]any); code != 200 || as["state"] != "applied" || !rig.last(t).service {
+	// Writing another valid change applies again.
+	code, task = call("PATCH", "/api/v1/decision-tasks/categorisation", `{"provider":"openai","model":"m"}`, "3")
+	if as, _ := task["apply_state"].(map[string]any); code != 200 || as["state"] != "applied" || !rig.last(t).service {
 		t.Fatalf("recovery: %d %v", code, task)
 	}
 	// Reset: needs If-Match, returns to the defaults, rebuilds.
 	if code, got := call("DELETE", "/api/v1/decision-tasks/categorisation", "", ""); code != 428 {
 		t.Errorf("reset without If-Match: %d %v", code, got)
 	}
-	code, task = call("DELETE", "/api/v1/decision-tasks/categorisation", "", "5")
+	code, task = call("DELETE", "/api/v1/decision-tasks/categorisation", "", "4")
 	if code != 200 || task["enabled"] != false || task["provider"] != "" || rig.last(t).service {
 		t.Errorf("reset: %d %v", code, task)
 	}
@@ -560,5 +566,51 @@ func TestServeAppliesStoredDecisionSettings(t *testing.T) {
 	s.stop(t)
 	if logs := s.logs.String(); !strings.Contains(logs, "decision tasks are off") || !strings.Contains(logs, "decisions.providers.openai.api_key") || strings.Contains(logs, decisionKey) {
 		t.Errorf("an unreadable stored key was not reported:\n%s", logs)
+	}
+}
+
+// A stored decision task that names a provider with no adapter in this build
+// (a row written directly, as an older build or a host command could leave
+// it) does not stop serve: it warns, starts with the tasks off and never
+// shows the key (R201 F1, decision C-S8-adapter-validation).
+func TestServeToleratesStoredTaskWithoutAdapter(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "ledger.db")
+	startServe(t, dbPath, nil, hostIs("UTC")).stop(t)
+	withDB(t, dbPath, func(db *store.DB) {
+		// No write hook: this is the stored row the write path would refuse.
+		svc, _ := newSettingsRigOpts(t, db, store.NewAuditLog(db), map[string]string{"LEDGER_KEK_VALUE": cmdSentinel},
+			settings.Options{CheckWrite: func(string, config.Config) []config.Problem { return nil }})
+		ctx := context.Background()
+		if _, err := svc.Update(ctx, audit.System, "decision_providers.typesafe", 1, map[string]json.RawMessage{"api_key": json.RawMessage(`"` + decisionKey + `"`)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Update(ctx, audit.System, "decision_tasks.categorisation", 1, map[string]json.RawMessage{
+			"enabled": json.RawMessage("true"), "provider": json.RawMessage(`"typesafe"`), "model": json.RawMessage(`"m"`)}); err != nil {
+			t.Fatal(err)
+		}
+		// The write path refuses the same patch.
+		strict, _ := newSettingsRig(t, db, store.NewAuditLog(db), map[string]string{"LEDGER_KEK_VALUE": cmdSentinel})
+		_, err := strict.Update(ctx, audit.System, "decision_tasks.label_suggestion", 1, map[string]json.RawMessage{
+			"enabled": json.RawMessage("true"), "provider": json.RawMessage(`"typesafe"`), "model": json.RawMessage(`"m"`)})
+		var ve *domsettings.ValidationError
+		if !errors.As(err, &ve) || !strings.Contains(err.Error(), "decisions.tasks.label_suggestion.provider") {
+			t.Fatalf("the write hook did not refuse: %v", err)
+		}
+		// Startup marks the stored task failed, with a code and no value.
+		snap := strict.Snapshot()
+		if groups, stored := storedUnavailableTasks(snap); !stored || len(groups) != 1 || groups[0] != "decision_tasks.categorisation" {
+			t.Errorf("stored unavailable tasks: %v %v", groups, stored)
+		}
+		strict.MarkFailed("decision_tasks.categorisation", "provider_unavailable")
+		if st := strict.ApplyState("decision_tasks.categorisation"); st.State != settings.Failed || st.Code != "provider_unavailable" {
+			t.Errorf("apply state: %+v", st)
+		}
+	})
+	s := startServe(t, dbPath, nil, hostIs("UTC"))
+	s.stop(t)
+	logs := s.logs.String()
+	if !strings.Contains(logs, "decision tasks are off") || !strings.Contains(logs, "no adapter in this build") || !strings.Contains(logs, "decision_tasks.categorisation") ||
+		strings.Contains(logs, "invalid decision-provider settings") || strings.Contains(logs, decisionKey) {
+		t.Errorf("a stored task without an adapter was not tolerated cleanly:\n%s", logs)
 	}
 }
