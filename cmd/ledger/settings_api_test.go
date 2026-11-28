@@ -26,6 +26,13 @@ const settingsSecret = "SENTINEL-settings-api-secret-0123456789"
 // the logging group bound to the returned level.
 func newSettingsRig(t *testing.T, db *store.DB, aw store.AuditWriter, env map[string]string) (*settings.Service, *slog.LevelVar) {
 	t.Helper()
+	return newSettingsRigOpts(t, db, aw, env, settings.Options{})
+}
+
+// newSettingsRigOpts is [newSettingsRig] with the settings service's options
+// (the captured reporting zone).
+func newSettingsRigOpts(t *testing.T, db *store.DB, aw store.AuditWriter, env map[string]string, opts settings.Options) (*settings.Service, *slog.LevelVar) {
+	t.Helper()
 	e := map[string]string{"LEDGER_KEK_VALUE": settingsSecret + "-kek"}
 	for k, v := range env {
 		e[k] = v
@@ -40,7 +47,7 @@ func newSettingsRig(t *testing.T, db *store.DB, aw store.AuditWriter, env map[st
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc, err := settings.Open(context.Background(), res, settingsstore.New(db, aw, nil, nil), settings.Options{})
+	svc, err := settings.Open(context.Background(), res, settingsstore.New(db, aw, nil, nil), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,13 +271,13 @@ func TestSettingsWriteRefusals(t *testing.T) {
 		}
 		return ""
 	}
-	// Sensitive members, secrets and the reporting zone wait for their gates (S2, S3).
+	// Sensitive members and secrets wait for their gate (S2). The reporting
+	// zone has its reclassify rule (TestReportingZone*).
 	for _, c := range []struct{ group, body, key string }{
 		{"banking", `{"redirect_url":"https://ledger.example.com/connections/callback"}`, "banking.redirect_url"},
 		{"oidc", `{"client_secret":"` + settingsSecret + `"}`, "auth.oidc.client_secret"},
 		{"auth", `{"require_2fa":true}`, "auth.require_2fa"},
 		{"alerts", `{"channels":["pulse"]}`, "alerts.channels"},
-		{"reporting", `{"timezone":"UTC"}`, "reporting.timezone"},
 		{"pulse", `{"enabled":true}`, "events.pulse.enabled"},
 	} {
 		code, body, raw := patch(c.group, c.body)

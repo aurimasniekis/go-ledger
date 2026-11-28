@@ -124,7 +124,7 @@ func (s *Store) snapshotOccurrences(ctx context.Context, tx *sql.Tx) ([]automatc
 	for i, o := range all {
 		ids[i] = o.ID
 	}
-	facts, err := paymentstore.FactsTx(ctx, tx, s.zone, ids)
+	facts, err := paymentstore.FactsTx(ctx, tx, s.zone.In(ctx), ids)
 	if err != nil {
 		return nil, err
 	}

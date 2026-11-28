@@ -64,33 +64,42 @@ func alertChannels(cfg config.Alerts, db *store.DB, ob *outbox.Outbox) []alerts.
 // alertRunner runs the detectors; passes never overlap.
 type alertRunner struct {
 	det *alerts.Detector
-	log *slog.Logger
-	mu  sync.Mutex
+	// zone is the reporting zone in force; each pass reads it once and keeps
+	// it (ADR-0066 point 6a).
+	zone calendar.ZoneFunc
+	now  func() time.Time
+	log  *slog.Logger
+	mu   sync.Mutex
 	// done is told how a pass ended; nil discards.
 	done func(ok bool, took time.Duration)
 }
 
 // newAlertRunner wires the detectors to the stores (ADR-0065). Payment state
 // is derived exactly as the monthly view derives it.
-func newAlertRunner(cfg config.Alerts, db *store.DB, aw store.AuditWriter, ob *outbox.Outbox, parts apiParts, facts *bankfacts.Store, zone calendar.Zone, now func() time.Time, log *slog.Logger) *alertRunner {
+func newAlertRunner(cfg config.Alerts, db *store.DB, aw store.AuditWriter, ob *outbox.Outbox, parts apiParts, facts *bankfacts.Store, zone calendar.ZoneFunc, now func() time.Time, log *slog.Logger) *alertRunner {
 	if now == nil {
 		now = time.Now
 	}
 	st := alertstore.New(db, aw, now, nil)
-	view := monthview.Service{Occurrences: parts.commitments.Occurrences(), Payments: parts.payments.WithZone(zone), Grace: parts.commitments.Grace(),
-		Commitments: parts.commitments, Deferrals: deferralsDep(parts.deferrals.WithZone(zone))}
+	view := monthview.Service{Occurrences: parts.commitments.Occurrences(), Payments: parts.payments.WithZoneFunc(zone), Grace: parts.commitments.Grace(),
+		Commitments: parts.commitments, Deferrals: deferralsDep(parts.deferrals.WithZoneFunc(zone))}
 	det := &alerts.Detector{
 		Alerts: alerts.New(st, nil, alertChannels(cfg, db, ob)...), Store: st,
 		Connections: facts, Commitments: parts.commitments, Months: view,
-		Zone: zone, Today: func() (calendar.Date, error) { return zone.Today(now()) }, ConsentHorizonDays: cfg.ConsentHorizonDays,
+		ConsentHorizonDays: cfg.ConsentHorizonDays,
 	}
-	return &alertRunner{det: det, log: log}
+	return &alertRunner{det: det, zone: zone, now: now, log: log}
 }
 
-// Run does one pass; it logs and never panics the caller.
+// Run does one pass; it logs and never panics the caller. The pass uses the
+// reporting zone in force when it starts, for every date it derives.
 func (r *alertRunner) Run(ctx context.Context) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	z := r.zone.In(ctx)
+	ctx = calendar.WithZone(ctx, z)
+	r.det.Zone = z
+	r.det.Today = func() (calendar.Date, error) { return z.Today(r.now()) }
 	start := time.Now()
 	jl, _ := logging.Job(r.log, alertJobName)
 	rep, err := r.det.Run(ctx)

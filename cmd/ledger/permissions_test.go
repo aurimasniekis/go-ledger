@@ -31,6 +31,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/logging"
 	"github.com/aurimasniekis/go-ledger/internal/metrics"
 	"github.com/aurimasniekis/go-ledger/internal/redact"
+	"github.com/aurimasniekis/go-ledger/internal/reporting"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
@@ -246,6 +247,9 @@ type apiFixture struct {
 	// the log level its logging group drives.
 	settings *settings.Service
 	logLevel *slog.LevelVar
+	// reporting is the reporting group in force (zone and currency), live
+	// as ledger serve binds it; zone above is the captured zone.
+	reporting *reportingLive
 }
 
 // addAdmin creates one more administrator with the fixture password, for the
@@ -326,8 +330,14 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 	parts.rateCache = f.rateDeps
 	// The runtime settings routes (S1) run on the real settings service and
 	// store; the logging group is live as ledger serve binds it.
-	f.settings, f.logLevel = newSettingsRig(t, db, al, env)
+	// The fixture's zone is the captured one; the reporting group is live
+	// (ADR-0066 point 6a) as ledger serve binds it.
+	zoneSvc := reporting.New(zone)
+	f.settings, f.logLevel = newSettingsRigOpts(t, db, al, env, settings.Options{Captured: capturedLayer(zoneSvc)})
 	parts.settings = f.settings
+	f.reporting = newReportingLive(zoneSvc, f.settings.Snapshot().Config().Reporting.Currency)
+	t.Cleanup(bindReporting(f.settings, f.reporting, log))
+	parts.reportingCurrency = f.reporting.Currency
 	authn := httpapi.AuthenticatorFunc(func(r *http.Request) (authz.Principal, error) {
 		id := r.Header.Get("X-Test-User")
 		if id == "" {
@@ -359,7 +369,7 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 	f.srv = httpapi.New(config.HTTP{MaxBodyBytes: 1 << 16, ShutdownTimeout: time.Second}, log,
 		httpapi.WithAuthenticators(httpapi.NewSessionAuth(parts.auth), testAuthn{authn}), httpapi.WithRecentAuth(testRecent(parts.auth)),
 		httpapi.WithAuditRecorder(al, nil))
-	registerAPI(f.srv, al, parts, zone, clock)
+	registerAPI(f.srv, al, parts, zoneSvc.ZoneFunc(), clock)
 
 	mk := func(name string, role authz.Role) users.User {
 		u, err := f.users.Create(ctx, audit.System, users.New{Username: name, Role: role})

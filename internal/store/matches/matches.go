@@ -44,12 +44,12 @@ type Store struct {
 	newID func() string
 	// zone is the reporting zone payment facts are derived in (see
 	// paymentstore.Store.WithZone); UTC when unset.
-	zone calendar.Zone
+	zone calendar.ZoneFunc
 }
 
 // Zone returns the reporting zone the store derives payment facts in (the zero
 // zone means UTC).
-func (s *Store) Zone() calendar.Zone { return s.zone }
+func (s *Store) Zone() calendar.Zone { return s.zone.In(context.Background()) }
 
 // WithZone returns a copy of the store that derives payment facts in the
 // reporting zone z (the zero zone means UTC).
@@ -58,7 +58,19 @@ func (s *Store) WithZone(z calendar.Zone) *Store {
 		return nil
 	}
 	c := *s
-	c.zone = z
+	c.zone = calendar.FixedZone(z)
+	return &c
+}
+
+// WithZoneFunc returns a copy of the store that asks f for the reporting zone
+// at each operation (ADR-0066 point 6a: the zone can change while the server
+// runs). A zone pinned in the operation's context ([calendar.WithZone]) wins.
+func (s *Store) WithZoneFunc(f calendar.ZoneFunc) *Store {
+	if s == nil {
+		return nil
+	}
+	c := *s
+	c.zone = f
 	return &c
 }
 
@@ -384,7 +396,7 @@ func (s *Store) checkConfirm(ctx context.Context, tx *sql.Tx, t matches.Transact
 	if err != nil {
 		return err
 	}
-	facts, err := paymentstore.FactsTx(ctx, tx, s.zone, []string{o.ID})
+	facts, err := paymentstore.FactsTx(ctx, tx, s.zone.In(ctx), []string{o.ID})
 	if err != nil {
 		return err
 	}
@@ -525,7 +537,7 @@ func (s *Store) finish(ctx context.Context, tx *sql.Tx, e entry, actor audit.Act
 	if err := s.audit.WriteAudit(ctx, tx, ev); err != nil {
 		return matches.Change{}, err
 	}
-	ch, err := paymentstore.ChangeTx(ctx, tx, s.zone, o.ID)
+	ch, err := paymentstore.ChangeTx(ctx, tx, s.zone.In(ctx), o.ID)
 	if err != nil {
 		return matches.Change{}, err
 	}
@@ -797,7 +809,7 @@ func (s *Store) withinTolerance(ctx context.Context, tx *sql.Tx, o occurrences.O
 	if !tol.IsValid() || tol.Currency() != cur || tol.Sign() <= 0 || amount.Currency() != cur {
 		return nil, nil
 	}
-	facts, err := paymentstore.FactsTx(ctx, tx, s.zone, []string{o.ID})
+	facts, err := paymentstore.FactsTx(ctx, tx, s.zone.In(ctx), []string{o.ID})
 	if err != nil {
 		return nil, err
 	}

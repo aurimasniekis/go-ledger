@@ -23,7 +23,6 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
-	moneypkg "github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/health"
 	"github.com/aurimasniekis/go-ledger/internal/httpapi"
 	"github.com/aurimasniekis/go-ledger/internal/logging"
@@ -150,11 +149,27 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	}
 
 	auditLog := store.NewAuditLog(db)
+	// The reporting zone (ADR-0066 point 6a) is resolved before the settings
+	// service opens: a zone a configuration layer sets removes an API zone
+	// from the stored layer, so the service must read the layer afterwards.
+	// The zone is pinned when a configuration layer sets it.
+	zoneOpts := env.Reporting
+	zoneOpts.Audit = auditLog
+	configuredZone := ""
+	if config.Pinned(res.Sources["reporting.timezone"]) {
+		configuredZone = res.Config.Reporting.Timezone
+	}
+	zone, err := reporting.Resolve(ctx, db, configuredZone, log, zoneOpts)
+	if err != nil {
+		log.Error("cannot determine the reporting time zone", "error", err.Error())
+		return 1
+	}
 	// Runtime settings (ADR-0066): the stored layer joins the configuration
 	// between the defaults and the YAML file, and the whole is validated again.
-	// The service keeps every key's source, so the API can report pins. From
-	// here on cfg is the effective configuration.
-	settingsSvc, err := settings.Open(ctx, res, settingsstore.New(db, auditLog, nil, nil), settings.Options{})
+	// The service keeps every key's source, so the API can report pins, and
+	// the captured zone, the layer under the zone's default. From here on cfg
+	// is the effective configuration.
+	settingsSvc, err := settings.Open(ctx, res, settingsstore.New(db, auditLog, nil, nil), settings.Options{Captured: capturedLayer(zone)})
 	if err != nil {
 		// An invalid stored layer (for example after an upgrade tightened a
 		// rule) is fixed on the host: name the command (ADR-0066 point 11).
@@ -190,19 +205,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		log.Info("Enable Banking application configured", "application", c.Application, "mode", string(c.Mode), "environment", string(c.Environment), "account_access", string(c.AccountAccess()))
 	}
 
-	zoneOpts := env.Reporting
-	zoneOpts.Audit = auditLog
-	// Only a configured zone is passed on: an API zone and its reclassification
-	// rule belong to the reporting group (ADR-0066 point 6a, task S3).
-	explicitZone := ""
-	if config.Pinned(settingsSvc.Snapshot().Source("reporting.timezone")) {
-		explicitZone = cfg.Reporting.Timezone
-	}
-	zone, err := reporting.Resolve(ctx, db, explicitZone, log, zoneOpts)
-	if err != nil {
-		log.Error("cannot determine the reporting time zone", "error", err.Error())
-		return 1
-	}
+	// The reporting group is live (ADR-0066 point 16): a zone change through
+	// the API (with its explicit reclassification) applies from the next
+	// operation, and so does a currency change.
+	reportingLive := newReportingLive(zone, cfg.Reporting.Currency)
+	defer bindReporting(settingsSvc, reportingLive, log)()
 	// The outbox writer takes the events.pulse switch and source (N3). Features
 	// add their definitions to the registry (docs/events.md); today the alert
 	// channel (L6) is the only one that enqueues.
@@ -250,7 +257,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		httpapi.WithAuthenticators(httpapi.NewTokenAuth(parts.tokens), httpapi.NewSessionAuth(parts.auth)), httpapi.WithRecentAuth(parts.auth.Recent))
 	// Automatic payment matching (X2, ADR-0039): after every bank refresh that
 	// stored something, and on request through the API.
-	parts.matching = newMatcher(db, auditLog, parts.matches, zone.Zone(), nil, log)
+	parts.matching = newMatcher(db, auditLog, parts.matches, zone.ZoneFunc(), nil, log)
 	// The MCP tools run through the API's own routes, so they share its
 	// validation, grants and token-write audit (ADR-0038). The endpoint is
 	// always built: the mcp settings group switches it and changes its limits
@@ -286,7 +293,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	enrichCtx, enrichStop := context.WithCancel(ctx)
 	defer enrichStop()
 	// Alert detectors (L6, ADR-0065): after a refresh and on a schedule.
-	alertRun := newAlertRunner(cfg.Alerts, db, auditLog, ob, parts, facts, zone.Zone(), nil, log)
+	alertRun := newAlertRunner(cfg.Alerts, db, auditLog, ob, parts, facts, zone.ZoneFunc(), nil, log)
 	alertRun.done = app.JobDoneFor(alertJobName)
 	// The decision triggers (L6d) are set once the decision service exists,
 	// below; a refresh before that, or with no task enabled, asks nothing.
@@ -317,7 +324,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 			}
 		}
 		// A failed run is retried after the next refresh, or on request.
-		if _, err := parts.matching.Run(refreshCtx); err != nil && refreshCtx.Err() == nil {
+		// One run, one reporting zone: the one in force when it starts.
+		if _, err := parts.matching.Run(calendar.WithZone(refreshCtx, zone.Zone())); err != nil && refreshCtx.Err() == nil {
 			log.Warn("automatic payment matching after a bank refresh failed", "error", err.Error())
 		}
 		// Alert detectors judge the data after matching, so a payment the
@@ -347,13 +355,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	parts.banking = connSvc
 	parts.facts, parts.bankStaleAfter = facts, cfg.Banking.StaleAfter
 	parts.convertTimeout = refreshTimeout(cfg.HTTP.WriteTimeout)
-	if cfg.Reporting.Currency != "" {
-		// Validated with the configuration.
-		parts.reportingCurrency, _ = moneypkg.ParseCurrency(cfg.Reporting.Currency)
-	}
+	// The reporting currency is read per operation: it is a runtime setting.
+	parts.reportingCurrency = reportingLive.Currency
 	// Exchange rates (FX2, ADR-0046): the service always exists (it serves the
-	// cache); the refresh job exists when rates.enabled and a reporting
-	// currency is set.
+	// cache); the refresh job exists when rates.enabled, and is idle while no
+	// reporting currency is set.
 	rateSvc, rateJob, err := buildRates(cfg.Rates, parts.reportingCurrency, db, time.Now, log)
 	if err != nil {
 		log.Error("invalid exchange-rate settings", "error", err.Error())
@@ -378,10 +384,12 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	if rateJob != nil {
 		rateJob.Meter = app
 		parts.rateCache.Refresher = rateJob
+		// A new reporting currency reaches the job's next cycle, now.
+		reportingLive.onCurrencyChange(rateJob.Retarget)
 	}
 	app.SetRatesProvider(rateSvc.HasProvider())
 	parts.settings = settingsSvc
-	registerAPI(srv, auditLog, parts, zone.Zone(), nil)
+	registerAPI(srv, auditLog, parts, zone.ZoneFunc(), nil)
 
 	// Metrics and health are unauthenticated. They go on a separate
 	// management listener (loopback by default), or on the main one when
@@ -454,9 +462,13 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	case rateJob != nil:
 		ratesDone = make(chan struct{})
 		go func() { defer close(ratesDone); _ = rateJob.Run(rctx) }()
-		log.Info("background exchange-rate refresh is enabled", "provider", rateSvc.ProviderName(), "source", rateSvc.Source(), "quote", cfg.Reporting.Currency, "interval", cfg.Rates.RefreshInterval.String())
-	case cfg.Rates.Enabled:
-		log.Warn("exchange rates are enabled but reporting.currency is not set: rates are fetched when a request asks for a converted total, not in the background")
+		if reportingLive.Currency().IsZero() {
+			// The job runs but stays idle until a reporting currency is set
+			// (through the API, live, or the configuration).
+			log.Warn("exchange rates are enabled but reporting.currency is not set: rates are fetched when a request asks for a converted total, not in the background, until a reporting currency is set")
+		} else {
+			log.Info("background exchange-rate refresh is enabled", "provider", rateSvc.ProviderName(), "source", rateSvc.Source(), "quote", cfg.Reporting.Currency, "interval", cfg.Rates.RefreshInterval.String())
+		}
 	default:
 		log.Info("exchange rates are disabled; only cached rates are used")
 	}
@@ -532,13 +544,14 @@ const refreshCancelWait = 5 * time.Second
 
 // refreshTimeout bounds a refresh on request below the HTTP write timeout
 // (Go does not cancel a request when its response deadline passes, so an
-// unbounded run would finish with nobody to answer); 5 seconds are left to
-// write the answer.
+// unbounded run would finish with nobody to answer). 5 seconds are left to
+// write the answer, but never less than half the write timeout, so a write
+// timeout of a second or less keeps room for the answer and the View read.
 func refreshTimeout(write time.Duration) time.Duration {
 	if write <= 0 {
 		return 0
 	}
-	return max(write-5*time.Second, time.Second)
+	return max(write-5*time.Second, write/2)
 }
 
 // refreshBudget splits refreshTimeout between the wait for a bank refresh and
@@ -565,11 +578,13 @@ type auditLog interface {
 // buildAPI). Changes record their audit entries in the same transaction
 // through al (ADR-0025). zone is the reporting time zone; now defaults to
 // time.Now.
-func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar.Zone, now func() time.Time) {
-	// The reporting zone dates commitment creation (D38 1a, ADR-0042).
-	parts.payments = parts.payments.WithZone(zone)
-	parts.matches = parts.matches.WithZone(zone)
-	parts.deferrals = parts.deferrals.WithZone(zone)
+func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar.ZoneFunc, now func() time.Time) {
+	// The reporting zone dates commitment creation (D38 1a, ADR-0042). It can
+	// change while the server runs (ADR-0066 point 6a): the stores ask for it
+	// per operation, and each API request pins the zone it started with.
+	parts.payments = parts.payments.WithZoneFunc(zone)
+	parts.matches = parts.matches.WithZoneFunc(zone)
+	parts.deferrals = parts.deferrals.WithZoneFunc(zone)
 	matching := parts.matching
 	if matching == nil {
 		matching = newMatcher(parts.db, al, parts.matches, zone, now, nil)

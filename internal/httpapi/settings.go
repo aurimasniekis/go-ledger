@@ -52,8 +52,23 @@ const (
 type SettingsService interface {
 	Snapshot() *settings.Snapshot
 	View(group string, snap *settings.Snapshot) (settings.View, error)
-	Update(ctx context.Context, actor audit.Actor, group string, expected int64, patch map[string]json.RawMessage) (*settings.Snapshot, error)
-	Reset(ctx context.Context, actor audit.Actor, group string, expected int64) (*settings.Snapshot, error)
+	Update(ctx context.Context, actor audit.Actor, group string, expected int64, patch map[string]json.RawMessage, opts ...settings.WriteOptions) (*settings.Snapshot, error)
+	Reset(ctx context.Context, actor audit.Actor, group string, expected int64, opts ...settings.WriteOptions) (*settings.Snapshot, error)
+}
+
+// reclassifyMember is the write-only request member that confirms a change of
+// the reporting zone (ADR-0066 point 6a). It is never stored and never part
+// of a representation.
+const reclassifyMember = "reclassify"
+
+// reclassifies reports whether a group has a member whose change needs it.
+func reclassifies(g reg.Group) bool {
+	for _, m := range g.Members {
+		if m.Reclassifies {
+			return true
+		}
+	}
+	return false
 }
 
 type applyStateJSON struct {
@@ -79,8 +94,6 @@ type settingsListItemJSON struct {
 // besides its settings. A patch naming one is a 400.
 var readOnlySettingMembers = []string{"version", "updated_at", "sources", "pinned", "apply_state"}
 
-// singletonGroup returns the singleton group the path names. Keyed objects
-// (one decision task, one provider) have routes of their own (ADR-0066 point 8).
 // deploymentReadOnly answers a write to /settings/deployment: the view is
 // read-only (ADR-0066 point 2), so the method is not allowed, and the Allow
 // header says what is.
@@ -89,6 +102,8 @@ func deploymentReadOnly(w http.ResponseWriter, r *http.Request) {
 	WriteError(w, r, MethodNotAllowed("GET"))
 }
 
+// singletonGroup returns the singleton group the path names. Keyed objects
+// (one decision task, one provider) have routes of their own (ADR-0066 point 8).
 func singletonGroup(name string) (reg.Group, bool) {
 	g, ok := reg.Lookup(name)
 	if !ok || g.Kind != reg.Singleton {
@@ -146,7 +161,11 @@ func groupJSON(snap *settings.Snapshot, g reg.Group, v settings.View) map[string
 func settingsError(err error) error {
 	var ve *reg.ValidationError
 	var pe *reg.PinnedError
+	var re *reg.ReclassificationError
 	switch {
+	case errors.As(err, &re):
+		return &Error{Status: http.StatusConflict, Code: CodeReclassificationRequired, Message: re.Error(), Field: re.Key,
+			Reclassification: &Reclassification{Key: re.Key, Current: re.Current, Resulting: re.Resulting}}
 	case errors.Is(err, reg.ErrUnknownGroup):
 		return NotFound("no such settings group")
 	case errors.As(err, &ve):
@@ -340,6 +359,9 @@ func registerSettings(s *Server, svc SettingsService) {
 			return
 		}
 		known := append([]string{}, readOnlySettingMembers...)
+		if reclassifies(g) {
+			known = append(known, reclassifyMember)
+		}
 		for _, m := range g.Members {
 			known = append(known, m.Name)
 			if m.Secret {
@@ -367,6 +389,14 @@ func registerSettings(s *Server, svc SettingsService) {
 			return
 		}
 		delete(patch, "version")
+		var opts settings.WriteOptions
+		if patch.Has(reclassifyMember) {
+			if patch.IsNull(reclassifyMember) || patch.Decode(reclassifyMember, &opts.Reclassify) != nil {
+				WriteError(w, r, Validation(reclassifyMember, "reclassify must be true or false"))
+				return
+			}
+			delete(patch, reclassifyMember)
+		}
 		for _, k := range sortedKeys(patch) {
 			if _, member := g.Member(k); !member {
 				WriteError(w, r, Validation(k, k+" is read-only"))
@@ -377,7 +407,7 @@ func registerSettings(s *Server, svc SettingsService) {
 			unavailable(w, r)
 			return
 		}
-		snap, err := svc.Update(r.Context(), actor(r), g.Name, expected, patch)
+		snap, err := svc.Update(r.Context(), actor(r), g.Name, expected, patch, opts)
 		if err != nil {
 			fail(w, r, g, err)
 			return
@@ -412,11 +442,28 @@ func registerSettings(s *Server, svc SettingsService) {
 			WriteError(w, r, err)
 			return
 		}
+		// An optional body carries the write-only reclassify member, for a
+		// reset that removes an API reporting zone (ADR-0066 point 6a).
+		var body struct {
+			Reclassify *bool `json:"reclassify"`
+		}
+		if err := decodeOptionalJSON(r, &body); err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		var opts settings.WriteOptions
+		if body.Reclassify != nil {
+			if !reclassifies(g) {
+				WriteError(w, r, Validation(reclassifyMember, "reclassify applies only to the reporting group"))
+				return
+			}
+			opts.Reclassify = *body.Reclassify
+		}
 		if svc == nil {
 			unavailable(w, r)
 			return
 		}
-		snap, err := svc.Reset(r.Context(), actor(r), g.Name, expected)
+		snap, err := svc.Reset(r.Context(), actor(r), g.Name, expected, opts)
 		if err != nil {
 			fail(w, r, g, err)
 			return

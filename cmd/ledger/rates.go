@@ -17,14 +17,17 @@ import (
 )
 
 // buildRates builds the exchange-rate service (FX2, ADR-0046) and, when
-// rates.enabled and a reporting currency is set, the daily refresh job.
+// rates.enabled, the daily refresh job. reporting returns the reporting
+// currency in force: the job reads it at every cycle and stays idle, fetching
+// nothing, while it is unset (ADR-0066 point 16: the currency is a runtime
+// setting).
 //
 // The service is always built: it reads the cache, so rates retrieved while
 // the provider was enabled stay usable (and visibly aged) after it is turned
 // off, and with an empty cache every conversion says no_provider. Only
 // rates.enabled gives it a provider. Nothing contacts Frankfurter at startup:
 // the first request or the job's first cycle does.
-func buildRates(cfg config.Rates, reporting moneypkg.Currency, db *store.DB, now func() time.Time, log *slog.Logger) (*fx.Service, *fx.RefreshJob, error) {
+func buildRates(cfg config.Rates, reporting func() moneypkg.Currency, db *store.DB, now func() time.Time, log *slog.Logger) (*fx.Service, *fx.RefreshJob, error) {
 	opts := fx.Options{
 		Freshness: fx.Freshness{RefreshAfter: cfg.RefreshInterval, StaleAfter: cfg.StaleAfter},
 		Now:       now, Log: log,
@@ -47,11 +50,11 @@ func buildRates(cfg config.Rates, reporting moneypkg.Currency, db *store.DB, now
 	if err != nil {
 		return nil, nil, fmt.Errorf("exchange rates: %w", err)
 	}
-	if provider == nil || reporting.IsZero() {
+	if provider == nil {
 		return svc, nil, nil
 	}
 	return svc, &fx.RefreshJob{
-		Service: svc, Target: reporting, Interval: cfg.RefreshInterval, Log: log,
+		Service: svc, TargetFunc: reporting, Interval: cfg.RefreshInterval, Log: log,
 		Currencies: func(ctx context.Context) ([]moneypkg.Currency, error) { return currenciesInUse(ctx, db) },
 	}, nil
 }

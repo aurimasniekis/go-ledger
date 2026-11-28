@@ -25,8 +25,8 @@ func init() {
 		"list":       {"list   (the settings groups with version, pins and apply state; needs settings:read)", settingsList},
 		"get":        {"get <group>   (effective values with the source of each; needs settings:read)", settingsGet},
 		"deployment": {"deployment   (the read-only deployment settings and where each comes from; needs settings:read)", settingsDeployment},
-		"set":        {"set <group> member=value... [--unset member]... [--version N]   (a value of the member's type: true/false, a whole number, text such as 30s, or a comma-separated list; --unset removes the stored value; needs settings:write)", settingsSet},
-		"reset":      {"reset <group> [--version N]   (remove the stored values of every member no configuration layer pins; needs settings:write. On the host with the server stopped: reset --host, see ledger settings show -h)", settingsReset},
+		"set":        {"set <group> member=value... [--unset member]... [--version N] [--reclassify]   (a value of the member's type: true/false, a whole number, text such as 30s, or a comma-separated list; --unset removes the stored value; --reclassify confirms a change of the reporting time zone, which reclassifies due dates and monthly views; needs settings:write)", settingsSet},
+		"reset":      {"reset <group> [--version N] [--reclassify]   (remove the stored values of every member no configuration layer pins; --reclassify confirms removing a reporting time zone set through the API; needs settings:write. On the host with the server stopped: reset --host, see ledger settings show -h)", settingsReset},
 	}
 }
 
@@ -155,8 +155,10 @@ func settingsSet(m *mgmt, _ context.Context, args []string) int {
 	fs := m.flags("settings set")
 	var version int64
 	var unset multi
+	var reclassify bool
 	fs.Int64Var(&version, "version", 0, "")
 	fs.Var(&unset, "unset", "")
+	fs.BoolVar(&reclassify, "reclassify", false, "")
 	group, assigns, rc := m.groupAndAssignments(fs, args)
 	if rc != 0 {
 		return rc
@@ -187,6 +189,11 @@ func settingsSet(m *mgmt, _ context.Context, args []string) int {
 				return fmt.Errorf("%s is both set and --unset", printable(k))
 			}
 			patch[k] = nil
+		}
+		if reclassify {
+			// Write-only: confirms a change of the reporting time zone
+			// (ADR-0066 point 6a); the server refuses it on other groups.
+			patch[ledgerclient.ReclassifyMember] = true
 		}
 		v := version
 		if v == 0 {
@@ -237,7 +244,9 @@ func settingValue(current json.RawMessage, text string) (json.RawMessage, error)
 func settingsReset(m *mgmt, _ context.Context, args []string) int {
 	fs := m.flags("settings reset")
 	var version int64
+	var reclassify bool
 	fs.Int64Var(&version, "version", 0, "")
+	fs.BoolVar(&reclassify, "reclassify", false, "")
 	name, rc := m.parse(fs, args, true)
 	if rc != 0 {
 		return max(rc, 0)
@@ -251,7 +260,7 @@ func settingsReset(m *mgmt, _ context.Context, args []string) int {
 			}
 			v = cur.Version
 		}
-		g, err := c.ResetSettingsGroup(ctx, name, v)
+		g, err := c.ResetSettingsGroup(ctx, name, v, ledgerclient.SettingsWriteOptions{Reclassify: reclassify})
 		if err != nil {
 			return err
 		}
