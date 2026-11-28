@@ -9,15 +9,26 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
+	"github.com/aurimasniekis/go-ledger/internal/providers/anthropic"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
 	organisationstore "github.com/aurimasniekis/go-ledger/internal/store/organisation"
 )
 
 // decisionAdapters are the decision-provider adapters built into this
-// version (internal/providers). None yet: OpenRouter, OpenAI, Anthropic and
-// TypeSafe are tasks L2 to L5. Each returns nil when its key is unset.
-var decisionAdapters = func(config.Decisions) []decisions.Provider { return nil }
+// version (internal/providers): Anthropic (L4) so far; OpenRouter, OpenAI and
+// TypeSafe are tasks L2, L3 and L5. An adapter is built only when its key is set.
+var decisionAdapters = func(cfg config.Decisions) []decisions.Provider {
+	var out []decisions.Provider
+	// The key is looked up through one function so that sealed storage
+	// (ADR-0066) can replace the source without touching the adapter.
+	if cfg.APIKey("anthropic") != "" {
+		if p, err := anthropic.New(anthropic.Options{Key: func() string { return cfg.APIKey("anthropic") }}); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
 
 // decisionProviderNames lists the providers whose key may be configured.
 var decisionProviderNames = []string{"openrouter", "openai", "anthropic", "typesafe"}
