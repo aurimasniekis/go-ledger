@@ -186,6 +186,9 @@ func RegisterAPI(s *Server, d Deps) {
 	registerMatching(s, d.Matching)
 	registerRates(s, d.RateCache, d.Now)
 	registerSettings(s, d.Settings)
+	// The base Today is not dead: outlook.Service.Build refuses a nil Today, and
+	// registerOutlook replaces it with the request-pinned zone only when d.Zone
+	// is set. Without a zone function it is the only source of today.
 	registerOutlook(s, outlook.Service{
 		Months:      monthview.Service{Occurrences: d.Occurrences, Payments: d.Payments, Grace: d.Grace, Deferrals: plans},
 		Commitments: d.Commitments, Banks: d.Banks, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: func() (calendar.Date, error) { return todayFn(context.Background()) }, Now: d.Now, BankStaleAfter: d.BankStaleAfter,

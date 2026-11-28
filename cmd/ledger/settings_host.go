@@ -405,6 +405,11 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 		secretNames = append(secretNames, name)
 	}
 	sort.Strings(secretNames)
+	if len(removed) == 0 && len(secretNames) == 0 {
+		// Only secrets that a configuration layer pins are stored: nothing a host reset may remove.
+		say(stdout, "nothing is stored for group "+printable(group)+" that a host reset can remove (its stored secrets are set by the configuration); nothing changed")
+		return 0
+	}
 	zoneEvent, err := hostReclassification(ctx, h, g, cur.Values, remove)
 	if err != nil {
 		say(stderr, "ledger settings reset: "+printable(err.Error()))
@@ -489,13 +494,14 @@ func hostReclassification(ctx context.Context, h *hostSettings, g reg.Group, sto
 		// Nothing captured: the zone at the next start is detected, not known
 		// here, so the removal counts as a change and needs --reclassify.
 		return &audit.Event{Action: audit.ReportingTimezoneChanged, Actor: audit.System, TargetType: reg.ReclassifyTargetType, TargetID: m.Key,
-			Details: map[string]string{"from": api, "to": captured}}, nil
+			Details: map[string]string{"from": api, "to": zoneTo(captured)}}, nil
 	}
 	return nil, nil
 }
 
 // zoneTo names the zone a reset moves to: the captured zone, or, when nothing
-// is captured, the zone the next start detects.
+// is captured, the zone the next start detects. The audit event records the
+// same text, so its "to" is never empty.
 func zoneTo(to string) string {
 	if to == "" {
 		return "the zone detected at the next start"
