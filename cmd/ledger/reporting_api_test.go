@@ -112,6 +112,9 @@ func TestReportingZoneChangesLive(t *testing.T) {
 	if got := f.outlookThrough(t); got != "2026-11" {
 		t.Fatalf("outlook through %s after the reset", got)
 	}
+	if strings.Contains(f.log.String(), settingsSecret) {
+		t.Error("the log carries a secret")
+	}
 	if got := f.zoneAudit(t); len(got) != 2 || !strings.HasSuffix(got[1], `{"from":"Pacific/Kiritimati","to":"UTC"}`) {
 		t.Fatalf("audit after the reset %q", got)
 	}

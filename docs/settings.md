@@ -47,13 +47,32 @@ a way back that needs no working sign-in: set the variable and restart.
   changed members, never a value.
 - `apply_state` is `applied`, `failed` (a component could not rebuild after the write; the setting stays stored) or
   `restart_required` (stored and valid, but the group has no live consumer yet, so it takes effect at the next start). Today
-  only `logging` is applied live.
+  `logging`, `mcp` and `reporting` are applied live.
 - Secrets are never returned. A secret member has read-only companions (`client_secret_set`, `client_secret_set_at`,
   `client_secret_source`).
 
-Until the sign-in gate and sealed secrets (task S2) and the reporting-zone rule (task S3) land, every sensitive member, every
-secret and `reporting.timezone` are refused as "not writable through the API yet" (400). The error codes
-`secret_unreadable` and `reclassification_required` are reserved for those tasks.
+Until the sign-in gate and sealed secrets (task S2) land, every sensitive member and every secret are refused as "not writable
+through the API yet" (400). The error code `secret_unreadable` is reserved for that task.
+
+## The reporting zone and currency
+
+The reporting time zone decides which date an instant belongs to, so changing it **reclassifies** due dates and monthly
+views. Its effective value is, highest first: a configuration layer (pinned), the value set through the API (source `api`),
+the zone **captured** at the first start (source `captured`; kept in the database, never an API value).
+
+- A write that changes the effective zone (`timezone` set, `timezone` set to `null`, or `DELETE /settings/reporting` while
+  an API zone differs from the captured one) is refused with 409 `reclassification_required` unless it carries
+  `"reclassify": true`. The answer names the current and the resulting zone (`reclassification`). For `DELETE` the member
+  goes in an optional JSON body: `{"reclassify": true}`. It is never stored or returned.
+- An accepted change is audited `settings.reporting_timezone_changed` (from, to) with the person's or token's identity, in
+  the same transaction, and applies from the next request without a restart. Work already running finishes in the zone it
+  started with.
+- A zone set in the configuration is pinned. At startup, a configured zone that differs from the zone in force is applied with
+  a warning and audited (actor `system`), as before; it also replaces the captured zone and removes a zone set through the API
+  (audited `settings.reset`), so removing the configuration later keeps the configured zone and an old API zone never comes
+  back unseen.
+- `reporting.currency` follows the general rules (no `reclassify`). It applies from the next request (the outlook's default
+  converted currency, `GET /rates/status`) and the next background rate refresh cycle; while it is empty the refresh is idle.
 
 ## The command line
 
@@ -62,8 +81,8 @@ Through a running server's API, with a token (the common flags of the other mana
 ```
 ledger settings list
 ledger settings get <group>                       # values, source of each, pins, apply state
-ledger settings set <group> member=value ...      # [--unset member]... [--version N]
-ledger settings reset <group>                     # remove the stored values no configuration layer pins
+ledger settings set <group> member=value ...      # [--unset member]... [--version N] [--reclassify]
+ledger settings reset <group>                     # [--version N] [--reclassify]; remove the stored values no configuration layer pins
 ledger settings deployment                        # the read-only deployment settings
 ```
 
@@ -79,11 +98,12 @@ server first**. They work on the stored layer even when it is invalid.
 
 ```
 ledger settings show [group]                      # the stored layer, pins and invalid values marked; exit 1 if invalid
-ledger settings reset --host [--key member]... <group>
+ledger settings reset --host [--key member]... [--reclassify] <group>
 ```
 
 `reset --host` removes the stored values of a group (or of the `--key` members, named as in `show` or by configuration key),
-pinned members included, and says whether the stored layer is valid afterwards. `show` and `reset --host` are audited with
+pinned members included, and says whether the stored layer is valid afterwards. Removing a reporting zone set through the API
+that differs from the captured zone needs `--reclassify` (and is then audited), unless the configuration sets the zone. `show` and `reset --host` are audited with
 actor `system` (`settings.shown`, `settings.reset`: group and member names, never a value).
 Without `--host`, `ledger settings reset <group>` is the API command above.
 
