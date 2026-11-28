@@ -293,9 +293,7 @@ func TestScheduledRunRecordsASuccessEvenWhenCancelledAsItFinishes(t *testing.T) 
 		}
 		return *e.clock
 	}
-	done := make(chan error, 1)
-	go func() { done <- e.job.Run(ctx) }()
-	if err := <-done; !errors.Is(err, context.Canceled) {
+	if err := e.job.Run(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run = %v, want context.Canceled", err)
 	}
 	last, ok := e.job.Last()

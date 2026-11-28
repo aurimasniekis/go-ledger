@@ -30,7 +30,8 @@ http:
   # Deployment setting: configuration only; the API shows it read-only.
   read_timeout: "30s"
 
-  # Maximum time to write a response.
+  # Maximum time to write a response; at least 1s. Bank refresh and rate
+  # conversion wait for it minus 5s, but at least half of it.
   # Environment: LEDGER_HTTP_WRITE_TIMEOUT  Flag: --http.write_timeout
   # Deployment setting: configuration only; the API shows it read-only.
   write_timeout: "60s"
