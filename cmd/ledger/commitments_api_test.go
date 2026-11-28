@@ -3,9 +3,16 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// idShaped matches a resource identifier (26 Crockford base32 characters).
+// Random identifiers in a log line (actor_user_id, a request path) can
+// contain user-content probes such as "VPS" by chance, so they are blanked
+// before a check for user content.
+var idShaped = regexp.MustCompile(`[0-9A-HJKMNP-TV-Z]{26}`)
 
 type errBody struct {
 	Code   string `json:"code"`
@@ -159,8 +166,9 @@ func TestCommitmentLifecycle(t *testing.T) {
 		}
 		delete(fields, "duration_ms")
 		for k, v := range fields {
+			text := idShaped.ReplaceAllString(fmt.Sprint(v), "<id>")
 			for _, secret := range []string{"Hetzner-like", "Renewal moved", "20.00", "VPS"} {
-				if strings.Contains(fmt.Sprint(v), secret) {
+				if strings.Contains(text, secret) {
 					t.Errorf("log field %q carries user content %q", k, secret)
 				}
 			}
