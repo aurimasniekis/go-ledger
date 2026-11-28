@@ -21,7 +21,7 @@ var orgFilterSpecs = map[string]FilterSpec{
 
 // withOrgFilters returns spec with the category and label filters added.
 func withOrgFilters(spec ListSpec) ListSpec {
-	out := ListSpec{Filters: map[string]FilterSpec{}, CursorKey: spec.CursorKey}
+	out := ListSpec{Filters: map[string]FilterSpec{}, CursorKey: spec.CursorKey, Orders: spec.Orders}
 	for k, v := range spec.Filters {
 		out.Filters[k] = v
 	}

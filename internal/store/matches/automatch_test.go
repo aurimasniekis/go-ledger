@@ -540,7 +540,13 @@ func TestRevisedPlanMovesAutomaticWindow(t *testing.T) {
 // is undone: the engine drops its own stale suggestion, and the store refuses
 // the same transaction as an automatic confirmation.
 func TestUndoDropsPlannedWindowSuggestion(t *testing.T) {
-	f := newFixtureWith(t, withRent("RENT PENDING", banking.StatusPending, "2026-10-12"))
+	f := newFixtureWith(t, func(ds *bankingtest.Dataset) {
+		withRent("RENT PENDING", banking.StatusPending, "2026-10-12")(ds)
+		// Booked, and dated outside every candidate window (7 days around each
+		// due date, and around the planned date 12 October), so the store
+		// refuses it on the date alone, whatever the order of its checks.
+		withRent("RENT LATE BOOKED", banking.StatusBooked, "2026-10-30")(ds)
+	})
 	rent := f.occurrence(f.named("Rent", "800.00", 20, "").ID, "2026-09")
 	e := f.matcher()
 	// 22 days from the due date: not a candidate without the plan.
@@ -569,7 +575,7 @@ func TestUndoDropsPlannedWindowSuggestion(t *testing.T) {
 	if st := f.state(rent); st.Status == payments.StatusPaid {
 		t.Errorf("state %+v", st)
 	}
-	if _, err := f.ms.Create(f.ctx, audit.System, matches.New{TransactionID: f.tx("RENT PENDING").ID, OccurrenceID: rent.ID,
+	if _, err := f.ms.Create(f.ctx, audit.System, matches.New{TransactionID: f.tx("RENT LATE BOOKED").ID, OccurrenceID: rent.ID,
 		Amount: money.MustParse("800.00", "EUR"), Origin: matches.OriginAutoRule, State: matches.StateConfirmed}); !errors.Is(err, matches.ErrAutoDate) {
 		t.Errorf("store after the undo: %v", err)
 	}

@@ -77,22 +77,39 @@ func scan(r interface{ Scan(...any) error }) (row, error) {
 // Groups returns every stored row, ordered by name.
 func (s *Store) Groups(ctx context.Context) ([]settings.Stored, error) {
 	var out []settings.Stored
-	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT "+columns+" FROM setting_groups ORDER BY name")
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			r, err := scan(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, r.Stored)
-		}
-		return rows.Err()
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) (err error) {
+		out, err = readGroups(ctx, tx)
+		return err
 	})
 	return out, err
+}
+
+// ReadGroups returns every stored row through a plain read-only connection
+// (see [store.OpenReadOnly]), for diagnostics that must not lock or migrate
+// the database.
+func ReadGroups(ctx context.Context, db *sql.DB) ([]settings.Stored, error) {
+	return readGroups(ctx, db)
+}
+
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func readGroups(ctx context.Context, q querier) ([]settings.Stored, error) {
+	rows, err := q.QueryContext(ctx, "SELECT "+columns+" FROM setting_groups ORDER BY name")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []settings.Stored
+	for rows.Next() {
+		r, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r.Stored)
+	}
+	return out, rows.Err()
 }
 
 func get(ctx context.Context, tx *sql.Tx, name string) (row, error) {

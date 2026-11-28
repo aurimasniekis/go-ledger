@@ -397,9 +397,14 @@ function PlannedOutflows({ p, through }: { p: NonNullable<OutlookCurrency['plann
       {missed > 0 && p.missed_outstanding && (
         <>
           <dt data-testid="outlook-planned-missed" className="font-medium">
-            {missed} {missed === 1 ? 'plan' : 'plans'} missed: the planned date has passed and something planned is still unpaid (outstanding amount of {missed === 1 ? 'it' : 'them'})
+            {missed} {missed === 1 ? 'plan' : 'plans'} missed: the planned date has passed and something planned is still unpaid (outstanding principal of {missed === 1 ? 'it' : 'them'})
           </dt>
           <dd className={AMOUNT}>{money(p.missed_outstanding)}</dd>
+          {isZeroAmount(p.missed_outstanding.amount) && (
+            <dd data-testid="outlook-planned-missed-hint" className="text-xs text-muted-foreground sm:col-span-2">
+              No principal is outstanding: only {missed === 1 ? 'a planned fee is' : 'planned fees are'} unpaid.
+            </dd>
+          )}
         </>
       )}
       {!isZeroAmount(p.deferred_beyond.amount) && (

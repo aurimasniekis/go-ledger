@@ -342,9 +342,10 @@ func fmt0(m map[string]any, name string) string {
 // Groups without a live consumer yet say so (ADR-0066 point 17).
 func TestSettingsGroupWithoutConsumerRequiresRestart(t *testing.T) {
 	f := newAPIFixture(t)
-	code, got, raw := f.settingsCall("PATCH", "/api/v1/settings/mcp", `{"requests_per_minute":30}`, "1", f.admin())
+	// The alerts group has no live consumer yet (the mcp group has one).
+	code, got, raw := f.settingsCall("PATCH", "/api/v1/settings/alerts", `{"consent_horizon_days":30}`, "1", f.admin())
 	as, _ := got["apply_state"].(map[string]any)
-	if code != 200 || got["requests_per_minute"] != float64(30) || as["state"] != "restart_required" {
+	if code != 200 || got["consent_horizon_days"] != float64(30) || as["state"] != "restart_required" {
 		t.Fatalf("%d %s", code, raw)
 	}
 	// The stored layer is validated whole: a value the configuration refuses is a 400 naming the key.

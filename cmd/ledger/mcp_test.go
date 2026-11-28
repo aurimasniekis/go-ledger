@@ -26,6 +26,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/users"
 	"github.com/aurimasniekis/go-ledger/internal/httpapi"
 	"github.com/aurimasniekis/go-ledger/internal/mcpserver"
+	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	commitmentstore "github.com/aurimasniekis/go-ledger/internal/store/commitments"
 	matchstore "github.com/aurimasniekis/go-ledger/internal/store/matches"
@@ -48,12 +49,19 @@ type mcpFixture struct {
 	// behind the rates routes.
 	ratesDouble *frankfurterDouble
 	job         *fx.RefreshJob
+	// settings and endpoint are set with mcpOpts.live.
+	settings *settings.Service
+	endpoint *mcpserver.Endpoint
 }
 
 type mcpOpts struct {
 	disabled bool
 	limiter  *mcpserver.Limiter
 	maxBytes int64
+	// live puts the settings service and the live endpoint (the mcp group of
+	// ADR-0066) in front of the API, with the limiter on now.
+	live bool
+	now  func() time.Time
 }
 
 var mcpNow = time.Date(2026, 11, 15, 10, 0, 0, 0, time.UTC)
@@ -86,7 +94,17 @@ func newMCPFixture(t *testing.T, o mcpOpts) *mcpFixture {
 	}
 	f.srv = httpapi.New(config.HTTP{MaxBodyBytes: 1 << 20, ShutdownTimeout: time.Second}, slog.New(slog.DiscardHandler),
 		httpapi.WithAuthenticators(httpapi.NewTokenAuth(parts.tokens)), httpapi.WithAuditRecorder(al, nil))
-	if !o.disabled {
+	if o.live {
+		f.settings, _ = newSettingsRig(t, db, al, nil)
+		f.parts.settings = f.settings
+		msrv, err := mcpserver.NewServer(mcpserver.Options{Caller: mcpserver.InProcess(f.srv.Handler()), Audit: al, Version: "test", Now: clock})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.endpoint = mcpserver.NewEndpoint(msrv, mcpSettings(f.settings.Snapshot().Config().MCP), o.now)
+		f.parts.mcp = f.endpoint
+		t.Cleanup(bindMCP(f.settings, f.endpoint, slog.New(slog.DiscardHandler)))
+	} else if !o.disabled {
 		msrv, err := mcpserver.NewServer(mcpserver.Options{Caller: mcpserver.InProcess(f.srv.Handler()), Audit: al, Version: "test", Now: clock})
 		if err != nil {
 			t.Fatal(err)

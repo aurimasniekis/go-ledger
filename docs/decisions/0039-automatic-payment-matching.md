@@ -18,11 +18,16 @@ operator decision covers; they are listed for the operator under Consequences.
 > (short only), booked, exactly one candidate transaction and one candidate occurrence, nothing already assigned.
 > An **undone** plan no longer widens either window, and a plan revision moves the window with its planned date.
 > The store reads the active plan's planned date inside the write transaction, like the tolerance, so
-> `matches.CheckAutoPlanned` holds whatever the plan decided. Its refusal is `ErrAutoDate`, whose message names the
-> due-date window only in general terms and does not give the distances. The engine's reason text is where the distances
-> appear: a confirmation made through the planned window says "N days from the planned date of its deferral plan", and a
-> failed date check reads "date_outside_window (N days from the due date, M from the planned date)". Two transactions, one near the due date and one near the planned date, make the
-> occurrence ambiguous and are only suggested.
+> `matches.CheckAutoPlanned` holds whatever the plan decided. Its refusal is `ErrAutoDate`, whose message names both
+> windows in general terms, the due date and an active plan's planned date, and gives no distances. The engine's reason
+> text is where the distances appear: a confirmation made through the planned window says "N days from the planned date
+> of its deferral plan", and a failed date check quotes in full `automatic match not confirmed: date_outside_window (N
+> days from the due date, M from the planned date; at most 3); description similarity S/100 (a hint only)`, where the
+> planned-date part appears only when the occurrence has an active plan. The quoted reason is exact when the date is the only
+> failed safeguard. When other safeguards also failed, their codes are joined before and after the date part in the fixed
+> order of `Checks.Failed` (amount and pending before it; several transactions, several occurrences and an existing open
+> match after it). Two transactions, one near the due date and one near the planned date, make the occurrence ambiguous and
+> are only suggested.
 
 ## Context
 

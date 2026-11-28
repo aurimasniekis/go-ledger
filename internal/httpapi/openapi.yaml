@@ -2155,14 +2155,28 @@ paths:
       x-ledger-access: commitments:read
       summary: List payment matches
       description: |
-        Matches between bank transactions and occurrences (ADR-0035), ordered
-        by ID (creation order), each with the bank fact it refers to and its
-        history. Filter by transaction_id, occurrence_id, state or origin
-        (repeat a filter for any of several values).
+        Matches between bank transactions and occurrences (ADR-0035), each
+        with the bank fact it refers to and its history. Filter by
+        transaction_id, occurrence_id, state or origin (repeat a filter for
+        any of several values). Ordered by ID (creation order, oldest first)
+        unless order says otherwise: order=-updated_at lists the most
+        recently decided or changed match first (for state rejected or
+        reversed, which are final, that is newest closed first) and
+        order=updated_at the least recent first. Ties on the update time
+        break by ID in the same direction, and paging is by keyset, so a
+        walk neither skips nor repeats a match that is not itself changed
+        meanwhile. A cursor is valid only with the same order and filters.
       tags: [payment-matches]
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
+        - name: order
+          in: query
+          description: The list order; the default is id (creation order).
+          schema:
+            type: string
+            enum: [id, updated_at, "-updated_at"]
+            default: id
         - $ref: "#/components/parameters/CategoryFilter"
         - $ref: "#/components/parameters/LabelFilter"
         - name: transaction_id
@@ -3890,7 +3904,8 @@ paths:
         comes from. They are never writable through the API. Secrets, secret-file
         paths and application identifiers are shown as set or unset only. The
         fixed policy constants (matching windows, outbox limits, refresh budget)
-        are code, not configuration, and are not listed.
+        are code, not configuration, and are not listed. PATCH and DELETE on
+        this path answer 405 with `Allow: GET`.
       tags: [settings]
       responses:
         "200":

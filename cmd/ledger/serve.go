@@ -156,7 +156,14 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// here on cfg is the effective configuration.
 	settingsSvc, err := settings.Open(ctx, res, settingsstore.New(db, auditLog, nil, nil), settings.Options{})
 	if err != nil {
-		log.Error("invalid stored settings", "error", err.Error())
+		// An invalid stored layer (for example after an upgrade tightened a
+		// rule) is fixed on the host: name the command (ADR-0066 point 11).
+		var ce *config.Error
+		if errors.As(err, &ce) {
+			log.Error("invalid stored settings", "error", err.Error(), "fix", recoveryHint(err))
+		} else {
+			log.Error("cannot read the stored settings", "error", err.Error())
+		}
 		return 1
 	}
 	cfg = settingsSvc.Snapshot().Config()
@@ -244,19 +251,20 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// Automatic payment matching (X2, ADR-0039): after every bank refresh that
 	// stored something, and on request through the API.
 	parts.matching = newMatcher(db, auditLog, parts.matches, zone.Zone(), nil, log)
+	// The MCP tools run through the API's own routes, so they share its
+	// validation, grants and token-write audit (ADR-0038). The endpoint is
+	// always built: the mcp settings group switches it and changes its limits
+	// while the server runs (ADR-0066).
+	msrv, err := mcpserver.NewServer(mcpserver.Options{Caller: mcpserver.InProcess(srv.Handler()), Audit: auditLog, Version: version, Log: log})
+	if err != nil {
+		log.Error("cannot build the MCP server", "error", err.Error())
+		_ = ln.Close()
+		return 1
+	}
+	mcpEndpoint := mcpserver.NewEndpoint(msrv, mcpSettings(cfg.MCP), nil)
+	parts.mcp = mcpEndpoint
+	defer bindMCP(settingsSvc, mcpEndpoint, log)()
 	if cfg.MCP.Enabled {
-		// The MCP tools run through the API's own routes, so they share its
-		// validation, grants and token-write audit (ADR-0038).
-		msrv, err := mcpserver.NewServer(mcpserver.Options{Caller: mcpserver.InProcess(srv.Handler()), Audit: auditLog, Version: version, Log: log})
-		if err != nil {
-			log.Error("cannot build the MCP server", "error", err.Error())
-			_ = ln.Close()
-			return 1
-		}
-		parts.mcp = mcpserver.Handler(msrv, mcpserver.HandlerOptions{
-			Limiter:         mcpserver.NewLimiter(cfg.MCP.RequestsPerMinute, cfg.MCP.Burst, nil),
-			MaxRequestBytes: cfg.MCP.MaxRequestBytes,
-		})
 		log.Info("MCP endpoint enabled", "path", httpapi.MCPPath, "requests_per_minute", cfg.MCP.RequestsPerMinute)
 	} else {
 		log.Info("MCP endpoint disabled")
@@ -330,8 +338,9 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 			Log: log, Meter: app, Interval: cfg.Banking.Refresh.Interval, MaxBackoff: cfg.Banking.Refresh.MaxBackoff, StaleAfter: cfg.Banking.StaleAfter,
 		})
 	}
+	bankTimeout, bankGrace := refreshBudget(cfg.HTTP.WriteTimeout)
 	connSvc := &bankconnect.Service{Facts: facts, Providers: providerMap(bankProviders), Engine: engine, Audit: auditLog, RedirectURL: cfg.Banking.RedirectURL,
-		ConsentTTL: cfg.Banking.ConsentTTL, StaleAfter: cfg.Banking.StaleAfter, Log: log, RefreshTimeout: refreshTimeout(cfg.HTTP.WriteTimeout), RefreshCooldown: cfg.Banking.Refresh.RequestCooldown}
+		ConsentTTL: cfg.Banking.ConsentTTL, StaleAfter: cfg.Banking.StaleAfter, Log: log, RefreshTimeout: bankTimeout, RefreshStartGrace: bankGrace, RefreshCooldown: cfg.Banking.Refresh.RequestCooldown}
 	if sched != nil {
 		connSvc.Schedule = sched.Status
 	}
@@ -530,6 +539,19 @@ func refreshTimeout(write time.Duration) time.Duration {
 		return 0
 	}
 	return max(write-5*time.Second, time.Second)
+}
+
+// refreshBudget splits refreshTimeout between the wait for a bank refresh and
+// the start grace that bankconnect adds after it (RefreshStartGrace), so the
+// two together never exceed refreshTimeout: the grace is the default 2s, but
+// at most half the budget, which keeps the margin for small write timeouts.
+func refreshBudget(write time.Duration) (timeout, grace time.Duration) {
+	total := refreshTimeout(write)
+	if total == 0 {
+		return 0, 0
+	}
+	grace = min(bankconnect.DefaultRefreshStartGrace, total/2)
+	return total - grace, grace
 }
 
 // auditLog is what the API needs of the audit log: a writer for changes and a

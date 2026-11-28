@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
+	"github.com/aurimasniekis/go-ledger/internal/httpapi"
 	"github.com/aurimasniekis/go-ledger/pkg/ledgerclient"
 )
 
@@ -307,5 +310,110 @@ func TestOpenWorldHintMarksProviderTools(t *testing.T) {
 	}
 	if seen != len(want) {
 		t.Errorf("found %d provider tools, want %d", seen, len(want))
+	}
+}
+
+// SetLimits changes rate and burst for the next request and keeps what a key
+// has already used: no refund, no new full bucket.
+func TestLimiterSetLimitsKeepsBuckets(t *testing.T) {
+	now := time.Unix(1000, 0)
+	l := NewLimiter(60, 3, func() time.Time { return now })
+	for i := 0; i < 3; i++ {
+		if ok, _ := l.Allow("a"); !ok {
+			t.Fatalf("request %d refused", i)
+		}
+	}
+	if ok, _ := l.Allow("a"); ok {
+		t.Fatal("a fourth request was allowed")
+	}
+	l.SetLimits(60, 10) // a bigger burst does not refill the bucket
+	if ok, _ := l.Allow("a"); ok {
+		t.Error("raising the burst refunded tokens")
+	}
+	now = now.Add(2 * time.Second) // two tokens at the old rate
+	l.SetLimits(6000, 10)          // the faster rate applies from now on
+	for i := 0; i < 2; i++ {
+		if ok, _ := l.Allow("a"); !ok {
+			t.Errorf("request %d after the rate rose was refused", i)
+		}
+	}
+	if ok, _ := l.Allow("a"); ok {
+		t.Error("raising the rate refunded tokens")
+	}
+	now = now.Add(50 * time.Millisecond) // five tokens at the new rate
+	for i := 0; i < 5; i++ {
+		if ok, _ := l.Allow("a"); !ok {
+			t.Errorf("request %d at the new rate was refused", i)
+		}
+	}
+	now = now.Add(time.Hour)
+	l.SetLimits(60, 2) // a smaller burst caps a full bucket
+	if ok, _ := l.Allow("a"); !ok {
+		t.Fatal("refused")
+	}
+	if ok, _ := l.Allow("a"); !ok {
+		t.Fatal("refused")
+	}
+	if ok, _ := l.Allow("a"); ok {
+		t.Error("the bucket was not capped at the new burst")
+	}
+}
+
+// The order argument of list_payment_matches is the enum the API documents for
+// GET /payment-matches: the same values, and every matches list order is one.
+func TestPaymentMatchOrderEnumMatchesOpenAPI(t *testing.T) {
+	raw, err := httpapi.OpenAPIJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]struct {
+			Get struct {
+				Parameters []struct {
+					Name   string `json:"name"`
+					Schema struct {
+						Enum []string `json:"enum"`
+					} `json:"schema"`
+				} `json:"parameters"`
+			} `json:"get"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var documented []string
+	for _, p := range doc.Paths["/payment-matches"].Get.Parameters {
+		if p.Name == "order" {
+			documented = p.Schema.Enum
+		}
+	}
+	var tool Tool
+	for _, tl := range Tools() {
+		if tl.Name == "list_payment_matches" {
+			tool = tl
+		}
+	}
+	props, _ := tool.Schema["properties"].(map[string]any)
+	order, _ := props["order"].(map[string]any)
+	var mine []string
+	for _, v := range order["enum"].([]any) {
+		mine = append(mine, v.(string))
+	}
+	if len(documented) == 0 {
+		t.Fatal("GET /payment-matches documents no order enum")
+	}
+	slices.Sort(mine)
+	slices.Sort(documented)
+	if !slices.Equal(mine, documented) {
+		t.Errorf("list_payment_matches order enum %v, openapi.yaml has %v", mine, documented)
+	}
+	for _, o := range []matches.ListOrder{matches.OrderUpdatedAsc, matches.OrderUpdatedDesc} {
+		if !slices.Contains(mine, string(o)) {
+			t.Errorf("list order %q is not in the tool's order enum %v", o, mine)
+		}
+	}
+	// The wire name of the default (creation) order is "id", not the empty ListOrder.
+	if !slices.Contains(mine, "id") {
+		t.Errorf("the default order is not in the tool's order enum %v", mine)
 	}
 }

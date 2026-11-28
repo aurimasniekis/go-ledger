@@ -30,6 +30,22 @@ func NewLimiter(perMinute, burst int, now func() time.Time) *Limiter {
 	return &Limiter{rate: float64(perMinute) / 60, burst: float64(burst), now: now, buckets: map[string]*bucket{}}
 }
 
+// SetLimits changes the rate and burst for the next request. A key's tokens
+// are kept, capped at the new burst, so a change neither refunds nor takes
+// away what a token has already used.
+func (l *Limiter) SetLimits(perMinute, burst int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	for _, b := range l.buckets {
+		// Settle the refill at the old rate before the rate changes.
+		b.tokens = min(l.burst, b.tokens+now.Sub(b.at).Seconds()*l.rate)
+		b.at = now
+		b.tokens = min(b.tokens, float64(burst))
+	}
+	l.rate, l.burst = float64(perMinute)/60, float64(burst)
+}
+
 // Allow takes one token for key. When none is left it returns false and how
 // long until one is.
 func (l *Limiter) Allow(key string) (ok bool, retryAfter time.Duration) {

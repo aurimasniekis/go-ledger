@@ -46,6 +46,10 @@ const (
 	// may be a URL with a token in it.
 	SettingsUpdated Action = "settings.updated"
 	SettingsReset   Action = "settings.reset"
+	// SettingsShown is "ledger settings show" on the host: the stored layer
+	// was read. The target is the group, or "*" for every group. Details:
+	// group. Never a value.
+	SettingsShown Action = "settings.shown"
 
 	// Payment matches (X1, ADR-0035). The target is the match. Details:
 	// occurrence_id, transaction_id, origin, from (the state before; none
@@ -264,6 +268,7 @@ var Definitions = map[Action][]Field{
 	ReportingTimezoneChanged: {f("from"), f("to")},
 	SettingsUpdated:          {f("group"), f("fields")},
 	SettingsReset:            {f("group"), f("fields")},
+	SettingsShown:            {f("group")},
 
 	CommitmentCreated: {f("kind"), f("currency")},
 	CommitmentUpdated: {f("fields")},

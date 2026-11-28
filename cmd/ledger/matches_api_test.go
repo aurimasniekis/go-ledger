@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -285,6 +287,7 @@ func TestPaymentMatchAPI(t *testing.T) {
 	}
 
 	// Reverse: the occurrence reopens with its earlier status.
+	f.now = f.now.Add(time.Hour)
 	rec = f.do("POST", base+"/reverse", `{"reason":"returned by the bank","version":2}`, admin)
 	if rec.Code != 200 || decodeMatch(t, rec.Body.Bytes()).State != "reversed" {
 		t.Fatalf("reverse: %d %s", rec.Code, rec.Body.String())
@@ -301,12 +304,75 @@ func TestPaymentMatchAPI(t *testing.T) {
 		t.Fatalf("match September: %d %s", rec.Code, rec.Body.String())
 	}
 	sepMatch := decodeMatch(t, rec.Body.Bytes())
+	f.now = f.now.Add(time.Hour)
 	if rec := f.do("POST", "/api/v1/payment-matches/"+sepMatch.ID+"/unmatch", `{"reason":"wrong month"}`, with(admin, "If-Match", `"1"`)); rec.Code != 200 ||
 		decodeMatch(t, rec.Body.Bytes()).State != "rejected" {
 		t.Errorf("unmatch: %d %s", rec.Code, rec.Body.String())
 	}
 	if o := f.getOccurrence(t, sep); o.Payment.Status != "overdue" {
 		t.Errorf("September after unmatch: %+v", o.Payment)
+	}
+
+	// The Closed list order: newest closed first, paged by keyset. The three
+	// closed matches were closed in this order: the model suggestion, the
+	// reversed rent match, then the September match.
+	type closedPage struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+		NextCursor *string `json:"next_cursor"`
+	}
+	walk := func(order string, limit int) (ids []string, pages int) {
+		cursor := ""
+		for range 5 {
+			path := "/api/v1/payment-matches?state=rejected&state=reversed&limit=" + strconv.Itoa(limit) + order + cursor
+			rec := f.do("GET", path, "", reader)
+			if rec.Code != 200 {
+				t.Fatalf("closed list %s: %d %s", order, rec.Code, rec.Body.String())
+			}
+			var p closedPage
+			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+				t.Fatal(err)
+			}
+			pages++
+			for _, it := range p.Items {
+				ids = append(ids, it.ID)
+			}
+			if p.NextCursor == nil {
+				return ids, pages
+			}
+			cursor = "&cursor=" + *p.NextCursor
+		}
+		t.Fatalf("closed list %s does not end", order)
+		return nil, 0
+	}
+	newest := []string{sepMatch.ID, m.ID, sug.Match.ID}
+	for _, limit := range []int{1, 2, 10} {
+		if got, _ := walk("&order=-updated_at", limit); !slices.Equal(got, newest) {
+			t.Errorf("newest first, limit %d: %v, want %v", limit, got, newest)
+		}
+		if got, _ := walk("&order=updated_at", limit); !slices.Equal(got, []string{newest[2], newest[1], newest[0]}) {
+			t.Errorf("oldest update first, limit %d: %v", limit, got)
+		}
+	}
+	if got, pages := walk("&order=-updated_at", 1); pages != 3 || len(got) != 3 {
+		t.Errorf("one per page: %d pages %v", pages, got)
+	}
+	if got, _ := walk("&order=id", 2); !slices.IsSorted(got) || len(got) != 3 {
+		t.Errorf("order=id is creation order: %v", got)
+	}
+	if rec := f.do("GET", "/api/v1/payment-matches?order=newest", "", reader); rec.Code != 400 || errFields(t, rec.Body.Bytes()) != "order" {
+		t.Errorf("unknown order: %d %s", rec.Code, rec.Body.String())
+	}
+	// A cursor belongs to its order: it is refused with another.
+	first := f.do("GET", "/api/v1/payment-matches?state=rejected&state=reversed&limit=1&order=-updated_at", "", reader)
+	var fp closedPage
+	_ = json.Unmarshal(first.Body.Bytes(), &fp)
+	if fp.NextCursor == nil {
+		t.Fatal("no cursor on the first page")
+	}
+	if rec := f.do("GET", "/api/v1/payment-matches?state=rejected&state=reversed&limit=1&order=updated_at&cursor="+*fp.NextCursor, "", reader); rec.Code != 400 || errFields(t, rec.Body.Bytes()) != "cursor" {
+		t.Errorf("cursor of another order: %d %s", rec.Code, rec.Body.String())
 	}
 
 	// Bank text needs banking:read: an administrator sees it; a read-only user
@@ -370,6 +436,100 @@ func TestPaymentMatchAPI(t *testing.T) {
 			if a, _ := l["action"].(string); strings.HasPrefix(a, "payment_match.") && strings.Contains(fmt.Sprint(l), secret) {
 				t.Errorf("audit line carries %q: %v", secret, l)
 			}
+		}
+	}
+}
+
+// TestMatchOrderTieBreakAtOneInstant closes three matches at one instant, so
+// their update times tie, and walks the closed list one page at a time in both
+// updated orders. Ties break by ID in the order's direction: a walk returns
+// every match once, in strict ID order, however the pages fall.
+func TestMatchOrderTieBreakAtOneInstant(t *testing.T) {
+	f := newAPIFixture(t)
+	f.now = time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	admin := map[string]string{"X-Test-User": f.ids["alice"]}
+	reader := map[string]string{"X-Test-User": f.ids["bob"]}
+	bank := importFakeBank(t, f)
+	rentTx := bank.tx(t, "RENT 2026-10")
+	rentID := f.createCommitmentAt(t, earlier, `{"name":"Rent","kind":"service","amount":{"amount":"800.00","currency":"EUR"},"schedule":{"version":1,"frequency":"monthly","interval":1,"day":2},"start_date":"2026-01-01"}`)
+
+	// Three confirmed matches of one transaction to three occurrences.
+	var ids []string
+	var versions []int64
+	for _, c := range []struct{ month, amount string }{{"2026-08", "200.00"}, {"2026-09", "300.00"}, {"2026-10", "300.00"}} {
+		occ := f.occurrences(t, "month="+c.month+"&commitment_id="+rentID, "alice").Items[0].ID
+		body := fmt.Sprintf(`{"transaction_id":%q,"occurrence_id":%q,"amount":{"amount":%q,"currency":"EUR"}}`, string(rentTx.ID), occ, c.amount)
+		rec := f.do("POST", "/api/v1/payment-matches", body, admin)
+		if rec.Code != 201 {
+			t.Fatalf("match %s: %d %s", c.month, rec.Code, rec.Body.String())
+		}
+		m := decodeMatch(t, rec.Body.Bytes())
+		ids = append(ids, m.ID)
+		versions = append(versions, m.Version)
+	}
+
+	// Close all three at the same instant: unmatching is final for each.
+	f.now = f.now.Add(time.Hour)
+	for i, id := range ids {
+		rec := f.do("POST", "/api/v1/payment-matches/"+id+"/unmatch", `{"reason":"tie test"}`, map[string]string{"X-Test-User": f.ids["alice"], "If-Match": fmt.Sprintf(`"%d"`, versions[i])})
+		if rec.Code != 200 || decodeMatch(t, rec.Body.Bytes()).State != "rejected" {
+			t.Fatalf("unmatch %s: %d %s", id, rec.Code, rec.Body.String())
+		}
+	}
+	// The update times really tie.
+	var updated []time.Time
+	for _, id := range ids {
+		rec := f.do("GET", "/api/v1/payment-matches/"+id, "", reader)
+		var u struct {
+			UpdatedAt time.Time `json:"updated_at"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &u); err != nil {
+			t.Fatal(err)
+		}
+		updated = append(updated, u.UpdatedAt)
+	}
+	if !slices.Equal(updated, []time.Time{updated[0], updated[0], updated[0]}) || !updated[0].Equal(f.now) {
+		t.Fatalf("update times do not tie at %v: %v", f.now, updated)
+	}
+
+	type page struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+		NextCursor *string `json:"next_cursor"`
+	}
+	walk := func(order string, limit int) []string {
+		var got []string
+		cursor := ""
+		for range 10 {
+			rec := f.do("GET", "/api/v1/payment-matches?state=rejected&limit="+strconv.Itoa(limit)+"&order="+order+cursor, "", reader)
+			if rec.Code != 200 {
+				t.Fatalf("walk %s limit %d: %d %s", order, limit, rec.Code, rec.Body.String())
+			}
+			var p page
+			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+				t.Fatal(err)
+			}
+			for _, it := range p.Items {
+				got = append(got, it.ID)
+			}
+			if p.NextCursor == nil {
+				return got
+			}
+			cursor = "&cursor=" + *p.NextCursor
+		}
+		t.Fatalf("walk %s limit %d does not end", order, limit)
+		return nil
+	}
+	asc := slices.Sorted(slices.Values(ids))
+	desc := slices.Clone(asc)
+	slices.Reverse(desc)
+	for _, limit := range []int{1, 2, 10} {
+		if got := walk("updated_at", limit); !slices.Equal(got, asc) {
+			t.Errorf("updated_at, limit %d: %v, want strict ID order %v", limit, got, asc)
+		}
+		if got := walk("-updated_at", limit); !slices.Equal(got, desc) {
+			t.Errorf("-updated_at, limit %d: %v, want strict ID order %v", limit, got, desc)
 		}
 	}
 }

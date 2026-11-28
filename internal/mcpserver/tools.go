@@ -252,6 +252,7 @@ func matchTools() []Tool {
 				"origin":         map[string]any{"type": "array", "items": enum("", matches.Origins()), "description": "Only these origins."},
 				"occurrence_id":  map[string]any{"type": "array", "items": idArg("occurrence"), "description": "Only matches of these occurrences."},
 				"transaction_id": map[string]any{"type": "array", "items": idArg("bank transaction"), "description": "Only matches of these bank transactions."},
+				"order":          map[string]any{"type": "string", "enum": []any{"id", string(matches.OrderUpdatedAsc), string(matches.OrderUpdatedDesc)}, "description": "id (default): creation order, oldest first. -updated_at: most recently decided or changed first (newest closed first for rejected and reversed). updated_at: least recent first. A cursor is valid only with the same order."},
 			}), "matches whose bank transaction is")),
 		},
 		{

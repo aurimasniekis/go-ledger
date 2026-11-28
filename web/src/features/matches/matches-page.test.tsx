@@ -1271,6 +1271,7 @@ describe('the Closed list: rejected and reversed matches, read only', () => {
     expect(new Set(names).size).toBe(2) // each card's control says which transaction it is
     const get = calls.find((c) => c.method === 'GET' && c.path.endsWith('/payment-matches') && c.query.getAll('state').length === 2)!
     expect(get.query.getAll('state')).toEqual(['rejected', 'reversed'])
+    expect(get.query.get('order')).toBe('-updated_at') // newest closed first, the server's order
   })
 
   it('filters by outcome and origin on the server, and pages with Load more', async () => {
@@ -1289,9 +1290,9 @@ describe('the Closed list: rejected and reversed matches, read only', () => {
     await user.click(await screen.findByRole('button', { name: 'Load more' }))
     await waitFor(() => expect(seen.some((q) => q.includes('cursor=c2'))).toBe(true))
     await user.selectOptions(screen.getByLabelText('Outcome'), 'reversed')
-    await waitFor(() => expect(seen.some((q) => q === 'state=reversed')).toBe(true))
+    await waitFor(() => expect(seen.some((q) => q === 'state=reversed&order=-updated_at')).toBe(true))
     await user.selectOptions(screen.getByLabelText('Origin'), 'user')
-    await waitFor(() => expect(seen.some((q) => q === 'state=reversed&origin=user')).toBe(true))
+    await waitFor(() => expect(seen.some((q) => q === 'state=reversed&origin=user&order=-updated_at')).toBe(true))
   })
 
   it('says so when nothing is closed, and when filters hide everything', async () => {

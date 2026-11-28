@@ -78,6 +78,23 @@ describe('Outlook page', () => {
     expect(calls.find((c) => c.path === PATH)!.query.toString()).toBe('')
   })
 
+  it('says a missed plan with only a fee unpaid has no outstanding principal, keeping the server zero', async () => {
+    const base = outlook()
+    const feeOnly = outlook({
+      currencies: [
+        { ...base.currencies[0]!, planned_outflows: { total: eur('5.00'), deferred_in: eur('0.00'), deferred_beyond: eur('0.00'), adjustments: eur('5.00'), missed_count: 1, missed_outstanding: eur('0.00') } },
+        { ...base.currencies[1]!, planned_outflows: { total: gbp('0.00'), deferred_in: gbp('0.00'), deferred_beyond: gbp('0.00'), adjustments: gbp('0.00') } },
+      ],
+    })
+    responder = () => ({ status: 200, json: feeOnly })
+    renderApp('/outlook')
+    const e = within(await screen.findByTestId('outlook-EUR'))
+    expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('1 plan missed')
+    expect(e.getByTestId('outlook-planned-missed').nextElementSibling).toHaveTextContent('0.00 EUR')
+    expect(e.getByTestId('outlook-planned-missed-hint')).toHaveTextContent('No principal is outstanding: only a planned fee is unpaid.')
+    expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('outstanding principal of it')
+  })
+
   it('shows planned outflows beside, never instead of, what is still due: deferred in, deferred beyond and fees in words', async () => {
     const base = outlook()
     const withPlans = outlook({
@@ -96,6 +113,7 @@ describe('Outlook page', () => {
     expect(e.getByTestId('outlook-planned-heading').nextElementSibling?.tagName).toBe('DD')
     expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('2 plans missed')
     expect(e.getByTestId('outlook-planned-missed').nextElementSibling).toHaveTextContent('30.00 EUR')
+    expect(e.queryByTestId('outlook-planned-missed-hint')).toBeNull()
     expect(e.getByText('Planned to be paid through November 2026').nextElementSibling).toHaveTextContent('205.00 EUR')
     expect(e.getByTestId('outlook-planned-deferred-in')).toHaveTextContent('of which deferred in: still due, planned in a later month than its own')
     expect(e.getByTestId('outlook-planned-deferred-in').nextElementSibling).toHaveTextContent('100.00 EUR')

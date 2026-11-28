@@ -118,6 +118,9 @@ func TestPaymentMatchRequests(t *testing.T) {
 	if _, err := c.ListPaymentMatches(ctx, PaymentMatchFilter{States: []string{MatchSuggested}, Origins: []string{OriginModel, OriginAutoRule}}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := c.ListPaymentMatches(ctx, PaymentMatchFilter{States: []string{"rejected"}, Order: "-updated_at"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := c.CreatePaymentMatch(ctx, NewPaymentMatch{TransactionID: "t1", OccurrenceID: "o1", Amount: Money{Amount: "8.00", Currency: "EUR"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +150,7 @@ func TestPaymentMatchRequests(t *testing.T) {
 	}
 	want := []string{
 		"GET /api/v1/payment-matches origin=model_suggestion&origin=auto_rule&state=suggested if-match= null",
+		"GET /api/v1/payment-matches order=-updated_at&state=rejected if-match= null",
 		`POST /api/v1/payment-matches  if-match= {"amount":{"amount":"8.00","currency":"EUR"},"occurrence_id":"o1","transaction_id":"t1"}`,
 		`POST /api/v1/payment-matches/m1/confirm  if-match="1" {"allow_overpayment":true}`,
 		`POST /api/v1/payment-matches/m1/correct  if-match="2" {"amount":{"amount":"9.00","currency":"EUR"}}`,
