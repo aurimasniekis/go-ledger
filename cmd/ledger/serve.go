@@ -58,6 +58,10 @@ type serveEnv struct {
 	ManagementListening func(net.Addr)
 	// PulseDial replaces the Pulse connection in tests.
 	PulseDial outbox.Dialer
+	// PulseDialFor, in tests, builds the Pulse connection from the settings
+	// it would use, so a test can see what a live change reconnects with.
+	// PulseDial wins when both are set.
+	PulseDialFor func(pulsebus.Config) outbox.Dialer
 }
 
 // runServe implements "ledger serve": load the configuration, set up logging,
@@ -94,7 +98,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// Everything that is logged or returned in an error from here on passes
 	// through the redactor, which knows the configured secrets.
 	eb := cfg.Banking.EnableBanking
-	redact.Default().Add(cfg.KEK.Value, eb.App.PrivateKey, eb.Developer.PrivateKey, eb.App.AppID, eb.Developer.AppID, cfg.Auth.OIDC.ClientSecret)
+	redact.Default().Add(cfg.KEK.Value, eb.App.PrivateKey, eb.Developer.PrivateKey, eb.App.AppID, eb.Developer.AppID, cfg.Auth.OIDC.ClientSecret, cfg.Events.Pulse.Creds)
 	for _, p := range decisionProviderNames {
 		redact.Default().Add(cfg.Decisions.APIKey(p))
 	}
@@ -239,6 +243,15 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		ui = web.Assets()
 	}
 	app := metrics.NewApp(version)
+	// The pulse group is live (ADR-0066 point 16): the outbox switch and the
+	// publisher follow the settings, reconnecting when a connection setting
+	// or the credentials change.
+	pulseDial := env.PulseDialFor
+	if env.PulseDial != nil {
+		pulseDial = func(pulsebus.Config) outbox.Dialer { return env.PulseDial }
+	}
+	pulse := newPulseLive(db, ob, log, app, pulseDial)
+	defer bindPulse(settingsSvc, pulse)()
 	ready := health.NewReadiness(log)
 	// Per D17, readiness gates only on the database; optional integrations belong on a
 	// status endpoint, never here.
@@ -458,7 +471,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	retentionDone := make(chan struct{})
 	go func() {
 		defer close(retentionDone)
-		outbox.NewRetention(outbox.RetentionConfig{DB: db, Log: log, Meter: app, Publishing: cfg.Events.Pulse.Enabled}).Run(rctx)
+		outbox.NewRetention(outbox.RetentionConfig{DB: db, Log: log, Meter: app, PublishingFunc: pulse.Publishing}).Run(rctx)
 	}()
 	// Alert detectors on a schedule: consent expiry and overdue dates change with
 	// time, not only after a refresh. In-app only unless alerts.channels says
@@ -494,23 +507,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	default:
 		log.Info("exchange rates are disabled; only cached rates are used")
 	}
-	var pulseDone chan struct{}
-	if cfg.Events.Pulse.Enabled {
-		dial := env.PulseDial
-		if dial == nil {
-			dial = pulsebus.Dialer(pulsebus.Config{
-				URL: cfg.Events.Pulse.URL, CredsFile: cfg.Events.Pulse.CredsFile, CAFile: cfg.Events.Pulse.CAFile,
-				Name: cfg.Events.Pulse.Name, Source: cfg.Events.Pulse.Source,
-			})
-		}
-		pub, err := outbox.NewPublisher(outbox.PublisherConfig{DB: db, Dial: dial, Log: log, Meter: app})
-		if err != nil {
-			log.Error("cannot start the event publisher", "error", err.Error())
-		} else {
-			pulseDone = make(chan struct{})
-			go func() { defer close(pulseDone); pub.Run(rctx) }()
-			log.Info("event publishing to Pulse is enabled; events leave this machine", "source", cfg.Events.Pulse.Source)
-		}
+	// Pulse publishing is optional: a problem with it never affects startup or
+	// readiness. An unreadable stored credential leaves it paused (the group
+	// reports it), the same as any other failure to build the connection.
+	if err := pulse.Start(rctx, settingsSvc.Snapshot()); err != nil {
+		log.Warn("Pulse publishing did not start; the pulse settings group reports why", "error", err.Error())
 	}
 	code := 0
 	for i := 0; i < n; i++ {
@@ -550,9 +551,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	if ratesDone != nil {
 		<-ratesDone
 	}
-	if pulseDone != nil {
-		<-pulseDone
-	}
+	pulse.Wait()
 	return code
 }
 

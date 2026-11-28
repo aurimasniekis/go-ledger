@@ -20,6 +20,7 @@ func resolveSecretFiles(c *Config, sources map[string]string, readFile func(stri
 	ps := resolveKEKFile(c, sources, readFile)
 	ps = append(ps, resolveOIDCSecretFile(c, sources, readFile)...)
 	ps = append(ps, resolveDecisionKeyFiles(c, sources, readFile)...)
+	ps = append(ps, resolvePulseFiles(c, sources)...)
 	for _, slot := range []struct {
 		mode string
 		app  *EnableBankingApp

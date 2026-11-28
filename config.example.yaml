@@ -172,16 +172,32 @@ events:
     # API unless a configuration layer sets it.
     url: ""
 
-    # Path of the Pulse .creds file (user JWT and key seed). Required when
-    # events.pulse.enabled is true. Only the path is configuration: the file
-    # is read by the Pulse client, never copied, and its path and content are
-    # never logged.
+    # Secret events.pulse.creds: Content of the Pulse .creds file (user JWT and
+    # key seed). Secret: environment only, never in the YAML file and never a
+    # flag; it can also be written through the settings API (sealed,
+    # write-only). Set this or creds_file; one of them is required when
+    # events.pulse.enabled is true.
+
+    # Path of the Pulse .creds file (user JWT and key seed). Alternative to
+    # the creds variable. Only the path is configuration: the file is read
+    # each time the Pulse client connects, never copied into the database, and
+    # its path and content are never logged. Setting it pins
+    # events.pulse.creds against the settings API.
     # Environment: LEDGER_EVENTS_PULSE_CREDS_FILE  Flag: --events.pulse.creds_file
     # Deployment setting: configuration only; the API shows it read-only.
     creds_file: ""
 
-    # Optional PEM file with an extra CA to trust for the Pulse server, added
-    # to the system roots. Certificate verification is never disabled.
+    # Optional PEM text of an extra CA to trust for the Pulse server, added to
+    # the system roots. Not a secret (a CA certificate is public). Set this or
+    # ca_file. Certificate verification is never disabled.
+    # Environment: LEDGER_EVENTS_PULSE_CA_PEM  Flag: --events.pulse.ca_pem
+    # Runtime setting (group pulse): also changeable through the Management
+    # API unless a configuration layer sets it.
+    ca_pem: ""
+
+    # Path of a PEM file with an extra CA to trust for the Pulse server.
+    # Alternative to ca_pem; it is read each time the Pulse client connects.
+    # Setting it pins events.pulse.ca_pem against the settings API.
     # Environment: LEDGER_EVENTS_PULSE_CA_FILE  Flag: --events.pulse.ca_file
     # Deployment setting: configuration only; the API shows it read-only.
     ca_file: ""

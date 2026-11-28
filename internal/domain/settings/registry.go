@@ -131,8 +131,8 @@ var (
 // registry is every runtime-setting group of ADR-0066 point 8, in a stable
 // order. Bank applications, consents and rules are collections with tables of
 // their own (tasks S7, S9, X2b) and are not groups. Members that later tasks
-// add to the configuration (merchants.enrichment.remote.api_key,
-// events.pulse.creds and ca_pem) join their groups in those tasks.
+// add to the configuration (merchants.enrichment.remote.api_key) join their
+// groups in those tasks.
 var registry = func() []Group {
 	reporting := group("reporting", Singleton, GrantSettings, "reporting", plain("timezone", "currency"))
 	reporting.Members[0].Reclassifies = true
@@ -154,7 +154,7 @@ var registry = func() []Group {
 		group("oidc", Singleton, GrantSettings, "auth.oidc",
 			sensitive("enabled", "name", "issuer", "client_id"), []memberSpec{secret("client_secret")},
 			sensitive("redirect_url", "scopes", "require_2fa", "clock_skew", "provisioning.enabled", "provisioning.role")),
-		group("pulse", Singleton, GrantIntegrations, "events.pulse", sensitive("enabled", "url", "source", "name")),
+		group("pulse", Singleton, GrantIntegrations, "events.pulse", sensitive("enabled", "url", "source", "name"), []memberSpec{secret("creds")}, sensitive("ca_pem")),
 		group("mcp", Singleton, GrantSettings, "mcp", plain("enabled", "requests_per_minute", "burst", "max_request_bytes")),
 		group("logging", Singleton, GrantSettings, "log", plain("level")),
 		// The alert keys (task L6, ADR-0065) arrived after ADR-0066 was

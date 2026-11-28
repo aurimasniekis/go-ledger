@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -47,11 +48,13 @@ type Config struct {
 // Outbox enqueues events. It holds no database handle: every call takes the
 // caller's transaction.
 type Outbox struct {
+	reg   *Registry
+	now   func() time.Time
+	newID func() string
+
+	mu      sync.RWMutex // guards enabled and source, which Configure changes
 	enabled bool
-	reg     *Registry
 	source  string
-	now     func() time.Time
-	newID   func() string
 }
 
 // New validates cfg and returns an Outbox.
@@ -59,9 +62,9 @@ func New(cfg Config) (*Outbox, error) {
 	if cfg.Registry == nil {
 		return nil, errors.New("outbox: a registry is required")
 	}
-	src := strings.TrimSpace(cfg.Source)
-	if src == "" || len(src) > 128 || strings.IndexFunc(src, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
-		return nil, errors.New("outbox: source must be 1-128 printable characters")
+	src, err := checkSource(cfg.Source)
+	if err != nil {
+		return nil, err
 	}
 	o := &Outbox{enabled: cfg.Enabled, reg: cfg.Registry, source: src, now: cfg.Now, newID: cfg.NewID}
 	if o.now == nil {
@@ -71,6 +74,30 @@ func New(cfg Config) (*Outbox, error) {
 		o.newID = logging.NewULID
 	}
 	return o, nil
+}
+
+func checkSource(s string) (string, error) {
+	src := strings.TrimSpace(s)
+	if src == "" || len(src) > 128 || strings.IndexFunc(src, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		return "", errors.New("outbox: source must be 1-128 printable characters")
+	}
+	return src, nil
+}
+
+// Configure changes the recording switch and the source while the outbox is in
+// use (the pulse settings group is live, ADR-0066 point 16). It takes effect
+// for the next Enqueue; a transaction that already enqueued keeps what it
+// wrote. While disabled nothing is recorded, and enabling later never replays
+// what happened while it was off.
+func (o *Outbox) Configure(enabled bool, source string) error {
+	src, err := checkSource(source)
+	if err != nil {
+		return err
+	}
+	o.mu.Lock()
+	o.enabled, o.source = enabled, src
+	o.mu.Unlock()
+	return nil
 }
 
 // Event is one event to enqueue.
@@ -132,7 +159,10 @@ func (o *Outbox) Enqueue(ctx context.Context, tx *sql.Tx, ev Event) (Enqueued, e
 	if len(body) > MaxPayloadBytes {
 		return Enqueued{}, fmt.Errorf("outbox: event %s payload is %d bytes, over the %d byte limit", def.id(), len(body), MaxPayloadBytes)
 	}
-	if !o.enabled {
+	o.mu.RLock()
+	enabled, source := o.enabled, o.source
+	o.mu.RUnlock()
+	if !enabled {
 		return Enqueued{}, nil
 	}
 	now := o.now().UTC()
@@ -140,7 +170,7 @@ func (o *Outbox) Enqueue(ctx context.Context, tx *sql.Tx, ev Event) (Enqueued, e
 	_, err = tx.ExecContext(ctx, `INSERT INTO outbox
 		(id, subject, type, source, occurred_at, payload, next_attempt_at, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, subject, typ, o.source, store.Timestamp{Time: now}, string(body), store.Timestamp{Time: now}, store.Timestamp{Time: now})
+		id, subject, typ, source, store.Timestamp{Time: now}, string(body), store.Timestamp{Time: now}, store.Timestamp{Time: now})
 	if err != nil {
 		return Enqueued{}, fmt.Errorf("outbox: insert %s: %w", subject, err)
 	}
