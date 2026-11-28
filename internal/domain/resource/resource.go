@@ -20,12 +20,16 @@ const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 const IDLength = 26
 
 // NewID returns a new identifier: a ULID (48 bits of millisecond time, then
-// 80 random bits) as 26 upper-case Crockford base32 characters. Identifiers
-// are monotonic within the process, as the ULID specification's monotonic
-// mode describes: two identifiers made in the same millisecond keep their
-// creation order, because the second increments the first one's random part.
-// Listings ordered by ID are therefore creation-ordered and stable to page
-// through. Across processes, order is only to the millisecond.
+// 80 random bits) as 26 upper-case Crockford base32 characters.
+//
+// Identifiers are monotonic within the process, as the ULID specification's
+// monotonic mode describes: within one millisecond each identifier is the
+// previous one plus 1 in its random part, so creation order is kept even when
+// the clock does not advance, or steps back. Fresh random bits start each new
+// millisecond. Across processes, order is only to the millisecond.
+//
+// Because a neighbouring identifier predicts the next one within a
+// millisecond, identifiers must never be used as secrets.
 func NewID() string {
 	mono.Lock()
 	defer mono.Unlock()

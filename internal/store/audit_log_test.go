@@ -108,16 +108,14 @@ func init() {
 }
 
 func TestAuditIDsIncreaseWithinAMillisecond(t *testing.T) {
-	fixed := "01JD3Y4C8V9M2Q7W5R6T0XZZZZ"
-	next := monotonicID(func() string { return fixed })
-	a, b, c := next(), next(), next()
-	if a >= b || b >= c || a != fixed || b != "01JD3Y4C8V9M2Q7W5R6T0Y0000" {
-		t.Errorf("ids %s %s %s", a, b, c)
-	}
-	for _, id := range []string{a, b, c} {
-		if !resource.ValidID(id) {
-			t.Errorf("%s is not a valid ID", id)
+	al := NewAuditLog(openTest(t, tempPath(t), Options{}))
+	prev := ""
+	for i := 0; i < 1000; i++ { // many IDs in one millisecond
+		id := al.newID()
+		if !resource.ValidID(id) || id <= prev {
+			t.Fatalf("id %d: %s after %s", i, id, prev)
 		}
+		prev = id
 	}
 }
 

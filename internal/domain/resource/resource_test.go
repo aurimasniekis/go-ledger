@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -66,6 +67,106 @@ func TestNewIDMonotonic(t *testing.T) {
 		id := NewID()
 		if !ValidID(id) || id <= prev {
 			t.Fatalf("%s after %s", id, prev)
+		}
+		prev = id
+	}
+}
+
+// setMono puts the generator in a known state for one test and restores the
+// previous state when the test ends. A time far in the future makes the real
+// clock look stepped back, so NewID stays in that millisecond.
+func setMono(t *testing.T, ms uint64, entropy [10]byte) {
+	t.Helper()
+	mono.Lock()
+	prev := struct {
+		started bool
+		ms      uint64
+		entropy [10]byte
+	}{mono.started, mono.ms, mono.entropy}
+	mono.started, mono.ms, mono.entropy = true, ms, entropy
+	mono.Unlock()
+	t.Cleanup(func() {
+		mono.Lock()
+		mono.started, mono.ms, mono.entropy = prev.started, prev.ms, prev.entropy
+		mono.Unlock()
+	})
+}
+
+// farFuture is a millisecond time well ahead of the real clock.
+func farFuture() uint64 { return uint64(time.Now().UnixMilli()) + 1<<40 }
+
+func TestNewIDConcurrentCallersAreUniqueAndOrdered(t *testing.T) {
+	const goroutines, per = 8, 5000
+	runs := make([][]string, goroutines)
+	var wg sync.WaitGroup
+	for g := range goroutines {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out := make([]string, per)
+			for i := range out {
+				out[i] = NewID()
+			}
+			runs[g] = out
+		}()
+	}
+	wg.Wait()
+	seen := make(map[string]struct{}, goroutines*per)
+	for g, run := range runs {
+		for i, id := range run {
+			if !ValidID(id) {
+				t.Fatalf("goroutine %d: invalid ID %q", g, id)
+			}
+			if i > 0 && id <= run[i-1] {
+				t.Fatalf("goroutine %d: %s after %s, want increasing", g, id, run[i-1])
+			}
+			if _, dup := seen[id]; dup {
+				t.Fatalf("duplicate ID %s", id)
+			}
+			seen[id] = struct{}{}
+		}
+	}
+}
+
+func TestNewIDOverflowWithinOneMillisecondMovesToNextMillisecond(t *testing.T) {
+	ms := farFuture()
+	var full [10]byte
+	for i := range full {
+		full[i] = 0xFF // the next increment overflows the 80 random bits
+	}
+	setMono(t, ms, full)
+
+	id := NewID()
+	if want := encode(ms+1, [10]byte{}); id[:10] != want[:10] {
+		t.Fatalf("time part of %s, want the millisecond after %d", id, ms)
+	}
+	// Fresh entropy: the random part is not the zero value a reset would give.
+	if id[10:] == encode(ms+1, [10]byte{})[10:] {
+		t.Fatalf("random part of %s was not refreshed", id)
+	}
+	mono.Lock()
+	got := mono.ms
+	mono.Unlock()
+	if got != ms+1 {
+		t.Fatalf("generator at millisecond %d, want %d", got, ms+1)
+	}
+	if next := NewID(); next <= id {
+		t.Fatalf("%s after %s, want increasing", next, id)
+	}
+}
+
+func TestNewIDKeepsIncreasingWhenTheClockStepsBack(t *testing.T) {
+	ms := farFuture() // the real clock is far behind the last millisecond
+	setMono(t, ms, [10]byte{})
+
+	prev := NewID()
+	if want := encode(ms, [10]byte{}); prev[:10] != want[:10] {
+		t.Fatalf("time part of %s, want the last millisecond %d", prev, ms)
+	}
+	for i := 0; i < 1000; i++ {
+		id := NewID()
+		if id <= prev {
+			t.Fatalf("%s after %s with the clock behind, want increasing", id, prev)
 		}
 		prev = id
 	}
