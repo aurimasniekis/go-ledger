@@ -412,6 +412,22 @@ func TestRetentionWithPublishingDisabledFailsLeftoverPendingRows(t *testing.T) {
 	}
 }
 
+func TestRetentionPublishingFuncFollowsTheLiveSwitch(t *testing.T) {
+	e := newPubEnv(t, nil)
+	on := true
+	r := NewRetention(RetentionConfig{DB: e.db, PublishingFunc: func() bool { return on }, Now: func() time.Time { return e.now }})
+	q := e.enqueue(t)
+	r.Pass(context.Background())
+	if row := e.row(t, q.ID); row.State != StatePending {
+		t.Fatalf("publishing on: %+v", row)
+	}
+	on = false
+	r.Pass(context.Background())
+	if row := e.row(t, q.ID); row.State != StateFailed || row.LastError != "publishing disabled" {
+		t.Fatalf("publishing off: %+v", row)
+	}
+}
+
 func TestOutcomeIsRecordedEvenWhenShutdownArrivesAfterPublish(t *testing.T) {
 	e := newPubEnv(t, nil)
 	ctx, cancel := context.WithCancel(context.Background())

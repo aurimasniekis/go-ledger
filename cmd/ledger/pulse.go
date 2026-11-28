@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/outbox"
 	"github.com/aurimasniekis/go-ledger/internal/pulsebus"
@@ -27,6 +28,8 @@ type pulseLive struct {
 	meter outbox.Meter
 	// dial builds the dialer for a connection's settings (a test replaces it).
 	dial func(pulsebus.Config) outbox.Dialer
+	// poll is the publisher's polling interval; zero means its default.
+	poll time.Duration
 
 	mu      sync.Mutex
 	ctx     context.Context // nil until Start: nothing is published before then
@@ -99,7 +102,7 @@ func (p *pulseLive) Apply(_ context.Context, snap *settings.Snapshot) error {
 	if !c.Enabled || p.ctx == nil {
 		return nil
 	}
-	pub, err := outbox.NewPublisher(outbox.PublisherConfig{DB: p.db, Dial: p.dial(want), Log: p.log, Meter: p.meter})
+	pub, err := outbox.NewPublisher(outbox.PublisherConfig{DB: p.db, Dial: p.dial(want), Log: p.log, Meter: p.meter, Poll: p.poll})
 	if err != nil {
 		p.log.Error("cannot start the event publisher", "error", err.Error())
 		return err

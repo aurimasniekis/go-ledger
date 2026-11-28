@@ -3983,7 +3983,7 @@ paths:
         merchant_enrichment: [enabled, url, country, timeout, attribution, store_logo_ref, retention]
         auth: ["password.enabled", "password.min_length", "session.idle_timeout", "session.absolute_timeout", "session.reauth_window", "sign_in.account_max_failures", "sign_in.address_max_failures", "sign_in.window", "sign_in.device_cookie_ttl", require_2fa]
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
-        pulse: [enabled, url, source, name]
+        pulse: [enabled, url, source, name, creds, ca_pem]
         alerts: [channels]
       summary: Change members of a settings group
       description: |
@@ -4067,7 +4067,7 @@ paths:
         merchant_enrichment: [enabled, url, country, timeout, attribution, store_logo_ref, retention]
         auth: ["password.enabled", "password.min_length", "session.idle_timeout", "session.absolute_timeout", "session.reauth_window", "sign_in.account_max_failures", "sign_in.address_max_failures", "sign_in.window", "sign_in.device_cookie_ttl", require_2fa]
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
-        pulse: [enabled, url, source, name]
+        pulse: [enabled, url, source, name, creds, ca_pem]
         alerts: [channels]
       summary: Reset a settings group to its defaults
       description: |
@@ -8080,6 +8080,32 @@ components:
             "name":
               type: string
               description: "Configuration key `events.pulse.name`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            creds:
+              type: string
+              description: "Configuration key `events.pulse.creds`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). Write-only secret: the content of the Pulse .creds file (a non-empty string, at most 64 KiB) sets it, sealed with the key-encryption key; null clears it; never returned. Written, cleared or replaced, it reconnects Pulse at once. A configured value (the environment variable or events.pulse.creds_file) pins it."
+              writeOnly: true
+            creds_set:
+              type: boolean
+              readOnly: true
+              description: Whether a value exists, from any source.
+            creds_set_at:
+              type: [string, "null"]
+              format: date-time
+              readOnly: true
+              description: When the value stored through the API was written; null for a configured value or none.
+            creds_source:
+              type: string
+              enum: [api, environment, dotenv, file]
+              readOnly: true
+              description: Where the value comes from; absent when none is set. A configured value (environment, dotenv, file) pins the secret.
+            creds_state:
+              type: string
+              enum: [ok, unreadable]
+              readOnly: true
+              description: Absent when none is set; unreadable when the stored value does not open with the configured key-encryption key (write it again, or run ledger settings reseal on the host). Publishing stays paused and apply_state is failed with code secret_unreadable until then.
+            ca_pem:
+              type: string
+              description: "Configuration key `events.pulse.ca_pem`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). Optional PEM text of an extra CA to trust for the Pulse server (a public certificate, so it is returned). It must hold at least one PEM certificate. Pinned by events.pulse.ca_file."
     SettingsMcp:
       description: |
         Runtime settings group `mcp` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
