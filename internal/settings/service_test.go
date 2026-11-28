@@ -57,21 +57,34 @@ func (m *memStore) Write(_ context.Context, group string, expected int64, decide
 	if err != nil {
 		return reg.Stored{}, err
 	}
-	if ch.Event == nil {
+	if len(ch.Events) == 0 {
 		return cur, nil
 	}
 	if m.fail != nil {
 		return reg.Stored{}, m.fail
 	}
-	if err := audit.Validate(audit.Event{Action: ch.Event.Action, Actor: ch.Event.Actor, Details: ch.Event.Details, At: t0}); err != nil {
-		return reg.Stored{}, err
+	for _, e := range ch.Events {
+		if err := audit.Validate(audit.Event{Action: e.Action, Actor: e.Actor, Details: e.Details, At: t0}); err != nil {
+			return reg.Stored{}, err
+		}
 	}
-	next := reg.Stored{Name: group, Exists: true, Version: cur.Version + 1, CreatedAt: cur.CreatedAt, UpdatedAt: t0, Values: ch.Values}
+	next := reg.Stored{Name: group, Exists: true, Version: cur.Version + 1, CreatedAt: cur.CreatedAt, UpdatedAt: t0, Values: ch.Values,
+		Secrets: map[string]reg.SealedSecret{}}
 	if !cur.Exists {
 		next.CreatedAt = t0
 	}
+	for k, v := range cur.Secrets {
+		next.Secrets[k] = v
+	}
+	for k, v := range ch.Secrets {
+		if v == nil {
+			delete(next.Secrets, k)
+		} else {
+			next.Secrets[k] = reg.SealedSecret{Sealed: *v, SetAt: t0}
+		}
+	}
 	m.rows[group] = next
-	m.events = append(m.events, *ch.Event)
+	m.events = append(m.events, ch.Events...)
 	return next, nil
 }
 
@@ -100,7 +113,7 @@ func baseConfig(t *testing.T, e env, yaml string) *config.Result {
 
 func open(t *testing.T, base *config.Result, st reg.Store) *Service {
 	t.Helper()
-	s, err := Open(context.Background(), base, st, Options{Now: func() time.Time { return t0 }})
+	s, err := Open(context.Background(), base, st, Options{Now: func() time.Time { return t0 }, KEK: base.Config.KEK.Value})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,44 +248,30 @@ func TestPinnedMembersAreRefused(t *testing.T) {
 	}
 }
 
-// Until their gates exist (S2, S3), sensitive members, secrets and the
-// reporting zone are refused, and a refused secret is never repeated.
+// The reporting zone waits for its reclassification rule (S3). Sensitive
+// members and secrets are written through the service: their gate (recent
+// authentication or the root token, ADR-0066 point 19) is the API's.
 func TestGatedMembersAreRefused(t *testing.T) {
 	ctx := context.Background()
 	st := newMemStore()
 	s := open(t, baseConfig(t, env{}, ""), st)
-	for group, p := range map[string]map[string]json.RawMessage{
-		"oidc":                      patch("client_secret", `"`+sentinel+`"`, "issuer", `"https://id.example.com"`),
-		"banking":                   patch("redirect_url", `"https://ledger.example.com/x"`, "stale_after", `"48h"`),
-		"reporting":                 patch("timezone", `"UTC"`),
-		"decision_providers.openai": patch("api_key", `"`+sentinel+`"`),
-		"decision_tasks.alerts":     patch("enabled", "true"),
-		"auth":                      patch("password.min_length", "16"),
-	} {
-		_, err := s.Update(ctx, admin, group, 1, p)
-		var ve *reg.ValidationError
-		if !errors.As(err, &ve) {
-			t.Errorf("%s: err = %v, want a validation error", group, err)
-			continue
-		}
-		for _, fe := range ve.Fields {
-			if fe.Message != reg.MsgNotWritableYet {
-				t.Errorf("%s: %s: %q", group, fe.Field, fe.Message)
-			}
-		}
-		if strings.Contains(err.Error(), sentinel) {
-			t.Errorf("%s: the error repeats the secret", group)
-		}
+	_, err := s.Update(ctx, admin, "reporting", 1, patch("timezone", `"UTC"`))
+	var ve *reg.ValidationError
+	if !errors.As(err, &ve) || len(ve.Fields) != 1 || ve.Fields[0].Message != reg.MsgNotWritableYet {
+		t.Fatalf("reporting.timezone: err = %v", err)
 	}
 	if len(st.rows) != 0 || len(st.events) != 0 {
 		t.Errorf("a gated write was stored or audited: %v %v", st.rows, st.events)
 	}
-	// An ordinary member next to the gated one in a mixed group works alone.
-	if _, err := s.Update(ctx, admin, "banking", 1, patch("stale_after", `"48h"`)); err != nil {
-		t.Errorf("banking.stale_after: %v", err)
-	}
-	if _, err := s.Update(ctx, admin, "reporting", 1, patch("currency", `"EUR"`)); err != nil {
-		t.Errorf("reporting.currency: %v", err)
+	for group, p := range map[string]map[string]json.RawMessage{
+		"banking":               patch("redirect_url", `"https://ledger.example.com/connections/callback"`, "stale_after", `"48h"`),
+		"decision_tasks.alerts": patch("monthly_requests", "100"),
+		"auth":                  patch("password.min_length", "16"),
+		"reporting":             patch("currency", `"EUR"`),
+	} {
+		if _, err := s.Update(ctx, admin, group, 1, p); err != nil {
+			t.Errorf("%s: %v", group, err)
+		}
 	}
 	// Views never show a secret, even one set in the environment.
 	s2 := open(t, baseConfig(t, env{"LEDGER_AUTH_OIDC_CLIENT_SECRET": sentinel, "LEDGER_DECISIONS_PROVIDERS_OPENAI_API_KEY": sentinel}, ""), newMemStore())

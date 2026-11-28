@@ -207,3 +207,60 @@ func TestCloneCopiesLists(t *testing.T) {
 		t.Error("Clone shares a list with its original")
 	}
 }
+
+// Stored integration secrets (ADR-0066 points 12 and 13): applied with source
+// api unless the environment, the .env file or a *_file key pins them; an
+// unreadable one has no value and its validation problems are set aside
+// instead of failing.
+func TestStoredSecrets(t *testing.T) {
+	const key = "auth.oidc.client_secret"
+	res, err := load(t, okEnv(env{}), nil, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := res.WithStoredLayer(nil, StoredSecrets{Values: map[string]string{key: "stored-secret"}})
+	if err != nil || got.Config.Auth.OIDC.ClientSecret != "stored-secret" || got.Sources[key] != LayerAPI {
+		t.Fatalf("stored secret: %v %q", err, got.Sources[key])
+	}
+	if res.Config.Auth.OIDC.ClientSecret != "" {
+		t.Error("WithStoredLayer changed its receiver")
+	}
+	// Every configured source pins it.
+	for name, c := range map[string]struct {
+		e     env
+		f     files
+		layer string
+	}{
+		"environment": {env{"LEDGER_AUTH_OIDC_CLIENT_SECRET": "env-secret"}, nil, LayerEnvironment},
+		"dotenv":      {env{}, files{".env": "LEDGER_AUTH_OIDC_CLIENT_SECRET=dotenv-secret\n"}, LayerDotenv},
+		"file":        {env{"LEDGER_AUTH_OIDC_CLIENT_SECRET_FILE": "/run/s"}, files{"/run/s": "file-secret\n"}, LayerFile},
+	} {
+		base, err := load(t, okEnv(c.e), c.f, nil, "")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		want := base.Config.Auth.OIDC.ClientSecret
+		got, err := base.WithStoredLayer(nil, StoredSecrets{Values: map[string]string{key: "stored-secret"}})
+		if err != nil || got.Config.Auth.OIDC.ClientSecret != want || want == "" || Layer(got.Sources[key]) != c.layer || !Pinned(got.Sources[key]) {
+			t.Errorf("%s: %v value kept %v source %q", name, err, got != nil && got.Config.Auth.OIDC.ClientSecret == want, got.Sources[key])
+		}
+	}
+	// Unreadable, with OIDC enabled by the stored layer: no value, source
+	// api, the "required" problem set aside.
+	stored := map[string]json.RawMessage{
+		"auth.oidc.enabled": raw("true"), "auth.oidc.issuer": raw(`"https://id.example.com"`), "auth.oidc.client_id": raw(`"ledger"`),
+		"auth.oidc.redirect_url": raw(`"https://ledger.example.com/api/v1/auth/oidc/callback"`),
+	}
+	if _, err := res.WithStoredLayer(stored, StoredSecrets{}); err == nil || !strings.Contains(err.Error(), key) {
+		t.Fatalf("enabled OIDC without a secret: %v", err)
+	}
+	got, err = res.WithStoredLayer(stored, StoredSecrets{Unreadable: []string{key}})
+	if err != nil || got.Config.Auth.OIDC.ClientSecret != "" || got.Sources[key] != LayerAPI || len(got.Unreadable) != 1 || got.Unreadable[0].Key != key {
+		t.Fatalf("unreadable: %v %+v", err, got)
+	}
+	// Names that are not secrets are refused.
+	if _, err := res.WithStoredLayer(nil, StoredSecrets{Values: map[string]string{"auth.oidc.issuer": "x"}, Unreadable: []string{"nope"}}); err == nil ||
+		!strings.Contains(err.Error(), "auth.oidc.issuer") || !strings.Contains(err.Error(), "nope") {
+		t.Errorf("non-secret names: %v", err)
+	}
+}

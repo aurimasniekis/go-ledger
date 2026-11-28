@@ -4,7 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 
+	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
 	"github.com/aurimasniekis/go-ledger/internal/logging"
 )
@@ -15,13 +18,43 @@ import (
 type Access struct {
 	kind  accessKind
 	grant authz.Grant
+	// anyOf: the principal must hold at least one of the first nAny grants
+	// ([RequiresAny]); grant is then unset. An array keeps Access comparable.
+	anyOf [maxAnyOf]authz.Grant
+	nAny  int
 	// recent: a signed-in user must have proved their password within the
 	// re-authentication window (ADR-0026). API tokens are exempt by design.
 	recent bool
 	// enrollment: the route stays reachable for a session confined to
 	// enrolling a second factor (auth.require_2fa, ADR-0030).
 	enrollment bool
+	// root: the sensitive-write gate of ADR-0066 point 19 ([Access.WithRootToken],
+	// [Access.WithSensitiveMembers]).
+	root rootMode
+	// sensitive lists the sensitive members of a members-mode route, keyed
+	// by the value of its path parameter (AnyKey for a route without one).
+	// A pointer keeps Access comparable.
+	sensitive *sensitiveMembers
 }
+
+type sensitiveMembers struct{ byKey map[string][]string }
+
+const maxAnyOf = 4
+
+type rootMode int
+
+const (
+	rootNone rootMode = iota
+	// rootAll: every write on the route is sensitive.
+	rootAll
+	// rootMembers: a write is sensitive when it names (or resets) one of
+	// the route's sensitive members; the handler decides.
+	rootMembers
+)
+
+// AnyKey is the key of [Access.WithSensitiveMembers] for a route whose
+// sensitive members do not depend on a path parameter.
+const AnyKey = "*"
 
 type accessKind int
 
@@ -41,6 +74,24 @@ func Requires(g authz.Grant) Access {
 		panic(fmt.Sprintf("httpapi: route requires unknown grant %q", g.String()))
 	}
 	return Access{kind: accessGrant, grant: g}
+}
+
+// RequiresAny is a route that needs at least one of the grants gs (a write
+// grant also allows reading the same resource). The handler may narrow it
+// further, as the settings routes do with each group's own grant (ADR-0066
+// point 18). OpenAPI's x-ledger-access lists the grants joined by "|".
+func RequiresAny(gs ...authz.Grant) Access {
+	if len(gs) < 2 || len(gs) > maxAnyOf {
+		panic("httpapi: RequiresAny needs two to four grants; use Requires for one")
+	}
+	for _, g := range gs {
+		if !g.Valid() {
+			panic(fmt.Sprintf("httpapi: route requires unknown grant %q", g.String()))
+		}
+	}
+	a := Access{kind: accessGrant, nAny: len(gs)}
+	copy(a.anyOf[:], gs)
+	return a
 }
 
 // Authenticated is a route any signed-in principal may call, whatever its
@@ -88,6 +139,61 @@ func (a Access) WithRecentAuth() Access {
 // RecentAuth reports whether the route requires recent authentication.
 func (a Access) RecentAuth() bool { return a.recent }
 
+// WithRootToken returns a with every write on the route sensitive (ADR-0066
+// point 19): an API token must be the root token of the root account (403
+// root_token_required), a session needs recent authentication (declare
+// [Access.WithRecentAuth] too), and a call through MCP is refused whatever
+// the token. Checked before the handler runs. OpenAPI: x-ledger-root-token:
+// true.
+func (a Access) WithRootToken() Access {
+	a.root = rootAll
+	return a
+}
+
+// WithSensitiveMembers returns a with the sensitive-write gate applied by
+// member (ADR-0066 point 19): a write is sensitive when it names one of the
+// listed members, or a reset removes a stored one, and the handler then calls
+// [Server.SensitiveWrite]. byKey maps the value of the route's path parameter
+// (a settings group) to its sensitive members; [AnyKey] serves a route
+// without one. OpenAPI: x-ledger-root-token: members, and
+// x-ledger-sensitive-members lists them (an object keyed like byKey, or an
+// array for AnyKey). Recent authentication follows the same rule, so
+// x-ledger-recent-auth stays false on such a route.
+func (a Access) WithSensitiveMembers(byKey map[string][]string) Access {
+	a.root = rootMembers
+	m := make(map[string][]string, len(byKey))
+	for k, v := range byKey {
+		m[k] = slices.Clone(v)
+	}
+	a.sensitive = &sensitiveMembers{byKey: m}
+	return a
+}
+
+// RootToken is the route's sensitive-write mode as OpenAPI's
+// x-ledger-root-token documents it: true (every write), "members", or nil.
+func (a Access) RootToken() any {
+	switch a.root {
+	case rootAll:
+		return true
+	case rootMembers:
+		return "members"
+	}
+	return nil
+}
+
+// SensitiveMembers returns a copy of a members-mode route's sensitive
+// members, keyed as given to [Access.WithSensitiveMembers].
+func (a Access) SensitiveMembers() map[string][]string {
+	if a.sensitive == nil {
+		return nil
+	}
+	out := make(map[string][]string, len(a.sensitive.byKey))
+	for k, v := range a.sensitive.byKey {
+		out[k] = slices.Clone(v)
+	}
+	return out
+}
+
 // DuringEnrollment returns a with the route reachable by a session whose user
 // must enrol a second factor first (auth.require_2fa). Every other non-public
 // route refuses such a session with 403 two_factor_enrollment_required. Only
@@ -102,15 +208,44 @@ func (a Access) DuringEnrollment() Access {
 // required enrolment (OpenAPI x-ledger-during-enrollment).
 func (a Access) AllowedDuringEnrollment() bool { return a.enrollment }
 
-// Grant returns the required grant, if the route requires one.
-func (a Access) Grant() (authz.Grant, bool) { return a.grant, a.kind == accessGrant }
+// Grant returns the required grant, if the route requires exactly one. A
+// [RequiresAny] route has none: see [Access.Grants].
+func (a Access) Grant() (authz.Grant, bool) {
+	return a.grant, a.kind == accessGrant && a.nAny == 0
+}
+
+// Grants returns the grants of which the principal must hold one: the one
+// grant of [Requires], the grants of [RequiresAny], or none.
+func (a Access) Grants() []authz.Grant {
+	switch {
+	case a.kind != accessGrant:
+		return nil
+	case a.nAny > 0:
+		return slices.Clone(a.anyOf[:a.nAny])
+	}
+	return []authz.Grant{a.grant}
+}
+
+// allows reports whether p holds one of the route's grants.
+func (a Access) allows(p authz.Principal) bool {
+	for _, g := range a.Grants() {
+		if p.Allows(g) {
+			return true
+		}
+	}
+	return false
+}
 
 // String is the access as documented in OpenAPI's x-ledger-access: the grant
 // ("users:write"), "authenticated" or "public".
 func (a Access) String() string {
 	switch a.kind {
 	case accessGrant:
-		return a.grant.String()
+		parts := make([]string, 0, a.nAny+1)
+		for _, g := range a.Grants() {
+			parts = append(parts, g.String())
+		}
+		return strings.Join(parts, "|")
 	case accessAuthenticated:
 		return "authenticated"
 	case accessPublic:
@@ -196,9 +331,49 @@ func checkAccess(method string, a Access) {
 	if a.kind == accessAuthenticated && !safeMethod(method) {
 		panic(fmt.Sprintf("httpapi: %s route is Authenticated: state-changing routes must require a write grant", method))
 	}
-	if g, ok := a.Grant(); ok && !safeMethod(method) && g.Action != authz.ActionWrite {
-		panic(fmt.Sprintf("httpapi: %s route guarded by %s: state-changing routes must require a write grant", method, g))
+	for _, g := range a.Grants() {
+		if !safeMethod(method) && g.Action != authz.ActionWrite {
+			panic(fmt.Sprintf("httpapi: %s route guarded by %s: state-changing routes must require a write grant", method, g))
+		}
 	}
+	switch {
+	case a.root != rootNone && (safeMethod(method) || a.kind != accessGrant):
+		panic("httpapi: the sensitive-write gate applies to state-changing grant routes only")
+	case a.root == rootAll && !a.recent:
+		panic("httpapi: a root-token route must also require recent authentication (ADR-0066 point 19)")
+	case a.root == rootMembers && (a.recent || a.sensitive == nil || len(a.sensitive.byKey) == 0):
+		panic("httpapi: a sensitive-members route lists its members and leaves recent authentication to the member rule")
+	}
+}
+
+// SensitiveWrite is the gate of ADR-0066 point 19 for a write that is
+// sensitive: from a session it needs recent authentication (403
+// reauthentication_required), from an API token the root token of the root
+// account (403 root_token_required), and it is never available through MCP
+// (403 forbidden), whatever the client does. what names the write for the
+// message ("changing auth.require_2fa"). A [Access.WithSensitiveMembers]
+// handler calls it when the request turns out to be sensitive; a
+// [Access.WithRootToken] route gets it before the handler runs. It is meant
+// to be reused by every route with sensitive writes (rules, bank
+// applications, consents).
+func (s *Server) SensitiveWrite(r *http.Request, what string) error {
+	p, _ := authz.FromContext(r.Context())
+	if viaOf(r) == audit.ViaMCP {
+		return Forbidden(what + " is a sensitive write: it is not available through MCP; use a signed-in session or the root token directly")
+	}
+	switch p.Kind {
+	case authz.PrincipalToken:
+		if !p.CanCreateTokens {
+			return rootTokenRequired(what)
+		}
+	case authz.PrincipalUser:
+		if s.recentAuth == nil || !s.recentAuth(p) {
+			return reauthRequired()
+		}
+	default:
+		return Forbidden(what + " needs a signed-in session or the root token")
+	}
+	return nil
 }
 
 // authorize wraps h so it runs only for a principal allowed by a.
@@ -253,15 +428,25 @@ func (s *Server) authorize(pattern string, a Access, h http.Handler) http.Handle
 				return
 			}
 		}
-		if g, ok := a.Grant(); ok && !p.Allows(g) {
+		if a.kind == accessGrant && !a.allows(p) {
+			want := a.String()
 			logging.FromContext(r.Context()).InfoContext(r.Context(), "permission denied",
-				"principal_kind", string(p.Kind), "user_id", p.UserID, "grant", g.String())
-			WriteError(w, r, Forbidden("this requires the "+g.String()+" grant"))
+				"principal_kind", string(p.Kind), "user_id", p.UserID, "grant", want)
+			if a.nAny > 0 {
+				want = strings.ReplaceAll(want, "|", " or ")
+			}
+			WriteError(w, r, Forbidden("this requires the "+want+" grant"))
 			return
 		}
 		if a.recent && p.Kind == authz.PrincipalUser && (s.recentAuth == nil || !s.recentAuth(p)) {
 			WriteError(w, r, reauthRequired())
 			return
+		}
+		if a.root == rootAll {
+			if err := s.SensitiveWrite(r.WithContext(authz.WithPrincipal(r.Context(), p)), "this write"); err != nil {
+				WriteError(w, r, err)
+				return
+			}
 		}
 		if a.kind != accessToken && !s.auditTokenWrite(w, r, p, pattern) {
 			return

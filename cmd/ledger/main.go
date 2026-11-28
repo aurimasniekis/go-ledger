@@ -46,6 +46,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runConfig(args[1:], stdout, stderr, config.Options{})
 	case "auth":
 		return runAuth(args[1:], stdout, stderr, opsEnv{Stdin: os.Stdin})
+	case "settings":
+		return runSettings(args[1:], stdout, stderr, opsEnv{})
 	case "me", "grants", "users", "commitments", "occurrences", "matching", "bank", "rates", "tokens", "audit", "categories", "labels", "buckets", "organisation", "suggestions", "alerts":
 		return runMgmt(args, stdout, stderr, mgmtEnv{})
 	case "mcp":
@@ -73,6 +75,7 @@ func usage(w io.Writer) {
 	say(w, "  restore   replace the database with a backup (stop serve first)")
 	say(w, "  config    check or document the configuration (config check, config env)")
 	say(w, "  auth      set a user's password from standard input (auth set-password), remove their two-factor authentication (auth reset-2fa) or single-sign-on link (auth unlink-oidc), or issue a one-time recovery sign-in link (auth recovery-sign-in); stop serve first")
+	say(w, "  settings  seal the integration secrets again after a key-encryption key change (settings reseal --old-kek-file; stop serve first)")
 	say(w, "  token     create an API token without the web UI, for example the first one (token create; stop serve first)")
 	say(w, "  me, grants, users, commitments, occurrences, matching, bank, rates, tokens, audit, categories, labels, buckets, organisation, suggestions, alerts")
 	say(w, "            manage a running server through its API with a token (ledger <command> help)")

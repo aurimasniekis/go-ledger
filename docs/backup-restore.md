@@ -18,6 +18,21 @@ ledger backup --output /safe/place/ledger-2026-11-20.db
 - A backup holds the same financial data as the database. Store it somewhere with the same protection, and encrypt it before it leaves the machine: Ledger does not encrypt backups.
 - Backups are not scheduled by Ledger: run `ledger backup` from cron or a systemd timer and copy the result off the machine.
 
+## The key-encryption key
+
+A backup holds Ledger's sealed secrets (the TOTP secrets of enrolled authenticators and the integration secrets written
+through the settings API, such as an OIDC client secret), but **not** the key-encryption key (`kek.value` or `kek.file`)
+they are sealed with. Restoring a backup on a host with a different key leaves them unreadable.
+
+- Keep the key stored safely and apart from the backups: a backup with its key is as good as the plain secrets; a backup
+  without its key cannot be fully used.
+- After restoring on a host with another key, or after changing the key, run `ledger settings reseal --old-kek-file <file
+  holding the previous key>` with `ledger serve` stopped, or write the integration secrets again through the API. An
+  unreadable integration secret shows as `unreadable` in its settings group and does not stop startup
+  ([settings.md](settings.md#secrets)).
+- TOTP secrets are not resealed: users sign in with a recovery code and enrol again, or the host runs
+  `ledger auth reset-2fa` ([auth.md](auth.md)).
+
 ## Automatic backup before a migration
 
 When `ledger serve` starts a binary whose migrations are newer than the database, it first writes `<database>.pre-vNNNN-<UTC time>.bak` (NNNN is the schema version being left; mode `0600`). If that backup fails, the migrations do not run and startup fails. A new database is not backed up (there is nothing to lose).

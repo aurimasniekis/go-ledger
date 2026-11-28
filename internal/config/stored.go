@@ -240,7 +240,31 @@ func sortedKeys[V any](m map[string]V) []string {
 // A write through the settings API builds the would-be configuration with this
 // and commits only when it returns no error (ADR-0066 point 10).
 func (r *Result) WithStored(stored map[string]json.RawMessage) (*Result, error) {
+	return r.WithStoredLayer(stored, StoredSecrets{})
+}
+
+// StoredSecrets is the secrets half of the stored settings layer: the
+// integration secrets written through the API (ADR-0066 point 12), opened by
+// the caller. They are kept apart from the stored JSON document and never
+// pass through [NormalizeStored].
+type StoredSecrets struct {
+	// Values maps a secret key ("auth.oidc.client_secret") to its value.
+	Values map[string]string
+	// Unreadable lists secret keys whose stored value does not open with
+	// the configured key-encryption key.
+	Unreadable []string
+}
+
+// WithStoredLayer is [Result.WithStored] with the stored integration secrets.
+// A stored secret applies, with source "api", unless its environment variable
+// or its *_file key pins it (ADR-0066 point 13); a pinned secret keeps its
+// configured value. An unreadable secret that is not pinned has source "api"
+// and no value: the problems validation reports for its key are left out of
+// the error and kept in [Result.Unreadable], so an unreadable secret never
+// stops startup and is never replaced silently by another source.
+func (r *Result) WithStoredLayer(stored map[string]json.RawMessage, secrets StoredSecrets) (*Result, error) {
 	out := *r
+	out.Unreadable = nil
 	out.Config = r.Config.Clone()
 	out.Sources = make(map[string]string, len(r.Sources))
 	for k, v := range r.Sources {
@@ -275,7 +299,37 @@ func (r *Result) WithStored(stored map[string]json.RawMessage) (*Result, error) 
 		layer[path] = raw
 	}
 	problems = append(problems, applyStored(target, byPath, layer, out.Sources)...)
-	problems = append(problems, out.Config.validate(out.Sources)...)
+	unreadable := map[string]bool{}
+	for _, path := range secrets.Unreadable {
+		f, ok := byPath[path]
+		if !ok || !f.Secret {
+			problems = append(problems, Problem{Source: LayerAPI, Key: path, Msg: "stored secret names no secret key"})
+			continue
+		}
+		if _, free := unpinned[path]; free {
+			unreadable[path] = true
+			out.Sources[path] = LayerAPI
+		}
+	}
+	for _, path := range sortedKeys(secrets.Values) {
+		f, ok := byPath[path]
+		if !ok || !f.Secret {
+			problems = append(problems, Problem{Source: LayerAPI, Key: path, Msg: "stored secret names no secret key"})
+			continue
+		}
+		if _, free := unpinned[path]; !free || unreadable[path] {
+			continue // pinned: the configured secret wins (point 13)
+		}
+		assign(target, f, secrets.Values[path])
+		out.Sources[path] = LayerAPI
+	}
+	for _, p := range out.Config.validate(out.Sources) {
+		if unreadable[p.Key] {
+			out.Unreadable = append(out.Unreadable, p)
+			continue
+		}
+		problems = append(problems, p)
+	}
 	if len(problems) > 0 {
 		return nil, &Error{Problems: problems}
 	}

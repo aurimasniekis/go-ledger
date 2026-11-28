@@ -154,7 +154,10 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// between the defaults and the YAML file, and the whole is validated again.
 	// The service keeps every key's source, so the API can report pins. From
 	// here on cfg is the effective configuration.
-	settingsSvc, err := settings.Open(ctx, res, settingsstore.New(db, auditLog, nil, nil), settings.Options{})
+	// Integration secrets written through the API are sealed with keys
+	// derived from the key-encryption key (ADR-0066 point 12) and registered
+	// with the redactor as they are opened or written.
+	settingsSvc, err := settings.Open(ctx, res, settingsstore.New(db, auditLog, nil, nil), settings.Options{KEK: cfg.KEK.Value, Redact: redact.Default().Add})
 	if err != nil {
 		log.Error("invalid stored settings", "error", err.Error())
 		return 1

@@ -47,6 +47,15 @@ const (
 	SettingsUpdated Action = "settings.updated"
 	SettingsReset   Action = "settings.reset"
 
+	// Integration secrets (ADR-0066 points 12 and 20). The target is the
+	// owner (a settings group: target type "setting_group"). Details:
+	// owner_type, owner, secret (the member name). Resealed is the host's
+	// reseal after a key-encryption key change (target "integration_secrets",
+	// details: count). Never a value, a hash of one or its length.
+	IntegrationSecretSet      Action = "integration_secret.set"
+	IntegrationSecretCleared  Action = "integration_secret.cleared"
+	IntegrationSecretResealed Action = "integration_secret.resealed"
+
 	// Payment matches (X1, ADR-0035). The target is the match. Details:
 	// occurrence_id, transaction_id, origin, from (the state before; none
 	// for a new match), currency. Never the amount, a reason or bank text.
@@ -261,9 +270,12 @@ var Definitions = map[Action][]Field{
 	CorrectionRecorded: {f("kind", correctionKinds...)},
 	CorrectionReversed: {f("kind", correctionKinds...)},
 
-	ReportingTimezoneChanged: {f("from"), f("to")},
-	SettingsUpdated:          {f("group"), f("fields")},
-	SettingsReset:            {f("group"), f("fields")},
+	ReportingTimezoneChanged:  {f("from"), f("to")},
+	SettingsUpdated:           {f("group"), f("fields")},
+	SettingsReset:             {f("group"), f("fields")},
+	IntegrationSecretSet:      {f("owner_type", "setting_group", "decision_provider", "bank_application"), f("owner"), f("secret")},
+	IntegrationSecretCleared:  {f("owner_type", "setting_group", "decision_provider", "bank_application"), f("owner"), f("secret")},
+	IntegrationSecretResealed: {f("count")},
 
 	CommitmentCreated: {f("kind"), f("currency")},
 	CommitmentUpdated: {f("fields")},

@@ -186,6 +186,19 @@ Choices of the S1 implementation where the text above left room:
 - **Reserved codes.** `secret_unreadable` and `reclassification_required` exist in the error enumeration, the client and the OpenAPI document; S2 and S3 raise them.
 - **Deployment view.** Secrets, `*_file` paths and the Enable Banking application identifiers are shown as `set`/`unset` only.
 
+## Implementation notes (S2)
+
+Choices of the S2 implementation (sealed secrets and the sensitive-write gate) where the text above left room:
+
+- **Either grant on the group routes.** S1's "both grants" is replaced: `GET /settings` and `GET /settings/{group}` declare `settings:read|integrations:read`, `PATCH` and `DELETE` declare `settings:write|integrations:write` (`httpapi.RequiresAny`, shown in `x-ledger-access` joined by `|`). The handler then requires the group's own grant only (points 8 and 18): an integrations-only token reaches `pulse` but not `auth`, a settings-only token does not see `pulse`, and the list shows each caller only the groups it can read. `GET /settings/deployment` stays `settings:read`.
+- **Gate shape.** `Access.WithRootToken()` (every write; it must be declared with `WithRecentAuth()`) and `Access.WithSensitiveMembers(map)` (by member) carry the declarations; `Server.SensitiveWrite(r, what)` is the one check, reusable by X2b, S7 and S9. For `/settings/{group}`, `x-ledger-sensitive-members` is an object from group name to member names (an array serves a route without a varying parameter); the parity check compares both extensions with the route, and the route's map is built from the registry, which a test pins. MCP is recognised by the request's provenance (the in-process marker or `X-Ledger-MCP-Tool`), as for `via`; a direct call with the root token is not MCP.
+- **DELETE.** The check runs inside the write transaction on the stored state the reset sees (`Service.ResetChecked`), so a reset is judged sensitive by what it actually removes. A reset also clears unpinned stored secrets (a secret's default is unset), audited `integration_secret.cleared`.
+- **Secret companions.** `<name>_state` (`ok` or `unreadable`, absent when unset) joins `_set`, `_set_at` (when the stored value was written; null for a configured one) and `_source`. `sources` and `pinned` include secret members, so a secret pinned by its variable, `.env` or its `*_file` key shows as pinned and is refused with 409 `setting_pinned`.
+- **Where `secret_unreadable` is raised.** A write to a group whose effective configuration needs one of its stored secrets that does not open (for example a change to `oidc` while OIDC is enabled with an unreadable client secret) is 409 `secret_unreadable`. Components read secrets through `Snapshot.Secret`, which returns the same error, so the group tasks (S4 to S8) raise it for their operations. At start the group's `apply_state` is `failed` with code `secret_unreadable`; validation problems of an unreadable secret are set aside so startup is not refused.
+- **Storage.** `integration_secrets` (migration `0034`) keeps `set_by_kind`, `set_by_user` and `set_by_token` for `set_by`. The keyed `decision_providers.*` objects use the owner type `decision_provider` and the provider as the owner key; their routes are S8's.
+- **Reseal.** `ledger settings reseal --old-kek-file` writes its audit entry (`integration_secret.resealed`, target `integration_secrets`) only when it resealed something; a run that finds everything current changes nothing.
+- **Known limit (not changed here).** `ledger serve` validates the configuration it loads before the stored layer is read, so a configured setting that needs an API-stored value (`LEDGER_AUTH_OIDC_ENABLED=true` with the client secret stored only through the API) is refused at startup. Enabling OIDC through the API as well, or configuring the secret, works.
+
 ## Implementation tasks
 
 One worker each, in go-ledger unless marked. "Sensitive" means point 19 applies.
