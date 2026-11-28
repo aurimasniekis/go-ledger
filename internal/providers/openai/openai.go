@@ -67,7 +67,7 @@ func New(o Options) (*Client, error) {
 	if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 		return nil, errors.New("openai: base URL must be an absolute URL without credentials, query or fragment")
 	}
-	if u.Scheme != "https" && !(u.Scheme == "http" && loopback(u.Hostname())) {
+	if u.Scheme != "https" && (u.Scheme != "http" || !loopback(u.Hostname())) {
 		return nil, errors.New("openai: base URL must be https (http only on a loopback host)")
 	}
 	if o.HTTPClient == nil {
