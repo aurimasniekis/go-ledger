@@ -4013,6 +4013,15 @@ paths:
         (integration_secret.cleared); it is never returned, compared or
         echoed, and each change bumps the group's version. A secret set by its
         environment variable or its *_file key is pinned (409 setting_pinned).
+        A write to auth or oidc that leaves password sign-in disabled is
+        accepted only while single sign-on is usable by the caller (ADR-0066
+        point 19a): oidc enabled with a client secret that opens, an identity
+        linked to the caller's account (a token: its owner's) for the effective
+        issuer or provisioning enabled, from a session a recent OIDC sign-in or
+        OIDC re-authentication (not a password or a recovery sign-in), and the
+        provider's discovery answering inside the request before the commit.
+        Otherwise 400 validation_failed names auth.password.enabled and the
+        other fields involved, and nothing is stored.
         A write the group's configuration cannot apply because one of its
         stored secrets does not open with the configured key is 409
         secret_unreadable: write the secret again (or run ledger settings
@@ -4085,7 +4094,9 @@ paths:
         captured zone is a reclassification: it needs the optional body
         `{"reclassify": true}` (else 409 reclassification_required) and is
         audited like a PATCH that changes the zone. The group's own grant is
-        required, as for PATCH. The group stays: it
+        required, as for PATCH. A reset of auth or oidc that leaves password
+        sign-in disabled passes the same usable single sign-on check as a
+        PATCH (ADR-0066 point 19a). The group stays: it
         always exists for the API.
       tags: [settings]
       parameters:
@@ -7762,7 +7773,7 @@ components:
       type: object
       required: [state]
       description: |
-        Whether the group's values are in force: applied; failed (a component could not rebuild after the last write, the setting stays committed; code is a stable error code, never a value); restart_required (stored and valid, but no component applies the group live yet, so it takes effect at the next start).
+        Whether the group's values are in force: applied; failed (a component could not rebuild after the last write, the setting stays committed; code is a stable error code, never a value); restart_required (stored and valid, but no component applies the group live yet, so it takes effect at the next start). Codes include secret_unreadable (a stored secret does not open with the key-encryption key), discovery_failed (oidc: the provider's discovery failed after the write; single sign-on runs with the new settings and sign-ins fail until it answers), oidc_invalid (oidc: single sign-on could not be rebuilt and is off), auth_invalid (auth: the sign-in policy could not be applied; the previous one stays) and apply_failed.
       properties:
         state:
           type: string
@@ -7963,7 +7974,7 @@ components:
               description: "Configuration key `merchants.enrichment.remote.retention`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
     SettingsAuth:
       description: |
-        Runtime settings group `auth` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+        Runtime settings group `auth` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only. Applied live from the next request: sign-in limits keep the failures already counted, a shorter absolute timeout ends sessions that are already older (a longer one never extends a session past its issued expiry), and require_2fa confines users without TOTP at their next request. password.enabled false is accepted only while single sign-on is usable by the caller (see PATCH).
       allOf:
         - $ref: "#/components/schemas/SettingsGroupMeta"
         - type: object
@@ -8000,7 +8011,7 @@ components:
               description: "Configuration key `auth.require_2fa`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
     SettingsOidc:
       description: |
-        Runtime settings group `oidc` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+        Runtime settings group `oidc` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only. Applied live: single sign-on is rebuilt from the new values (sign-ins in progress with the same provider continue) and its discovery is checked, so apply_state is failed with discovery_failed when the provider does not answer. With an unreadable client secret it is off (apply_state failed, secret_unreadable) until the secret is written again, which turns it back on without a restart. While password sign-in is disabled, every write is checked for a usable single sign-on (see PATCH).
       allOf:
         - $ref: "#/components/schemas/SettingsGroupMeta"
         - type: object

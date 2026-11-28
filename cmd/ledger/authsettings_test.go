@@ -603,3 +603,50 @@ func TestResettingOIDCWithPasswordsOffIsRefused(t *testing.T) {
 		t.Fatal("the refused reset changed something")
 	}
 }
+
+// A refused write that carries a new client secret (the lock-out check, or
+// discovery failing) never stores, logs, audits or echoes it.
+func TestRefusedOIDCWriteNeverLeaksItsSecret(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, _ := e.signIn("alice")
+	if code, _, raw := e.write("oidc", e.oidcOn(), alice, nil); code != 200 {
+		t.Fatalf("on: %d %s", code, raw)
+	}
+	e.link(alice)
+	e.reauthOIDC(alice)
+	if code, _, raw := e.write("auth", `{"password.enabled":false}`, alice, nil); code != 200 {
+		t.Fatalf("passwords off: %d %s", code, raw)
+	}
+	var out []string
+	// Another issuer the account is not linked for.
+	code, _, raw := e.write("oidc", `{"client_secret":"`+settingsSecret+`","issuer":"https://other-idp.example.com"}`, alice, nil)
+	out = append(out, raw)
+	if code != 400 {
+		t.Fatalf("unlinked issuer: %d %s", code, raw)
+	}
+	// Discovery failing.
+	e.op.DiscoveryIssuer = "https://elsewhere.example.com"
+	code, _, raw = e.write("oidc", `{"client_secret":"`+settingsSecret+`"}`, alice, nil)
+	out = append(out, raw)
+	if code != 400 {
+		t.Fatalf("discovery failing: %d %s", code, raw)
+	}
+	all, _ := e.al.List(context.Background(), audit.Filter{Limit: 500})
+	for _, a := range all {
+		out = append(out, fmt.Sprint(a.Details))
+	}
+	out = append(out, e.log.String(), dumpDatabase(t, e.db))
+	for i, s := range out {
+		if strings.Contains(s, settingsSecret) || strings.Contains(s, oidctest.ClientSecret) {
+			t.Errorf("a secret is in output %d", i)
+		}
+	}
+	if n := len(e.auditActions(audit.IntegrationSecretSet)); n != 1 {
+		t.Errorf("integration_secret.set %d times, want only the first write", n)
+	}
+	// The secret in force is still the one the provider knows.
+	e.op.DiscoveryIssuer = ""
+	if w := e.signInOIDC(); cookieValue(w, httpapi.SessionCookie) == "" {
+		t.Fatalf("sign-in with the secret in force: %s", location(w))
+	}
+}

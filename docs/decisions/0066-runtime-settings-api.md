@@ -251,3 +251,50 @@ Choices of the S3 implementation where the text above left room:
 - **Per-operation zone.** `calendar.ZoneFunc` is the seam: the payment, match and deferral stores take one (`WithZoneFunc`), `httpapi.Deps.Zone` is one, and each API request pins the zone in force when it starts into its context (`calendar.WithZone`), which the stores prefer. The outlook takes its zone and "today" from that pin; an automatic matching run after a bank refresh and an alert-detection pass each pin the zone they start with. "Today" of the other API routes and of the matching engine is read from the zone in force when it is asked, at the start of the operation.
 - **Currency live too** (control decision C-S3-currency). `reporting.currency` is read per request by the outlook (default converted currency) and `GET /rates/status`. The rate refresh job is built whenever `rates.enabled`, asks `fx.RefreshJob.TargetFunc` for its target at the start of every cycle, stays idle (fetching nothing, refusing a manual refresh) while no currency is set, and is woken by `Retarget` when the currency changes. `refresh_available` in the rates status is true only while a currency is set. `TargetFunc` is the seam S4 reuses.
 
+## Implementation notes (S5)
+
+Choices of the S5 implementation (the `auth` and `oidc` groups live, point 19a) where the text above left room:
+
+- **Live policy.** `auth.Service` keeps its policy behind an atomic pointer and gains `Apply`; every operation reads the
+  policy in force when it needs it. The sign-in limiters take a new limit in place (`Limiter.SetLimit`) and keep the
+  failures already counted. A session's expiry is the earlier of its issued expiry and its creation plus the absolute
+  timeout in force, so a shorter timeout ends older sessions and a longer one extends none (point 16); the session list and
+  `GET /auth/session` show that effective expiry.
+- **Single sign-on rebuilt.** The HTTP layer reads single sign-on per request from a live source (`httpapi.LiveOIDC`). The
+  `oidc` applier rebuilds it from the snapshot, reading the client secret through `Snapshot.Secret`, and hands over the
+  pending sign-in transactions and the start limit, so a change that keeps the provider does not break a sign-in in
+  progress. It then fetches the discovery document once (at most 10 s): a failure leaves the write stored, single sign-on
+  running with the new values (the previous instance is not kept, point 17) and `apply_state` `failed` with
+  `discovery_failed`. Other codes: `secret_unreadable` (single sign-on off), `oidc_invalid`, `auth_invalid`.
+- **Unreadable secret (C-S2-unreadable).** Serve still starts with single sign-on off; writing the secret again through the
+  API runs the applier, which turns single sign-on back on without a restart (tested).
+- **The S2 known limit is resolved.** `config.Options.Defer` lets `ledger serve`, the host commands and `ledger config
+  check` keep the validation problems of runtime keys (registry members) until the stored layer is read; the whole
+  configuration is then validated with it, as before. So OIDC enabled by the environment with the client secret stored
+  only through the API starts. A runtime key that neither the configuration nor the stored layer completes is reported
+  after the database opens ("invalid configuration"), not before. Values that do not parse, and deployment keys, still
+  fail at load.
+- **Host commands read the stored layer.** `ledger auth set-password`, `reset-2fa`, `recovery-sign-in` and
+  `unlink-oidc` build the sign-in policy from the effective configuration (stored layer included; the configuration
+  alone when the stored layer is invalid), so the recovery link uses the effective redirect URL and the way back works when
+  single sign-on is configured only through the API.
+- **Latest authentication method (19a).** Migration `0035_session_auth_method` adds `sessions.authenticated_method`
+  (existing rows copy `method`). Sign-in writes it with the session; `MarkAuthenticated` takes the method and writes it
+  next to `authenticated_at` for password and OIDC re-authentication. The principal carries it (`AuthMethod`).
+- **The check (19a) is a write guard.** `settings.Service.Guard` registers a check per group that runs for a write that
+  changes something, on a dry run from the snapshot, **before** the write transaction opens (discovery is a network round
+  trip, and SQLite's single writer must not wait on it), with the service's writes held. The transaction decides the write
+  again and refuses it as a version conflict if the configuration differs from what the guard approved. The API passes the
+  request's principal (`WriteOptions.Principal`). The `auth`/`oidc` guard applies when the would-be configuration has
+  password sign-in disabled: oidc enabled with a readable client secret; the caller's user (a token's owner) linked for the
+  effective issuer, or provisioning on; from a session, `AuthMethod` `oidc` and recent (a recovery sign-in does not
+  count); then discovery (`oidc.Client.Discover`, at most 10 s, not cached). Failures are 400 `validation_failed`
+  naming `auth.password.enabled` plus `auth.oidc.issuer`, `auth.oidc.enabled` or `auth.oidc.client_secret` as
+  involved; discovery is tried only when every other condition holds. Host commands are not guarded (the host is the way
+  back).
+- **Open questions (decided conservatively, for the operator).** (1) The guard follows the text literally: while password
+  sign-in stays disabled it checks **every** write to `auth` or `oidc`, including ones that cannot affect single sign-on
+  (a session timeout), so an unreachable provider blocks them; turning passwords back on is never checked, and the
+  environment stays the way back. (2) A token write is judged by its owner's link only; there is no "recent OIDC" for a
+  token (the root token is required anyway, point 19). (3) Pending sign-in transactions survive a rebuild even when the
+  issuer or client changes; such a sign-in then fails its callback check instead of being dropped at once.

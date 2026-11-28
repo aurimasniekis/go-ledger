@@ -507,7 +507,10 @@ auth:
     # it needs auth.oidc.enabled. Linking an OIDC identity never turns
     # password sign-in off by itself. If the identity provider is unavailable
     # while this is false, the host can issue a one-time sign-in with ledger
-    # auth recovery-sign-in (docs/oidc.md).
+    # auth recovery-sign-in (docs/oidc.md). Through the settings API, false is
+    # accepted only while single sign-on is usable by the person writing it: a
+    # linked identity (or provisioning), a recent single sign-on behind the
+    # write and a provider that answers discovery.
     # Environment: LEDGER_AUTH_PASSWORD_ENABLED  Flag: --auth.password.enabled
     # Runtime setting (group auth): also changeable through the Management API
     # unless a configuration layer sets it.
@@ -530,6 +533,9 @@ auth:
     idle_timeout: "30m"
 
     # A session ends this long after sign-in, however much it is used.
+    # Shortened while the server runs, it ends sessions that are already
+    # older; lengthened, it never extends a session past the expiry it was
+    # issued with.
     # Environment: LEDGER_AUTH_SESSION_ABSOLUTE_TIMEOUT  Flag: --auth.session.absolute_timeout
     # Runtime setting (group auth): also changeable through the Management API
     # unless a configuration layer sets it.

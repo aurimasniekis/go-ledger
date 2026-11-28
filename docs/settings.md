@@ -48,7 +48,7 @@ a way back that needs no working sign-in: set the variable and restart.
   changed members, never a value.
 - `apply_state` is `applied`, `failed` (a component could not rebuild after the write; the setting stays stored) or
   `restart_required` (stored and valid, but the group has no live consumer yet, so it takes effect at the next start). Today
-  `logging`, `mcp` and `reporting` are applied live.
+  `logging`, `mcp`, `reporting`, `auth` and `oidc` are applied live.
 
 ## The reporting zone and currency
 
@@ -89,6 +89,38 @@ A patch is sensitive when it names a sensitive member. A `DELETE` is sensitive w
 or secret; a `DELETE` that resets only ordinary members is an ordinary write. Ordinary members of a mixed group (for example
 `banking.stale_after`) need only the group's write grant.
 
+## Sign-in settings (auth and oidc)
+
+Both groups apply without a restart, from the next request:
+
+- `auth`: the sign-in limits (failures already counted are kept and judged by the new limit), the idle timeout, the
+  absolute timeout (a shorter one ends sessions that are already older; a longer one never extends a session past the expiry
+  it was issued with), the re-authentication window, the minimum password length, the device cookie lifetime and
+  `require_2fa` (a user without TOTP is confined to enrolment at their next request).
+- `oidc`: single sign-on is rebuilt from the new values. Sign-ins already in progress with the same provider continue; one
+  started with another provider or client fails its callback check. The provider's discovery document is fetched once
+  after the write: when it does not answer, the write stays stored and `apply_state` is `failed` with the code
+  `discovery_failed` (single sign-on runs with the new values and sign-ins fail until the provider answers).
+
+**No lock-out** (ADR-0066 point 19a). A write to `auth` or `oidc` (`PATCH` or `DELETE`) that leaves password
+sign-in disabled is accepted only while single sign-on is usable by the person writing it:
+
+1. `oidc` is enabled, valid and its client secret opens;
+2. the caller's account (for a token, its owner's) has an identity linked for the effective issuer, or
+   `provisioning.enabled` is true;
+3. from a session, the recent authentication behind the write is a single sign-on: an OIDC sign-in, or an OIDC
+   re-authentication (`POST /api/v1/auth/oidc/reauthenticate`). A password check or a recovery sign-in does not count:
+   the password about to be disabled cannot authorise its own removal. Each session records how it last authenticated
+   (sign-in, password re-authentication or OIDC re-authentication) for this check;
+4. the provider's discovery succeeds, inside the request, before anything is stored (checked last).
+
+Otherwise the write is 400 `validation_failed`, naming `auth.password.enabled` and the other fields involved, and
+nothing is stored. While password sign-in stays disabled, every later write to either group is checked the same way.
+Turning password sign-in back on needs none of this. The way back without the API stays: set
+`LEDGER_AUTH_PASSWORD_ENABLED=true` and restart (the key is then pinned, and the API cannot turn it off while the variable
+is set), or issue a one-time sign-in with `ledger auth recovery-sign-in` (host commands read the stored layer, so it works
+when single sign-on is configured only through the API).
+
 ## Secrets
 
 A secret member (today `oidc.client_secret`; later the decision-provider keys, the merchant-enrichment key, the Pulse
@@ -108,7 +140,7 @@ credentials and the bank applications' private keys) is **write-only**:
 - A stored secret that does not open with the configured key-encryption key (the key changed, or the database was restored on
   a host with another key) is **unreadable**: the group shows `<name>_state: unreadable` and `apply_state` `failed` with the
   code `secret_unreadable`, and a write the group cannot apply without it is 409 `secret_unreadable`. Nothing falls back to
-  another source. Startup is not refused: `ledger serve` logs a warning naming the key and starts with single sign-on off when the OIDC secret is the unreadable one. Write the secret again, run `ledger settings reseal` (below), pin it through the environment, or clear it with `ledger settings reset oidc --host`.
+  another source. Startup is not refused: `ledger serve` logs a warning naming the key and starts with single sign-on off when the OIDC secret is the unreadable one. Write the secret again (single sign-on comes back at once, without a restart), run `ledger settings reseal` (below), pin it through the environment, or clear it with `ledger settings reset oidc --host`.
 
 ### After a key-encryption key change
 
@@ -167,6 +199,11 @@ The environment is still the break-glass path for any single setting: a key set 
 
 ## Known limits
 
-- The configuration loaded before the stored layer is validated on its own. A configured setting that depends on a value
-  stored through the API (for example `LEDGER_AUTH_OIDC_ENABLED=true` with the client secret stored only through the API)
-  is refused at startup; enable OIDC through the API too, or configure the secret as well. Tracked for task S5.
+- A configured runtime setting may depend on a value stored through the API (for example `LEDGER_AUTH_OIDC_ENABLED=true`
+  with the client secret stored only through the API): `ledger serve`, the host commands and `ledger config check`
+  validate runtime settings only once the stored layer is read. A runtime setting that neither completes is therefore
+  reported after the database is opened (logged as "invalid configuration"), not before.
+- The usable single sign-on check and the discovery check after an `oidc` write each fetch the provider's discovery
+  document inside the request, for at most 10 seconds each: a slow provider slows those writes down.
+- Host commands use the configuration alone when the stored layer is invalid (they are the way back and do not depend on
+  it); `ledger settings show` and `reset --host` say why it is invalid.
