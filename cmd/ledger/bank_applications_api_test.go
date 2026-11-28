@@ -754,3 +754,41 @@ func TestBankApplicationsReachTheScheduler(t *testing.T) {
 		t.Error("the new application is not in the live provider map")
 	}
 }
+
+// Stored applications are built at start, as ledger serve does it: a new
+// registry over the same database has them in force after one Reload, and a
+// configured slot listed beside them carries the layer that sets it and the
+// key's fingerprint.
+func TestBankApplicationsAreBuiltAtStart(t *testing.T) {
+	r := newAppsRig(t, nil)
+	keys := testEBKeys()
+	r.eb.register(appUUIDApp, keys.key[0])
+	if code, _, raw := r.create(t, r.createBody("alpha", "app", appUUIDApp, 0), r.root()); code != 201 {
+		t.Fatalf("create: %d %s", code, raw)
+	}
+	if code, _, raw := r.create(t, jsonString(map[string]any{"name": "off", "mode": "developer", "app_id": appUUIDDev, "enabled": false, "private_key": keys.pem[1]}), r.root()); code != 201 {
+		t.Fatalf("create disabled: %d %s", code, raw)
+	}
+	restarted := newBankingLive(r.settings.Snapshot().Config().Banking, nil)
+	restarted.SetApps(r.bankApps.Runtime)
+	if err := restarted.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	provs := restarted.Providers()
+	if _, ok := provs["alpha"]; !ok || len(provs) != 1 {
+		t.Errorf("providers after a restart: %v", provs)
+	}
+	if st := restarted.Status("off"); st.State != "applied" {
+		t.Errorf("a disabled application has nothing to apply: %+v", st)
+	}
+
+	cfg := config.EnableBanking{BaseURL: r.eb.srv.URL, App: config.EnableBankingApp{Enabled: true, AppID: appUUIDApp, Environment: "production", PrivateKey: keys.pem[0]}}
+	built, err := bankingProviders(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := configuredBankApps(cfg, built, r.settings.Snapshot())
+	if len(got) != 1 || got[0].Name != "enablebanking-app" || got[0].Key != "banking.enable_banking.app" || got[0].PublicKeySHA256 != fingerprint(keys.key[0]) || got[0].Layer == "" {
+		t.Errorf("configured applications: %+v", got)
+	}
+}
