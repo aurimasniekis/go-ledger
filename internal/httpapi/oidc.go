@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
@@ -44,6 +45,37 @@ type OIDCRelyingParty interface {
 	Exchange(r *http.Request, code, verifier string, want oidc.Expect) (oidc.Identity, error)
 }
 
+// OIDCSource gives the single sign-on in force for each request. It changes
+// while the server runs when the oidc settings group is written (ADR-0066
+// point 16): [LiveOIDC]. A plain *OIDCDeps is a source that never changes.
+type OIDCSource interface {
+	// Current returns the single sign-on in force; nil when it is off.
+	Current() *OIDCDeps
+}
+
+// LiveOIDC is an [OIDCSource] that can be replaced while the server runs.
+// Each request reads it once and keeps what it read.
+type LiveOIDC struct{ p atomic.Pointer[OIDCDeps] }
+
+// NewLiveOIDC returns a LiveOIDC holding d (nil: off).
+func NewLiveOIDC(d *OIDCDeps) *LiveOIDC {
+	l := &LiveOIDC{}
+	l.Set(d)
+	return l
+}
+
+// Current returns the single sign-on in force; nil when it is off.
+func (l *LiveOIDC) Current() *OIDCDeps {
+	if l == nil {
+		return nil
+	}
+	return l.p.Load()
+}
+
+// Set puts d in force (nil turns single sign-on off). Requests already
+// running finish with what they read.
+func (l *LiveOIDC) Set(d *OIDCDeps) { l.p.Store(d) }
+
 // OIDCDeps configure single sign-on; nil (or a nil Client) means it is not
 // configured, and its routes answer 404 (browser routes: a redirect with
 // oidc_error=not_configured).
@@ -56,6 +88,9 @@ type OIDCDeps struct {
 	// they cannot evict pending transactions. Nil uses a default.
 	AuthorizeLimit *auth.Limiter
 }
+
+// Current makes a fixed *OIDCDeps an [OIDCSource]; a nil one is off.
+func (d *OIDCDeps) Current() *OIDCDeps { return d }
 
 // DefaultAuthorizeLimit is 20 sign-in starts per address per minute.
 var DefaultAuthorizeLimit = auth.Limit{Max: 20, Window: time.Minute}
@@ -162,15 +197,33 @@ type oidcLinkJSON struct {
 	LastUsedAt *time.Time `json:"last_used_at"`
 }
 
-func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
-	configured := d != nil && d.Client != nil && d.Transactions != nil && svc.Config().OIDC.Enabled
-	name := ""
-	var authorizeLimit *auth.Limiter
-	if configured {
-		name = d.Name
-		if authorizeLimit = d.AuthorizeLimit; authorizeLimit == nil {
-			authorizeLimit = auth.NewLimiter(DefaultAuthorizeLimit, auth.DefaultLimiterKeys, nil)
+// oidcState is the single sign-on one request works with.
+type oidcState struct {
+	d          *OIDCDeps
+	configured bool
+	name       string
+	limit      *auth.Limiter
+}
+
+func registerOIDC(s *Server, svc *auth.Service, src OIDCSource) {
+	// The fallback start limit is shared by every single sign-on put in force
+	// without one of its own.
+	fallbackLimit := auth.NewLimiter(DefaultAuthorizeLimit, auth.DefaultLimiterKeys, nil)
+	// current reads the single sign-on in force once per request: the
+	// configuration can change while the server runs (ADR-0066 point 16).
+	current := func() oidcState {
+		var d *OIDCDeps
+		if src != nil {
+			d = src.Current()
 		}
+		if d == nil || d.Client == nil || d.Transactions == nil || !svc.Config().OIDC.Enabled {
+			return oidcState{}
+		}
+		st := oidcState{d: d, configured: true, name: d.Name, limit: d.AuthorizeLimit}
+		if st.limit == nil {
+			st.limit = fallbackLimit
+		}
+		return st
 	}
 	log := func(r *http.Request, msg string, args ...any) {
 		logging.FromContext(r.Context()).InfoContext(r.Context(), msg, args...)
@@ -179,7 +232,7 @@ func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
 	// begin stores a transaction and answers with the provider's URL: as a
 	// redirect (sign-in) or as JSON (link and re-authentication, started by
 	// the UI with a CSRF-protected request).
-	begin := func(w http.ResponseWriter, r *http.Request, t oidc.Transaction) (string, error) {
+	begin := func(d *OIDCDeps, w http.ResponseWriter, r *http.Request, t oidc.Transaction) (string, error) {
 		state, t := d.Transactions.Begin(t)
 		u, err := d.Client.AuthCodeURL(r, oidc.AuthRequest{State: state, Nonce: t.Nonce, Verifier: t.Verifier, Reauth: t.Mode == oidc.ModeReauth})
 		if err != nil {
@@ -191,19 +244,21 @@ func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
 	}
 
 	s.HandleAPI("GET "+AuthPath+"/methods", Public(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o := current()
 		var out signInMethodsJSON
 		out.Password.Enabled = !svc.Config().PasswordSignInDisabled
-		if configured {
+		if o.configured {
 			out.OIDC.Enabled = true
 			u := OIDCAuthorizePath
-			out.OIDC.Name, out.OIDC.AuthorizeURL = &name, &u
+			out.OIDC.Name, out.OIDC.AuthorizeURL = &o.name, &u
 		}
 		WriteJSON(w, http.StatusOK, out)
 	}))
 
 	s.HandleAPI("GET "+OIDCAuthorizePath, Public(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o := current()
 		fail := withQuery(SignInPagePath, "oidc_error", oidcErrNotConfigured)
-		if !configured {
+		if !o.configured {
 			redirect(w, r, fail)
 			return
 		}
@@ -211,13 +266,13 @@ func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
 		// caller's address (not only failures): a flood cannot push pending
 		// sign-ins out of the transaction store.
 		key := auth.AddressKey(s.ClientAddress(r))
-		if blocked, retry, _ := authorizeLimit.Begin(key); blocked {
+		if blocked, retry, _ := o.limit.Begin(key); blocked {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retry/time.Second)+1))
 			redirect(w, r, withQuery(SignInPagePath, "oidc_error", oidcErrRateLimited))
 			return
 		}
-		authorizeLimit.Confirm(key)
-		u, err := begin(w, r, oidc.Transaction{Mode: oidc.ModeSignIn, ReturnTo: returnPath(r.URL.Query().Get("return_to"))})
+		o.limit.Confirm(key)
+		u, err := begin(o.d, w, r, oidc.Transaction{Mode: oidc.ModeSignIn, ReturnTo: returnPath(r.URL.Query().Get("return_to"))})
 		if err != nil {
 			logging.FromContext(r.Context()).WarnContext(r.Context(), "single sign-on: the identity provider is unavailable", "error", err.Error())
 			redirect(w, r, withQuery(SignInPagePath, "oidc_error", oidcErrUnavailable))
@@ -227,17 +282,18 @@ func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
 	}))
 
 	s.HandleAPI("GET "+config.OIDCCallbackPath, Public(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o := current()
 		q := r.URL.Query()
 		var cookie string
 		if c, err := r.Cookie(OIDCCookie); err == nil {
 			cookie = c.Value
 		}
 		clearOIDCCookie(w)
-		if !configured {
+		if !o.configured {
 			redirect(w, r, withQuery(SignInPagePath, "oidc_error", oidcErrNotConfigured))
 			return
 		}
-		t, ok := d.Transactions.Take(q.Get("state"), cookie)
+		t, ok := o.d.Transactions.Take(q.Get("state"), cookie)
 		if !ok {
 			// Unknown, expired, replayed, or started in another browser.
 			log(r, "single sign-on: callback with an unknown or replayed state")
@@ -256,7 +312,7 @@ func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
 			back(oidcErrDenied)
 			return
 		}
-		id, err := d.Client.Exchange(r, q.Get("code"), t.Verifier, oidc.Expect{Nonce: t.Nonce, Started: t.CreatedAt, Reauth: t.Mode == oidc.ModeReauth})
+		id, err := o.d.Client.Exchange(r, q.Get("code"), t.Verifier, oidc.Expect{Nonce: t.Nonce, Started: t.CreatedAt, Reauth: t.Mode == oidc.ModeReauth})
 		var ve *oidc.ValidationError
 		switch {
 		case errors.As(err, &ve):
@@ -339,8 +395,9 @@ func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
 	// The user's link. It is shown even when single sign-on is no longer
 	// configured, so a stale link stays visible.
 	s.HandleAPI("GET "+OIDCPath+"/link", SessionOnly(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o := current()
 		p := principal(r)
-		out := oidcLinkJSON{Configured: configured}
+		out := oidcLinkJSON{Configured: o.configured}
 		l, err := svc.OIDCLinkOf(r.Context(), p.UserID)
 		switch {
 		case errors.Is(err, resource.ErrNotFound):
@@ -352,8 +409,8 @@ func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
 			if l.Email != "" {
 				out.Email = &l.Email
 			}
-			if configured {
-				out.Provider = &name
+			if o.configured {
+				out.Provider = &o.name
 			}
 		}
 		noStore(w)
@@ -363,7 +420,8 @@ func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
 	// Linking starts here, with a recent password (or OIDC) check; the
 	// browser then goes to authorization_url and comes back to the callback.
 	s.HandleAPI("POST "+OIDCPath+"/link", SessionOnly().WithRecentAuth(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !configured {
+		o := current()
+		if !o.configured {
 			WriteError(w, r, NotFound(auth.ErrOIDCNotConfigured.Error()))
 			return
 		}
@@ -380,7 +438,7 @@ func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
 			WriteError(w, r, err)
 			return
 		}
-		u, err := begin(w, r, oidc.Transaction{Mode: oidc.ModeLink, UserID: p.UserID, SessionID: p.SessionID, ReturnTo: ret})
+		u, err := begin(o.d, w, r, oidc.Transaction{Mode: oidc.ModeLink, UserID: p.UserID, SessionID: p.SessionID, ReturnTo: ret})
 		if err != nil {
 			WriteError(w, r, Unavailable("the identity provider is unavailable", err))
 			return
@@ -405,7 +463,8 @@ func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
 	// Re-authentication with the provider, for users who sign in with OIDC
 	// (and the only way when password sign-in is disabled).
 	s.HandleAPI("POST "+OIDCPath+"/reauthenticate", SessionOnly().DuringEnrollment(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !configured {
+		o := current()
+		if !o.configured {
 			WriteError(w, r, NotFound(auth.ErrOIDCNotConfigured.Error()))
 			return
 		}
@@ -422,7 +481,7 @@ func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
 			WriteError(w, r, err)
 			return
 		}
-		u, err := begin(w, r, oidc.Transaction{Mode: oidc.ModeReauth, UserID: p.UserID, SessionID: p.SessionID, ReturnTo: ret})
+		u, err := begin(o.d, w, r, oidc.Transaction{Mode: oidc.ModeReauth, UserID: p.UserID, SessionID: p.SessionID, ReturnTo: ret})
 		if err != nil {
 			WriteError(w, r, Unavailable("the identity provider is unavailable", err))
 			return
@@ -475,8 +534,9 @@ func registerOIDC(s *Server, svc *auth.Service, d *OIDCDeps) {
 	// The UI's sign-in page goes straight to the provider when password
 	// sign-in is disabled, unless it is showing the outcome of an attempt.
 	s.Handle("GET "+SignInPagePath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o := current()
 		q := r.URL.Query()
-		if configured && svc.Config().PasswordSignInDisabled && !q.Has("oidc_error") && !q.Has("recovery_error") && q.Get("step") != signInStepSecondFactor {
+		if o.configured && svc.Config().PasswordSignInDisabled && !q.Has("oidc_error") && !q.Has("recovery_error") && q.Get("step") != signInStepSecondFactor {
 			to := OIDCAuthorizePath
 			if ret := returnPath(q.Get("return_to")); ret != "/" {
 				to = withQuery(to, "return_to", ret)
