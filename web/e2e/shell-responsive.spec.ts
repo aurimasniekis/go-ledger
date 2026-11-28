@@ -93,6 +93,17 @@ const headerRows = (page: Page) =>
     return centres.reduce((n, c, i) => (i === 0 || c - centres[i - 1]! >= 8 ? n + 1 : n), 0)
   })
 
+// The sweep's per-width check in one round trip: the header's row count and the page's horizontal scroll width.
+// The rows are counted as headerRows does (the header's visible links, buttons and selects, centres 8 px apart or more).
+const headerRowsAndScroll = (page: Page) =>
+  page.evaluate(() => {
+    const h = document.querySelector('header')!
+    const items = [...h.querySelectorAll('a, button, select')].filter((el) => (el as HTMLElement).offsetParent !== null)
+    const centres = items.map((el) => { const b = el.getBoundingClientRect(); return b.top + b.height / 2 }).sort((a, b) => a - b)
+    const rows = centres.reduce((n, c, i) => (i === 0 || c - centres[i - 1]! >= 8 ? n + 1 : n), 0)
+    return { rows, scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }
+  })
+
 // Where each header item sits, for the failure message when a row count is off (text, left, width, top; fonts differ per machine).
 const headerLayout = (page: Page) =>
   page.getByRole('banner').evaluate((h) =>
@@ -153,30 +164,38 @@ test.describe('1280 CSS px wide', () => {
 const allGrants = ['commitments:read', 'users:read', 'tokens:read', 'connections:read', 'merchants:read', 'organisation:read']
 const adminGrants = allGrants
 const memberGrants = ['commitments:read', 'users:read', 'tokens:read']
-// Not every width: a sweep of all 961 widths outran the test's timeout on a loaded machine. The widths are every 16 CSS px
+// Not every width: a sweep of all 961 widths outran the test's timeout on a loaded machine. The widths are every 8 CSS px
 // from 320 to 1280, plus each layout breakpoint (Tailwind's sm 640, md 768, lg 1024 and xl 1280, and the 830 px edge of the
 // 640 to 830 range above) with the widths one px either side, so each boundary is checked on both sides. SHELL_RESPONSIVE_FULL=1
 // checks every width instead, for a slower, exhaustive run.
+// The administrator's header on /connections has the active link, which is semibold and the widest label (WCAG 1.4.10:
+// the links are only in a row from lg up; below that they are in the Menu, which the sweep does not open).
 const layoutBreakpoints = [640, 768, 830, 1024, 1280]
 const headerWidths = (() => {
   const full = process.env.SHELL_RESPONSIVE_FULL === '1'
+  const step = full ? 1 : 8
   const widths = new Set<number>()
-  for (let w = 320; w <= 1280; w++) if (full || (w - 320) % 16 === 0) widths.add(w)
+  for (let w = 320; w <= 1280; w += step) widths.add(w)
   for (const b of layoutBreakpoints) for (const w of [b - 1, b, b + 1]) if (w >= 320 && w <= 1280) widths.add(w)
   return [...widths].sort((a, b) => a - b)
 })()
-for (const [label, grants] of [['an administrator with connections:read', adminGrants], ['without connections:read', memberGrants]] as const) {
-  test.describe('320 to 1280 CSS px wide, ' + label, () => {
+const headerCases = [
+  { label: 'an administrator with connections:read', grants: adminGrants, path: '/month?month=2026-11' },
+  { label: 'without connections:read', grants: memberGrants, path: '/month?month=2026-11' },
+  { label: 'an administrator on /connections (its link is active)', grants: adminGrants, path: '/connections' },
+] as const
+for (const c of headerCases) {
+  test.describe('320 to 1280 CSS px wide, ' + c.label, () => {
     test.use({ viewport: { width: 320, height: 640 } })
     test('the header is at most two rows and nothing overflows', async ({ page }) => {
       test.setTimeout(120_000)
-      await signedIn(page, [...grants])
-      await page.goto('/month?month=2026-11')
+      await signedIn(page, [...c.grants])
+      await page.goto(c.path)
       for (const width of headerWidths) {
         await page.setViewportSize({ width, height: 640 })
-        const rows = await headerRows(page)
+        const { rows, scroll, client } = await headerRowsAndScroll(page)
         expect(rows, `rows in the header at ${width} px: ${rows > 2 ? await headerLayout(page) : ''}`).toBeLessThanOrEqual(2)
-        await noOverflow(page)
+        expect(scroll, 'no horizontal scrolling at ' + width + ' px').toBeLessThanOrEqual(client)
       }
     })
   })
