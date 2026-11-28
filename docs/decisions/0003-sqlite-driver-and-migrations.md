@@ -1,6 +1,6 @@
 # ADR-0003: SQLite driver, connection discipline and migrations
 
-Status: Accepted (2026-11-20)
+Status: Accepted (2026-11-20); amended (pre-migration backup taken under the write lock, ST1)
 
 ## Context
 
@@ -55,3 +55,15 @@ Rejected: `mattn/go-sqlite3` (needs CGO); an ORM or a migration library (golang-
 - `DB.WriteTx` and `DB.ReadTx` pass the transaction's context to the callback; a `WriteTx` called with that context returns `ErrNestedWriteTx` instead of deadlocking on the single writer connection. This does not catch nesting through an unrelated context. A `ReadTx` inside a `WriteTx` uses another connection and does not see uncommitted writes.
 - `Timestamp.Value` rejects the zero time, and `TimestampCheck` uses `[0-9]` classes so the CHECK guarantees text order is time order. `TestSchemaConventions` also forbids REAL/FLOAT/DOUBLE columns (decision D5: exact money). Migration 0001 was edited for the stricter CHECK before any release; once released, migrations are never edited.
 - Open: busy-timeout and retry limits beyond the 5 s default; `DB.WriteTx` does not retry `SQLITE_BUSY` from another process. `Open` retries only while opening connections, within the busy timeout, because switching a new file to WAL can report busy without consulting the busy handler.
+
+## Amendment: pre-migration backup under the write lock (task ST1, from the staff review of PR #172)
+
+The original rule wrote the automatic backup on the migration connection before the first migration's transaction, with the version taken from a read made without any lock. Two openers that both read version N could then interleave: one copy could be named `pre-vN` while holding a later schema, or a version could be changed by a migration without any copy of it being taken. With a coarse clock both openers could also build the same name, and Open failed with `backup destination already exists`.
+
+Decision:
+
+- The backup is decided and taken inside the transaction of the first migration an Open actually applies (`applyOne`), after that transaction has confirmed under the write lock (`BEGIN IMMEDIATE`) that the database is still at the version it expects, and only when that version is above 0. `VACUUM INTO` cannot run inside a transaction, so it runs on a **second** connection to the same file (an ordinary one, since SQLite refuses `VACUUM INTO` on a query-only connection). In WAL mode that connection reads the last committed state, which the write lock keeps unchanged, so the copy holds exactly the version in its name. If the backup fails, the transaction is rolled back and nothing is applied.
+- An opener that applies nothing (another one migrated first) takes no backup. If another opener applied some of the pending migrations in between, the opener that applies the next one backs up the version it actually leaves. Every copy therefore holds the version its name gives, and each version is backed up at most once.
+- The name format stays `<db>.pre-vNNNN-<UTC>.bak`: NNNN is the version being left, as four digits, and `<UTC>` is the store clock in UTC with Go layout `20060102T150405.000000000Z` (always nine fractional digits), so names sort by time within a version. No `-N` collision suffix is added. Because only the migrating opener backs up, an existing file of the same name is an error (the destination is created with `O_EXCL`), not something to work around.
+- Trade-off: other openers wait on `BEGIN IMMEDIATE` while the copy is made, for at most their busy timeout (5 s by default), and fail with `SQLITE_BUSY` if the copy takes longer. In production every `store.Open` caller takes the instance lock first (ADR-0019), so a second process never opens the database concurrently and this affects only tests and unsupported setups.
+- Tests (`internal/store/migrate_test.go`): a stale opener whose read is overtaken by a full migration takes no backup, leaving exactly one copy, of version 1; a stale opener that applies a later migration backs up the version it leaves (one copy of version 1 by the first opener, one of version 2 by the stale one); concurrent openers never produce a copy whose content differs from its name, nor two copies of one version; a failed backup leaves the database at its old version with nothing applied, and a later Open migrates.
