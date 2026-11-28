@@ -359,7 +359,7 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 	f.srv = httpapi.New(config.HTTP{MaxBodyBytes: 1 << 16, ShutdownTimeout: time.Second}, log,
 		httpapi.WithAuthenticators(httpapi.NewSessionAuth(parts.auth), testAuthn{authn}), httpapi.WithRecentAuth(testRecent(parts.auth)),
 		httpapi.WithAuditRecorder(al, nil))
-	registerAPI(f.srv, al, parts, zone, clock)
+	registerAPI(f.srv, al, parts, calendar.FixedZone(zone), clock)
 
 	mk := func(name string, role authz.Role) users.User {
 		u, err := f.users.Create(ctx, audit.System, users.New{Username: name, Role: role})

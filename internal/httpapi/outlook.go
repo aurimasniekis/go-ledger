@@ -297,11 +297,19 @@ func toOutlookJSON(o outlook.Outlook, balancesAllowed, balancesAvailable bool, n
 // commitments:read like the monthly view it builds on; balances are added
 // only for a caller that also holds connections:read. reporting is the
 // default currency of the converted aggregate (zero: none unless asked).
-func registerOutlook(s *Server, svc outlook.Service, reporting money.Currency, now func() time.Time) {
+func registerOutlook(s *Server, base outlook.Service, zone calendar.ZoneFunc, reporting money.Currency, now func() time.Time) {
 	if now == nil {
 		now = time.Now
 	}
 	s.HandleAPI("GET "+OutlookPath, Requires(grantCommitmentsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// One zone for the whole outlook: the one in force when the request
+		// started (ADR-0066 point 6a).
+		svc := base
+		if zone != nil {
+			z := zone.In(r.Context())
+			svc.Zone = z
+			svc.Today = func() (calendar.Date, error) { return todayIn(z, now) }
+		}
 		q := r.URL.Query()
 		for k := range q {
 			if k != "through" && k != "currency" && k != "bucket" {

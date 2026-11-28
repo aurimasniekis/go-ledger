@@ -124,10 +124,12 @@ type Deps struct {
 	ConvertTimeout    time.Duration
 	ReportingCurrency money.Currency
 	BankStaleAfter    time.Duration
-	// Zone is the reporting time zone (D5): it decides "today" for default
-	// effective dates and the materialisation horizon. Now defaults to
-	// time.Now.
-	Zone calendar.Zone
+	// Zone returns the reporting time zone (D5) in force: it decides "today"
+	// for default effective dates and the materialisation horizon. The zone
+	// can change while the server runs (ADR-0066 point 6a), so each request
+	// asks once, at its start, and keeps that zone (see
+	// [calendar.WithZone]). Now defaults to time.Now.
+	Zone calendar.ZoneFunc
 	Now  func() time.Time
 }
 
@@ -139,6 +141,11 @@ type Deps struct {
 // x-ledger-access. The API description is public: it is the same document as
 // in the source repository.
 func RegisterAPI(s *Server, d Deps) {
+	// Pin the reporting zone of each request before any route is registered,
+	// so every route gets it (middleware is applied at registration).
+	if d.Zone != nil {
+		s.apiMW = append(s.apiMW, pinZone(d.Zone))
+	}
 	s.HandleAPI("GET "+APIPrefix+"/openapi.json", Public(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		doc, err := OpenAPIJSON()
 		if err != nil {
@@ -179,8 +186,8 @@ func RegisterAPI(s *Server, d Deps) {
 	registerSettings(s, d.Settings)
 	registerOutlook(s, outlook.Service{
 		Months:      monthview.Service{Occurrences: d.Occurrences, Payments: d.Payments, Grace: d.Grace, Deferrals: plans},
-		Commitments: d.Commitments, Banks: d.Banks, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: todayFn, Now: d.Now, BankStaleAfter: d.BankStaleAfter, Zone: d.Zone,
-	}, d.ReportingCurrency, d.Now)
+		Commitments: d.Commitments, Banks: d.Banks, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: todayFn, Now: d.Now, BankStaleAfter: d.BankStaleAfter,
+	}, d.Zone, d.ReportingCurrency, d.Now)
 	registerMCP(s, d.MCP)
 }
 

@@ -26,6 +26,11 @@ import (
 	reg "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 )
 
+// SourceCaptured is the source of the captured reporting zone in a group's
+// representation (ADR-0066 point 6a): neither the configuration nor the API
+// sets the zone.
+const SourceCaptured = "captured"
+
 // Apply states of a group (ADR-0066 point 17).
 const (
 	// Applied: every component that consumes the group runs with its
@@ -124,6 +129,8 @@ type Service struct {
 
 	snap atomic.Pointer[Snapshot]
 
+	captured map[string]json.RawMessage
+
 	mu    sync.Mutex // serialises writes and their notifications
 	subMu sync.Mutex
 	subs  map[string][]*subscription
@@ -132,10 +139,32 @@ type Service struct {
 
 type subscription struct{ fn Applier }
 
-// Options carries what tests replace.
+// Options carries what tests replace, and the captured layer.
 type Options struct {
 	// Now defaults to time.Now.
 	Now func() time.Time
+	// Captured is the layer under the built-in default of a member that
+	// reclassifies (ADR-0066 point 6a): the reporting zone captured at the
+	// first start, by configuration key, as the JSON of the value. A member
+	// whose effective configuration value is empty shows it, with source
+	// "captured", and a write is judged against it.
+	Captured map[string]json.RawMessage
+}
+
+// WriteOptions are the write-only members of a write request: never stored.
+type WriteOptions struct {
+	// Reclassify confirms a write that changes the effective value of a
+	// member that reclassifies (the reporting zone, ADR-0066 point 6a).
+	// Without it such a write is a *reg.ReclassificationError.
+	Reclassify bool
+}
+
+func writeOptions(opts []WriteOptions) WriteOptions {
+	var o WriteOptions
+	for _, x := range opts {
+		o.Reclassify = o.Reclassify || x.Reclassify
+	}
+	return o
 }
 
 // Open reads the stored layer and builds the first snapshot over base, the
@@ -158,7 +187,13 @@ func Open(ctx context.Context, base *config.Result, st reg.Store, opts Options) 
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{base: base, store: st, now: opts.Now, subs: map[string][]*subscription{}, apply: map[string]ApplyState{}}
+	captured := make(map[string]json.RawMessage, len(opts.Captured))
+	for k, v := range opts.Captured {
+		if len(v) > 0 {
+			captured[k] = bytes.Clone(v)
+		}
+	}
+	s := &Service{base: base, store: st, now: opts.Now, captured: captured, subs: map[string][]*subscription{}, apply: map[string]ApplyState{}}
 	s.snap.Store(&Snapshot{config: res.Config, sources: res.Sources, groups: groups})
 	return s, nil
 }
@@ -263,8 +298,9 @@ func (s *Service) ApplyState(group string) ApplyState {
 // configuration or the default). expected is the version the caller read
 // (If-Match). The whole would-be configuration is validated before anything
 // is committed; an empty patch, or one that changes nothing, keeps the
-// version and records nothing.
-func (s *Service) Update(ctx context.Context, actor audit.Actor, group string, expected int64, patch map[string]json.RawMessage) (*Snapshot, error) {
+// version and records nothing. A write that changes the effective reporting
+// zone needs [WriteOptions.Reclassify] (ADR-0066 point 6a).
+func (s *Service) Update(ctx context.Context, actor audit.Actor, group string, expected int64, patch map[string]json.RawMessage, opts ...WriteOptions) (*Snapshot, error) {
 	g, ok := reg.Lookup(group)
 	if !ok {
 		return nil, reg.ErrUnknownGroup
@@ -279,7 +315,7 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, group string, e
 			fes = append(fes, reg.FieldError{Field: name, Message: "no such setting in group " + g.Name})
 			continue
 		}
-		if m.Secret || m.Sensitive || m.Reclassifies {
+		if m.Secret || m.Sensitive {
 			fes = append(fes, reg.FieldError{Field: m.Key, Message: reg.MsgNotWritableYet})
 			continue
 		}
@@ -304,7 +340,7 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, group string, e
 	if len(pinned) > 0 {
 		return nil, &reg.PinnedError{Keys: pinned}
 	}
-	return s.write(ctx, actor, g, expected, reg.ActionUpdated, func(cur map[string]json.RawMessage) map[string]json.RawMessage {
+	return s.write(ctx, actor, g, expected, reg.ActionUpdated, writeOptions(opts), func(cur map[string]json.RawMessage) map[string]json.RawMessage {
 		next := cloneValues(cur)
 		for name, v := range normal {
 			if v == nil {
@@ -320,8 +356,9 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, group string, e
 // Reset removes every unpinned member from the stored layer, so each falls
 // back to its default (the DELETE of a settings resource). Stored values of
 // pinned members are kept (ADR-0066 point 6). A group without a row changes
-// nothing and keeps version 1.
-func (s *Service) Reset(ctx context.Context, actor audit.Actor, group string, expected int64) (*Snapshot, error) {
+// nothing and keeps version 1. A reset that removes an API reporting zone
+// differing from the captured one needs [WriteOptions.Reclassify].
+func (s *Service) Reset(ctx context.Context, actor audit.Actor, group string, expected int64, opts ...WriteOptions) (*Snapshot, error) {
 	g, ok := reg.Lookup(group)
 	if !ok {
 		return nil, reg.ErrUnknownGroup
@@ -329,14 +366,14 @@ func (s *Service) Reset(ctx context.Context, actor audit.Actor, group string, ex
 	snap := s.Snapshot()
 	var fes []reg.FieldError
 	for _, name := range sortedNames(snap.Group(g.Name).Values) {
-		if m, ok := g.Member(name); ok && (m.Secret || m.Sensitive || m.Reclassifies) && !config.Pinned(snap.Source(m.Key)) {
+		if m, ok := g.Member(name); ok && (m.Secret || m.Sensitive) && !config.Pinned(snap.Source(m.Key)) {
 			fes = append(fes, reg.FieldError{Field: m.Key, Message: reg.MsgNotWritableYet})
 		}
 	}
 	if len(fes) > 0 {
 		return nil, &reg.ValidationError{Fields: fes}
 	}
-	return s.write(ctx, actor, g, expected, reg.ActionReset, func(cur map[string]json.RawMessage) map[string]json.RawMessage {
+	return s.write(ctx, actor, g, expected, reg.ActionReset, writeOptions(opts), func(cur map[string]json.RawMessage) map[string]json.RawMessage {
 		next := map[string]json.RawMessage{}
 		for name, v := range cur {
 			if m, ok := g.Member(name); ok && config.Pinned(snap.Source(m.Key)) {
@@ -372,7 +409,7 @@ func changedMembers(a, b map[string]json.RawMessage) []string {
 	return out
 }
 
-func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, expected int64, action audit.Action,
+func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, expected int64, action audit.Action, opts WriteOptions,
 	next func(cur map[string]json.RawMessage) map[string]json.RawMessage) (*Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -396,8 +433,13 @@ func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, exp
 		if err != nil {
 			return reg.Change{}, validationFrom(err)
 		}
-		return reg.Change{Values: values, Event: &audit.Event{Action: action, Actor: actor,
-			Details: map[string]string{"group": g.Name, "fields": strings.Join(changed, ",")}}}, nil
+		events := []audit.Event{{Action: action, Actor: actor,
+			Details: map[string]string{"group": g.Name, "fields": strings.Join(changed, ",")}}}
+		zoneEvents, err := s.reclassifications(g, &before.config, &result.Config, actor, opts)
+		if err != nil {
+			return reg.Change{}, err
+		}
+		return reg.Change{Values: values, Events: append(events, zoneEvents...)}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -414,6 +456,57 @@ func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, exp
 	s.snap.Store(after)
 	s.notify(context.WithoutCancel(ctx), before, after)
 	return after, nil
+}
+
+// effective returns the effective value of a member as JSON: the
+// configuration's, or the captured value when the configuration's is empty
+// and something is captured (ADR-0066 point 6a). captured reports the latter.
+func (s *Service) effective(m reg.Member, cfg *config.Config) (raw json.RawMessage, captured bool, err error) {
+	f, ok := config.FieldByPath(m.Key)
+	if !ok {
+		return nil, false, fmt.Errorf("settings: member %s names no configuration key", m.Key)
+	}
+	raw, err = config.StoredValue(f, cfg)
+	if err != nil {
+		return nil, false, err
+	}
+	if c, ok := s.captured[m.Key]; ok && string(raw) == `""` {
+		return c, true, nil
+	}
+	return raw, false, nil
+}
+
+// reclassifications checks every member of g that reclassifies (the reporting
+// zone): a write that changes its effective value needs opts.Reclassify, and
+// is then audited as settings.reporting_timezone_changed (from, to) with the
+// actor, in the write's transaction (ADR-0066 point 6a).
+func (s *Service) reclassifications(g reg.Group, before, after *config.Config, actor audit.Actor, opts WriteOptions) ([]audit.Event, error) {
+	var events []audit.Event
+	for _, m := range g.Members {
+		if !m.Reclassifies {
+			continue
+		}
+		a, _, err := s.effective(m, before)
+		if err != nil {
+			return nil, err
+		}
+		b, _, err := s.effective(m, after)
+		if err != nil {
+			return nil, err
+		}
+		if bytes.Equal(a, b) {
+			continue
+		}
+		var from, to string
+		_ = json.Unmarshal(a, &from)
+		_ = json.Unmarshal(b, &to)
+		if !opts.Reclassify {
+			return nil, &reg.ReclassificationError{Key: m.Key, Current: from, Resulting: to}
+		}
+		events = append(events, audit.Event{Action: audit.ReportingTimezoneChanged, Actor: actor, TargetType: reg.ReclassifyTargetType, TargetID: m.Key,
+			Details: map[string]string{"from": from, "to": to}})
+	}
+	return events, nil
 }
 
 // validationFrom turns the loader's problems into per-field errors named by
@@ -521,6 +614,15 @@ func (s *Service) View(group string, snap *Snapshot) (View, error) {
 		src := snap.Source(m.Key)
 		v.Values[m.Name] = val
 		v.Sources[m.Name] = config.Layer(src)
+		if m.Reclassifies {
+			// The captured zone is the layer under the default (point 6a).
+			if c, captured, err := s.effective(m, &snap.config); err == nil && captured {
+				var cv any
+				if json.Unmarshal(c, &cv) == nil {
+					v.Values[m.Name], v.Sources[m.Name] = cv, SourceCaptured
+				}
+			}
+		}
 		if config.Pinned(src) {
 			v.Pinned = append(v.Pinned, m.Name)
 		}

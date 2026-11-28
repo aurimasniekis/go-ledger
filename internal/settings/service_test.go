@@ -57,21 +57,23 @@ func (m *memStore) Write(_ context.Context, group string, expected int64, decide
 	if err != nil {
 		return reg.Stored{}, err
 	}
-	if ch.Event == nil {
+	if len(ch.Events) == 0 {
 		return cur, nil
 	}
 	if m.fail != nil {
 		return reg.Stored{}, m.fail
 	}
-	if err := audit.Validate(audit.Event{Action: ch.Event.Action, Actor: ch.Event.Actor, Details: ch.Event.Details, At: t0}); err != nil {
-		return reg.Stored{}, err
+	for _, e := range ch.Events {
+		if err := audit.Validate(audit.Event{Action: e.Action, Actor: e.Actor, Details: e.Details, At: t0}); err != nil {
+			return reg.Stored{}, err
+		}
 	}
 	next := reg.Stored{Name: group, Exists: true, Version: cur.Version + 1, CreatedAt: cur.CreatedAt, UpdatedAt: t0, Values: ch.Values}
 	if !cur.Exists {
 		next.CreatedAt = t0
 	}
 	m.rows[group] = next
-	m.events = append(m.events, *ch.Event)
+	m.events = append(m.events, ch.Events...)
 	return next, nil
 }
 

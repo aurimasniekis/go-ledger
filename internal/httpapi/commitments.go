@@ -377,15 +377,36 @@ func isJSONNull(raw json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(r
 // today returns the current date in the reporting time zone (decision D5).
 type today func() (calendar.Date, error)
 
-func newToday(zone calendar.Zone, now func() time.Time) today {
+// newToday returns today in the zone zone returns when asked.
+func newToday(zone calendar.ZoneFunc, now func() time.Time) today {
 	if now == nil {
 		now = time.Now
 	}
 	return func() (calendar.Date, error) {
-		if zone.IsZero() {
-			return calendar.Date{}, errors.New("httpapi: no reporting time zone configured")
+		var z calendar.Zone
+		if zone != nil {
+			z = zone()
 		}
-		return zone.Today(now())
+		return todayIn(z, now)
+	}
+}
+
+// todayIn returns today in the reporting zone z.
+func todayIn(z calendar.Zone, now func() time.Time) (calendar.Date, error) {
+	if z.IsZero() {
+		return calendar.Date{}, errors.New("httpapi: no reporting time zone configured")
+	}
+	return z.Today(now())
+}
+
+// pinZone pins the reporting zone in force when a request starts into its
+// context, so the stores it calls derive every date of the request in that
+// zone even if the zone changes meanwhile (ADR-0066 point 6a).
+func pinZone(zone calendar.ZoneFunc) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(calendar.WithZone(r.Context(), zone.In(r.Context()))))
+		})
 	}
 }
 

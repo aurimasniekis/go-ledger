@@ -68,7 +68,7 @@ type Store struct {
 	// zone is the reporting zone in which a commitment's creation instant
 	// becomes the date before which unpaid occurrences are "not recorded"
 	// (D38 1a, ADR-0042); UTC when unset.
-	zone calendar.Zone
+	zone calendar.ZoneFunc
 }
 
 var _ payments.Store = (*Store)(nil)
@@ -95,7 +95,19 @@ func (s *Store) WithZone(z calendar.Zone) *Store {
 		return nil
 	}
 	c := *s
-	c.zone = z
+	c.zone = calendar.FixedZone(z)
+	return &c
+}
+
+// WithZoneFunc returns a copy of the store that asks f for the reporting zone
+// at each operation (ADR-0066 point 6a: the zone can change while the server
+// runs). A zone pinned in the operation's context ([calendar.WithZone]) wins.
+func (s *Store) WithZoneFunc(f calendar.ZoneFunc) *Store {
+	if s == nil {
+		return nil
+	}
+	c := *s
+	c.zone = f
 	return &c
 }
 
@@ -287,7 +299,7 @@ func (s *Store) Facts(ctx context.Context, ids []string) (map[string]payments.Fa
 	var out map[string]payments.Facts
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var err error
-		out, err = factsTx(ctx, tx, s.zone, ids)
+		out, err = factsTx(ctx, tx, s.zone.In(ctx), ids)
 		return err
 	})
 	return out, err
@@ -386,7 +398,7 @@ func (s *Store) RecordManual(ctx context.Context, actor audit.Actor, occurrenceI
 		if err := s.audit.WriteAudit(ctx, tx, payments.RecordedEvent(actor, p, now)); err != nil {
 			return err
 		}
-		ch, err = change(ctx, tx, s.zone, o.ID)
+		ch, err = change(ctx, tx, s.zone.In(ctx), o.ID)
 		return err
 	})
 	if err != nil {
@@ -436,7 +448,7 @@ func (s *Store) DeleteManual(ctx context.Context, actor audit.Actor, occurrenceI
 		if err := s.audit.WriteAudit(ctx, tx, payments.DeletedEvent(actor, p, now)); err != nil {
 			return err
 		}
-		ch, err = change(ctx, tx, s.zone, o.ID)
+		ch, err = change(ctx, tx, s.zone.In(ctx), o.ID)
 		return err
 	})
 	return ch, err
@@ -470,7 +482,7 @@ func (s *Store) SetOverride(ctx context.Context, actor audit.Actor, occurrenceID
 		if o.CancelledAt != nil {
 			return occurrences.ErrCancelled
 		}
-		facts, err := factsTx(ctx, tx, s.zone, []string{o.ID})
+		facts, err := factsTx(ctx, tx, s.zone.In(ctx), []string{o.ID})
 		if err != nil {
 			return err
 		}
@@ -498,7 +510,7 @@ func (s *Store) SetOverride(ctx context.Context, actor audit.Actor, occurrenceID
 		if err := s.audit.WriteAudit(ctx, tx, payments.OverriddenEvent(actor, o.ID, status, prevStatus, now)); err != nil {
 			return err
 		}
-		ch, err = change(ctx, tx, s.zone, o.ID)
+		ch, err = change(ctx, tx, s.zone.In(ctx), o.ID)
 		return err
 	})
 	return ch, err
@@ -543,7 +555,7 @@ func (s *Store) UndoOverride(ctx context.Context, actor audit.Actor, occurrenceI
 		if err := s.audit.WriteAudit(ctx, tx, payments.UndoneEvent(actor, o.ID, payments.OverrideStatus(status), restored, now)); err != nil {
 			return err
 		}
-		ch, err = change(ctx, tx, s.zone, o.ID)
+		ch, err = change(ctx, tx, s.zone.In(ctx), o.ID)
 		return err
 	})
 	return ch, err
