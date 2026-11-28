@@ -9,7 +9,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
@@ -65,38 +64,7 @@ var (
 )
 
 // NewAuditLog returns the audit log of db.
-func NewAuditLog(db *DB) *AuditLog { return &AuditLog{db: db, newID: monotonicID(resource.NewID)} }
-
-const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-
-// monotonicID wraps an ID source so that IDs from one process always increase,
-// even within one millisecond, where plain ULIDs are random: the log is listed
-// in ID order, which must be the order entries were written in.
-func monotonicID(next func() string) func() string {
-	var mu sync.Mutex
-	var last string
-	return func() string {
-		mu.Lock()
-		defer mu.Unlock()
-		id := next()
-		if id <= last {
-			b := []byte(last)
-			i := len(b) - 1
-			for ; i >= 0; i-- {
-				if b[i] != 'Z' {
-					b[i] = crockford[strings.IndexByte(crockford, b[i])+1]
-					break
-				}
-				b[i] = '0'
-			}
-			if i >= 0 {
-				id = string(b)
-			}
-		}
-		last = id
-		return id
-	}
-}
+func NewAuditLog(db *DB) *AuditLog { return &AuditLog{db: db, newID: resource.NewID} }
 
 // WriteAudit validates e and inserts it in tx, so the entry commits or rolls
 // back with the change it records. An invalid event is refused with an error
