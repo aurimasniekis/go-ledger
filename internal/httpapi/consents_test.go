@@ -307,7 +307,7 @@ func TestConsentErrorsMapToTheAPI(t *testing.T) {
 	for _, c := range cases {
 		s := consentServer(t, consentCallers()[0], &fakeConsents{err: c.err})
 		for _, req := range [][3]string{{"POST", DecisionConsentsPath, grantBody}, {"POST", DecisionConsentsPath + "/01JD3Y4C8V9M2Q7W5R6T0XZC0Z/revoke", ""}} {
-			if c.err == decisions.ErrConsentExists && strings.HasSuffix(req[1], "revoke") || c.err == decisions.ErrConsentRevoked && !strings.HasSuffix(req[1], "revoke") {
+			if errors.Is(c.err, decisions.ErrConsentExists) && strings.HasSuffix(req[1], "revoke") || errors.Is(c.err, decisions.ErrConsentRevoked) && !strings.HasSuffix(req[1], "revoke") {
 				continue
 			}
 			rec := consentReq(s, req[0], req[1], req[2], nil)
