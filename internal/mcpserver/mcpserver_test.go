@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
+	"github.com/aurimasniekis/go-ledger/internal/httpapi"
 	"github.com/aurimasniekis/go-ledger/pkg/ledgerclient"
 )
 
@@ -353,5 +356,64 @@ func TestLimiterSetLimitsKeepsBuckets(t *testing.T) {
 	}
 	if ok, _ := l.Allow("a"); ok {
 		t.Error("the bucket was not capped at the new burst")
+	}
+}
+
+// The order argument of list_payment_matches is the enum the API documents for
+// GET /payment-matches: the same values, and every matches list order is one.
+func TestPaymentMatchOrderEnumMatchesOpenAPI(t *testing.T) {
+	raw, err := httpapi.OpenAPIJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]struct {
+			Get struct {
+				Parameters []struct {
+					Name   string `json:"name"`
+					Schema struct {
+						Enum []string `json:"enum"`
+					} `json:"schema"`
+				} `json:"parameters"`
+			} `json:"get"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var documented []string
+	for _, p := range doc.Paths["/payment-matches"].Get.Parameters {
+		if p.Name == "order" {
+			documented = p.Schema.Enum
+		}
+	}
+	var tool Tool
+	for _, tl := range Tools() {
+		if tl.Name == "list_payment_matches" {
+			tool = tl
+		}
+	}
+	props, _ := tool.Schema["properties"].(map[string]any)
+	order, _ := props["order"].(map[string]any)
+	var mine []string
+	for _, v := range order["enum"].([]any) {
+		mine = append(mine, v.(string))
+	}
+	if len(documented) == 0 {
+		t.Fatal("GET /payment-matches documents no order enum")
+	}
+	slices.Sort(mine)
+	slices.Sort(documented)
+	if !slices.Equal(mine, documented) {
+		t.Errorf("list_payment_matches order enum %v, openapi.yaml has %v", mine, documented)
+	}
+	for _, o := range []matches.ListOrder{matches.OrderUpdatedAsc, matches.OrderUpdatedDesc} {
+		if !slices.Contains(mine, string(o)) {
+			t.Errorf("list order %q is not in the tool's order enum %v", o, mine)
+		}
+	}
+	// The wire name of the default (creation) order is "id", not the empty ListOrder.
+	if !slices.Contains(mine, "id") {
+		t.Errorf("the default order is not in the tool's order enum %v", mine)
 	}
 }
