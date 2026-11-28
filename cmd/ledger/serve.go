@@ -389,8 +389,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		return 1
 	}
 	parts.rates = rateSvc
-	// Decision providers (L1, ADR-0060): nothing runs them yet (L6), but an
-	// enabled task must be servable, so a misconfiguration stops startup.
+	// Decision providers (L1, ADR-0060): an enabled task must be servable, so a
+	// misconfiguration stops startup.
 	// The decision settings are live (ADR-0066 points 15 to 17, task S8): a
 	// write to a provider or task rebuilds the service from the new snapshot.
 	// A stored key that does not open does not stop the server: nothing is

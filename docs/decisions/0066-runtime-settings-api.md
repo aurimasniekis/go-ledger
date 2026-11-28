@@ -199,6 +199,19 @@ Choices of the S2 implementation (sealed secrets and the sensitive-write gate) w
 - **Reseal.** `ledger settings reseal --old-kek-file` writes its audit entry (`integration_secret.resealed`, target `integration_secrets`) only when it resealed something; a run that finds everything current changes nothing.
 - **Known limit (not changed here).** `ledger serve` validates the configuration it loads before the stored layer is read, so a configured setting that needs an API-stored value (`LEDGER_AUTH_OIDC_ENABLED=true` with the client secret stored only through the API) is refused at startup. Enabling OIDC through the API as well, or configuring the secret, works. Tracked for S5.
 
+## Implementation notes (S8)
+
+Choices of the S8 implementation (decision providers and tasks) where the text above left room:
+
+- **Routes.** `GET`, `PATCH` and `DELETE` on `/api/v1/decision-providers/{provider}` and `/api/v1/decision-tasks/{task}` are served by the same handlers as `/settings/{group}` (the registry groups `decision_providers.*` and `decision_tasks.*`, which `/settings/{group}` still answers 404). Two list routes (`GET /decision-providers`, `GET /decision-tasks`: name, version, last write, pinned, apply state) are added so a client does not have to guess the fixed set; point 8 names only the item routes.
+- **Every write is gated up front.** All members of both objects are sensitive, so PATCH and DELETE declare the root-token mode (`x-ledger-root-token: true`, `x-ledger-recent-auth: true`) instead of the members mode, and a DELETE needs the root token even when nothing is stored: resetting a task or a provider changes what leaves the process. Reads need `integrations:read`.
+- **Audit actions.** `decision_provider.updated` and `decision_task.updated` (point 20) carry the same details as `settings.updated` (`group`, `fields`). A reset keeps `settings.reset`, and a key write or clear is `integration_secret.set` or `.cleared` (owner type `decision_provider`). A patch that changes only the key records no `decision_provider.updated`: no ordinary member changed.
+- **Live rebuild.** One subscriber on every provider and task group rebuilds the decision service and the decision trigger from the new snapshot (`bindDecisions`, `buildDecisionsFrom`). A failed rebuild stores no instance (point 17) and reports `provider_unavailable` (no adapter for an enabled task's provider in this build, today OpenRouter and TypeSafe until L2 and L5) or `secret_unreadable`. Accepting a write whose provider has no adapter, instead of refusing it offline, is a deliberate limit: the set of built-in adapters is a build property the settings validation does not know. Open question for the operator: whether the settings validation should refuse a provider with no adapter in this build.
+- **Unreadable keys.** A task write is accepted while a key it uses is unreadable (the key belongs to the provider group, so point 12's refusal of a write the group "needs" does not apply); the rebuild then fails with `secret_unreadable`. Startup logs a warning and starts with the tasks off, never refusing to start.
+- **Ordering.** The provider's key must be written before a task that uses it is enabled, and a key in use cannot be cleared: the whole would-be configuration is validated as for any write.
+- **Command line.** `ledger decision-providers` and `ledger decision-tasks` (`list`, `get`, `set`, `reset`). The key comes from `--api-key-file` or `--api-key-stdin`, `--clear-api-key` removes it, and a command-line value for `api_key` is refused (this is the first secret flag of point 24's `set`; the generic `ledger settings set` still has none).
+- **Not done here.** MCP read tools (task S10), the Terraform resources (TS3) and the decision settings screens (L7).
+
 ## Implementation tasks
 
 One worker each, in go-ledger unless marked. "Sensitive" means point 19 applies.

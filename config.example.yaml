@@ -726,7 +726,10 @@ mcp:
       # Secret decisions.providers.openrouter.api_key: OpenRouter API key. Secret:
       # environment only, never in the YAML file and never a flag. Set this or
       # api_key_file. Required when an enabled decision task (or its fallback)
-      # uses OpenRouter.
+      # uses OpenRouter. A runtime setting: the key can also be written,
+      # write-only and sealed, through the decision-providers settings API; a key
+      # set by this variable or its file key is pinned and the API refuses to
+      # replace it.
 
 decisions:
 
@@ -735,7 +738,9 @@ decisions:
     openrouter:
 
       # Path of a file that contains the OpenRouter API key. Alternative to
-      # the api_key variable; trailing newlines are ignored.
+      # the api_key variable; trailing newlines are ignored. A deployment
+      # setting: the settings API never accepts a path (the key itself can be
+      # written through the API instead).
       # Environment: LEDGER_DECISIONS_PROVIDERS_OPENROUTER_API_KEY_FILE  Flag: --decisions.providers.openrouter.api_key_file
       # Deployment setting: configuration only; the API shows it read-only.
       api_key_file: ""
@@ -744,7 +749,9 @@ decisions:
       # in YAML, comma separated in the variable), for example anthropic.
       # Empty (the default) means downstream sharing is disabled and no task
       # may use OpenRouter (decision D13). Consent for another provider never
-      # covers an upstream reached through OpenRouter.
+      # covers an upstream reached through OpenRouter. A runtime setting (the
+      # decision-providers settings API): a change rebuilds the decision
+      # service without a restart.
       # Environment: LEDGER_DECISIONS_PROVIDERS_OPENROUTER_ALLOWED_UPSTREAMS  Flag: --decisions.providers.openrouter.allowed_upstreams
       # Runtime setting (group decision_providers.openrouter): also changeable
       # through the Management API unless a configuration layer sets it.
@@ -754,13 +761,17 @@ decisions:
       # provider. Secret: environment only, never in the YAML file and never a
       # flag. Set this or api_key_file. Required when an enabled decision task (or
       # its fallback) uses the provider; never logged or sent anywhere but to the
-      # provider.
+      # provider. A runtime setting: the key can also be written, write-only and
+      # sealed, through the decision-providers settings API; a key set by this
+      # variable or its file key is pinned and the API refuses to replace it.
 
     openai:
 
       # Path of a file that contains the API key of this decision provider.
       # Alternative to the api_key variable; trailing newlines are ignored.
-      # Only the path is configuration; the key is never logged.
+      # Only the path is configuration; the key is never logged. A deployment
+      # setting: the settings API never accepts a path (the key itself can be
+      # written through the API instead).
       # Environment: LEDGER_DECISIONS_PROVIDERS_OPENAI_API_KEY_FILE  Flag: --decisions.providers.openai.api_key_file
       # Deployment setting: configuration only; the API shows it read-only.
       api_key_file: ""
@@ -769,13 +780,17 @@ decisions:
       # provider. Secret: environment only, never in the YAML file and never a
       # flag. Set this or api_key_file. Required when an enabled decision task (or
       # its fallback) uses the provider; never logged or sent anywhere but to the
-      # provider.
+      # provider. A runtime setting: the key can also be written, write-only and
+      # sealed, through the decision-providers settings API; a key set by this
+      # variable or its file key is pinned and the API refuses to replace it.
 
     anthropic:
 
       # Path of a file that contains the API key of this decision provider.
       # Alternative to the api_key variable; trailing newlines are ignored.
-      # Only the path is configuration; the key is never logged.
+      # Only the path is configuration; the key is never logged. A deployment
+      # setting: the settings API never accepts a path (the key itself can be
+      # written through the API instead).
       # Environment: LEDGER_DECISIONS_PROVIDERS_ANTHROPIC_API_KEY_FILE  Flag: --decisions.providers.anthropic.api_key_file
       # Deployment setting: configuration only; the API shows it read-only.
       api_key_file: ""
@@ -784,13 +799,17 @@ decisions:
       # provider. Secret: environment only, never in the YAML file and never a
       # flag. Set this or api_key_file. Required when an enabled decision task (or
       # its fallback) uses the provider; never logged or sent anywhere but to the
-      # provider.
+      # provider. A runtime setting: the key can also be written, write-only and
+      # sealed, through the decision-providers settings API; a key set by this
+      # variable or its file key is pinned and the API refuses to replace it.
 
     typesafe:
 
       # Path of a file that contains the API key of this decision provider.
       # Alternative to the api_key variable; trailing newlines are ignored.
-      # Only the path is configuration; the key is never logged.
+      # Only the path is configuration; the key is never logged. A deployment
+      # setting: the settings API never accepts a path (the key itself can be
+      # written through the API instead).
       # Environment: LEDGER_DECISIONS_PROVIDERS_TYPESAFE_API_KEY_FILE  Flag: --decisions.providers.typesafe.api_key_file
       # Deployment setting: configuration only; the API shows it read-only.
       api_key_file: ""
@@ -803,7 +822,10 @@ decisions:
       # Even when on, nothing is sent until consent for this provider and this
       # purpose is recorded; consent for one provider or purpose never covers
       # another. Suggestions are kept apart from bank facts and are only
-      # suggestions: a failure never changes anything.
+      # suggestions: a failure never changes anything. A runtime setting (the
+      # decision-tasks settings API, ADR-0060 rules): a change rebuilds the
+      # decision service without a restart unless a configuration layer pins
+      # it.
       # Environment: LEDGER_DECISIONS_TASKS_CATEGORISATION_ENABLED  Flag: --decisions.tasks.categorisation.enabled
       # Runtime setting (group decision_tasks.categorisation): also changeable
       # through the Management API unless a configuration layer sets it.
@@ -812,14 +834,19 @@ decisions:
       # Decision provider for this task: openrouter, openai, anthropic or
       # typesafe. Required when the task is enabled. typesafe serves decide
       # tasks only (categorisation, label_suggestion, payment_matching), not
-      # alerts.
+      # alerts. A runtime setting (the decision-tasks settings API, ADR-0060
+      # rules): a change rebuilds the decision service without a restart
+      # unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_CATEGORISATION_PROVIDER  Flag: --decisions.tasks.categorisation.provider
       # Runtime setting (group decision_tasks.categorisation): also changeable
       # through the Management API unless a configuration layer sets it.
       provider: ""
 
       # Model identifier at the provider. Required when the task is enabled.
-      # The model the provider reports is recorded with every suggestion.
+      # The model the provider reports is recorded with every suggestion. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_CATEGORISATION_MODEL  Flag: --decisions.tasks.categorisation.model
       # Runtime setting (group decision_tasks.categorisation): also changeable
       # through the Management API unless a configuration layer sets it.
@@ -828,7 +855,9 @@ decisions:
       # Capability the task needs: decide (a choice among candidates:
       # categorisation, label_suggestion, payment_matching) or generate (free
       # text: alerts). Empty means the task's own; any other value than the
-      # task's is refused.
+      # task's is refused. A runtime setting (the decision-tasks settings API,
+      # ADR-0060 rules): a change rebuilds the decision service without a
+      # restart unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_CATEGORISATION_CAPABILITY  Flag: --decisions.tasks.categorisation.capability
       # Runtime setting (group decision_tasks.categorisation): also changeable
       # through the Management API unless a configuration layer sets it.
@@ -836,7 +865,9 @@ decisions:
 
       # Time limit for one run of the task on one provider, retries included
       # (1s to 2m). A run that exceeds it ends without a suggestion and
-      # changes nothing.
+      # changes nothing. A runtime setting (the decision-tasks settings API,
+      # ADR-0060 rules): a change rebuilds the decision service without a
+      # restart unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_CATEGORISATION_TIMEOUT  Flag: --decisions.tasks.categorisation.timeout
       # Runtime setting (group decision_tasks.categorisation): also changeable
       # through the Management API unless a configuration layer sets it.
@@ -845,7 +876,10 @@ decisions:
       # Most requests the task may send per calendar month (UTC), every
       # attempt counted, retries and fallback providers included (1 to
       # 1000000). Once reached, the task makes no suggestions until the next
-      # month. The default of 500 is a proposal awaiting the operator.
+      # month. The default of 500 is a proposal awaiting the operator. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_CATEGORISATION_MONTHLY_REQUESTS  Flag: --decisions.tasks.categorisation.monthly_requests
       # Runtime setting (group decision_tasks.categorisation): also changeable
       # through the Management API unless a configuration layer sets it.
@@ -853,7 +887,10 @@ decisions:
 
       # Retries of a request the provider refused before generating anything
       # (rate limit, overload: 0 to 2, decision D13), honouring Retry-After. A
-      # response that was generated, even a broken one, is never retried.
+      # response that was generated, even a broken one, is never retried. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_CATEGORISATION_RETRIES  Flag: --decisions.tasks.categorisation.retries
       # Runtime setting (group decision_tasks.categorisation): also changeable
       # through the Management API unless a configuration layer sets it.
@@ -861,7 +898,10 @@ decisions:
 
       # Mark suggestions for automatic application instead of review. Allowed
       # for categorisation only (decision D13); an applied suggestion is
-      # always reversible and never replaces a person's choice.
+      # always reversible and never replaces a person's choice. A runtime
+      # setting (the decision-tasks settings API, ADR-0060 rules): a change
+      # rebuilds the decision service without a restart unless a configuration
+      # layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_CATEGORISATION_AUTO_APPLY  Flag: --decisions.tasks.categorisation.auto_apply
       # Runtime setting (group decision_tasks.categorisation): also changeable
       # through the Management API unless a configuration layer sets it.
@@ -875,7 +915,9 @@ decisions:
       # candidate_names for typesafe. iban, account_number, counterparty_name
       # and balance are never sent and are refused here. A decide task needs
       # candidate_names. Applies to the main provider; fallback providers use
-      # their defaults.
+      # their defaults. A runtime setting (the decision-tasks settings API,
+      # ADR-0060 rules): a change rebuilds the decision service without a
+      # restart unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_CATEGORISATION_FIELDS  Flag: --decisions.tasks.categorisation.fields
       # Runtime setting (group decision_tasks.categorisation): also changeable
       # through the Management API unless a configuration layer sets it.
@@ -884,7 +926,10 @@ decisions:
       # Explicit fallback providers, as provider:model entries tried in order
       # only when the one before had an outage (a list in YAML, comma
       # separated in the variable). Empty (the default) means no fallback:
-      # there is never an automatic one. Each needs its own consent and key.
+      # there is never an automatic one. Each needs its own consent and key. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_CATEGORISATION_FALLBACK  Flag: --decisions.tasks.categorisation.fallback
       # Runtime setting (group decision_tasks.categorisation): also changeable
       # through the Management API unless a configuration layer sets it.
@@ -896,7 +941,10 @@ decisions:
       # Even when on, nothing is sent until consent for this provider and this
       # purpose is recorded; consent for one provider or purpose never covers
       # another. Suggestions are kept apart from bank facts and are only
-      # suggestions: a failure never changes anything.
+      # suggestions: a failure never changes anything. A runtime setting (the
+      # decision-tasks settings API, ADR-0060 rules): a change rebuilds the
+      # decision service without a restart unless a configuration layer pins
+      # it.
       # Environment: LEDGER_DECISIONS_TASKS_LABEL_SUGGESTION_ENABLED  Flag: --decisions.tasks.label_suggestion.enabled
       # Runtime setting (group decision_tasks.label_suggestion): also
       # changeable through the Management API unless a configuration layer
@@ -906,7 +954,9 @@ decisions:
       # Decision provider for this task: openrouter, openai, anthropic or
       # typesafe. Required when the task is enabled. typesafe serves decide
       # tasks only (categorisation, label_suggestion, payment_matching), not
-      # alerts.
+      # alerts. A runtime setting (the decision-tasks settings API, ADR-0060
+      # rules): a change rebuilds the decision service without a restart
+      # unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_LABEL_SUGGESTION_PROVIDER  Flag: --decisions.tasks.label_suggestion.provider
       # Runtime setting (group decision_tasks.label_suggestion): also
       # changeable through the Management API unless a configuration layer
@@ -914,7 +964,10 @@ decisions:
       provider: ""
 
       # Model identifier at the provider. Required when the task is enabled.
-      # The model the provider reports is recorded with every suggestion.
+      # The model the provider reports is recorded with every suggestion. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_LABEL_SUGGESTION_MODEL  Flag: --decisions.tasks.label_suggestion.model
       # Runtime setting (group decision_tasks.label_suggestion): also
       # changeable through the Management API unless a configuration layer
@@ -924,7 +977,9 @@ decisions:
       # Capability the task needs: decide (a choice among candidates:
       # categorisation, label_suggestion, payment_matching) or generate (free
       # text: alerts). Empty means the task's own; any other value than the
-      # task's is refused.
+      # task's is refused. A runtime setting (the decision-tasks settings API,
+      # ADR-0060 rules): a change rebuilds the decision service without a
+      # restart unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_LABEL_SUGGESTION_CAPABILITY  Flag: --decisions.tasks.label_suggestion.capability
       # Runtime setting (group decision_tasks.label_suggestion): also
       # changeable through the Management API unless a configuration layer
@@ -933,7 +988,9 @@ decisions:
 
       # Time limit for one run of the task on one provider, retries included
       # (1s to 2m). A run that exceeds it ends without a suggestion and
-      # changes nothing.
+      # changes nothing. A runtime setting (the decision-tasks settings API,
+      # ADR-0060 rules): a change rebuilds the decision service without a
+      # restart unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_LABEL_SUGGESTION_TIMEOUT  Flag: --decisions.tasks.label_suggestion.timeout
       # Runtime setting (group decision_tasks.label_suggestion): also
       # changeable through the Management API unless a configuration layer
@@ -943,7 +1000,10 @@ decisions:
       # Most requests the task may send per calendar month (UTC), every
       # attempt counted, retries and fallback providers included (1 to
       # 1000000). Once reached, the task makes no suggestions until the next
-      # month. The default of 500 is a proposal awaiting the operator.
+      # month. The default of 500 is a proposal awaiting the operator. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_LABEL_SUGGESTION_MONTHLY_REQUESTS  Flag: --decisions.tasks.label_suggestion.monthly_requests
       # Runtime setting (group decision_tasks.label_suggestion): also
       # changeable through the Management API unless a configuration layer
@@ -952,7 +1012,10 @@ decisions:
 
       # Retries of a request the provider refused before generating anything
       # (rate limit, overload: 0 to 2, decision D13), honouring Retry-After. A
-      # response that was generated, even a broken one, is never retried.
+      # response that was generated, even a broken one, is never retried. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_LABEL_SUGGESTION_RETRIES  Flag: --decisions.tasks.label_suggestion.retries
       # Runtime setting (group decision_tasks.label_suggestion): also
       # changeable through the Management API unless a configuration layer
@@ -961,7 +1024,10 @@ decisions:
 
       # Mark suggestions for automatic application instead of review. Allowed
       # for categorisation only (decision D13); an applied suggestion is
-      # always reversible and never replaces a person's choice.
+      # always reversible and never replaces a person's choice. A runtime
+      # setting (the decision-tasks settings API, ADR-0060 rules): a change
+      # rebuilds the decision service without a restart unless a configuration
+      # layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_LABEL_SUGGESTION_AUTO_APPLY  Flag: --decisions.tasks.label_suggestion.auto_apply
       # Runtime setting (group decision_tasks.label_suggestion): also
       # changeable through the Management API unless a configuration layer
@@ -976,7 +1042,9 @@ decisions:
       # candidate_names for typesafe. iban, account_number, counterparty_name
       # and balance are never sent and are refused here. A decide task needs
       # candidate_names. Applies to the main provider; fallback providers use
-      # their defaults.
+      # their defaults. A runtime setting (the decision-tasks settings API,
+      # ADR-0060 rules): a change rebuilds the decision service without a
+      # restart unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_LABEL_SUGGESTION_FIELDS  Flag: --decisions.tasks.label_suggestion.fields
       # Runtime setting (group decision_tasks.label_suggestion): also
       # changeable through the Management API unless a configuration layer
@@ -986,7 +1054,10 @@ decisions:
       # Explicit fallback providers, as provider:model entries tried in order
       # only when the one before had an outage (a list in YAML, comma
       # separated in the variable). Empty (the default) means no fallback:
-      # there is never an automatic one. Each needs its own consent and key.
+      # there is never an automatic one. Each needs its own consent and key. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_LABEL_SUGGESTION_FALLBACK  Flag: --decisions.tasks.label_suggestion.fallback
       # Runtime setting (group decision_tasks.label_suggestion): also
       # changeable through the Management API unless a configuration layer
@@ -999,7 +1070,10 @@ decisions:
       # Even when on, nothing is sent until consent for this provider and this
       # purpose is recorded; consent for one provider or purpose never covers
       # another. Suggestions are kept apart from bank facts and are only
-      # suggestions: a failure never changes anything.
+      # suggestions: a failure never changes anything. A runtime setting (the
+      # decision-tasks settings API, ADR-0060 rules): a change rebuilds the
+      # decision service without a restart unless a configuration layer pins
+      # it.
       # Environment: LEDGER_DECISIONS_TASKS_ALERTS_ENABLED  Flag: --decisions.tasks.alerts.enabled
       # Runtime setting (group decision_tasks.alerts): also changeable through
       # the Management API unless a configuration layer sets it.
@@ -1008,14 +1082,19 @@ decisions:
       # Decision provider for this task: openrouter, openai, anthropic or
       # typesafe. Required when the task is enabled. typesafe serves decide
       # tasks only (categorisation, label_suggestion, payment_matching), not
-      # alerts.
+      # alerts. A runtime setting (the decision-tasks settings API, ADR-0060
+      # rules): a change rebuilds the decision service without a restart
+      # unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_ALERTS_PROVIDER  Flag: --decisions.tasks.alerts.provider
       # Runtime setting (group decision_tasks.alerts): also changeable through
       # the Management API unless a configuration layer sets it.
       provider: ""
 
       # Model identifier at the provider. Required when the task is enabled.
-      # The model the provider reports is recorded with every suggestion.
+      # The model the provider reports is recorded with every suggestion. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_ALERTS_MODEL  Flag: --decisions.tasks.alerts.model
       # Runtime setting (group decision_tasks.alerts): also changeable through
       # the Management API unless a configuration layer sets it.
@@ -1024,7 +1103,9 @@ decisions:
       # Capability the task needs: decide (a choice among candidates:
       # categorisation, label_suggestion, payment_matching) or generate (free
       # text: alerts). Empty means the task's own; any other value than the
-      # task's is refused.
+      # task's is refused. A runtime setting (the decision-tasks settings API,
+      # ADR-0060 rules): a change rebuilds the decision service without a
+      # restart unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_ALERTS_CAPABILITY  Flag: --decisions.tasks.alerts.capability
       # Runtime setting (group decision_tasks.alerts): also changeable through
       # the Management API unless a configuration layer sets it.
@@ -1032,7 +1113,9 @@ decisions:
 
       # Time limit for one run of the task on one provider, retries included
       # (1s to 2m). A run that exceeds it ends without a suggestion and
-      # changes nothing.
+      # changes nothing. A runtime setting (the decision-tasks settings API,
+      # ADR-0060 rules): a change rebuilds the decision service without a
+      # restart unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_ALERTS_TIMEOUT  Flag: --decisions.tasks.alerts.timeout
       # Runtime setting (group decision_tasks.alerts): also changeable through
       # the Management API unless a configuration layer sets it.
@@ -1041,7 +1124,10 @@ decisions:
       # Most requests the task may send per calendar month (UTC), every
       # attempt counted, retries and fallback providers included (1 to
       # 1000000). Once reached, the task makes no suggestions until the next
-      # month. The default of 500 is a proposal awaiting the operator.
+      # month. The default of 500 is a proposal awaiting the operator. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_ALERTS_MONTHLY_REQUESTS  Flag: --decisions.tasks.alerts.monthly_requests
       # Runtime setting (group decision_tasks.alerts): also changeable through
       # the Management API unless a configuration layer sets it.
@@ -1049,7 +1135,10 @@ decisions:
 
       # Retries of a request the provider refused before generating anything
       # (rate limit, overload: 0 to 2, decision D13), honouring Retry-After. A
-      # response that was generated, even a broken one, is never retried.
+      # response that was generated, even a broken one, is never retried. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_ALERTS_RETRIES  Flag: --decisions.tasks.alerts.retries
       # Runtime setting (group decision_tasks.alerts): also changeable through
       # the Management API unless a configuration layer sets it.
@@ -1057,7 +1146,10 @@ decisions:
 
       # Mark suggestions for automatic application instead of review. Allowed
       # for categorisation only (decision D13); an applied suggestion is
-      # always reversible and never replaces a person's choice.
+      # always reversible and never replaces a person's choice. A runtime
+      # setting (the decision-tasks settings API, ADR-0060 rules): a change
+      # rebuilds the decision service without a restart unless a configuration
+      # layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_ALERTS_AUTO_APPLY  Flag: --decisions.tasks.alerts.auto_apply
       # Runtime setting (group decision_tasks.alerts): also changeable through
       # the Management API unless a configuration layer sets it.
@@ -1071,7 +1163,9 @@ decisions:
       # candidate_names for typesafe. iban, account_number, counterparty_name
       # and balance are never sent and are refused here. A decide task needs
       # candidate_names. Applies to the main provider; fallback providers use
-      # their defaults.
+      # their defaults. A runtime setting (the decision-tasks settings API,
+      # ADR-0060 rules): a change rebuilds the decision service without a
+      # restart unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_ALERTS_FIELDS  Flag: --decisions.tasks.alerts.fields
       # Runtime setting (group decision_tasks.alerts): also changeable through
       # the Management API unless a configuration layer sets it.
@@ -1080,7 +1174,10 @@ decisions:
       # Explicit fallback providers, as provider:model entries tried in order
       # only when the one before had an outage (a list in YAML, comma
       # separated in the variable). Empty (the default) means no fallback:
-      # there is never an automatic one. Each needs its own consent and key.
+      # there is never an automatic one. Each needs its own consent and key. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_ALERTS_FALLBACK  Flag: --decisions.tasks.alerts.fallback
       # Runtime setting (group decision_tasks.alerts): also changeable through
       # the Management API unless a configuration layer sets it.
@@ -1092,7 +1189,10 @@ decisions:
       # Even when on, nothing is sent until consent for this provider and this
       # purpose is recorded; consent for one provider or purpose never covers
       # another. Suggestions are kept apart from bank facts and are only
-      # suggestions: a failure never changes anything.
+      # suggestions: a failure never changes anything. A runtime setting (the
+      # decision-tasks settings API, ADR-0060 rules): a change rebuilds the
+      # decision service without a restart unless a configuration layer pins
+      # it.
       # Environment: LEDGER_DECISIONS_TASKS_PAYMENT_MATCHING_ENABLED  Flag: --decisions.tasks.payment_matching.enabled
       # Runtime setting (group decision_tasks.payment_matching): also
       # changeable through the Management API unless a configuration layer
@@ -1102,7 +1202,9 @@ decisions:
       # Decision provider for this task: openrouter, openai, anthropic or
       # typesafe. Required when the task is enabled. typesafe serves decide
       # tasks only (categorisation, label_suggestion, payment_matching), not
-      # alerts.
+      # alerts. A runtime setting (the decision-tasks settings API, ADR-0060
+      # rules): a change rebuilds the decision service without a restart
+      # unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_PAYMENT_MATCHING_PROVIDER  Flag: --decisions.tasks.payment_matching.provider
       # Runtime setting (group decision_tasks.payment_matching): also
       # changeable through the Management API unless a configuration layer
@@ -1110,7 +1212,10 @@ decisions:
       provider: ""
 
       # Model identifier at the provider. Required when the task is enabled.
-      # The model the provider reports is recorded with every suggestion.
+      # The model the provider reports is recorded with every suggestion. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_PAYMENT_MATCHING_MODEL  Flag: --decisions.tasks.payment_matching.model
       # Runtime setting (group decision_tasks.payment_matching): also
       # changeable through the Management API unless a configuration layer
@@ -1120,7 +1225,9 @@ decisions:
       # Capability the task needs: decide (a choice among candidates:
       # categorisation, label_suggestion, payment_matching) or generate (free
       # text: alerts). Empty means the task's own; any other value than the
-      # task's is refused.
+      # task's is refused. A runtime setting (the decision-tasks settings API,
+      # ADR-0060 rules): a change rebuilds the decision service without a
+      # restart unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_PAYMENT_MATCHING_CAPABILITY  Flag: --decisions.tasks.payment_matching.capability
       # Runtime setting (group decision_tasks.payment_matching): also
       # changeable through the Management API unless a configuration layer
@@ -1129,7 +1236,9 @@ decisions:
 
       # Time limit for one run of the task on one provider, retries included
       # (1s to 2m). A run that exceeds it ends without a suggestion and
-      # changes nothing.
+      # changes nothing. A runtime setting (the decision-tasks settings API,
+      # ADR-0060 rules): a change rebuilds the decision service without a
+      # restart unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_PAYMENT_MATCHING_TIMEOUT  Flag: --decisions.tasks.payment_matching.timeout
       # Runtime setting (group decision_tasks.payment_matching): also
       # changeable through the Management API unless a configuration layer
@@ -1139,7 +1248,10 @@ decisions:
       # Most requests the task may send per calendar month (UTC), every
       # attempt counted, retries and fallback providers included (1 to
       # 1000000). Once reached, the task makes no suggestions until the next
-      # month. The default of 500 is a proposal awaiting the operator.
+      # month. The default of 500 is a proposal awaiting the operator. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_PAYMENT_MATCHING_MONTHLY_REQUESTS  Flag: --decisions.tasks.payment_matching.monthly_requests
       # Runtime setting (group decision_tasks.payment_matching): also
       # changeable through the Management API unless a configuration layer
@@ -1148,7 +1260,10 @@ decisions:
 
       # Retries of a request the provider refused before generating anything
       # (rate limit, overload: 0 to 2, decision D13), honouring Retry-After. A
-      # response that was generated, even a broken one, is never retried.
+      # response that was generated, even a broken one, is never retried. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_PAYMENT_MATCHING_RETRIES  Flag: --decisions.tasks.payment_matching.retries
       # Runtime setting (group decision_tasks.payment_matching): also
       # changeable through the Management API unless a configuration layer
@@ -1157,7 +1272,10 @@ decisions:
 
       # Mark suggestions for automatic application instead of review. Allowed
       # for categorisation only (decision D13); an applied suggestion is
-      # always reversible and never replaces a person's choice.
+      # always reversible and never replaces a person's choice. A runtime
+      # setting (the decision-tasks settings API, ADR-0060 rules): a change
+      # rebuilds the decision service without a restart unless a configuration
+      # layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_PAYMENT_MATCHING_AUTO_APPLY  Flag: --decisions.tasks.payment_matching.auto_apply
       # Runtime setting (group decision_tasks.payment_matching): also
       # changeable through the Management API unless a configuration layer
@@ -1172,7 +1290,9 @@ decisions:
       # candidate_names for typesafe. iban, account_number, counterparty_name
       # and balance are never sent and are refused here. A decide task needs
       # candidate_names. Applies to the main provider; fallback providers use
-      # their defaults.
+      # their defaults. A runtime setting (the decision-tasks settings API,
+      # ADR-0060 rules): a change rebuilds the decision service without a
+      # restart unless a configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_PAYMENT_MATCHING_FIELDS  Flag: --decisions.tasks.payment_matching.fields
       # Runtime setting (group decision_tasks.payment_matching): also
       # changeable through the Management API unless a configuration layer
@@ -1182,7 +1302,10 @@ decisions:
       # Explicit fallback providers, as provider:model entries tried in order
       # only when the one before had an outage (a list in YAML, comma
       # separated in the variable). Empty (the default) means no fallback:
-      # there is never an automatic one. Each needs its own consent and key.
+      # there is never an automatic one. Each needs its own consent and key. A
+      # runtime setting (the decision-tasks settings API, ADR-0060 rules): a
+      # change rebuilds the decision service without a restart unless a
+      # configuration layer pins it.
       # Environment: LEDGER_DECISIONS_TASKS_PAYMENT_MATCHING_FALLBACK  Flag: --decisions.tasks.payment_matching.fallback
       # Runtime setting (group decision_tasks.payment_matching): also
       # changeable through the Management API unless a configuration layer

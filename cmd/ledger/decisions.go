@@ -37,10 +37,11 @@ var decisionAdapters = func(cfg config.Decisions) []decisions.Provider {
 	return out
 }
 
-// openAIKey is the one place the OpenAI key is looked up: today the
-// configuration's secret source (environment or key file). Integration
-// secrets are to move into sealed storage (ADR-0066); only this function
-// changes then.
+// openAIKey is the one place the OpenAI key is looked up: the effective
+// configuration's key, which is the environment or key file when one is set
+// and else the sealed key written through the settings API (ADR-0066 point
+// 12, task S8); the settings snapshot a rebuild starts from carries it. The
+// adapter is rebuilt when the key changes.
 func openAIKey(cfg config.Decisions) func() string {
 	return func() string { return cfg.APIKey("openai") }
 }

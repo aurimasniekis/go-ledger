@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -231,7 +232,7 @@ func decisionObjectSet(cmd string) func(*mgmt, context.Context, []string) int {
 
 // decisionSettingValue is [settingValue] for the decision members, where a
 // list may currently be null or absent and an empty text is allowed.
-func decisionSettingValue(current []byte, text string) ([]byte, error) {
+func decisionSettingValue(current json.RawMessage, text string) (json.RawMessage, error) {
 	if bytes.Equal(bytes.TrimSpace(current), []byte("null")) {
 		current = []byte("[")
 	}
