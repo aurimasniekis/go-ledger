@@ -52,8 +52,8 @@ func storeGroup(t *testing.T, dbPath, group string, version int64, values map[st
 			doc[k] = json.RawMessage(v)
 		}
 		_, err := st.Write(context.Background(), group, version, func(domsettings.Stored) (domsettings.Change, error) {
-			return domsettings.Change{Values: doc, Event: &audit.Event{Action: audit.SettingsUpdated, Actor: audit.System,
-				Details: map[string]string{"group": group, "fields": "test"}}}, nil
+			return domsettings.Change{Values: doc, Events: []audit.Event{{Action: audit.SettingsUpdated, Actor: audit.System,
+				Details: map[string]string{"group": group, "fields": "test"}}}}, nil
 		})
 		if err != nil {
 			t.Fatal(err)

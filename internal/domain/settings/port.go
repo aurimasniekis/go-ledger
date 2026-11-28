@@ -28,27 +28,35 @@ type Stored struct {
 	// Values holds only the members set through the API, by member name, in
 	// the canonical JSON form of [config.NormalizeStored].
 	Values map[string]json.RawMessage
+	// Secrets holds the group's sealed integration secrets, by member name.
+	Secrets map[string]SealedSecret
 }
 
-// Change is what a write callback decides: the group's next stored values and
-// the audit event recording them. A nil Event means nothing changes: the row,
-// its version and the audit log stay as they are.
+// Change is what a write callback decides: the group's next stored values,
+// the secrets it sets or clears, and the audit events recording them. No
+// events means nothing changes: the row, its version, its secrets and the
+// audit log stay as they are.
 type Change struct {
 	Values map[string]json.RawMessage
-	Event  *audit.Event
+	// Secrets maps a secret member to its new sealed value, or to nil to
+	// clear it. The store records the actor of the first event as the one
+	// who set it.
+	Secrets map[string]*string
+	Events  []audit.Event
 }
 
 // Store keeps the stored settings layer (the setting_groups table).
 type Store interface {
 	// Groups returns every stored row.
 	Groups(ctx context.Context) ([]Stored, error)
-	// Write runs decide with the group's current row inside one write
-	// transaction, after checking that its version is expected (1 when there
-	// is no row yet, else a *resource.VersionConflictError). When decide
-	// returns an event, the store inserts the row with version 2 or updates
-	// it with the next version, sets the event's time, target and actor
-	// and writes it in the same transaction. It returns the row as it is
-	// after the write.
+	// Write runs decide with the group's current row (with its sealed
+	// secrets) inside one write transaction, after checking that its version
+	// is expected (1 when there is no row yet, else a
+	// *resource.VersionConflictError). When decide returns events, the store
+	// inserts the row with version 2 or updates it with the next version,
+	// sets or clears the secrets, sets each event's time and target and
+	// writes them in the same transaction. It returns the row as it is after
+	// the write.
 	Write(ctx context.Context, group string, expected int64, decide func(cur Stored) (Change, error)) (Stored, error)
 }
 
@@ -98,7 +106,6 @@ func (e *PinnedError) Error() string {
 	return "settings: pinned by the configuration: " + strings.Join(parts, ", ")
 }
 
-// MsgNotWritableYet refuses a member whose gate does not exist yet: sensitive
-// members and secrets wait for recent authentication and the root token (task
-// S2), the reporting zone for the reclassification rule (task S3).
+// MsgNotWritableYet refuses a member whose gate does not exist yet: the
+// reporting zone waits for the reclassification rule (task S3).
 const MsgNotWritableYet = "not writable through the API yet"

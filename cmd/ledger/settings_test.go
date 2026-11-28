@@ -37,7 +37,7 @@ func TestServeAppliesStoredSettings(t *testing.T) {
 		st := settingsstore.New(db, store.NewAuditLog(db), nil, nil)
 		_, err := st.Write(context.Background(), "mcp", 1, func(domsettings.Stored) (domsettings.Change, error) {
 			return domsettings.Change{Values: map[string]json.RawMessage{"enabled": json.RawMessage("false")},
-				Event: &audit.Event{Action: audit.SettingsUpdated, Actor: audit.System, Details: map[string]string{"group": "mcp", "fields": "enabled"}}}, nil
+				Events: []audit.Event{{Action: audit.SettingsUpdated, Actor: audit.System, Details: map[string]string{"group": "mcp", "fields": "enabled"}}}}, nil
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -60,7 +60,7 @@ func TestServeAppliesStoredSettings(t *testing.T) {
 		st := settingsstore.New(db, store.NewAuditLog(db), nil, nil)
 		_, err := st.Write(context.Background(), "logging", 1, func(domsettings.Stored) (domsettings.Change, error) {
 			return domsettings.Change{Values: map[string]json.RawMessage{"level": json.RawMessage(`"error"`)},
-				Event: &audit.Event{Action: audit.SettingsUpdated, Actor: audit.System, Details: map[string]string{"group": "logging", "fields": "level"}}}, nil
+				Events: []audit.Event{{Action: audit.SettingsUpdated, Actor: audit.System, Details: map[string]string{"group": "logging", "fields": "level"}}}}, nil
 		})
 		if err != nil {
 			t.Fatal(err)

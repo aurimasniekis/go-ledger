@@ -97,3 +97,17 @@ func TestTextMasksExactParameters(t *testing.T) {
 		t.Errorf("got %q", out)
 	}
 }
+
+func TestAddDoesNotGrowOnRepeatedSecret(t *testing.T) {
+	r := New()
+	for i := 0; i < 5; i++ {
+		r.Add(sentinel, "short")
+	}
+	if n := len(r.secrets); n != 2 {
+		t.Fatalf("a secret written again grew the list to %d", n)
+	}
+	// Masking wins over readability: a short secret is still masked.
+	if got := r.Text("a short value"); strings.Contains(got, "short") {
+		t.Errorf("leaked: %s", got)
+	}
+}

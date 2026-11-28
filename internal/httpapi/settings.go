@@ -25,9 +25,40 @@ const (
 )
 
 var (
-	grantSettingsRead  = authz.G(authz.ResourceSettings, authz.ActionRead)
-	grantSettingsWrite = authz.G(authz.ResourceSettings, authz.ActionWrite)
+	grantSettingsRead      = authz.G(authz.ResourceSettings, authz.ActionRead)
+	grantSettingsWrite     = authz.G(authz.ResourceSettings, authz.ActionWrite)
+	grantIntegrationsRead  = authz.G(authz.ResourceIntegrations, authz.ActionRead)
+	grantIntegrationsWrite = authz.G(authz.ResourceIntegrations, authz.ActionWrite)
 )
+
+// settingsReadAccess and settingsWriteAccess guard the group routes: a caller
+// needs one of the two grants to reach them, and the handler then checks the
+// group's own grant (settings or integrations, ADR-0066 points 8 and 18), so
+// an integrations-only token reaches pulse but not auth. Writes carry the
+// sensitive-write gate by member (point 19).
+var (
+	settingsReadAccess  = RequiresAny(grantSettingsRead, grantIntegrationsRead)
+	settingsWriteAccess = RequiresAny(grantSettingsWrite, grantIntegrationsWrite).WithSensitiveMembers(SettingsSensitiveMembers())
+)
+
+// SettingsSensitiveMembers returns, for every singleton group that has any,
+// the members whose writes are sensitive (ADR-0066 point 19): the registry's
+// sensitive members and every secret. The OpenAPI document lists the same map
+// as x-ledger-sensitive-members of PATCH and DELETE /settings/{group}.
+func SettingsSensitiveMembers() map[string][]string {
+	out := map[string][]string{}
+	for _, g := range reg.Groups() {
+		if g.Kind != reg.Singleton {
+			continue
+		}
+		for _, m := range g.Members {
+			if m.Sensitive || m.Secret {
+				out[g.Name] = append(out[g.Name], m.Name)
+			}
+		}
+	}
+	return out
+}
 
 // Error codes of the settings routes (ADR-0066).
 const (
@@ -53,7 +84,7 @@ type SettingsService interface {
 	Snapshot() *settings.Snapshot
 	View(group string, snap *settings.Snapshot) (settings.View, error)
 	Update(ctx context.Context, actor audit.Actor, group string, expected int64, patch map[string]json.RawMessage) (*settings.Snapshot, error)
-	Reset(ctx context.Context, actor audit.Actor, group string, expected int64) (*settings.Snapshot, error)
+	ResetChecked(ctx context.Context, actor audit.Actor, group string, expected int64, check func(removed []reg.Member) error) (*settings.Snapshot, error)
 }
 
 type applyStateJSON struct {
@@ -98,11 +129,11 @@ func singletonGroup(name string) (reg.Group, bool) {
 }
 
 // secretCompanions are a secret member's read-only companions (ADR-0066 point
-// 9): whether it is set, when (always absent until sealed secrets exist, task
-// S2) and from which configuration layer. The value itself is never read into
-// a response.
-func secretCompanions(name string) [3]string {
-	return [3]string{name + "_set", name + "_set_at", name + "_source"}
+// 9): whether it is set, when a stored value was written, the layer it comes
+// from, and whether a stored value opens (ok or unreadable, point 12). The
+// value itself is never read into a response.
+func secretCompanions(name string) [4]string {
+	return [4]string{name + "_set", name + "_set_at", name + "_source", name + "_state"}
 }
 
 // groupJSON builds a group's representation: the effective values as
@@ -112,22 +143,20 @@ func groupJSON(snap *settings.Snapshot, g reg.Group, v settings.View) map[string
 	for k, val := range v.Values {
 		out[k] = val
 	}
-	cfg := snap.Config()
 	for _, m := range g.Members {
 		if !m.Secret {
 			continue
 		}
 		c := secretCompanions(m.Name)
-		set := false
-		if f, ok := config.FieldByPath(m.Key); ok {
-			// Only whether a value exists is read: it never leaves this function.
-			s, _ := f.Value(&cfg).(string)
-			set = s != ""
-		}
-		out[c[0]] = set
-		out[c[1]] = nil
-		if set {
-			out[c[2]] = config.Layer(snap.Source(m.Key))
+		info := snap.SecretInfo(m.Key)
+		out[c[0]] = info.Set
+		out[c[1]] = timePtr(info.SetAt)
+		if info.Set {
+			out[c[2]] = info.Source
+			out[c[3]] = "ok"
+			if info.Unreadable {
+				out[c[3]] = "unreadable"
+			}
 		}
 	}
 	pinned := v.Pinned
@@ -146,9 +175,12 @@ func groupJSON(snap *settings.Snapshot, g reg.Group, v settings.View) map[string
 func settingsError(err error) error {
 	var ve *reg.ValidationError
 	var pe *reg.PinnedError
+	var ue *reg.SecretUnreadableError
 	switch {
 	case errors.Is(err, reg.ErrUnknownGroup):
 		return NotFound("no such settings group")
+	case errors.As(err, &ue):
+		return &Error{Status: http.StatusConflict, Code: CodeSecretUnreadable, Field: ue.Key, Message: ue.Error()}
 	case errors.As(err, &ve):
 		fields := make([]FieldDetail, len(ve.Fields))
 		for i, f := range ve.Fields {
@@ -225,8 +257,9 @@ func registerSettings(s *Server, svc SettingsService) {
 	unavailable := func(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, r, Unavailable("runtime settings are not available", nil))
 	}
-	// held reports whether the caller holds the group's own grant: the
-	// integrations groups need integrations:read (or write) besides settings.
+	// held reports whether the caller holds the group's own grant: settings
+	// for most groups, integrations for merchant_enrichment and pulse. The
+	// other grant does not stand in for it.
 	held := func(r *http.Request, g reg.Group, write bool) bool {
 		res := authz.Resource(g.Grant)
 		act := authz.ActionRead
@@ -243,7 +276,7 @@ func registerSettings(s *Server, svc SettingsService) {
 		return Forbidden("this settings group needs the " + g.Grant + ":" + a + " grant")
 	}
 
-	s.HandleAPI("GET "+SettingsPath, Requires(grantSettingsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.HandleAPI("GET "+SettingsPath, settingsReadAccess, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if svc == nil {
 			unavailable(w, r)
 			return
@@ -266,7 +299,7 @@ func registerSettings(s *Server, svc SettingsService) {
 	}))
 
 	// The deployment settings stay in the configuration system (ADR-0066 point
-	// 2): this is their read-only view.
+	// 2): this is their read-only view (settings:read only).
 	s.HandleAPI("GET "+SettingsDeploymentPath, Requires(grantSettingsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if svc == nil {
 			unavailable(w, r)
@@ -280,7 +313,7 @@ func registerSettings(s *Server, svc SettingsService) {
 		WriteJSON(w, http.StatusOK, Page[deploymentItemJSON]{Items: items})
 	}))
 
-	s.HandleAPI("GET "+SettingsGroupPath, Requires(grantSettingsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.HandleAPI("GET "+SettingsGroupPath, settingsReadAccess, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		g, ok := singletonGroup(r.PathValue("group"))
 		if !ok {
 			WriteError(w, r, NotFound("no such settings group"))
@@ -315,8 +348,13 @@ func registerSettings(s *Server, svc SettingsService) {
 	}
 	fail := func(w http.ResponseWriter, r *http.Request, g reg.Group, err error) {
 		var vc *resource.VersionConflictError
+		var ae *Error
 		if errors.As(err, &vc) {
 			WriteError(w, r, VersionConflict(vc.Current, current(g)))
+			return
+		}
+		if errors.As(err, &ae) { // the sensitive-write gate of a reset
+			WriteError(w, r, ae)
 			return
 		}
 		WriteError(w, r, settingsError(err))
@@ -325,7 +363,7 @@ func registerSettings(s *Server, svc SettingsService) {
 	// PATCH is a JSON Merge Patch (ADR-0015). Members are named as in the
 	// representation; null removes the stored value. A group always exists: the
 	// first write names version 1 (ADR-0066 point 9).
-	s.HandleAPI("PATCH "+SettingsGroupPath, Requires(grantSettingsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.HandleAPI("PATCH "+SettingsGroupPath, settingsWriteAccess, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("group") == "deployment" {
 			deploymentReadOnly(w, r)
 			return
@@ -367,9 +405,20 @@ func registerSettings(s *Server, svc SettingsService) {
 			return
 		}
 		delete(patch, "version")
+		var sensitive []string
 		for _, k := range sortedKeys(patch) {
-			if _, member := g.Member(k); !member {
+			m, member := g.Member(k)
+			if !member {
 				WriteError(w, r, Validation(k, k+" is read-only"))
+				return
+			}
+			if m.Sensitive || m.Secret {
+				sensitive = append(sensitive, m.Key)
+			}
+		}
+		if len(sensitive) > 0 {
+			if err := s.SensitiveWrite(r, "changing "+strings.Join(sensitive, ", ")); err != nil {
+				WriteError(w, r, err)
 				return
 			}
 		}
@@ -393,7 +442,7 @@ func registerSettings(s *Server, svc SettingsService) {
 
 	// DELETE resets every unpinned member to its default (the destroy of a
 	// Terraform settings resource); the group itself stays.
-	s.HandleAPI("DELETE "+SettingsGroupPath, Requires(grantSettingsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.HandleAPI("DELETE "+SettingsGroupPath, settingsWriteAccess, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("group") == "deployment" {
 			deploymentReadOnly(w, r)
 			return
@@ -416,7 +465,22 @@ func registerSettings(s *Server, svc SettingsService) {
 			unavailable(w, r)
 			return
 		}
-		snap, err := svc.Reset(r.Context(), actor(r), g.Name, expected)
+		// A reset that removes a stored sensitive member or secret is a
+		// sensitive write; one that removes only ordinary members is not
+		// (ADR-0066 point 19). The check runs on the stored state the reset
+		// itself sees.
+		snap, err := svc.ResetChecked(r.Context(), actor(r), g.Name, expected, func(removed []reg.Member) error {
+			var keys []string
+			for _, m := range removed {
+				if m.Sensitive || m.Secret {
+					keys = append(keys, m.Key)
+				}
+			}
+			if len(keys) == 0 {
+				return nil
+			}
+			return s.SensitiveWrite(r, "resetting "+strings.Join(keys, ", "))
+		})
 		if err != nil {
 			fail(w, r, g, err)
 			return

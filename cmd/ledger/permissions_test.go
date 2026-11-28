@@ -188,11 +188,11 @@ var permissionMatrix = map[string]string{
 	"GET /api/v1/alerts":                                                      "decisions:read",
 	"GET /api/v1/alerts/{id}":                                                 "decisions:read",
 	"POST /api/v1/alerts/{id}/dismiss":                                        "decisions:write",
-	"GET /api/v1/settings":                                                    "settings:read",
+	"GET /api/v1/settings":                                                    "settings:read|integrations:read",
 	"GET /api/v1/settings/deployment":                                         "settings:read",
-	"GET /api/v1/settings/{group}":                                            "settings:read",
-	"PATCH /api/v1/settings/{group}":                                          "settings:write",
-	"DELETE /api/v1/settings/{group}":                                         "settings:write",
+	"GET /api/v1/settings/{group}":                                            "settings:read|integrations:read",
+	"PATCH /api/v1/settings/{group}":                                          "settings:write|integrations:write+sensitive-members",
+	"DELETE /api/v1/settings/{group}":                                         "settings:write|integrations:write+sensitive-members",
 	"GET /api/v1/rates":                                                       "rates:read",
 	"GET /api/v1/rates/status":                                                "rates:read",
 	"POST /api/v1/rates/refreshes":                                            "rates:write",
@@ -205,6 +205,12 @@ func matrixAccess(a httpapi.Access) string {
 	s := a.String()
 	if a.RecentAuth() {
 		s += "+recent"
+	}
+	switch a.RootToken() {
+	case true:
+		s += "+root-token"
+	case "members":
+		s += "+sensitive-members"
 	}
 	if a.AllowedDuringEnrollment() {
 		s += "+enroll"
@@ -245,6 +251,9 @@ type apiFixture struct {
 	// settings is the runtime settings service behind /settings and logLevel
 	// the log level its logging group drives.
 	settings *settings.Service
+	// redactor is the fixture logger's redactor; the settings service
+	// registers the integration secrets it opens or stores with it.
+	redactor *redact.Redactor
 	logLevel *slog.LevelVar
 }
 
@@ -296,7 +305,8 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	buf := &bytes.Buffer{}
-	log, err := logging.New(buf, "info", "json", redact.New())
+	red := redact.New()
+	log, err := logging.New(buf, "info", "json", red)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +336,8 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 	parts.rateCache = f.rateDeps
 	// The runtime settings routes (S1) run on the real settings service and
 	// store; the logging group is live as ledger serve binds it.
-	f.settings, f.logLevel = newSettingsRig(t, db, al, env)
+	f.redactor = red
+	f.settings, f.logLevel = newSettingsRig(t, db, al, env, red)
 	parts.settings = f.settings
 	authn := httpapi.AuthenticatorFunc(func(r *http.Request) (authz.Principal, error) {
 		id := r.Header.Get("X-Test-User")
@@ -350,6 +361,14 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 				gs = append(gs, g)
 			}
 			return authz.TokenPrincipal("01JD3Y4C8V9M2Q7W5R6T0XZBNT", p.UserID, p.Role, gs), nil
+		}
+		// X-Test-Root-Token makes the request the root token of the root
+		// account (decision D25): the owner's grants, allowed to create
+		// tokens and to make sensitive writes (ADR-0066 point 19).
+		if r.Header.Get("X-Test-Root-Token") != "" {
+			rp := authz.TokenPrincipal("01JD3Y4C8V9M2Q7W5R6T0XZBNV", p.UserID, p.Role, p.Role.Grants())
+			rp.CanCreateTokens = true
+			return rp, nil
 		}
 		return p, nil
 	})
@@ -519,8 +538,9 @@ func TestPermissionMatrix(t *testing.T) {
 				// test tokens are not stored), so only sessions pass.
 				allowed = s.valid && s.session
 			default:
-				g, _ := a.Grant()
-				allowed = s.valid && s.allows(g)
+				for _, g := range a.Grants() {
+					allowed = allowed || s.valid && s.allows(g)
+				}
 			}
 			name := fmt.Sprintf("%s %s as %s", r.Method, r.Path, s.name)
 			switch {
@@ -531,7 +551,7 @@ func TestPermissionMatrix(t *testing.T) {
 			case !allowed && s.valid && rec.Code != 403:
 				t.Errorf("%s: %d, want 403", name, rec.Code)
 			}
-			_, needsGrant := r.Access.Grant()
+			needsGrant := len(r.Access.Grants()) > 0
 			if s.readOnly && needsGrant && !safe(r.Method) && rec.Code != 403 {
 				t.Errorf("%s: a read-only subject got %d on a state-changing route, want 403", name, rec.Code)
 			}
