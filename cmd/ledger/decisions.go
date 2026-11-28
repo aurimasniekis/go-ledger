@@ -1,16 +1,21 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
+	domsettings "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 	"github.com/aurimasniekis/go-ledger/internal/providers/anthropic"
 	"github.com/aurimasniekis/go-ledger/internal/providers/openai"
+	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
 	organisationstore "github.com/aurimasniekis/go-ledger/internal/store/organisation"
@@ -110,6 +115,80 @@ func buildDecisions(cfg config.Decisions, db *store.DB, aw store.AuditWriter, no
 		return nil, fmt.Errorf("%w (no adapter for this provider in this version, or its key is unset; set that provider's key, or switch the decisions.tasks.* off)", err)
 	}
 	return svc, nil
+}
+
+// decisionApplyError is a rebuild failure with a stable code for the group's
+// apply state (ADR-0066 point 17). It never carries a value.
+type decisionApplyError struct {
+	code string
+	err  error
+}
+
+func (e *decisionApplyError) Error() string     { return e.err.Error() }
+func (e *decisionApplyError) Unwrap() error     { return e.err }
+func (e *decisionApplyError) ApplyCode() string { return e.code }
+
+// buildDecisionsFrom builds the decision service from a settings snapshot:
+// the same build as startup, after checking that every provider key an
+// enabled task needs opens. A stored key that does not open is a
+// *settings.SecretUnreadableError, never a fall back to another source.
+func buildDecisionsFrom(snap *settings.Snapshot, db *store.DB, aw store.AuditWriter, now func() time.Time) (*decisions.Service, error) {
+	cfg := snap.Config().Decisions
+	for _, p := range decisionProviderNames {
+		if _, err := snap.Secret("decisions.providers." + p + ".api_key"); err != nil {
+			var ue *domsettings.SecretUnreadableError
+			if errors.As(err, &ue) && providerInUse(cfg, p) {
+				return nil, &decisionApplyError{code: "secret_unreadable", err: err}
+			}
+		}
+	}
+	svc, err := buildDecisions(cfg, db, aw, now)
+	if err != nil {
+		return nil, &decisionApplyError{code: "provider_unavailable", err: err}
+	}
+	return svc, nil
+}
+
+// providerInUse reports whether an enabled task uses the provider as its main
+// route or a fallback.
+func providerInUse(cfg config.Decisions, provider string) bool {
+	dc, _ := cfg.Domain()
+	for _, t := range dc.Tasks {
+		if !t.Enabled {
+			continue
+		}
+		if t.Provider == provider {
+			return true
+		}
+		for _, f := range t.Fallback {
+			if f.Provider == provider {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// bindDecisions makes the decision providers and tasks live: after a write to
+// any of them commits, apply rebuilds the decision service from the new
+// snapshot (the previous instance is not kept when that fails). Work in flight
+// finishes with the instance it started with. The returned function removes
+// the subscriptions.
+func bindDecisions(svc *settings.Service, apply func(*settings.Snapshot) error, log *slog.Logger) (cancel func()) {
+	var groups []string
+	for _, g := range domsettings.Groups() {
+		if g.Kind == domsettings.Keyed && (strings.HasPrefix(g.Name, "decision_providers.") || strings.HasPrefix(g.Name, "decision_tasks.")) {
+			groups = append(groups, g.Name)
+		}
+	}
+	return svc.Subscribe(func(_ context.Context, snap *settings.Snapshot) error {
+		if err := apply(snap); err != nil {
+			log.Warn("decision settings could not be applied; decision tasks are off until they are fixed", "error", err.Error())
+			return err
+		}
+		log.Info("decision settings applied")
+		return nil
+	}, groups...)
 }
 
 // buildDecisionTrigger returns what asks the decision tasks about the

@@ -391,13 +391,32 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	parts.rates = rateSvc
 	// Decision providers (L1, ADR-0060): nothing runs them yet (L6), but an
 	// enabled task must be servable, so a misconfiguration stops startup.
-	decisionSvc, err := buildDecisions(cfg.Decisions, db, auditLog, time.Now)
-	if err != nil {
-		log.Error("invalid decision-provider settings", "error", err.Error())
-		_ = ln.Close()
-		return 1
+	// The decision settings are live (ADR-0066 points 15 to 17, task S8): a
+	// write to a provider or task rebuilds the service from the new snapshot.
+	// A stored key that does not open does not stop the server: nothing is
+	// asked of a provider until the key is written again, and the settings
+	// API shows the object as failed with secret_unreadable.
+	applyDecisions := func(snap *settings.Snapshot) error {
+		svc, err := buildDecisionsFrom(snap, db, auditLog, time.Now)
+		if err != nil {
+			decisionTrigger.Store(nil)
+			return err
+		}
+		decisionTrigger.Store(buildDecisionTrigger(svc, snap.Config().Decisions, db, auditLog, time.Now, facts, parts.organisation, log, app))
+		return nil
 	}
-	decisionTrigger.Store(buildDecisionTrigger(decisionSvc, cfg.Decisions, db, auditLog, time.Now, facts, parts.organisation, log, app))
+	if err := applyDecisions(settingsSvc.Snapshot()); err != nil {
+		var ue *domsettings.SecretUnreadableError
+		if !errors.As(err, &ue) {
+			log.Error("invalid decision-provider settings", "error", err.Error())
+			_ = ln.Close()
+			return 1
+		}
+		log.Warn("decision tasks are off: a stored decision-provider key does not open with the configured key-encryption key",
+			"key", ue.Key,
+			"recovery", "write it again through the settings API, run \"ledger settings reseal --old-kek-file <path>\" with serve stopped, run \"ledger settings reset decision_providers.<provider> --host\", or pin it with the provider's API key variable")
+	}
+	defer bindDecisions(settingsSvc, applyDecisions, log)()
 	// The rates routes (FX2c, ADR-0048) list the cache and trigger a refresh. The
 	// provider is optional, so its state is reported (status route, metrics)
 	// and never gates readiness.
