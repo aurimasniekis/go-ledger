@@ -79,6 +79,9 @@ type Deps struct {
 	Merchants merchants.Store
 	// MerchantSources describes the merchant-identification sources (ADR-0054).
 	MerchantSources []MerchantSourceInfo
+	// MerchantSourcesFunc, when set, replaces MerchantSources and is read per
+	// request: the remote source is live (ADR-0066 point 16).
+	MerchantSourcesFunc func() []MerchantSourceInfo
 	// Organisation stores categories, labels, buckets and their assignments
 	// (ADR-0053).
 	Organisation organisation.Store
@@ -178,7 +181,12 @@ func RegisterAPI(s *Server, d Deps) {
 	registerMatches(s, d.Matches, d.Organisation)
 	registerMerchants(s, d.Merchants)
 	registerMerchantRecords(s, d.Merchants)
-	registerMerchantSources(s, d.MerchantSources)
+	sources := d.MerchantSourcesFunc
+	if sources == nil {
+		static := d.MerchantSources
+		sources = func() []MerchantSourceInfo { return static }
+	}
+	registerMerchantSources(s, sources)
 	registerOrganisation(s, d.Organisation)
 	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)

@@ -19,6 +19,7 @@ import (
 func resolveSecretFiles(c *Config, sources map[string]string, readFile func(string) ([]byte, error)) []Problem {
 	ps := resolveKEKFile(c, sources, readFile)
 	ps = append(ps, resolveOIDCSecretFile(c, sources, readFile)...)
+	ps = append(ps, resolveMerchantKeyFile(c, sources, readFile)...)
 	ps = append(ps, resolveDecisionKeyFiles(c, sources, readFile)...)
 	for _, slot := range []struct {
 		mode string
