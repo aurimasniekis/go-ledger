@@ -1,4 +1,4 @@
-# ADR-0069: OpenRouter decision-provider adapter
+# ADR-0071: OpenRouter decision-provider adapter
 
 Status: Accepted (2026-11-28)
 

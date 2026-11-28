@@ -69,6 +69,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0065: Decision tasks: categorisation, label suggestions and alerts](0065-decision-tasks.md)
 - [ADR-0066: Runtime settings through the Management API (D18 blanket coverage)](0066-runtime-settings-api.md)
 - [ADR-0067: Decision tasks API: suggestions and alerts](0067-decision-tasks-api.md)
-- [ADR-0069: OpenRouter decision-provider adapter](0069-openrouter-adapter.md)
+- [ADR-0071: OpenRouter decision-provider adapter](0071-openrouter-adapter.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

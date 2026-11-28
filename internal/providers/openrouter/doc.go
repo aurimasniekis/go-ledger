@@ -1,5 +1,5 @@
 // Package openrouter is the OpenRouter decision-provider adapter (task L2,
-// ADR-0069). It implements [decisions.Provider] on OpenRouter's chat
+// ADR-0071). It implements [decisions.Provider] on OpenRouter's chat
 // completions route with a strict JSON-schema response.
 //
 // The facts it relies on, each with its source and the date it was fetched,
