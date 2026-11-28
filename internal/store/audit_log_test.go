@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
-	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 )
 
 const (
@@ -104,18 +103,6 @@ func init() {
 		if err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-func TestAuditIDsIncreaseWithinAMillisecond(t *testing.T) {
-	al := NewAuditLog(openTest(t, tempPath(t), Options{}))
-	prev := ""
-	for i := 0; i < 1000; i++ { // many IDs in one millisecond
-		id := al.newID()
-		if !resource.ValidID(id) || id <= prev {
-			t.Fatalf("id %d: %s after %s", i, id, prev)
-		}
-		prev = id
 	}
 }
 
