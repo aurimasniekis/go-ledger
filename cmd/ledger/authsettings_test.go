@@ -735,7 +735,7 @@ func TestCredentialChangesNeedPasswordSignIn(t *testing.T) {
 	alice, tok := e.passwordsOffWithOIDC()
 	var out []string
 	for _, c := range []struct{ patch, key string }{
-		{`{"client_secret":"`+settingsSecret+`"}`, "auth.oidc.client_secret"},
+		{`{"client_secret":"` + settingsSecret + `"}`, "auth.oidc.client_secret"},
 		{`{"client_id":"another-client"}`, "auth.oidc.client_id"},
 		{`{"redirect_url":"https://ledger.example.net/api/v1/auth/oidc/callback"}`, "auth.oidc.redirect_url"},
 		{`{"scopes":["openid"]}`, "auth.oidc.scopes"},
