@@ -149,6 +149,9 @@ func TestCommitmentLifecycle(t *testing.T) {
 	// Check the logged fields, not the raw text: duration_ms is a float whose
 	// digits can contain "20.00" by chance.
 	for _, line := range strings.Split(strings.TrimSpace(f.log.String()), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
 		var fields map[string]any
 		if err := json.Unmarshal([]byte(line), &fields); err != nil {
 			t.Errorf("log line is not JSON: %v", err)
