@@ -429,8 +429,13 @@ func (s *Scheduler) Pass(ctx context.Context) time.Duration {
 		s.noteFreshness(jl, c.ID, cs.Freshness)
 		statuses = append(statuses, cs)
 	}
+	// Refreshing may have been switched off while the pass ran: a schedule
+	// stored now would outlive the switch, so it is dropped (SetEnabled
+	// clears the status after storing false, under the same lock).
 	s.mu.Lock()
-	s.status = statuses
+	if s.enabled.Load() {
+		s.status = statuses
+	}
 	s.mu.Unlock()
 	if m := s.o.Meter; m != nil {
 		for _, st := range freshnessStates {

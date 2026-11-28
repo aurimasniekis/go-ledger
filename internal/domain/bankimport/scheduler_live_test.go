@@ -120,3 +120,35 @@ func TestSetProvidersReachesTheNextPass(t *testing.T) {
 		t.Fatalf("providers used: %+v", rr.got)
 	}
 }
+
+// hookSchedule runs a hook inside Connections, that is during a pass.
+type hookSchedule struct {
+	fakeSchedule
+	hook func()
+}
+
+func (h *hookSchedule) Connections(ctx context.Context) ([]banking.Connection, error) {
+	if h.hook != nil {
+		h.hook()
+	}
+	return h.fakeSchedule.Connections(ctx)
+}
+
+// Refreshing switched off during a pass must not leave a schedule behind: the
+// pass finishing afterwards does not store its status.
+func TestPassDoesNotStoreStatusWhenDisabledMidPass(t *testing.T) {
+	st := &hookSchedule{fakeSchedule: fakeSchedule{conns: []banking.Connection{{ID: "conn-1", Application: "app", Status: banking.ConnectionActive}}}}
+	s := NewScheduler(st, refuses{}, map[string]banking.Provider{"app": stubProvider{}}, SchedulerOptions{})
+	st.hook = func() { s.SetEnabled(false) }
+	s.Pass(context.Background())
+	if got := s.Status(); len(got) != 0 {
+		t.Fatalf("stale schedule after a mid-pass switch off: %v", got)
+	}
+	// A pass while enabled still stores it.
+	st.hook = nil
+	s.SetEnabled(true)
+	s.Pass(context.Background())
+	if len(s.Status()) != 1 {
+		t.Errorf("no status while enabled: %v", s.Status())
+	}
+}

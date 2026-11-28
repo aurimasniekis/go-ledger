@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankimport"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
+	"github.com/aurimasniekis/go-ledger/internal/providers/enablebanking"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 )
@@ -107,6 +110,8 @@ func TestBankingGroupValidatesLikeStartup(t *testing.T) {
 	for _, body := range []string{
 		`{"consent_ttl":"10s"}`, `{"stale_after":"1s"}`, `{"redirect_url":"http://ledger.example.com/connections/callback"}`,
 		`{"redirect_url":"https://ledger.example.com/elsewhere"}`, `{"refresh.interval":"nope"}`,
+		`{"enable_banking.base_url":"ftp://api.example.com"}`, `{"enable_banking.base_url":"https://user:pw@api.example.com"}`,
+		`{"enable_banking.base_url":"https://api.example.com/?k=1"}`, `{"enable_banking.base_url":"::garbage::"}`,
 	} {
 		code, g, raw := r.settingsCall("PATCH", "/api/v1/settings/banking", body, "1", r.root())
 		if code != 400 || g["code"] != "validation_failed" {
@@ -231,5 +236,64 @@ func TestBankingBaseURLRebuildsTheAdapters(t *testing.T) {
 	}
 	if !strings.Contains(all, "enable_banking.base_url") {
 		t.Error("the audit trail does not name the changed field")
+	}
+}
+
+// A failed rebuild is sticky (ADR-0066 point 17): apply_state failed with a
+// stable code, no providers, the address nowhere in the response or the log,
+// and a later unrelated write retries the rebuild until it works.
+func TestBankingFailedRebuildIsSticky(t *testing.T) {
+	const sentinel = "SENTINEL-bad-address-9876543210"
+	r := newBankingRig(t, nil, nil)
+	if len(r.live.Providers()) == 0 {
+		t.Fatal("fixture has no providers")
+	}
+	var fail = true
+	var good = r.live.Providers()
+	r.live.build = func(c config.EnableBanking) ([]*enablebanking.Provider, error) {
+		if fail {
+			return nil, errors.New("dial " + c.BaseURL + ": refused")
+		}
+		return nil, nil
+	}
+	states := ""
+	patch := func(body, version string) (map[string]any, string) {
+		t.Helper()
+		code, g, raw := r.settingsCall("PATCH", "/api/v1/settings/banking", body, version, r.root())
+		if code != 200 {
+			t.Fatalf("%s: %d %s", body, code, raw)
+		}
+		st, _ := g["apply_state"].(map[string]any)
+		b, _ := json.Marshal(st)
+		states += string(b)
+		return st, raw
+	}
+	st, _ := patch(`{"enable_banking.base_url":"https://`+sentinel+`.example.com"}`, "1")
+	if st["state"] != "failed" || st["code"] != "adapter_rebuild_failed" {
+		t.Fatalf("apply_state: %v", st)
+	}
+	if len(r.live.Providers()) != 0 {
+		t.Error("providers kept after a failed rebuild")
+	}
+	// An unrelated write retries, and still fails while the builder fails.
+	st, _ = patch(`{"stale_after":"36h"}`, "2")
+	if st["state"] != "failed" || len(r.live.Providers()) != 0 {
+		t.Fatalf("unrelated write after a failure: %v", st)
+	}
+	// Reverting to the old address also rebuilds (the failed flag, not the URL, decides).
+	fail = false
+	r.live.build = func(config.EnableBanking) ([]*enablebanking.Provider, error) { return nil, nil }
+	st, _ = patch(`{"consent_ttl":"2h"}`, "3")
+	if st["state"] != "applied" {
+		t.Fatalf("no recovery on the next good write: %v", st)
+	}
+	if b, _ := json.Marshal(r.live.Providers()); len(r.live.Providers()) != 0 {
+		t.Errorf("builder returned none, providers: %s", b)
+	}
+	_ = good
+	all := r.log.String() + states
+	if strings.Contains(all, sentinel) {
+		i := strings.Index(all, sentinel)
+		t.Fatalf("the address leaked: ...%s...", all[max(0, i-60):min(len(all), i+60)])
 	}
 }
