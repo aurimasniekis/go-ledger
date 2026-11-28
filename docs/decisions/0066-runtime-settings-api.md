@@ -199,6 +199,34 @@ Choices of the S2 implementation (sealed secrets and the sensitive-write gate) w
 - **Reseal.** `ledger settings reseal --old-kek-file` writes its audit entry (`integration_secret.resealed`, target `integration_secrets`) only when it resealed something; a run that finds everything current changes nothing.
 - **Known limit (not changed here).** `ledger serve` validates the configuration it loads before the stored layer is read, so a configured setting that needs an API-stored value (`LEDGER_AUTH_OIDC_ENABLED=true` with the client secret stored only through the API) is refused at startup. Enabling OIDC through the API as well, or configuring the secret, works. Tracked for S5.
 
+## Implementation notes (S7)
+
+Choices of the S7 implementation (bank applications) where the text above left room:
+
+- **Table and key.** Migration `0035_bank_applications` (renumbered when merged after S5, see C-mig-0035) holds `id`, `name`
+  (unique), `provider`, `mode`, `environment`, `app_id`, nullable `base_url`, `enabled`, `public_key_sha256` and the versioned-table
+  columns. The private key is only in `integration_secrets` (owner type `bank_application`, owner key the ULID, name `private_key`).
+  Deleting an application removes its sealed key in the same transaction.
+- **Fingerprint.** `public_key_sha256` is the SHA-256 of the DER SubjectPublicKeyInfo, as lower-case hex. It is stored with the row
+  so it stays visible when the key does not open. For a configured application it is computed from the loaded key.
+- **Every write is sensitive.** The three write routes declare `Requires(integrations:write).WithRecentAuth().WithRootToken()`
+  (`x-ledger-recent-auth: true`, `x-ledger-root-token: true`), because every member (the key, the address, the application id)
+  moves bank traffic or credentials. Reads stay `connections:read`.
+- **Apply state per application.** The adapter registry is rebuilt after the commit (the `bankingLive` of S3b, through
+  `Reload`). A stored application that cannot be built is left out and shown `failed` (`secret_unreadable`, `adapter_rebuild_failed`,
+  `name_conflict`) without failing the others; the whole set failing (the configured applications, or reading the stored rows) keeps
+  S3b's rule: no previous adapter is kept and the state is sticky until a rebuild succeeds. The banking group reports `failed` only for the whole-set case.
+- **Enabled defaults to true** on create (the configuration slot defaults to false): an application someone just added is meant to
+  be used, and nothing contacts Enable Banking until a connection is started.
+- **Identity is frozen while connections exist.** Besides the rename and delete rules of the ADR, `mode`, `environment` and `app_id`
+  cannot change while a connection records the application (409 `conflict`): a connection records the mode, environment and
+  account access it was made with, and a different application id would orphan its provider session. Replacing the key, changing the
+  address and enabling or disabling stay allowed. **Open question for the operator:** whether a key or application-id replacement should
+  also require the connections to be reconnected.
+- **Configured applications show less.** They have no `id`, `version` or `app_id` (the application identifiers are config-only, as
+  in the deployment view), and `base_url` is null (they use the shared one).
+- **Not exposed through MCP.** No MCP tool writes an application (sensitive); the existing read tool lists the applications with the new members.
+
 ## Implementation tasks
 
 One worker each, in go-ledger unless marked. "Sensitive" means point 19 applies.

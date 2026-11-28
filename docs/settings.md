@@ -65,8 +65,47 @@ Everything in `banking` applies without a restart; work in flight finishes with 
   adapters are not kept: `apply_state` is `failed` with code `adapter_rebuild_failed`, and connections show no provider. The failure is sticky: any
   later write to the banking group retries the rebuild, and the next one that succeeds reports `applied` (ADR-0066 point 17). Nothing logs or audits the address: both audit and log name the field only.
 - `redirect_url` and `enable_banking.base_url` are sensitive writes (root token, or a recent sign-in from a session); the other
-  members need only `settings:write`. The Enable Banking applications themselves and their keys stay configuration-only
-  until the bank-applications API (S7).
+  members need only `settings:write`. The Enable Banking applications themselves are in the next section.
+
+## Bank applications
+
+The Enable Banking applications can be managed through the API (ADR-0066 point 8), beside the two the configuration can still
+define (`banking.enable_banking.app` and `.developer`). Routes: `GET` and `POST /api/v1/bank-applications`, and `GET`, `PATCH`
+and `DELETE /api/v1/bank-applications/{application}`, where `{application}` is the application's **name**, the one every connection
+records. The ULID `id` is a read-only member. CLI: `ledger bank applications`, `application`, `application-add`, `application-set`,
+`application-delete`.
+
+- **Members.** `name` (1 to 64 of `a-z0-9_-`), `mode` (`app` or `developer`), `environment` (`production` default, or `sandbox`),
+  `app_id` (the Control Panel's UUID), `base_url` (optional; without it the application uses the shared
+  `banking.enable_banking.base_url`, and it follows the same rule: https, no credentials, query or fragment, http only on
+  loopback), `enabled` (true by default), and the write-only `private_key`. Mode and environment are Ledger's terms, as in
+  [Enable Banking setup](enable-banking.md): `app` is an unrestricted production application, `developer` a restricted one, and neither
+  is the sandbox.
+- **The key.** `private_key` is a PEM-encoded RSA key of at least 2048 bits. It is sealed with the key-encryption key
+  (owner type `bank_application`, bound to the application's ULID, so a sealed value copied to another application does not open and
+  a rename cannot detach it) and never returned, logged or audited. The answer carries `private_key_set`, `private_key_set_at`,
+  `private_key_state` (`unreadable` when the stored key does not open, for example after a key-encryption key change; run
+  `ledger settings reseal` or write the key again) and `public_key_sha256`: the SHA-256, as lower-case hex, of the DER-encoded
+  public key (`openssl pkey -in key.pem -pubout -outform DER | sha256sum` gives the same value). It lets you tell which key an application
+  holds. It is not known what, if anything, the Enable Banking Control Panel displays to compare it with.
+- **Listing.** `source` is `config` or `api`. The configured applications are read-only (a write is 409 `setting_pinned`, naming the
+  key and the layer; they show no id, version or application id), and an API application may not take their names (409 `conflict`).
+  **Disabled applications are listed** with `enabled: false`; starting a connection, reconnecting and listing institutions with
+  one are refused as for an unknown application. Existing connections keep their data and show as disconnected until it is enabled again.
+- **Connections.** Renaming an application, or changing its mode, environment or application id, and deleting it, are 409 `conflict`
+  while any bank connection records its name; disable it instead. Replacing the key, changing the address and enabling or
+  disabling are always allowed.
+- **Grants.** Reads need `connections:read`, as the connect flow does. Writes need `integrations:write` and are sensitive writes
+  (a session needs a recent sign-in, a token must be the root token of the root account, and MCP cannot make them); both grants are
+  administrator-only.
+- **Live.** After a write commits the adapter registry is rebuilt without a restart, and the scheduler and the connection service
+  use the new adapters. A failure does not roll the write back: the application's `apply_state` is `failed` with a code
+  (`secret_unreadable`, `adapter_rebuild_failed`, `name_conflict`), the application is left out of the registry and the others keep
+  working. If the whole rebuild fails (the configured applications cannot be built, or the stored ones cannot be read) no adapter is kept,
+  as for the banking group, and the failure is sticky: the next write to an application or the banking group retries. Nothing
+  logs or audits an address or a key; the log names the application and the code.
+- **Audit.** `bank_application.created`, `.updated` (the field names, and the former name on a rename) and `.deleted`, with
+  `integration_secret.set` and `.cleared` for the key. Details carry names, never values.
 
 ## The reporting zone and currency
 
