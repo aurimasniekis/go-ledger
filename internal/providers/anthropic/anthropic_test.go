@@ -161,7 +161,7 @@ func TestErrorKinds(t *testing.T) {
 		"504":             {504, "", nil, decisions.KindUnavailable, 0},
 		"504 should":      {504, "", []string{"x-should-retry", "true"}, decisions.KindRetryable, 0},
 		"529 not":         {529, "", []string{"x-should-retry", "false"}, decisions.KindUnavailable, 0},
-		"429 spend cap":   {429, `{"type":"error","error":{"type":"rate_limit_error","message":"SECRET-ECHO","details":{"error_code":"enforced_spend_limit_reached"}}}`, nil, decisions.KindUnavailable, 0},
+		"429 spend cap":   {429, `{"type":"error","error":{"type":"rate_limit_error","message":"SECRET-ECHO","details":{"error_code":"enforced_spend_limit_reached"}}}`, nil, decisions.KindRejected, 0},
 		"billing":         {402, `{"type":"error","error":{"type":"billing_error"}}`, nil, decisions.KindRejected, 0},
 		"context full":    {200, `{"stop_reason":"model_context_window_exceeded","content":[{"type":"tool_use","name":"record_decision","input":{}}]}`, nil, decisions.KindUnavailable, 0},
 		"auth":            {401, `{"type":"error"}`, nil, decisions.KindRejected, 0},
