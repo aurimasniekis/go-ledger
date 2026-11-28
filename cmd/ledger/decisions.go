@@ -9,15 +9,44 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
+	"github.com/aurimasniekis/go-ledger/internal/providers/openai"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
 	organisationstore "github.com/aurimasniekis/go-ledger/internal/store/organisation"
 )
 
 // decisionAdapters are the decision-provider adapters built into this
-// version (internal/providers). None yet: OpenRouter, OpenAI, Anthropic and
-// TypeSafe are tasks L2 to L5. Each returns nil when its key is unset.
-var decisionAdapters = func(config.Decisions) []decisions.Provider { return nil }
+// version (internal/providers): OpenAI (L3). OpenRouter, Anthropic and
+// TypeSafe are tasks L2, L4 and L5. An adapter is left out when its key is
+// unset, so a task that uses it fails the configuration check with the key
+// named, never silently.
+var decisionAdapters = func(cfg config.Decisions) []decisions.Provider {
+	var out []decisions.Provider
+	if p := openAIAdapter(cfg); p != nil {
+		out = append(out, p)
+	}
+	return out
+}
+
+// openAIKey is the one place the OpenAI key is looked up: today the
+// configuration's secret source (environment or key file). Integration
+// secrets are to move into sealed storage (ADR-0066); only this function
+// changes then.
+func openAIKey(cfg config.Decisions) func() string {
+	return func() string { return cfg.APIKey("openai") }
+}
+
+func openAIAdapter(cfg config.Decisions) decisions.Provider {
+	key := openAIKey(cfg)
+	if key() == "" {
+		return nil
+	}
+	p, err := openai.New(openai.Options{Key: key})
+	if err != nil {
+		return nil
+	}
+	return p
+}
 
 // decisionProviderNames lists the providers whose key may be configured.
 var decisionProviderNames = []string{"openrouter", "openai", "anthropic", "typesafe"}
@@ -36,7 +65,7 @@ func checkDecisions(cfg config.Decisions) error {
 		descs = append(descs, p.Descriptor())
 	}
 	if ps := decisions.ValidateConfig(dc, descs); len(ps) > 0 {
-		return fmt.Errorf("%w (this version has no decision-provider adapters yet; switch the decisions.tasks.* off)", &decisions.ConfigError{Problems: ps})
+		return fmt.Errorf("%w (this version has an adapter for openai only; set that provider's key, or switch the decisions.tasks.* off)", &decisions.ConfigError{Problems: ps})
 	}
 	return nil
 }
@@ -56,7 +85,7 @@ func buildDecisions(cfg config.Decisions, db *store.DB, aw store.AuditWriter, no
 	st := decstore.New(db, aw, now, nil)
 	svc, err := decisions.New(dc, decisionAdapters(cfg), decisions.Deps{Consents: st, Usage: st, Suggestions: st, Now: now})
 	if err != nil {
-		return nil, fmt.Errorf("%w (this version has no decision-provider adapters yet; switch the decisions.tasks.* off)", err)
+		return nil, fmt.Errorf("%w (this version has an adapter for openai only; set that provider's key, or switch the decisions.tasks.* off)", err)
 	}
 	return svc, nil
 }
