@@ -35,7 +35,7 @@ they are sealed with. Restoring a backup on a host with a different key leaves t
 
 ## Automatic backup before a migration
 
-When any ledger command that opens the database (for example `ledger serve`, `ledger token`, `ledger auth` or `ledger oidc`) starts a binary whose migrations are newer than the database, it first writes `<database>.pre-vNNNN-<UTC time>.bak` (NNNN is the schema version being left, `<UTC time>` looks like `20261128T153000.123456789Z`; mode `0600`). The copy is taken while the migration holds the database's write lock, so it holds exactly version NNNN. If that backup fails, the migrations do not run and startup fails. A new database is not backed up (there is nothing to lose).
+When any ledger command that opens the database for writing (for example `ledger serve`, `ledger token`, `ledger auth` or `ledger oidc`) starts a binary whose migrations are newer than the database, it first writes `<database>.pre-vNNNN-<UTC time>.bak` (NNNN is the schema version being left, `<UTC time>` looks like `20261128T153000.123456789Z`; mode `0600`). The copy is taken while the migration holds the database's write lock, so it holds exactly version NNNN. If that backup fails, the migrations do not run and startup fails. A new database is not backed up (there is nothing to lose).
 
 These files are never deleted automatically. Remove old ones with:
 

@@ -15,6 +15,7 @@ import (
 	domsettings "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 	"github.com/aurimasniekis/go-ledger/internal/providers/anthropic"
 	"github.com/aurimasniekis/go-ledger/internal/providers/openai"
+	"github.com/aurimasniekis/go-ledger/internal/providers/openrouter"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
@@ -22,8 +23,8 @@ import (
 )
 
 // decisionAdapters are the decision-provider adapters built into this
-// version (internal/providers): OpenAI (L3) and Anthropic (L4). OpenRouter
-// and TypeSafe are tasks L2 and L5. An adapter is left out when its key is
+// version (internal/providers): OpenAI (L3), Anthropic (L4) and OpenRouter
+// (L2). TypeSafe is task L5. An adapter is left out when its key is
 // unset, so a task that uses it fails the configuration check with the key
 // named, never silently.
 var decisionAdapters = func(cfg config.Decisions) []decisions.Provider {
@@ -32,6 +33,9 @@ var decisionAdapters = func(cfg config.Decisions) []decisions.Provider {
 		out = append(out, p)
 	}
 	if p := anthropicAdapter(cfg); p != nil {
+		out = append(out, p)
+	}
+	if p := openRouterAdapter(cfg); p != nil {
 		out = append(out, p)
 	}
 	return out
@@ -52,6 +56,23 @@ func openAIAdapter(cfg config.Decisions) decisions.Provider {
 		return nil
 	}
 	p, err := openai.New(openai.Options{Key: key})
+	if err != nil {
+		return nil
+	}
+	return p
+}
+
+// openRouterKey is the one place the OpenRouter key is looked up, like
+// openAIKey.
+func openRouterKey(cfg config.Decisions) openrouter.KeyFunc {
+	return openrouter.StaticKey(cfg.APIKey("openrouter"))
+}
+
+func openRouterAdapter(cfg config.Decisions) decisions.Provider {
+	if cfg.APIKey("openrouter") == "" {
+		return nil
+	}
+	p, err := openrouter.New(openrouter.Options{Key: openRouterKey(cfg)})
 	if err != nil {
 		return nil
 	}
