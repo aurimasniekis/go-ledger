@@ -36,7 +36,7 @@ type Store struct {
 	newID func() string
 	// zone is the reporting zone payment facts are derived in (D38 1a); UTC
 	// when unset.
-	zone calendar.Zone
+	zone calendar.ZoneFunc
 }
 
 var _ deferrals.Store = (*Store)(nil)
@@ -63,7 +63,19 @@ func (s *Store) WithZone(z calendar.Zone) *Store {
 		return nil
 	}
 	c := *s
-	c.zone = z
+	c.zone = calendar.FixedZone(z)
+	return &c
+}
+
+// WithZoneFunc returns a copy of the store that asks f for the reporting zone
+// at each operation (ADR-0066 point 6a: the zone can change while the server
+// runs). A zone pinned in the operation's context ([calendar.WithZone]) wins.
+func (s *Store) WithZoneFunc(f calendar.ZoneFunc) *Store {
+	if s == nil {
+		return nil
+	}
+	c := *s
+	c.zone = f
 	return &c
 }
 
@@ -377,7 +389,7 @@ func (s *Store) stateTx(ctx context.Context, tx *sql.Tx, occurrenceID string, to
 	if err != nil {
 		return payments.State{}, err
 	}
-	facts, err := paystore.FactsTx(ctx, tx, s.zone, []string{o.ID})
+	facts, err := paystore.FactsTx(ctx, tx, s.zone.In(ctx), []string{o.ID})
 	if err != nil {
 		return payments.State{}, err
 	}

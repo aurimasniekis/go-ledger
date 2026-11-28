@@ -248,21 +248,13 @@ func TestPinnedMembersAreRefused(t *testing.T) {
 	}
 }
 
-// The reporting zone waits for its reclassification rule (S3). Sensitive
-// members and secrets are written through the service: their gate (recent
-// authentication or the root token, ADR-0066 point 19) is the API's.
-func TestGatedMembersAreRefused(t *testing.T) {
+// Sensitive members and secrets are written through the service: their gate
+// (recent authentication or the root token, ADR-0066 point 19) is the API's.
+// The reporting zone has its own rule (reclassify, TestReclassification*).
+func TestGatedMembersAreWritableThroughTheService(t *testing.T) {
 	ctx := context.Background()
 	st := newMemStore()
 	s := open(t, baseConfig(t, env{}, ""), st)
-	_, err := s.Update(ctx, admin, "reporting", 1, patch("timezone", `"UTC"`))
-	var ve *reg.ValidationError
-	if !errors.As(err, &ve) || len(ve.Fields) != 1 || ve.Fields[0].Message != reg.MsgNotWritableYet {
-		t.Fatalf("reporting.timezone: err = %v", err)
-	}
-	if len(st.rows) != 0 || len(st.events) != 0 {
-		t.Errorf("a gated write was stored or audited: %v %v", st.rows, st.events)
-	}
 	for group, p := range map[string]map[string]json.RawMessage{
 		"banking":               patch("redirect_url", `"https://ledger.example.com/connections/callback"`, "stale_after", `"48h"`),
 		"decision_tasks.alerts": patch("monthly_requests", "100"),

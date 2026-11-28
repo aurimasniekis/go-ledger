@@ -110,7 +110,10 @@ func (c *Client) GetSettingsGroup(ctx context.Context, group string) (*SettingsG
 
 // UpdateSettingsGroup applies a merge patch to a group whose current version is
 // version (sent as If-Match; a group never written has version 1). A value
-// sets the member, nil removes the stored value. Needs settings:write.
+// sets the member, nil removes the stored value. Needs settings:write. A patch
+// that changes the effective reporting zone must carry the write-only member
+// "reclassify": true (see [ReclassifyMember]); without it the answer is 409
+// reclassification_required ([IsReclassificationRequired]).
 func (c *Client) UpdateSettingsGroup(ctx context.Context, group string, version int64, patch MergePatch) (*SettingsGroup, error) {
 	var out SettingsGroup
 	if err := c.do(ctx, request{op: opUpdateSettingsGroup, params: map[string]string{"group": group}, version: version, body: patch}, &out); err != nil {
@@ -121,11 +124,30 @@ func (c *Client) UpdateSettingsGroup(ctx context.Context, group string, version 
 
 // ResetSettingsGroup removes every stored member of a group that no
 // configuration layer pins, so each falls back to its default (needs
-// settings:write).
-func (c *Client) ResetSettingsGroup(ctx context.Context, group string, version int64) (*SettingsGroup, error) {
+// settings:write). A reset of the reporting group that removes an API zone
+// differing from the captured zone needs opts with Reclassify (ADR-0066
+// point 6a).
+func (c *Client) ResetSettingsGroup(ctx context.Context, group string, version int64, opts ...SettingsWriteOptions) (*SettingsGroup, error) {
+	req := request{op: opResetSettingsGroup, params: map[string]string{"group": group}, version: version}
+	for _, o := range opts {
+		if o.Reclassify {
+			req.body = map[string]bool{ReclassifyMember: true}
+		}
+	}
 	var out SettingsGroup
-	if err := c.do(ctx, request{op: opResetSettingsGroup, params: map[string]string{"group": group}, version: version}, &out); err != nil {
+	if err := c.do(ctx, req, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
+}
+
+// ReclassifyMember is the write-only request member that confirms a change
+// of the reporting time zone, which reclassifies due dates and monthly views
+// (ADR-0066 point 6a). It is never stored or returned.
+const ReclassifyMember = "reclassify"
+
+// SettingsWriteOptions are the write-only members of a settings write.
+type SettingsWriteOptions struct {
+	// Reclassify confirms a change of the effective reporting zone.
+	Reclassify bool
 }

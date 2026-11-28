@@ -68,6 +68,18 @@ type ErrorBody struct {
 	RequestID string        `json:"request_id"`
 	// Reconciliation is present on a version conflict (409) only.
 	Reconciliation *Reconciliation `json:"reconciliation,omitempty"`
+	// Reclassification is present on a reclassification_required (409) only.
+	Reclassification *Reclassification `json:"reclassification,omitempty"`
+}
+
+// Reclassification names what a refused reporting-zone change would do
+// (ADR-0066 point 6a): the configuration key, the zone in force now and the
+// zone the write would put in force. Repeat the write with reclassify: true to
+// confirm it.
+type Reclassification struct {
+	Key       string `json:"key"`
+	Current   string `json:"current"`
+	Resulting string `json:"resulting"`
 }
 
 // FieldDetail is one invalid field of a validation error.
@@ -99,6 +111,8 @@ type Error struct {
 	Errors []FieldDetail
 	// Reconciliation is sent with a version conflict; see [VersionConflict].
 	Reconciliation *Reconciliation
+	// Reclassification is sent with reclassification_required.
+	Reclassification *Reclassification
 	// Cause is logged, never sent.
 	Cause error
 }
@@ -238,6 +252,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	for _, fd := range apiErr.Errors {
 		body.Errors = append(body.Errors, FieldDetail{Field: fd.Field, Message: redact.Default().Text(fd.Message)})
 	}
+	body.Reclassification = apiErr.Reclassification
 	if rc := apiErr.Reconciliation; rc != nil {
 		body.Reconciliation = rc
 		w.Header().Set("ETag", ETag(rc.CurrentVersion))

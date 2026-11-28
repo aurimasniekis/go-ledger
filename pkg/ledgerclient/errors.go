@@ -71,6 +71,17 @@ type APIError struct {
 	RetryAfter time.Duration `json:"-"`
 	// Reconciliation is set on a version_conflict only.
 	Reconciliation *Reconciliation `json:"reconciliation,omitempty"`
+	// Reclassification is set on a reclassification_required only.
+	Reclassification *Reclassification `json:"reclassification,omitempty"`
+}
+
+// Reclassification names what a refused reporting-zone change would do: the
+// configuration key, the zone in force and the zone the write would put in
+// force. Repeat the write with reclassify to confirm.
+type Reclassification struct {
+	Key       string `json:"key"`
+	Current   string `json:"current"`
+	Resulting string `json:"resulting"`
 }
 
 func (e *APIError) Error() string {
@@ -133,6 +144,12 @@ func IsConflict(err error) bool {
 // IsSettingPinned reports a 409 setting_pinned: a configuration layer sets a
 // key the write named. The error's FieldErrors name the keys.
 func IsSettingPinned(err error) bool { return hasCode(err, CodeSettingPinned) }
+
+// IsReclassificationRequired reports a 409 reclassification_required: the
+// write would change the reporting time zone, which reclassifies due dates
+// and monthly views, and did not carry reclassify. The *APIError's
+// Reclassification names the zones.
+func IsReclassificationRequired(err error) bool { return hasCode(err, CodeReclassificationRequired) }
 
 // IsValidation reports a 400 validation_failed; see APIError.FieldErrors.
 func IsValidation(err error) bool { return hasCode(err, CodeValidation) }

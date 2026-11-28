@@ -185,22 +185,61 @@ func runMigrations(ctx context.Context, path string, opts Options, known []Migra
 	}
 	defer func() { _ = conn.Close() }()
 	return migrate(ctx, conn, known, opts.Now, func(ctx context.Context, from int) error {
-		return backupBeforeMigrate(ctx, conn, path, from, opts.Now())
+		return backupBeforeMigrate(ctx, path, from, opts.Now(), opts.BusyTimeout)
 	})
 }
 
 // backupBeforeMigrate writes a consistent copy of the database to a sibling
-// file, "<path>.pre-vNNNN-<UTC time>.bak", where NNNN is the schema version
-// being left (decision D17). VACUUM cannot run inside a transaction, so it
-// runs on the migration connection before the first migration's transaction.
+// file named "<path>.pre-vNNNN-<UTC>.bak" (decision D17). NNNN is the schema
+// version being left, as four digits. <UTC> is the time from the Options.Now
+// clock in UTC, formatted as 20060102T150405.000000000Z (Go layout, always nine
+// fractional digits), so names sort by time within a version.
+//
+// [migrate] calls it inside the first migration's transaction, after that
+// transaction has confirmed under the write lock that the database is still at
+// version from. VACUUM INTO cannot run inside a transaction, so the copy is
+// made on a second connection (not query_only: SQLite refuses VACUUM INTO
+// there). In WAL mode that connection's read snapshot is the committed state
+// the lock holder saw, and the write lock keeps every other writer out until
+// the migration commits, so the copy holds exactly the version its name gives.
+// Only the opener that actually migrates gets here, so concurrent openers do
+// not produce extra copies, and a name collision (the destination is created
+// with O_EXCL) is an error rather than something to work around.
+//
+// Trade-off: other openers wait on BEGIN IMMEDIATE while the copy is made,
+// for at most their busy timeout (5 s by default), and fail with SQLITE_BUSY
+// if it takes longer. In production the instance lock ([LockInstance]) already
+// keeps a second process from opening the database, so this affects tests and
+// unsupported setups only.
+//
 // The copy holds the same financial data as the database, so it gets the same
-// owner-only permissions. A failed backup fails Open: the migrations do not run.
-func backupBeforeMigrate(ctx context.Context, conn *sql.Conn, path string, from int, at time.Time) error {
+// owner-only permissions. A failed backup fails Open: the transaction is
+// rolled back and no migration runs.
+func backupBeforeMigrate(ctx context.Context, path string, from int, at time.Time, busy time.Duration) error {
 	dest := fmt.Sprintf("%s.pre-v%04d-%s.bak", path, from, at.UTC().Format("20060102T150405.000000000Z"))
-	if err := vacuumInto(ctx, conn, dest); err != nil {
+	if err := backupOnSecondConnection(ctx, path, dest, busy); err != nil {
 		return fmt.Errorf("store: pre-migration backup to %s: %w", dest, err)
 	}
 	return nil
+}
+
+// backupOnSecondConnection copies the database at path to dest with VACUUM
+// INTO on a connection of its own, which reads one snapshot. Not query_only:
+// SQLite refuses VACUUM INTO on a query-only connection. Nothing in this
+// connection writes to path.
+func backupOnSecondConnection(ctx context.Context, path, dest string, busy time.Duration) error {
+	src, err := sql.Open(driverName, path+"?_busy_timeout="+strconv.FormatInt(busy.Milliseconds(), 10))
+	if err != nil {
+		return fmt.Errorf("store: open %s: %w", path, err)
+	}
+	defer func() { _ = src.Close() }()
+	src.SetMaxOpenConns(1)
+	conn, err := connWithBusyRetry(ctx, src, busy)
+	if err != nil {
+		return fmt.Errorf("store: open %s: %w", path, err)
+	}
+	defer func() { _ = conn.Close() }()
+	return vacuumInto(ctx, conn, dest)
 }
 
 // connWithBusyRetry opens a connection, retrying while SQLite reports the

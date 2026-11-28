@@ -21,7 +21,8 @@ import (
 )
 
 // The management commands (ledger me, grants, users, commitments, occurrences,
-// matching, bank, rates, tokens, audit) talk to a running server through the public Management API with an
+// matching, bank, rates, tokens, audit, categories, labels, buckets, organisation,
+// suggestions, alerts) talk to a running server through the public Management API with an
 // API token, using pkg/ledgerclient. They never open the database and have no
 // other way in (ADR-0032): what a token may do is exactly what the server's
 // grants allow.

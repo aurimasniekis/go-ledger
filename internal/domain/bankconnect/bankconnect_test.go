@@ -425,6 +425,93 @@ func TestRefreshDeadlineWaitsForTheRunToBeStored(t *testing.T) {
 	}
 }
 
+// silentEngine never calls NotifyRunStarted: the run is never "stored" as far
+// as the service can tell. It waits for release, then returns res/err.
+type silentEngine struct {
+	release chan struct{}
+	res     bankimport.Result
+	err     error
+}
+
+func (e *silentEngine) Refresh(context.Context, banking.ConnectionID, banking.Provider) (bankimport.Result, error) {
+	<-e.release
+	return e.res, e.err
+}
+
+func graceSetup(t *testing.T, eng *silentEngine) *setup {
+	t.Helper()
+	s := newSetup(t, banking.ConnectionActive, banking.NewSensitive("sess"))
+	s.svc.Facts = &viewStore{memStore: s.mem}
+	s.svc.RefreshTimeout = 10 * time.Millisecond
+	s.svc.RefreshStartGrace = 40 * time.Millisecond
+	s.svc.Engine = eng
+	return s
+}
+
+// B6f: the grace expires with no run stored: stored data only, no running claim.
+func TestRefreshGraceExpiryAnswersWithStoredDataOnly(t *testing.T) {
+	eng := &silentEngine{release: make(chan struct{}), res: bankimport.Result{Run: banking.RefreshRun{ID: "run-1", Outcome: banking.RefreshSucceeded}}}
+	s := graceSetup(t, eng)
+	v, err := s.svc.Refresh(context.Background(), alice, "conn-1")
+	if err != nil || v.RefreshRunning {
+		t.Fatalf("Refresh = %+v, %v; want a view without RefreshRunning", v, err)
+	}
+	close(eng.release)
+	if err := s.svc.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(s.log.outcomes(audit.BankRefreshRequested)); n != 1 {
+		t.Errorf("%d audit entries after the run ended, want 1", n)
+	}
+}
+
+// B6f: the run ends during the grace: the normal answer, or its error.
+func TestRefreshRunFinishingDuringGraceAnswersNormally(t *testing.T) {
+	boom := errors.New("database is locked")
+	cases := []struct {
+		name    string
+		res     bankimport.Result
+		err     error
+		wantErr error
+		anyErr  bool
+	}{
+		{name: "finished", res: bankimport.Result{Run: banking.RefreshRun{ID: "run-1", Outcome: banking.RefreshSucceeded}}},
+		{name: "not active", err: bankimport.ErrNotRefreshable, wantErr: bankconnect.ErrNotActive},
+		{name: "error", err: boom, wantErr: boom},
+		{name: "no run", anyErr: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			eng := &silentEngine{release: make(chan struct{}), res: c.res, err: c.err}
+			s := graceSetup(t, eng)
+			s.svc.RefreshStartGrace = 5 * time.Second                             // the run ends long before it
+			go func() { time.Sleep(60 * time.Millisecond); close(eng.release) }() // after the deadline
+			start := time.Now()
+			v, err := s.svc.Refresh(context.Background(), alice, "conn-1")
+			if time.Since(start) >= 4*time.Second {
+				t.Fatal("waited out the grace although the run had ended")
+			}
+			switch {
+			case c.anyErr:
+				if err == nil {
+					t.Fatal("want an error")
+				}
+			case c.wantErr != nil:
+				if !errors.Is(err, c.wantErr) {
+					t.Fatalf("err = %v, want %v", err, c.wantErr)
+				}
+			default:
+				if err != nil || v.RefreshRunning {
+					t.Fatalf("Refresh = %+v, %v; want the finished answer", v, err)
+				}
+			}
+			if err := s.svc.Wait(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // slowEngine holds the refresh until released and records whether its context
 // was cancelled meanwhile.
 type slowEngine struct {

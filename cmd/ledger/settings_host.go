@@ -14,6 +14,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	reg "github.com/aurimasniekis/go-ledger/internal/domain/settings"
+	"github.com/aurimasniekis/go-ledger/internal/reporting"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	settingsstore "github.com/aurimasniekis/go-ledger/internal/store/settings"
@@ -26,7 +27,7 @@ import (
 // group and member names, never a value.
 
 const settingsHostUsage = `usage: ledger settings show [flags] [group]
-       ledger settings reset --host [flags] [--key member]... <group>
+       ledger settings reset --host [flags] [--key member]... [--reclassify] <group>
        ledger settings reseal --old-kek-file <path> [flags]
 
   Host commands: they open the database named by the configuration (the same
@@ -37,9 +38,12 @@ const settingsHostUsage = `usage: ledger settings show [flags] [group]
   values of a group (all members, or only the --key members, named as in the
   group's representation or by configuration key); the members fall back to
   the configuration or the default. Pinned members are reset too: the stored
-  value of a pinned member is unused, and the operator asked for it. Without
-  --host, "ledger settings reset <group>" resets through the API of a running
-  server with a token (ledger settings help).
+  value of a pinned member is unused, and the operator asked for it. Removing
+  a reporting time zone set through the API that differs from the captured
+  zone reclassifies due dates and monthly views: it is refused unless
+  --reclassify is given, and then audited. Without --host, "ledger settings
+  reset <group>" resets through the API of a running server with a token
+  (ledger settings help); it takes --reclassify too.
   "reseal" seals every integration secret stored through the API again with
   the configured key (kek.value or kek.file) after a key-encryption key change;
   --old-kek-file names a file holding the previous key. It runs in one
@@ -296,6 +300,7 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 	host := fs.Bool("host", false, "open the database directly (the server must be stopped)")
 	var keys multi
 	fs.Var(&keys, "key", "reset only this member (repeatable), by name or configuration key")
+	reclassify := fs.Bool("reclassify", false, "confirm that removing the API reporting zone reclassifies due dates and monthly views")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -395,6 +400,16 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 		secretNames = append(secretNames, name)
 	}
 	sort.Strings(secretNames)
+	zoneEvent, err := hostReclassification(ctx, h, g, cur.Values, remove)
+	if err != nil {
+		say(stderr, "ledger settings reset: "+printable(err.Error()))
+		return 1
+	}
+	if zoneEvent != nil && !*reclassify {
+		say(stderr, fmt.Sprintf("ledger settings reset: removing the stored reporting time zone changes the zone in force from %s to %s, which reclassifies due dates and monthly views; nothing changed. Repeat with --reclassify to confirm.",
+			printable(zoneEvent.Details["from"]), printable(zoneEvent.Details["to"])))
+		return 1
+	}
 	_, err = h.store.Write(ctx, group, cur.Version, func(c reg.Stored) (reg.Change, error) {
 		kept := make(map[string]json.RawMessage, len(c.Values))
 		for name, v := range c.Values {
@@ -406,6 +421,9 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 		if len(removed) > 0 {
 			ch.Events = append(ch.Events, audit.Event{Action: audit.SettingsReset, Actor: audit.System,
 				Details: map[string]string{"group": group, "fields": strings.Join(removed, ",")}})
+		}
+		if zoneEvent != nil {
+			ch.Events = append(ch.Events, *zoneEvent)
 		}
 		for _, name := range secretNames {
 			if _, stored := c.Secrets[name]; !stored {
@@ -439,6 +457,34 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 	}
 	say(stdout, "the stored settings are valid")
 	return 0
+}
+
+// hostReclassification returns the audit event of a reporting-zone change
+// when a host reset removes an API zone that differs from the captured zone
+// and no configuration layer sets the zone (ADR-0066 point 6a); nil when the
+// reset does not change the zone in force at the next start. The event's
+// actor is the system: the host command runs without a signed-in person.
+func hostReclassification(ctx context.Context, h *hostSettings, g reg.Group, stored map[string]json.RawMessage, remove map[string]bool) (*audit.Event, error) {
+	for name := range remove {
+		m, ok := g.Member(name)
+		if !ok || !m.Reclassifies || config.Pinned(h.res.Sources[m.Key]) {
+			continue
+		}
+		var api string
+		if err := json.Unmarshal(stored[name], &api); err != nil || api == "" {
+			continue // not a zone name: nothing in force to reclassify from
+		}
+		captured, err := reporting.ReadCaptured(ctx, h.db)
+		if err != nil {
+			return nil, err
+		}
+		if captured == "" || captured == api {
+			continue
+		}
+		return &audit.Event{Action: audit.ReportingTimezoneChanged, Actor: audit.System, TargetType: reg.ReclassifyTargetType, TargetID: m.Key,
+			Details: map[string]string{"from": api, "to": captured}}, nil
+	}
+	return nil, nil
 }
 
 // recoveryHint names the host commands that fix an invalid stored layer: one

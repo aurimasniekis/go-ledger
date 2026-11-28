@@ -225,7 +225,12 @@ func (s *Store) Write(ctx context.Context, group string, expected int64, decide 
 		}
 		for _, e := range ch.Events {
 			ev := e
-			ev.TargetType, ev.TargetID, ev.At = TargetType, group, now
+			// An event keeps its own target when it names one (S3: a
+			// reclassification is audited against what it reclassifies).
+			if ev.TargetType == "" {
+				ev.TargetType, ev.TargetID = TargetType, group
+			}
+			ev.At = now
 			if err := s.audit.WriteAudit(ctx, tx, ev); err != nil {
 				return err
 			}

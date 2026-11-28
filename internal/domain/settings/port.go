@@ -42,7 +42,10 @@ type Change struct {
 	// clear it. The store records the actor of the first event as the one
 	// who set it.
 	Secrets map[string]*string
-	Events  []audit.Event
+	// Events are written in order in the write's transaction. The store sets
+	// each event's time, and its target (the group) unless the event names
+	// one.
+	Events []audit.Event
 }
 
 // Store keeps the stored settings layer (the setting_groups table).
@@ -54,8 +57,8 @@ type Store interface {
 	// is expected (1 when there is no row yet, else a
 	// *resource.VersionConflictError). When decide returns events, the store
 	// inserts the row with version 2 or updates it with the next version,
-	// sets or clears the secrets, sets each event's time and target and
-	// writes them in the same transaction. It returns the row as it is after
+	// sets or clears the secrets, sets each event's time (and target, unless
+	// it names one) and writes them in the same transaction. It returns the row as it is after
 	// the write.
 	Write(ctx context.Context, group string, expected int64, decide func(cur Stored) (Change, error)) (Stored, error)
 }
@@ -106,6 +109,28 @@ func (e *PinnedError) Error() string {
 	return "settings: pinned by the configuration: " + strings.Join(parts, ", ")
 }
 
-// MsgNotWritableYet refuses a member whose gate does not exist yet: the
-// reporting zone waits for the reclassification rule (task S3).
-const MsgNotWritableYet = "not writable through the API yet"
+// ReclassificationError is a write that would change the effective reporting
+// zone without an explicit reclassification (409 reclassification_required,
+// ADR-0066 point 6a). It names the key and the zone in force now and the zone
+// the write would put in force; zone names are not secrets.
+type ReclassificationError struct {
+	Key                string
+	Current, Resulting string
+}
+
+func (e *ReclassificationError) Error() string {
+	return "settings: changing " + e.Key + " from " + zoneText(e.Current) + " to " + zoneText(e.Resulting) +
+		" reclassifies due dates and monthly views; repeat the request with reclassify: true to confirm"
+}
+
+func zoneText(name string) string {
+	if name == "" {
+		return "(none)"
+	}
+	return name
+}
+
+// ReclassifyTargetType is the audit target type of a reporting-zone change
+// (settings.reporting_timezone_changed); the target ID is the configuration
+// key, as for the change made by configuration at startup.
+const ReclassifyTargetType = "setting"

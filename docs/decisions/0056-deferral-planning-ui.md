@@ -47,7 +47,9 @@ choices below are this task's own, within them; none is an operator decision.
 - The monthly view's status summary line is unchanged; it does not count plans.
 - `deferred_beyond` can be understated for a truncated window (ADR-0050 / `window.truncated`).
 - The outlook shows only the count and outstanding principal of missed plans; which plans, and whether the reason is
-  principal or fee, are on the monthly rows.
+  principal or fee, are on the monthly rows. The outlook infers the all-fee case: when the missed plans' total outstanding
+  principal is zero, only a planned fee is unpaid, so its hint says so, using the plural when several plans are missed. The
+  server does not send the reason; the zero total is what the wording rests on.
 - The end-to-end deferral journey uses next month's occurrence: with the real clock a past occurrence is "not recorded"
   (ADR-0047), so a plan on an overdue one is covered by the component and Go tests, not by the browser journey. The simulated
   bank serves one booked payment dated on the planned date, which is in the future: the journey relies on the import and the

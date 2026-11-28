@@ -97,7 +97,13 @@ type Service struct {
 	// be below the HTTP write timeout, or the response is dropped. At the
 	// deadline the run is NOT cancelled: it goes on in the background and the
 	// answer says it is still running (D40.4). Zero waits until it ends.
+	// RefreshStartGrace comes ON TOP of it: a run not yet stored at the
+	// deadline is waited for up to that long more, so the caller must leave
+	// room for RefreshTimeout + RefreshStartGrace below the write timeout.
 	RefreshTimeout time.Duration
+	// RefreshStartGrace is that extra wait; zero means
+	// DefaultRefreshStartGrace. Tests shorten it.
+	RefreshStartGrace time.Duration
 	// RefreshCooldown is how long after a refresh of a connection finished
 	// (by any trigger, any outcome) another refresh on request is refused
 	// with *CooldownError (decision D-B6c, banking.refresh.request_cooldown).
@@ -602,44 +608,18 @@ func (s *Service) Refresh(ctx context.Context, actor audit.Actor, id banking.Con
 	}
 	select {
 	case d := <-done:
-		if d.res.Run.ID == "" {
-			// No run started: nothing to report about a run. The connection
-			// stopped being refreshable meanwhile, or the engine could not start.
-			switch {
-			case errors.Is(d.rerr, bankimport.ErrNotRefreshable):
-				return View{}, ErrNotActive
-			case d.rerr == nil:
-				d.rerr = errors.New("bankconnect: the refresh returned no run")
-			}
-			return View{}, d.rerr
-		}
-		if d.auditErr != nil {
-			return View{}, d.auditErr
-		}
-		return s.View(ctx, id)
+		return s.refreshAnswer(ctx, id, d)
 	case <-deadline:
 		// Still running: answer with what is stored and let the caller poll.
 		// The goroutine finishes the run and writes the audit entry. The run
 		// may not be stored yet (a slow store): wait briefly for it, so the
 		// answer never says "running" about a run it does not show.
-		grace := time.NewTimer(refreshStartGrace)
+		grace := time.NewTimer(s.startGrace())
 		defer grace.Stop()
 		select {
 		case <-started:
 		case d := <-done:
-			if d.res.Run.ID == "" || d.auditErr != nil {
-				if d.res.Run.ID == "" {
-					if errors.Is(d.rerr, bankimport.ErrNotRefreshable) {
-						return View{}, ErrNotActive
-					}
-					if d.rerr == nil {
-						d.rerr = errors.New("bankconnect: the refresh returned no run")
-					}
-					return View{}, d.rerr
-				}
-				return View{}, d.auditErr
-			}
-			return s.View(ctx, id)
+			return s.refreshAnswer(ctx, id, d)
 		case <-grace.C:
 			// Not stored yet: report what is stored, without claiming a run.
 			return s.View(ctx, id)
@@ -657,9 +637,37 @@ func (s *Service) Refresh(ctx context.Context, actor audit.Actor, id banking.Con
 	}
 }
 
-// refreshStartGrace bounds how long a refresh past its deadline waits for its
-// run to be stored before answering.
-const refreshStartGrace = 2 * time.Second
+// DefaultRefreshStartGrace bounds how long a refresh past its deadline waits
+// for its run to be stored before answering (Service.RefreshStartGrace).
+const DefaultRefreshStartGrace = 2 * time.Second
+
+func (s *Service) startGrace() time.Duration {
+	if s.RefreshStartGrace > 0 {
+		return s.RefreshStartGrace
+	}
+	return DefaultRefreshStartGrace
+}
+
+// refreshAnswer is the answer to a refresh whose goroutine finished: the view
+// of the run it produced, or the error when no run started or its audit entry
+// could not be written.
+func (s *Service) refreshAnswer(ctx context.Context, id banking.ConnectionID, d refreshDone) (View, error) {
+	if d.res.Run.ID == "" {
+		// No run started: nothing to report about a run. The connection
+		// stopped being refreshable meanwhile, or the engine could not start.
+		switch {
+		case errors.Is(d.rerr, bankimport.ErrNotRefreshable):
+			return View{}, ErrNotActive
+		case d.rerr == nil:
+			d.rerr = errors.New("bankconnect: the refresh returned no run")
+		}
+		return View{}, d.rerr
+	}
+	if d.auditErr != nil {
+		return View{}, d.auditErr
+	}
+	return s.View(ctx, id)
+}
 
 // refreshDone is what a detached refresh produced.
 type refreshDone struct {

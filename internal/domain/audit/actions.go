@@ -38,6 +38,9 @@ const (
 	CorrectionRecorded Action = "correction.recorded" // Details: kind
 	CorrectionReversed Action = "correction.reversed" // Details: kind
 
+	// ReportingTimezoneChanged: the reporting zone in force changed (ADR-0066
+	// point 6a), by configuration at startup (actor system) or through the
+	// API with reclassify (the caller). Target setting/reporting.timezone.
 	ReportingTimezoneChanged Action = "settings.reporting_timezone_changed" // Details: from, to
 
 	// Runtime settings (ADR-0066). The target is the settings group (target

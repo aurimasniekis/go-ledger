@@ -402,7 +402,7 @@ function PlannedOutflows({ p, through }: { p: NonNullable<OutlookCurrency['plann
           <dd className={AMOUNT}>{money(p.missed_outstanding)}</dd>
           {isZeroAmount(p.missed_outstanding.amount) && (
             <dd data-testid="outlook-planned-missed-hint" className="text-xs text-muted-foreground sm:col-span-2">
-              No principal is outstanding: only a planned fee is unpaid.
+              No principal is outstanding: only {missed === 1 ? 'a planned fee is' : 'planned fees are'} unpaid.
             </dd>
           )}
         </>
