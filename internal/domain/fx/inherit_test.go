@@ -47,7 +47,7 @@ func TestInheritCarriesRunHistoryAndDefersTheFirstCycle(t *testing.T) {
 		t.Errorf("first wait %v, want what is left of the interval", w)
 	}
 	cancel()
-	<-done
+	_ = <-done
 	if n := len(e.prov.Calls()); n != calls {
 		t.Errorf("the rebuilt job fetched at once: %d calls, want %d", n, calls)
 	}
@@ -71,7 +71,7 @@ func TestInheritAfterAFailureRunsAtOnce(t *testing.T) {
 	go func() { done <- next.Run(ctx) }()
 	<-waits // the first (scheduled) cycle ran and now waits
 	cancel()
-	<-done
+	_ = <-done
 	if got, _ := next.Last(); got.Trigger != fx.TriggerScheduled {
 		t.Errorf("no scheduled run happened: %+v", got)
 	}
