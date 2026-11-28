@@ -25,6 +25,12 @@ type RefreshJob struct {
 	// currency. A zero Target makes the job idle: there is nothing to
 	// convert to.
 	Target money.Currency
+	// TargetFunc, when set, replaces Target: the job asks it once at the
+	// start of every cycle, so a reporting currency changed while the server
+	// runs reaches the next cycle (ADR-0066 point 16). A zero answer makes
+	// that cycle idle: nothing is fetched. Call [RefreshJob.Retarget] after
+	// a change to run the next cycle now.
+	TargetFunc func() money.Currency
 	// Currencies lists the currencies in use, for example those of bank
 	// accounts and commitments. Target and duplicates are skipped.
 	Currencies func(ctx context.Context) ([]money.Currency, error)
@@ -77,13 +83,26 @@ func (j *RefreshJob) Run(ctx context.Context) error {
 	if after == nil {
 		after = time.After
 	}
-	if j.Target.IsZero() {
-		j.log().Info("exchange-rate refresh is idle: no reporting currency is configured")
-		<-ctx.Done()
-		return ctx.Err()
-	}
 	failures := 0
+	idle := false
 	for {
+		if j.CurrentTarget().IsZero() {
+			// Nothing to convert to: fetch nothing, and say so once per idle
+			// period. A new reporting currency wakes the loop (Retarget).
+			if !idle {
+				j.log().Info("exchange-rate refresh is idle: no reporting currency is configured")
+				idle = true
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-after(j.Interval):
+			case <-j.retargetCh():
+			}
+			failures = 0
+			continue
+		}
+		idle = false
 		j.runMu.Lock()
 		out, _ := j.run(ctx, failures, TriggerScheduled)
 		// A wake token left by a manual success before this run finished
@@ -107,6 +126,9 @@ func (j *RefreshJob) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-after(wait):
+		case <-j.retargetCh():
+			// The reporting currency changed: refresh to it now.
+			failures = 0
 		case <-j.wakeCh():
 			// A manual refresh succeeded meanwhile: forget the failures and
 			// wait a normal interval from now.
@@ -115,8 +137,27 @@ func (j *RefreshJob) Run(ctx context.Context) error {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-after(j.Interval):
+			case <-j.retargetCh():
 			}
 		}
+	}
+}
+
+// CurrentTarget returns the currency rates are fetched to now: TargetFunc's
+// answer when set, else Target.
+func (j *RefreshJob) CurrentTarget() money.Currency {
+	if j.TargetFunc != nil {
+		return j.TargetFunc()
+	}
+	return j.Target
+}
+
+// Retarget tells a running job that its target currency changed, so it runs
+// its next cycle now instead of after the current wait. It never blocks.
+func (j *RefreshJob) Retarget() {
+	select {
+	case j.retargetCh() <- struct{}{}:
+	default:
 	}
 }
 
@@ -131,6 +172,12 @@ func (j *RefreshJob) log() *slog.Logger {
 // cycles before this one; it sets the wait after another failure.
 func (j *RefreshJob) Cycle(ctx context.Context, failures int) Outcome {
 	var out Outcome
+	// One target for the whole cycle, read at its start.
+	target := j.CurrentTarget()
+	if target.IsZero() {
+		out.Wait = j.Interval
+		return out
+	}
 	currencies, err := j.Currencies(ctx)
 	if err != nil {
 		out.Err, out.Backoff = err, true
@@ -140,7 +187,7 @@ func (j *RefreshJob) Cycle(ctx context.Context, failures int) Outcome {
 		}
 		return out
 	}
-	seen := map[money.Currency]bool{j.Target: true}
+	seen := map[money.Currency]bool{target: true}
 	var retryAfter time.Duration
 	transient := false
 	for _, c := range currencies {
@@ -152,7 +199,7 @@ func (j *RefreshJob) Cycle(ctx context.Context, failures int) Outcome {
 			out.Err = ctx.Err()
 			return out
 		}
-		_, err := j.Service.Refresh(ctx, c, []money.Currency{j.Target})
+		_, err := j.Service.Refresh(ctx, c, []money.Currency{target})
 		if err == nil {
 			out.Refreshed++
 			continue
@@ -166,7 +213,7 @@ func (j *RefreshJob) Cycle(ctx context.Context, failures int) Outcome {
 		if out.Err == nil {
 			out.Err = err
 		}
-		j.log().Warn("exchange-rate refresh failed; cached rates stay in use", "base", c.Code(), "quote", j.Target.Code(), "error", err.Error())
+		j.log().Warn("exchange-rate refresh failed; cached rates stay in use", "base", c.Code(), "quote", target.Code(), "error", err.Error())
 		if pe != nil && pe.Kind == KindPermanent {
 			// This currency cannot be served; the others still can.
 			continue
@@ -185,7 +232,7 @@ func (j *RefreshJob) Cycle(ctx context.Context, failures int) Outcome {
 		out.Wait = j.backoff(failures, retryAfter)
 	}
 	if out.Err == nil {
-		j.log().Info("exchange rates refreshed", "currencies", out.Refreshed, "quote", j.Target.Code(), "next_in", out.Wait.String())
+		j.log().Info("exchange rates refreshed", "currencies", out.Refreshed, "quote", target.Code(), "next_in", out.Wait.String())
 	}
 	return out
 }

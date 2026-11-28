@@ -31,11 +31,14 @@ type Stored struct {
 }
 
 // Change is what a write callback decides: the group's next stored values and
-// the audit event recording them. A nil Event means nothing changes: the row,
+// the audit events recording them. No events means nothing changes: the row,
 // its version and the audit log stay as they are.
 type Change struct {
 	Values map[string]json.RawMessage
-	Event  *audit.Event
+	// Events are written in order in the write's transaction. The store sets
+	// each event's time, and its target (the group) unless the event names
+	// one.
+	Events []audit.Event
 }
 
 // Store keeps the stored settings layer (the setting_groups table).
@@ -45,10 +48,10 @@ type Store interface {
 	// Write runs decide with the group's current row inside one write
 	// transaction, after checking that its version is expected (1 when there
 	// is no row yet, else a *resource.VersionConflictError). When decide
-	// returns an event, the store inserts the row with version 2 or updates
-	// it with the next version, sets the event's time, target and actor
-	// and writes it in the same transaction. It returns the row as it is
-	// after the write.
+	// returns events, the store inserts the row with version 2 or updates it
+	// with the next version, sets each event's time (and target, unless it
+	// names one) and writes them in the same transaction. It returns the row
+	// as it is after the write.
 	Write(ctx context.Context, group string, expected int64, decide func(cur Stored) (Change, error)) (Stored, error)
 }
 
@@ -98,7 +101,33 @@ func (e *PinnedError) Error() string {
 	return "settings: pinned by the configuration: " + strings.Join(parts, ", ")
 }
 
+// ReclassificationError is a write that would change the effective reporting
+// zone without an explicit reclassification (409 reclassification_required,
+// ADR-0066 point 6a). It names the key and the zone in force now and the zone
+// the write would put in force; zone names are not secrets.
+type ReclassificationError struct {
+	Key                string
+	Current, Resulting string
+}
+
+func (e *ReclassificationError) Error() string {
+	return "settings: changing " + e.Key + " from " + zoneText(e.Current) + " to " + zoneText(e.Resulting) +
+		" reclassifies due dates and monthly views; repeat the request with reclassify: true to confirm"
+}
+
+func zoneText(name string) string {
+	if name == "" {
+		return "(none)"
+	}
+	return name
+}
+
+// ReclassifyTargetType is the audit target type of a reporting-zone change
+// (settings.reporting_timezone_changed); the target ID is the configuration
+// key, as for the change made by configuration at startup.
+const ReclassifyTargetType = "setting"
+
 // MsgNotWritableYet refuses a member whose gate does not exist yet: sensitive
 // members and secrets wait for recent authentication and the root token (task
-// S2), the reporting zone for the reclassification rule (task S3).
+// S2).
 const MsgNotWritableYet = "not writable through the API yet"

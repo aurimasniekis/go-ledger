@@ -138,7 +138,7 @@ func (s *Store) Write(ctx context.Context, group string, expected int64, decide 
 		if err != nil {
 			return err
 		}
-		if ch.Event == nil {
+		if len(ch.Events) == 0 {
 			out = cur.Stored
 			return nil
 		}
@@ -173,10 +173,14 @@ func (s *Store) Write(ctx context.Context, group string, expected int64, decide 
 				return err
 			}
 		}
-		ev := *ch.Event
-		ev.TargetType, ev.TargetID, ev.At = TargetType, group, now
-		if err := s.audit.WriteAudit(ctx, tx, ev); err != nil {
-			return err
+		for _, ev := range ch.Events {
+			if ev.TargetType == "" {
+				ev.TargetType, ev.TargetID = TargetType, group
+			}
+			ev.At = now
+			if err := s.audit.WriteAudit(ctx, tx, ev); err != nil {
+				return err
+			}
 		}
 		out = next.Stored
 		return nil

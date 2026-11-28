@@ -72,6 +72,17 @@ type runState struct {
 	lastSuccess time.Time
 	lastManual  time.Time
 	wake        chan struct{} // a manual success tells the scheduled loop to drop its backoff
+	retarget    chan struct{} // a changed target currency wakes the scheduled loop
+}
+
+// retargetCh returns the channel [RefreshJob.Retarget] signals.
+func (j *RefreshJob) retargetCh() chan struct{} {
+	j.st.mu.Lock()
+	defer j.st.mu.Unlock()
+	if j.st.retarget == nil {
+		j.st.retarget = make(chan struct{}, 1)
+	}
+	return j.st.retarget
 }
 
 // wakeCh returns the channel a successful manual refresh signals.
@@ -168,7 +179,7 @@ func (j *RefreshJob) run(ctx context.Context, failures int, trigger string) (Out
 // the cache is left as it was. The error is for those refusals and for a
 // cancelled ctx.
 func (j *RefreshJob) Request(ctx context.Context) (RunStatus, error) {
-	if j.Service == nil || j.Currencies == nil || j.Target.IsZero() {
+	if j.Service == nil || j.Currencies == nil || j.CurrentTarget().IsZero() {
 		return RunStatus{}, ErrRefreshIdle
 	}
 	if !j.runMu.TryLock() {

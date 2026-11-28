@@ -116,7 +116,7 @@ func newSignInEnvWith(t *testing.T, mod func(*config.Auth), setup func(e *signIn
 	e.srv = httpapi.New(config.HTTP{MaxBodyBytes: 1 << 16, ShutdownTimeout: time.Second}, log,
 		httpapi.WithAuthenticators(httpapi.NewTokenAuth(e.parts.tokens), httpapi.NewSessionAuth(e.parts.auth)), httpapi.WithRecentAuth(e.parts.auth.Recent),
 		httpapi.WithAuditRecorder(e.al, e.clock.now))
-	registerAPI(e.srv, e.al, e.parts, calendar.MustLoadZone("UTC"), e.clock.now)
+	registerAPI(e.srv, e.al, e.parts, calendar.FixedZone(calendar.MustLoadZone("UTC")), e.clock.now)
 	for _, u := range []struct {
 		name string
 		role authz.Role

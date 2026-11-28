@@ -67,8 +67,8 @@ func TestStoreVersionRules(t *testing.T) {
 	db := openDB(t)
 	st := settingsstore.New(db, store.NewAuditLog(db), func() time.Time { return t0 }, nil)
 	ev := func() settings.Change {
-		return settings.Change{Values: patch("level", `"warn"`), Event: &audit.Event{Action: audit.SettingsUpdated, Actor: audit.System,
-			Details: map[string]string{"group": "logging", "fields": "level"}}}
+		return settings.Change{Values: patch("level", `"warn"`), Events: []audit.Event{{Action: audit.SettingsUpdated, Actor: audit.System,
+			Details: map[string]string{"group": "logging", "fields": "level"}}}}
 	}
 	decide := func(settings.Stored) (settings.Change, error) { return ev(), nil }
 	// No row: version 1 is the only accepted one.
@@ -96,7 +96,7 @@ func TestStoreVersionRules(t *testing.T) {
 	if _, err := st.Write(ctx, "logging", 2, func(settings.Stored) (settings.Change, error) {
 		c := ev()
 		c.Values = patch("level", `"debug"`)
-		c.Event.Details["value"] = "debug" // not a declared detail field
+		c.Events[0].Details["value"] = "debug" // not a declared detail field
 		return c, nil
 	}); err == nil {
 		t.Error("an invalid audit event was accepted")

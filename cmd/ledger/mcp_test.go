@@ -111,7 +111,7 @@ func newMCPFixture(t *testing.T, o mcpOpts) *mcpFixture {
 		}
 		f.parts.mcp = mcpserver.Handler(msrv, mcpserver.HandlerOptions{Limiter: o.limiter, MaxRequestBytes: o.maxBytes})
 	}
-	registerAPI(f.srv, al, f.parts, calendar.MustLoadZone("UTC"), clock)
+	registerAPI(f.srv, al, f.parts, calendar.FixedZone(calendar.MustLoadZone("UTC")), clock)
 	f.ts = httptest.NewServer(f.srv.Handler())
 	t.Cleanup(f.ts.Close)
 	return f

@@ -24,13 +24,13 @@ const (
 func newRatesRig(t *testing.T, db *store.DB, al store.AuditWriter, clock func() time.Time) (*frankfurterDouble, *fx.RefreshJob, *metrics.App, *httpapi.RatesDeps) {
 	t.Helper()
 	d := newDouble(t)
-	svc, job, err := buildRates(ratesCfg(d.URL), eur(), db, clock, nil)
+	svc, job, err := buildRates(ratesCfg(d.URL), eur, db, clock, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	app := metrics.NewApp("test")
 	job.Meter = app
-	return d, job, app, &httpapi.RatesDeps{Lister: fxrates.New(db), Policy: svc, Target: eur(), Interval: 24 * time.Hour, Timeout: 10 * time.Second,
+	return d, job, app, &httpapi.RatesDeps{Lister: fxrates.New(db), Policy: svc, Target: eur, Interval: 24 * time.Hour, Timeout: 10 * time.Second,
 		Audit: recorder{db: db, w: al}, Refresher: job, Now: clock}
 }
 
