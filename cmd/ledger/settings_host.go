@@ -354,7 +354,7 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 	}
 	if zoneEvent != nil && !*reclassify {
 		say(stderr, fmt.Sprintf("ledger settings reset: removing the stored reporting time zone changes the zone in force from %s to %s, which reclassifies due dates and monthly views; nothing changed. Repeat with --reclassify to confirm.",
-			printable(zoneEvent.Details["from"]), printable(zoneEvent.Details["to"])))
+			printable(zoneEvent.Details["from"]), printable(zoneTo(zoneEvent.Details["to"]))))
 		return 1
 	}
 	_, err = h.store.Write(ctx, group, cur.Version, func(c reg.Stored) (reg.Change, error) {
@@ -410,13 +410,24 @@ func hostReclassification(ctx context.Context, h *hostSettings, g reg.Group, sto
 		if err != nil {
 			return nil, err
 		}
-		if captured == "" || captured == api {
+		if captured == api {
 			continue
 		}
+		// Nothing captured: the zone at the next start is detected, not known
+		// here, so the removal counts as a change and needs --reclassify.
 		return &audit.Event{Action: audit.ReportingTimezoneChanged, Actor: audit.System, TargetType: reg.ReclassifyTargetType, TargetID: m.Key,
 			Details: map[string]string{"from": api, "to": captured}}, nil
 	}
 	return nil, nil
+}
+
+// zoneTo names the zone a reset moves to: the captured zone, or, when nothing
+// is captured, the zone the next start detects.
+func zoneTo(to string) string {
+	if to == "" {
+		return "the zone detected at the next start"
+	}
+	return to
 }
 
 // recoveryHint names the host commands that fix an invalid stored layer: one

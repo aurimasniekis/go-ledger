@@ -260,7 +260,7 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 			return
 		}
 		month, _ := calendar.ParseYearMonth(months[0]) // checked by the spec
-		t, err := todayFn()
+		t, err := todayFn(r.Context())
 		if err != nil {
 			WriteError(w, r, Internal(err))
 			return
@@ -313,7 +313,7 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 		}
 		WriteJSON(w, http.StatusOK, NewPage(out, q, func(o occurrenceJSON) string { return o.ID }))
 	}))
-	view := monthview.Service{Occurrences: st, Payments: pay, Grace: grace, Commitments: cs, Today: todayFn, Deferrals: plans}
+	view := monthview.Service{Occurrences: st, Payments: pay, Grace: grace, Commitments: cs, Deferrals: plans}
 	s.HandleAPI("GET "+OccurrencesSummaryPath, Requires(grantCommitmentsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for k := range r.URL.Query() {
 			if k != "month" && k != "category_id" && k != "label_id" {
@@ -356,7 +356,7 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 				only[id] = struct{}{}
 			}
 		}
-		today, err := todayFn()
+		today, err := todayFn(r.Context())
 		if err != nil {
 			WriteError(w, r, Internal(err))
 			return
@@ -380,7 +380,7 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 			WriteError(w, r, err)
 			return
 		}
-		t, err := todayFn()
+		t, err := todayFn(r.Context())
 		if err != nil {
 			WriteError(w, r, Internal(err))
 			return
