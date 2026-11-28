@@ -63,6 +63,10 @@ type ListSpec struct {
 	// ([resource.ValidID]). A list whose items have no ID of their own (the
 	// rates, keyed by provider, source, pair and date) names its key form here.
 	CursorKey func(key string) bool
+	// Orders lists the values of the order parameter the endpoint accepts. The
+	// first is the default (what no order parameter means); empty means the
+	// endpoint has one fixed order and refuses the parameter.
+	Orders []string
 }
 
 // Filter is one parsed filter. Values has one entry, except for OpEq, where
@@ -83,6 +87,9 @@ type ListQuery struct {
 	After string
 	// Filters are sorted by field, then operator.
 	Filters []Filter
+	// Order is the requested order when it is not the endpoint's default
+	// ("" for the default). The cursor is valid only with the same order.
+	Order string
 }
 
 // Filter returns the values of the field's filter with op, or nil.
@@ -118,6 +125,17 @@ func ParseList(r *http.Request, spec ListSpec) (ListQuery, error) {
 				return ListQuery{}, Validation("limit", fmt.Sprintf("limit must be an integer from 1 to %d", MaxLimit))
 			}
 			q.Limit = n
+			continue
+		case "order":
+			if len(spec.Orders) == 0 {
+				return ListQuery{}, Validation("order", "unknown query parameter")
+			}
+			if len(vals) != 1 || !slices.Contains(spec.Orders, vals[0]) {
+				return ListQuery{}, Validation("order", "order must be one of "+strings.Join(spec.Orders, ", ")+" and be given once")
+			}
+			if vals[0] != spec.Orders[0] {
+				q.Order = vals[0]
+			}
 			continue
 		case "cursor":
 			if len(vals) != 1 || vals[0] == "" {
@@ -206,6 +224,9 @@ func (q ListQuery) filterHash() string {
 			b.WriteString(url.QueryEscape(v))
 		}
 		b.WriteByte('&')
+	}
+	if q.Order != "" {
+		b.WriteString("order=" + url.QueryEscape(q.Order) + "&")
 	}
 	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:8])

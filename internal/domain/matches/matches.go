@@ -525,7 +525,25 @@ type ListFilter struct {
 	Origins        []Origin
 	After          string
 	Limit          int
+	// Order is the list order; AfterUpdatedAt is the update time of the After
+	// match, which the updated orders page by (the zero time otherwise).
+	Order          ListOrder
+	AfterUpdatedAt time.Time
 }
+
+// ListOrder is the order of a match list. Ties on the update time break by ID
+// in the same direction, so paging never skips or repeats a match.
+type ListOrder string
+
+// The list orders: by ID (creation order, the default), oldest update first
+// and newest update first. A match's update time is when it was last decided
+// or changed, so for a closed (rejected or reversed) match, which is final,
+// the newest-updated order is newest closed first.
+const (
+	OrderID          ListOrder = ""
+	OrderUpdatedAsc  ListOrder = "updated_at"
+	OrderUpdatedDesc ListOrder = "-updated_at"
+)
 
 // Change is the result of a match write: the match afterwards and the
 // occurrence's payment change (its version increases with every change).

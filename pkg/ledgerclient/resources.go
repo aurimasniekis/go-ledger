@@ -377,11 +377,19 @@ type PaymentMatchFilter struct {
 	// They need the organisation:read grant too.
 	CategoryIDs []string
 	LabelIDs    []string
+	// Order is "" or "id" (creation order, oldest first, the default),
+	// "updated_at" (least recently decided or changed first) or "-updated_at"
+	// (most recent first: newest closed first for rejected and reversed
+	// matches). A cursor is valid only with the same order.
+	Order string
 }
 
 func (f PaymentMatchFilter) query() url.Values {
 	q := url.Values{}
 	f.apply(q)
+	if f.Order != "" {
+		q.Set("order", f.Order)
+	}
 	addAll(q, "category_id", f.CategoryIDs)
 	addAll(q, "label_id", f.LabelIDs)
 	addAll(q, "transaction_id", f.TransactionIDs)
@@ -391,7 +399,7 @@ func (f PaymentMatchFilter) query() url.Values {
 	return q
 }
 
-// ListPaymentMatches returns one page of payment matches, oldest first, each
+// ListPaymentMatches returns one page of payment matches, oldest first unless f.Order says otherwise, each
 // with its bank transaction and history.
 func (c *Client) ListPaymentMatches(ctx context.Context, f PaymentMatchFilter) (Page[PaymentMatch], error) {
 	var p Page[PaymentMatch]

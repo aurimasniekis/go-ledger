@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -285,6 +287,7 @@ func TestPaymentMatchAPI(t *testing.T) {
 	}
 
 	// Reverse: the occurrence reopens with its earlier status.
+	f.now = f.now.Add(time.Hour)
 	rec = f.do("POST", base+"/reverse", `{"reason":"returned by the bank","version":2}`, admin)
 	if rec.Code != 200 || decodeMatch(t, rec.Body.Bytes()).State != "reversed" {
 		t.Fatalf("reverse: %d %s", rec.Code, rec.Body.String())
@@ -301,12 +304,75 @@ func TestPaymentMatchAPI(t *testing.T) {
 		t.Fatalf("match September: %d %s", rec.Code, rec.Body.String())
 	}
 	sepMatch := decodeMatch(t, rec.Body.Bytes())
+	f.now = f.now.Add(time.Hour)
 	if rec := f.do("POST", "/api/v1/payment-matches/"+sepMatch.ID+"/unmatch", `{"reason":"wrong month"}`, with(admin, "If-Match", `"1"`)); rec.Code != 200 ||
 		decodeMatch(t, rec.Body.Bytes()).State != "rejected" {
 		t.Errorf("unmatch: %d %s", rec.Code, rec.Body.String())
 	}
 	if o := f.getOccurrence(t, sep); o.Payment.Status != "overdue" {
 		t.Errorf("September after unmatch: %+v", o.Payment)
+	}
+
+	// The Closed list order: newest closed first, paged by keyset. The three
+	// closed matches were closed in this order: the model suggestion, the
+	// reversed rent match, then the September match.
+	type closedPage struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+		NextCursor *string `json:"next_cursor"`
+	}
+	walk := func(order string, limit int) (ids []string, pages int) {
+		cursor := ""
+		for range 5 {
+			path := "/api/v1/payment-matches?state=rejected&state=reversed&limit=" + strconv.Itoa(limit) + order + cursor
+			rec := f.do("GET", path, "", reader)
+			if rec.Code != 200 {
+				t.Fatalf("closed list %s: %d %s", order, rec.Code, rec.Body.String())
+			}
+			var p closedPage
+			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+				t.Fatal(err)
+			}
+			pages++
+			for _, it := range p.Items {
+				ids = append(ids, it.ID)
+			}
+			if p.NextCursor == nil {
+				return ids, pages
+			}
+			cursor = "&cursor=" + *p.NextCursor
+		}
+		t.Fatalf("closed list %s does not end", order)
+		return nil, 0
+	}
+	newest := []string{sepMatch.ID, m.ID, sug.Match.ID}
+	for _, limit := range []int{1, 2, 10} {
+		if got, _ := walk("&order=-updated_at", limit); !slices.Equal(got, newest) {
+			t.Errorf("newest first, limit %d: %v, want %v", limit, got, newest)
+		}
+		if got, _ := walk("&order=updated_at", limit); !slices.Equal(got, []string{newest[2], newest[1], newest[0]}) {
+			t.Errorf("oldest update first, limit %d: %v", limit, got)
+		}
+	}
+	if got, pages := walk("&order=-updated_at", 1); pages != 3 || len(got) != 3 {
+		t.Errorf("one per page: %d pages %v", pages, got)
+	}
+	if got, _ := walk("&order=id", 2); !slices.IsSorted(got) || len(got) != 3 {
+		t.Errorf("order=id is creation order: %v", got)
+	}
+	if rec := f.do("GET", "/api/v1/payment-matches?order=newest", "", reader); rec.Code != 400 || errFields(t, rec.Body.Bytes()) != "order" {
+		t.Errorf("unknown order: %d %s", rec.Code, rec.Body.String())
+	}
+	// A cursor belongs to its order: it is refused with another.
+	first := f.do("GET", "/api/v1/payment-matches?state=rejected&state=reversed&limit=1&order=-updated_at", "", reader)
+	var fp closedPage
+	_ = json.Unmarshal(first.Body.Bytes(), &fp)
+	if fp.NextCursor == nil {
+		t.Fatal("no cursor on the first page")
+	}
+	if rec := f.do("GET", "/api/v1/payment-matches?state=rejected&state=reversed&limit=1&order=updated_at&cursor="+*fp.NextCursor, "", reader); rec.Code != 400 || errFields(t, rec.Body.Bytes()) != "cursor" {
+		t.Errorf("cursor of another order: %d %s", rec.Code, rec.Body.String())
 	}
 
 	// Bank text needs banking:read: an administrator sees it; a read-only user
