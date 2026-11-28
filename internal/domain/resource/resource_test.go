@@ -59,3 +59,14 @@ func TestVersionConflictError(t *testing.T) {
 		t.Fatalf("message: %v", err)
 	}
 }
+
+func TestNewIDMonotonic(t *testing.T) {
+	prev := NewID()
+	for i := 0; i < 20000; i++ {
+		id := NewID()
+		if !ValidID(id) || id <= prev {
+			t.Fatalf("%s after %s", id, prev)
+		}
+		prev = id
+	}
+}
