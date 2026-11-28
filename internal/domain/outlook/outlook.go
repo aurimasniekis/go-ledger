@@ -108,6 +108,9 @@ type Service struct {
 	// BankStaleAfter is the bank-data staleness threshold; zero means
 	// [banking.DefaultStaleAfter].
 	BankStaleAfter time.Duration
+	// BankStaleAfterFunc, when set, is read per request and overrides
+	// BankStaleAfter, so the banking.stale_after runtime setting applies live.
+	BankStaleAfterFunc func() time.Duration
 	// Zone is the reporting zone. A balance with no reference date is dated
 	// by the day it was obtained in this zone; zero means UTC.
 	Zone calendar.Zone
@@ -580,7 +583,7 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 			return Outlook{}, err
 		}
 		out.BalancesShown, out.Accounts = true, accounts
-		out.BankStaleAfter = s.BankStaleAfter
+		out.BankStaleAfter = s.bankStaleAfter()
 		if out.BankStaleAfter <= 0 {
 			out.BankStaleAfter = banking.DefaultStaleAfter
 		}
@@ -735,7 +738,7 @@ func (s Service) accounts(ctx context.Context, only map[banking.AccountID]struct
 				return nil, fmt.Errorf("outlook: reading refresh state: %w", err)
 			}
 			a := Account{ID: sa.ID, ConnectionID: c.ID, Name: sa.Name, Institution: c.Institution.Name, Currency: sa.Currency,
-				Balances: Latest(bals), Freshness: banking.AccountFreshness(c.Status, sync, at, s.BankStaleAfter)}
+				Balances: Latest(bals), Freshness: banking.AccountFreshness(c.Status, sync, at, s.bankStaleAfter())}
 			switch {
 			case !sa.NoLongerReportedAt.IsZero():
 				a.NotCounted = NotCountedNoLongerReported
@@ -945,4 +948,12 @@ func (s Service) conversion(ctx context.Context, from money.Money, to money.Curr
 	}
 	c.Status, c.Reason = fx.StatusMissing, fx.ReasonNoProvider
 	return c, nil
+}
+
+// bankStaleAfter is the staleness threshold in force now.
+func (s Service) bankStaleAfter() time.Duration {
+	if s.BankStaleAfterFunc != nil {
+		return s.BankStaleAfterFunc()
+	}
+	return s.BankStaleAfter
 }

@@ -1,0 +1,82 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"sync/atomic"
+	"time"
+
+	"github.com/aurimasniekis/go-ledger/internal/config"
+	"github.com/aurimasniekis/go-ledger/internal/domain/bankconnect"
+	"github.com/aurimasniekis/go-ledger/internal/domain/bankimport"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
+	"github.com/aurimasniekis/go-ledger/internal/settings"
+)
+
+// bankingLive holds the banking group's values that change at runtime
+// (ADR-0066 point 16) for the components that read them per operation: the
+// connection service, the outlook and the month summary. The scheduler is
+// told directly (bindBanking).
+type bankingLive struct {
+	cfg   atomic.Pointer[config.Banking]
+	provs atomic.Pointer[map[string]banking.Provider]
+}
+
+func newBankingLive(c config.Banking, providers map[string]banking.Provider) *bankingLive {
+	b := &bankingLive{}
+	b.cfg.Store(&c)
+	b.provs.Store(&providers)
+	return b
+}
+
+// Connect returns the connection service's settings in force now.
+func (b *bankingLive) Connect() bankconnect.Settings {
+	c := b.cfg.Load()
+	return bankconnect.Settings{RedirectURL: c.RedirectURL, ConsentTTL: c.ConsentTTL, StaleAfter: c.StaleAfter, RefreshCooldown: c.Refresh.RequestCooldown}
+}
+
+// StaleAfter is banking.stale_after in force now.
+func (b *bankingLive) StaleAfter() time.Duration { return b.cfg.Load().StaleAfter }
+
+// Providers returns the adapters in force now.
+func (b *bankingLive) Providers() map[string]banking.Provider { return *b.provs.Load() }
+
+// bindBanking makes the banking group live. After a write commits: the
+// intervals, backoff and staleness reach the scheduler's next pass, the
+// refresh switch its next poll, and the consent time to live, cooldown,
+// staleness and redirect address the next operation of the connection
+// service. A new shared base_url rebuilds the Enable Banking adapters; when
+// that fails the previous adapters are not kept (ADR-0066 point 17), so the
+// failure is visible as apply_state failed and connections show no provider
+// until it is fixed. Nothing here logs a value: the base URL and the redirect
+// address are sensitive, so the log names only the keys that changed. The
+// returned function removes the subscription.
+func bindBanking(svc *settings.Service, b *bankingLive, sched *bankimport.Scheduler, log *slog.Logger) (cancel func()) {
+	return svc.Subscribe(func(_ context.Context, snap *settings.Snapshot) error {
+		next := snap.Config().Banking
+		prev := b.cfg.Load()
+		sched.Configure(bankimport.Live{Interval: next.Refresh.Interval, MaxBackoff: next.Refresh.MaxBackoff, StaleAfter: next.StaleAfter})
+		sched.SetEnabled(next.Refresh.Enabled)
+		var rebuildErr error
+		if next.EnableBanking.BaseURL != prev.EnableBanking.BaseURL {
+			ps, err := bankingProviders(next.EnableBanking)
+			if err != nil {
+				empty := map[string]banking.Provider{}
+				b.provs.Store(&empty)
+				sched.SetProviders(empty)
+				rebuildErr = err
+				log.Error("rebuilding the Enable Banking applications failed", "key", "banking.enable_banking.base_url")
+			} else {
+				m := providerMap(ps)
+				b.provs.Store(&m)
+				sched.SetProviders(m)
+				log.Info("Enable Banking applications rebuilt", "key", "banking.enable_banking.base_url", "applications", len(ps))
+			}
+		}
+		b.cfg.Store(&next)
+		log.Info("banking settings applied", "refresh_enabled", next.Refresh.Enabled, "refresh_interval", next.Refresh.Interval.String(),
+			"max_backoff", next.Refresh.MaxBackoff.String(), "request_cooldown", next.Refresh.RequestCooldown.String(),
+			"consent_ttl", next.ConsentTTL.String(), "stale_after", next.StaleAfter.String())
+		return rebuildErr
+	}, "banking")
+}
