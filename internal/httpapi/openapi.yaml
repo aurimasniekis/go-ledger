@@ -3904,7 +3904,8 @@ paths:
         comes from. They are never writable through the API. Secrets, secret-file
         paths and application identifiers are shown as set or unset only. The
         fixed policy constants (matching windows, outbox limits, refresh budget)
-        are code, not configuration, and are not listed.
+        are code, not configuration, and are not listed. PATCH and DELETE on
+        this path answer 405 with `Allow: GET`.
       tags: [settings]
       responses:
         "200":

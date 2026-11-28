@@ -211,7 +211,7 @@ func TestOpenAppliesTheStoredLayer(t *testing.T) {
 		t.Errorf("Open with a deployment key in the stored layer: %v", err)
 	}
 	delete(st.rows, "logging")
-	st.rows["nope"] = reg.Stored{Name: "nope", Exists: true, Version: 2, Values: patch()}
+	st.rows["nope"] = reg.Stored{Name: "nope", Exists: true, Version: 2, Values: patch("x", "1")}
 	if _, err := Open(context.Background(), baseConfig(t, env{}, ""), st, Options{}); err == nil || !strings.Contains(err.Error(), "nope") {
 		t.Errorf("Open with an unknown group: %v", err)
 	}
@@ -453,5 +453,43 @@ func TestSnapshotsAreImmutable(t *testing.T) {
 	delete(g.Values, "burst")
 	if got := s.Snapshot().Group("mcp").Values["burst"]; string(got) != "4" {
 		t.Errorf("changing a returned group changed the snapshot: %s", got)
+	}
+}
+
+// A snapshot is shared between requests: what Group returns is a deep copy, so
+// changing its bytes cannot change the snapshot (PR #169 re-review N1).
+func TestSnapshotGroupReturnsADeepCopy(t *testing.T) {
+	s := open(t, baseConfig(t, env{}, ""), newMemStore())
+	snap, err := s.Update(context.Background(), admin, "mcp", 1, patch("burst", "5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := snap.Group("mcp")
+	g.Values["burst"][0] = '9'
+	g.Values["extra"] = json.RawMessage("1")
+	again := snap.Group("mcp")
+	if string(again.Values["burst"]) != "5" || len(again.Values) != 1 {
+		t.Errorf("the snapshot changed through a copy: %v", again.Values)
+	}
+}
+
+// Effective judges a stored layer without a store: the same result as Open, or
+// the same error.
+func TestEffectiveAppliesAndValidatesRows(t *testing.T) {
+	base := baseConfig(t, env{}, "")
+	res, err := Effective(base, []reg.Stored{{Name: "mcp", Exists: true, Version: 2, Values: map[string]json.RawMessage{"burst": json.RawMessage("5")}}})
+	if err != nil || res.Config.MCP.Burst != 5 || res.Sources["mcp.burst"] != "api" {
+		t.Fatalf("valid: %v %+v", err, res)
+	}
+	_, err = Effective(base, []reg.Stored{{Name: "mcp", Exists: true, Version: 2, Values: map[string]json.RawMessage{"burst": json.RawMessage("0")}}})
+	if err == nil || !strings.Contains(err.Error(), "mcp.burst") {
+		t.Errorf("invalid: %v", err)
+	}
+	// An emptied row of a group this build lacks stores nothing: fine.
+	if _, err = Effective(base, []reg.Stored{{Name: "retired", Exists: true, Version: 3, Values: map[string]json.RawMessage{}}}); err != nil {
+		t.Errorf("empty unknown row: %v", err)
+	}
+	if _, err = Effective(base, []reg.Stored{{Name: "retired", Exists: true, Version: 3, Values: map[string]json.RawMessage{"x": json.RawMessage("1")}}}); err == nil {
+		t.Error("a stored value of an unknown group was accepted")
 	}
 }

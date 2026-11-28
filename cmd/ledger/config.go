@@ -1,14 +1,20 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
+	reg "github.com/aurimasniekis/go-ledger/internal/domain/settings"
+	"github.com/aurimasniekis/go-ledger/internal/settings"
+	"github.com/aurimasniekis/go-ledger/internal/store"
+	settingsstore "github.com/aurimasniekis/go-ledger/internal/store/settings"
 )
 
 // runConfig implements "ledger config <check|env>". base supplies the
@@ -62,14 +68,76 @@ func configCheck(args []string, stdout, stderr io.Writer, base config.Options) i
 		say(stderr, "ledger: "+err.Error())
 		return 1
 	}
+	// The stored settings layer (ADR-0066) sits between the defaults and the
+	// YAML file; when the database can be read it is part of what check
+	// validates and shows.
+	stored, eff, err := readStoredLayer(res)
+	if err != nil {
+		var ce *config.Error
+		if errors.As(err, &ce) {
+			say(stderr, "ledger: the stored settings are invalid: "+oneLine(err))
+			say(stderr, "  "+recoveryHint(err))
+			return 1
+		}
+		say(stderr, "ledger: "+printable(err.Error()))
+		return 1
+	}
 	// serve refuses an enabled decision task whose provider has no adapter in
 	// this build; check must refuse the same.
-	if err := checkDecisions(res.Config.Decisions); err != nil {
+	if err := checkDecisions(eff.Config.Decisions); err != nil {
 		say(stderr, "ledger: "+err.Error())
 		return 1
 	}
-	reportSources(stdout, res)
+	reportSources(stdout, eff)
+	say(stdout)
+	reportStored(stdout, res, stored)
 	return 0
+}
+
+// storedLayer is what "config check" found in the database.
+type storedLayer struct {
+	// note says why there is nothing to show (no database, not readable).
+	note string
+	rows []reg.Stored
+}
+
+// readStoredLayer reads the stored settings layer through a read-only
+// connection (the server may be running) and returns the effective
+// configuration with it applied. A database that cannot be read, or has no
+// settings table yet, is a note, not an error; an invalid stored layer is an
+// error (*config.Error).
+func readStoredLayer(res *config.Result) (storedLayer, *config.Result, error) {
+	path := res.Config.Database.Path
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return storedLayer{note: "no database at " + path + " yet: nothing is stored"}, res, nil
+		}
+		return storedLayer{note: "the database cannot be read: " + err.Error()}, res, nil
+	}
+	db, err := store.OpenReadOnly(path, res.Config.Database.BusyTimeout)
+	if err != nil {
+		return storedLayer{note: "the database cannot be read: " + err.Error()}, res, nil
+	}
+	defer func() { _ = db.Close() }()
+	rows, err := settingsstore.ReadGroups(context.Background(), db)
+	if err != nil {
+		return storedLayer{note: "the database cannot be read (no settings table yet? start ledger serve once to migrate it)"}, res, nil
+	}
+	eff, err := settings.Effective(res, rows)
+	if err != nil {
+		return storedLayer{}, nil, err
+	}
+	return storedLayer{rows: rows}, eff, nil
+}
+
+// reportStored prints the stored layer under the effective values.
+func reportStored(w io.Writer, res *config.Result, s storedLayer) {
+	say(w, "stored settings (written through the API; values a configuration layer pins are not used):")
+	if s.note != "" {
+		say(w, "  "+printable(s.note))
+		return
+	}
+	printStored(w, res, s.rows, "", nil)
 }
 
 // reportSources prints how the configuration was assembled and the effective

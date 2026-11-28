@@ -309,3 +309,49 @@ func TestOpenWorldHintMarksProviderTools(t *testing.T) {
 		t.Errorf("found %d provider tools, want %d", seen, len(want))
 	}
 }
+
+// SetLimits changes rate and burst for the next request and keeps what a key
+// has already used: no refund, no new full bucket.
+func TestLimiterSetLimitsKeepsBuckets(t *testing.T) {
+	now := time.Unix(1000, 0)
+	l := NewLimiter(60, 3, func() time.Time { return now })
+	for i := 0; i < 3; i++ {
+		if ok, _ := l.Allow("a"); !ok {
+			t.Fatalf("request %d refused", i)
+		}
+	}
+	if ok, _ := l.Allow("a"); ok {
+		t.Fatal("a fourth request was allowed")
+	}
+	l.SetLimits(60, 10) // a bigger burst does not refill the bucket
+	if ok, _ := l.Allow("a"); ok {
+		t.Error("raising the burst refunded tokens")
+	}
+	now = now.Add(2 * time.Second) // two tokens at the old rate
+	l.SetLimits(6000, 10)          // the faster rate applies from now on
+	for i := 0; i < 2; i++ {
+		if ok, _ := l.Allow("a"); !ok {
+			t.Errorf("request %d after the rate rose was refused", i)
+		}
+	}
+	if ok, _ := l.Allow("a"); ok {
+		t.Error("raising the rate refunded tokens")
+	}
+	now = now.Add(50 * time.Millisecond) // five tokens at the new rate
+	for i := 0; i < 5; i++ {
+		if ok, _ := l.Allow("a"); !ok {
+			t.Errorf("request %d at the new rate was refused", i)
+		}
+	}
+	now = now.Add(time.Hour)
+	l.SetLimits(60, 2) // a smaller burst caps a full bucket
+	if ok, _ := l.Allow("a"); !ok {
+		t.Fatal("refused")
+	}
+	if ok, _ := l.Allow("a"); !ok {
+		t.Fatal("refused")
+	}
+	if ok, _ := l.Allow("a"); ok {
+		t.Error("the bucket was not capped at the new burst")
+	}
+}

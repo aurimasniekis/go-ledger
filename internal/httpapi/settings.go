@@ -81,6 +81,14 @@ var readOnlySettingMembers = []string{"version", "updated_at", "sources", "pinne
 
 // singletonGroup returns the singleton group the path names. Keyed objects
 // (one decision task, one provider) have routes of their own (ADR-0066 point 8).
+// deploymentReadOnly answers a write to /settings/deployment: the view is
+// read-only (ADR-0066 point 2), so the method is not allowed, and the Allow
+// header says what is.
+func deploymentReadOnly(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Allow", "GET")
+	WriteError(w, r, MethodNotAllowed("GET"))
+}
+
 func singletonGroup(name string) (reg.Group, bool) {
 	g, ok := reg.Lookup(name)
 	if !ok || g.Kind != reg.Singleton {
@@ -318,6 +326,10 @@ func registerSettings(s *Server, svc SettingsService) {
 	// representation; null removes the stored value. A group always exists: the
 	// first write names version 1 (ADR-0066 point 9).
 	s.HandleAPI("PATCH "+SettingsGroupPath, Requires(grantSettingsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("group") == "deployment" {
+			deploymentReadOnly(w, r)
+			return
+		}
 		g, ok := singletonGroup(r.PathValue("group"))
 		if !ok {
 			WriteError(w, r, NotFound("no such settings group"))
@@ -382,6 +394,10 @@ func registerSettings(s *Server, svc SettingsService) {
 	// DELETE resets every unpinned member to its default (the destroy of a
 	// Terraform settings resource); the group itself stays.
 	s.HandleAPI("DELETE "+SettingsGroupPath, Requires(grantSettingsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("group") == "deployment" {
+			deploymentReadOnly(w, r)
+			return
+		}
 		g, ok := singletonGroup(r.PathValue("group"))
 		if !ok {
 			WriteError(w, r, NotFound("no such settings group"))

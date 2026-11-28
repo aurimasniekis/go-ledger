@@ -156,7 +156,14 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// here on cfg is the effective configuration.
 	settingsSvc, err := settings.Open(ctx, res, settingsstore.New(db, auditLog, nil, nil), settings.Options{})
 	if err != nil {
-		log.Error("invalid stored settings", "error", err.Error())
+		// An invalid stored layer (for example after an upgrade tightened a
+		// rule) is fixed on the host: name the command (ADR-0066 point 11).
+		var ce *config.Error
+		if errors.As(err, &ce) {
+			log.Error("invalid stored settings", "error", err.Error(), "fix", recoveryHint(err))
+		} else {
+			log.Error("cannot read the stored settings", "error", err.Error())
+		}
 		return 1
 	}
 	cfg = settingsSvc.Snapshot().Config()
@@ -244,19 +251,20 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// Automatic payment matching (X2, ADR-0039): after every bank refresh that
 	// stored something, and on request through the API.
 	parts.matching = newMatcher(db, auditLog, parts.matches, zone.Zone(), nil, log)
+	// The MCP tools run through the API's own routes, so they share its
+	// validation, grants and token-write audit (ADR-0038). The endpoint is
+	// always built: the mcp settings group switches it and changes its limits
+	// while the server runs (ADR-0066).
+	msrv, err := mcpserver.NewServer(mcpserver.Options{Caller: mcpserver.InProcess(srv.Handler()), Audit: auditLog, Version: version, Log: log})
+	if err != nil {
+		log.Error("cannot build the MCP server", "error", err.Error())
+		_ = ln.Close()
+		return 1
+	}
+	mcpEndpoint := mcpserver.NewEndpoint(msrv, mcpSettings(cfg.MCP), nil)
+	parts.mcp = mcpEndpoint
+	defer bindMCP(settingsSvc, mcpEndpoint, log)()
 	if cfg.MCP.Enabled {
-		// The MCP tools run through the API's own routes, so they share its
-		// validation, grants and token-write audit (ADR-0038).
-		msrv, err := mcpserver.NewServer(mcpserver.Options{Caller: mcpserver.InProcess(srv.Handler()), Audit: auditLog, Version: version, Log: log})
-		if err != nil {
-			log.Error("cannot build the MCP server", "error", err.Error())
-			_ = ln.Close()
-			return 1
-		}
-		parts.mcp = mcpserver.Handler(msrv, mcpserver.HandlerOptions{
-			Limiter:         mcpserver.NewLimiter(cfg.MCP.RequestsPerMinute, cfg.MCP.Burst, nil),
-			MaxRequestBytes: cfg.MCP.MaxRequestBytes,
-		})
 		log.Info("MCP endpoint enabled", "path", httpapi.MCPPath, "requests_per_minute", cfg.MCP.RequestsPerMinute)
 	} else {
 		log.Info("MCP endpoint disabled")
