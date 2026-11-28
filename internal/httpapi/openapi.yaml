@@ -5841,7 +5841,7 @@ paths:
       summary: List in-app alerts
       description: |
         Alerts Ledger raised itself (task L6c, ADR-0065): a bank consent about to expire, a commitment whose amount changed, an overdue
-        occurrence with no matching payment. Oldest first (ID order; IDs made by one Ledger process keep their creation order even within one millisecond, so the order is stable to page through). state shows whether an alert is open, dismissed (a person closed it
+        occurrence with no matching payment. Oldest first (ID order, which is creation order within one Ledger process). state shows whether an alert is open, dismissed (a person closed it
         and it stays closed) or resolved (the condition stopped holding). message is Ledger's own wording of the facts; model_text is
         optional extra wording a model wrote, labelled with its provider and model, never a replacement.
       tags: [decisions]
