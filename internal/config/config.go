@@ -252,7 +252,7 @@ func (e EnableBanking) Slots() []struct {
 // KEK configures the key-encryption key that protects stored credentials. It
 // is required: set exactly one of kek.value (environment only) and kek.file.
 type KEK struct {
-	Value string `cfg:"value" secret:"true" desc:"Key-encryption key for stored credentials (TOTP secrets are encrypted with a key derived from it). Use a long random value, for example 32 random bytes in base64. Changing it makes enrolled authenticators unusable: users then sign in with a recovery code, or the host resets their two-factor authentication. Required unless LEDGER_KEK_FILE is set. Secret: environment only, never in the YAML file and never a flag."`
+	Value string `cfg:"value" secret:"true" desc:"Key-encryption key for stored credentials: TOTP secrets and the integration secrets written through the settings API are encrypted with keys derived from it. Use a long random value, for example 32 random bytes in base64, and keep it apart from the backups (a backup does not contain it). Changing it makes enrolled authenticators unusable (users then sign in with a recovery code, or the host resets their two-factor authentication) and stored integration secrets unreadable until the host runs ledger settings reseal --old-kek-file or they are written again. Required unless LEDGER_KEK_FILE is set. Secret: environment only, never in the YAML file and never a flag."`
 	File  string `cfg:"file" desc:"Path of a file that contains the key-encryption key. Alternative to LEDGER_KEK_VALUE; trailing newlines are ignored."`
 }
 

@@ -243,6 +243,8 @@ func CheckContract(doc []byte, routes []Route) []string {
 	access := map[string]string{}
 	recent := map[string]bool{}
 	enrollment := map[string]bool{}
+	rootToken := map[string]any{}
+	sensitive := map[string]map[string][]string{}
 	opIDs := map[string]string{}
 	paths, _ := root["paths"].(map[string]any)
 	for p, item := range paths {
@@ -257,6 +259,12 @@ func CheckContract(doc []byte, routes []Route) []string {
 			access[key], _ = op["x-ledger-access"].(string)
 			recent[key], _ = op["x-ledger-recent-auth"].(bool)
 			enrollment[key], _ = op["x-ledger-during-enrollment"].(bool)
+			rootToken[key] = op["x-ledger-root-token"]
+			if m, err := sensitiveMembersDoc(op["x-ledger-sensitive-members"]); err != nil {
+				problems = append(problems, key+": "+err.Error())
+			} else {
+				sensitive[key] = m
+			}
 			id, _ := op["operationId"].(string)
 			switch {
 			case id == "":
@@ -308,6 +316,10 @@ func CheckContract(doc []byte, routes []Route) []string {
 			problems = append(problems, fmt.Sprintf("%s: x-ledger-recent-auth is %v, the route's is %v", r, recent[r.String()], r.Access.RecentAuth()))
 		} else if enrollment[r.String()] != r.Access.AllowedDuringEnrollment() {
 			problems = append(problems, fmt.Sprintf("%s: x-ledger-during-enrollment is %v, the route's is %v", r, enrollment[r.String()], r.Access.AllowedDuringEnrollment()))
+		} else if got, want := rootToken[r.String()], r.Access.RootToken(); got != want {
+			problems = append(problems, fmt.Sprintf("%s: x-ledger-root-token is %v, the route's is %v", r, got, want))
+		} else if got, want := sensitive[r.String()], r.Access.SensitiveMembers(); !sameMembers(got, want) {
+			problems = append(problems, fmt.Sprintf("%s: x-ledger-sensitive-members is %v, the route's is %v", r, got, want))
 		}
 	}
 	for key := range documented {
@@ -317,6 +329,67 @@ func CheckContract(doc []byte, routes []Route) []string {
 	}
 	slices.Sort(problems)
 	return problems
+}
+
+// sensitiveMembersDoc reads x-ledger-sensitive-members: an array of member
+// names (keyed [AnyKey]) or an object from a path parameter value to arrays.
+func sensitiveMembersDoc(v any) (map[string][]string, error) {
+	names := func(x any) ([]string, bool) {
+		list, ok := x.([]any)
+		if !ok {
+			return nil, false
+		}
+		out := make([]string, 0, len(list))
+		for _, it := range list {
+			s, ok := it.(string)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, s)
+		}
+		return out, true
+	}
+	switch t := v.(type) {
+	case nil:
+		return nil, nil
+	case []any:
+		l, ok := names(t)
+		if !ok {
+			return nil, fmt.Errorf("x-ledger-sensitive-members must list member names")
+		}
+		return map[string][]string{AnyKey: l}, nil
+	case map[string]any:
+		out := make(map[string][]string, len(t))
+		for k, x := range t {
+			l, ok := names(x)
+			if !ok {
+				return nil, fmt.Errorf("x-ledger-sensitive-members.%s must list member names", k)
+			}
+			out[k] = l
+		}
+		return out, nil
+	}
+	return nil, fmt.Errorf("x-ledger-sensitive-members must be an array or an object of arrays")
+}
+
+// sameMembers compares two sensitive-member maps, ignoring order.
+func sameMembers(a, b map[string][]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, x := range a {
+		y, ok := b[k]
+		if !ok || len(x) != len(y) {
+			return false
+		}
+		x, y = slices.Clone(x), slices.Clone(y)
+		slices.Sort(x)
+		slices.Sort(y)
+		if !slices.Equal(x, y) {
+			return false
+		}
+	}
+	return true
 }
 
 // walk calls fn for every $ref value in v.

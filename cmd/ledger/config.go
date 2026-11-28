@@ -137,7 +137,7 @@ func reportStored(w io.Writer, res *config.Result, s storedLayer) {
 		say(w, "  "+printable(s.note))
 		return
 	}
-	printStored(w, res, s.rows, "", nil)
+	printStored(w, res, s.rows, "", nil, nil)
 }
 
 // reportSources prints how the configuration was assembled and the effective

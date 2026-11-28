@@ -3864,14 +3864,16 @@ paths:
   /settings:
     get:
       operationId: listSettings
-      x-ledger-access: settings:read
+      x-ledger-access: settings:read|integrations:read
       summary: List the runtime settings groups
       description: |
         The singleton runtime settings groups (ADR-0066) with their version,
         when they were last written (null while nothing was stored), whether any
-        member is pinned by a configuration layer, and their apply state. Groups
-        of the `integrations` grant (merchant_enrichment, pulse) are listed only to
-        callers that also hold integrations:read. Always one page: the set is
+        member is pinned by a configuration layer, and their apply state. Needs
+        settings:read or integrations:read; each caller sees only the groups
+        whose own grant it holds: the groups of the `integrations` grant
+        (merchant_enrichment, pulse) with integrations:read, every other group
+        with settings:read. Always one page: the set is
         fixed. Keyed objects (decision providers and tasks), bank applications,
         consents and rules have routes of their own.
       tags: [settings]
@@ -3934,7 +3936,7 @@ paths:
           $ref: "#/components/schemas/SettingsGroupName"
     get:
       operationId: getSettingsGroup
-      x-ledger-access: settings:read
+      x-ledger-access: settings:read|integrations:read
       summary: Get a settings group
       description: |
         The effective values of the group, with the version (also in ETag),
@@ -3945,9 +3947,13 @@ paths:
         environment, .env file, YAML file, the value stored through this API,
         the built-in default. A group always exists: until it is first written
         it is synthesised with version 1. Secrets are never returned; a secret
-        member has read-only companions `<name>_set`, `<name>_set_at` and
-        `<name>_source`. Groups of the `integrations` grant also need
-        integrations:read. Unknown groups and keyed objects are 404.
+        member has read-only companions `<name>_set`, `<name>_set_at`,
+        `<name>_source` and `<name>_state` (`unreadable` when a stored value
+        does not open with the configured key-encryption key). The group's own
+        grant is required: integrations:read for the groups of the
+        `integrations` grant (merchant_enrichment, pulse), settings:read for
+        every other group; the other grant does not stand in for it. Unknown
+        groups and keyed objects are 404.
       tags: [settings]
       responses:
         "200":
@@ -3960,7 +3966,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SettingsGroup"
         "403":
-          description: The caller lacks the group's own grant (integrations:read for the integrations groups), besides the usual authorization refusals.
+          description: The caller lacks the group's own grant (integrations:read for the integrations groups, settings:read for the others), besides the usual authorization refusals.
           content:
             application/json:
               schema:
@@ -3969,7 +3975,16 @@ paths:
           $ref: "#/components/responses/Error"
     patch:
       operationId: updateSettingsGroup
-      x-ledger-access: settings:write
+      x-ledger-access: settings:write|integrations:write
+      x-ledger-root-token: members
+      x-ledger-sensitive-members:
+        banking: [redirect_url, "enable_banking.base_url"]
+        rates: [base_url]
+        merchant_enrichment: [enabled, url, country, timeout, attribution, store_logo_ref, retention]
+        auth: ["password.enabled", "password.min_length", "session.idle_timeout", "session.absolute_timeout", "session.reauth_window", "sign_in.account_max_failures", "sign_in.address_max_failures", "sign_in.window", "sign_in.device_cookie_ttl", require_2fa]
+        oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
+        pulse: [enabled, url, source, name]
+        alerts: [channels]
       summary: Change members of a settings group
       description: |
         A JSON Merge Patch (RFC 7396, ADR-0015) naming members exactly as the
@@ -3985,9 +4000,23 @@ paths:
         and its audit entry settings.updated (group and member names, never
         values) are one transaction. A member that a configuration layer sets
         is pinned: 409 setting_pinned names the keys and layers, never a value.
-        Read-only members (version aside) are 400. Until the sign-in gate and
-        sealed secrets land (task S2), every sensitive member and every secret
-        is refused as not writable through the API yet (400). A patch that
+        Read-only members (version aside) are 400. A patch that names a
+        sensitive member (x-ledger-sensitive-members: every member of auth,
+        oidc, merchant_enrichment and pulse, every secret, every URL that
+        sends data out, alert channels) is a sensitive write (ADR-0066 point
+        19): from a session it needs recent authentication (403
+        reauthentication_required), from an API token the root token of the
+        root account (403 root_token_required), and it is never available
+        through MCP (403). A secret member is write-only: a non-empty string
+        sets it, sealed with the key-encryption key and audited as
+        integration_secret.set (owner and secret name), null clears it
+        (integration_secret.cleared); it is never returned, compared or
+        echoed, and each change bumps the group's version. A secret set by its
+        environment variable or its *_file key is pinned (409 setting_pinned).
+        A write the group's configuration cannot apply because one of its
+        stored secrets does not open with the configured key is 409
+        secret_unreadable: write the secret again (or run ledger settings
+        reseal on the host). A patch that
         changes the effective reporting zone (setting `timezone`, or setting it
         to null so the captured zone comes back) reclassifies due dates and
         monthly views: it is refused with 409 reclassification_required,
@@ -3998,8 +4027,9 @@ paths:
         identity, in the write's transaction, and applies from the next
         request. After the commit the group's component is notified; a
         failure to apply does not roll the setting back and is reported in
-        apply_state. Groups of the `integrations` grant also need
-        integrations:write.
+        apply_state. The group's own grant is required:
+        integrations:write for merchant_enrichment and pulse, settings:write
+        for every other group.
       tags: [settings]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -4020,7 +4050,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SettingsGroup"
         "409":
-          description: "Code `version_conflict` (stale version, with the current representation), `setting_pinned` (a named key is set by a configuration layer), `secret_unreadable` (a stored integration secret does not open with the current key; task S2) or `reclassification_required` (a reporting zone change without reclassify: true, with `reclassification` naming the zones)."
+          description: "Code `version_conflict` (stale version, with the current representation), `setting_pinned` (a named key is set by a configuration layer), `secret_unreadable` (a stored integration secret the write needs does not open with the current key) or `reclassification_required` (a reporting zone change without reclassify: true, with `reclassification` naming the zones)."
           content:
             application/json:
               schema:
@@ -4029,20 +4059,34 @@ paths:
           $ref: "#/components/responses/Error"
     delete:
       operationId: resetSettingsGroup
-      x-ledger-access: settings:write
+      x-ledger-access: settings:write|integrations:write
+      x-ledger-root-token: members
+      x-ledger-sensitive-members:
+        banking: [redirect_url, "enable_banking.base_url"]
+        rates: [base_url]
+        merchant_enrichment: [enabled, url, country, timeout, attribution, store_logo_ref, retention]
+        auth: ["password.enabled", "password.min_length", "session.idle_timeout", "session.absolute_timeout", "session.reauth_window", "sign_in.account_max_failures", "sign_in.address_max_failures", "sign_in.window", "sign_in.device_cookie_ttl", require_2fa]
+        oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
+        pulse: [enabled, url, source, name]
+        alerts: [channels]
       summary: Reset a settings group to its defaults
       description: |
         Removes every stored member that no configuration layer pins, so each
         falls back to configuration or the default (the destroy of a Terraform
         settings resource). Stored values of pinned members are kept and apply
         again when the pin goes away. Needs If-Match. A group without a stored
-        row changes nothing and keeps version 1. Audited as settings.reset
-        (group and member names). The same gates as PATCH apply to stored
-        sensitive members. A reset of the reporting group that removes an API
-        zone differing from the captured zone is a reclassification: it needs
-        the optional body `{"reclassify": true}` (else 409
-        reclassification_required) and is audited like a PATCH that changes
-        the zone. The group stays: it always exists for the API.
+        row changes nothing and keeps version 1. Stored secrets that no
+        configuration layer pins are cleared too (integration_secret.cleared).
+        Audited as settings.reset (group and member names). A reset that
+        removes a stored sensitive member or secret is a sensitive write, with
+        the same gate as PATCH (recent authentication, the root token, never
+        MCP); one that removes only ordinary members is an ordinary write. A reset
+        of the reporting group that removes an API zone differing from the
+        captured zone is a reclassification: it needs the optional body
+        `{"reclassify": true}` (else 409 reclassification_required) and is
+        audited like a PATCH that changes the zone. The group's own grant is
+        required, as for PATCH. The group stays: it
+        always exists for the API.
       tags: [settings]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -7760,7 +7804,7 @@ components:
           description: When the group was last written; null while it has no stored row.
         sources:
           type: object
-          description: For every member except secrets, where its effective value comes from.
+          description: For every member, secrets included, where its effective value comes from (a secret's companions say the same without a value).
           additionalProperties:
             type: string
             enum: [default, api, captured, yaml, environment, dotenv, flag, file]
@@ -7842,7 +7886,7 @@ components:
           properties:
             "redirect_url":
               type: string
-              description: "Configuration key `banking.redirect_url`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `banking.redirect_url`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "consent_ttl":
               type: string
               description: "Configuration key `banking.consent_ttl`. A duration with a unit, such as 30s or 6h."
@@ -7863,7 +7907,7 @@ components:
               description: "Configuration key `banking.refresh.max_backoff`. A duration with a unit, such as 30s or 6h."
             "enable_banking.base_url":
               type: string
-              description: "Configuration key `banking.enable_banking.base_url`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `banking.enable_banking.base_url`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
     SettingsRates:
       description: |
         Runtime settings group `rates` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
@@ -7876,7 +7920,7 @@ components:
               description: "Configuration key `rates.enabled`."
             "base_url":
               type: string
-              description: "Configuration key `rates.base_url`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `rates.base_url`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "source":
               type: string
               description: "Configuration key `rates.source`."
@@ -7898,25 +7942,25 @@ components:
           properties:
             "enabled":
               type: boolean
-              description: "Configuration key `merchants.enrichment.remote.enabled`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `merchants.enrichment.remote.enabled`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "url":
               type: string
-              description: "Configuration key `merchants.enrichment.remote.url`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `merchants.enrichment.remote.url`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "country":
               type: string
-              description: "Configuration key `merchants.enrichment.remote.country`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `merchants.enrichment.remote.country`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "timeout":
               type: string
-              description: "Configuration key `merchants.enrichment.remote.timeout`. Sensitive: refused through the API until the sign-in gate lands (task S2). A duration with a unit, such as 30s or 6h."
+              description: "Configuration key `merchants.enrichment.remote.timeout`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
             "attribution":
               type: string
-              description: "Configuration key `merchants.enrichment.remote.attribution`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `merchants.enrichment.remote.attribution`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "store_logo_ref":
               type: boolean
-              description: "Configuration key `merchants.enrichment.remote.store_logo_ref`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `merchants.enrichment.remote.store_logo_ref`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "retention":
               type: string
-              description: "Configuration key `merchants.enrichment.remote.retention`. Sensitive: refused through the API until the sign-in gate lands (task S2). A duration with a unit, such as 30s or 6h."
+              description: "Configuration key `merchants.enrichment.remote.retention`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
     SettingsAuth:
       description: |
         Runtime settings group `auth` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
@@ -7926,34 +7970,34 @@ components:
           properties:
             "password.enabled":
               type: boolean
-              description: "Configuration key `auth.password.enabled`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.password.enabled`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "password.min_length":
               type: integer
-              description: "Configuration key `auth.password.min_length`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.password.min_length`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "session.idle_timeout":
               type: string
-              description: "Configuration key `auth.session.idle_timeout`. Sensitive: refused through the API until the sign-in gate lands (task S2). A duration with a unit, such as 30s or 6h."
+              description: "Configuration key `auth.session.idle_timeout`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
             "session.absolute_timeout":
               type: string
-              description: "Configuration key `auth.session.absolute_timeout`. Sensitive: refused through the API until the sign-in gate lands (task S2). A duration with a unit, such as 30s or 6h."
+              description: "Configuration key `auth.session.absolute_timeout`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
             "session.reauth_window":
               type: string
-              description: "Configuration key `auth.session.reauth_window`. Sensitive: refused through the API until the sign-in gate lands (task S2). A duration with a unit, such as 30s or 6h."
+              description: "Configuration key `auth.session.reauth_window`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
             "sign_in.account_max_failures":
               type: integer
-              description: "Configuration key `auth.sign_in.account_max_failures`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.sign_in.account_max_failures`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "sign_in.address_max_failures":
               type: integer
-              description: "Configuration key `auth.sign_in.address_max_failures`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.sign_in.address_max_failures`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "sign_in.window":
               type: string
-              description: "Configuration key `auth.sign_in.window`. Sensitive: refused through the API until the sign-in gate lands (task S2). A duration with a unit, such as 30s or 6h."
+              description: "Configuration key `auth.sign_in.window`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
             "sign_in.device_cookie_ttl":
               type: string
-              description: "Configuration key `auth.sign_in.device_cookie_ttl`. Sensitive: refused through the API until the sign-in gate lands (task S2). A duration with a unit, such as 30s or 6h."
+              description: "Configuration key `auth.sign_in.device_cookie_ttl`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
             "require_2fa":
               type: boolean
-              description: "Configuration key `auth.require_2fa`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.require_2fa`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
     SettingsOidc:
       description: |
         Runtime settings group `oidc` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
@@ -7963,19 +8007,19 @@ components:
           properties:
             "enabled":
               type: boolean
-              description: "Configuration key `auth.oidc.enabled`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.oidc.enabled`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "name":
               type: string
-              description: "Configuration key `auth.oidc.name`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.oidc.name`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "issuer":
               type: string
-              description: "Configuration key `auth.oidc.issuer`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.oidc.issuer`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "client_id":
               type: string
-              description: "Configuration key `auth.oidc.client_id`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.oidc.client_id`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             client_secret:
               type: string
-              description: "Configuration key `auth.oidc.client_secret`. Sensitive: refused through the API until the sign-in gate lands (task S2). Write-only secret: never returned."
+              description: "Configuration key `auth.oidc.client_secret`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). Write-only secret: a non-empty string (at most 64 KiB) sets it, sealed with the key-encryption key; null clears it; never returned."
               writeOnly: true
             client_secret_set:
               type: boolean
@@ -7985,33 +8029,38 @@ components:
               type: [string, "null"]
               format: date-time
               readOnly: true
-              description: When a stored value was written; null until sealed secrets exist (task S2).
+              description: When the value stored through the API was written; null for a configured value or none.
             client_secret_source:
               type: string
               enum: [api, environment, dotenv, file]
               readOnly: true
-              description: Where the value comes from; absent when none is set.
+              description: Where the value comes from; absent when none is set. A configured value (environment, dotenv, file) pins the secret.
+            client_secret_state:
+              type: string
+              enum: [ok, unreadable]
+              readOnly: true
+              description: Absent when none is set; unreadable when the stored value does not open with the configured key-encryption key (write it again, or run ledger settings reseal on the host).
             "redirect_url":
               type: string
-              description: "Configuration key `auth.oidc.redirect_url`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.oidc.redirect_url`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "scopes":
               type: array
               items:
                 type: string
-              description: "Configuration key `auth.oidc.scopes`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.oidc.scopes`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "require_2fa":
               type: boolean
-              description: "Configuration key `auth.oidc.require_2fa`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.oidc.require_2fa`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "clock_skew":
               type: string
-              description: "Configuration key `auth.oidc.clock_skew`. Sensitive: refused through the API until the sign-in gate lands (task S2). A duration with a unit, such as 30s or 6h."
+              description: "Configuration key `auth.oidc.clock_skew`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
             "provisioning.enabled":
               type: boolean
-              description: "Configuration key `auth.oidc.provisioning.enabled`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.oidc.provisioning.enabled`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "provisioning.role":
               type: string
               enum: ["administrator", "read-only"]
-              description: "Configuration key `auth.oidc.provisioning.role`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `auth.oidc.provisioning.role`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
     SettingsPulse:
       description: |
         Runtime settings group `pulse` (grant integrations): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
@@ -8021,16 +8070,16 @@ components:
           properties:
             "enabled":
               type: boolean
-              description: "Configuration key `events.pulse.enabled`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `events.pulse.enabled`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "url":
               type: string
-              description: "Configuration key `events.pulse.url`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `events.pulse.url`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "source":
               type: string
-              description: "Configuration key `events.pulse.source`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `events.pulse.source`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "name":
               type: string
-              description: "Configuration key `events.pulse.name`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `events.pulse.name`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
     SettingsMcp:
       description: |
         Runtime settings group `mcp` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
@@ -8072,7 +8121,7 @@ components:
               type: array
               items:
                 type: string
-              description: "Configuration key `alerts.channels`. Sensitive: refused through the API until the sign-in gate lands (task S2)."
+              description: "Configuration key `alerts.channels`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "consent_horizon_days":
               type: integer
               description: "Configuration key `alerts.consent_horizon_days`."

@@ -31,28 +31,24 @@ a way back that needs no working sign-in: set the variable and restart.
 
 | Request | Needs | Does |
 | --- | --- | --- |
-| `GET /api/v1/settings` | `settings:read` | Lists the groups with version, last write, whether anything is pinned and the apply state. |
-| `GET /api/v1/settings/{group}` | `settings:read` | The effective values with `sources`, `pinned`, `version` (also the ETag) and `apply_state`. |
-| `PATCH /api/v1/settings/{group}` | `settings:write` | A JSON Merge Patch (`application/merge-patch+json`) with `If-Match`. `null` removes a stored value. |
-| `DELETE /api/v1/settings/{group}` | `settings:write` | Resets every unpinned member to its default, with `If-Match`. |
+| `GET /api/v1/settings` | `settings:read` or `integrations:read` | Lists the groups the caller can read with version, last write, whether anything is pinned and the apply state. |
+| `GET /api/v1/settings/{group}` | the group's grant, read | The effective values with `sources`, `pinned`, `version` (also the ETag) and `apply_state`. |
+| `PATCH /api/v1/settings/{group}` | the group's grant, write | A JSON Merge Patch (`application/merge-patch+json`) with `If-Match`. `null` removes a stored value. |
+| `DELETE /api/v1/settings/{group}` | the group's grant, write | Resets every unpinned member (and stored secret) to its default, with `If-Match`. |
 | `GET /api/v1/settings/deployment` | `settings:read` | The read-only deployment settings. |
 
 - Members are named as in the group's schema; dotted names such as `refresh.interval` are flat members.
 - A group always exists. Until it is first written it is synthesised with version 1; the first write names version 1.
 - The whole would-be configuration is validated with the rules startup uses before anything is stored; a problem is 400
   `validation_failed` with one error per configuration key.
-- Groups of the `integrations` grant (`merchant_enrichment`, `pulse`) also need `integrations:read` or `integrations:write`.
+- Each group needs its own grant: `integrations` for `merchant_enrichment` and `pulse`, `settings` for every other group.
+  The other grant does not stand in for it, and the list shows each caller only the groups it can read.
 - `PATCH` and `DELETE` on `/settings/deployment` answer 405 with `Allow: GET`: the deployment view is read-only.
 - Every write is audited in the same transaction as `settings.updated` or `settings.reset` with the group and the names of the
   changed members, never a value.
 - `apply_state` is `applied`, `failed` (a component could not rebuild after the write; the setting stays stored) or
   `restart_required` (stored and valid, but the group has no live consumer yet, so it takes effect at the next start). Today
   `logging`, `mcp` and `reporting` are applied live.
-- Secrets are never returned. A secret member has read-only companions (`client_secret_set`, `client_secret_set_at`,
-  `client_secret_source`).
-
-Until the sign-in gate and sealed secrets (task S2) land, every sensitive member and every secret are refused as "not writable
-through the API yet" (400). The error code `secret_unreadable` is reserved for that task.
 
 ## The reporting zone and currency
 
@@ -74,6 +70,60 @@ the zone **captured** at the first start (source `captured`; kept in the databas
 - `reporting.currency` follows the general rules (no `reclassify`). It applies from the next request (the outlook's default
   converted currency, `GET /rates/status`) and the next background rate refresh cycle; while it is empty the refresh is idle.
 
+## Sensitive writes
+
+Some writes can weaken sign-in, send bank, identity or alert traffic to another server, or hold an integration secret. They are
+**sensitive** (ADR-0066 point 19): every member of `auth`, `oidc`, `merchant_enrichment` and `pulse`, `banking.redirect_url`,
+`banking.enable_banking.base_url`, `rates.base_url`, `alerts.channels` and every secret. The OpenAPI document lists them per
+group as `x-ledger-sensitive-members` (with `x-ledger-root-token: members`).
+
+| Caller | A sensitive write needs |
+| --- | --- |
+| A signed-in session | A recent sign-in or re-authentication (`POST /api/v1/auth/reauthenticate`, within `auth.session.reauth_window`); otherwise 403 `reauthentication_required`. |
+| An API token | The root token of the root account; any other token gets 403 `root_token_required`. |
+| MCP | Never: refused with 403 whatever the token. |
+
+For token callers, a write to `pulse` or `merchant_enrichment` effectively needs the root token, because every member of both groups is sensitive.
+
+A patch is sensitive when it names a sensitive member. A `DELETE` is sensitive when it would remove a stored sensitive member
+or secret; a `DELETE` that resets only ordinary members is an ordinary write. Ordinary members of a mixed group (for example
+`banking.stale_after`) need only the group's write grant.
+
+## Secrets
+
+A secret member (today `oidc.client_secret`; later the decision-provider keys, the merchant-enrichment key, the Pulse
+credentials and the bank applications' private keys) is **write-only**:
+
+- A non-empty string (at most 64 KiB) sets it; `null` clears it. It is never returned, compared or echoed in an error.
+- It is sealed with the key-encryption key before it is stored (AES-256-GCM under a key derived with HKDF-SHA256 for its kind
+  of owner, bound to its owner and name) in the `integration_secrets` table. The plain value is never written to the database,
+  a log line or the audit log, and it is registered with the log redactor.
+- Each change bumps the group's version and is audited as `integration_secret.set` or `integration_secret.cleared` with
+  the owner and the secret's name only.
+- Read-only companions describe it: `<name>_set`, `<name>_set_at` (when the stored value was written), `<name>_source`
+  (`api`, `environment`, `dotenv` or `file`) and `<name>_state` (`ok`, or `unreadable`).
+- A secret set by its environment variable (for example `LEDGER_AUTH_OIDC_CLIENT_SECRET`) or its `*_file` key is
+  **pinned**: it shows in `pinned` and a write to it is 409 `setting_pinned`. A stored value stays and applies again once
+  the pin is removed.
+- A stored secret that does not open with the configured key-encryption key (the key changed, or the database was restored on
+  a host with another key) is **unreadable**: the group shows `<name>_state: unreadable` and `apply_state` `failed` with the
+  code `secret_unreadable`, and a write the group cannot apply without it is 409 `secret_unreadable`. Nothing falls back to
+  another source. Startup is not refused: `ledger serve` logs a warning naming the key and starts with single sign-on off when the OIDC secret is the unreadable one. Write the secret again, run `ledger settings reseal` (below), pin it through the environment, or clear it with `ledger settings reset oidc --host`.
+
+### After a key-encryption key change
+
+Stop `ledger serve`, configure the new key, then seal the stored integration secrets again with the old one:
+
+```sh
+ledger settings reseal --old-kek-file /path/to/old-kek
+```
+
+It runs in one transaction. Values that already open with the configured key are left alone, so it is safe to run again. If any
+value opens with neither key, nothing changes and the owners and secret names (never values) are listed. It does not change
+the groups' versions and is audited as `integration_secret.resealed` with the count. TOTP secrets are not covered: users sign
+in with a recovery code, or the host runs `ledger auth reset-2fa` (see [auth.md](auth.md)). Without a reseal, write every
+integration secret again through the API.
+
 ## The command line
 
 Through a running server's API, with a token (the common flags of the other management commands apply):
@@ -88,8 +138,8 @@ ledger settings deployment                        # the read-only deployment set
 
 `set` reads the group first and sends each value as the type the member has (`true`/`false`, a whole number, text such as
 `30s`, or a comma-separated list); the version is the one just read unless `--version` is given, so a concurrent change is a
-409. The server's validation is the only one: a refusal names the configuration key. Secrets never go through a flag; no
-secret member is writable yet (task S2).
+409. The server's validation is the only one: a refusal names the configuration key. Secrets never go through a flag, so no
+secret member is settable here: write one through the API, with the web UI or a Terraform resource.
 
 ## Host commands and recovery
 
@@ -103,7 +153,10 @@ ledger settings reset --host [--key member]... [--reclassify] <group>
 
 `reset --host` removes the stored values of a group (or of the `--key` members, named as in `show` or by configuration key),
 pinned members included, and says whether the stored layer is valid afterwards. Removing a reporting zone set through the API
-that differs from the captured zone needs `--reclassify` (and is then audited), unless the configuration sets the zone. `show` and `reset --host` are audited with
+that differs from the captured zone needs `--reclassify` (and is then audited), unless the configuration sets the zone.
+`reset --host` also clears the stored secrets of the group that no configuration layer pins (like the API's `DELETE`), audited as
+`integration_secret.cleared` by the system: this is the offline way out of an unreadable secret. `show` prints only a secret's
+companions (set, source, unreadable), never a value. `show` and `reset --host` are audited with
 actor `system` (`settings.shown`, `settings.reset`: group and member names, never a value).
 Without `--host`, `ledger settings reset <group>` is the API command above.
 
@@ -111,3 +164,9 @@ If an upgrade tightens a rule and a stored value becomes invalid, `ledger serve`
 the command, for example `ledger settings reset mcp --host`. `ledger config check` reads the stored layer through a read-only
 connection (also while the server runs), shows it under the effective values with the source of every key, and fails the same way.
 The environment is still the break-glass path for any single setting: a key set there is pinned and wins over the stored value.
+
+## Known limits
+
+- The configuration loaded before the stored layer is validated on its own. A configured setting that depends on a value
+  stored through the API (for example `LEDGER_AUTH_OIDC_ENABLED=true` with the client secret stored only through the API)
+  is refused at startup; enable OIDC through the API too, or configure the secret as well. Tracked for task S5.

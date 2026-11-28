@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -69,8 +70,8 @@ func (r *Redactor) Add(secrets ...string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, s := range secrets {
-		if s == "" {
-			continue
+		if s == "" || slices.Contains(r.secrets, s) {
+			continue // a secret written again must not grow the list
 		}
 		r.secrets = append(r.secrets, s)
 	}

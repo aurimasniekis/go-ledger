@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/redact"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	settingsstore "github.com/aurimasniekis/go-ledger/internal/store/settings"
@@ -24,13 +27,20 @@ const settingsSecret = "SENTINEL-settings-api-secret-0123456789"
 // newSettingsRig builds the settings service as ledger serve does: the
 // configuration (env on top of defaults) with the stored layer from db, and
 // the logging group bound to the returned level.
-func newSettingsRig(t *testing.T, db *store.DB, aw store.AuditWriter, env map[string]string) (*settings.Service, *slog.LevelVar) {
+// Secret files named by an absolute path are read from disk; the optional
+// redactor receives every integration secret the service opens or stores.
+func newSettingsRig(t *testing.T, db *store.DB, aw store.AuditWriter, env map[string]string, red ...*redact.Redactor) (*settings.Service, *slog.LevelVar) {
 	t.Helper()
-	return newSettingsRigOpts(t, db, aw, env, settings.Options{})
+	var opts settings.Options
+	if len(red) > 0 {
+		opts.Redact = red[0].Add
+	}
+	return newSettingsRigOpts(t, db, aw, env, opts)
 }
 
 // newSettingsRigOpts is [newSettingsRig] with the settings service's options
-// (the captured reporting zone).
+// (the captured reporting zone, the redactor). The key-encryption key is the
+// configuration's when opts names none.
 func newSettingsRigOpts(t *testing.T, db *store.DB, aw store.AuditWriter, env map[string]string, opts settings.Options) (*settings.Service, *slog.LevelVar) {
 	t.Helper()
 	e := map[string]string{"LEDGER_KEK_VALUE": settingsSecret + "-kek"}
@@ -40,12 +50,18 @@ func newSettingsRigOpts(t *testing.T, db *store.DB, aw store.AuditWriter, env ma
 	res, err := config.Load(config.Options{
 		LookupEnv: func(k string) (string, bool) { v, ok := e[k]; return v, ok },
 		ReadFile: func(name string) ([]byte, error) {
+			if filepath.IsAbs(name) {
+				return os.ReadFile(name)
+			}
 			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 		},
 		Environ: func() []string { return nil },
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if opts.KEK == "" {
+		opts.KEK = res.Config.KEK.Value
 	}
 	svc, err := settings.Open(context.Background(), res, settingsstore.New(db, aw, nil, nil), opts)
 	if err != nil {
@@ -271,25 +287,10 @@ func TestSettingsWriteRefusals(t *testing.T) {
 		}
 		return ""
 	}
-	// Sensitive members and secrets wait for their gate (S2). The reporting
-	// zone has its reclassify rule (TestReportingZone*).
-	for _, c := range []struct{ group, body, key string }{
-		{"banking", `{"redirect_url":"https://ledger.example.com/connections/callback"}`, "banking.redirect_url"},
-		{"oidc", `{"client_secret":"` + settingsSecret + `"}`, "auth.oidc.client_secret"},
-		{"auth", `{"require_2fa":true}`, "auth.require_2fa"},
-		{"alerts", `{"channels":["pulse"]}`, "alerts.channels"},
-		{"pulse", `{"enabled":true}`, "events.pulse.enabled"},
-	} {
-		code, body, raw := patch(c.group, c.body)
-		if code != 400 || body["code"] != "validation_failed" || !strings.Contains(field(body, c.key), "not writable through the API yet") {
-			t.Errorf("%s %s: %d %s", c.group, c.body, code, raw)
-		}
-		if strings.Contains(raw, settingsSecret) {
-			t.Errorf("the refusal echoes a secret: %s", raw)
-		}
-	}
-	// A refused DELETE of stored sensitive state is not testable without a
-	// writable one; unknown, read-only and invalid members are plain 400s.
+	// Every member is writable now: sensitive members and secrets have their
+	// gate (S2, settings_secrets_test.go) and the reporting zone its
+	// reclassify rule (S3, TestReportingZone*).
+	// Unknown, read-only and invalid members are plain 400s.
 	for _, c := range []struct{ group, body, key, want string }{
 		{"mcp", `{"nope":1}`, "nope", "unknown field"},
 		{"mcp", `{"sources":{}}`, "sources", "read-only"},

@@ -92,6 +92,11 @@ type Result struct {
 	// UnknownEnv names (never values) the LEDGER_ variables, from the
 	// environment or the .env file, that no key uses: usually typos.
 	UnknownEnv []string
+	// Unreadable holds the validation problems of stored integration secrets
+	// that do not open ([Result.WithStoredLayer]): they do not stop startup,
+	// and the settings service reports them as 409 secret_unreadable to a
+	// write that needs the secret.
+	Unreadable []Problem
 }
 
 // unknownEnv returns the sorted names with the LEDGER_ prefix that no key or

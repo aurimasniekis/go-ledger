@@ -161,11 +161,13 @@ func (s *Store) Revoke(ctx context.Context, actor audit.Actor, provider string, 
 	return c, nil
 }
 
-// Consents lists every consent, active and revoked, oldest first.
+// Consents lists every consent, active and revoked, oldest first; consents
+// granted at the same instant keep the order they were written in (a random
+// ID does not sort by creation within one millisecond).
 func (s *Store) Consents(ctx context.Context) ([]decisions.Consent, error) {
 	var out []decisions.Consent
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT "+consentColumns+" FROM decision_consents ORDER BY granted_at, id")
+		rows, err := tx.QueryContext(ctx, "SELECT "+consentColumns+" FROM decision_consents ORDER BY granted_at, rowid")
 		if err != nil {
 			return err
 		}

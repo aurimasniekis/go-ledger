@@ -23,6 +23,7 @@ import (
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	"github.com/aurimasniekis/go-ledger/internal/domain/auth"
 	reg "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 )
 
@@ -86,6 +87,63 @@ type Snapshot struct {
 	config  config.Config
 	sources map[string]string
 	groups  map[string]GroupState
+	// secrets are the stored integration secrets by configuration key,
+	// opened; a pinned secret's stored value is kept here but not used.
+	secrets map[string]secretState
+}
+
+// secretState is one stored integration secret.
+type secretState struct {
+	setAt      time.Time
+	unreadable bool   // the sealed value does not open with the configured KEK
+	value      string // empty when unreadable; never leaves this package but through Secret
+}
+
+// SecretInfo is what may be said about a secret member (ADR-0066 point 9):
+// whether it has a value, when a stored one was written, where the value
+// comes from and whether a stored value is unreadable. Never the value.
+type SecretInfo struct {
+	Set bool
+	// SetAt is when the stored value was written; zero for a value from
+	// the configuration.
+	SetAt time.Time
+	// Source is the layer of the value: "api", "environment", "dotenv" or
+	// "file"; empty when nothing is set.
+	Source string
+	// Unreadable: the stored value in force does not open with the
+	// configured key-encryption key (ADR-0066 point 12).
+	Unreadable bool
+}
+
+// SecretInfo returns what may be said about the secret with the given
+// configuration key.
+func (s *Snapshot) SecretInfo(key string) SecretInfo {
+	src := s.sources[key]
+	if config.Pinned(src) {
+		return SecretInfo{Set: true, Source: config.Layer(src)}
+	}
+	st, ok := s.secrets[key]
+	if !ok {
+		return SecretInfo{}
+	}
+	return SecretInfo{Set: true, SetAt: st.setAt, Source: config.LayerAPI, Unreadable: st.unreadable}
+}
+
+// Secret returns the effective value of the secret with the given
+// configuration key ("" when none is set). A stored value in force that does
+// not open is a *settings.SecretUnreadableError: an operation that needs the
+// secret fails with 409 secret_unreadable instead of falling back to another
+// source (ADR-0066 point 12).
+func (s *Snapshot) Secret(key string) (string, error) {
+	if st, ok := s.secrets[key]; ok && st.unreadable && !config.Pinned(s.sources[key]) {
+		return "", &reg.SecretUnreadableError{Key: key}
+	}
+	f, ok := config.FieldByPath(key)
+	if !ok || !f.Secret {
+		return "", fmt.Errorf("settings: %s is not a secret", key)
+	}
+	v, _ := f.Value(&s.config).(string)
+	return v, nil
 }
 
 // Config returns a copy of the effective configuration.
@@ -123,9 +181,14 @@ func (s *Snapshot) Group(name string) GroupState {
 
 // Service owns the settings snapshot and serialises writes.
 type Service struct {
-	base  *config.Result
-	store reg.Store
-	now   func() time.Time
+	base   *config.Result
+	store  reg.Store
+	now    func() time.Time
+	kek    string
+	redact func(...string)
+
+	sealMu  sync.Mutex
+	sealers map[string]auth.Sealer // by owner type
 
 	snap atomic.Pointer[Snapshot]
 
@@ -143,6 +206,14 @@ type subscription struct{ fn Applier }
 type Options struct {
 	// Now defaults to time.Now.
 	Now func() time.Time
+	// KEK is the configured key-encryption key (kek.value): integration
+	// secrets are sealed with keys derived from it (ADR-0066 point 12).
+	// Without it no secret opens and none can be written.
+	KEK string
+	// Redact registers secret values with the log and error redactor
+	// (redact.Default().Add in ledger serve). Every secret opened at start or
+	// written through the API passes through it before anything else.
+	Redact func(...string)
 	// Captured is the layer under the built-in default of a member that
 	// reclassifies (ADR-0066 point 6a): the reporting zone captured at the
 	// first start, by configuration key, as the JSON of the value. A member
@@ -167,6 +238,52 @@ func writeOptions(opts []WriteOptions) WriteOptions {
 	return o
 }
 
+// maxSecretBytes bounds a secret written through the API: an Enable Banking
+// private key in PEM is a few kilobytes.
+const maxSecretBytes = 64 << 10
+
+func (s *Service) sealer(ownerType string) (auth.Sealer, error) {
+	s.sealMu.Lock()
+	defer s.sealMu.Unlock()
+	if sl, ok := s.sealers[ownerType]; ok {
+		return sl, nil
+	}
+	sl, err := auth.NewKEKSealer(s.kek, reg.SecretPurpose(ownerType))
+	if err != nil {
+		return nil, err
+	}
+	s.sealers[ownerType] = sl
+	return sl, nil
+}
+
+// open opens a sealed value; ok is false when it does not open (a different
+// key-encryption key, a value bound to another row, corruption) or when no
+// key-encryption key is configured.
+func (s *Service) open(ref reg.SecretRef, sealed string) (string, bool) {
+	sl, err := s.sealer(ref.OwnerType)
+	if err != nil {
+		return "", false
+	}
+	pt, err := sl.Open(sealed, ref.AAD())
+	if err != nil {
+		return "", false
+	}
+	return string(pt), true
+}
+
+// secretLayer is the loader's view of the stored secrets.
+func secretLayer(secrets map[string]secretState) config.StoredSecrets {
+	out := config.StoredSecrets{Values: map[string]string{}}
+	for _, key := range sortedNames(secrets) {
+		if st := secrets[key]; st.unreadable {
+			out.Unreadable = append(out.Unreadable, key)
+		} else {
+			out.Values[key] = st.value
+		}
+	}
+	return out
+}
+
 // Open reads the stored layer and builds the first snapshot over base, the
 // configuration loaded without a stored layer. An invalid stored layer is an
 // error (*config.Error, naming the stored keys), which stops startup.
@@ -178,12 +295,44 @@ func Open(ctx context.Context, base *config.Result, st reg.Store, opts Options) 
 	if err != nil {
 		return nil, err
 	}
-	groups := groupStates(rows)
+	if opts.Redact == nil {
+		opts.Redact = func(...string) {}
+	}
+	s := &Service{base: base, store: st, now: opts.Now, kek: opts.KEK, redact: opts.Redact, sealers: map[string]auth.Sealer{},
+		subs: map[string][]*subscription{}, apply: map[string]ApplyState{}}
+	groups := map[string]GroupState{}
+	secrets := map[string]secretState{}
+	var problems []config.Problem
+	for _, r := range rows {
+		groups[r.Name] = GroupState{Exists: true, Version: r.Version, UpdatedAt: r.UpdatedAt, Values: r.Values}
+		g, ok := reg.Lookup(r.Name)
+		if !ok {
+			continue // flatten reports it
+		}
+		for _, name := range sortedNames(r.Secrets) {
+			m, ok := g.Member(name)
+			if !ok || !m.Secret {
+				problems = append(problems, config.Problem{Source: config.LayerAPI, Key: r.Name + "." + name, Msg: "stored secret is not a secret of its group"})
+				continue
+			}
+			ss := secretState{setAt: r.Secrets[name].SetAt}
+			if v, ok := s.open(g.SecretRef(name), r.Secrets[name].Sealed); ok {
+				s.redact(v)
+				ss.value = v
+			} else {
+				ss.unreadable = true
+			}
+			secrets[m.Key] = ss
+		}
+	}
 	flat, err := flatten(groups)
 	if err != nil {
 		return nil, err
 	}
-	res, err := base.WithStored(flat)
+	if len(problems) > 0 {
+		return nil, &config.Error{Problems: problems}
+	}
+	res, err := base.WithStoredLayer(flat, secretLayer(secrets))
 	if err != nil {
 		return nil, err
 	}
@@ -193,8 +342,16 @@ func Open(ctx context.Context, base *config.Result, st reg.Store, opts Options) 
 			captured[k] = bytes.Clone(v)
 		}
 	}
-	s := &Service{base: base, store: st, now: opts.Now, captured: captured, subs: map[string][]*subscription{}, apply: map[string]ApplyState{}}
-	s.snap.Store(&Snapshot{config: res.Config, sources: res.Sources, groups: groups})
+	s.captured = captured
+	snap := &Snapshot{config: res.Config, sources: res.Sources, groups: groups, secrets: secrets}
+	s.snap.Store(snap)
+	// An unreadable secret in force does not stop startup (the person can
+	// replace it through the API), but its group reports it.
+	for _, key := range sortedNames(secrets) {
+		if g, _, ok := reg.GroupOfKey(key); ok && snap.SecretInfo(key).Unreadable {
+			s.apply[g.Name] = ApplyState{State: Failed, Code: CodeSecretUnreadable, At: s.now().UTC()}
+		}
+	}
 	return s, nil
 }
 
@@ -210,14 +367,19 @@ func groupStates(rows []reg.Stored) map[string]GroupState {
 // rows over base, validated like startup (an invalid stored layer is a
 // *config.Error naming the stored keys). It reads nothing and changes
 // nothing: the host commands and "ledger config check" use it to judge a
-// stored layer without opening a service.
+// stored layer without opening a service. Stored secrets are opened with the
+// configured key-encryption key, as startup does.
 func Effective(base *config.Result, rows []reg.Stored) (*config.Result, error) {
 	flat, err := flatten(groupStates(rows))
 	if err != nil {
 		return nil, err
 	}
-	return base.WithStored(flat)
+	return base.WithStoredLayer(flat, secretLayer(openStored(base, rows)))
 }
+
+// CodeSecretUnreadable is the apply-state code of a group whose stored secret
+// does not open with the configured key-encryption key.
+const CodeSecretUnreadable = "secret_unreadable"
 
 // flatten turns the stored rows into the loader's stored layer, keyed by
 // configuration key. A row or member the registry does not know is an error.
@@ -307,6 +469,7 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, group string, e
 	}
 	snap := s.Snapshot()
 	normal := map[string]json.RawMessage{}
+	secrets := map[string]*string{}
 	var fes []reg.FieldError
 	var pinned []reg.PinnedKey
 	for _, name := range sortedNames(patch) {
@@ -315,14 +478,21 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, group string, e
 			fes = append(fes, reg.FieldError{Field: name, Message: "no such setting in group " + g.Name})
 			continue
 		}
-		if m.Secret || m.Sensitive {
-			fes = append(fes, reg.FieldError{Field: m.Key, Message: reg.MsgNotWritableYet})
-			continue
-		}
 		raw := bytes.TrimSpace(patch[name])
-		if string(raw) == "null" {
+		switch {
+		case m.Secret && string(raw) == "null":
+			secrets[name] = nil
+		case m.Secret:
+			v, msg := secretValue(raw)
+			if msg != "" {
+				fes = append(fes, reg.FieldError{Field: m.Key, Message: msg})
+				continue
+			}
+			s.redact(v) // before anything could log or echo it
+			secrets[name] = &v
+		case string(raw) == "null":
 			normal[name] = nil
-		} else {
+		default:
 			v, err := config.NormalizeStored(m.Key, raw)
 			if err != nil {
 				fes = append(fes, reg.FieldError{Field: m.Key, Message: err.Error()})
@@ -340,8 +510,8 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, group string, e
 	if len(pinned) > 0 {
 		return nil, &reg.PinnedError{Keys: pinned}
 	}
-	return s.write(ctx, actor, g, expected, reg.ActionUpdated, writeOptions(opts), func(cur map[string]json.RawMessage) map[string]json.RawMessage {
-		next := cloneValues(cur)
+	return s.write(ctx, actor, g, expected, reg.ActionUpdated, writeOptions(opts), func(cur reg.Stored) (map[string]json.RawMessage, map[string]*string, error) {
+		next := cloneValues(cur.Values)
 		for name, v := range normal {
 			if v == nil {
 				delete(next, name)
@@ -349,38 +519,73 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, group string, e
 				next[name] = v
 			}
 		}
-		return next
+		return next, secrets, nil
 	})
 }
 
-// Reset removes every unpinned member from the stored layer, so each falls
-// back to its default (the DELETE of a settings resource). Stored values of
-// pinned members are kept (ADR-0066 point 6). A group without a row changes
-// nothing and keeps version 1. A reset that removes an API reporting zone
-// differing from the captured one needs [WriteOptions.Reclassify].
+// secretValue reads a secret from a patch: a non-empty JSON string. The
+// message never repeats what was sent.
+func secretValue(raw json.RawMessage) (string, string) {
+	var v string
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return "", "expected a string (the secret) or null to clear it"
+	}
+	switch {
+	case v == "":
+		return "", "must not be empty; write null to clear the stored secret"
+	case len(v) > maxSecretBytes:
+		return "", "is longer than 64 KiB"
+	}
+	return v, ""
+}
+
+// Reset removes every unpinned member and every unpinned stored secret from
+// the stored layer, so each falls back to its default (the DELETE of a
+// settings resource). Stored values of pinned members are kept (ADR-0066 point
+// 6). A group without a row changes nothing and keeps version 1. A reset
+// that removes an API reporting zone differing from the captured one needs
+// [WriteOptions.Reclassify].
 func (s *Service) Reset(ctx context.Context, actor audit.Actor, group string, expected int64, opts ...WriteOptions) (*Snapshot, error) {
+	return s.ResetChecked(ctx, actor, group, expected, nil, opts...)
+}
+
+// ResetChecked is [Service.Reset] that first calls check, inside the write
+// transaction, with the members the reset would remove from the stored state
+// as it is then. An error from check refuses the reset with nothing changed.
+// The API uses it for the sensitive-write gate (ADR-0066 point 19): a reset
+// that removes a stored sensitive member or secret is a sensitive write.
+func (s *Service) ResetChecked(ctx context.Context, actor audit.Actor, group string, expected int64, check func(removed []reg.Member) error, opts ...WriteOptions) (*Snapshot, error) {
 	g, ok := reg.Lookup(group)
 	if !ok {
 		return nil, reg.ErrUnknownGroup
 	}
 	snap := s.Snapshot()
-	var fes []reg.FieldError
-	for _, name := range sortedNames(snap.Group(g.Name).Values) {
-		if m, ok := g.Member(name); ok && (m.Secret || m.Sensitive) && !config.Pinned(snap.Source(m.Key)) {
-			fes = append(fes, reg.FieldError{Field: m.Key, Message: reg.MsgNotWritableYet})
-		}
-	}
-	if len(fes) > 0 {
-		return nil, &reg.ValidationError{Fields: fes}
-	}
-	return s.write(ctx, actor, g, expected, reg.ActionReset, writeOptions(opts), func(cur map[string]json.RawMessage) map[string]json.RawMessage {
+	return s.write(ctx, actor, g, expected, reg.ActionReset, writeOptions(opts), func(cur reg.Stored) (map[string]json.RawMessage, map[string]*string, error) {
 		next := map[string]json.RawMessage{}
-		for name, v := range cur {
-			if m, ok := g.Member(name); ok && config.Pinned(snap.Source(m.Key)) {
-				next[name] = v
+		var removed []reg.Member
+		for _, name := range sortedNames(cur.Values) {
+			m, ok := g.Member(name)
+			if ok && config.Pinned(snap.Source(m.Key)) {
+				next[name] = cur.Values[name]
+				continue
+			}
+			if ok {
+				removed = append(removed, m)
 			}
 		}
-		return next
+		drop := map[string]*string{}
+		for _, name := range sortedNames(cur.Secrets) {
+			if m, ok := g.Member(name); ok && !config.Pinned(snap.Source(m.Key)) {
+				drop[name] = nil
+				removed = append(removed, m)
+			}
+		}
+		if check != nil && len(removed) > 0 {
+			if err := check(removed); err != nil {
+				return nil, nil, err
+			}
+		}
+		return next, drop, nil
 	})
 }
 
@@ -409,16 +614,34 @@ func changedMembers(a, b map[string]json.RawMessage) []string {
 	return out
 }
 
-func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, expected int64, action audit.Action, opts WriteOptions,
-	next func(cur map[string]json.RawMessage) map[string]json.RawMessage) (*Snapshot, error) {
+// plan decides a write from the group's current stored state: its next stored
+// values, and the secrets to set (a value) or clear (nil).
+type plan func(cur reg.Stored) (map[string]json.RawMessage, map[string]*string, error)
+
+func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, expected int64, action audit.Action, opts WriteOptions, decide plan) (*Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	before := s.Snapshot()
-	var result *config.Result
+	var (
+		result  *config.Result
+		secrets map[string]secretState
+		touched bool // a secret was set or cleared
+	)
 	row, err := s.store.Write(ctx, g.Name, expected, func(cur reg.Stored) (reg.Change, error) {
-		values := next(cur.Values)
+		values, wanted, err := decide(cur)
+		if err != nil {
+			return reg.Change{}, err
+		}
 		changed := changedMembers(cur.Values, values)
-		if len(changed) == 0 {
+		// A secret is never compared: setting one is always a change;
+		// clearing one is a change only when one is stored.
+		changes := map[string]*string{}
+		for name, v := range wanted {
+			if _, stored := cur.Secrets[name]; v != nil || stored {
+				changes[name] = v
+			}
+		}
+		if len(changed) == 0 && len(changes) == 0 {
 			return reg.Change{Values: cur.Values}, nil
 		}
 		groups := make(map[string]GroupState, len(before.groups)+1)
@@ -426,20 +649,69 @@ func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, exp
 			groups[k] = v
 		}
 		groups[g.Name] = GroupState{Values: values}
+		secrets = make(map[string]secretState, len(before.secrets)+len(changes))
+		for k, v := range before.secrets {
+			secrets[k] = v
+		}
+		for name, v := range changes {
+			m, _ := g.Member(name)
+			if v == nil {
+				delete(secrets, m.Key)
+			} else {
+				secrets[m.Key] = secretState{value: *v}
+			}
+		}
 		flat, err := flatten(groups)
 		if err == nil {
-			result, err = s.base.WithStored(flat)
+			result, err = s.base.WithStoredLayer(flat, secretLayer(secrets))
 		}
 		if err != nil {
 			return reg.Change{}, validationFrom(err)
 		}
-		events := []audit.Event{{Action: action, Actor: actor,
-			Details: map[string]string{"group": g.Name, "fields": strings.Join(changed, ",")}}}
+		// A write to a group whose effective configuration needs one of its
+		// stored secrets that does not open cannot be applied (point 12).
+		for _, p := range result.Unreadable {
+			if _, ok := g.MemberByKey(p.Key); ok {
+				return reg.Change{}, &reg.SecretUnreadableError{Key: p.Key}
+			}
+		}
+		ch := reg.Change{Values: values}
+		if len(changed) > 0 {
+			ch.Events = append(ch.Events, audit.Event{Action: action, Actor: actor,
+				Details: map[string]string{"group": g.Name, "fields": strings.Join(changed, ",")}})
+		}
+		if len(changes) > 0 {
+			ch.Secrets = map[string]*string{}
+		}
+		for _, name := range sortedNames(changes) {
+			m, _ := g.Member(name)
+			ref := g.SecretRef(name)
+			ev := audit.Event{Action: reg.ActionSecretCleared, Actor: actor,
+				Details: map[string]string{"owner_type": ref.OwnerType, "owner": ref.OwnerKey, "secret": name}}
+			if v := changes[name]; v != nil {
+				sl, err := s.sealer(ref.OwnerType)
+				if err != nil {
+					return reg.Change{}, &reg.ValidationError{Fields: []reg.FieldError{{Field: m.Key,
+						Message: "cannot be stored: no key-encryption key is configured (kek.value or kek.file)"}}}
+				}
+				sealed, err := sl.Seal([]byte(*v), ref.AAD())
+				if err != nil {
+					return reg.Change{}, err
+				}
+				ch.Secrets[name] = &sealed
+				ev.Action = reg.ActionSecretSet
+			} else {
+				ch.Secrets[name] = nil
+			}
+			ch.Events = append(ch.Events, ev)
+		}
+		touched = len(changes) > 0
 		zoneEvents, err := s.reclassifications(g, &before.config, &result.Config, actor, opts)
 		if err != nil {
 			return reg.Change{}, err
 		}
-		return reg.Change{Values: values, Events: append(events, zoneEvents...)}, nil
+		ch.Events = append(ch.Events, zoneEvents...)
+		return ch, nil
 	})
 	if err != nil {
 		return nil, err
@@ -452,9 +724,21 @@ func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, exp
 		groups[k] = v
 	}
 	groups[g.Name] = GroupState{Exists: row.Exists, Version: row.Version, UpdatedAt: row.UpdatedAt, Values: row.Values}
-	after := &Snapshot{config: result.Config, sources: result.Sources, groups: groups}
+	for name, ss := range row.Secrets {
+		if m, ok := g.Member(name); ok {
+			if st, ok := secrets[m.Key]; ok {
+				st.setAt = ss.SetAt
+				secrets[m.Key] = st
+			}
+		}
+	}
+	after := &Snapshot{config: result.Config, sources: result.Sources, groups: groups, secrets: secrets}
 	s.snap.Store(after)
-	s.notify(context.WithoutCancel(ctx), before, after)
+	forced := map[string]bool{}
+	if touched {
+		forced[g.Name] = true
+	}
+	s.notify(context.WithoutCancel(ctx), before, after, forced)
 	return after, nil
 }
 
@@ -525,9 +809,9 @@ func validationFrom(err error) error {
 
 // notify runs the appliers of every group whose effective values or sources
 // changed, and records each group's apply state.
-func (s *Service) notify(ctx context.Context, before, after *Snapshot) {
+func (s *Service) notify(ctx context.Context, before, after *Snapshot, forced map[string]bool) {
 	for _, g := range reg.Groups() {
-		if !groupChanged(g, before, after) {
+		if !forced[g.Name] && !groupChanged(g, before, after) {
 			continue
 		}
 		s.subMu.Lock()
@@ -582,7 +866,9 @@ type View struct {
 }
 
 // View returns a group's representation from snap (the current snapshot when
-// nil). Secrets are never part of it.
+// nil). A secret's value is never part of it: a secret member has a source
+// and may be pinned, but no value (its companions come from
+// [Snapshot.SecretInfo]).
 func (s *Service) View(group string, snap *Snapshot) (View, error) {
 	g, ok := reg.Lookup(group)
 	if !ok {
@@ -595,6 +881,11 @@ func (s *Service) View(group string, snap *Snapshot) (View, error) {
 	v := View{Group: g.Name, Version: st.Version, UpdatedAt: st.UpdatedAt, Values: map[string]any{}, Sources: map[string]string{}, Apply: s.ApplyState(g.Name)}
 	for _, m := range g.Members {
 		if m.Secret {
+			src := snap.Source(m.Key)
+			v.Sources[m.Name] = config.Layer(src)
+			if config.Pinned(src) {
+				v.Pinned = append(v.Pinned, m.Name)
+			}
 			continue
 		}
 		f, ok := config.FieldByPath(m.Key)
