@@ -510,7 +510,7 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, group string, e
 	if len(pinned) > 0 {
 		return nil, &reg.PinnedError{Keys: pinned}
 	}
-	return s.write(ctx, actor, g, expected, reg.ActionUpdated, writeOptions(opts), func(cur reg.Stored) (map[string]json.RawMessage, map[string]*string, error) {
+	return s.write(ctx, actor, g, expected, updateAction(g), writeOptions(opts), func(cur reg.Stored) (map[string]json.RawMessage, map[string]*string, error) {
 		next := cloneValues(cur.Values)
 		for name, v := range normal {
 			if v == nil {
@@ -805,6 +805,18 @@ func validationFrom(err error) error {
 		fes[i] = reg.FieldError{Field: p.Key, Message: p.Msg}
 	}
 	return &reg.ValidationError{Fields: fes}
+}
+
+// updateAction is the audit action of a patch of g: the keyed decision
+// objects have actions of their own (ADR-0066 point 20).
+func updateAction(g reg.Group) audit.Action {
+	switch {
+	case strings.HasPrefix(g.Name, "decision_providers."):
+		return audit.DecisionProviderUpdated
+	case strings.HasPrefix(g.Name, "decision_tasks."):
+		return audit.DecisionTaskUpdated
+	}
+	return reg.ActionUpdated
 }
 
 // notify runs the appliers of every group whose effective values or sources

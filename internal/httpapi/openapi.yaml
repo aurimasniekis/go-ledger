@@ -4108,6 +4108,224 @@ paths:
                 $ref: "#/components/schemas/SettingsGroup"
         default:
           $ref: "#/components/responses/Error"
+  /decision-providers:
+    get:
+      operationId: listDecisionProviders
+      x-ledger-access: integrations:read
+      summary: List the decision providers
+      description: |
+        The fixed set of decision providers (ADR-0060) with version, when each was last written (null while nothing is stored), whether any member is pinned and the apply state. Always one page. Each has its own route.
+      tags: [settings]
+      responses:
+        "200":
+          description: The providers.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DecisionObjectSummary"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-providers/{provider}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/DecisionProviderName"
+    get:
+      operationId: getDecisionProvider
+      x-ledger-access: integrations:read
+      summary: Get a decision provider's settings
+      description: |
+        The effective values with the version (also in ETag), the source of every member, the pinned members and the apply state, as for a settings group (precedence: flags, environment, .env file, YAML file, the value stored through this API, the built-in default). The object always exists: until first written it is synthesised with version 1. The api_key is never returned: api_key_set, api_key_set_at, api_key_source and api_key_state say whether it exists, when it was written, where it comes from and whether a stored key opens.
+      tags: [settings]
+      responses:
+        "200":
+          description: The object.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionProviderSettings"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateDecisionProvider
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Change a decision provider's settings
+      description: |
+        A JSON Merge Patch (RFC 7396, ADR-0015); null removes the stored value so the member falls back to configuration or the default. Needs the version in If-Match or the body (a never-written object is version 1). The whole would-be configuration is validated with the rules startup and `ledger config check` use, including ADR-0060 (400 validation_failed, one error per configuration key; for example an enabled task needs a provider, a model and the provider's key, auto_apply is for categorisation only and excluded fields are never allowed). A member a configuration layer sets is pinned (409 setting_pinned, naming keys and layers, never a value). Every member is sensitive: every write is a sensitive write (ADR-0066 point 19): a session needs recent authentication (403 reauthentication_required), an API token the root token of the root account (403 root_token_required), and MCP is refused. Audited as decision_provider.updated, plus integration_secret.set or integration_secret.cleared for the key (owner and secret name) (field names, never values). After the commit the decision service is rebuilt from the new settings; a failure is reported in apply_state, the setting stays committed. The api_key is write-only: a non-empty string sets it, sealed with the key-encryption key; null clears it; it is never returned, compared, logged or echoed, and a key set by its environment variable or its *_file key is pinned.
+      tags: [settings]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/DecisionProviderPatch"
+      responses:
+        "200":
+          description: The object after the change.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionProviderSettings"
+        "409":
+          description: "Code `version_conflict`, `setting_pinned` or `secret_unreadable`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetDecisionProvider
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Reset a decision provider's settings
+      description: |
+        Removes every stored member that no configuration layer pins, so each falls back to configuration or the default (the destroy of a Terraform resource); a stored key is cleared too (integration_secret.cleared). Needs If-Match. The object stays. The same sensitive-write gate as PATCH applies to every reset. The key is cleared with the other stored members. Audited as settings.reset.
+      tags: [settings]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The object after the reset.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionProviderSettings"
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-tasks:
+    get:
+      operationId: listDecisionTasks
+      x-ledger-access: integrations:read
+      summary: List the decision tasks
+      description: |
+        The fixed set of decision tasks (ADR-0060) with version, when each was last written (null while nothing is stored), whether any member is pinned and the apply state. Always one page. Each has its own route.
+      tags: [settings]
+      responses:
+        "200":
+          description: The tasks.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DecisionObjectSummary"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-tasks/{task}:
+    parameters:
+      - name: task
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/DecisionTaskName"
+    get:
+      operationId: getDecisionTask
+      x-ledger-access: integrations:read
+      summary: Get a decision task's settings
+      description: |
+        The effective values with the version (also in ETag), the source of every member, the pinned members and the apply state, as for a settings group (precedence: flags, environment, .env file, YAML file, the value stored through this API, the built-in default). The object always exists: until first written it is synthesised with version 1. 
+      tags: [settings]
+      responses:
+        "200":
+          description: The object.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionTaskSettings"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateDecisionTask
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Change a decision task's settings
+      description: |
+        A JSON Merge Patch (RFC 7396, ADR-0015); null removes the stored value so the member falls back to configuration or the default. Needs the version in If-Match or the body (a never-written object is version 1). The whole would-be configuration is validated with the rules startup and `ledger config check` use, including ADR-0060 (400 validation_failed, one error per configuration key; for example an enabled task needs a provider, a model and the provider's key, auto_apply is for categorisation only and excluded fields are never allowed). A member a configuration layer sets is pinned (409 setting_pinned, naming keys and layers, never a value). Every member is sensitive: every write is a sensitive write (ADR-0066 point 19): a session needs recent authentication (403 reauthentication_required), an API token the root token of the root account (403 root_token_required), and MCP is refused. Audited as decision_task.updated (field names, never values). After the commit the decision service is rebuilt from the new settings; a failure is reported in apply_state, the setting stays committed. 
+      tags: [settings]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/DecisionTaskPatch"
+      responses:
+        "200":
+          description: The object after the change.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionTaskSettings"
+        "409":
+          description: "Code `version_conflict`, `setting_pinned` or `secret_unreadable`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetDecisionTask
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Reset a decision task's settings
+      description: |
+        Removes every stored member that no configuration layer pins, so each falls back to configuration or the default (the destroy of a Terraform resource); a stored key is cleared too (integration_secret.cleared). Needs If-Match. The object stays. The same sensitive-write gate as PATCH applies to every reset.  Audited as settings.reset.
+      tags: [settings]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The object after the reset.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionTaskSettings"
+        default:
+          $ref: "#/components/responses/Error"
   /deferral-plans:
     get:
       operationId: listDeferralPlans
@@ -7849,6 +8067,119 @@ components:
           type: boolean
           writeOnly: true
           description: Reporting group only. Confirms that the reset removes an API zone differing from the captured zone, which reclassifies due dates and monthly views.
+    DecisionProviderName:
+      type: string
+      enum: [openrouter, openai, anthropic, typesafe]
+    DecisionTaskName:
+      type: string
+      enum: [categorisation, label_suggestion, alerts, payment_matching]
+    DecisionObjectSummary:
+      type: object
+      required: [name, version, updated_at, pinned, apply_state]
+      properties:
+        name:
+          type: string
+          description: The provider or task name, the key of its route.
+        version:
+          $ref: "#/components/schemas/Version"
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+        pinned:
+          type: boolean
+          description: Whether any member is set by a configuration layer.
+        apply_state:
+          $ref: "#/components/schemas/SettingsApplyState"
+    DecisionProviderSettings:
+      description: |
+        Settings of one decision provider (grant integrations): the effective value of every member as a top-level member, then the read-only members. `allowed_upstreams` exists for openrouter only.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            api_key:
+              type: string
+              description: "Configuration key `decisions.providers.<provider>.api_key`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). Write-only secret: a non-empty string (at most 64 KiB) sets it, sealed with the key-encryption key; null clears it (400 while an enabled task uses the provider); never returned."
+              writeOnly: true
+            api_key_set:
+              type: boolean
+              readOnly: true
+              description: Whether a key exists, from any source.
+            api_key_set_at:
+              type: [string, "null"]
+              format: date-time
+              readOnly: true
+              description: When the key stored through the API was written; null for a configured key or none.
+            api_key_source:
+              type: string
+              enum: [api, environment, dotenv, file]
+              readOnly: true
+              description: Where the key comes from; absent when none is set. A configured key (environment, dotenv, file) pins it.
+            api_key_state:
+              type: string
+              enum: [ok, unreadable]
+              readOnly: true
+              description: Absent when none is set; unreadable when the stored key does not open with the configured key-encryption key (write it again, or run ledger settings reseal on the host).
+            "allowed_upstreams":
+              type: array
+              items:
+                type: string
+              description: "Configuration key `decisions.providers.openrouter.allowed_upstreams`. Upstream providers OpenRouter may forward to; empty means no task may use OpenRouter (decision D13). openrouter only. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+    DecisionTaskSettings:
+      description: |
+        Settings of one decision task (grant integrations), validated with the ADR-0060 rules: the effective value of every member as a top-level member, then the read-only members.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "enabled":
+              type: boolean
+              description: "Ask the provider for suggestions for this task. Off by default; even when on, nothing is sent until consent for this provider and purpose is recorded. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "provider":
+              type: string
+              description: "Decision provider of the task: openrouter, openai, anthropic or typesafe. Required when the task is enabled; its api_key must be set (400 validation_failed otherwise). Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "model":
+              type: string
+              description: "Model identifier at the provider. Required when the task is enabled. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "capability":
+              type: string
+              description: "Capability the task needs: decide or generate. Empty means the task's own; any other value than the task's is refused (ADR-0060). Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "timeout":
+              type: string
+              description: "Time limit for one run on one provider, retries included (1s to 2m). A duration with a unit, such as 30s. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "monthly_requests":
+              type: integer
+              description: "Most requests per calendar month (UTC), every attempt counted (1 to 1000000). Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "retries":
+              type: integer
+              description: "Retries of a request the provider refused before generating anything (0 to 2). Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "auto_apply":
+              type: boolean
+              description: "Mark suggestions for automatic application instead of review. Allowed for the categorisation task only (ADR-0060). Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "fields":
+              type: array
+              items:
+                type: string
+              description: "Fields the task may send to its provider, from description, amount, currency, booking_date, merchant_name and candidate_names. iban, account_number, counterparty_name and balance are never allowed (400). Empty means the provider's default. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "fallback":
+              type: array
+              items:
+                type: string
+              description: "Explicit fallback routes, provider:model entries tried in order only after an outage. Empty means no fallback; each needs its own consent and key. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+    DecisionProviderPatch:
+      type: object
+      description: "A merge patch of one decision provider: api_key (write-only), allowed_upstreams (openrouter only), null to remove a stored value, and optionally version. Read-only members are refused."
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+      additionalProperties: true
+    DecisionTaskPatch:
+      type: object
+      description: "A merge patch of one decision task, naming members as in DecisionTaskSettings, null to remove a stored value, and optionally version. Read-only members are refused."
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+      additionalProperties: true
     DeploymentSetting:
       type: object
       required: [key, source]
