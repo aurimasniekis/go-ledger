@@ -48,7 +48,22 @@ a way back that needs no working sign-in: set the variable and restart.
   changed members, never a value.
 - `apply_state` is `applied`, `failed` (a component could not rebuild after the write; the setting stays stored) or
   `restart_required` (stored and valid, but the group has no live consumer yet, so it takes effect at the next start). Today
-  `logging`, `mcp` and `reporting` are applied live.
+  `logging`, `mcp`, `reporting` and `banking` are applied live.
+
+## The banking group
+
+Everything in `banking` applies without a restart; work in flight finishes with the values it started with.
+
+- `refresh.interval`, `refresh.max_backoff` and `stale_after` reach the background scheduler's next pass. `refresh.enabled`
+  starts or stops the passes at the next poll (within a minute); while it is off, connections show no schedule.
+- `consent_ttl`, `refresh.request_cooldown`, `stale_after` and `redirect_url` apply to the next consent, refresh request or
+  view (the connection list, the month summary and the outlook all read the current staleness threshold).
+- `enable_banking.base_url` rebuilds the Enable Banking adapters for the configured applications. If that fails the previous
+  adapters are not kept: `apply_state` is `failed`, and connections show no provider until the value is fixed (ADR-0066
+  point 17). Nothing logs or audits the address: both audit and log name the field only.
+- `redirect_url` and `enable_banking.base_url` are sensitive writes (root token, or a recent sign-in from a session); the other
+  members need only `settings:write`. The Enable Banking applications themselves and their keys stay configuration-only
+  until the bank-applications API (S7).
 
 ## The reporting zone and currency
 
