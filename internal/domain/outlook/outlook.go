@@ -108,6 +108,9 @@ type Service struct {
 	// BankStaleAfter is the bank-data staleness threshold; zero means
 	// [banking.DefaultStaleAfter].
 	BankStaleAfter time.Duration
+	// BankStaleAfterFunc, when set, is read per request and overrides
+	// BankStaleAfter, so the banking.stale_after runtime setting applies live.
+	BankStaleAfterFunc func() time.Duration
 	// Zone is the reporting zone. A balance with no reference date is dated
 	// by the day it was obtained in this zone; zero means UTC.
 	Zone calendar.Zone
@@ -575,12 +578,15 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 	}
 
 	if r.Balances && s.Banks != nil {
-		accounts, err := s.accounts(ctx, onlyAccounts)
+		// Read once, so the accounts and the reported threshold agree even if
+		// the setting changes during the build.
+		stale := s.bankStaleAfter()
+		accounts, err := s.accounts(ctx, onlyAccounts, stale)
 		if err != nil {
 			return Outlook{}, err
 		}
 		out.BalancesShown, out.Accounts = true, accounts
-		out.BankStaleAfter = s.BankStaleAfter
+		out.BankStaleAfter = stale
 		if out.BankStaleAfter <= 0 {
 			out.BankStaleAfter = banking.DefaultStaleAfter
 		}
@@ -703,8 +709,8 @@ func (f monthsFunc) Month(ctx context.Context, month calendar.YearMonth, today c
 
 // accounts reads every stored account with its counted balances and
 // freshness, ordered by connection and account ID. A non-nil only restricts it
-// to those accounts.
-func (s Service) accounts(ctx context.Context, only map[banking.AccountID]struct{}) ([]Account, error) {
+// to those accounts. staleAfter is the threshold in force for this build.
+func (s Service) accounts(ctx context.Context, only map[banking.AccountID]struct{}, staleAfter time.Duration) ([]Account, error) {
 	now := time.Now
 	if s.Now != nil {
 		now = s.Now
@@ -735,7 +741,7 @@ func (s Service) accounts(ctx context.Context, only map[banking.AccountID]struct
 				return nil, fmt.Errorf("outlook: reading refresh state: %w", err)
 			}
 			a := Account{ID: sa.ID, ConnectionID: c.ID, Name: sa.Name, Institution: c.Institution.Name, Currency: sa.Currency,
-				Balances: Latest(bals), Freshness: banking.AccountFreshness(c.Status, sync, at, s.BankStaleAfter)}
+				Balances: Latest(bals), Freshness: banking.AccountFreshness(c.Status, sync, at, staleAfter)}
 			switch {
 			case !sa.NoLongerReportedAt.IsZero():
 				a.NotCounted = NotCountedNoLongerReported
@@ -945,4 +951,12 @@ func (s Service) conversion(ctx context.Context, from money.Money, to money.Curr
 	}
 	c.Status, c.Reason = fx.StatusMissing, fx.ReasonNoProvider
 	return c, nil
+}
+
+// bankStaleAfter is the staleness threshold in force now.
+func (s Service) bankStaleAfter() time.Duration {
+	if s.BankStaleAfterFunc != nil {
+		return s.BankStaleAfterFunc()
+	}
+	return s.BankStaleAfter
 }

@@ -161,3 +161,32 @@ func load2(t *testing.T, e env) error {
 	_, err := load(t, e, nil, nil, "")
 	return err
 }
+
+// The shared base_url is validated whether or not an application is enabled.
+func TestEnableBankingBaseURLAlwaysValidated(t *testing.T) {
+	for name, u := range map[string]string{
+		"ftp":        "ftp://api.example.com",
+		"userinfo":   "https://user:pass@api.example.com",
+		"query":      "https://api.example.com/?k=1",
+		"fragment":   "https://api.example.com/#x",
+		"garbage":    "::not a url::",
+		"no host":    "https://",
+		"plain http": "http://api.example.com",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := load(t, okEnv(env{"LEDGER_BANKING_ENABLE_BANKING_BASE_URL": u}), nil, nil, "")
+			got := problems(t, err)
+			wantProblem(t, got, "banking.enable_banking.base_url")
+			for _, p := range got {
+				if strings.Contains(p, "pass@") || strings.Contains(p, "user:pass") {
+					t.Fatalf("problem echoes the credentials: %s", p)
+				}
+			}
+		})
+	}
+	for _, u := range []string{"https://api.enablebanking.com", "http://127.0.0.1:9999"} {
+		if _, err := load(t, okEnv(env{"LEDGER_BANKING_ENABLE_BANKING_BASE_URL": u}), nil, nil, ""); err != nil {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+}

@@ -199,7 +199,10 @@ banking:
   # https://ledger.example.com/connections/callback. The same URL must be
   # registered with the banking provider. https only (plain http only on
   # loopback). Empty means connecting a bank (and reconnecting) is switched
-  # off; refreshing and disconnecting existing connections still work.
+  # off; refreshing and disconnecting existing connections still work. A
+  # runtime setting (the banking group of the settings API; a sensitive
+  # write): a change applies from the next consent started, without a restart,
+  # unless a configuration layer pins it.
   # Environment: LEDGER_BANKING_REDIRECT_URL  Flag: --banking.redirect_url
   # Runtime setting (group banking): also changeable through the Management
   # API unless a configuration layer sets it.
@@ -208,7 +211,8 @@ banking:
   # How long a started bank consent may wait for the bank's redirect. After it
   # a completion is refused (409 consent_not_found) and a connection that
   # never connected becomes failed (consent_expired). Between 1 minute and 24
-  # hours.
+  # hours. A runtime setting: a change applies from the next consent started
+  # or swept.
   # Environment: LEDGER_BANKING_CONSENT_TTL  Flag: --banking.consent_ttl
   # Runtime setting (group banking): also changeable through the Management
   # API unless a configuration layer sets it.
@@ -216,7 +220,8 @@ banking:
 
   # How old the last successful refresh of a bank account may be before its
   # data is shown as stale (and the background scheduler refreshes it).
-  # Between 1 minute and 30 days.
+  # Between 1 minute and 30 days. A runtime setting: a change applies from the
+  # next request or scheduler pass.
   # Environment: LEDGER_BANKING_STALE_AFTER  Flag: --banking.stale_after
   # Runtime setting (group banking): also changeable through the Management
   # API unless a configuration layer sets it.
@@ -225,7 +230,9 @@ banking:
   enable_banking:
 
     # Enable Banking API base URL. Sandbox and production applications use the
-    # same host; the environment belongs to the application.
+    # same host; the environment belongs to the application. A runtime setting
+    # (a sensitive write): the bank applications are rebuilt with the new
+    # address without a restart, unless a configuration layer pins it.
     # Environment: LEDGER_BANKING_ENABLE_BANKING_BASE_URL  Flag: --banking.enable_banking.base_url
     # Runtime setting (group banking): also changeable through the Management
     # API unless a configuration layer sets it.
@@ -321,7 +328,8 @@ banking:
 
     # Refresh active bank connections in the background. When false,
     # connections are only refreshed on request. Retries of one read and the
-    # provider's daily fetch budget are not configurable.
+    # provider's daily fetch budget are not configurable. A runtime setting: a
+    # change applies at the next scheduler poll (within a minute).
     # Environment: LEDGER_BANKING_REFRESH_ENABLED  Flag: --banking.refresh.enabled
     # Runtime setting (group banking): also changeable through the Management
     # API unless a configuration layer sets it.
@@ -329,7 +337,8 @@ banking:
 
     # Time between successful background refreshes of a connection. Banks
     # commonly allow about four background fetches a day; the scheduler also
-    # keeps to the provider's daily budget whatever this is set to.
+    # keeps to the provider's daily budget whatever this is set to. A runtime
+    # setting: a change applies from the next scheduler pass.
     # Environment: LEDGER_BANKING_REFRESH_INTERVAL  Flag: --banking.refresh.interval
     # Runtime setting (group banking): also changeable through the Management
     # API unless a configuration layer sets it.
@@ -339,7 +348,8 @@ banking:
     # it, whatever the outcome) another refresh on request for that connection
     # is refused with HTTP 429 and Retry-After. It applies to the API, the web
     # UI, the CLI and MCP; the background refresh is not held back. 0s
-    # switches it off; at most 24h (decision D-B6c).
+    # switches it off; at most 24h (decision D-B6c). A runtime setting: a
+    # change applies from the next refresh request.
     # Environment: LEDGER_BANKING_REFRESH_REQUEST_COOLDOWN  Flag: --banking.refresh.request_cooldown
     # Runtime setting (group banking): also changeable through the Management
     # API unless a configuration layer sets it.
@@ -347,7 +357,8 @@ banking:
 
     # Longest wait after failed refreshes. The wait starts at 15 minutes and
     # doubles per consecutive failure. A rate limit waits at least 6 hours, or
-    # the provider's Retry-After (at most 24 hours).
+    # the provider's Retry-After (at most 24 hours). A runtime setting: a
+    # change applies from the next scheduler pass.
     # Environment: LEDGER_BANKING_REFRESH_MAX_BACKOFF  Flag: --banking.refresh.max_backoff
     # Runtime setting (group banking): also changeable through the Management
     # API unless a configuration layer sets it.

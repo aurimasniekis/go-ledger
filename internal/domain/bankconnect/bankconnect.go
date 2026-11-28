@@ -85,6 +85,13 @@ type Service struct {
 	RedirectURL string
 	// Schedule is optional.
 	Schedule ScheduleStatus
+	// Live, when set, supplies the settings that change at runtime (ADR-0066,
+	// the banking group) and overrides RedirectURL, ConsentTTL, StaleAfter and
+	// RefreshCooldown; it is read at the start of each operation, so work in
+	// flight finishes with the values it started with.
+	Live func() Settings
+	// LiveProviders, when set, supplies the adapters and overrides Providers.
+	LiveProviders func() map[string]banking.Provider
 	// StaleAfter is the freshness threshold; zero means banking.DefaultStaleAfter.
 	StaleAfter time.Duration
 	Now        func() time.Time
@@ -186,9 +193,33 @@ func (s *Service) log() *slog.Logger {
 	return slog.Default()
 }
 
+// Settings are the Service's values that the banking settings group changes
+// at runtime. Zero durations mean the defaults.
+type Settings struct {
+	RedirectURL     string
+	ConsentTTL      time.Duration
+	StaleAfter      time.Duration
+	RefreshCooldown time.Duration
+}
+
+// cur returns the settings in force now.
+func (s *Service) cur() Settings {
+	if s.Live != nil {
+		return s.Live()
+	}
+	return Settings{RedirectURL: s.RedirectURL, ConsentTTL: s.ConsentTTL, StaleAfter: s.StaleAfter, RefreshCooldown: s.RefreshCooldown}
+}
+
+func (s *Service) providers() map[string]banking.Provider {
+	if s.LiveProviders != nil {
+		return s.LiveProviders()
+	}
+	return s.Providers
+}
+
 func (s *Service) consentTTL() time.Duration {
-	if s.ConsentTTL > 0 {
-		return s.ConsentTTL
+	if c := s.cur(); c.ConsentTTL > 0 {
+		return c.ConsentTTL
 	}
 	return DefaultConsentTTL
 }
@@ -216,8 +247,8 @@ func (s *Service) now() time.Time {
 }
 
 func (s *Service) staleAfter() time.Duration {
-	if s.StaleAfter > 0 {
-		return s.StaleAfter
+	if c := s.cur(); c.StaleAfter > 0 {
+		return c.StaleAfter
 	}
 	return banking.DefaultStaleAfter
 }
@@ -245,8 +276,9 @@ type Application struct {
 
 // Applications lists the configured applications, sorted by name.
 func (s *Service) Applications() []Application {
-	out := make([]Application, 0, len(s.Providers))
-	for _, p := range s.Providers {
+	provs := s.providers()
+	out := make([]Application, 0, len(provs))
+	for _, p := range provs {
 		c := p.Capabilities()
 		out = append(out, Application{Provider: c.Provider, Name: c.Application, Mode: c.Mode, Environment: c.Environment, AccountAccess: c.AccountAccess(), Capabilities: c})
 	}
@@ -255,7 +287,7 @@ func (s *Service) Applications() []Application {
 }
 
 func (s *Service) provider(app string) (banking.Provider, error) {
-	p, ok := s.Providers[app]
+	p, ok := s.providers()[app]
 	if !ok {
 		return nil, ErrUnknownApplication
 	}
@@ -311,7 +343,8 @@ func (s *Service) validUntil(c banking.Capabilities, i banking.Institution, forD
 // provider refuses, the connection stays visible as failed (with the error
 // kind and code, never a payload) so the failure is not lost.
 func (s *Service) Start(ctx context.Context, actor audit.Actor, st Start) (Started, error) {
-	if s.RedirectURL == "" {
+	redirect := s.cur().RedirectURL
+	if redirect == "" {
 		return Started{}, ErrNoRedirect
 	}
 	p, err := s.provider(st.Application)
@@ -339,7 +372,7 @@ func (s *Service) Start(ctx context.Context, actor audit.Actor, st Start) (Start
 	if err != nil {
 		return Started{}, err
 	}
-	cs, err := p.StartConsent(ctx, banking.ConsentRequest{Institution: inst, ValidUntil: s.validUntil(caps, inst, st.ValidFor), RedirectURL: s.RedirectURL, State: state, PSUType: psu})
+	cs, err := p.StartConsent(ctx, banking.ConsentRequest{Institution: inst, ValidUntil: s.validUntil(caps, inst, st.ValidFor), RedirectURL: redirect, State: state, PSUType: psu})
 	if err != nil {
 		if _, serr := s.Facts.SetConnectionStatus(context.WithoutCancel(ctx), conn.ID, banking.ConnectionFailed, err, s.now()); serr != nil {
 			return Started{}, errors.Join(err, serr)
@@ -354,7 +387,8 @@ func (s *Service) Start(ctx context.Context, actor audit.Actor, st Start) (Start
 // and its data until the new consent completes, so a cancelled or failed
 // reconnect leaves it as it was.
 func (s *Service) Reconnect(ctx context.Context, actor audit.Actor, id banking.ConnectionID, validFor time.Duration) (Started, error) {
-	if s.RedirectURL == "" {
+	redirect := s.cur().RedirectURL
+	if redirect == "" {
 		return Started{}, ErrNoRedirect
 	}
 	conn, err := s.Facts.Connection(ctx, id)
@@ -374,7 +408,7 @@ func (s *Service) Reconnect(ctx context.Context, actor audit.Actor, id banking.C
 	if err != nil {
 		return Started{}, err
 	}
-	cs, err := p.StartConsent(ctx, banking.ConsentRequest{Institution: conn.Institution, ValidUntil: s.validUntil(p.Capabilities(), conn.Institution, validFor), RedirectURL: s.RedirectURL, State: state, PSUType: banking.PSUPersonal})
+	cs, err := p.StartConsent(ctx, banking.ConsentRequest{Institution: conn.Institution, ValidUntil: s.validUntil(p.Capabilities(), conn.Institution, validFor), RedirectURL: redirect, State: state, PSUType: banking.PSUPersonal})
 	if err != nil {
 		return Started{}, err
 	}
@@ -557,7 +591,7 @@ func (s *Service) Refresh(ctx context.Context, actor audit.Actor, id banking.Con
 	if err != nil {
 		return View{}, err
 	}
-	if s.RefreshCooldown > 0 {
+	if s.cur().RefreshCooldown > 0 {
 		runs, err := s.Facts.RefreshRuns(ctx, id, 1)
 		if err != nil {
 			return View{}, err
@@ -753,13 +787,14 @@ type View struct {
 // finished before the connection's current consent was granted: reconnecting
 // is a new start, C-B6c-reconnect).
 func (s *Service) cooldownEnd(run *banking.RefreshRun, consentGrantedAt time.Time) time.Time {
-	if s.RefreshCooldown <= 0 || run == nil || run.Outcome == banking.RefreshRunning || run.FinishedAt.IsZero() {
+	cooldown := s.cur().RefreshCooldown
+	if cooldown <= 0 || run == nil || run.Outcome == banking.RefreshRunning || run.FinishedAt.IsZero() {
 		return time.Time{}
 	}
 	if run.FinishedAt.Before(consentGrantedAt) {
 		return time.Time{}
 	}
-	return run.FinishedAt.UTC().Add(s.RefreshCooldown)
+	return run.FinishedAt.UTC().Add(cooldown)
 }
 
 // ConsentWarnDays is how far ahead an expiring consent is called out.
