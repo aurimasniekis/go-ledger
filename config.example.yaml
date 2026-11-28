@@ -457,9 +457,16 @@ merchants:
       # the Management API unless a configuration layer sets it.
       url: ""
 
+      # Secret merchants.enrichment.remote.api_key: Bearer key for the remote
+      # service. Secret: environment only, never in the YAML file and never a
+      # flag; it can also be written (never read) through the settings API, where
+      # it is sealed with the key-encryption key. Set this or api_key_file. Sent
+      # only to the configured URL and never logged. Optional.
+
       # Path of a file with the bearer key for the remote service (trailing
-      # newlines ignored). The key is read at startup, sent only to the
-      # configured URL and never logged. Optional.
+      # newlines ignored). Alternative to the api_key variable. The file is
+      # read at startup, the key is sent only to the configured URL and never
+      # logged. Optional.
       # Environment: LEDGER_MERCHANTS_ENRICHMENT_REMOTE_API_KEY_FILE  Flag: --merchants.enrichment.remote.api_key_file
       # Deployment setting: configuration only; the API shows it read-only.
       api_key_file: ""

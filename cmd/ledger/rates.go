@@ -6,12 +6,16 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/fx"
 	moneypkg "github.com/aurimasniekis/go-ledger/internal/domain/money"
+	"github.com/aurimasniekis/go-ledger/internal/httpapi"
 	"github.com/aurimasniekis/go-ledger/internal/providers/frankfurter"
+	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	"github.com/aurimasniekis/go-ledger/internal/store/fxrates"
 )
@@ -87,4 +91,153 @@ func currenciesInUse(ctx context.Context, db *store.DB) ([]moneypkg.Currency, er
 		return nil, fmt.Errorf("listing currencies in use: %w", err)
 	}
 	return out, nil
+}
+
+// ratesState is one build of the rate service and its refresh job.
+type ratesState struct {
+	svc      *fx.Service
+	job      *fx.RefreshJob // nil unless rates.enabled
+	interval time.Duration
+}
+
+// ratesLive is the rates group in force (ADR-0066 point 16). The service and
+// the refresh job are rebuilt whole when the group changes: the old job is
+// stopped and waited for, a conversion in flight finishes with the service it
+// started with, and everything that asks afterwards (the outlook, the rates
+// routes, the metrics gauge) gets the new one. It implements the conversion
+// and policy interfaces by forwarding to the current service.
+type ratesLive struct {
+	cur   atomic.Pointer[ratesState]
+	build func(config.Rates) (*fx.Service, *fx.RefreshJob, error)
+	// onBuilt is told of every new service (the provider-configured gauge).
+	onBuilt func(*fx.Service)
+	log     *slog.Logger
+
+	mu     sync.Mutex // guards the job goroutine below
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func newRatesLive(cfg config.Rates, build func(config.Rates) (*fx.Service, *fx.RefreshJob, error), onBuilt func(*fx.Service), log *slog.Logger) (*ratesLive, error) {
+	svc, job, err := build(cfg)
+	if err != nil {
+		return nil, err
+	}
+	r := &ratesLive{build: build, onBuilt: onBuilt, log: log}
+	r.cur.Store(&ratesState{svc: svc, job: job, interval: cfg.RefreshInterval})
+	if onBuilt != nil {
+		onBuilt(svc)
+	}
+	return r, nil
+}
+
+func (r *ratesLive) state() *ratesState { return r.cur.Load() }
+
+// Service returns the rate service in force.
+func (r *ratesLive) Service() *fx.Service { return r.state().svc }
+
+// Job returns the refresh job in force; nil while rates are disabled.
+func (r *ratesLive) Job() *fx.RefreshJob { return r.state().job }
+
+// Interval is rates.refresh_interval in force.
+func (r *ratesLive) Interval() time.Duration { return r.state().interval }
+
+// Refresher is the job in force for the routes: nil, not a typed nil, when
+// there is none.
+func (r *ratesLive) Refresher() httpapi.RatesRefresher {
+	if j := r.state().job; j != nil {
+		return j
+	}
+	return nil
+}
+
+// Retarget wakes the job in force after the reporting currency changed.
+func (r *ratesLive) Retarget() {
+	if j := r.state().job; j != nil {
+		j.Retarget()
+	}
+}
+
+func (r *ratesLive) Convert(ctx context.Context, from moneypkg.Money, to moneypkg.Currency) (fx.Conversion, error) {
+	return r.state().svc.Convert(ctx, from, to)
+}
+
+func (r *ratesLive) ConvertCached(ctx context.Context, from moneypkg.Money, to moneypkg.Currency) (fx.Conversion, error) {
+	return r.state().svc.ConvertCached(ctx, from, to)
+}
+
+func (r *ratesLive) StaleReason(rate fx.Rate) fx.Reason { return r.state().svc.StaleReason(rate) }
+func (r *ratesLive) Freshness() fx.Freshness            { return r.state().svc.Freshness() }
+func (r *ratesLive) HasProvider() bool                  { return r.state().svc.HasProvider() }
+func (r *ratesLive) ProviderName() string               { return r.state().svc.ProviderName() }
+func (r *ratesLive) Source() string                     { return r.state().svc.Source() }
+
+// Start runs the job in force until ctx ends, and runs each job built later.
+func (r *ratesLive) Start(ctx context.Context) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ctx = ctx
+	r.startLocked()
+}
+
+func (r *ratesLive) startLocked() {
+	job := r.state().job
+	if job == nil || r.ctx == nil || r.ctx.Err() != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(r.ctx)
+	done := make(chan struct{})
+	r.cancel, r.done = cancel, done
+	go func() { defer close(done); _ = job.Run(ctx) }()
+}
+
+func (r *ratesLive) stopLocked() {
+	if r.cancel != nil {
+		r.cancel()
+		<-r.done
+		r.cancel, r.done = nil, nil
+	}
+}
+
+// Wait returns once the job goroutine has ended; the caller cancelled the
+// context given to Start first.
+func (r *ratesLive) Wait() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.done != nil {
+		<-r.done
+	}
+}
+
+// Apply rebuilds the service and the job from cfg. A build error changes
+// nothing: the service in force keeps running.
+func (r *ratesLive) Apply(cfg config.Rates) error {
+	svc, job, err := r.build(cfg)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stopLocked()
+	r.cur.Store(&ratesState{svc: svc, job: job, interval: cfg.RefreshInterval})
+	if r.onBuilt != nil {
+		r.onBuilt(svc)
+	}
+	r.startLocked()
+	return nil
+}
+
+// bindRates makes the rates group live: a write rebuilds the rate service and
+// the refresh job from the new settings (provider, source, freshness limits,
+// timeout, base URL, on or off). The removal of the subscription is returned.
+func bindRates(svc *settings.Service, r *ratesLive, log *slog.Logger) (cancel func()) {
+	return svc.Subscribe(func(_ context.Context, snap *settings.Snapshot) error {
+		cfg := snap.Config().Rates
+		if err := r.Apply(cfg); err != nil {
+			return err
+		}
+		log.Info("exchange-rate settings applied", "enabled", cfg.Enabled, "source", r.Source(), "refresh_interval", cfg.RefreshInterval.String())
+		return nil
+	}, "rates")
 }

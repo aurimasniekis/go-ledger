@@ -48,7 +48,7 @@ a way back that needs no working sign-in: set the variable and restart.
   changed members, never a value.
 - `apply_state` is `applied`, `failed` (a component could not rebuild after the write; the setting stays stored) or
   `restart_required` (stored and valid, but the group has no live consumer yet, so it takes effect at the next start). Today
-  `logging`, `mcp`, `reporting` and `banking` are applied live.
+  `logging`, `mcp`, `reporting`, `rates`, `merchant_enrichment` and `banking` are applied live.
 
 ## The banking group
 
@@ -106,7 +106,7 @@ or secret; a `DELETE` that resets only ordinary members is an ordinary write. Or
 
 ## Secrets
 
-A secret member (today `oidc.client_secret`; later the decision-provider keys, the merchant-enrichment key, the Pulse
+A secret member (today `oidc.client_secret` and `merchant_enrichment.api_key`; later the decision-provider keys, the Pulse
 credentials and the bank applications' private keys) is **write-only**:
 
 - A non-empty string (at most 64 KiB) sets it; `null` clears it. It is never returned, compared or echoed in an error.
@@ -185,3 +185,20 @@ The environment is still the break-glass path for any single setting: a key set 
 - The configuration loaded before the stored layer is validated on its own. A configured setting that depends on a value
   stored through the API (for example `LEDGER_AUTH_OIDC_ENABLED=true` with the client secret stored only through the API)
   is refused at startup; enable OIDC through the API too, or configure the secret as well. Tracked for task S5.
+
+## Rates and merchant enrichment
+
+- **`rates`** (grant `settings`; `base_url` is sensitive) rebuilds the rate service and the refresh job when it changes: turning
+  the provider on or off, the Frankfurter source, the base URL, the refresh interval, the staleness limit and the timeout all
+  apply from the next request or refresh cycle. The old job is stopped and the new one starts at once; a conversion already in
+  flight finishes with the service it started with. Cached rates stay readable, with their age, while the provider is off. A
+  rebuild that fails leaves the service in force running and shows the group as `failed`. The refresh limits of ADR-0066 point
+  3 stay constants in code.
+- **`merchant_enrichment`** (grant `integrations`; every member is sensitive, so a token needs the root token) rebuilds the
+  remote merchant source when it changes. A pass already running keeps the source it started with; the next pass and
+  `GET /api/v1/merchants/sources` use the new one. The curated list and the person's confirmations are carried over.
+- **`merchant_enrichment.api_key`** is a write-only secret (see Secrets) sent as a bearer key to the configured URL only.
+  `LEDGER_MERCHANTS_ENRICHMENT_REMOTE_API_KEY` (or the file named by `merchants.enrichment.remote.api_key_file`, read at startup)
+  pins it. A stored key that does not open with the configured key-encryption key leaves the remote source off at startup
+  (with a warning naming the key and the recovery) and fails the apply of a write that would need it; the source is never
+  started without the key the person set.

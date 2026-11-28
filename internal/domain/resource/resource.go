@@ -20,35 +20,43 @@ const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 const IDLength = 26
 
 // NewID returns a new identifier: a ULID (48 bits of millisecond time, then
-// 80 random bits) as 26 upper-case Crockford base32 characters. Identifiers
-// are monotonic within the process, as the ULID specification's monotonic
-// mode describes: two identifiers made in the same millisecond keep their
-// creation order, because the second increments the first one's random part.
-// Listings ordered by ID are therefore creation-ordered and stable to page
-// through. Across processes, order is only to the millisecond.
-func NewID() string {
-	mono.Lock()
-	defer mono.Unlock()
-	ms := uint64(time.Now().UnixMilli())
-	if ms <= mono.ms && mono.started {
-		ms = mono.ms // also covers a clock that stepped back
-		if !increment(&mono.entropy) {
-			ms++ // 80 bits exhausted within one millisecond: borrow the next
-			_, _ = rand.Read(mono.entropy[:])
-		}
-	} else {
-		_, _ = rand.Read(mono.entropy[:]) // never fails since Go 1.24
-	}
-	mono.ms, mono.started = ms, true
-	return encode(ms, mono.entropy)
-}
+// 80 bits of entropy) as 26 upper-case Crockford base32 characters.
+// Identifiers are monotonic within the process, as the ULID specification's
+// monotonic mode describes: within one millisecond the entropy is not fresh
+// but the previous identifier's plus one, so the next identifier is
+// predictable from a neighbour. Identifiers must never be used as secrets or
+// capabilities. Listings ordered by ID are creation-ordered within one
+// process; across processes, order is only to the millisecond.
+func NewID() string { return mono.next(time.Now().UnixMilli()) }
 
-// mono is the state of the monotonic generator behind [NewID].
-var mono struct {
-	sync.Mutex
+// generator is the state of the monotonic generator behind [NewID]; entropy
+// fills the 80 bits and is replaceable in tests.
+type generator struct {
+	mu      sync.Mutex
 	started bool
 	ms      uint64
 	entropy [10]byte
+	fill    func([]byte)
+}
+
+var mono = &generator{fill: func(b []byte) { _, _ = rand.Read(b) }} // never fails since Go 1.24
+
+// next returns the identifier for a clock reading of nowMS milliseconds.
+func (g *generator) next(nowMS int64) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	ms := uint64(nowMS)
+	if g.started && ms <= g.ms {
+		ms = g.ms // also covers a clock that stepped back
+		if !increment(&g.entropy) {
+			ms++ // 80 bits exhausted within one millisecond: borrow the next
+			g.fill(g.entropy[:])
+		}
+	} else {
+		g.fill(g.entropy[:])
+	}
+	g.ms, g.started = ms, true
+	return encode(ms, g.entropy)
 }
 
 // increment adds one to the big-endian number e and reports false on overflow.

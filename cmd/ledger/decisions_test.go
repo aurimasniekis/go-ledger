@@ -32,6 +32,32 @@ func TestAnthropicAdapterNeedsAKey(t *testing.T) {
 	}
 }
 
+// TestOpenRouterAdapterBuilt: an OpenRouter task with a key and a named
+// upstream passes the check; without an upstream the layer refuses it.
+func TestOpenRouterAdapterBuilt(t *testing.T) {
+	var cfg config.Decisions
+	if got := decisionAdapters(cfg); len(got) != 0 {
+		t.Fatalf("adapter built without a key: %v", got)
+	}
+	cfg.Tasks.Categorisation.Timeout, cfg.Tasks.Categorisation.MonthlyRequests, cfg.Tasks.Categorisation.Retries = 30*time.Second, 500, 2
+	cfg.Tasks.Categorisation.Enabled = true
+	cfg.Tasks.Categorisation.Provider = "openrouter"
+	cfg.Tasks.Categorisation.Model = "m"
+	cfg.Providers.OpenRouter.APIKey = "SENTINEL-KEY"
+	cfg.Providers.OpenRouter.AllowedUpstreams = []string{"azure"}
+	got := decisionAdapters(cfg)
+	if len(got) != 1 || got[0].Descriptor().Name != "openrouter" {
+		t.Fatalf("got %v", got)
+	}
+	if err := checkDecisions(cfg); err != nil {
+		t.Fatalf("openrouter with a key and an upstream: %v", err)
+	}
+	cfg.Providers.OpenRouter.AllowedUpstreams = nil
+	if err := checkDecisions(cfg); err == nil || strings.Contains(err.Error(), "SENTINEL-KEY") {
+		t.Fatalf("openrouter without a named upstream: %v", err)
+	}
+}
+
 func TestCheckDecisionsMatchesServe(t *testing.T) {
 	var cfg config.Decisions
 	cfg.Tasks.Categorisation.Timeout, cfg.Tasks.Categorisation.MonthlyRequests, cfg.Tasks.Categorisation.Retries = 30*time.Second, 500, 2

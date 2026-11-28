@@ -87,6 +87,9 @@ type Deps struct {
 	Merchants merchants.Store
 	// MerchantSources describes the merchant-identification sources (ADR-0054).
 	MerchantSources []MerchantSourceInfo
+	// MerchantSourcesFunc, when set, replaces MerchantSources and is read per
+	// request: the remote source is live (ADR-0066 point 16).
+	MerchantSourcesFunc func() []MerchantSourceInfo
 	// Organisation stores categories, labels, buckets and their assignments
 	// (ADR-0053).
 	Organisation organisation.Store
@@ -189,7 +192,12 @@ func RegisterAPI(s *Server, d Deps) {
 	registerMatches(s, d.Matches, d.Organisation)
 	registerMerchants(s, d.Merchants)
 	registerMerchantRecords(s, d.Merchants)
-	registerMerchantSources(s, d.MerchantSources)
+	sources := d.MerchantSourcesFunc
+	if sources == nil {
+		static := d.MerchantSources
+		sources = func() []MerchantSourceInfo { return static }
+	}
+	registerMerchantSources(s, sources)
 	registerOrganisation(s, d.Organisation)
 	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
@@ -197,6 +205,9 @@ func RegisterAPI(s *Server, d Deps) {
 	registerMatching(s, d.Matching)
 	registerRates(s, d.RateCache, d.Now)
 	registerSettings(s, d.Settings)
+	// The base Today is not dead: outlook.Service.Build refuses a nil Today, and
+	// registerOutlook replaces it with the request-pinned zone only when d.Zone
+	// is set. Without a zone function it is the only source of today.
 	registerOutlook(s, outlook.Service{
 		Months:      monthview.Service{Occurrences: d.Occurrences, Payments: d.Payments, Grace: d.Grace, Deferrals: plans},
 		Commitments: d.Commitments, Banks: d.Banks, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: func() (calendar.Date, error) { return todayFn(context.Background()) }, Now: d.Now, BankStaleAfter: d.BankStaleAfter, BankStaleAfterFunc: d.BankStaleAfterFunc,

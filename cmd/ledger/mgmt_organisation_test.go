@@ -296,6 +296,8 @@ func TestCLIOrganisationObjectTypes(t *testing.T) {
 	c.fail(orgTok, 1, "merchants:write", "organisation", "add-label", "merchant", mid, "--label", lbl.ID)
 	c.fail(orgTok, 1, "merchants:write", "organisation", "remove-label", "merchant", mid, "--label", lbl.ID)
 	c.json(orgTok, &a, "organisation", "get", "transaction", txID)
+	c.json(orgTok, &a, "organisation", "add-label", "transaction", txID, "--label", lbl.ID)
+	c.json(orgTok, &a, "organisation", "remove-label", "transaction", txID, "--label", lbl.ID)
 	c.json(adminToken, &a, "organisation", "reset-category", "merchant", mid)
 	if a.Category != nil || len(a.Labels) != 1 {
 		t.Fatalf("merchant reset-category: %+v", a)

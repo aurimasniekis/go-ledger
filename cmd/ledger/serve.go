@@ -23,6 +23,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
+	"github.com/aurimasniekis/go-ledger/internal/domain/fx"
 	domsettings "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 	"github.com/aurimasniekis/go-ledger/internal/health"
 	"github.com/aurimasniekis/go-ledger/internal/httpapi"
@@ -301,13 +302,25 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// Bank connections (B4, ADR-0040) and the background refresh (B6, ADR-0028)
 	// share one engine, so one connection is never refreshed twice at once.
 	facts := bankfacts.New(db, nil).WithAudit(auditLog)
-	enricher, merchantSources, enrichKey, err := buildEnrichment(cfg.Merchants.Enrichment.Remote, parts.merchants, log)
+	remoteCfg, err := enrichmentConfig(settingsSvc.Snapshot())
+	if err != nil {
+		// An unreadable stored key does not stop the server (ADR-0066 point
+		// 12): the remote source stays off and the group shows as failed.
+		remoteCfg.Enabled = false
+		log.Warn("the remote merchant source is off: the stored API key does not open with the configured key-encryption key",
+			"key", enrichmentKey,
+			"recovery", "write it again through the settings API, run \"ledger settings reseal --old-kek-file <path>\" with serve stopped, run \"ledger settings reset merchant_enrichment --host\", or pin it with "+config.EnvName(enrichmentKey))
+	}
+	enricher, merchantSources, enrichKey, err := buildEnrichment(remoteCfg, parts.merchants, log)
 	if err != nil {
 		say(stderr, "ledger: "+err.Error())
 		return 1
 	}
 	redact.Default().Add(enrichKey)
+	enrichLiveState := newEnrichLive(enricher, merchantSources, parts.merchants, log)
+	defer bindEnrichment(settingsSvc, enrichLiveState, log)()
 	parts.enricher, parts.merchantSources = enricher, merchantSources
+	parts.merchantSourcesFunc = enrichLiveState.Sources
 	var enrichRunning atomic.Bool
 	var enrichWG sync.WaitGroup
 	// enrichCtx ends where stop() runs (below), so a pass ends with the servers
@@ -357,11 +370,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		// import is stored; its failure never affects the import (E2).
 		// It runs in the background under the application's context, bounded
 		// by enrichmentBudget, and never delays the refresh.
-		enrichInBackground(enrichCtx, parts.enricher, log, &enrichRunning, &enrichWG)
+		enrichInBackground(enrichCtx, enrichLiveState.Service(), log, &enrichRunning, &enrichWG)
 	}})
 	// One pass at startup also purges remote answers past their retention when
 	// the remote source has been turned off since.
-	enrichInBackground(enrichCtx, parts.enricher, log, &enrichRunning, &enrichWG)
+	enrichInBackground(enrichCtx, enrichLiveState.Service(), log, &enrichRunning, &enrichWG)
 	// The scheduler always exists: banking.refresh.enabled is a runtime
 	// setting, so a switch through the API starts or stops its passes live.
 	bankLive := newBankingLive(cfg.Banking, providerMap(bankProviders))
@@ -383,13 +396,20 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// Exchange rates (FX2, ADR-0046): the service always exists (it serves the
 	// cache); the refresh job exists when rates.enabled, and is idle while no
 	// reporting currency is set.
-	rateSvc, rateJob, err := buildRates(cfg.Rates, parts.reportingCurrency, db, time.Now, log)
+	ratesLiveState, err := newRatesLive(cfg.Rates, func(c config.Rates) (*fx.Service, *fx.RefreshJob, error) {
+		svc, job, err := buildRates(c, parts.reportingCurrency, db, time.Now, log)
+		if job != nil {
+			job.Meter = app
+		}
+		return svc, job, err
+	}, func(svc *fx.Service) { app.SetRatesProvider(svc.HasProvider()) }, log)
 	if err != nil {
 		log.Error("invalid exchange-rate settings", "error", err.Error())
 		_ = ln.Close()
 		return 1
 	}
-	parts.rates = rateSvc
+	defer bindRates(settingsSvc, ratesLiveState, log)()
+	parts.rates = ratesLiveState
 	// Decision providers (L1, ADR-0060): nothing runs them yet (L6), but an
 	// enabled task must be servable, so a misconfiguration stops startup.
 	decisionSvc, err := buildDecisions(cfg.Decisions, db, auditLog, time.Now)
@@ -402,15 +422,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// The rates routes (FX2c, ADR-0048) list the cache and trigger a refresh. The
 	// provider is optional, so its state is reported (status route, metrics)
 	// and never gates readiness.
-	parts.rateCache = &httpapi.RatesDeps{Lister: fxrates.New(db), Policy: rateSvc, Target: parts.reportingCurrency,
-		Interval: cfg.Rates.RefreshInterval, Timeout: parts.convertTimeout, Audit: recorder{db: db, w: auditLog}}
-	if rateJob != nil {
-		rateJob.Meter = app
-		parts.rateCache.Refresher = rateJob
-		// A new reporting currency reaches the job's next cycle, now.
-		reportingLive.onCurrencyChange(rateJob.Retarget)
-	}
-	app.SetRatesProvider(rateSvc.HasProvider())
+	parts.rateCache = &httpapi.RatesDeps{Lister: fxrates.New(db), Policy: ratesLiveState, Target: parts.reportingCurrency,
+		RefresherFunc: ratesLiveState.Refresher, IntervalFunc: ratesLiveState.Interval,
+		Timeout: parts.convertTimeout, Audit: recorder{db: db, w: auditLog}}
+	// A new reporting currency reaches the job's next cycle, now.
+	reportingLive.onCurrencyChange(ratesLiveState.Retarget)
 	parts.settings = settingsSvc
 	registerAPI(srv, auditLog, parts, zone.ZoneFunc(), nil)
 
@@ -482,11 +498,9 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	}
 	// Daily exchange-rate refresh (FX2). It only adds to the cache, stops with
 	// rctx and is waited for before the database closes.
-	var ratesDone chan struct{}
-	switch {
-	case rateJob != nil:
-		ratesDone = make(chan struct{})
-		go func() { defer close(ratesDone); _ = rateJob.Run(rctx) }()
+	ratesLiveState.Start(rctx)
+	switch rateSvc := ratesLiveState.Service(); {
+	case ratesLiveState.Job() != nil:
 		if reportingLive.Currency().IsZero() {
 			// The job runs but stays idle until a reporting currency is set
 			// (through the API, live, or the configuration).
@@ -548,9 +562,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// the database, so it is waited for before the database closes.
 	enrichWG.Wait()
 	decisionWG.Wait()
-	if ratesDone != nil {
-		<-ratesDone
-	}
+	ratesLiveState.Wait()
 	if pulseDone != nil {
 		<-pulseDone
 	}
@@ -617,26 +629,27 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		banks = bankfacts.New(parts.db, nil)
 	}
 	httpapi.RegisterAPI(srv, httpapi.Deps{
-		Users:             parts.users,
-		Commitments:       parts.commitments,
-		Grace:             parts.commitments.Grace(),
-		Occurrences:       parts.commitments.Occurrences(),
-		Payments:          parts.payments,
-		Matches:           parts.matches,
-		Merchants:         parts.merchants,
-		MerchantSources:   parts.merchantSources,
-		Organisation:      parts.organisation,
-		Suggestions:       parts.suggestions,
-		SuggestionActions: parts.suggestionTasks,
-		Alerts:            parts.alerts,
-		Deferrals:         deferralsDep(parts.deferrals),
-		Banking:           parts.banking,
-		Matching:          matching,
-		Audit:             al,
-		Auth:              parts.auth,
-		Tokens:            parts.tokens,
-		OIDC:              parts.oidc,
-		MCP:               parts.mcp,
+		Users:               parts.users,
+		Commitments:         parts.commitments,
+		Grace:               parts.commitments.Grace(),
+		Occurrences:         parts.commitments.Occurrences(),
+		Payments:            parts.payments,
+		Matches:             parts.matches,
+		Merchants:           parts.merchants,
+		MerchantSources:     parts.merchantSources,
+		MerchantSourcesFunc: parts.merchantSourcesFunc,
+		Organisation:        parts.organisation,
+		Suggestions:         parts.suggestions,
+		SuggestionActions:   parts.suggestionTasks,
+		Alerts:              parts.alerts,
+		Deferrals:           deferralsDep(parts.deferrals),
+		Banking:             parts.banking,
+		Matching:            matching,
+		Audit:               al,
+		Auth:                parts.auth,
+		Tokens:              parts.tokens,
+		OIDC:                parts.oidc,
+		MCP:                 parts.mcp,
 		// The outlook (ADR-0044) reads stored bank facts. Rates is the cached
 		// rate service (FX2, ADR-0046); without one only amounts already in
 		// the reporting currency convert and the rest are excluded and
