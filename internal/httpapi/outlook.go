@@ -295,13 +295,23 @@ func toOutlookJSON(o outlook.Outlook, balancesAllowed, balancesAvailable bool, n
 
 // registerOutlook registers GET /outlook (task FX3, ADR-0044). It needs
 // commitments:read like the monthly view it builds on; balances are added
-// only for a caller that also holds connections:read. reporting is the
-// default currency of the converted aggregate (zero: none unless asked).
-func registerOutlook(s *Server, svc outlook.Service, reporting money.Currency, now func() time.Time) {
+// only for a caller that also holds connections:read. reporting returns the
+// default currency of the converted aggregate (zero or nil: none unless
+// asked); it is read per request, as the currency can change while the
+// server runs (ADR-0066 point 16).
+func registerOutlook(s *Server, base outlook.Service, zone calendar.ZoneFunc, reporting func() money.Currency, now func() time.Time) {
 	if now == nil {
 		now = time.Now
 	}
 	s.HandleAPI("GET "+OutlookPath, Requires(grantCommitmentsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// One zone for the whole outlook: the one in force when the request
+		// started (ADR-0066 point 6a).
+		svc := base
+		if zone != nil {
+			z := zone.In(r.Context())
+			svc.Zone = z
+			svc.Today = func() (calendar.Date, error) { return todayIn(z, now) }
+		}
 		q := r.URL.Query()
 		for k := range q {
 			if k != "through" && k != "currency" && k != "bucket" {
@@ -309,7 +319,11 @@ func registerOutlook(s *Server, svc outlook.Service, reporting money.Currency, n
 				return
 			}
 		}
-		req := outlook.Request{Currency: reporting}
+		// The reporting currency in force now (ADR-0066 point 16).
+		req := outlook.Request{}
+		if reporting != nil {
+			req.Currency = reporting()
+		}
 		if raw, ok := q["through"]; ok {
 			if len(raw) != 1 {
 				WriteError(w, r, Validation("through", "through may be given once, such as through=2026-12"))

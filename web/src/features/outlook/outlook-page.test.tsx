@@ -95,6 +95,23 @@ describe('Outlook page', () => {
     expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('outstanding principal of it')
   })
 
+  it('says two missed plans with only fees unpaid have no outstanding principal, keeping the server zero', async () => {
+    const base = outlook()
+    const feesOnly = outlook({
+      currencies: [
+        { ...base.currencies[0]!, planned_outflows: { total: eur('10.00'), deferred_in: eur('0.00'), deferred_beyond: eur('0.00'), adjustments: eur('10.00'), missed_count: 2, missed_outstanding: eur('0.00') } },
+        { ...base.currencies[1]!, planned_outflows: { total: gbp('0.00'), deferred_in: gbp('0.00'), deferred_beyond: gbp('0.00'), adjustments: gbp('0.00') } },
+      ],
+    })
+    responder = () => ({ status: 200, json: feesOnly })
+    renderApp('/outlook')
+    const e = within(await screen.findByTestId('outlook-EUR'))
+    expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('2 plans missed')
+    expect(e.getByTestId('outlook-planned-missed').nextElementSibling).toHaveTextContent('0.00 EUR')
+    expect(e.getByTestId('outlook-planned-missed-hint')).toHaveTextContent('No principal is outstanding: only planned fees are unpaid.')
+    expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('outstanding principal of them')
+  })
+
   it('shows planned outflows beside, never instead of, what is still due: deferred in, deferred beyond and fees in words', async () => {
     const base = outlook()
     const withPlans = outlook({

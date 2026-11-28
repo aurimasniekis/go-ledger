@@ -3938,8 +3938,9 @@ paths:
       summary: Get a settings group
       description: |
         The effective values of the group, with the version (also in ETag),
-        the source of every member (default, api, or the configuration layer
-        flag, environment, dotenv, yaml or file), the pinned members and the
+        the source of every member (default, api, captured for the reporting
+        zone captured at the first start, or the configuration layer flag,
+        environment, dotenv, yaml or file), the pinned members and the
         apply state. Precedence of a member's value, highest first: flags,
         environment, .env file, YAML file, the value stored through this API,
         the built-in default. A group always exists: until it is first written
@@ -3986,11 +3987,18 @@ paths:
         is pinned: 409 setting_pinned names the keys and layers, never a value.
         Read-only members (version aside) are 400. Until the sign-in gate and
         sealed secrets land (task S2), every sensitive member and every secret
-        is refused as not writable through the API yet (400), and so is the
-        reporting zone until task S3 (reclassification, code
-        reclassification_required). After the commit the group's component
-        is notified; a failure to apply does not roll the setting back and is
-        reported in apply_state. Groups of the `integrations` grant also need
+        is refused as not writable through the API yet (400). A patch that
+        changes the effective reporting zone (setting `timezone`, or setting it
+        to null so the captured zone comes back) reclassifies due dates and
+        monthly views: it is refused with 409 reclassification_required,
+        naming the current and the resulting zone in `reclassification`,
+        unless it carries the write-only member `reclassify: true` (reporting
+        group only, never stored or returned). The accepted change is audited
+        as settings.reporting_timezone_changed (from, to) with the caller's
+        identity, in the write's transaction, and applies from the next
+        request. After the commit the group's component is notified; a
+        failure to apply does not roll the setting back and is reported in
+        apply_state. Groups of the `integrations` grant also need
         integrations:write.
       tags: [settings]
       parameters:
@@ -4012,7 +4020,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SettingsGroup"
         "409":
-          description: "Code `version_conflict` (stale version, with the current representation), `setting_pinned` (a named key is set by a configuration layer), `secret_unreadable` (a stored integration secret does not open with the current key; task S2) or `reclassification_required` (a zone change without reclassify: true; task S3)."
+          description: "Code `version_conflict` (stale version, with the current representation), `setting_pinned` (a named key is set by a configuration layer), `secret_unreadable` (a stored integration secret does not open with the current key; task S2) or `reclassification_required` (a reporting zone change without reclassify: true, with `reclassification` naming the zones)."
           content:
             application/json:
               schema:
@@ -4030,10 +4038,20 @@ paths:
         again when the pin goes away. Needs If-Match. A group without a stored
         row changes nothing and keeps version 1. Audited as settings.reset
         (group and member names). The same gates as PATCH apply to stored
-        sensitive members. The group stays: it always exists for the API.
+        sensitive members. A reset of the reporting group that removes an API
+        zone differing from the captured zone is a reclassification: it needs
+        the optional body `{"reclassify": true}` (else 409
+        reclassification_required) and is audited like a PATCH that changes
+        the zone. The group stays: it always exists for the API.
       tags: [settings]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsResetRequest"
       responses:
         "200":
           description: The group after the reset.
@@ -5823,7 +5841,7 @@ paths:
       summary: List in-app alerts
       description: |
         Alerts Ledger raised itself (task L6c, ADR-0065): a bank consent about to expire, a commitment whose amount changed, an overdue
-        occurrence with no matching payment. Oldest first (ID order). state shows whether an alert is open, dismissed (a person closed it
+        occurrence with no matching payment. Oldest first (ID order; IDs made by one Ledger process keep their creation order even within one millisecond, so the order is stable to page through). state shows whether an alert is open, dismissed (a person closed it
         and it stays closed) or resolved (the condition stopped holding). message is Ledger's own wording of the facts; model_text is
         optional extra wording a model wrote, labelled with its provider and model, never a replacement.
       tags: [decisions]
@@ -7773,7 +7791,20 @@ components:
       properties:
         version:
           $ref: "#/components/schemas/Version"
+        reclassify:
+          type: boolean
+          writeOnly: true
+          description: Reporting group only. Confirms a change of the effective reporting zone, which reclassifies due dates and monthly views (ADR-0066 point 6a). Never stored or returned.
       additionalProperties: true
+    SettingsResetRequest:
+      type: object
+      additionalProperties: false
+      description: Optional body of a settings group reset.
+      properties:
+        reclassify:
+          type: boolean
+          writeOnly: true
+          description: Reporting group only. Confirms that the reset removes an API zone differing from the captured zone, which reclassifies due dates and monthly views.
     DeploymentSetting:
       type: object
       required: [key, source]
@@ -7798,10 +7829,10 @@ components:
           properties:
             "timezone":
               type: string
-              description: "Configuration key `reporting.timezone`. Changing the zone reclassifies dates: refused until task S3 adds the explicit reclassify rule."
+              description: "Configuration key `reporting.timezone`. The effective IANA zone: the configured one (pinned), else the one set through this API (source api), else the zone captured at the first start (source captured). Changing it reclassifies due dates and monthly views, so a write that changes it needs reclassify: true (409 reclassification_required otherwise). It applies from the next request."
             "currency":
               type: string
-              description: "Configuration key `reporting.currency`."
+              description: "Configuration key `reporting.currency`. The outlook's default converted currency and the rate refresh target; a change applies from the next request and the next refresh cycle."
     SettingsBanking:
       description: |
         Runtime settings group `banking` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
@@ -8972,6 +9003,8 @@ components:
           type: string
         reconciliation:
           $ref: "#/components/schemas/Reconciliation"
+        reclassification:
+          $ref: "#/components/schemas/Reclassification"
     ModelRef:
       type: object
       description: The provider and model that said something.
@@ -9112,6 +9145,20 @@ components:
         current:
           type: object
           description: The object as it is now, when the caller may read it.
+    Reclassification:
+      type: object
+      description: Sent with reclassification_required (409, ADR-0066 point 6a). The write would change the reporting time zone, which reclassifies due dates and monthly views; repeat it with reclassify true to confirm. Zone names are IANA names; current is empty only when no zone is known.
+      required: [key, current, resulting]
+      properties:
+        key:
+          type: string
+          description: The configuration key, reporting.timezone.
+        current:
+          type: string
+          description: The zone in force now.
+        resulting:
+          type: string
+          description: The zone the write would put in force.
   responses:
     Error:
       description: An error. 405 responses carry Allow; 409 conflicts carry ETag and reconciliation.

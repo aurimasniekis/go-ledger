@@ -35,15 +35,18 @@ func matchingRun(m *mgmt, _ context.Context, args []string) int {
 
 // newMatcher builds the automatic payment-matching engine (task X2,
 // ADR-0039) on the match store. The engine's store always derives payment facts
-// in the reporting zone, whatever the caller passed: WithZone copies, so ms is
-// left as it was. Today is the current date in the reporting zone; a run
-// requested through the API is audited through al. now defaults to time.Now.
-func newMatcher(db *store.DB, al store.AuditWriter, ms *matchstore.Store, zone calendar.Zone, now func() time.Time, log *slog.Logger) *automatch.Engine {
+// in the reporting zone, whatever the caller passed: WithZoneFunc copies, so
+// ms is left as it was. The zone can change while the server runs (ADR-0066
+// point 6a), so the store and Today ask zone for it per operation; a caller
+// pins one zone for a whole run with [calendar.WithZone]. Today is the current
+// date in the reporting zone; a run requested through the API is audited
+// through al. now defaults to time.Now.
+func newMatcher(db *store.DB, al store.AuditWriter, ms *matchstore.Store, zone calendar.ZoneFunc, now func() time.Time, log *slog.Logger) *automatch.Engine {
 	if now == nil {
 		now = time.Now
 	}
-	return automatch.New(ms.WithZone(zone), automatch.Options{
-		Today:    func() (calendar.Date, error) { return zone.Today(now()) },
+	return automatch.New(ms.WithZoneFunc(zone), automatch.Options{
+		Today:    func() (calendar.Date, error) { return zone().Today(now()) },
 		Now:      now,
 		Log:      log,
 		Recorder: recorder{db: db, w: al},

@@ -50,8 +50,8 @@ type Member struct {
 	// Secret marks a write-only secret (point 12). It is never part of a
 	// representation and never kept in the stored JSON document.
 	Secret bool
-	// Reclassifies marks the reporting zone: changing it needs an explicit
-	// reclassification (point 6a, task S3). Until then it is refused.
+	// Reclassifies marks the reporting zone: a write that changes its
+	// effective value needs an explicit reclassification (point 6a).
 	Reclassifies bool
 }
 

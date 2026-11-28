@@ -887,7 +887,7 @@ func TestRecoverySignInAndUnlinkCommands(t *testing.T) {
 	log, _ := logging.New(logBuf, "debug", "json", redact.New())
 	srv := httpapi.New(config.HTTP{MaxBodyBytes: 1 << 16, ShutdownTimeout: time.Second}, log,
 		httpapi.WithAuthenticators(httpapi.NewSessionAuth(parts.auth)), httpapi.WithRecentAuth(parts.auth.Recent))
-	registerAPI(srv, al, parts, calendar.MustLoadZone("UTC"), clk.now)
+	registerAPI(srv, al, parts, calendar.FixedZone(calendar.MustLoadZone("UTC")), clk.now)
 	get := func(uri string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", uri, nil)
 		w := httptest.NewRecorder()
