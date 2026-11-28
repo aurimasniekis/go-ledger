@@ -168,17 +168,23 @@ type MerchantSourceInfo struct {
 }
 
 // registerMerchantSources registers GET /api/v1/merchants/sources.
-func registerMerchantSources(s *Server, infos []MerchantSourceInfo) {
-	if infos == nil {
-		infos = []MerchantSourceInfo{}
-	}
-	for i := range infos {
-		if infos[i].SendsOffMachine == nil {
-			infos[i].SendsOffMachine = []string{}
-		}
-	}
+// infos returns the sources in force; the remote source can be switched while
+// the server runs (the merchant_enrichment settings group, ADR-0066).
+func registerMerchantSources(s *Server, infos func() []MerchantSourceInfo) {
 	s.HandleAPI("GET "+MerchantsPath+"/sources", Requires(grantMerchantsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		WriteJSON(w, http.StatusOK, map[string]any{"sources": infos})
+		var list []MerchantSourceInfo
+		if infos != nil {
+			list = append(list, infos()...)
+		}
+		if list == nil {
+			list = []MerchantSourceInfo{}
+		}
+		for i := range list {
+			if list[i].SendsOffMachine == nil {
+				list[i].SendsOffMachine = []string{}
+			}
+		}
+		WriteJSON(w, http.StatusOK, map[string]any{"sources": list})
 	}))
 }
 
