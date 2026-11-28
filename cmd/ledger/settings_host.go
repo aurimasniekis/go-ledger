@@ -117,6 +117,9 @@ type hostSettings struct {
 func openHostSettings(ctx context.Context, fl *config.Flags, stderr io.Writer, env opsEnv, cmd string) (*hostSettings, int) {
 	opts := fl.Options()
 	opts.LookupEnv, opts.ReadFile, opts.Environ = env.Options.LookupEnv, env.Options.ReadFile, env.Options.Environ
+	// As in ledger serve, a runtime setting's validation waits for the stored
+	// layer, which these commands judge with it.
+	opts.Defer = runtimeKey
 	res, err := config.Load(opts)
 	if err != nil {
 		var ce *config.Error

@@ -195,10 +195,11 @@ func runAuth(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	fl := config.RegisterFlags(fs)
 	create := fs.String("create", "", "create the user with this role (administrator or read-only) when it does not exist")
-	cfg, code := loadDBConfig(fs, fl, args[1:], stderr, env)
-	if cfg == nil {
+	res, code := loadDBResult(fs, fl, args[1:], stderr, env)
+	if res == nil {
 		return code
 	}
+	cfg := &res.Config
 	if fs.NArg() != 1 {
 		say(stderr, setPasswordUsage)
 		return 2
@@ -223,10 +224,6 @@ func runAuth(args []string, stdout, stderr io.Writer, env opsEnv) int {
 		say(stderr, "ledger auth: no password on standard input")
 		return 1
 	}
-	if err := authConfig(cfg.Auth).Policy.Check(password); err != nil {
-		say(stderr, "ledger auth: "+err.Error())
-		return 1
-	}
 	if err := ensureDir(cfg.Database.Path); err != nil {
 		say(stderr, "ledger auth: "+err.Error())
 		return 1
@@ -245,7 +242,14 @@ func runAuth(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	defer func() { _ = db.Close() }()
 	al := store.NewAuditLog(db)
-	parts, err := buildAPI(db, al, cfg.Auth, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
+	// The password policy in force includes a minimum length set through the
+	// settings API.
+	authCfg := hostAuth(ctx, db, res)
+	if err := authConfig(authCfg).Policy.Check(password); err != nil {
+		say(stderr, "ledger auth: "+err.Error())
+		return 1
+	}
+	parts, err := buildAPI(db, al, authCfg, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
 	if err != nil {
 		say(stderr, "ledger auth: "+err.Error())
 		return 1
@@ -286,10 +290,11 @@ func runReset2FA(args []string, stdout, stderr io.Writer, env opsEnv) int {
 		fs.PrintDefaults()
 	}
 	fl := config.RegisterFlags(fs)
-	cfg, code := loadDBConfig(fs, fl, args, stderr, env)
-	if cfg == nil {
+	res, code := loadDBResult(fs, fl, args, stderr, env)
+	if res == nil {
 		return code
 	}
+	cfg := &res.Config
 	if fs.NArg() != 1 {
 		say(stderr, reset2FAUsage)
 		return 2
@@ -313,7 +318,7 @@ func runReset2FA(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	defer func() { _ = db.Close() }()
 	al := store.NewAuditLog(db)
-	parts, err := buildAPI(db, al, cfg.Auth, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
+	parts, err := buildAPI(db, al, hostAuth(ctx, db, res), cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
 	if err != nil {
 		say(stderr, "ledger auth: "+err.Error())
 		return 1

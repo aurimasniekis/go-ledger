@@ -73,10 +73,11 @@ func hostCommand(name, usage string, args []string, stderr io.Writer, env opsEnv
 	if extra != nil {
 		extra(fs)
 	}
-	cfg, code = loadDBConfig(fs, fl, args, stderr, env)
-	if cfg == nil {
+	res, code := loadDBResult(fs, fl, args, stderr, env)
+	if res == nil {
 		return apiParts{}, nil, nil, auth.Credential{}, nil, code
 	}
+	cfg = &res.Config
 	if fs.NArg() != 1 {
 		say(stderr, usage)
 		return apiParts{}, nil, nil, auth.Credential{}, nil, 2
@@ -100,7 +101,13 @@ func hostCommand(name, usage string, args []string, stderr io.Writer, env opsEnv
 	}
 	done = func() { _ = db.Close(); _ = lock.Close() }
 	al := store.NewAuditLog(db)
-	parts, err = buildAPI(db, al, cfg.Auth, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
+	// The effective sign-in configuration, with what the settings API stored
+	// (the recovery link's address uses the effective redirect URL).
+	authCfg := hostAuth(ctx, db, res)
+	eff := res.Config
+	eff.Auth = authCfg
+	cfg = &eff
+	parts, err = buildAPI(db, al, authCfg, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
 	if err == nil {
 		cred, err = authstore.New(db, al).CredentialByUsername(ctx, strings.ToLower(username))
 		if errors.Is(err, resource.ErrNotFound) {

@@ -171,3 +171,62 @@ func TestServeUsesTheStoredOIDCSecretForConfiguredOIDC(t *testing.T) {
 		t.Fatalf("logs:\n%s", s.logs.String())
 	}
 }
+
+// The host commands, the way back included, read the stored settings layer
+// like ledger serve: "ledger auth recovery-sign-in" works with password
+// sign-in disabled in the environment and single sign-on configured only
+// through the API (its link uses the stored redirect URL) or with OIDC
+// enabled in the environment and its secret stored; "set-password" applies a
+// minimum length set through the API; "config check" accepts a configuration
+// that the stored layer completes and refuses one nothing completes.
+func TestHostCommandsReadTheStoredLayer(t *testing.T) {
+	op := oidctest.New(t)
+	dbPath := filepath.Join(t.TempDir(), "ledger.db")
+	seedServeDB(t, dbPath, map[string]map[string]json.RawMessage{"oidc": oidcStored(op)},
+		map[string]map[string]json.RawMessage{"auth": {"password.min_length": json.RawMessage("40")}})
+	run := func(vars map[string]string, stdin string, args ...string) (int, string, string) {
+		all := map[string]string{"LEDGER_DATABASE_PATH": dbPath, "LEDGER_KEK_VALUE": cmdSentinel}
+		for k, v := range vars {
+			all[k] = v
+		}
+		var out, errb bytes.Buffer
+		code := runAuth(args, &out, &errb, opsEnv{Stdin: strings.NewReader(stdin),
+			Options: config.Options{LookupEnv: func(k string) (string, bool) { v, ok := all[k]; return v, ok }, Environ: func() []string { return nil }}})
+		return code, out.String(), errb.String()
+	}
+	off := map[string]string{"LEDGER_AUTH_PASSWORD_ENABLED": "false"}
+	code, stdout, stderr := run(off, "", "recovery-sign-in", "owner")
+	if code != 0 || !strings.Contains(stdout, "https://ledger.example.com/api/v1/auth/recovery-sign-in?token=") {
+		t.Fatalf("recovery-sign-in, passwords off in the environment: %d %q %s", code, stdout, stderr)
+	}
+	if code, _, stderr := run(off, testPassword+"\n", "set-password", "owner"); code != 1 || !strings.Contains(stderr, "40") {
+		t.Fatalf("set-password under a stored minimum of 40: %d %s", code, stderr)
+	}
+	if strings.Contains(stdout+stderr, oidctest.ClientSecret) {
+		t.Fatal("the client secret leaked")
+	}
+	// OIDC enabled in the environment, its secret stored only: a second
+	// database with just the secret.
+	dbPath = filepath.Join(t.TempDir(), "ledger2.db")
+	seedServeDB(t, dbPath, map[string]map[string]json.RawMessage{"oidc": {"client_secret": jsonRaw(oidctest.ClientSecret)}})
+	envOIDC := map[string]string{"LEDGER_AUTH_OIDC_ENABLED": "true", "LEDGER_AUTH_OIDC_ISSUER": op.Issuer,
+		"LEDGER_AUTH_OIDC_CLIENT_ID": oidctest.ClientID, "LEDGER_AUTH_OIDC_REDIRECT_URL": oidcRedirect}
+	if code, stdout, stderr := run(envOIDC, "", "recovery-sign-in", "owner"); code != 0 || !strings.Contains(stdout, "?token=") {
+		t.Fatalf("recovery-sign-in, OIDC in the environment: %d %q %s", code, stdout, stderr)
+	}
+	check := func(db string) (int, string) {
+		all := map[string]string{"LEDGER_DATABASE_PATH": db, "LEDGER_KEK_VALUE": cmdSentinel}
+		for k, v := range envOIDC {
+			all[k] = v
+		}
+		var out, errb bytes.Buffer
+		code := runConfig([]string{"check"}, &out, &errb, testOpts(all, nil))
+		return code, out.String() + errb.String()
+	}
+	if code, out := check(dbPath); code != 0 || strings.Contains(out, oidctest.ClientSecret) {
+		t.Fatalf("config check with the stored secret: %d %s", code, out)
+	}
+	if code, out := check(filepath.Join(t.TempDir(), "none.db")); code != 1 || !strings.Contains(out, "auth.oidc.client_secret") {
+		t.Fatalf("config check without a stored secret: %d %s", code, out)
+	}
+}
