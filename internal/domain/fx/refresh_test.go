@@ -277,6 +277,39 @@ func TestRequestRecordsASuccessEvenWhenTheCallerLeavesAfterIt(t *testing.T) {
 	}
 }
 
+// The scheduled loop has the same rule as a manual request: a run that
+// succeeded is stored and metered even when ctx ends as it finishes, and Run
+// still returns ctx.Err(). The cancel comes from the job clock's finish read,
+// after both provider calls, as in the manual test above.
+func TestScheduledRunRecordsASuccessEvenWhenCancelledAsItFinishes(t *testing.T) {
+	e := newJobEnv(t, "USD", "GBP")
+	spy := &meterSpy{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	e.job.Meter = spy
+	e.job.Now = func() time.Time {
+		if len(e.prov.Calls()) == 2 {
+			cancel()
+		}
+		return *e.clock
+	}
+	done := make(chan error, 1)
+	go func() { done <- e.job.Run(ctx) }()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run = %v, want context.Canceled", err)
+	}
+	last, ok := e.job.Last()
+	if !ok || last.Trigger != fx.TriggerScheduled || last.Outcome != fx.RunSucceeded || last.Refreshed != 2 {
+		t.Fatalf("status not recorded: %+v, %v", last, ok)
+	}
+	if !e.job.LastSuccess().Equal(*e.clock) {
+		t.Errorf("last success = %v, want %v", e.job.LastSuccess(), *e.clock)
+	}
+	if len(spy.runs) != 1 || spy.runs[0] != "scheduled/success" {
+		t.Errorf("metered %v", spy.runs)
+	}
+}
+
 func TestRequestTimeoutIsAFailedRun(t *testing.T) {
 	e := newJobEnv(t, "USD")
 	e.prov.Hold()
