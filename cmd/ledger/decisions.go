@@ -9,15 +9,31 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
+	"github.com/aurimasniekis/go-ledger/internal/providers/openrouter"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
 	organisationstore "github.com/aurimasniekis/go-ledger/internal/store/organisation"
 )
 
 // decisionAdapters are the decision-provider adapters built into this
-// version (internal/providers). None yet: OpenRouter, OpenAI, Anthropic and
-// TypeSafe are tasks L2 to L5. Each returns nil when its key is unset.
-var decisionAdapters = func(config.Decisions) []decisions.Provider { return nil }
+// version (internal/providers): OpenRouter (L2). OpenAI, Anthropic and
+// TypeSafe are tasks L3 to L5. An adapter is left out when its key is unset
+// (configuration validation already requires one for an enabled task).
+var decisionAdapters = func(cfg config.Decisions) []decisions.Provider {
+	var out []decisions.Provider
+	if cfg.APIKey("openrouter") != "" {
+		if c, err := openrouter.New(openrouter.Options{Key: openRouterKey(cfg)}); err == nil {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// openRouterKey is the one place the OpenRouter key is looked up: today the
+// configuration's environment or file secret, later sealed storage (ADR-0066).
+func openRouterKey(cfg config.Decisions) openrouter.KeyFunc {
+	return openrouter.StaticKey(cfg.APIKey("openrouter"))
+}
 
 // decisionProviderNames lists the providers whose key may be configured.
 var decisionProviderNames = []string{"openrouter", "openai", "anthropic", "typesafe"}
@@ -36,7 +52,7 @@ func checkDecisions(cfg config.Decisions) error {
 		descs = append(descs, p.Descriptor())
 	}
 	if ps := decisions.ValidateConfig(dc, descs); len(ps) > 0 {
-		return fmt.Errorf("%w (this version has no decision-provider adapters yet; switch the decisions.tasks.* off)", &decisions.ConfigError{Problems: ps})
+		return fmt.Errorf("%w (this version's decision-provider adapters: openrouter; use one of them or switch the decisions.tasks.* off)", &decisions.ConfigError{Problems: ps})
 	}
 	return nil
 }
@@ -56,7 +72,7 @@ func buildDecisions(cfg config.Decisions, db *store.DB, aw store.AuditWriter, no
 	st := decstore.New(db, aw, now, nil)
 	svc, err := decisions.New(dc, decisionAdapters(cfg), decisions.Deps{Consents: st, Usage: st, Suggestions: st, Now: now})
 	if err != nil {
-		return nil, fmt.Errorf("%w (this version has no decision-provider adapters yet; switch the decisions.tasks.* off)", err)
+		return nil, fmt.Errorf("%w (this version's decision-provider adapters: openrouter; use one of them or switch the decisions.tasks.* off)", err)
 	}
 	return svc, nil
 }
