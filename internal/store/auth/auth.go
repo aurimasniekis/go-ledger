@@ -117,12 +117,12 @@ func (s *Store) SetPassword(ctx context.Context, userID, hash, keep string, at t
 	return ended, err
 }
 
-const sessionColumns = "id, user_id, token_hash, created_at, last_seen_at, authenticated_at, expires_at, user_agent, address, method"
+const sessionColumns = "id, user_id, token_hash, created_at, last_seen_at, authenticated_at, expires_at, user_agent, address, method, authenticated_method"
 
 func scanSession(row interface{ Scan(...any) error }) (auth.Session, error) {
 	var x auth.Session
 	var created, seen, authed, expires store.Timestamp
-	if err := row.Scan(&x.ID, &x.UserID, &x.TokenHash, &created, &seen, &authed, &expires, &x.UserAgent, &x.Address, &x.Method); err != nil {
+	if err := row.Scan(&x.ID, &x.UserID, &x.TokenHash, &created, &seen, &authed, &expires, &x.UserAgent, &x.Address, &x.Method, &x.AuthMethod); err != nil {
 		return auth.Session{}, err
 	}
 	x.CreatedAt, x.LastSeenAt, x.AuthenticatedAt, x.ExpiresAt = created.Time, seen.Time, authed.Time, expires.Time
@@ -136,9 +136,13 @@ func (s *Store) CreateSession(ctx context.Context, x auth.Session, events ...aud
 		if method == "" {
 			method = auth.SessionMethodPassword
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO sessions ("+sessionColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		authMethod := x.AuthMethod
+		if authMethod == "" {
+			authMethod = method
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO sessions ("+sessionColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			x.ID, x.UserID, x.TokenHash, store.Timestamp{Time: x.CreatedAt}, store.Timestamp{Time: x.LastSeenAt},
-			store.Timestamp{Time: x.AuthenticatedAt}, store.Timestamp{Time: x.ExpiresAt}, x.UserAgent, x.Address, method); err != nil {
+			store.Timestamp{Time: x.AuthenticatedAt}, store.Timestamp{Time: x.ExpiresAt}, x.UserAgent, x.Address, method, authMethod); err != nil {
 			return fmt.Errorf("store: create session: %w", err)
 		}
 		return s.writeEvents(ctx, tx, events)
@@ -159,9 +163,9 @@ func (s *Store) SessionByTokenHash(ctx context.Context, tokenHash string) (auth.
 	return x, err
 }
 
-func (s *Store) updateSession(ctx context.Context, set string, id string, at time.Time, events []audit.Event) error {
+func (s *Store) updateSession(ctx context.Context, set string, id string, events []audit.Event, args ...any) error {
 	return s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, "UPDATE sessions SET "+set+" WHERE id = ?", store.Timestamp{Time: at}, id)
+		res, err := tx.ExecContext(ctx, "UPDATE sessions SET "+set+" WHERE id = ?", append(args, id)...)
 		if err != nil {
 			return err
 		}
@@ -177,15 +181,17 @@ func (s *Store) updateSession(ctx context.Context, set string, id string, at tim
 // TouchSession records use of the session. A session deleted meanwhile is
 // not an error: the next request will not find it.
 func (s *Store) TouchSession(ctx context.Context, id string, at time.Time) error {
-	if err := s.updateSession(ctx, "last_seen_at = ?", id, at, nil); err != nil && !errors.Is(err, resource.ErrNotFound) {
+	if err := s.updateSession(ctx, "last_seen_at = ?", id, nil, store.Timestamp{Time: at}); err != nil && !errors.Is(err, resource.ErrNotFound) {
 		return err
 	}
 	return nil
 }
 
-// MarkAuthenticated records a fresh password check on the session.
-func (s *Store) MarkAuthenticated(ctx context.Context, id string, at time.Time, events ...audit.Event) error {
-	return s.updateSession(ctx, "authenticated_at = ?", id, at, events)
+// MarkAuthenticated records a fresh authentication of the session and its
+// method (password or oidc), so the method of the most recent authentication
+// is known (ADR-0066 point 19a).
+func (s *Store) MarkAuthenticated(ctx context.Context, id string, at time.Time, method string, events ...audit.Event) error {
+	return s.updateSession(ctx, "authenticated_at = ?, authenticated_method = ?", id, events, store.Timestamp{Time: at}, method)
 }
 
 // ListSessions returns the user's sessions, newest first.

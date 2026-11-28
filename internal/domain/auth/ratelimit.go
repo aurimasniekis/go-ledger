@@ -69,6 +69,19 @@ func (l *Limiter) prune(a *attempts, now time.Time) {
 	}
 }
 
+// SetLimit changes the limit in force (ADR-0066 point 16). Failures already
+// counted are kept and judged by the new limit from the next attempt: a lower
+// Max can block a key at once, a shorter Window forgets older failures
+// sooner. A Max below 1 is treated as 1, as in [NewLimiter].
+func (l *Limiter) SetLimit(lim Limit) {
+	if lim.Max < 1 {
+		lim.Max = 1
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.limit = lim
+}
+
 // Begin reserves an attempt for key, unless the failures in the window and
 // the attempts in flight already reach the limit. Then it reserves nothing
 // and reports blocked: retryAfter is when the oldest counted failure leaves

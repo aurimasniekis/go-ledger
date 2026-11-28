@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -117,6 +118,12 @@ type Session struct {
 	// a second factor when the user has one), [SessionMethodOIDC] or
 	// [SessionMethodRecovery].
 	Method string
+	// AuthMethod is how the session last authenticated, at AuthenticatedAt:
+	// the sign-in's method, or the method of the latest re-authentication
+	// ([SessionMethodPassword] or [SessionMethodOIDC]). The usable-OIDC check
+	// of a write that leaves password sign-in disabled reads it (ADR-0066
+	// point 19a). Empty means Method.
+	AuthMethod string
 }
 
 // How a session was started.
@@ -125,6 +132,24 @@ const (
 	SessionMethodOIDC     = "oidc"
 	SessionMethodRecovery = "recovery"
 )
+
+// expiresUnder is when the session ends under the absolute timeout abs in
+// force: its issued expiry, or earlier when abs was shortened since
+// (ADR-0066 point 16). A longer abs never extends it.
+func (s Session) expiresUnder(abs time.Duration) time.Time {
+	if t := s.CreatedAt.Add(abs); t.Before(s.ExpiresAt) {
+		return t
+	}
+	return s.ExpiresAt
+}
+
+// lastMethod is how the session last authenticated.
+func (s Session) lastMethod() string {
+	if s.AuthMethod != "" {
+		return s.AuthMethod
+	}
+	return s.Method
+}
 
 // IdleExpiresAt is when the session ends if it is not used again.
 func (s Session) IdleExpiresAt(idle time.Duration) time.Time {
@@ -166,7 +191,9 @@ type Store interface {
 	// SessionByTokenHash returns resource.ErrNotFound for no such session.
 	SessionByTokenHash(ctx context.Context, tokenHash string) (Session, error)
 	TouchSession(ctx context.Context, id string, at time.Time) error
-	MarkAuthenticated(ctx context.Context, id string, at time.Time, events ...audit.Event) error
+	// MarkAuthenticated records a fresh authentication of the session at at,
+	// by method ([SessionMethodPassword] or [SessionMethodOIDC]).
+	MarkAuthenticated(ctx context.Context, id string, at time.Time, method string, events ...audit.Event) error
 	// ListSessions returns the user's sessions, newest first.
 	ListSessions(ctx context.Context, userID string) ([]Session, error)
 	// DeleteSession deletes session id of userID: resource.ErrNotFound when the
@@ -206,7 +233,10 @@ func (e *RateLimitedError) Error() string {
 
 // Service implements sign-in, sessions and re-authentication.
 type Service struct {
-	cfg        Config
+	// cfg is the policy in force. It changes while the server runs
+	// ([Service.Apply], ADR-0066 point 16): every operation reads it when it
+	// needs it.
+	cfg        atomic.Pointer[Config]
 	store      Store
 	principals Principals
 	hasher     Hasher
@@ -268,13 +298,39 @@ func NewService(cfg Config, st Store, principals Principals, hasher Hasher, rec 
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg, store: st, principals: principals, hasher: hasher, rec: rec, now: o.Now, newID: o.NewID, log: o.Logger,
+	s := &Service{store: st, principals: principals, hasher: hasher, rec: rec, now: o.Now, newID: o.NewID, log: o.Logger,
 		accounts: NewLimiter(cfg.AccountLimit, DefaultLimiterKeys, o.Now), addresses: NewLimiter(cfg.AddressLimit, DefaultLimiterKeys, o.Now),
-		sealer: o.Sealer, users: o.Users, dummy: dummy}, nil
+		sealer: o.Sealer, users: o.Users, dummy: dummy}
+	s.cfg.Store(&cfg)
+	return s, nil
 }
 
-// Config returns the policy.
-func (s *Service) Config() Config { return s.cfg }
+// Config returns the policy in force.
+func (s *Service) Config() Config { return *s.cfg.Load() }
+
+// conf is [Service.Config] for the package's own reads.
+func (s *Service) conf() *Config { return s.cfg.Load() }
+
+// Apply puts a new policy in force without a restart (ADR-0066 point 16): the
+// sign-in limits, session timeouts, re-authentication window, password
+// policy, required second factor and the single-sign-on policy apply from the
+// next request. Counted failures are kept under the new limits. A shorter
+// absolute timeout ends sessions that are already older; a longer one never
+// extends a session past the expiry it was issued with. Requests in flight
+// finish with the policy they read. An invalid policy is refused and the
+// policy in force stays.
+func (s *Service) Apply(cfg Config) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	if cfg.OIDC.Provisioning && s.users == nil {
+		return errors.New("auth: OIDC provisioning needs a user creator")
+	}
+	s.cfg.Store(&cfg)
+	s.accounts.SetLimit(cfg.AccountLimit)
+	s.addresses.SetLimit(cfg.AddressLimit)
+	return nil
+}
 
 // SignInInput is a password sign-in attempt.
 type SignInInput struct {
@@ -443,7 +499,7 @@ func (s *Service) rehash(ctx context.Context, c Credential, pw string) {
 // per-address limit, the password or the second factor. A complete sign-in
 // issues a new device cookie in place of the presented one.
 func (s *Service) SignIn(ctx context.Context, in SignInInput) (Issued, error) {
-	if s.cfg.PasswordSignInDisabled {
+	if s.conf().PasswordSignInDisabled {
 		return Issued{}, ErrPasswordSignInDisabled
 	}
 	username, valid := normalizeUsername(in.Username)
@@ -517,14 +573,14 @@ func (s *Service) SignIn(ctx context.Context, in SignInInput) (Issued, error) {
 func (s *Service) startSession(ctx context.Context, userID, method, address, userAgent string, now, authAt time.Time, ev audit.Event) (Issued, error) {
 	// Expired sessions of anyone are removed here, so the table stays small
 	// without a background job.
-	if _, err := s.store.DeleteExpired(ctx, now, now.Add(-s.cfg.IdleTimeout)); err != nil {
+	if _, err := s.store.DeleteExpired(ctx, now, now.Add(-s.conf().IdleTimeout)); err != nil {
 		return Issued{}, err
 	}
 	tok := newSecret()
 	iss := Issued{Token: tok, CSRFToken: CSRFToken(tok)}
 	iss.Session = Session{ID: s.newID(), UserID: userID, TokenHash: hashSecret(tok),
-		CreatedAt: now, LastSeenAt: now, AuthenticatedAt: authAt, ExpiresAt: now.Add(s.cfg.AbsoluteTimeout),
-		UserAgent: clean(userAgent, 256), Address: clean(address, 64), Method: method}
+		CreatedAt: now, LastSeenAt: now, AuthenticatedAt: authAt, ExpiresAt: now.Add(s.conf().AbsoluteTimeout),
+		UserAgent: clean(userAgent, 256), Address: clean(address, 64), Method: method, AuthMethod: method}
 	if err := s.store.CreateSession(ctx, iss.Session, ev); err != nil {
 		return Issued{}, err
 	}
@@ -533,7 +589,7 @@ func (s *Service) startSession(ctx context.Context, userID, method, address, use
 
 // touchEvery is how often LastSeenAt is written: a quarter of the idle
 // timeout, at most a minute.
-func (s *Service) touchEvery() time.Duration { return min(time.Minute, s.cfg.IdleTimeout/4) }
+func (s *Service) touchEvery() time.Duration { return min(time.Minute, s.conf().IdleTimeout/4) }
 
 // MaxTokenLength bounds a presented session or CSRF token.
 const MaxTokenLength = 128
@@ -556,7 +612,9 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, auth
 		return Session{}, authz.Principal{}, err
 	}
 	now := s.now().UTC()
-	if !now.Before(sess.ExpiresAt) || now.Sub(sess.LastSeenAt) >= s.cfg.IdleTimeout {
+	c := s.conf()
+	sess.ExpiresAt = sess.expiresUnder(c.AbsoluteTimeout)
+	if !now.Before(sess.ExpiresAt) || now.Sub(sess.LastSeenAt) >= c.IdleTimeout {
 		if err := s.store.DeleteSession(ctx, sess.UserID, sess.ID); err != nil && !errors.Is(err, resource.ErrNotFound) {
 			return Session{}, authz.Principal{}, err
 		}
@@ -578,7 +636,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, auth
 	if p.EnrollmentRequired, err = s.sessionConfined(ctx, sess); err != nil {
 		return Session{}, authz.Principal{}, err
 	}
-	p.SessionID, p.AuthTime = sess.ID, sess.AuthenticatedAt
+	p.SessionID, p.AuthTime, p.AuthMethod = sess.ID, sess.AuthenticatedAt, sess.lastMethod()
 	return sess, p, nil
 }
 
@@ -610,7 +668,7 @@ func (s *Service) Recent(p authz.Principal) bool {
 		return false
 	}
 	age := s.now().Sub(p.AuthTime)
-	return age >= -time.Minute && age < s.cfg.ReauthWindow
+	return age >= -time.Minute && age < s.conf().ReauthWindow
 }
 
 // Reauthenticate checks the password of p's user again and, when it matches,
@@ -619,7 +677,7 @@ func (s *Service) Recent(p authz.Principal) bool {
 // device cookie of p's user (deviceToken), they count against the cookie
 // instead of the username, as for sign-in (decision D23-1b).
 func (s *Service) Reauthenticate(ctx context.Context, p authz.Principal, password, address, deviceToken string) (time.Time, error) {
-	if s.cfg.PasswordSignInDisabled {
+	if s.conf().PasswordSignInDisabled {
 		return time.Time{}, ErrPasswordSignInDisabled
 	}
 	if p.Kind != authz.PrincipalUser || p.SessionID == "" {
@@ -674,7 +732,7 @@ func (s *Service) Reauthenticate(ctx context.Context, p authz.Principal, passwor
 	if rehash {
 		s.rehash(ctx, cred, password)
 	}
-	err = s.store.MarkAuthenticated(ctx, p.SessionID, now, ev(audit.Reauthenticated, map[string]string{"method": "password"}, now))
+	err = s.store.MarkAuthenticated(ctx, p.SessionID, now, SessionMethodPassword, ev(audit.Reauthenticated, map[string]string{"method": "password"}, now))
 	if errors.Is(err, resource.ErrNotFound) {
 		return time.Time{}, ErrInvalidSession
 	}
@@ -694,7 +752,7 @@ const (
 // [ByAdministrator] or [ByHost]. It returns how many sessions ended. The
 // policy error is a *PolicyError; an unknown user is resource.ErrNotFound.
 func (s *Service) SetPassword(ctx context.Context, actor authz.Principal, system bool, target, password, by string) (int, error) {
-	if err := s.cfg.Policy.Check(password); err != nil {
+	if err := s.conf().Policy.Check(password); err != nil {
 		return 0, err
 	}
 	hash, err := s.hasher.Hash(ctx, password)
@@ -724,9 +782,11 @@ func (s *Service) Sessions(ctx context.Context, userID string) ([]Session, error
 		return nil, err
 	}
 	now := s.now().UTC()
+	c := s.conf()
 	out := all[:0]
 	for _, x := range all {
-		if now.Before(x.ExpiresAt) && now.Sub(x.LastSeenAt) < s.cfg.IdleTimeout {
+		x.ExpiresAt = x.expiresUnder(c.AbsoluteTimeout)
+		if now.Before(x.ExpiresAt) && now.Sub(x.LastSeenAt) < c.IdleTimeout {
 			out = append(out, x)
 		}
 	}
