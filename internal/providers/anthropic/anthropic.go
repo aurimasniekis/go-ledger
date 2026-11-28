@@ -128,7 +128,7 @@ func (c *Client) Call(ctx context.Context, req decisions.Request) (decisions.Res
 		// happened.
 		return decisions.Response{}, &decisions.ProviderError{Kind: decisions.KindUnavailable, Message: "network failure"}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
 	if err != nil {
 		if ctx.Err() != nil {
