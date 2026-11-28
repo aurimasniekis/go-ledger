@@ -44,19 +44,31 @@ func TestMatcherTodayUsesThePinnedZone(t *testing.T) {
 	east := calendar.MustLoadZone("Pacific/Kiritimati") // UTC+14
 	west := calendar.MustLoadZone("Pacific/Pago_Pago")  // UTC-11
 	now := func() time.Time { return time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC) }
-	live := west
-	today := matcherToday(func() calendar.Zone { return live }, now)
+	calls := 0
+	live := func() calendar.Zone { // the live zone changes on every call
+		calls++
+		if calls%2 == 1 {
+			return west
+		}
+		return east
+	}
+	today := matcherToday(live, now)
 
 	ctx := calendar.WithZone(t.Context(), east)
-	live = west // the live zone differs from the pin
-	got, err := today(ctx)
-	if err != nil {
-		t.Fatal(err)
+	want, _ := east.Today(now())
+	for i := range 2 {
+		got, err := today(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("pinned call %d: today %s, want %s", i, got, want)
+		}
 	}
-	if want, _ := east.Today(now()); got != want {
-		t.Errorf("pinned run's today %s, want %s", got, want)
-	}
-	if unpinned, _ := today(t.Context()); unpinned == got {
-		t.Errorf("unpinned today %s equals the pinned one: the live zone is ignored", unpinned)
+	// Unpinned, the live zone answers, and it differs between calls.
+	a, _ := today(t.Context())
+	b, _ := today(t.Context())
+	if a == b {
+		t.Errorf("unpinned calls agreed (%s): the live zone does not change", a)
 	}
 }

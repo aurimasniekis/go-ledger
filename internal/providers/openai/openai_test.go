@@ -251,8 +251,8 @@ func TestErrorKinds(t *testing.T) {
 			if pe.Kind != tc.kind {
 				t.Fatalf("kind %s (%v), want %s", pe.Kind, err, tc.kind)
 			}
-			for _, leak := range []string{testKey, "sk-test-redacted", "MAXIMA", "exceeded your", "Rate limit", "Incorrect API key", "refus"} {
-				if strings.Contains(strings.ToLower(err.Error()), strings.ToLower(leak)) && leak != "refus" {
+			for _, leak := range []string{testKey, "sk-test-redacted", "MAXIMA", "exceeded your", "Rate limit", "Incorrect API key"} {
+				if strings.Contains(strings.ToLower(err.Error()), strings.ToLower(leak)) {
 					t.Errorf("error leaks %q: %v", leak, err)
 				}
 			}
@@ -437,5 +437,35 @@ func TestLayerTimeoutYieldsNoSuggestion(t *testing.T) {
 	res, err := l.svc.Run(context.Background(), decisions.TaskCategorisation, input())
 	if err != nil || res.Suggestion != nil || res.Reason != decisions.ReasonTimeout {
 		t.Fatalf("%+v %v", res, err)
+	}
+}
+
+func TestNoCandidatesSendsNothing(t *testing.T) {
+	s := newStub(t, reply{status: 200})
+	req := catRequest()
+	req.Options = nil
+	_, err := client(t, s).Call(context.Background(), req)
+	pe := providerErr(t, err)
+	if pe.Kind != decisions.KindRejected || pe.Message != "no_candidates" {
+		t.Fatalf("got %s %q, want rejected no_candidates", pe.Kind, pe.Message)
+	}
+	if n := len(s.requests()); n != 0 {
+		t.Fatalf("%d requests sent, want 0", n)
+	}
+}
+
+func TestDefaultClientDoesNotFollowRedirects(t *testing.T) {
+	target := newStub(t, reply{status: 200})
+	s := newStub(t, reply{status: 307, header: map[string]string{"Location": target.URL + "/v1/responses"}})
+	_, err := client(t, s).Call(context.Background(), catRequest())
+	pe := providerErr(t, err)
+	if pe.Kind == "" {
+		t.Fatal("no error kind")
+	}
+	if n := len(target.requests()); n != 0 {
+		t.Fatalf("redirect target got %d requests, want 0", n)
+	}
+	if n := len(s.requests()); n != 1 {
+		t.Fatalf("origin got %d requests, want 1", n)
 	}
 }

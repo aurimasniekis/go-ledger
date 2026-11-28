@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
-	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 )
 
 const (
@@ -103,20 +102,6 @@ func init() {
 		})
 		if err != nil {
 			t.Fatal(err)
-		}
-	}
-}
-
-func TestAuditIDsIncreaseWithinAMillisecond(t *testing.T) {
-	fixed := "01JD3Y4C8V9M2Q7W5R6T0XZZZZ"
-	next := monotonicID(func() string { return fixed })
-	a, b, c := next(), next(), next()
-	if a >= b || b >= c || a != fixed || b != "01JD3Y4C8V9M2Q7W5R6T0Y0000" {
-		t.Errorf("ids %s %s %s", a, b, c)
-	}
-	for _, id := range []string{a, b, c} {
-		if !resource.ValidID(id) {
-			t.Errorf("%s is not a valid ID", id)
 		}
 	}
 }

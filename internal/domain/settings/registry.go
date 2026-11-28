@@ -131,8 +131,8 @@ var (
 // registry is every runtime-setting group of ADR-0066 point 8, in a stable
 // order. Bank applications, consents and rules are collections with tables of
 // their own (tasks S7, S9, X2b) and are not groups. Members that later tasks
-// add to the configuration (merchants.enrichment.remote.api_key,
-// events.pulse.creds and ca_pem) join their groups in those tasks.
+// add to the configuration (events.pulse.creds and ca_pem) join their groups
+// in those tasks.
 var registry = func() []Group {
 	reporting := group("reporting", Singleton, GrantSettings, "reporting", plain("timezone", "currency"))
 	reporting.Members[0].Reclassifies = true
@@ -145,7 +145,8 @@ var registry = func() []Group {
 		group("rates", Singleton, GrantSettings, "rates",
 			plain("enabled"), sensitive("base_url"), plain("source", "refresh_interval", "stale_after", "timeout")),
 		group("merchant_enrichment", Singleton, GrantIntegrations, "merchants.enrichment.remote",
-			sensitive("enabled", "url", "country", "timeout", "attribution", "store_logo_ref", "retention")),
+			sensitive("enabled", "url"), []memberSpec{secret("api_key")},
+			sensitive("country", "timeout", "attribution", "store_logo_ref", "retention")),
 		group("auth", Singleton, GrantSettings, "auth",
 			sensitive("password.enabled", "password.min_length",
 				"session.idle_timeout", "session.absolute_timeout", "session.reauth_window",

@@ -1,11 +1,40 @@
 package config
 
 import (
+	"fmt"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
+
+// resolveMerchantKeyFile reads merchants.enrichment.remote.api_key_file into
+// the key, as the OIDC client secret file is read (ADR-0066 point 13): the
+// file layer pins the secret, so a value written through the API does not
+// replace it. The file is read at startup only.
+func resolveMerchantKeyFile(c *Config, sources map[string]string, readFile func(string) ([]byte, error)) []Problem {
+	r := &c.Merchants.Enrichment.Remote
+	if r.APIKeyFile == "" {
+		return nil
+	}
+	const key = "merchants.enrichment.remote.api_key_file"
+	src := sources[key]
+	if r.APIKey != "" {
+		return []Problem{{Source: src, Key: key, Msg: "set only one of merchants.enrichment.remote.api_key (" + EnvName("merchants.enrichment.remote.api_key") + ") and " + key}}
+	}
+	data, err := readFile(r.APIKeyFile)
+	if err != nil {
+		return []Problem{{Source: src, Key: key, Msg: fmt.Sprintf("cannot read the file: %v", pathErr(err))}}
+	}
+	v := strings.TrimRight(string(data), "\r\n")
+	if v == "" {
+		return []Problem{{Source: src, Key: key, Msg: "the file is empty"}}
+	}
+	r.APIKey = v
+	sources["merchants.enrichment.remote.api_key"] = "file " + r.APIKeyFile
+	return nil
+}
 
 var countryCodePattern = regexp.MustCompile(`^[A-Z]{2}$`)
 

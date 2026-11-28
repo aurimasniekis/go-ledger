@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -57,6 +58,68 @@ func TestVersionConflictError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "expected version 2") {
 		t.Fatalf("message: %v", err)
+	}
+}
+
+// Concurrent callers get unique IDs, increasing within each goroutine.
+func TestNewIDConcurrentCallersAreUniqueAndIncreasing(t *testing.T) {
+	const workers, each = 8, 5000
+	got := make([][]string, workers)
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ids := make([]string, each)
+			for i := range ids {
+				ids[i] = NewID()
+			}
+			got[w] = ids
+		}()
+	}
+	wg.Wait()
+	seen := make(map[string]bool, workers*each)
+	for w, ids := range got {
+		for i, id := range ids {
+			if seen[id] {
+				t.Fatalf("duplicate ID %s", id)
+			}
+			seen[id] = true
+			if i > 0 && id <= ids[i-1] {
+				t.Fatalf("worker %d: %s after %s", w, id, ids[i-1])
+			}
+		}
+	}
+}
+
+// When the 80 bits are used up within one millisecond, the next ID moves to
+// the following millisecond with fresh entropy.
+func TestNewIDOverflowMovesToTheNextMillisecond(t *testing.T) {
+	g := &generator{fill: func(b []byte) { copy(b, []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}) }}
+	g.started, g.ms = true, 1000
+	g.entropy = [10]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
+	id := g.next(1000)
+	if g.ms != 1001 || g.entropy != [10]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10} {
+		t.Fatalf("ms %d entropy %v", g.ms, g.entropy)
+	}
+	if want := encode(1001, g.entropy); id != want || !ValidID(id) {
+		t.Fatalf("%s, want %s", id, want)
+	}
+	if next := g.next(1000); next <= id {
+		t.Fatalf("%s after %s", next, id)
+	}
+}
+
+// A clock that steps back does not make IDs go back.
+func TestNewIDKeepsIncreasingWhenTheClockStepsBack(t *testing.T) {
+	g := &generator{fill: func(b []byte) { b[9] = 7 }}
+	prev := g.next(5000)
+	for _, ms := range []int64{4000, 4999, 5000, 3, 5001, 5001} {
+		id := g.next(ms)
+		if id <= prev || !ValidID(id) {
+			t.Fatalf("%s after %s at clock %d", id, prev, ms)
+		}
+		prev = id
 	}
 }
 

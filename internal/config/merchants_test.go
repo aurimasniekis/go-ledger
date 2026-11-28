@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -60,4 +61,31 @@ func contains(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+func TestMerchantRemoteKey(t *testing.T) {
+	const sentinel = "SENTINEL-merchant-key-0123456789"
+	// From the environment: effective, with its source.
+	res, err := load(t, okEnv(env{"LEDGER_MERCHANTS_ENRICHMENT_REMOTE_API_KEY": sentinel}), nil, nil, "")
+	if err != nil || res.Config.Merchants.Enrichment.Remote.APIKey != sentinel || res.Sources["merchants.enrichment.remote.api_key"] != "env LEDGER_MERCHANTS_ENRICHMENT_REMOTE_API_KEY" {
+		t.Fatalf("env: %v %v", err, res.Sources["merchants.enrichment.remote.api_key"])
+	}
+	// From the file, which pins it.
+	e := okEnv(env{"LEDGER_MERCHANTS_ENRICHMENT_REMOTE_API_KEY_FILE": "/run/key"})
+	res, err = load(t, e, files{"/run/key": sentinel + "\n"}, nil, "")
+	if err != nil || res.Config.Merchants.Enrichment.Remote.APIKey != sentinel || res.Sources["merchants.enrichment.remote.api_key"] != "file /run/key" {
+		t.Fatalf("file: %v %v", err, res.Sources["merchants.enrichment.remote.api_key"])
+	}
+	// Both, an unreadable file and an empty file are refused without the value.
+	_, err = load(t, okEnv(env{"LEDGER_MERCHANTS_ENRICHMENT_REMOTE_API_KEY": sentinel, "LEDGER_MERCHANTS_ENRICHMENT_REMOTE_API_KEY_FILE": "/run/key"}), files{"/run/key": "x"}, nil, "")
+	wantProblem(t, problems(t, err), "merchants.enrichment.remote.api_key_file")
+	_, err = load(t, e, nil, nil, "")
+	wantProblem(t, problems(t, err), "merchants.enrichment.remote.api_key_file")
+	_, err = load(t, e, files{"/run/key": "\n"}, nil, "")
+	wantProblem(t, problems(t, err), "merchants.enrichment.remote.api_key_file")
+	// A secret may not come from the YAML file.
+	_, err = load(t, okEnv(nil), files{"c.yaml": "merchants:\n  enrichment:\n    remote:\n      api_key: " + sentinel + "\n"}, nil, "c.yaml")
+	if err == nil || strings.Contains(err.Error(), sentinel) {
+		t.Fatalf("yaml key: %v", err)
+	}
 }

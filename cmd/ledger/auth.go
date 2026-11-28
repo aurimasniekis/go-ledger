@@ -82,7 +82,10 @@ type apiParts struct {
 	// description (E2, ADR-0054); nil/empty in tests that do not build them.
 	enricher        *enrichment.Service
 	merchantSources []httpapi.MerchantSourceInfo
-	deferrals       *deferralstore.Store
+	// merchantSourcesFunc replaces merchantSources when set: the remote
+	// source is rebuilt live (ADR-0066).
+	merchantSourcesFunc func() []httpapi.MerchantSourceInfo
+	deferrals           *deferralstore.Store
 	// matching is the automatic payment matching (ADR-0039); registerAPI
 	// builds one when ledger serve has not.
 	matching *automatch.Engine

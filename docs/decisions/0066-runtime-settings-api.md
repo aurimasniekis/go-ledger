@@ -251,6 +251,25 @@ Choices of the S3 implementation where the text above left room:
 - **Per-operation zone.** `calendar.ZoneFunc` is the seam: the payment, match and deferral stores take one (`WithZoneFunc`), `httpapi.Deps.Zone` is one, and each API request pins the zone in force when it starts into its context (`calendar.WithZone`), which the stores prefer. The outlook takes its zone and "today" from that pin; an automatic matching run after a bank refresh and an alert-detection pass each pin the zone they start with. "Today" of the other API routes and of the matching engine is read from the zone in force when it is asked, at the start of the operation.
 - **Currency live too** (control decision C-S3-currency). `reporting.currency` is read per request by the outlook (default converted currency) and `GET /rates/status`. The rate refresh job is built whenever `rates.enabled`, asks `fx.RefreshJob.TargetFunc` for its target at the start of every cycle, stays idle (fetching nothing, refusing a manual refresh) while no currency is set, and is woken by `Retarget` when the currency changes. `refresh_available` in the rates status is true only while a currency is set. `TargetFunc` is the seam S4 reuses.
 
+## Implementation notes (S4)
+
+- **`rates` is rebuilt whole.** `ratesLive` (cmd/ledger/rates.go) holds the current `fx.Service` and `fx.RefreshJob`; a write builds
+  new ones, stops and waits for the old job, then starts the new one. It implements the conversion and policy interfaces by
+  forwarding, so the outlook, the rates routes and the provider gauge follow without being rebuilt. `httpapi.RatesDeps` and
+  `httpapi.Deps` gained optional per-request functions (`RefresherFunc`, `IntervalFunc`, `MerchantSourcesFunc`) next to the
+  static fields. The reporting-currency seam of S3 (`TargetFunc`, `Retarget`) is reused unchanged. A rebuilt service starts
+  with an empty failure pause (an outage seen by the old service is forgotten).
+- **`merchant_enrichment` is rebuilt whole too** (`enrichLive`): the new service takes the old one's curated and learned
+  sources, so only the remote source and its description change.
+- **`merchants.enrichment.remote.api_key`** is a new secret field. The key file is now resolved by the configuration loader
+  (as the OIDC client secret file is), so it pins the secret with source `file` and an unreadable or empty file is a
+  configuration problem at load (before, only when the source was enabled; now whenever `api_key_file` is set). Setting both
+  the variable and the file is refused.
+- **Unreadable stored key.** Startup does not stop: the remote source stays off and the log names the key and the recovery.
+  A write is applied only when the key opens (`failed`, `secret_unreadable`); nothing falls back to another source.
+- **Open question (not decided here):** whether a failed apply of the `rates` group should keep the previous service (as now)
+  or fall back to cache-only. Kept: previous service, group shown as `failed`.
+
 ## Implementation notes (S5)
 
 Choices of the S5 implementation (the `auth` and `oidc` groups live, point 19a) where the text above left room:
