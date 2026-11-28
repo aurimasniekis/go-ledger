@@ -1,7 +1,7 @@
 // Package anthropic is the Anthropic Messages API adapter of the decision
-// layer (task L4, ADR-0069). It implements decisions.Provider and keeps
+// layer (task L4, ADR-0070). It implements decisions.Provider and keeps
 // everything Anthropic-specific here: the wire format, the structured answer
-// (a forced tool call whose input is the task's output schema), the error
+// (a tool call, asked for with tool_choice auto, whose input is the task's output schema), the error
 // mapping and Retry-After.
 //
 // What is sent: a fixed instruction, and the permitted fields and candidate
@@ -14,7 +14,8 @@
 // The adapter does not log, and its errors never carry request content, the
 // key or the provider's response body.
 //
-// Status: the wire shapes follow Anthropic's public Messages API as known when
-// this was written; the verified research note (R5) was not available to the
-// implementer (see ADR-0069), so nothing here claims to be verified against it.
+// Status: the wire shapes and error semantics were checked against
+// Anthropic's public documentation on 2026-11-28; each fact, its source and
+// what could not be verified are in docs/research/anthropic-api.md and
+// ADR-0070. Nothing was checked against a live API.
 package anthropic

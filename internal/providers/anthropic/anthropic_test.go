@@ -109,7 +109,10 @@ func TestSuccessAndWireShape(t *testing.T) {
 			Name        string
 			InputSchema json.RawMessage `json:"input_schema"`
 		}
-		ToolChoice struct{ Type, Name string } `json:"tool_choice"`
+		ToolChoice  struct{ Type, Name string } `json:"tool_choice"`
+		Temperature *float64                    `json:"temperature"`
+		TopP        *float64                    `json:"top_p"`
+		TopK        *int                        `json:"top_k"`
 	}
 	if err := json.Unmarshal(body, &w); err != nil {
 		t.Fatal(err)
@@ -117,8 +120,11 @@ func TestSuccessAndWireShape(t *testing.T) {
 	if w.Model != "claude-haiku-5-5" || w.MaxTokens <= 0 || w.Stream != nil || w.Metadata != nil {
 		t.Fatalf("body: %s", body)
 	}
-	if len(w.Tools) != 1 || w.Tools[0].Name != anthropic.ToolName || w.ToolChoice.Type != "tool" || w.ToolChoice.Name != anthropic.ToolName {
-		t.Fatalf("tool use is not forced: %s", body)
+	if len(w.Tools) != 1 || w.Tools[0].Name != anthropic.ToolName || w.ToolChoice.Type != "auto" || w.ToolChoice.Name != "" {
+		t.Fatalf("tool choice must be auto (forced tool use is rejected by some models): %s", body)
+	}
+	if w.Temperature != nil || w.TopP != nil || w.TopK != nil {
+		t.Fatalf("temperature, top_p and top_k are removed in API version 2026-10-21: %s", body)
 	}
 	if string(w.Tools[0].InputSchema) != string(categorisation().Schema) {
 		t.Fatal("the tool schema is not the task's schema")
@@ -143,13 +149,21 @@ func TestErrorKinds(t *testing.T) {
 	}{
 		"rate limit":      {429, `{"type":"error","error":{"type":"rate_limit_error","message":"SECRET-ECHO"}}`, []string{"Retry-After", "7"}, decisions.KindRetryable, 7 * time.Second},
 		"overloaded":      {529, `{"type":"error"}`, nil, decisions.KindRetryable, 0},
-		"unavailable":     {503, "", nil, decisions.KindRetryable, 0},
-		"bad gateway":     {502, "", nil, decisions.KindRetryable, 0},
+		"unavailable":     {503, "", nil, decisions.KindUnavailable, 0},
+		"503 should":      {503, "", []string{"x-should-retry", "true"}, decisions.KindRetryable, 0},
+		"bad gateway":     {502, "", nil, decisions.KindUnavailable, 0},
 		"request timeout": {408, "", nil, decisions.KindRetryable, 0},
 		"huge retry":      {429, "", []string{"Retry-After", "99999999"}, decisions.KindRetryable, 24 * time.Hour},
 		"junk retry":      {429, "", []string{"Retry-After", "soon"}, decisions.KindRetryable, 0},
 		"500":             {500, `{"type":"error","error":{"type":"api_error"}}`, nil, decisions.KindUnavailable, 0},
+		"500 should":      {500, `{"type":"error","error":{"type":"api_error"}}`, []string{"x-should-retry", "true", "Retry-After", "3"}, decisions.KindRetryable, 3 * time.Second},
+		"500 not":         {500, "", []string{"x-should-retry", "false"}, decisions.KindUnavailable, 0},
 		"504":             {504, "", nil, decisions.KindUnavailable, 0},
+		"504 should":      {504, "", []string{"x-should-retry", "true"}, decisions.KindRetryable, 0},
+		"529 not":         {529, "", []string{"x-should-retry", "false"}, decisions.KindUnavailable, 0},
+		"429 spend cap":   {429, `{"type":"error","error":{"type":"rate_limit_error","message":"SECRET-ECHO","details":{"error_code":"enforced_spend_limit_reached"}}}`, nil, decisions.KindUnavailable, 0},
+		"billing":         {402, `{"type":"error","error":{"type":"billing_error"}}`, nil, decisions.KindRejected, 0},
+		"context full":    {200, `{"stop_reason":"model_context_window_exceeded","content":[{"type":"tool_use","name":"record_decision","input":{}}]}`, nil, decisions.KindUnavailable, 0},
 		"auth":            {401, `{"type":"error"}`, nil, decisions.KindRejected, 0},
 		"permission":      {403, "", nil, decisions.KindRejected, 0},
 		"invalid":         {400, "", nil, decisions.KindRejected, 0},

@@ -21,9 +21,11 @@ const (
 	Name = "anthropic"
 	// DefaultBaseURL is Anthropic's API.
 	DefaultBaseURL = "https://api.anthropic.com"
-	// APIVersion is the anthropic-version header value.
-	APIVersion = "2023-06-01"
-	// ToolName is the single tool the model is forced to call; its input is
+	// APIVersion is the anthropic-version header value: the latest version
+	// the documentation lists (docs/research/anthropic-api.md). The request
+	// uses only fields that exist in it (no temperature, top_p or top_k).
+	APIVersion = "2026-10-21"
+	// ToolName is the single tool the model is asked to call; its input is
 	// the answer.
 	ToolName = "record_decision"
 
@@ -137,7 +139,7 @@ func (c *Client) Call(ctx context.Context, req decisions.Request) (decisions.Res
 		return decisions.Response{}, &decisions.ProviderError{Kind: decisions.KindUnavailable, Message: "response could not be read"}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return decisions.Response{}, c.statusError(resp)
+		return decisions.Response{}, c.statusError(resp, raw)
 	}
 	if len(raw) > maxBody {
 		return decisions.Response{}, &decisions.ProviderError{Kind: decisions.KindUnavailable, Message: "response too large"}
@@ -145,25 +147,59 @@ func (c *Client) Call(ctx context.Context, req decisions.Request) (decisions.Res
 	return parseResponse(raw)
 }
 
-// statusError maps an HTTP status to an error kind. Only failures returned
-// before any generation are retryable (decision D13): 408, 429, 502, 503 and
-// Anthropic's 529 overloaded. A 500 is an outage that is not retried (the
-// research note's possible exception for api_error is not applied: see
-// ADR-0069). Authentication, permission, validation, size and not-found
-// failures are rejections. The body is never read into the message.
-func (c *Client) statusError(resp *http.Response) error {
+// statusError maps an HTTP status to an error kind (ADR-0070, verified facts
+// in docs/research/anthropic-api.md). The documentation says a client without
+// the SDK follows the x-should-retry and retry-after headers, so:
+//   - x-should-retry: false is never retried, whatever the status;
+//   - 429 rate_limit_error and 529 overloaded_error are retryable, except the
+//     429 that reports the monthly spend cap (error.details.error_code
+//     enforced_spend_limit_reached), which keeps failing until access resumes;
+//   - 408 is retryable (the documented SDK behaviour);
+//   - 500, 502, 503 and 504 are retried only when the response carries
+//     x-should-retry: true. The documentation gives 500 api_error as
+//     "retry unless x-should-retry is false" but is silent on 502, 503 and on
+//     whether a failed call generated anything, so the ambiguous 5xx is
+//     conservatively not retried without the explicit header (unverified);
+//   - 400, 401, 402, 403, 404, 413 and 422 are rejections.
+//
+// The body is only inspected for the spend-cap code and never put in the
+// message.
+func (c *Client) statusError(resp *http.Response, body []byte) error {
 	pe := &decisions.ProviderError{Message: "HTTP " + strconv.Itoa(resp.StatusCode)}
+	should := strings.ToLower(strings.TrimSpace(resp.Header.Get("x-should-retry")))
 	switch resp.StatusCode {
-	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, 529:
+	case http.StatusRequestTimeout, http.StatusTooManyRequests, 529:
 		pe.Kind = decisions.KindRetryable
+		if should == "false" || (resp.StatusCode == http.StatusTooManyRequests && isSpendCap(body)) {
+			pe.Kind = decisions.KindUnavailable
+			break
+		}
 		pe.RetryAfter = c.retryAfter(resp.Header.Get("Retry-After"))
-	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
+	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		pe.Kind = decisions.KindUnavailable
+		if should == "true" {
+			pe.Kind = decisions.KindRetryable
+			pe.RetryAfter = c.retryAfter(resp.Header.Get("Retry-After"))
+		}
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusNotFound,
 		http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
 		pe.Kind = decisions.KindRejected
 	default:
 		pe.Kind = decisions.KindUnavailable
 	}
 	return pe
+}
+
+// isSpendCap reports the documented 429 for the monthly spend cap.
+func isSpendCap(body []byte) bool {
+	var e struct {
+		Error struct {
+			Details struct {
+				Code string `json:"error_code"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(body, &e) == nil && e.Error.Details.Code == "enforced_spend_limit_reached"
 }
 
 func (c *Client) retryAfter(v string) time.Duration {
@@ -193,19 +229,21 @@ type tool struct {
 	InputSchema json.RawMessage `json:"input_schema"`
 }
 
+// toolChoice is {"type":"auto"}: the documentation says forced tool use
+// ("any" or "tool") is rejected by some current models, while "auto" is
+// accepted everywhere. The system prompt asks for the one tool call, and a
+// reply without it is an outage with no suggestion.
 type toolChoice struct {
 	Type string `json:"type"`
-	Name string `json:"name"`
 }
 
 type messagesRequest struct {
-	Model       string     `json:"model"`
-	MaxTokens   int        `json:"max_tokens"`
-	Temperature int        `json:"temperature"`
-	System      string     `json:"system"`
-	Messages    []message  `json:"messages"`
-	Tools       []tool     `json:"tools"`
-	ToolChoice  toolChoice `json:"tool_choice"`
+	Model      string     `json:"model"`
+	MaxTokens  int        `json:"max_tokens"`
+	System     string     `json:"system"`
+	Messages   []message  `json:"messages"`
+	Tools      []tool     `json:"tools"`
+	ToolChoice toolChoice `json:"tool_choice"`
 }
 
 // payload is the only user-derived content sent: the fields and candidates
@@ -245,7 +283,7 @@ func buildBody(req decisions.Request) ([]byte, error) {
 		Model: req.Model, MaxTokens: maxTokens, System: systemPrompt,
 		Messages:   []message{{Role: "user", Content: string(content)}},
 		Tools:      []tool{{Name: ToolName, Description: "Record the answer for this task.", InputSchema: req.Schema}},
-		ToolChoice: toolChoice{Type: "tool", Name: ToolName},
+		ToolChoice: toolChoice{Type: "auto"},
 	})
 }
 
@@ -263,7 +301,7 @@ type messagesResponse struct {
 	Content    []contentBlock `json:"content"`
 }
 
-// parseResponse extracts the forced tool call's input. Anything else (an
+// parseResponse extracts the tool call's input. Anything else (an
 // error object in a 200, a refusal, a truncated answer, no tool call) is an
 // outage with no suggestion; the body is never quoted.
 func parseResponse(raw []byte) (decisions.Response, error) {
@@ -277,7 +315,8 @@ func parseResponse(raw []byte) (decisions.Response, error) {
 	if r.Type == "error" {
 		return bad("error in response")
 	}
-	if r.StopReason == "max_tokens" || r.StopReason == "refusal" {
+	switch r.StopReason {
+	case "max_tokens", "refusal", "model_context_window_exceeded":
 		return bad("no answer: stop reason " + r.StopReason)
 	}
 	for _, b := range r.Content {
