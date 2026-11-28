@@ -519,6 +519,25 @@ func recoveryHint(err error) string {
 		strings.Join(cmds, " and ") + " to remove the stored values of the group" + plural(len(groups)) + " named"
 }
 
+// runtimeKey reports whether a configuration key is a runtime setting
+// (ADR-0066): a member of a settings group, whose value the stored layer can
+// still supply after the configuration is loaded.
+func runtimeKey(key string) bool {
+	_, _, ok := reg.GroupOfKey(key)
+	return ok
+}
+
+// storedProblem reports whether any problem of an invalid configuration comes
+// from the stored settings layer.
+func storedProblem(ce *config.Error) bool {
+	for _, p := range ce.Problems {
+		if config.Layer(p.Source) == config.LayerAPI {
+			return true
+		}
+	}
+	return false
+}
+
 func plural(n int) string {
 	if n == 1 {
 		return ""

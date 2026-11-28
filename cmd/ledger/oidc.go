@@ -28,13 +28,18 @@ func oidcDeps(c config.AuthOIDC, now func() time.Time) (*httpapi.OIDCDeps, error
 	if !c.Enabled {
 		return nil, nil
 	}
-	cl, err := oidc.New(oidc.Config{Issuer: c.Issuer, ClientID: c.ClientID, ClientSecret: c.ClientSecret, RedirectURL: c.RedirectURL,
-		Scopes: c.Scopes, ClockSkew: c.ClockSkew, Now: now})
+	cl, err := newOIDCClient(c, now)
 	if err != nil {
 		return nil, err
 	}
 	return &httpapi.OIDCDeps{Client: httpapi.RelyingParty(cl), Transactions: oidc.NewTransactions(now), Name: c.Name,
 		AuthorizeLimit: auth.NewLimiter(httpapi.DefaultAuthorizeLimit, auth.DefaultLimiterKeys, now)}, nil
+}
+
+// newOIDCClient builds the relying party for the configured provider.
+func newOIDCClient(c config.AuthOIDC, now func() time.Time) (*oidc.Client, error) {
+	return oidc.New(oidc.Config{Issuer: c.Issuer, ClientID: c.ClientID, ClientSecret: c.ClientSecret, RedirectURL: c.RedirectURL,
+		Scopes: c.Scopes, ClockSkew: c.ClockSkew, Now: now})
 }
 
 // recoverySignInUsage is the help text of "ledger auth recovery-sign-in".

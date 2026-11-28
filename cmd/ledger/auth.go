@@ -89,8 +89,9 @@ type apiParts struct {
 	db       *store.DB
 	auth     *auth.Service
 	tokens   *tokens.Service
-	// oidc is single sign-on, set by ledger serve when it is configured.
-	oidc *httpapi.OIDCDeps
+	// oidc is single sign-on, set by ledger serve (a live source that the
+	// oidc settings group changes) or by a test.
+	oidc httpapi.OIDCSource
 	// mcp serves the MCP endpoint, set by ledger serve when mcp.enabled.
 	mcp http.Handler
 	// banking is the bank connection service, set by ledger serve.

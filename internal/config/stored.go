@@ -264,7 +264,7 @@ type StoredSecrets struct {
 // stops startup and is never replaced silently by another source.
 func (r *Result) WithStoredLayer(stored map[string]json.RawMessage, secrets StoredSecrets) (*Result, error) {
 	out := *r
-	out.Unreadable = nil
+	out.Unreadable, out.Deferred = nil, nil
 	out.Config = r.Config.Clone()
 	out.Sources = make(map[string]string, len(r.Sources))
 	for k, v := range r.Sources {
