@@ -47,8 +47,10 @@ type Store struct {
 	zone calendar.ZoneFunc
 }
 
-// Zone returns the reporting zone the store derives payment facts in (the zero
-// zone means UTC).
+// Zone returns the reporting zone in force for the store right now: the fixed
+// zone, or what the zone function returns at this moment (the zero zone means
+// UTC). An operation does not use it: it asks the zone function with its own
+// context, which pins the zone for the whole operation (ADR-0066 point 6a).
 func (s *Store) Zone() calendar.Zone { return s.zone.In(context.Background()) }
 
 // WithZone returns a copy of the store that derives payment facts in the

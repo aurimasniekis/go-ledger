@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -374,20 +375,18 @@ func decodeMoney(member string, raw json.RawMessage, fail func(member, field, ms
 
 func isJSONNull(raw json.RawMessage) bool { return bytes.Equal(bytes.TrimSpace(raw), []byte("null")) }
 
-// today returns the current date in the reporting time zone (decision D5).
-type today func() (calendar.Date, error)
+// today returns the current date in the reporting time zone (decision D5): the
+// zone pinned in ctx (the request's, see pinZone), else the zone in force now.
+type today func(ctx context.Context) (calendar.Date, error)
 
-// newToday returns today in the zone zone returns when asked.
+// newToday returns today in the zone zone.In(ctx) gives, so a request that
+// pinned its zone resolves every "today" in it (ADR-0066 point 6a).
 func newToday(zone calendar.ZoneFunc, now func() time.Time) today {
 	if now == nil {
 		now = time.Now
 	}
-	return func() (calendar.Date, error) {
-		var z calendar.Zone
-		if zone != nil {
-			z = zone()
-		}
-		return todayIn(z, now)
+	return func(ctx context.Context) (calendar.Date, error) {
+		return todayIn(zone.In(ctx), now)
 	}
 }
 
@@ -515,7 +514,7 @@ func registerCommitments(s *Server, st commitments.Store, org organisation.Store
 			bodyVersion = &v
 			delete(patch, "version")
 		}
-		today, err := todayFn()
+		today, err := todayFn(r.Context())
 		if err != nil {
 			WriteError(w, r, Internal(err))
 			return

@@ -296,7 +296,7 @@ func registerDeferrals(s *Server, st deferrals.Store, occ occurrences.Reader, pa
 	item := DeferralPlansPath + "/{id}"
 	// render converts plans with their occurrences' payment state today.
 	render := func(r *http.Request, ps []deferrals.Plan) ([]deferralPlanJSON, error) {
-		t, err := todayFn()
+		t, err := todayFn(r.Context())
 		if err != nil {
 			return nil, Internal(err)
 		}
@@ -391,7 +391,7 @@ func registerDeferrals(s *Server, st deferrals.Store, occ occurrences.Reader, pa
 			WriteError(w, r, fieldErrors(errs))
 			return
 		}
-		t, err := todayFn()
+		t, err := todayFn(r.Context())
 		if err != nil {
 			WriteError(w, r, Internal(err))
 			return
@@ -464,7 +464,7 @@ func registerDeferrals(s *Server, st deferrals.Store, occ occurrences.Reader, pa
 			writePlan(w, r, http.StatusOK, cur)
 			return
 		}
-		t, err := todayFn()
+		t, err := todayFn(r.Context())
 		if err != nil {
 			WriteError(w, r, Internal(err))
 			return

@@ -55,8 +55,10 @@ func (r Result) Changed() bool { return r.Confirmed+r.Suggested+r.Dropped > 0 }
 
 // Options configure an [Engine].
 type Options struct {
-	// Today returns the current date in the reporting time zone.
-	Today func() (calendar.Date, error)
+	// Today returns the current date in the reporting time zone. It is given
+	// the run's context, which pins the zone the run works in (see
+	// [calendar.WithZone]; ADR-0066 point 6a).
+	Today func(ctx context.Context) (calendar.Date, error)
 	Log   *slog.Logger
 	// Recorder records the audit event of a requested run; nil records none.
 	Recorder Recorder
@@ -104,7 +106,7 @@ const RunTargetType = "payment_matching"
 func (e *Engine) Run(ctx context.Context) (Result, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	today, err := e.o.Today()
+	today, err := e.o.Today(ctx)
 	if err != nil {
 		return Result{}, err
 	}

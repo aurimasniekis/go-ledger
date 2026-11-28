@@ -40,7 +40,7 @@ func (f *fixture) named(name, amount string, day int, tolerance string) commitme
 }
 
 func (f *fixture) matcher() *automatch.Engine {
-	return automatch.New(f.ms, automatch.Options{Now: f.clock.Now, Today: func() (calendar.Date, error) {
+	return automatch.New(f.ms, automatch.Options{Now: f.clock.Now, Today: func(context.Context) (calendar.Date, error) {
 		return calendar.MustLoadZone("UTC").Today(f.clock.Now())
 	}})
 }

@@ -33,6 +33,13 @@ func matchingRun(m *mgmt, _ context.Context, args []string) int {
 	})
 }
 
+// matcherToday returns today in the zone pinned in the run's context, else in
+// the zone in force now, so a run that pinned its zone finishes with it
+// (ADR-0066 point 6a).
+func matcherToday(zone calendar.ZoneFunc, now func() time.Time) func(context.Context) (calendar.Date, error) {
+	return func(ctx context.Context) (calendar.Date, error) { return zone.In(ctx).Today(now()) }
+}
+
 // newMatcher builds the automatic payment-matching engine (task X2,
 // ADR-0039) on the match store. The engine's store always derives payment facts
 // in the reporting zone, whatever the caller passed: WithZoneFunc copies, so
@@ -46,7 +53,7 @@ func newMatcher(db *store.DB, al store.AuditWriter, ms *matchstore.Store, zone c
 		now = time.Now
 	}
 	return automatch.New(ms.WithZoneFunc(zone), automatch.Options{
-		Today:    func() (calendar.Date, error) { return zone().Today(now()) },
+		Today:    matcherToday(zone, now),
 		Now:      now,
 		Log:      log,
 		Recorder: recorder{db: db, w: al},
