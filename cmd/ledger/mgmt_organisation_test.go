@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -200,4 +203,205 @@ func TestCLIOrganisation(t *testing.T) {
 	c.fail(roToken, 1, "forbidden", "labels", "create", "--name", "x")
 	c.fail(roToken, 1, "forbidden", "organisation", "set-category", "commitment", cm.ID, "--none")
 	c.fail(scopedTok, 1, "forbidden", "buckets", "list")
+}
+
+// TestCLIOrganisationObjectTypes assigns to each object type through the CLI.
+// A transaction and an account need organisation:read and organisation:write.
+// A merchant also needs the admin-only merchants grant, so the read-only role
+// and a scoped token are refused.
+func TestCLIOrganisationObjectTypes(t *testing.T) {
+	c := newCLIFixture(t)
+	b := importFakeBank(t, c.api)
+	tx := b.tx(t, "COFFEE KIOSK")
+	accs, err := b.facts.Accounts(context.Background(), b.conn.ID)
+	if err != nil || len(accs) == 0 {
+		t.Fatal(err)
+	}
+	txID, accID := string(tx.ID), string(accs[0].ID)
+
+	var cat, lbl idVersion
+	c.json(adminToken, &cat, "categories", "create", "--name", "Groceries")
+	c.json(adminToken, &lbl, "labels", "create", "--name", "Regular")
+	rec := c.api.do("POST", "/api/v1/merchants", `{"display_name":"Acme Shop"}`, map[string]string{"X-Test-User": c.api.ids["alice"]})
+	if rec.Code != 201 {
+		t.Fatalf("merchant: %d %s", rec.Code, rec.Body.String())
+	}
+	var mer idVersion
+	if err := json.Unmarshal(rec.Body.Bytes(), &mer); err != nil {
+		t.Fatal(err)
+	}
+
+	type assigned struct {
+		ObjectType string `json:"object_type"`
+		Category   *struct {
+			Category *idVersion `json:"category"`
+			Origin   string     `json:"origin"`
+		} `json:"category"`
+		Labels []struct {
+			Label idVersion `json:"label"`
+		} `json:"labels"`
+	}
+	inCategory := func(a assigned, id string) bool {
+		return a.Category != nil && a.Category.Category != nil && a.Category.Category.ID == id && a.Category.Origin == "user"
+	}
+
+	// transaction: the administrator sets and reads; the read-only role reads and cannot set.
+	var a assigned
+	c.json(adminToken, &a, "organisation", "set-category", "transaction", txID, "--category", cat.ID)
+	if a.ObjectType != "transaction" || !inCategory(a, cat.ID) {
+		t.Fatalf("transaction set-category: %+v", a)
+	}
+	c.json(adminToken, &a, "organisation", "get", "transaction", txID)
+	if !inCategory(a, cat.ID) {
+		t.Fatalf("transaction get: %+v", a)
+	}
+	if rc, out, errb := c.run(roToken, "organisation", "get", "transaction", txID); rc != 0 || !strings.Contains(out, "category") {
+		t.Fatalf("read-only get on a transaction: %d %s %s", rc, out, errb)
+	}
+	c.fail(roToken, 1, "forbidden", "organisation", "set-category", "transaction", txID, "--none")
+	c.fail(scopedTok, 1, "forbidden", "organisation", "get", "transaction", txID)
+
+	// account: a category and a label, and the same refusals.
+	c.json(adminToken, &a, "organisation", "set-category", "account", accID, "--category", cat.ID)
+	if a.ObjectType != "account" || !inCategory(a, cat.ID) {
+		t.Fatalf("account set-category: %+v", a)
+	}
+	c.json(adminToken, &a, "organisation", "add-label", "account", accID, "--label", lbl.ID)
+	if len(a.Labels) != 1 || a.Labels[0].Label.ID != lbl.ID {
+		t.Fatalf("account add-label: %+v", a)
+	}
+	c.fail(roToken, 1, "forbidden", "organisation", "add-label", "account", accID, "--label", lbl.ID)
+	c.fail(scopedTok, 1, "forbidden", "organisation", "get", "account", accID)
+
+	// merchant: the administrator may do everything; the read-only role lacks
+	// merchants:read, and a scoped token lacks organisation:read.
+	mid := mer.ID
+	c.json(adminToken, &a, "organisation", "set-category", "merchant", mid, "--category", cat.ID)
+	if a.ObjectType != "merchant" || !inCategory(a, cat.ID) {
+		t.Fatalf("merchant set-category: %+v", a)
+	}
+	c.json(adminToken, &a, "organisation", "add-label", "merchant", mid, "--label", lbl.ID)
+	c.json(adminToken, &a, "organisation", "get", "merchant", mid)
+	if len(a.Labels) != 1 || !inCategory(a, cat.ID) {
+		t.Fatalf("merchant get: %+v", a)
+	}
+	c.fail(roToken, 1, "merchants:read", "organisation", "get", "merchant", mid)
+	c.fail(roToken, 1, "forbidden", "organisation", "set-category", "merchant", mid, "--none")
+	c.fail(scopedTok, 1, "forbidden", "organisation", "get", "merchant", mid)
+	c.fail(scopedTok, 1, "forbidden", "organisation", "add-label", "merchant", mid, "--label", lbl.ID)
+	c.json(adminToken, &a, "organisation", "reset-category", "merchant", mid)
+	if a.Category != nil || len(a.Labels) != 1 {
+		t.Fatalf("merchant reset-category: %+v", a)
+	}
+	if _, _, errb := c.run(adminToken, "organisation", "help"); !strings.Contains(errb, "merchants grant") {
+		t.Errorf("organisation help does not name the merchants grant: %s", errb)
+	}
+}
+
+// TestCLIOrganisationPaging pages the organisation lists one item at a time:
+// --limit and --cursor reach every item exactly once and give the same set as
+// --all, the name prefix filters every page, and --all cannot follow a cursor.
+func TestCLIOrganisationPaging(t *testing.T) {
+	c := newCLIFixture(t)
+	create := func(args ...string) {
+		t.Helper()
+		if rc, _, errb := c.run(adminToken, args...); rc != 0 {
+			t.Fatalf("%v: %d %s", args, rc, errb)
+		}
+	}
+	for _, n := range []string{"Alpha", "Alpine", "Beta"} {
+		create("categories", "create", "--name", n)
+	}
+	for _, n := range []string{"Fix A", "Fix B", "Other"} {
+		create("labels", "create", "--name", n)
+	}
+	var bk idVersion
+	c.json(adminToken, &bk, "buckets", "create", "--name", "Joint")
+	for _, n := range []string{"Gym", "Phone", "Insurance"} {
+		var cm idVersion
+		c.json(adminToken, &cm, "commitments", "create", "--name", n, "--kind", "subscription", "--amount", "10.00", "--currency", "EUR",
+			"--frequency", "monthly", "--day", "1", "--start-date", "2026-01-01")
+		create("buckets", "add-member", bk.ID, "--type", "commitment", "--object", cm.ID)
+	}
+
+	// walk follows the cursor one item at a time and returns each item seen.
+	walk := func(args ...string) []string {
+		t.Helper()
+		var seen []string
+		cursor := ""
+		for range 10 {
+			a := append(append([]string{}, args...), "--limit", "1")
+			if cursor != "" {
+				a = append(a, "--cursor", cursor)
+			}
+			var p struct {
+				Items      []map[string]any `json:"items"`
+				NextCursor *string          `json:"next_cursor"`
+			}
+			c.json(adminToken, &p, a...)
+			if len(p.Items) != 1 {
+				t.Fatalf("%v: a page of one gave %d items", a, len(p.Items))
+			}
+			seen = append(seen, canonical(t, p.Items[0]))
+			if p.NextCursor == nil {
+				return seen
+			}
+			cursor = *p.NextCursor
+		}
+		t.Fatalf("%v: more than ten pages", args)
+		return nil
+	}
+	whole := func(args ...string) []string {
+		t.Helper()
+		var p struct {
+			Items []map[string]any `json:"items"`
+		}
+		c.json(adminToken, &p, append(append([]string{}, args...), "--all")...)
+		var out []string
+		for _, it := range p.Items {
+			out = append(out, canonical(t, it))
+		}
+		return out
+	}
+	same := func(want int, args ...string) {
+		t.Helper()
+		got, all := walk(args...), whole(args...)
+		sort.Strings(got)
+		sort.Strings(all)
+		if len(all) != want || strings.Join(got, "\n") != strings.Join(all, "\n") {
+			t.Fatalf("%v: paged %d items %v, --all %d items %v (want %d)", args, len(got), got, len(all), all, want)
+		}
+	}
+	same(2, "categories", "list", "--name-prefix", "Al")
+	same(3, "categories", "list")
+	same(2, "labels", "list", "--name-prefix", "Fix")
+	same(3, "labels", "list")
+	same(1, "buckets", "list", "--name-prefix", "Jo")
+	same(3, "buckets", "members", bk.ID)
+
+	// the text output says where the next page starts, and --all says so when it is not needed.
+	if rc, out, _ := c.run(adminToken, "categories", "list", "--name-prefix", "Al", "--limit", "1"); rc != 0 || !strings.Contains(out, "more: rerun with --cursor") {
+		t.Errorf("text page has no next-page hint: %d %s", rc, out)
+	}
+	if rc, out, _ := c.run(adminToken, "buckets", "members", bk.ID, "--all"); rc != 0 || strings.Contains(out, "more: rerun") {
+		t.Errorf("--all still hints at more pages: %d %s", rc, out)
+	}
+
+	// --all and --cursor cannot be combined, and a garbage cursor is refused.
+	c.fail(adminToken, 2, "cannot be combined", "categories", "list", "--all", "--cursor", "x")
+	c.fail(adminToken, 2, "cannot be combined", "buckets", "members", bk.ID, "--all", "--cursor", "x")
+	if rc, _, errb := c.run(adminToken, "labels", "list", "--limit", "1", "--cursor", "not-a-cursor"); rc == 0 || errb == "" {
+		t.Errorf("a garbage cursor was accepted: %d %s", rc, errb)
+	}
+}
+
+// canonical renders one decoded item with sorted keys, so two reads of the same
+// item compare equal.
+func canonical(t *testing.T, item map[string]any) string {
+	t.Helper()
+	b, err := json.Marshal(item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
