@@ -45,10 +45,20 @@ func TestBuildDecisions(t *testing.T) {
 	on.Tasks.Categorisation.Model = "m"
 	on.Providers.Anthropic.APIKey = "SENTINEL-KEY"
 	_, err = buildDecisions(on, db, aw, time.Now)
-	if err == nil || !strings.Contains(err.Error(), "not available") || !strings.Contains(err.Error(), "no decision-provider adapters") {
+	if err == nil || !strings.Contains(err.Error(), "not available") || !strings.Contains(err.Error(), "adapter for openai only") {
 		t.Fatalf("enabled without an adapter: %v", err)
 	}
 	if strings.Contains(err.Error(), "SENTINEL-KEY") {
 		t.Fatal("the key is in the error")
+	}
+	// OpenAI has an adapter: the same task on it builds, and without a key
+	// the adapter is absent so the configuration check names the problem.
+	on.Tasks.Categorisation.Provider = "openai"
+	on.Providers.OpenAI.APIKey = "SENTINEL-KEY"
+	if svc, err := buildDecisions(on, db, aw, time.Now); err != nil || svc == nil {
+		t.Fatalf("openai enabled: %v %v", svc, err)
+	}
+	if err := checkDecisions(on); err != nil {
+		t.Fatalf("check: %v", err)
 	}
 }
