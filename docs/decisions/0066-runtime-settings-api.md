@@ -285,3 +285,13 @@ Choices of the S3 implementation where the text above left room:
   A write is applied only when the key opens (`failed`, `secret_unreadable`); nothing falls back to another source.
 - **Open question (not decided here):** whether a failed apply of the `rates` group should keep the previous service (as now)
   or fall back to cache-only. Kept: previous service, group shown as `failed`.
+
+## Implementation notes (S6)
+
+Choices of the S6 implementation (the `pulse` group live, with its credentials and CA) where the text above left room:
+
+- **New fields.** `events.pulse.creds` is a secret (environment only, never YAML or a flag, sealed write-only through the API; companions `creds_set`, `creds_set_at`, `creds_source`, `creds_state`). `events.pulse.ca_pem` is public and readable. The group stays all-sensitive (C-S2-redact): token writes need the root token, never MCP.
+- **Files pin, and are read at dial time.** `creds_file` pins `creds` and `ca_file` pins `ca_pem` (source `file`, 409 `setting_pinned`), and each is mutually exclusive with its value. The files are **not** read at load, unlike the other `*_file` secrets: ADR-0016 requires that a missing creds file never stops startup and that a replaced file is picked up without a restart, so the Pulse client reads the file each time it connects. Content from the API or the environment reaches the client from memory (`pulse.WithCreds`, `pulse.WithCA`).
+- **Validation.** `ca_pem` must hold at least one PEM certificate and is checked whether or not publishing is on. With publishing on, `creds` or `creds_file` is required (the problem names `events.pulse.creds`). The creds content is **not** parsed at write time (that would need the Pulse SDK in the configuration package, ADR-0066 point 10): bad content is a connect failure, retried with backoff and visible in the publisher's log and metrics, never echoed.
+- **Live reconnect.** `cmd/ledger/pulse.go` subscribes to the group. The outbox switch and source apply to the next enqueue (`Outbox.Configure`), and nothing is recorded while off (no replay on enabling later). The publisher is stopped (closing its connection) and started again whenever a setting its connection depends on changes (URL, credentials, CA, name, source, switch); a write that changes nothing of those keeps the connection. The retention job asks the live switch at each pass. An unreadable stored credential pauses publishing and the group reports `failed` with code `secret_unreadable`; recording follows the switch, so events wait for a repair within the retry window.
+- **Not covered.** `alerts.channels` (which decides whether alert events are enqueued at all) is the alerts group's own live apply, not this task's.

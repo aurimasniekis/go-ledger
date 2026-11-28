@@ -3,6 +3,7 @@ package pulsebus
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -69,5 +70,48 @@ func TestScrubKeepsIdentityAndHidesPaths(t *testing.T) {
 	}
 	if scrub(base, Config{}).Error() != base.Error() {
 		t.Fatal("unchanged errors are returned as is")
+	}
+}
+
+func TestDialerTakesCredsAndCAFromMemoryWithoutLeakingThem(t *testing.T) {
+	const creds, ca = "SENTINEL-creds-content-0123", "SENTINEL-ca-content-4567"
+	cfg := Config{URL: "tls://127.0.0.1:1", Creds: creds, CAPEM: ca, Source: "ledger"}
+	_, err := Dialer(cfg)(context.Background())
+	if err == nil {
+		t.Fatal("expected an error: the creds are not valid")
+	}
+	if strings.Contains(err.Error(), creds) || strings.Contains(err.Error(), ca) {
+		t.Fatalf("a value leaked: %v", err)
+	}
+	// In memory means no file is read, so no file error either.
+	if strings.Contains(err.Error(), "read creds") {
+		t.Fatalf("read a file although the creds were given: %v", err)
+	}
+}
+
+func TestMaterialPrefersTheValueAndReadsTheFileOtherwise(t *testing.T) {
+	if b, err := material("v", "/does/not/exist", "creds"); err != nil || string(b) != "v" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if b, err := material("", "", "ca"); err != nil || b != nil {
+		t.Fatalf("nothing set: %q %v", b, err)
+	}
+	if _, err := material("", "/does/not/exist", "creds"); err == nil {
+		t.Fatal("a missing file is a dial error")
+	}
+	f := t.TempDir() + "/pulse.creds"
+	if err := os.WriteFile(f, []byte("from-file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := material("", f, "creds"); err != nil || string(b) != "from-file" {
+		t.Fatalf("%q %v", b, err)
+	}
+}
+
+func TestScrubHidesValues(t *testing.T) {
+	cfg := Config{Creds: "CREDS-VALUE", CAPEM: "CA-VALUE"}
+	err := scrub(errors.New("bad CREDS-VALUE and CA-VALUE"), cfg)
+	if strings.Contains(err.Error(), "VALUE") {
+		t.Fatalf("%v", err)
 	}
 }

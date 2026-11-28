@@ -48,7 +48,7 @@ a way back that needs no working sign-in: set the variable and restart.
   changed members, never a value.
 - `apply_state` is `applied`, `failed` (a component could not rebuild after the write; the setting stays stored) or
   `restart_required` (stored and valid, but the group has no live consumer yet, so it takes effect at the next start). Today
-  `logging`, `mcp`, `reporting`, `rates`, `merchant_enrichment` and `banking` are applied live.
+  `logging`, `mcp`, `reporting`, `rates`, `merchant_enrichment`, `banking` and `pulse` are applied live.
 
 ## The banking group
 
@@ -109,8 +109,8 @@ or secret; a `DELETE` that resets only ordinary members is an ordinary write. Or
 
 ## Secrets
 
-A secret member (today `oidc.client_secret` and `merchant_enrichment.api_key`; later the decision-provider keys, the Pulse
-credentials and the bank applications' private keys) is **write-only**:
+A secret member (today `oidc.client_secret`, `merchant_enrichment.api_key` and `pulse.creds`; later the decision-provider
+keys and the bank applications' private keys) is **write-only**. `pulse.ca_pem` is public, not a secret:
 
 - A non-empty string (at most 64 KiB) sets it; `null` clears it. It is never returned, compared or echoed in an error.
 - It is sealed with the key-encryption key before it is stored (AES-256-GCM under a key derived with HKDF-SHA256 for its kind

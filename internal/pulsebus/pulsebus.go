@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/aurimasniekis/go-pulse/pkg/pulse"
@@ -15,12 +16,17 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/outbox"
 )
 
-// Config is what Dial needs. CredsFile is a path; its content is read by the SDK
-// and never by Ledger, and the path never appears in an error or log line.
+// Config is what Dial needs. The credentials and the extra CA reach the SDK
+// from memory: Creds and CAPEM when set (they come from the settings, ADR-0066
+// point 13), else the content of CredsFile and CAFile, read at each dial so a
+// rotated file is picked up and a missing one is a retried dial error. Neither
+// the content nor a path ever appears in an error or log line.
 type Config struct {
 	URL       string
-	CredsFile string
-	CAFile    string // optional extra CA, appended to the system pool
+	Creds     string // .creds content; secret
+	CredsFile string // used when Creds is empty
+	CAPEM     string // optional extra CA, appended to the system pool
+	CAFile    string // used when CAPEM is empty
 	Name      string // connection name shown on the server
 	Source    string // default event source
 }
@@ -33,13 +39,21 @@ func Dialer(cfg Config) outbox.Dialer {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		opts := []pulse.Option{pulse.WithCredsFile(cfg.CredsFile), pulse.WithSource(cfg.Source),
+		creds, err := material(cfg.Creds, cfg.CredsFile, "creds")
+		if err != nil {
+			return nil, scrub(err, cfg)
+		}
+		ca, err := material(cfg.CAPEM, cfg.CAFile, "ca")
+		if err != nil {
+			return nil, scrub(err, cfg)
+		}
+		opts := []pulse.Option{pulse.WithCreds(creds), pulse.WithSource(cfg.Source),
 			// The only NATS option passed, and not configurable: with no reconnect
 			// buffer a publish while disconnected fails at once instead of being
 			// queued and sent after its row was marked failed (ADR-0016 §6).
 			pulse.WithNATSOptions(nats.ReconnectBufSize(-1))}
-		if cfg.CAFile != "" {
-			opts = append(opts, pulse.WithCAFile(cfg.CAFile))
+		if len(ca) > 0 {
+			opts = append(opts, pulse.WithCA(ca))
 		}
 		if cfg.Name != "" {
 			opts = append(opts, pulse.WithName(cfg.Name))
@@ -51,6 +65,22 @@ func Dialer(cfg Config) outbox.Dialer {
 		}
 		return &bus{c: c, cfg: cfg}, nil
 	}
+}
+
+// material returns the value, else the content of the file. Nothing set is not
+// an error here: the SDK reports missing creds, and an absent CA is fine.
+func material(value, file, what string) ([]byte, error) {
+	if value != "" {
+		return []byte(value), nil
+	}
+	if file == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(file) //nolint:gosec // operator-configured path
+	if err != nil {
+		return nil, fmt.Errorf("pulse: read %s: %w", what, err)
+	}
+	return b, nil
 }
 
 type bus struct {
@@ -96,9 +126,10 @@ func classify(err error) error {
 func scrub(err error, cfg Config) error {
 	s := err.Error()
 	out := s
-	for path, name := range map[string]string{cfg.CredsFile: "[creds_file]", cfg.CAFile: "[ca_file]"} {
-		if path != "" {
-			out = strings.ReplaceAll(out, path, name)
+	// Longer texts first, so a value that contains another one is hidden whole.
+	for _, r := range [][2]string{{cfg.Creds, "[creds]"}, {cfg.CAPEM, "[ca_pem]"}, {cfg.CredsFile, "[creds_file]"}, {cfg.CAFile, "[ca_file]"}} {
+		if r[0] != "" {
+			out = strings.ReplaceAll(out, r[0], r[1])
 		}
 	}
 	if out == s {
