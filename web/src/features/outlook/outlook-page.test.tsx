@@ -113,6 +113,7 @@ describe('Outlook page', () => {
     expect(e.getByTestId('outlook-planned-heading').nextElementSibling?.tagName).toBe('DD')
     expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('2 plans missed')
     expect(e.getByTestId('outlook-planned-missed').nextElementSibling).toHaveTextContent('30.00 EUR')
+    expect(e.queryByTestId('outlook-planned-missed-hint')).toBeNull()
     expect(e.getByText('Planned to be paid through November 2026').nextElementSibling).toHaveTextContent('205.00 EUR')
     expect(e.getByTestId('outlook-planned-deferred-in')).toHaveTextContent('of which deferred in: still due, planned in a later month than its own')
     expect(e.getByTestId('outlook-planned-deferred-in').nextElementSibling).toHaveTextContent('100.00 EUR')

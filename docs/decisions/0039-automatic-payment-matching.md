@@ -23,8 +23,11 @@ operator decision covers; they are listed for the operator under Consequences.
 > text is where the distances appear: a confirmation made through the planned window says "N days from the planned date
 > of its deferral plan", and a failed date check quotes in full `automatic match not confirmed: date_outside_window (N
 > days from the due date, M from the planned date; at most 3); description similarity S/100 (a hint only)`, where the
-> planned-date part appears only when the occurrence has an active plan. Two transactions, one near the due date and one
-> near the planned date, make the occurrence ambiguous and are only suggested.
+> planned-date part appears only when the occurrence has an active plan. The quoted reason is exact when the date is the only
+> failed safeguard. When other safeguards also failed, their codes are joined before and after the date part in the fixed
+> order of `Checks.Failed` (amount and pending before it; several transactions, several occurrences and an existing open
+> match after it). Two transactions, one near the due date and one near the planned date, make the occurrence ambiguous and
+> are only suggested.
 
 ## Context
 
