@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -143,20 +142,7 @@ func Backup(ctx context.Context, dbPath, dest string, busy time.Duration) (Backu
 	if same {
 		return BackupInfo{}, fmt.Errorf("%w: %s is the database itself", ErrBackupExists, dest)
 	}
-	// Not query_only: SQLite refuses VACUUM INTO on a query-only connection.
-	// Nothing in this connection writes to dbPath.
-	src, err := sql.Open(driverName, dbPath+"?_busy_timeout="+strconv.FormatInt(busy.Milliseconds(), 10))
-	if err != nil {
-		return BackupInfo{}, fmt.Errorf("store: open %s: %w", dbPath, err)
-	}
-	defer func() { _ = src.Close() }()
-	src.SetMaxOpenConns(1)
-	conn, err := connWithBusyRetry(ctx, src, busy)
-	if err != nil {
-		return BackupInfo{}, fmt.Errorf("store: open %s: %w", dbPath, err)
-	}
-	defer func() { _ = conn.Close() }()
-	if err := vacuumInto(ctx, conn, dest); err != nil {
+	if err := backupOnSecondConnection(ctx, dbPath, dest, busy); err != nil {
 		return BackupInfo{}, err
 	}
 	info, err := verifyBackup(ctx, dest, nil, filepath.Dir(dbPath))
@@ -510,7 +496,7 @@ func syncDir(dir string) error {
 }
 
 // PreMigrationBackups lists the automatic "<db>.pre-vNNNN-<UTC>.bak" files
-// next to dbPath, oldest first. The name embeds the time, so name order is
+// next to dbPath (format: see backupBeforeMigrate), oldest first. The name embeds the time, so name order is
 // age order within a version, and the version order matches too.
 func PreMigrationBackups(dbPath string) ([]string, error) {
 	m, err := filepath.Glob(escapeGlob(dbPath) + ".pre-v[0-9][0-9][0-9][0-9]-*.bak")

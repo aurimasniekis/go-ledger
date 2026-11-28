@@ -250,6 +250,137 @@ func TestConcurrentOpenMigratesOnce(t *testing.T) {
 	}
 }
 
+// withMigrateHook returns a context whose migrate call runs hook after its
+// first, unlocked read of the schema version.
+func withMigrateHook(hook func()) context.Context {
+	return context.WithValue(context.Background(), migrateHookKey{}, hook)
+}
+
+// backupVersions maps each pre-migration backup of path to the schema version
+// it holds (max of its schema_migrations) and checks that its name gives that
+// version.
+func backupVersions(t *testing.T, path string) map[string]int {
+	t.Helper()
+	out := map[string]int{}
+	for _, b := range backups(t, path) {
+		v := queryInt(t, rawDB(t, b), "SELECT max(version) FROM schema_migrations")
+		if want := fmt.Sprintf(".pre-v%04d-", v); !strings.Contains(b, want) {
+			t.Errorf("backup %s holds version %d, its name does not say %s", b, v, want)
+		}
+		out[filepath.Base(b)] = v
+	}
+	return out
+}
+
+// TestStaleOpenerDoesNotBackUp is finding 1 of the ST1 review: opener X reads
+// version 1 without the lock, then opener Y migrates to 3 before X takes the
+// lock. Only Y backs up (the version 1 it leaves); X applies nothing and must
+// not write a copy of version 3 named after version 1.
+func TestStaleOpenerDoesNotBackUp(t *testing.T) {
+	path := tempPath(t)
+	db := openTest(t, path, Options{Migrations: exampleSet(t, 1)})
+	_ = db.Close()
+	known := exampleSet(t, 3)
+	ctx := withMigrateHook(func() {
+		y, err := Open(context.Background(), path, Options{Migrations: known})
+		if err != nil {
+			t.Errorf("opener Y: %v", err)
+			return
+		}
+		_ = y.Close()
+	})
+	x, err := Open(ctx, path, Options{Migrations: known})
+	if err != nil {
+		t.Fatalf("opener X: %v", err)
+	}
+	_ = x.Close()
+	got := backupVersions(t, path)
+	if len(got) != 1 {
+		t.Fatalf("backups = %v, want exactly one", got)
+	}
+	for name, v := range got {
+		if v != 1 {
+			t.Fatalf("backup %s holds version %d, want 1", name, v)
+		}
+	}
+}
+
+// TestStaleOpenerBacksUpTheVersionItLeaves is the reverse interleaving: X reads
+// version 1, Y applies only 0002 (backing up version 1), then X applies 0003.
+// X must back up version 2, the state it actually changes, not version 1.
+func TestStaleOpenerBacksUpTheVersionItLeaves(t *testing.T) {
+	path := tempPath(t)
+	db := openTest(t, path, Options{Migrations: exampleSet(t, 1)})
+	_ = db.Close()
+	ctx := withMigrateHook(func() {
+		y, err := Open(context.Background(), path, Options{Migrations: exampleSet(t, 2)})
+		if err != nil {
+			t.Errorf("opener Y: %v", err)
+			return
+		}
+		_ = y.Close()
+	})
+	x, err := Open(ctx, path, Options{Migrations: exampleSet(t, 3)})
+	if err != nil {
+		t.Fatalf("opener X: %v", err)
+	}
+	if x.SchemaVersion() != 3 {
+		t.Fatalf("version %d, want 3", x.SchemaVersion())
+	}
+	_ = x.Close()
+	got := backupVersions(t, path)
+	versions := map[int]int{}
+	for _, v := range got {
+		versions[v]++
+	}
+	if len(got) != 2 || versions[1] != 1 || versions[2] != 1 {
+		t.Fatalf("backups = %v, want one of version 1 (by Y) and one of version 2 (by X)", got)
+	}
+}
+
+// TestConcurrentOpenBacksUpOnlyStatesBeingLeft races several openers on a
+// database at version 1. However they interleave, every backup must hold the
+// version its name gives, no version is backed up twice, and version 1 (the
+// state the first migration leaves) is backed up.
+func TestConcurrentOpenBacksUpOnlyStatesBeingLeft(t *testing.T) {
+	path := tempPath(t)
+	db := openTest(t, path, Options{Migrations: exampleSet(t, 1)})
+	_ = db.Close()
+	known := exampleSet(t, 3)
+	var wg sync.WaitGroup
+	errs := make(chan error, 6)
+	for range 6 {
+		wg.Go(func() {
+			db, err := Open(context.Background(), path, Options{Migrations: known})
+			if err == nil {
+				err = db.Close()
+			}
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := backupVersions(t, path)
+	seen := map[int]bool{}
+	for name, v := range got {
+		if seen[v] {
+			t.Fatalf("version %d backed up twice: %v", v, got)
+		}
+		seen[v] = true
+		if v != 1 && v != 2 {
+			t.Fatalf("backup %s holds version %d, want 1 or 2", name, v)
+		}
+	}
+	if !seen[1] {
+		t.Fatalf("backups = %v, want one of version 1", got)
+	}
+}
+
 func backups(t *testing.T, path string) []string {
 	t.Helper()
 	m, err := filepath.Glob(path + ".pre-v*.bak")
@@ -310,8 +441,28 @@ func TestPreMigrationBackup(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "pre-migration backup") {
 			t.Fatalf("Open = %v, want a pre-migration backup error", err)
 		}
-		if n := queryInt(t, rawDB(t, path), "SELECT count(*) FROM schema_migrations"); n != 2 {
+		raw := rawDB(t, path)
+		if n := queryInt(t, raw, "SELECT count(*) FROM schema_migrations"); n != 2 {
 			t.Fatalf("schema_migrations has %d rows, want 2 (migration must not run)", n)
+		}
+		if n := queryInt(t, raw, "SELECT count(*) FROM pragma_table_info('accounts') WHERE name = 'currency'"); n != 0 {
+			t.Fatal("0003 changed accounts although its backup failed")
+		}
+		if b := backups(t, path); len(b) != 1 || b[0] != dest {
+			t.Fatalf("backups = %v, want only the directory in the way", b)
+		}
+		if err := os.Remove(dest); err != nil {
+			t.Fatal(err)
+		}
+		// The failed transaction released the write lock: a later Open with
+		// another clock reading backs up and migrates.
+		later := fixed.Add(time.Second)
+		upgraded := openTest(t, path, Options{Migrations: exampleSet(t, 3), Now: func() time.Time { return later }})
+		if upgraded.SchemaVersion() != 3 {
+			t.Fatalf("version %d, want 3", upgraded.SchemaVersion())
+		}
+		if got := backupVersions(t, path); len(got) != 1 {
+			t.Fatalf("backups = %v, want one", got)
 		}
 	})
 }

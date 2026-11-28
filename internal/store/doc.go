@@ -18,8 +18,11 @@
 // call could never proceed). A ReadTx inside a WriteTx runs on another
 // connection and does not see the uncommitted writes.
 //
-// Before the first pending migration of a non-new database, [Open] writes a
-// "<db>.pre-vNNNN-<UTC>.bak" copy with VACUUM INTO and fails if it cannot.
+// Before the first migration it applies to a non-new database, [Open] writes a
+// "<db>.pre-vNNNN-<UTC>.bak" copy with VACUUM INTO and fails if it cannot. The
+// copy is taken on a second connection while the migration transaction holds
+// the write lock, so it holds exactly the version NNNN being left; an opener
+// that finds the migrations already applied writes none.
 //
 // [Backup], [Restore], [VerifyBackup], [LockInstance] and [PruneMigrationBackups]
 // implement the operator procedure in docs/backup-restore.md (ADR-0019).

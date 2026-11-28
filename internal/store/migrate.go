@@ -209,9 +209,15 @@ type MigrationResult struct {
 // be a dedicated connection opened with BEGIN IMMEDIATE transactions; it may be
 // left with foreign keys on or off, so the caller closes it afterwards.
 //
-// When the database is not new (version > 0) and migrations are pending,
-// beforeMigrate(from) runs once, before the first one; if it fails nothing is
-// applied. A nil beforeMigrate is skipped.
+// beforeMigrate(from) runs at most once per call, inside the transaction of
+// the first migration this call actually applies, after that transaction has
+// confirmed under the write lock that the database is at version from, and
+// only when from > 0 (a new database is not backed up). It must not use conn;
+// it may read the database on another connection, which sees exactly the
+// committed state at version from because the write lock keeps it unchanged.
+// If it fails, that transaction is rolled back and nothing is applied. A
+// caller that applies nothing (another process migrated first) never calls it.
+// A nil beforeMigrate is skipped.
 func migrate(ctx context.Context, conn *sql.Conn, known []Migration, now func() time.Time, beforeMigrate func(ctx context.Context, from int) error) (MigrationResult, error) {
 	applied, err := readApplied(ctx, conn)
 	if err != nil {
@@ -221,14 +227,16 @@ func migrate(ctx context.Context, conn *sql.Conn, known []Migration, now func() 
 		return MigrationResult{}, err
 	}
 	res := MigrationResult{From: len(applied), To: len(applied)}
-	if res.From > 0 && res.From < len(known) && beforeMigrate != nil {
-		if err := beforeMigrate(ctx, res.From); err != nil {
-			return res, err
-		}
+	if hook, ok := ctx.Value(migrateHookKey{}).(func()); ok {
+		hook()
 	}
 	for res.To < len(known) {
 		next := known[res.To]
-		done, err := applyOne(ctx, conn, known, next, now)
+		before := beforeMigrate
+		if len(res.Applied) > 0 {
+			before = nil
+		}
+		done, err := applyOne(ctx, conn, known, next, now, before)
 		if err != nil {
 			return res, err
 		}
@@ -248,9 +256,16 @@ func migrate(ctx context.Context, conn *sql.Conn, known []Migration, now func() 
 	return res, nil
 }
 
+// migrateHookKey carries a test hook in the context: migrate calls it after its
+// first, unlocked read of the schema version, so a test can let another opener
+// migrate in between.
+type migrateHookKey struct{}
+
 // applyOne applies m in one transaction, together with its schema_migrations
 // row. It reports false, without error, when another process applied m first.
-func applyOne(ctx context.Context, conn *sql.Conn, known []Migration, m Migration, now func() time.Time) (applied bool, err error) {
+// A non-nil before runs inside the transaction, under the write lock, once m is
+// confirmed to be the next migration of a non-new database; see [migrate].
+func applyOne(ctx context.Context, conn *sql.Conn, known []Migration, m Migration, now func() time.Time, before func(ctx context.Context, from int) error) (applied bool, err error) {
 	if m.ForeignKeysOff {
 		if _, err := conn.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
 			return false, fmt.Errorf("store: migration %04d_%s: disable foreign keys: %w", m.Version, m.Name, err)
@@ -281,6 +296,11 @@ func applyOne(ctx context.Context, conn *sql.Conn, known []Migration, m Migratio
 	}
 	if len(current) != m.Version-1 {
 		return false, nil
+	}
+	if before != nil && len(current) > 0 {
+		if err := before(ctx, len(current)); err != nil {
+			return false, err
+		}
 	}
 
 	if _, err := tx.ExecContext(ctx, m.SQL); err != nil {
