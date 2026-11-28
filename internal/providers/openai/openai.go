@@ -139,31 +139,41 @@ func (c *Client) Call(ctx context.Context, req decisions.Request) (decisions.Res
 	return parse(raw)
 }
 
-// classify maps an HTTP failure. Only failures returned before any
-// generation are retryable (408, 429, 502, 503, 529); an exhausted quota is a
-// 429 that retrying cannot fix, so it is rejected. A 500 or another 5xx is an
-// outage, not retried. Authentication, permission, request and policy errors
-// are rejections.
+// classify maps an HTTP failure, from OpenAI's error-codes and rate-limits
+// guides (docs/research/openai-api.md). Retryable, as returned before any
+// generation: a 429 rate limit and a 503 overload, both with an optional
+// Retry-After. A 429 for billing, spend, usage or quota (the codes below) is
+// rejected: the docs say retrying cannot fix it. The docs are silent on 408,
+// 502 and 529, so those and every other 5xx are outages, not retried
+// (conservative). Authentication, permission, request and unknown-model
+// errors are rejections.
 func (c *Client) classify(status int, retryAfter string, raw []byte) error {
 	code := "http_" + strconv.Itoa(status)
 	switch status {
 	case http.StatusTooManyRequests:
-		if errorCode(raw) == "insufficient_quota" {
-			return fail(decisions.KindRejected, "insufficient_quota", 0)
+		if k, t := errorCodes(raw); noRetry[k] || noRetry[t] {
+			return fail(decisions.KindRejected, "quota_or_spend_limit", 0)
 		}
 		return fail(decisions.KindRetryable, code, c.retryAfter(retryAfter))
-	case http.StatusRequestTimeout, http.StatusBadGateway, http.StatusServiceUnavailable, 529:
+	case http.StatusServiceUnavailable:
 		return fail(decisions.KindRetryable, code, c.retryAfter(retryAfter))
 	}
-	if status >= 500 {
+	if status >= 500 || status == http.StatusRequestTimeout {
 		return fail(decisions.KindUnavailable, code, 0)
 	}
 	return fail(decisions.KindRejected, code, 0)
 }
 
-// errorCode reads error.code (or error.type) of an error body; only used to
-// tell an exhausted quota from a rate limit, never reported.
-func errorCode(raw []byte) string {
+// noRetry are the error codes or types of a 429 that waiting does not fix.
+var noRetry = map[string]bool{
+	"insufficient_quota": true, "credit_balance_exhausted": true,
+	"organization_spend_limit_exceeded": true, "project_spend_limit_exceeded": true,
+	"organization_usage_limit_exceeded": true,
+}
+
+// errorCodes reads error.code and error.type of an error body; only used to
+// tell a spent budget from a rate limit, never reported.
+func errorCodes(raw []byte) (code, typ string) {
 	var e struct {
 		Error struct {
 			Code any    `json:"code"`
@@ -171,12 +181,10 @@ func errorCode(raw []byte) string {
 		} `json:"error"`
 	}
 	if json.Unmarshal(raw, &e) != nil {
-		return ""
+		return "", ""
 	}
-	if s, ok := e.Error.Code.(string); ok && s != "" {
-		return s
-	}
-	return e.Error.Type
+	code, _ = e.Error.Code.(string)
+	return code, e.Error.Type
 }
 
 // retryAfter reads Retry-After as seconds or an HTTP date; zero when absent
@@ -268,7 +276,7 @@ func safeToken(s string) string {
 
 // buildBody is the one request body Ledger sends.
 func buildBody(req decisions.Request) ([]byte, error) {
-	schema, err := strictSchema(req.Schema)
+	schema, err := strictSchema(req.Schema, req.Options)
 	if err != nil {
 		return nil, err
 	}
@@ -289,33 +297,42 @@ func buildBody(req decisions.Request) ([]byte, error) {
 	return json.Marshal(b)
 }
 
-// unsupportedKeywords are JSON Schema keywords OpenAI's strict mode does not
-// accept (string length, array uniqueness). The decision layer validates them
-// anyway; they are dropped from the copy sent, not from the task's schema.
-var unsupportedKeywords = []string{"uniqueItems", "minLength", "maxLength"}
+// unverifiedKeywords are validation keywords the OpenAI documentation we could
+// fetch does not confirm for strict mode (docs/research/openai-api.md). They
+// are dropped from the copy sent, not from the task's schema: the decision
+// layer enforces every one of them on the answer. The candidate-key pattern is
+// replaced by an enum of the keys offered, which the guide's examples show.
+var unverifiedKeywords = []string{"uniqueItems", "minLength", "maxLength", "minimum", "maximum", "minItems", "maxItems", "pattern"}
 
-func strictSchema(raw json.RawMessage) (any, error) {
+func strictSchema(raw json.RawMessage, options []decisions.Option) (any, error) {
 	var v any
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return nil, err
 	}
-	var strip func(any)
-	strip = func(n any) {
+	keys := make([]any, len(options))
+	for i, o := range options {
+		keys[i] = o.Key
+	}
+	var walk func(any)
+	walk = func(n any) {
 		switch x := n.(type) {
 		case map[string]any:
-			for _, k := range unsupportedKeywords {
+			if _, ok := x["pattern"]; ok && x["type"] == "string" && len(keys) > 0 {
+				x["enum"] = keys
+			}
+			for _, k := range unverifiedKeywords {
 				delete(x, k)
 			}
 			for _, c := range x {
-				strip(c)
+				walk(c)
 			}
 		case []any:
 			for _, c := range x {
-				strip(c)
+				walk(c)
 			}
 		}
 	}
-	strip(v)
+	walk(v)
 	return v, nil
 }
 

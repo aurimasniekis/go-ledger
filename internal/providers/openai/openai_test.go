@@ -180,7 +180,7 @@ func TestRequestShape(t *testing.T) {
 	}
 }
 
-func TestStrictSchemaDropsUnsupportedKeywords(t *testing.T) {
+func TestStrictSchemaDropsUnverifiedKeywords(t *testing.T) {
 	task, _ := decisions.LookupTask(decisions.TaskLabelSuggestion)
 	req := catRequest()
 	req.Task, req.Output, req.MaxChoices, req.Schema = task.Name, task.Output, task.MaxChoices, decisions.Schema(task)
@@ -192,13 +192,13 @@ func TestStrictSchemaDropsUnsupportedKeywords(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := s.requests()[0].body
-	for _, k := range []string{"uniqueItems", "minLength", "maxLength"} {
+	for _, k := range []string{"uniqueItems", "minLength", "maxLength", "minimum", "maximum", "minItems", "maxItems", "pattern"} {
 		if bytes.Contains(b, []byte(k)) {
 			t.Errorf("%s sent to OpenAI", k)
 		}
 	}
-	if !bytes.Contains(b, []byte("maxItems")) {
-		t.Error("maxItems dropped")
+	if !bytes.Contains(b, []byte(`"enum":["c1","c2"]`)) || !bytes.Contains(b, []byte(`"additionalProperties":false`)) {
+		t.Errorf("candidate keys not an enum or schema not closed: %s", b)
 	}
 }
 
@@ -222,10 +222,14 @@ func TestErrorKinds(t *testing.T) {
 	}{
 		{"429 rate limit", reply{status: 429, body: fixture(t, "error_rate_limit.json")}, decisions.KindRetryable},
 		{"429 quota is not retried", reply{status: 429, body: fixture(t, "error_quota.json")}, decisions.KindRejected},
-		{"408", reply{status: 408}, decisions.KindRetryable},
-		{"502", reply{status: 502}, decisions.KindRetryable},
-		{"503", reply{status: 503}, decisions.KindRetryable},
-		{"529", reply{status: 529}, decisions.KindRetryable},
+		{"429 credits exhausted", reply{status: 429, body: []byte(`{"error":{"type":"insufficient_quota","code":"credit_balance_exhausted"}}`)}, decisions.KindRejected},
+		{"429 spend limit", reply{status: 429, body: []byte(`{"error":{"type":"rate_limit_error","code":"project_spend_limit_exceeded"}}`)}, decisions.KindRejected},
+		{"429 slow down", reply{status: 429, body: []byte(`{"error":{"type":"rate_limit_error","code":"slow_down"}}`)}, decisions.KindRetryable},
+		{"429 without a body", reply{status: 429}, decisions.KindRetryable},
+		{"503 overloaded", reply{status: 503, body: []byte(`{"error":{"type":"service_unavailable_error","code":"server_is_overloaded"}}`)}, decisions.KindRetryable},
+		{"408 is not documented, not retried", reply{status: 408}, decisions.KindUnavailable},
+		{"502 is not documented, not retried", reply{status: 502}, decisions.KindUnavailable},
+		{"529 is not documented, not retried", reply{status: 529}, decisions.KindUnavailable},
 		{"500", reply{status: 500}, decisions.KindUnavailable},
 		{"504", reply{status: 504}, decisions.KindUnavailable},
 		{"401", reply{status: 401, body: fixture(t, "error_auth.json")}, decisions.KindRejected},
