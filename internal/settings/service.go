@@ -331,13 +331,14 @@ func groupStates(rows []reg.Stored) map[string]GroupState {
 // rows over base, validated like startup (an invalid stored layer is a
 // *config.Error naming the stored keys). It reads nothing and changes
 // nothing: the host commands and "ledger config check" use it to judge a
-// stored layer without opening a service.
+// stored layer without opening a service. Stored secrets are opened with the
+// configured key-encryption key, as startup does.
 func Effective(base *config.Result, rows []reg.Stored) (*config.Result, error) {
 	flat, err := flatten(groupStates(rows))
 	if err != nil {
 		return nil, err
 	}
-	return base.WithStored(flat)
+	return base.WithStoredLayer(flat, secretLayer(openStored(base, rows)))
 }
 
 // CodeSecretUnreadable is the apply-state code of a group whose stored secret

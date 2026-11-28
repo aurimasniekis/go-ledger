@@ -191,7 +191,7 @@ func settingsShow(args []string, stdout, stderr io.Writer, env opsEnv) int {
 		return 1
 	}
 	_, invalid := settings.Effective(h.res, rows)
-	printStored(stdout, h.res, rows, only, problemsByKey(invalid), settings.StoredSecretInfo(h.res, rows, h.res.Config.KEK.Value))
+	printStored(stdout, h.res, rows, only, problemsByKey(invalid), settings.StoredSecretInfo(h.res, rows))
 	if invalid != nil {
 		say(stderr, "ledger settings show: the stored settings are invalid: "+oneLine(invalid))
 		err = invalid

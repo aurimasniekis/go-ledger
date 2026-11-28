@@ -65,6 +65,8 @@ group as `x-ledger-sensitive-members` (with `x-ledger-root-token: members`).
 | An API token | The root token of the root account; any other token gets 403 `root_token_required`. |
 | MCP | Never: refused with 403 whatever the token. |
 
+For token callers, a write to `pulse` or `merchant_enrichment` effectively needs the root token, because every member of both groups is sensitive.
+
 A patch is sensitive when it names a sensitive member. A `DELETE` is sensitive when it would remove a stored sensitive member
 or secret; a `DELETE` that resets only ordinary members is an ordinary write. Ordinary members of a mixed group (for example
 `banking.stale_after`) need only the group's write grant.
@@ -88,7 +90,7 @@ credentials and the bank applications' private keys) is **write-only**:
 - A stored secret that does not open with the configured key-encryption key (the key changed, or the database was restored on
   a host with another key) is **unreadable**: the group shows `<name>_state: unreadable` and `apply_state` `failed` with the
   code `secret_unreadable`, and a write the group cannot apply without it is 409 `secret_unreadable`. Nothing falls back to
-  another source. Startup is not refused: write the secret again, or run `ledger settings reseal` (below).
+  another source. Startup is not refused: `ledger serve` logs a warning naming the key and starts with single sign-on off when the OIDC secret is the unreadable one. Write the secret again, run `ledger settings reseal` (below), pin it through the environment, or clear it with `ledger settings reset oidc --host`.
 
 ### After a key-encryption key change
 
@@ -132,7 +134,9 @@ ledger settings reset --host [--key member]... <group>
 ```
 
 `reset --host` removes the stored values of a group (or of the `--key` members, named as in `show` or by configuration key),
-pinned members included, and says whether the stored layer is valid afterwards. `show` and `reset --host` are audited with
+pinned members included, and says whether the stored layer is valid afterwards. `reset --host` also clears the stored secrets of the group that no configuration layer pins (like the API's `DELETE`), audited as
+`integration_secret.cleared` by the system: this is the offline way out of an unreadable secret. `show` prints only a secret's
+companions (set, source, unreadable), never a value. `show` and `reset --host` are audited with
 actor `system` (`settings.shown`, `settings.reset`: group and member names, never a value).
 Without `--host`, `ledger settings reset <group>` is the API command above.
 
@@ -145,4 +149,4 @@ The environment is still the break-glass path for any single setting: a key set 
 
 - The configuration loaded before the stored layer is validated on its own. A configured setting that depends on a value
   stored through the API (for example `LEDGER_AUTH_OIDC_ENABLED=true` with the client secret stored only through the API)
-  is refused at startup; enable OIDC through the API too, or configure the secret as well.
+  is refused at startup; enable OIDC through the API too, or configure the secret as well. Tracked for task S5.
