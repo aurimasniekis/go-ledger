@@ -8,8 +8,29 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
+	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 )
+
+// noAdapters makes the build behave as if no adapter were built in.
+func noAdapters(t *testing.T) {
+	t.Helper()
+	old := decisionAdapters
+	t.Cleanup(func() { decisionAdapters = old })
+	decisionAdapters = func(config.Decisions) []decisions.Provider { return nil }
+}
+
+func TestAnthropicAdapterNeedsAKey(t *testing.T) {
+	var cfg config.Decisions
+	if got := decisionAdapters(cfg); len(got) != 0 {
+		t.Fatalf("adapter built without a key: %v", got)
+	}
+	cfg.Providers.Anthropic.APIKey = "SENTINEL-KEY"
+	got := decisionAdapters(cfg)
+	if len(got) != 1 || got[0].Descriptor().Name != "anthropic" {
+		t.Fatalf("got %v", got)
+	}
+}
 
 func TestCheckDecisionsMatchesServe(t *testing.T) {
 	var cfg config.Decisions
@@ -21,6 +42,10 @@ func TestCheckDecisionsMatchesServe(t *testing.T) {
 	cfg.Tasks.Categorisation.Provider = "anthropic"
 	cfg.Tasks.Categorisation.Model = "m"
 	cfg.Providers.Anthropic.APIKey = "SENTINEL-KEY"
+	if err := checkDecisions(cfg); err != nil {
+		t.Fatalf("anthropic adapter is built in: %v", err)
+	}
+	noAdapters(t)
 	err := checkDecisions(cfg)
 	if err == nil || !strings.Contains(err.Error(), "not available") || strings.Contains(err.Error(), "SENTINEL-KEY") {
 		t.Fatalf("enabled without an adapter: %v", err)
@@ -44,8 +69,13 @@ func TestBuildDecisions(t *testing.T) {
 	on.Tasks.Categorisation.Provider = "anthropic"
 	on.Tasks.Categorisation.Model = "m"
 	on.Providers.Anthropic.APIKey = "SENTINEL-KEY"
+	svc, err := buildDecisions(on, db, aw, time.Now)
+	if err != nil || svc == nil {
+		t.Fatalf("anthropic adapter is built in: %v %v", svc, err)
+	}
+	noAdapters(t)
 	_, err = buildDecisions(on, db, aw, time.Now)
-	if err == nil || !strings.Contains(err.Error(), "not available") || !strings.Contains(err.Error(), "adapter for openai only") {
+	if err == nil || !strings.Contains(err.Error(), "not available") || !strings.Contains(err.Error(), "no adapter for this provider") {
 		t.Fatalf("enabled without an adapter: %v", err)
 	}
 	if strings.Contains(err.Error(), "SENTINEL-KEY") {
