@@ -225,6 +225,7 @@ Choices of the S7 implementation (bank applications) where the text above left r
   also require the connections to be reconnected.
 - **Configured applications show less.** They have no `id`, `version` or `app_id` (the application identifiers are config-only, as
   in the deployment view), and `base_url` is null (they use the shared one).
+- **Disconnected display.** A connection whose application is not in force (disabled, or no longer configured) is shown as `disconnected` (with its accounts) in the connection routes, without changing the stored status or any stored fact; the bank-connection scheduler already reports it as `no_provider`. The month view and outlook keep reading the stored facts and show it stale by the usual `banking.stale_after` rule, not at once.
 - **Not exposed through MCP.** No MCP tool writes an application (sensitive); the existing read tool lists the applications with the new members.
 
 ## Implementation tasks

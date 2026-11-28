@@ -792,3 +792,44 @@ func TestBankApplicationsAreBuiltAtStart(t *testing.T) {
 		t.Errorf("configured applications: %+v", got)
 	}
 }
+
+// Disabling an application shows its connections as disconnected until it is
+// enabled again; nothing stored changes.
+func TestDisabledApplicationShowsItsConnectionsDisconnected(t *testing.T) {
+	r := newAppsRig(t, nil)
+	if code, _, raw := r.create(t, r.createBody("alpha", "app", appUUIDApp, 0), r.root()); code != 201 {
+		t.Fatalf("create: %d %s", code, raw)
+	}
+	const id = "01JD3Y4C8V9M2Q7W5R6T0XZC0D"
+	r.exec(t, `INSERT INTO bank_connections (id, provider, application, mode, environment, account_access, institution_id, institution_name, institution_country, status, session_reference, consent_expires_at, consent_granted_at, created_at, updated_at)
+VALUES (?, 'enablebanking', 'alpha', 'app', 'production', 'all', 'Example Bank', 'Example Bank', 'FI', 'active', 'synthetic-session', '2099-01-01T00:00:00.000000000Z', '2026-02-04T03:04:05.000000000Z', '2026-02-04T03:04:05.000000000Z', '2026-02-04T03:04:05.000000000Z')`, id)
+	status := func() string {
+		t.Helper()
+		code, c, raw := r.settingsCall("GET", "/api/v1/bank-connections/"+id, "", "", r.admin())
+		if code != 200 {
+			t.Fatalf("connection: %d %s", code, raw)
+		}
+		return c["status"].(string) + "/" + c["freshness"].(string)
+	}
+	if got := status(); !strings.HasPrefix(got, "active/") {
+		t.Fatalf("with the application in force: %s", got)
+	}
+	if code, _, raw := r.settingsCall("PATCH", "/api/v1/bank-applications/alpha", `{"enabled":false}`, "1", r.root()); code != 200 {
+		t.Fatalf("disable: %d %s", code, raw)
+	}
+	if got := status(); got != "disconnected/disconnected" {
+		t.Errorf("with the application disabled: %s", got)
+	}
+	if stored := r.text(t, "SELECT status FROM bank_connections WHERE id = ?", id); stored != "active" {
+		t.Errorf("the stored status changed: %s", stored)
+	}
+	if code, _, raw := r.settingsCall("POST", "/api/v1/bank-connections/"+id+"/refresh", "", "", r.admin()); code != 404 && code != 409 {
+		t.Errorf("refresh with the application disabled: %d %s", code, raw)
+	}
+	if code, _, raw := r.settingsCall("PATCH", "/api/v1/bank-applications/alpha", `{"enabled":true}`, "2", r.root()); code != 200 {
+		t.Fatalf("enable: %d %s", code, raw)
+	}
+	if got := status(); !strings.HasPrefix(got, "active/") {
+		t.Errorf("with the application enabled again: %s", got)
+	}
+}

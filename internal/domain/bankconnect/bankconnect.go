@@ -813,6 +813,14 @@ func idHint(a banking.StoredAccount) string {
 }
 
 func (s *Service) view(ctx context.Context, c banking.Connection, sched map[banking.ConnectionID]bankimport.ConnectionStatus) (View, error) {
+	// A connection whose application is not in force (disabled through the
+	// API, or removed from the configuration) cannot be refreshed or
+	// reconnected: show it, and its accounts, as disconnected until the
+	// application is back. The stored status and every stored fact stay as
+	// they are (ADR-0066 point 8).
+	if _, ok := s.providers()[c.Application]; !ok && c.Status == banking.ConnectionActive {
+		c.Status = banking.ConnectionDisconnected
+	}
 	v := View{Connection: c, AsOf: s.now()}
 	accs, err := s.Facts.Accounts(ctx, c.ID)
 	if err != nil {
