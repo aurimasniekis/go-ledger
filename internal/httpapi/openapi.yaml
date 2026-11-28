@@ -5620,6 +5620,156 @@ paths:
                 $ref: "#/components/schemas/ObjectAssignments"
         default:
           $ref: "#/components/responses/Error"
+  /decision-consents:
+    get:
+      operationId: listDecisionConsents
+      x-ledger-access: integrations:read
+      summary: List decision consents
+      description: |
+        Every consent to send data to a decision provider, active and revoked, oldest first (granted_at, then the order they were
+        written in; task S9, ADR-0066 point 8). A consent is exact: it covers one provider and one purpose, the listed fields and
+        nothing else, and a consent is revoked, never edited or deleted, so this is also the history of what was allowed. A consent
+        holds no secret; the provider's API key is a write-only secret of the decision provider. Administrators only.
+      tags: [decisions]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: provider
+          in: query
+          schema:
+            $ref: "#/components/schemas/DecisionProvider"
+        - name: purpose
+          in: query
+          schema:
+            $ref: "#/components/schemas/DecisionPurpose"
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: [active, revoked]
+      responses:
+        "200":
+          description: One page of consents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DecisionConsent"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: grantDecisionConsent
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Grant a decision consent
+      description: |
+        Records the person's consent to send the listed fields to one provider for one purpose, with the attestations they make
+        about the provider's handling (task S9, ADR-0066 points 8 and 23). A consent for one provider and purpose enables nothing
+        else; the decision service refuses a run whose fields are not all in the consent, and widening needs a new consent. At most
+        one consent is active per provider and purpose: another is 409 consent_exists until the active one is revoked. fields are
+        distinct permitted fields (the always-excluded ones, account numbers, counterparty names and balances, are refused).
+        attestations are optional codes from the provider's vocabulary (openrouter: no_data_collection, zdr_only; no other provider
+        has any yet); they are the person's own statements, recorded and frozen with the consent, and Ledger cannot verify them.
+        The granting actor is a person or a token acting as its owner, never the system. A sensitive write (ADR-0066 point 19): from
+        a session it needs recent authentication (403 reauthentication_required), from an API token the root token of the root
+        account (403 root_token_required), and it is never available through MCP (403). Audited (decision_consent.granted: provider,
+        purpose, field and attestation names; never the terms text).
+      tags: [decisions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GrantDecisionConsent"
+      responses:
+        "201":
+          description: Granted.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionConsent"
+        "409":
+          description: "consent_exists."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-consents/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getDecisionConsent
+      x-ledger-access: integrations:read
+      summary: Get a decision consent
+      tags: [decisions]
+      responses:
+        "200":
+          description: The consent.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionConsent"
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-consents/{id}/revoke:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: revokeDecisionConsent
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Revoke a decision consent
+      description: |
+        Ends the consent: from the next run the provider is refused for that purpose (no_consent). The record stays, with who revoked
+        it and when; a consent is revoked once (409 consent_revoked) and never reinstated: grant a new one. A sensitive write like
+        the grant (ADR-0066 point 19: recent authentication, or the root token; never MCP). Audited (decision_consent.revoked).
+      tags: [decisions]
+      responses:
+        "200":
+          description: The revoked consent.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionConsent"
+        "409":
+          description: "consent_revoked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
   /suggestions:
     get:
       operationId: listSuggestions
@@ -6010,7 +6160,7 @@ tags:
   - name: commitments
     description: Recurring commitment definitions.
   - name: decisions
-    description: Model suggestions to review (accept, correct, reject, revert) with the provider and model that said them, and in-app alerts (administrators).
+    description: Model suggestions to review (accept, correct, reject, revert) with the provider and model that said them, in-app alerts, and the consents to send data to a decision provider (administrators).
   - name: deferral-plans
     description: Plans to pay an outstanding occurrence later (personal, creditor-agreed or documented grace), with revisions, undo, explicit fees and history. Never payment.
   - name: auth
@@ -9032,6 +9182,8 @@ components:
             - nothing_to_apply
             - wrong_task
             - alert_not_open
+            - consent_exists
+            - consent_revoked
         message:
           type: string
         field:
@@ -9066,6 +9218,84 @@ components:
         label:
           type: string
           description: provider/model, the text to show after "suggested by".
+    DecisionProvider:
+      type: string
+      enum: [openrouter, openai, anthropic, typesafe]
+    DecisionPurpose:
+      type: string
+      enum: [categorisation, label_suggestion, alerts, payment_matching]
+    DecisionAttestation:
+      type: string
+      description: |
+        A statement the person makes about a provider's handling of what is sent. openrouter: no_data_collection (data collection is
+        denied for the account and requests) and zdr_only (zero-data-retention routing only). No other provider defines any yet.
+      enum: [no_data_collection, zdr_only]
+    GrantDecisionConsent:
+      type: object
+      additionalProperties: false
+      required: [provider, purpose, terms, fields]
+      properties:
+        provider:
+          $ref: "#/components/schemas/DecisionProvider"
+        purpose:
+          $ref: "#/components/schemas/DecisionPurpose"
+        terms:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Names the consent text accepted, for example its version. Never a secret; not recorded in the audit log.
+        fields:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          description: The distinct permitted fields the consent covers (for example description, amount, merchant_name).
+        attestations:
+          type: array
+          items:
+            $ref: "#/components/schemas/DecisionAttestation"
+          description: Optional; distinct, from the provider's vocabulary. Omitting it attests nothing.
+    DecisionConsent:
+      type: object
+      description: |
+        The person's recorded consent to send the listed fields to one provider for one purpose (ADR-0060 point 5, ADR-0066 point 8).
+        Exact, never edited: it is revoked, once. It holds no secret.
+      required: [id, provider, purpose, terms, fields, attestations, state, granted_by, granted_at, revoked_by, revoked_at, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/ID"
+        provider:
+          $ref: "#/components/schemas/DecisionProvider"
+        purpose:
+          $ref: "#/components/schemas/DecisionPurpose"
+        terms:
+          type: string
+        fields:
+          type: array
+          items:
+            type: string
+        attestations:
+          type: array
+          description: The person's own statements, recorded with the consent. Empty for a consent granted before attestations existed.
+          items:
+            $ref: "#/components/schemas/DecisionAttestation"
+        state:
+          type: string
+          enum: [active, revoked]
+        granted_by:
+          $ref: "#/components/schemas/OrganisationActor"
+        granted_at:
+          type: string
+          format: date-time
+        revoked_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OrganisationActor"
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
     Suggestion:
       type: object
       description: |

@@ -118,6 +118,9 @@ type Deps struct {
 	// RateCache serves the exchange-rate routes (FX2c, ADR-0048); nil answers
 	// them with 503.
 	RateCache *RatesDeps
+	// Consents serves the decision-consent routes (task S9, ADR-0066); nil
+	// answers them with 503.
+	Consents ConsentService
 	// Settings serves the runtime settings routes (task S1, ADR-0066); nil
 	// answers them with 503.
 	Settings SettingsService
@@ -181,6 +184,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerMerchantSources(s, d.MerchantSources)
 	registerOrganisation(s, d.Organisation)
 	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts)
+	registerDecisionConsents(s, d.Consents)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerBankConnections(s, d.Banking)
 	registerMatching(s, d.Matching)

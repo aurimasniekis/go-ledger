@@ -78,7 +78,7 @@ func TestOpenAPIDocumentListsEveryErrorCode(t *testing.T) {
 		CodeNothingOutstanding, CodeDeferralPlanExists, CodeDeferralPlanUndone, CodeAdjustmentRemoved, CodeAdjustmentPaid, CodeAdjustmentNotPaid, CodeUnpaidAdjustments, CodeDeferralCurrency, CodeDefinitionArchived, CodeDefinitionInUse, CodeDuplicateName,
 		CodeMerchantAliasTaken, CodeMerchantArchived, CodeMerchantInUse,
 		CodeSettingPinned, CodeSecretUnreadable, CodeReclassificationRequired,
-		CodeSuggestionNotPending, CodeNotReversible, CodeAssignmentChanged, CodeNothingToApply, CodeWrongTask, CodeAlertNotOpen}
+		CodeSuggestionNotPending, CodeNotReversible, CodeAssignmentChanged, CodeNothingToApply, CodeWrongTask, CodeAlertNotOpen, CodeConsentExists, CodeConsentRevoked}
 	var doc map[string]any
 	if err := yaml.Unmarshal(OpenAPIYAML(), &doc); err != nil {
 		t.Fatal(err)

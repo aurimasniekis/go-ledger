@@ -21,6 +21,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankimport"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
 	domsettings "github.com/aurimasniekis/go-ledger/internal/domain/settings"
@@ -643,6 +644,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		Rates:             parts.rates,
 		RateCache:         parts.rateCache,
 		Settings:          parts.settings,
+		Consents:          consentsDep(parts.consents),
 		ConvertTimeout:    parts.convertTimeout,
 		Banks:             banks,
 		BankStaleAfter:    parts.bankStaleAfter,
@@ -654,6 +656,13 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 
 // deferralsDep keeps a missing deferral store a nil interface, so the API
 // leaves the plan routes out instead of calling a nil store.
+func consentsDep(s *decisions.ConsentService) httpapi.ConsentService {
+	if s == nil {
+		return nil
+	}
+	return s
+}
+
 func deferralsDep(s *deferralstore.Store) deferrals.Store {
 	if s == nil {
 		return nil

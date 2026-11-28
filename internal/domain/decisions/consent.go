@@ -22,12 +22,16 @@ type Consent struct {
 	Terms string
 	// Fields are the fields the operator consented to send; sending more
 	// than these needs a new consent.
-	Fields    []Field
-	GrantedBy audit.Actor
-	GrantedAt time.Time
-	RevokedBy *audit.Actor
-	RevokedAt *time.Time
-	Version   int64
+	Fields []Field
+	// Attestations are what the person attested when granting it (see
+	// [Attestation]); sorted, never nil, empty for a consent granted before
+	// attestations existed.
+	Attestations []Attestation
+	GrantedBy    audit.Actor
+	GrantedAt    time.Time
+	RevokedBy    *audit.Actor
+	RevokedAt    *time.Time
+	Version      int64
 }
 
 // Active reports whether the consent is in force.
@@ -40,11 +44,31 @@ var (
 	ErrConsentExists = errors.New("consent for this provider and purpose is already recorded")
 	// ErrNoConsent means there is no active consent to revoke.
 	ErrNoConsent = errors.New("there is no active consent for this provider and purpose")
+	// ErrConsentRevoked means the consent was already revoked; a revocation
+	// happens once.
+	ErrConsentRevoked = errors.New("this consent is already revoked")
+	// ErrConsentActor means the granting actor is not a person or a token
+	// acting as one (ADR-0060 N5): the system never consents on the person's
+	// behalf.
+	ErrConsentActor = errors.New("a consent can only be granted by a person, or a token acting as one")
 )
 
+// NewConsent is a consent to record.
+type NewConsent struct {
+	Provider     string
+	Purpose      TaskName
+	Terms        string
+	Fields       []Field
+	Attestations []Attestation
+}
+
 // ValidateConsent checks a consent to record.
-func ValidateConsent(provider string, purpose TaskName, terms string, fields []Field) []commitments.FieldError {
+func ValidateConsent(provider string, purpose TaskName, terms string, fields []Field, attestations []Attestation) []commitments.FieldError {
 	var errs []commitments.FieldError
+	if _, ok := KnownProvider(provider); ok {
+		_, ae := NormalizeAttestations(provider, attestations)
+		errs = append(errs, ae...)
+	}
 	if _, ok := KnownProvider(provider); !ok {
 		errs = append(errs, commitments.FieldError{Field: "provider", Message: "provider must be openrouter, openai, anthropic or typesafe"})
 	}
