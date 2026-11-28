@@ -233,6 +233,18 @@ func TestInvalidStoredSettingsRecoverWithTheHostCommand(t *testing.T) {
 
 // A stored row of a group (or member) this build does not know also stops
 // startup, and the same command removes it.
+// A named key that is not stored exits 1 also when the group has nothing stored at all.
+func TestResetKeyNotStoredInEmptyGroupExitsOne(t *testing.T) {
+	dbPath := newHostDB(t)
+	code, out, errb := runHost(t, hostOps(dbPath, nil), "reset", "--host", "--key", "nope", "logging")
+	if code != 1 || !strings.Contains(errb, "nothing is stored under") || !strings.Contains(errb, "nothing changed") {
+		t.Errorf("reset --key on an empty group: %d\nout: %s\nerr: %s", code, out, errb)
+	}
+	if code, out, _ = runHost(t, hostOps(dbPath, nil), "reset", "--host", "logging"); code != 0 || !strings.Contains(out, "nothing is stored for group logging") {
+		t.Errorf("reset of the empty group without a key: %d %s", code, out)
+	}
+}
+
 func TestUnknownStoredGroupIsNamedAndReset(t *testing.T) {
 	dbPath := newHostDB(t)
 	withDB(t, dbPath, func(db *store.DB) {

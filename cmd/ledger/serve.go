@@ -544,13 +544,14 @@ const refreshCancelWait = 5 * time.Second
 
 // refreshTimeout bounds a refresh on request below the HTTP write timeout
 // (Go does not cancel a request when its response deadline passes, so an
-// unbounded run would finish with nobody to answer); 5 seconds are left to
-// write the answer.
+// unbounded run would finish with nobody to answer). 5 seconds are left to
+// write the answer, but never less than half the write timeout, so a write
+// timeout of a second or less keeps room for the answer and the View read.
 func refreshTimeout(write time.Duration) time.Duration {
 	if write <= 0 {
 		return 0
 	}
-	return max(write-5*time.Second, time.Second)
+	return max(write-5*time.Second, write/2)
 }
 
 // refreshBudget splits refreshTimeout between the wait for a bank refresh and
