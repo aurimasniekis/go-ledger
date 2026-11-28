@@ -108,8 +108,9 @@ type Deps struct {
 	// Banks reads stored bank facts for the outlook (ADR-0044); nil means no
 	// balance is available. Rates converts for the outlook's secondary
 	// aggregate; nil means only the reporting currency itself converts.
-	// ReportingCurrency is that aggregate's default currency (zero: none
-	// unless a request asks). BankStaleAfter is the bank-data staleness
+	// ReportingCurrency returns that aggregate's default currency, read per
+	// request (zero or nil: none unless a request asks). BankStaleAfter is
+	// the bank-data staleness
 	// threshold (zero: banking.DefaultStaleAfter).
 	Banks outlook.Banks
 	Rates outlook.Converter
@@ -122,7 +123,7 @@ type Deps struct {
 	// ConvertTimeout bounds the outlook's conversion phase (see
 	// [outlook.Service.ConvertTimeout]); zero means unbounded.
 	ConvertTimeout    time.Duration
-	ReportingCurrency money.Currency
+	ReportingCurrency func() money.Currency
 	BankStaleAfter    time.Duration
 	// Zone returns the reporting time zone (D5) in force: it decides "today"
 	// for default effective dates and the materialisation horizon. The zone

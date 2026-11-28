@@ -18,7 +18,13 @@ import (
 type reportingLive struct {
 	zone     *reporting.Service
 	currency atomic.Pointer[moneypkg.Currency]
+	// retarget is told when the currency changes (the rate refresh job's
+	// Retarget); nil tells nobody.
+	retarget atomic.Pointer[func()]
 }
+
+// onCurrencyChange registers fn to run after the reporting currency changes.
+func (r *reportingLive) onCurrencyChange(fn func()) { r.retarget.Store(&fn) }
 
 func newReportingLive(zone *reporting.Service, currency string) *reportingLive {
 	r := &reportingLive{zone: zone}
@@ -71,7 +77,14 @@ func bindReporting(svc *settings.Service, r *reportingLive, log *slog.Logger) (c
 		if err != nil {
 			return err
 		}
+		prevCurrency := r.Currency()
 		r.setCurrency(cfg.Currency)
+		if r.Currency() != prevCurrency {
+			log.Info("reporting currency applied", "currency", cfg.Currency)
+			if fn := r.retarget.Load(); fn != nil {
+				(*fn)()
+			}
+		}
 		if changed {
 			log.Warn("reporting time zone changed through the API; due dates and monthly views are reclassified",
 				"event", "reporting_timezone_changed", "from", before, "to", r.zone.Name())

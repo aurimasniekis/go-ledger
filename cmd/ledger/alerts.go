@@ -69,7 +69,7 @@ type alertRunner struct {
 	zone calendar.ZoneFunc
 	now  func() time.Time
 	log  *slog.Logger
-	mu  sync.Mutex
+	mu   sync.Mutex
 	// done is told how a pass ended; nil discards.
 	done func(ok bool, took time.Duration)
 }

@@ -237,8 +237,9 @@ func TestPinnedMembersAreRefused(t *testing.T) {
 	}
 }
 
-// Until their gates exist (S2, S3), sensitive members, secrets and the
-// reporting zone are refused, and a refused secret is never repeated.
+// Until their gate exists (S2), sensitive members and secrets are refused, and
+// a refused secret is never repeated. The reporting zone has its own rule
+// (reclassify, TestReclassification*).
 func TestGatedMembersAreRefused(t *testing.T) {
 	ctx := context.Background()
 	st := newMemStore()
@@ -246,7 +247,6 @@ func TestGatedMembersAreRefused(t *testing.T) {
 	for group, p := range map[string]map[string]json.RawMessage{
 		"oidc":                      patch("client_secret", `"`+sentinel+`"`, "issuer", `"https://id.example.com"`),
 		"banking":                   patch("redirect_url", `"https://ledger.example.com/x"`, "stale_after", `"48h"`),
-		"reporting":                 patch("timezone", `"UTC"`),
 		"decision_providers.openai": patch("api_key", `"`+sentinel+`"`),
 		"decision_tasks.alerts":     patch("enabled", "true"),
 		"auth":                      patch("password.min_length", "16"),

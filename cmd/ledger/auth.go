@@ -105,7 +105,7 @@ type apiParts struct {
 	convertTimeout time.Duration
 	// reportingCurrency is reporting.currency: the default currency of the
 	// outlook's converted aggregate (ADR-0044); zero for none.
-	reportingCurrency moneypkg.Currency
+	reportingCurrency func() moneypkg.Currency
 	// rates converts for the outlook (FX2, ADR-0046); nil leaves only amounts
 	// already in the reporting currency convertible.
 	rates outlook.Converter

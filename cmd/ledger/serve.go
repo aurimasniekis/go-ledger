@@ -23,7 +23,6 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
-	moneypkg "github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/health"
 	"github.com/aurimasniekis/go-ledger/internal/httpapi"
 	"github.com/aurimasniekis/go-ledger/internal/logging"
@@ -355,13 +354,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	parts.banking = connSvc
 	parts.facts, parts.bankStaleAfter = facts, cfg.Banking.StaleAfter
 	parts.convertTimeout = refreshTimeout(cfg.HTTP.WriteTimeout)
-	if cfg.Reporting.Currency != "" {
-		// Validated with the configuration.
-		parts.reportingCurrency, _ = moneypkg.ParseCurrency(cfg.Reporting.Currency)
-	}
+	// The reporting currency is read per operation: it is a runtime setting.
+	parts.reportingCurrency = reportingLive.Currency
 	// Exchange rates (FX2, ADR-0046): the service always exists (it serves the
-	// cache); the refresh job exists when rates.enabled and a reporting
-	// currency is set.
+	// cache); the refresh job exists when rates.enabled, and is idle while no
+	// reporting currency is set.
 	rateSvc, rateJob, err := buildRates(cfg.Rates, parts.reportingCurrency, db, time.Now, log)
 	if err != nil {
 		log.Error("invalid exchange-rate settings", "error", err.Error())
@@ -386,6 +383,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	if rateJob != nil {
 		rateJob.Meter = app
 		parts.rateCache.Refresher = rateJob
+		// A new reporting currency reaches the job's next cycle, now.
+		reportingLive.onCurrencyChange(rateJob.Retarget)
 	}
 	app.SetRatesProvider(rateSvc.HasProvider())
 	parts.settings = settingsSvc
@@ -462,9 +461,13 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	case rateJob != nil:
 		ratesDone = make(chan struct{})
 		go func() { defer close(ratesDone); _ = rateJob.Run(rctx) }()
-		log.Info("background exchange-rate refresh is enabled", "provider", rateSvc.ProviderName(), "source", rateSvc.Source(), "quote", cfg.Reporting.Currency, "interval", cfg.Rates.RefreshInterval.String())
-	case cfg.Rates.Enabled:
-		log.Warn("exchange rates are enabled but reporting.currency is not set: rates are fetched when a request asks for a converted total, not in the background")
+		if reportingLive.Currency().IsZero() {
+			// The job runs but stays idle until a reporting currency is set
+			// (through the API, live, or the configuration).
+			log.Warn("exchange rates are enabled but reporting.currency is not set: rates are fetched when a request asks for a converted total, not in the background, until a reporting currency is set")
+		} else {
+			log.Info("background exchange-rate refresh is enabled", "provider", rateSvc.ProviderName(), "source", rateSvc.Source(), "quote", cfg.Reporting.Currency, "interval", cfg.Rates.RefreshInterval.String())
+		}
 	default:
 		log.Info("exchange rates are disabled; only cached rates are used")
 	}

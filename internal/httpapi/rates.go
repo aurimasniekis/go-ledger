@@ -59,8 +59,10 @@ type RatesDeps struct {
 	// Refresher is nil when no refresh job exists (rates.enabled is false or
 	// no reporting currency is set); a manual refresh is then 409.
 	Refresher RatesRefresher
-	// Target is the reporting currency rates are fetched to (zero: none).
-	Target money.Currency
+	// Target returns the reporting currency rates are fetched to now (zero
+	// or a nil func: none). The currency can change while the server runs
+	// (ADR-0066 point 16), so it is read per request.
+	Target func() money.Currency
 	// Interval is rates.refresh_interval.
 	Interval time.Duration
 	// Timeout bounds one manual refresh; zero means only the request's own
@@ -301,11 +303,15 @@ func registerRates(s *Server, d *RatesDeps, now func() time.Time) {
 			return
 		}
 		fr := d.Policy.Freshness()
+		var target money.Currency
+		if d.Target != nil {
+			target = d.Target()
+		}
 		out := ratesStatusJSON{Enabled: d.Policy.HasProvider(), Provider: d.Policy.ProviderName(), Source: d.Policy.Source(),
-			RefreshAvailable: d.Refresher != nil, RefreshInterval: int(d.Interval / time.Second),
+			RefreshAvailable: d.Refresher != nil && !target.IsZero(), RefreshInterval: int(d.Interval / time.Second),
 			RefreshAfterSeconds: int(fr.RefreshAfter / time.Second), StaleAfterDays: int(fr.StaleAfter / (24 * time.Hour)), AsOf: now().UTC()}
-		if !d.Target.IsZero() {
-			c := d.Target.Code()
+		if !target.IsZero() {
+			c := target.Code()
 			out.ReportingCurrency = &c
 		}
 		if d.Refresher != nil {

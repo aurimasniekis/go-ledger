@@ -111,8 +111,15 @@ type ReclassificationError struct {
 }
 
 func (e *ReclassificationError) Error() string {
-	return "settings: changing " + e.Key + " from " + e.Current + " to " + e.Resulting +
+	return "settings: changing " + e.Key + " from " + zoneText(e.Current) + " to " + zoneText(e.Resulting) +
 		" reclassifies due dates and monthly views; repeat the request with reclassify: true to confirm"
+}
+
+func zoneText(name string) string {
+	if name == "" {
+		return "(none)"
+	}
+	return name
 }
 
 // ReclassifyTargetType is the audit target type of a reporting-zone change

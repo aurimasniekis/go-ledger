@@ -95,7 +95,7 @@ func TestRatesQuotaAndOutageKeepCachedRates(t *testing.T) {
 	d := newDouble(t)
 	db := ratesDB(t)
 	now := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
-	svc, job, err := buildRates(ratesCfg(d.URL), eur(), db, func() time.Time { return now }, nil)
+	svc, job, err := buildRates(ratesCfg(d.URL), eur, db, func() time.Time { return now }, nil)
 	if err != nil || job == nil {
 		t.Fatalf("buildRates: %v, job %v", err, job)
 	}
@@ -173,7 +173,7 @@ func TestRatesDisabledServesOnlyTheCache(t *testing.T) {
 
 	off := ratesCfg(d.URL)
 	off.Enabled = false
-	svc, job, err := buildRates(off, eur(), db, clock, nil)
+	svc, job, err := buildRates(off, eur, db, clock, nil)
 	if err != nil || job != nil {
 		t.Fatalf("disabled: %v, job %v", err, job)
 	}
@@ -182,7 +182,7 @@ func TestRatesDisabledServesOnlyTheCache(t *testing.T) {
 	}
 
 	// Rates cached while enabled stay usable, with their age, after disabling.
-	on, _, _ := buildRates(ratesCfg(d.URL), eur(), db, clock, nil)
+	on, _, _ := buildRates(ratesCfg(d.URL), eur, db, clock, nil)
 	if c, _ := on.Convert(ctx, usd(t, "10"), eur()); c.Status != fx.StatusOK {
 		t.Fatalf("enabled: %+v", c)
 	}
@@ -194,14 +194,33 @@ func TestRatesDisabledServesOnlyTheCache(t *testing.T) {
 	}
 }
 
-func TestRatesJobNeedsAProviderAndAReportingCurrency(t *testing.T) {
+// Without a reporting currency the job exists (rates.enabled) but is idle: it
+// fetches nothing and refuses a manual refresh, until a currency is set
+// (ADR-0066 point 16: the currency is a runtime setting).
+func TestRatesJobIsIdleWithoutAReportingCurrency(t *testing.T) {
 	db := ratesDB(t)
-	if _, job, err := buildRates(ratesCfg("http://127.0.0.1:1"), moneypkg.Currency{}, db, time.Now, nil); err != nil || job != nil {
-		t.Errorf("no reporting currency: job %v, %v", job, err)
+	none := func() moneypkg.Currency { return moneypkg.Currency{} }
+	_, job, err := buildRates(ratesCfg("http://127.0.0.1:1"), none, db, time.Now, nil)
+	if err != nil || job == nil {
+		t.Fatalf("no reporting currency: job %v, %v", job, err)
+	}
+	if !job.CurrentTarget().IsZero() {
+		t.Errorf("target %v, want none", job.CurrentTarget())
+	}
+	if _, err := job.Request(context.Background()); !errors.Is(err, fx.ErrRefreshIdle) {
+		t.Errorf("manual refresh without a currency: %v", err)
+	}
+	if out := job.Cycle(context.Background(), 0); out.Refreshed != 0 || out.Err != nil {
+		t.Errorf("idle cycle: %+v", out)
+	}
+	off := ratesCfg("http://127.0.0.1:1")
+	off.Enabled = false
+	if _, job, err := buildRates(off, eur, db, time.Now, nil); err != nil || job != nil {
+		t.Errorf("rates disabled: job %v, %v", job, err)
 	}
 	bad := ratesCfg("http://127.0.0.1:1")
 	bad.Source = "EC B"
-	if _, _, err := buildRates(bad, eur(), db, time.Now, nil); err == nil {
+	if _, _, err := buildRates(bad, eur, db, time.Now, nil); err == nil {
 		t.Error("invalid source accepted")
 	}
 }
@@ -228,7 +247,7 @@ func TestRatesJobRefreshesTheCurrenciesInUse(t *testing.T) {
 		t.Fatalf("currencies in use = %v, %v", got, err)
 	}
 	now := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
-	svc, job, err := buildRates(ratesCfg(d.URL), eur(), db, func() time.Time { return now }, nil)
+	svc, job, err := buildRates(ratesCfg(d.URL), eur, db, func() time.Time { return now }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
