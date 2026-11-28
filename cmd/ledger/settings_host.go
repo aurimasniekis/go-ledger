@@ -28,6 +28,7 @@ import (
 
 const settingsHostUsage = `usage: ledger settings show [flags] [group]
        ledger settings reset --host [flags] [--key member]... [--reclassify] <group>
+       ledger settings reseal --old-kek-file <path> [flags]
 
   Host commands: they open the database named by the configuration (the same
   flags, YAML and environment as ledger serve), so stop ledger serve first.
@@ -42,7 +43,14 @@ const settingsHostUsage = `usage: ledger settings show [flags] [group]
   zone reclassifies due dates and monthly views: it is refused unless
   --reclassify is given, and then audited. Without --host, "ledger settings
   reset <group>" resets through the API of a running server with a token
-  (ledger settings help); it takes --reclassify too.`
+  (ledger settings help); it takes --reclassify too.
+  "reseal" seals every integration secret stored through the API again with
+  the configured key (kek.value or kek.file) after a key-encryption key change;
+  --old-kek-file names a file holding the previous key. It runs in one
+  transaction: values that already open with the configured key are left as
+  they are, so it is safe to run again; if any value opens with neither key,
+  nothing changes and the owners and secret names (never values) are listed.
+  TOTP secrets are not covered: use recovery codes or "ledger auth reset-2fa".`
 
 // runSettings implements "ledger settings": list, get, set, reset and
 // deployment go to a running server through its API with a token; show and
@@ -57,6 +65,8 @@ func runSettings(args []string, stdout, stderr io.Writer, env opsEnv, menv mgmtE
 			return 0
 		case args[0] == "show":
 			return settingsShow(args[1:], stdout, stderr, env)
+		case args[0] == "reseal":
+			return runSettingsReseal(args[1:], stdout, stderr, env)
 		case args[0] == "reset" && hasFlag(args[1:], "host"):
 			return settingsHostReset(args[1:], stdout, stderr, env)
 		}
@@ -185,7 +195,7 @@ func settingsShow(args []string, stdout, stderr io.Writer, env opsEnv) int {
 		return 1
 	}
 	_, invalid := settings.Effective(h.res, rows)
-	printStored(stdout, h.res, rows, only, problemsByKey(invalid))
+	printStored(stdout, h.res, rows, only, problemsByKey(invalid), settings.StoredSecretInfo(h.res, rows))
 	if invalid != nil {
 		say(stderr, "ledger settings show: the stored settings are invalid: "+oneLine(invalid))
 		err = invalid
@@ -218,7 +228,7 @@ func problemsByKey(err error) map[string]string {
 
 // printStored prints the stored rows (one group when only is set). problems
 // marks members the stored layer's validation names.
-func printStored(w io.Writer, res *config.Result, rows []reg.Stored, only string, problems map[string]string) {
+func printStored(w io.Writer, res *config.Result, rows []reg.Stored, only string, problems map[string]string, secrets map[string]settings.SecretInfo) {
 	n := 0
 	for _, r := range rows {
 		if only != "" && r.Name != only {
@@ -254,6 +264,21 @@ func printStored(w io.Writer, res *config.Result, rows []reg.Stored, only string
 				if src := res.Sources[m.Key]; config.Pinned(src) {
 					line += "  [pinned by " + config.Layer(src) + ": the stored value is not used]"
 				}
+			}
+			say(w, printable(line))
+		}
+		// Secrets: only the companions, never a value.
+		for _, m := range g.Members {
+			if !m.Secret {
+				continue
+			}
+			si, ok := secrets[m.Key]
+			if !ok {
+				continue
+			}
+			line := fmt.Sprintf("  %s: secret, set, source %s", m.Name, si.Source)
+			if si.Unreadable {
+				line += ", unreadable (does not open with the configured key-encryption key)"
 			}
 			say(w, printable(line))
 		}
@@ -313,7 +338,7 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 		say(stderr, "ledger settings reset: no such settings group "+printable(group))
 		return 1
 	}
-	if cur == nil || len(cur.Values) == 0 {
+	if cur == nil || len(cur.Values) == 0 && len(cur.Secrets) == 0 {
 		if len(keys) > 0 {
 			// A named key that is not stored is an error, as it is in a group that has other members stored.
 			say(stderr, fmt.Sprintf("ledger settings reset: nothing is stored under %q in group %s; nothing changed", printable(keys[0]), printable(group)))
@@ -324,10 +349,30 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 	}
 	g, _ := reg.Lookup(group)
 	remove := map[string]bool{}
+	// Stored secrets of the group that no configuration layer pins: removed
+	// like the API's DELETE does (decision C-S2-hostreset). This is also the
+	// offline way out of an unreadable secret.
+	removeSecret := map[string]bool{}
+	for name := range cur.Secrets {
+		if m, ok := g.Member(name); ok && !config.Pinned(h.res.Sources[m.Key]) {
+			removeSecret[name] = true
+		}
+	}
 	if len(keys) == 0 {
 		for name := range cur.Values {
 			remove[name] = true
 		}
+	}
+	if len(keys) > 0 {
+		kept := map[string]bool{}
+		for _, k := range keys {
+			for stored := range cur.Secrets {
+				if m, ok := g.Member(stored); (stored == k || ok && m.Key == k) && removeSecret[stored] {
+					kept[stored] = true
+				}
+			}
+		}
+		removeSecret = kept
 	}
 	for _, k := range keys {
 		name := ""
@@ -336,17 +381,30 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 				name = stored
 			}
 		}
-		if name == "" {
+		isSecret := false
+		for stored := range removeSecret {
+			if m, ok := g.Member(stored); stored == k || ok && m.Key == k {
+				isSecret = true
+			}
+		}
+		if name == "" && !isSecret {
 			say(stderr, fmt.Sprintf("ledger settings reset: nothing is stored under %q in group %s; nothing changed", printable(k), printable(group)))
 			return 1
 		}
-		remove[name] = true
+		if name != "" {
+			remove[name] = true
+		}
 	}
 	removed := make([]string, 0, len(remove))
 	for name := range remove {
 		removed = append(removed, name)
 	}
 	sort.Strings(removed)
+	secretNames := make([]string, 0, len(removeSecret))
+	for name := range removeSecret {
+		secretNames = append(secretNames, name)
+	}
+	sort.Strings(secretNames)
 	zoneEvent, err := hostReclassification(ctx, h, g, cur.Values, remove)
 	if err != nil {
 		say(stderr, "ledger settings reset: "+printable(err.Error()))
@@ -354,7 +412,7 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 	}
 	if zoneEvent != nil && !*reclassify {
 		say(stderr, fmt.Sprintf("ledger settings reset: removing the stored reporting time zone changes the zone in force from %s to %s, which reclassifies due dates and monthly views; nothing changed. Repeat with --reclassify to confirm.",
-			printable(zoneEvent.Details["from"]), printable(zoneEvent.Details["to"])))
+			printable(zoneEvent.Details["from"]), printable(zoneTo(zoneEvent.Details["to"]))))
 		return 1
 	}
 	_, err = h.store.Write(ctx, group, cur.Version, func(c reg.Stored) (reg.Change, error) {
@@ -364,18 +422,33 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 				kept[name] = v
 			}
 		}
-		events := []audit.Event{{Action: audit.SettingsReset, Actor: audit.System,
-			Details: map[string]string{"group": group, "fields": strings.Join(removed, ",")}}}
-		if zoneEvent != nil {
-			events = append(events, *zoneEvent)
+		ch := reg.Change{Values: kept}
+		if len(removed) > 0 {
+			ch.Events = append(ch.Events, audit.Event{Action: audit.SettingsReset, Actor: audit.System,
+				Details: map[string]string{"group": group, "fields": strings.Join(removed, ",")}})
 		}
-		return reg.Change{Values: kept, Events: events}, nil
+		if zoneEvent != nil {
+			ch.Events = append(ch.Events, *zoneEvent)
+		}
+		for _, name := range secretNames {
+			if _, stored := c.Secrets[name]; !stored {
+				continue
+			}
+			if ch.Secrets == nil {
+				ch.Secrets = map[string]*string{}
+			}
+			ref := g.SecretRef(name)
+			ch.Secrets[name] = nil
+			ch.Events = append(ch.Events, audit.Event{Action: reg.ActionSecretCleared, Actor: audit.System,
+				Details: map[string]string{"owner_type": ref.OwnerType, "owner": ref.OwnerKey, "secret": name}})
+		}
+		return ch, nil
 	})
 	if err != nil {
 		say(stderr, "ledger settings reset: "+printable(err.Error()))
 		return 1
 	}
-	say(stdout, fmt.Sprintf("reset group %s: removed the stored value of %s", printable(group), printable(strings.Join(removed, ", "))))
+	say(stdout, fmt.Sprintf("reset group %s: removed the stored value of %s", printable(group), printable(strings.Join(append(removed, secretNames...), ", "))))
 	// Say whether the stored layer is valid now, so the operator knows whether
 	// ledger serve will start.
 	after, err := h.store.Groups(ctx)
@@ -410,13 +483,24 @@ func hostReclassification(ctx context.Context, h *hostSettings, g reg.Group, sto
 		if err != nil {
 			return nil, err
 		}
-		if captured == "" || captured == api {
+		if captured == api {
 			continue
 		}
+		// Nothing captured: the zone at the next start is detected, not known
+		// here, so the removal counts as a change and needs --reclassify.
 		return &audit.Event{Action: audit.ReportingTimezoneChanged, Actor: audit.System, TargetType: reg.ReclassifyTargetType, TargetID: m.Key,
 			Details: map[string]string{"from": api, "to": captured}}, nil
 	}
 	return nil, nil
+}
+
+// zoneTo names the zone a reset moves to: the captured zone, or, when nothing
+// is captured, the zone the next start detects.
+func zoneTo(to string) string {
+	if to == "" {
+		return "the zone detected at the next start"
+	}
+	return to
 }
 
 // recoveryHint names the host commands that fix an invalid stored layer: one

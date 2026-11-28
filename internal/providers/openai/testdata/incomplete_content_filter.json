@@ -1,0 +1,9 @@
+{
+  "id": "resp_test_005",
+  "status": "incomplete",
+  "model": "gpt-test",
+  "incomplete_details": {
+    "reason": "content_filter"
+  },
+  "output": []
+}

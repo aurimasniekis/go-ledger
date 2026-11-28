@@ -23,6 +23,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
+	domsettings "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 	"github.com/aurimasniekis/go-ledger/internal/health"
 	"github.com/aurimasniekis/go-ledger/internal/httpapi"
 	"github.com/aurimasniekis/go-ledger/internal/logging"
@@ -169,7 +170,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// The service keeps every key's source, so the API can report pins, and
 	// the captured zone, the layer under the zone's default. From here on cfg
 	// is the effective configuration.
-	settingsSvc, err := settings.Open(ctx, res, settingsstore.New(db, auditLog, nil, nil), settings.Options{Captured: capturedLayer(zone)})
+	// Integration secrets written through the API are sealed with keys
+	// derived from the key-encryption key (ADR-0066 point 12) and registered
+	// with the redactor as they are opened or written.
+	settingsSvc, err := settings.Open(ctx, res, settingsstore.New(db, auditLog, nil, nil),
+		settings.Options{KEK: cfg.KEK.Value, Redact: redact.Default().Add, Captured: capturedLayer(zone)})
 	if err != nil {
 		// An invalid stored layer (for example after an upgrade tightened a
 		// rule) is fixed on the host: name the command (ADR-0066 point 11).
@@ -240,7 +245,24 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	ready.Add(health.Func("database", db.Ping))
 	parts, err := buildAPI(db, auditLog, cfg.Auth, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, hashConcurrency), nil, log)
 	if err == nil {
-		parts.oidc, err = oidcDeps(cfg.Auth.OIDC, nil)
+		oidcCfg := cfg.Auth.OIDC
+		// An unreadable stored client secret does not stop the server
+		// (ADR-0066 point 12): sign-in by password still works, so start with
+		// single sign-on off. The settings API shows the group as failed
+		// with secret_unreadable. Never fall back to another source.
+		if _, serr := settingsSvc.Snapshot().Secret("auth.oidc.client_secret"); oidcCfg.Enabled && serr != nil {
+			var ue *domsettings.SecretUnreadableError
+			if !errors.As(serr, &ue) {
+				err = serr
+			}
+			oidcCfg.Enabled = false
+			log.Warn("single sign-on is off: the stored OIDC client secret does not open with the configured key-encryption key",
+				"key", "auth.oidc.client_secret",
+				"recovery", "write it again through the settings API, run \"ledger settings reseal --old-kek-file <path>\" with serve stopped, run \"ledger settings reset oidc --host\", or pin it with LEDGER_AUTH_OIDC_CLIENT_SECRET")
+		}
+		if err == nil {
+			parts.oidc, err = oidcDeps(oidcCfg, nil)
+		}
 	}
 	if err != nil {
 		log.Error("invalid sign-in settings", "error", err.Error())

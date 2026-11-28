@@ -131,6 +131,7 @@ func TestIDCheckMatchesValidID(t *testing.T) {
 var unversionedTables = map[string]string{
 	"schema_migrations":              "the migration runner's own ledger",
 	"settings":                       "instance bookkeeping written by the server (reporting zone), not edited through the API",
+	"integration_secrets":            "sealed secrets of a settings group or other owner: the owner carries the version and every change through the API bumps it (ADR-0066 point 23)",
 	"bank_accounts":                  "provider-owned bank facts (ADR-0013), written only by the import path and never edited through the API",
 	"bank_balance_snapshots":         "provider-owned bank facts (ADR-0013), append-only, never edited through the API",
 	"bank_transactions":              "provider-owned bank facts (ADR-0013), written only by the import path and never edited through the API",

@@ -1,0 +1,10 @@
+{
+  "id": "resp_test_006",
+  "status": "failed",
+  "model": "gpt-test",
+  "error": {
+    "code": "server_error",
+    "message": "internal"
+  },
+  "output": []
+}

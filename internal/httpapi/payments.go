@@ -165,7 +165,7 @@ func registerPayments(s *Server, occ occurrences.Reader, st payments.Store, toda
 	override := OccurrencesPath + "/{id}/status-override"
 
 	writeOccurrence := func(w http.ResponseWriter, r *http.Request, ch payments.Change) {
-		t, err := todayFn()
+		t, err := todayFn(r.Context())
 		if err != nil {
 			WriteError(w, r, Internal(err))
 			return
@@ -183,7 +183,7 @@ func registerPayments(s *Server, occ occurrences.Reader, st payments.Store, toda
 		id := r.PathValue("id")
 		o, oerr := occ.Get(r.Context(), id)
 		facts, ferr := st.Facts(r.Context(), []string{id})
-		t, terr := todayFn()
+		t, terr := todayFn(r.Context())
 		if oerr != nil || ferr != nil || terr != nil {
 			WriteError(w, r, VersionConflict(vc.Current, nil))
 			return true
@@ -235,7 +235,7 @@ func registerPayments(s *Server, occ occurrences.Reader, st payments.Store, toda
 			WriteError(w, r, fieldErrors(errs))
 			return
 		}
-		t, err := todayFn()
+		t, err := todayFn(r.Context())
 		if err != nil {
 			WriteError(w, r, Internal(err))
 			return

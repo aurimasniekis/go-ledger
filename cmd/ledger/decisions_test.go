@@ -8,8 +8,55 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
+	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 )
+
+// noAdapters makes the build behave as if no adapter were built in.
+func noAdapters(t *testing.T) {
+	t.Helper()
+	old := decisionAdapters
+	t.Cleanup(func() { decisionAdapters = old })
+	decisionAdapters = func(config.Decisions) []decisions.Provider { return nil }
+}
+
+func TestAnthropicAdapterNeedsAKey(t *testing.T) {
+	var cfg config.Decisions
+	if got := decisionAdapters(cfg); len(got) != 0 {
+		t.Fatalf("adapter built without a key: %v", got)
+	}
+	cfg.Providers.Anthropic.APIKey = "SENTINEL-KEY"
+	got := decisionAdapters(cfg)
+	if len(got) != 1 || got[0].Descriptor().Name != "anthropic" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// TestOpenRouterAdapterBuilt: an OpenRouter task with a key and a named
+// upstream passes the check; without an upstream the layer refuses it.
+func TestOpenRouterAdapterBuilt(t *testing.T) {
+	var cfg config.Decisions
+	if got := decisionAdapters(cfg); len(got) != 0 {
+		t.Fatalf("adapter built without a key: %v", got)
+	}
+	cfg.Tasks.Categorisation.Timeout, cfg.Tasks.Categorisation.MonthlyRequests, cfg.Tasks.Categorisation.Retries = 30*time.Second, 500, 2
+	cfg.Tasks.Categorisation.Enabled = true
+	cfg.Tasks.Categorisation.Provider = "openrouter"
+	cfg.Tasks.Categorisation.Model = "m"
+	cfg.Providers.OpenRouter.APIKey = "SENTINEL-KEY"
+	cfg.Providers.OpenRouter.AllowedUpstreams = []string{"azure"}
+	got := decisionAdapters(cfg)
+	if len(got) != 1 || got[0].Descriptor().Name != "openrouter" {
+		t.Fatalf("got %v", got)
+	}
+	if err := checkDecisions(cfg); err != nil {
+		t.Fatalf("openrouter with a key and an upstream: %v", err)
+	}
+	cfg.Providers.OpenRouter.AllowedUpstreams = nil
+	if err := checkDecisions(cfg); err == nil || strings.Contains(err.Error(), "SENTINEL-KEY") {
+		t.Fatalf("openrouter without a named upstream: %v", err)
+	}
+}
 
 func TestCheckDecisionsMatchesServe(t *testing.T) {
 	var cfg config.Decisions
@@ -21,28 +68,13 @@ func TestCheckDecisionsMatchesServe(t *testing.T) {
 	cfg.Tasks.Categorisation.Provider = "anthropic"
 	cfg.Tasks.Categorisation.Model = "m"
 	cfg.Providers.Anthropic.APIKey = "SENTINEL-KEY"
+	if err := checkDecisions(cfg); err != nil {
+		t.Fatalf("anthropic adapter is built in: %v", err)
+	}
+	noAdapters(t)
 	err := checkDecisions(cfg)
 	if err == nil || !strings.Contains(err.Error(), "not available") || strings.Contains(err.Error(), "SENTINEL-KEY") {
 		t.Fatalf("enabled without an adapter: %v", err)
-	}
-}
-
-// TestOpenRouterAdapterBuilt: an OpenRouter task with a key passes the check;
-// without a key no adapter exists and the configuration is refused.
-func TestOpenRouterAdapterBuilt(t *testing.T) {
-	var cfg config.Decisions
-	cfg.Tasks.Categorisation.Timeout, cfg.Tasks.Categorisation.MonthlyRequests, cfg.Tasks.Categorisation.Retries = 30*time.Second, 500, 2
-	cfg.Tasks.Categorisation.Enabled = true
-	cfg.Tasks.Categorisation.Provider = "openrouter"
-	cfg.Tasks.Categorisation.Model = "m"
-	cfg.Providers.OpenRouter.APIKey = "SENTINEL-KEY"
-	cfg.Providers.OpenRouter.AllowedUpstreams = []string{"azure"}
-	if err := checkDecisions(cfg); err != nil {
-		t.Fatalf("openrouter with a key and an upstream: %v", err)
-	}
-	cfg.Providers.OpenRouter.AllowedUpstreams = nil
-	if err := checkDecisions(cfg); err == nil || strings.Contains(err.Error(), "SENTINEL-KEY") {
-		t.Fatalf("openrouter without a named upstream: %v", err)
 	}
 }
 
@@ -63,8 +95,23 @@ func TestBuildDecisions(t *testing.T) {
 	on.Tasks.Categorisation.Provider = "anthropic"
 	on.Tasks.Categorisation.Model = "m"
 	on.Providers.Anthropic.APIKey = "SENTINEL-KEY"
+	svc, err := buildDecisions(on, db, aw, time.Now)
+	if err != nil || svc == nil {
+		t.Fatalf("anthropic adapter is built in: %v %v", svc, err)
+	}
+	// OpenAI has an adapter too: the same task on it builds and passes the
+	// configuration check.
+	on.Tasks.Categorisation.Provider = "openai"
+	on.Providers.OpenAI.APIKey = "SENTINEL-KEY"
+	if svc, err := buildDecisions(on, db, aw, time.Now); err != nil || svc == nil {
+		t.Fatalf("openai enabled: %v %v", svc, err)
+	}
+	if err := checkDecisions(on); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	noAdapters(t)
 	_, err = buildDecisions(on, db, aw, time.Now)
-	if err == nil || !strings.Contains(err.Error(), "not available") || !strings.Contains(err.Error(), "decision-provider adapters: openrouter") {
+	if err == nil || !strings.Contains(err.Error(), "not available") || !strings.Contains(err.Error(), "no adapter for this provider") {
 		t.Fatalf("enabled without an adapter: %v", err)
 	}
 	if strings.Contains(err.Error(), "SENTINEL-KEY") {

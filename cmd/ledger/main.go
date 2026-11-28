@@ -75,7 +75,7 @@ func usage(w io.Writer) {
 	say(w, "  restore   replace the database with a backup (stop serve first)")
 	say(w, "  config    check or document the configuration (config check, config env)")
 	say(w, "  auth      set a user's password from standard input (auth set-password), remove their two-factor authentication (auth reset-2fa) or single-sign-on link (auth unlink-oidc), or issue a one-time recovery sign-in link (auth recovery-sign-in); stop serve first")
-	say(w, "  settings  read and change runtime settings through the API (settings list, get, set, reset, deployment; ledger settings help), or on the host with serve stopped: settings show, settings reset --host")
+	say(w, "  settings  read and change runtime settings through the API (settings list, get, set, reset, deployment; ledger settings help), or on the host with serve stopped: settings show, settings reset --host, settings reseal --old-kek-file after a key-encryption key change")
 	say(w, "  token     create an API token without the web UI, for example the first one (token create; stop serve first)")
 	say(w, "  me, grants, users, commitments, occurrences, matching, bank, rates, tokens, audit, categories, labels, buckets, organisation, suggestions, alerts")
 	say(w, "            manage a running server through its API with a token (ledger <command> help)")

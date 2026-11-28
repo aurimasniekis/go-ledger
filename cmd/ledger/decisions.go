@@ -9,6 +9,8 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
+	"github.com/aurimasniekis/go-ledger/internal/providers/anthropic"
+	"github.com/aurimasniekis/go-ledger/internal/providers/openai"
 	"github.com/aurimasniekis/go-ledger/internal/providers/openrouter"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
@@ -16,23 +18,77 @@ import (
 )
 
 // decisionAdapters are the decision-provider adapters built into this
-// version (internal/providers): OpenRouter (L2). OpenAI, Anthropic and
-// TypeSafe are tasks L3 to L5. An adapter is left out when its key is unset
-// (configuration validation already requires one for an enabled task).
+// version (internal/providers): OpenAI (L3), Anthropic (L4) and OpenRouter
+// (L2). TypeSafe is task L5. An adapter is left out when its key is
+// unset, so a task that uses it fails the configuration check with the key
+// named, never silently.
 var decisionAdapters = func(cfg config.Decisions) []decisions.Provider {
 	var out []decisions.Provider
-	if cfg.APIKey("openrouter") != "" {
-		if c, err := openrouter.New(openrouter.Options{Key: openRouterKey(cfg)}); err == nil {
-			out = append(out, c)
-		}
+	if p := openAIAdapter(cfg); p != nil {
+		out = append(out, p)
+	}
+	if p := anthropicAdapter(cfg); p != nil {
+		out = append(out, p)
+	}
+	if p := openRouterAdapter(cfg); p != nil {
+		out = append(out, p)
 	}
 	return out
 }
 
-// openRouterKey is the one place the OpenRouter key is looked up: today the
-// configuration's environment or file secret, later sealed storage (ADR-0066).
+// openAIKey is the one place the OpenAI key is looked up: today the
+// configuration's secret source (environment or key file). Integration
+// secrets are to move into sealed storage (ADR-0066); only this function
+// changes then.
+func openAIKey(cfg config.Decisions) func() string {
+	return func() string { return cfg.APIKey("openai") }
+}
+
+func openAIAdapter(cfg config.Decisions) decisions.Provider {
+	key := openAIKey(cfg)
+	if key() == "" {
+		return nil
+	}
+	p, err := openai.New(openai.Options{Key: key})
+	if err != nil {
+		return nil
+	}
+	return p
+}
+
+// openRouterKey is the one place the OpenRouter key is looked up, like
+// openAIKey.
 func openRouterKey(cfg config.Decisions) openrouter.KeyFunc {
 	return openrouter.StaticKey(cfg.APIKey("openrouter"))
+}
+
+func openRouterAdapter(cfg config.Decisions) decisions.Provider {
+	if cfg.APIKey("openrouter") == "" {
+		return nil
+	}
+	p, err := openrouter.New(openrouter.Options{Key: openRouterKey(cfg)})
+	if err != nil {
+		return nil
+	}
+	return p
+}
+
+// anthropicKey is the one place the Anthropic key is looked up, like
+// openAIKey.
+func anthropicKey(cfg config.Decisions) func() string {
+	return func() string { return cfg.APIKey("anthropic") }
+}
+
+func anthropicAdapter(cfg config.Decisions) decisions.Provider {
+	key := anthropicKey(cfg)
+	if key() == "" {
+		return nil
+	}
+	p, err := anthropic.New(anthropic.Options{Key: key})
+	if err != nil {
+		return nil
+	}
+	return p
 }
 
 // decisionProviderNames lists the providers whose key may be configured.
@@ -52,7 +108,7 @@ func checkDecisions(cfg config.Decisions) error {
 		descs = append(descs, p.Descriptor())
 	}
 	if ps := decisions.ValidateConfig(dc, descs); len(ps) > 0 {
-		return fmt.Errorf("%w (this version's decision-provider adapters: openrouter; use one of them or switch the decisions.tasks.* off)", &decisions.ConfigError{Problems: ps})
+		return fmt.Errorf("%w (no adapter for this provider in this version, or its key is unset; set that provider's key, or switch the decisions.tasks.* off)", &decisions.ConfigError{Problems: ps})
 	}
 	return nil
 }
@@ -72,7 +128,7 @@ func buildDecisions(cfg config.Decisions, db *store.DB, aw store.AuditWriter, no
 	st := decstore.New(db, aw, now, nil)
 	svc, err := decisions.New(dc, decisionAdapters(cfg), decisions.Deps{Consents: st, Usage: st, Suggestions: st, Now: now})
 	if err != nil {
-		return nil, fmt.Errorf("%w (this version's decision-provider adapters: openrouter; use one of them or switch the decisions.tasks.* off)", err)
+		return nil, fmt.Errorf("%w (no adapter for this provider in this version, or its key is unset; set that provider's key, or switch the decisions.tasks.* off)", err)
 	}
 	return svc, nil
 }

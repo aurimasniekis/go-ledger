@@ -536,7 +536,7 @@ func TestEngineRunAppliesPlanAndFallsBack(t *testing.T) {
 		Matches:      []Existing{{ID: "m9", TransactionID: "gone", OccurrenceID: "o9", State: matches.StateSuggested, Origin: matches.OriginAutoRule, BySystem: true}},
 	}, refuse: map[string]error{"create-confirmed:t1>o1": matches.ErrOverpaid}}
 	var events []audit.Event
-	e := New(st, Options{Today: func() (calendar.Date, error) { return date("2026-10-28"), nil },
+	e := New(st, Options{Today: func(context.Context) (calendar.Date, error) { return date("2026-10-28"), nil },
 		Recorder: recordFunc(func(_ context.Context, ev audit.Event) error { events = append(events, ev); return nil })})
 	actor := audit.Actor{Kind: audit.ActorUser, UserID: "01JD3Y4C8V9M2Q7W5R6T0XZBNA"}
 	res, err := e.Request(context.Background(), actor)
@@ -572,7 +572,7 @@ func TestEngineStopsOnStoreFailure(t *testing.T) {
 		Transactions: []Transaction{booked("t1", "-800.00", "2026-10-02", "")},
 		Occurrences:  []Occurrence{occ("o1", "Rent", "800.00", "2026-10-01")},
 	}, refuse: map[string]error{"create-confirmed:t1>o1": boom}}
-	e := New(st, Options{Today: func() (calendar.Date, error) { return date("2026-10-28"), nil }})
+	e := New(st, Options{Today: func(context.Context) (calendar.Date, error) { return date("2026-10-28"), nil }})
 	if _, err := e.Run(context.Background()); !errors.Is(err, boom) {
 		t.Fatalf("err %v", err)
 	}

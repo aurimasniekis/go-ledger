@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aurimasniekis/go-ledger/internal/reporting"
+	"github.com/aurimasniekis/go-ledger/internal/store"
 )
 
 // Removing an API zone on the host that differs from the captured zone is a
@@ -39,6 +44,29 @@ func TestHostResetReportingNeedsReclassify(t *testing.T) {
 	storeGroup(t, dbPath, "reporting", 4, map[string]string{"timezone": `"Asia/Tokyo"`})
 	if code, out, errb := runHost(t, hostOps(dbPath, map[string]string{"LEDGER_REPORTING_TIMEZONE": "UTC"}), "reset", "reporting", "--host"); code != 0 {
 		t.Fatalf("pinned: %d %s %s", code, out, errb)
+	}
+}
+
+// With no captured zone the zone at the next start is detected, not known: the
+// host reset of an API zone then needs --reclassify too.
+func TestHostResetReportingNothingCapturedNeedsReclassify(t *testing.T) {
+	dbPath := newHostDB(t)
+	withDB(t, dbPath, func(db *store.DB) {
+		err := db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, "DELETE FROM settings WHERE key = ?", reporting.SettingKey)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	storeGroup(t, dbPath, "reporting", 1, map[string]string{"timezone": `"Asia/Tokyo"`})
+	code, _, errb := runHost(t, hostOps(dbPath, nil), "reset", "reporting", "--host")
+	if code != 1 || !strings.Contains(errb, "from Asia/Tokyo to the zone detected at the next start") || !strings.Contains(errb, "--reclassify") {
+		t.Fatalf("without --reclassify: %d %s", code, errb)
+	}
+	if code, out, errb := runHost(t, hostOps(dbPath, nil), "reset", "reporting", "--host", "--reclassify"); code != 0 {
+		t.Fatalf("with --reclassify: %d %s %s", code, out, errb)
 	}
 }
 

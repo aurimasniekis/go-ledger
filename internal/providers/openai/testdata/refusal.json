@@ -1,0 +1,16 @@
+{
+  "id": "resp_test_003",
+  "status": "completed",
+  "model": "gpt-test",
+  "output": [
+    {
+      "type": "message",
+      "content": [
+        {
+          "type": "refusal",
+          "refusal": "I cannot help with that."
+        }
+      ]
+    }
+  ]
+}

@@ -59,8 +59,9 @@ func TestSettingsCLIJourney(t *testing.T) {
 	if view.Values["burst"] != float64(30) || view.Sources["burst"] != "default" || view.Values["requests_per_minute"] != float64(60) {
 		t.Errorf("after unset: %+v", view)
 	}
-	// A sensitive member is refused by the API until the gate of task S2 exists.
-	c.fail(adminToken, 1, "not writable through the API yet", "settings", "set", "alerts", "channels=log")
+	// A sensitive member goes through the gate (S2) and the server's own
+	// validation, which names the configuration key.
+	c.fail(adminToken, 1, "unknown channel", "settings", "set", "alerts", "channels=log")
 
 	// reset removes every stored member; no version needed.
 	if rc, _, errb = c.run(adminToken, "settings", "reset", "mcp"); rc != 0 {

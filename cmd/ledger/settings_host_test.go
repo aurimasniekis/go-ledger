@@ -231,8 +231,6 @@ func TestInvalidStoredSettingsRecoverWithTheHostCommand(t *testing.T) {
 	}
 }
 
-// A stored row of a group (or member) this build does not know also stops
-// startup, and the same command removes it.
 // A named key that is not stored exits 1 also when the group has nothing stored at all.
 func TestResetKeyNotStoredInEmptyGroupExitsOne(t *testing.T) {
 	dbPath := newHostDB(t)
@@ -245,6 +243,8 @@ func TestResetKeyNotStoredInEmptyGroupExitsOne(t *testing.T) {
 	}
 }
 
+// A stored row of a group (or member) this build does not know also stops
+// startup, and the same command removes it.
 func TestUnknownStoredGroupIsNamedAndReset(t *testing.T) {
 	dbPath := newHostDB(t)
 	withDB(t, dbPath, func(db *store.DB) {
