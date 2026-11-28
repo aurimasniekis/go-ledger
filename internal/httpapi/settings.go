@@ -457,6 +457,10 @@ func registerSettings(s *Server, svc SettingsService) {
 			unavailable(w, r)
 			return
 		}
+		// The guards of a group (the usable single sign-on check of auth and
+		// oidc, ADR-0066 point 19a) judge the write by who asks.
+		p := principal(r)
+		opts.Principal = &p
 		snap, err := svc.Update(r.Context(), actor(r), g.Name, expected, patch, opts)
 		if err != nil {
 			fail(w, r, g, err)
@@ -513,6 +517,8 @@ func registerSettings(s *Server, svc SettingsService) {
 			unavailable(w, r)
 			return
 		}
+		p := principal(r)
+		opts.Principal = &p
 		// A reset that removes a stored sensitive member or secret is a
 		// sensitive write; one that removes only ordinary members is not
 		// (ADR-0066 point 19). The check runs on the stored state the reset
