@@ -40,6 +40,13 @@ const (
 
 	ReportingTimezoneChanged Action = "settings.reporting_timezone_changed" // Details: from, to
 
+	// Runtime settings (ADR-0066). The target is the settings group (target
+	// type "setting_group", the group name). Details: group, fields (the
+	// member names written or reset, comma separated). Never a value: a value
+	// may be a URL with a token in it.
+	SettingsUpdated Action = "settings.updated"
+	SettingsReset   Action = "settings.reset"
+
 	// Payment matches (X1, ADR-0035). The target is the match. Details:
 	// occurrence_id, transaction_id, origin, from (the state before; none
 	// for a new match), currency. Never the amount, a reason or bank text.
@@ -64,13 +71,29 @@ const (
 	MerchantRejected      Action = "merchant.rejected"
 	MerchantReviewCleared Action = "merchant.review_cleared"
 
+	// Merchant records (task M1, ADR-0058, D-MER 1a). The target is the
+	// merchant (target type "merchant", its id: an identifier, never a name).
+	// Details: via; origin (user or decision) when created; fields when
+	// updated; for a merge, merged_from (the merchant merged away) and the
+	// counts of aliases, decisions, enrichments, categories and labels moved,
+	// of assignments kept and of automatic assignments replaced. Never a name
+	// or an alias: they derive from bank text.
+	MerchantCreated      Action = "merchant.created"
+	MerchantUpdated      Action = "merchant.updated"
+	MerchantArchived     Action = "merchant.archived"
+	MerchantUnarchived   Action = "merchant.unarchived"
+	MerchantDeleted      Action = "merchant.deleted"
+	MerchantAliasAdded   Action = "merchant.alias_added"
+	MerchantAliasRemoved Action = "merchant.alias_removed"
+	MerchantMerged       Action = "merchant.merged"
+
 	// Organisation (O1, ADR-0053). A definition event targets the category,
 	// label or bucket (target type "category", "label" or "bucket"); details:
 	// kind, via and, as the action says, fields (the members changed, never
 	// their values: names are free text) or reassigned (how many assignments
 	// moved to the replacement). An assignment event targets the object
 	// (target type "transaction", "commitment", "account" or "merchant"; a
-	// merchant is named by a hash of its key, never its name); details: kind,
+	// merchant by its record's id since ADR-0058); details: kind,
 	// change, origin, from (the origin of what it replaced, or none), via. An
 	// automatic run records one event per object it changed.
 	OrganisationDefinitionCreated    Action = "organisation.definition_created"
@@ -109,6 +132,30 @@ const (
 	// Details: the outcome, the number of currencies refreshed and, on failure,
 	// the error kind and code: never a URL or a provider message.
 	RatesRefreshRequested Action = "rates.refresh_requested"
+
+	// Consent to send data to a decision provider for one purpose (L1,
+	// ADR-0060). The target is the consent (target type "decision_consent").
+	// Details: provider, purpose and the consented field names. Never the consent text or any field
+	// value.
+	DecisionConsentGranted Action = "decision_consent.granted"
+	DecisionConsentRevoked Action = "decision_consent.revoked"
+
+	// What became of a model's suggestion (L6, ADR-0065). The target is the
+	// suggestion (target type "decision_suggestion"). Details: task, provider
+	// and via; never the model, the answer or any object text.
+	// auto_applied is the system applying a categorisation the operator opted
+	// in to auto-apply; reverted is a person taking that back.
+	DecisionSuggestionAccepted    Action = "decision_suggestion.accepted"
+	DecisionSuggestionRejected    Action = "decision_suggestion.rejected"
+	DecisionSuggestionCorrected   Action = "decision_suggestion.corrected"
+	DecisionSuggestionAutoApplied Action = "decision_suggestion.auto_applied"
+	DecisionSuggestionReverted    Action = "decision_suggestion.reverted"
+	DecisionSuggestionDismissed   Action = "decision_suggestion.dismissed"
+
+	// In-app alerts (L6, ADR-0065). The target is the alert (target type
+	// "alert"). Details: kind (and for a close, how) and via; never facts.
+	AlertRaised Action = "alert.raised"
+	AlertClosed Action = "alert.closed"
 )
 
 // Fixed value sets for detail fields that are not identifiers.
@@ -135,7 +182,16 @@ var (
 	matchOrigins      = []string{"auto_rule", "model_suggestion", "user"}
 	matchFromStates   = []string{"none", "suggested", "confirmed", "rejected", "reversed"}
 	matchVias         = []string{string(ViaSession), string(ViaToken), string(ViaMCP), string(ViaSystem)}
+	// Decision providers and purposes (ADR-0060); the decisions package
+	// cannot be imported here, its test checks the lists agree.
+	decisionProviders = []string{"openrouter", "openai", "anthropic", "typesafe"}
+	decisionPurposes  = []string{"categorisation", "label_suggestion", "alerts", "payment_matching"}
+	alertKinds        = []string{"consent_expiring", "commitment_amount_changed", "unmatched_overdue"}
 )
+
+func suggestionFields() []Field {
+	return []Field{f("task", decisionPurposes...), f("provider", decisionProviders...), f("via", matchVias...)}
+}
 
 func deferralFields(extra ...Field) []Field {
 	return append([]Field{f("occurrence_id"), f("plan_type", "personal", "creditor_agreed", "documented_grace"), f("planned_date"), f("currency"), f("via", matchVias...)}, extra...)
@@ -150,7 +206,7 @@ func definitionFields(extra ...Field) []Field {
 }
 
 func merchantFields() []Field {
-	return []Field{f("from", "none", "inherited", "confirmed", "corrected", "rejected"), f("via", matchVias...)}
+	return []Field{f("from", "none", "inherited", "confirmed", "corrected", "rejected"), f("via", matchVias...), f("merchant_id")}
 }
 
 // Field declares one allowed detail field. Enum, when set, lists the only
@@ -206,6 +262,8 @@ var Definitions = map[Action][]Field{
 	CorrectionReversed: {f("kind", correctionKinds...)},
 
 	ReportingTimezoneChanged: {f("from"), f("to")},
+	SettingsUpdated:          {f("group"), f("fields")},
+	SettingsReset:            {f("group"), f("fields")},
 
 	CommitmentCreated: {f("kind"), f("currency")},
 	CommitmentUpdated: {f("fields")},
@@ -232,6 +290,14 @@ var Definitions = map[Action][]Field{
 	MerchantCorrected:                merchantFields(),
 	MerchantRejected:                 merchantFields(),
 	MerchantReviewCleared:            merchantFields(),
+	MerchantCreated:                  {f("via", matchVias...), f("origin", "user", "decision")},
+	MerchantUpdated:                  {f("via", matchVias...), f("fields")},
+	MerchantArchived:                 {f("via", matchVias...)},
+	MerchantUnarchived:               {f("via", matchVias...)},
+	MerchantDeleted:                  {f("via", matchVias...)},
+	MerchantAliasAdded:               {f("via", matchVias...)},
+	MerchantAliasRemoved:             {f("via", matchVias...)},
+	MerchantMerged:                   {f("via", matchVias...), f("merged_from"), f("aliases"), f("decisions"), f("categories"), f("labels"), f("kept"), f("enrichments"), f("replaced")},
 	OrganisationDefinitionCreated:    definitionFields(),
 	OrganisationDefinitionUpdated:    definitionFields(f("fields")),
 	OrganisationDefinitionArchived:   definitionFields(),
@@ -245,6 +311,8 @@ var Definitions = map[Action][]Field{
 	DeferralPlanUndone:           deferralFields(),
 	DeferralAdjustmentAdded:      deferralFields(f("adjustment_id"), f("kind", "fee", "interest", "other")),
 	DeferralAdjustmentRemoved:    deferralFields(f("adjustment_id"), f("kind", "fee", "interest", "other")),
+	DeferralAdjustmentPaid:       deferralFields(f("adjustment_id"), f("kind", "fee", "interest", "other")),
+	DeferralAdjustmentUnpaid:     deferralFields(f("adjustment_id"), f("kind", "fee", "interest", "other")),
 
 	BankConnectionStarted:          {f("provider"), f("application")},
 	BankConnectionReconnectStarted: {f("provider"), f("application")},
@@ -254,6 +322,16 @@ var Definitions = map[Action][]Field{
 	BankSessionEndFailed:           {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled")},
 	BankStatusUpdateSkipped:        {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled"), f("status", "reconnect_required", "failed")},
 	PaymentMatchingRun:             {f("confirmed"), f("suggested"), f("dropped"), f("skipped")},
+	DecisionConsentGranted:         {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("via", matchVias...)},
+	DecisionConsentRevoked:         {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("via", matchVias...)},
+	DecisionSuggestionAccepted:     suggestionFields(),
+	DecisionSuggestionRejected:     suggestionFields(),
+	DecisionSuggestionCorrected:    suggestionFields(),
+	DecisionSuggestionAutoApplied:  suggestionFields(),
+	DecisionSuggestionReverted:     suggestionFields(),
+	DecisionSuggestionDismissed:    suggestionFields(),
+	AlertRaised:                    {f("kind", alertKinds...), f("via", matchVias...)},
+	AlertClosed:                    {f("kind", alertKinds...), f("how", "dismissed", "resolved"), f("via", matchVias...)},
 	RatesRefreshRequested:          {f("outcome", "succeeded", "partial", "failed", "cancelled"), f("refreshed"), f("error_kind", "unavailable", "rate_limited", "permanent", "internal"), f("error_code")},
 }
 
