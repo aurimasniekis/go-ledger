@@ -21,7 +21,7 @@ func TestInheritCarriesRunHistoryAndDefersTheFirstCycle(t *testing.T) {
 		t.Fatalf("manual run: %+v %v", st, err)
 	}
 	calls := len(e.prov.Calls())
-	*e.clock = e.clock.Add(time.Hour)
+	*e.clock = e.clock.Add(30*time.Second)
 
 	next := &fx.RefreshJob{Service: old.Service, Target: old.Target, Currencies: old.Currencies, Interval: 24 * time.Hour,
 		Now: old.Now}
@@ -43,8 +43,8 @@ func TestInheritCarriesRunHistoryAndDefersTheFirstCycle(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- next.Run(ctx) }()
-	if w := <-waits; w != 23*time.Hour {
-		t.Errorf("first wait %v, want the 23h left of the interval", w)
+	if w := <-waits; w != 24*time.Hour-30*time.Second {
+		t.Errorf("first wait %v, want what is left of the interval", w)
 	}
 	cancel()
 	<-done

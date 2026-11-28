@@ -317,7 +317,7 @@ func TestMerchantEnrichmentChangesLiveAndKeyNeverLeaks(t *testing.T) {
 // group's apply, keeps the source in force, and never falls back.
 func TestMerchantEnrichmentUnreadableKey(t *testing.T) {
 	f := newAPIFixture(t)
-	e := bindEnrichmentFixture(t, f)
+	bindEnrichmentFixture(t, f)
 	remote := newRemoteDouble(t)
 	if code, _, raw := f.settingsCall("PATCH", "/api/v1/settings/merchant_enrichment", `{"enabled":true,"url":"`+remote.URL+`","api_key":"`+settingsSecret+`"}`, "1", f.rootHdr()); code != 200 {
 		t.Fatalf("setup: %d %s", code, raw)
