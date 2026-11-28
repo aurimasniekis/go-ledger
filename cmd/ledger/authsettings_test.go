@@ -218,10 +218,6 @@ func TestAuthGroupAppliesLive(t *testing.T) {
 	if code, _, raw := e.write("auth", `{"session.absolute_timeout":"20m"}`, alice, nil); code != 200 {
 		t.Fatalf("PATCH absolute_timeout: %d %s", code, raw)
 	}
-	var cs currentSession
-	w := e.req("GET", "/api/v1/auth/session", "", alice, nil)
-	_ = json.Unmarshal(w.Body.Bytes(), &cs)
-	issued := cs.Session.ExpiresAt
 	for range 4 {
 		e.clock.advance(4 * time.Minute)
 		if w := e.req("GET", "/api/v1/auth/session", "", alice, nil); w.Code != 200 {
@@ -234,9 +230,10 @@ func TestAuthGroupAppliesLive(t *testing.T) {
 	}
 	// A longer one never extends a session past what it was issued with.
 	alice, _ = e.signIn("alice")
-	w = e.req("GET", "/api/v1/auth/session", "", alice, nil)
+	var cs currentSession
+	w := e.req("GET", "/api/v1/auth/session", "", alice, nil)
 	_ = json.Unmarshal(w.Body.Bytes(), &cs)
-	issued = cs.Session.ExpiresAt
+	issued := cs.Session.ExpiresAt
 	if code, _, raw := e.write("auth", `{"session.absolute_timeout":"24h"}`, alice, nil); code != 200 {
 		t.Fatalf("PATCH absolute_timeout 24h: %d %s", code, raw)
 	}
