@@ -40,6 +40,39 @@ func TestParseListDefaultsAndCanonicalFilters(t *testing.T) {
 	}
 }
 
+func TestListOrder(t *testing.T) {
+	spec := ListSpec{Orders: []string{"id", "-updated_at"}}
+	parse := func(qs string) (ListQuery, error) { return ParseList(httptest.NewRequest("GET", "/x?"+qs, nil), spec) }
+	def, err := parse("")
+	if err != nil || def.Order != "" {
+		t.Fatalf("default: %+v %v", def, err)
+	}
+	if same, err := parse("order=id"); err != nil || same.Order != "" || same.Cursor("A") != def.Cursor("A") {
+		t.Fatalf("the default named: %+v %v", same, err)
+	}
+	desc, err := parse("order=-updated_at")
+	if err != nil || desc.Order != "-updated_at" {
+		t.Fatalf("order: %+v %v", desc, err)
+	}
+	id := resource.NewID()
+	if desc.Cursor(id) == def.Cursor(id) {
+		t.Fatal("a cursor does not depend on the order")
+	}
+	if _, err := parse("cursor=" + def.Cursor(id) + "&order=-updated_at"); err == nil {
+		t.Fatal("a cursor of the default order was accepted with another")
+	}
+	for _, qs := range []string{"order=nope", "order=", "order=id&order=-updated_at"} {
+		var e *Error
+		if _, err := parse(qs); !errors.As(err, &e) || e.Field != "order" {
+			t.Errorf("%q: %v", qs, err)
+		}
+	}
+	var e *Error
+	if _, err := ParseList(httptest.NewRequest("GET", "/x?order=id", nil), ListSpec{}); !errors.As(err, &e) || e.Field != "order" {
+		t.Errorf("a list with one order accepted the parameter: %v", err)
+	}
+}
+
 func TestCursorRejectsTampering(t *testing.T) {
 	q, _ := ParseList(httptest.NewRequest("GET", "/x", nil), thingSpec)
 	enc := base64.RawURLEncoding.EncodeToString

@@ -288,15 +288,30 @@ func (s *Store) List(ctx context.Context, f matches.ListFilter) ([]matches.Match
 	inList("m.occurrence_id", f.OccurrenceIDs, &where, &args)
 	inList("m.state", f.States, &where, &args)
 	inList("m.origin", f.Origins, &where, &args)
-	if f.After != "" {
-		where = append(where, "m.id > ?")
-		args = append(args, f.After)
+	orderBy := "m.id"
+	switch f.Order {
+	case matches.OrderUpdatedAsc, matches.OrderUpdatedDesc:
+		op, dir := ">", ""
+		if f.Order == matches.OrderUpdatedDesc {
+			op, dir = "<", " DESC"
+		}
+		orderBy = "m.updated_at" + dir + ", m.id" + dir
+		if f.After != "" {
+			where = append(where, "(m.updated_at "+op+" ? OR (m.updated_at = ? AND m.id "+op+" ?))")
+			ts := store.FormatTime(f.AfterUpdatedAt)
+			args = append(args, ts, ts, f.After)
+		}
+	default:
+		if f.After != "" {
+			where = append(where, "m.id > ?")
+			args = append(args, f.After)
+		}
 	}
 	q := selectMatches
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
-	q += " ORDER BY m.id"
+	q += " ORDER BY " + orderBy
 	if f.Limit > 0 {
 		q += fmt.Sprintf(" LIMIT %d", f.Limit)
 	}

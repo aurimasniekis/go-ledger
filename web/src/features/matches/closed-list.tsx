@@ -24,7 +24,7 @@ const noop = () => {}
 /**
  * The Closed list: rejected and reversed matches, read only (ADR-0035: both are final). It reuses the match card, which
  * offers no action in these states, so each entry shows the bank fact, who closed it and how it came (you, the engine,
- * an API token or MCP) and its history. Filters and paging are the server's (state, origin, cursor).
+ * an API token or MCP) and its history. Filters and paging are the server's (state, origin, order, cursor).
  */
 export function ClosedList({ offline }: { offline: boolean }) {
   const uid = useId()
@@ -33,12 +33,13 @@ export function ClosedList({ offline }: { offline: boolean }) {
   const q = usePagedList<PaymentMatch>(matchesKey, '/api/v1/payment-matches', {
     state: outcome === 'both' ? ['rejected', 'reversed'] : outcome,
     origin: origin || undefined,
+    order: '-updated_at',
   })
   const filtered = outcome !== 'both' || origin !== ''
   return (
     <div className="space-y-3" data-testid="closed-list">
       <p className="text-sm text-muted-foreground">
-        Closed matches are final and cannot be changed here. A rejected pair is never suggested again; a reversed match was right but its payment bounced, so its occurrence reopened. The list shows matches in the order the server keeps them, oldest first.
+        Closed matches are final and cannot be changed here. A rejected pair is never suggested again; a reversed match was right but its payment bounced, so its occurrence reopened. The most recently closed come first.
       </p>
       <form role="search" aria-label="Filter closed matches" className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => e.preventDefault()}>
         <label htmlFor={uid + '-outcome'} className="grid gap-1 text-sm">

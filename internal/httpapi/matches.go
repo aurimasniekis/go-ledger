@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
@@ -221,22 +222,49 @@ func matchError(err error) error {
 	return err
 }
 
-var matchesListSpec = withOrgFilters(ListSpec{Filters: map[string]FilterSpec{
-	"transaction_id": {Ops: []FilterOp{OpEq}, Check: checkID("transaction_id must be a transaction identifier")},
-	"occurrence_id":  {Ops: []FilterOp{OpEq}, Check: checkID("occurrence_id must be an occurrence identifier")},
-	"state": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
-		if !matches.State(v).Valid() {
-			return errors.New("state must be suggested, confirmed, rejected or reversed")
-		}
-		return nil
-	}},
-	"origin": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
-		if !matches.Origin(v).Valid() {
-			return errors.New("origin must be auto_rule, model_suggestion or user")
-		}
-		return nil
-	}},
-}})
+// matchCursorLayout is how a match's update time is written in a cursor of the
+// updated orders: nine fraction digits, so equal instants compare equal.
+const matchCursorLayout = "2006-01-02T15:04:05.000000000Z"
+
+// matchCursorKey is the cursor key of m: its ID, or for the updated orders the
+// update time and the ID ("<time>~<id>"), the pair those orders page by.
+func matchCursorKey(order matches.ListOrder, m paymentMatchJSON) string {
+	if order == matches.OrderID {
+		return m.ID
+	}
+	return m.UpdatedAt.UTC().Format(matchCursorLayout) + "~" + m.ID
+}
+
+// splitMatchCursorKey splits a cursor key into the update time (zero for a
+// plain ID) and the ID; ok is false for a key of neither form.
+func splitMatchCursorKey(key string) (at time.Time, id string, ok bool) {
+	ts, id, found := strings.Cut(key, "~")
+	if !found {
+		return time.Time{}, key, resource.ValidID(key)
+	}
+	at, err := time.Parse(matchCursorLayout, ts)
+	return at, id, err == nil && resource.ValidID(id)
+}
+
+var matchesListSpec = withOrgFilters(ListSpec{
+	Orders:    []string{"id", string(matches.OrderUpdatedAsc), string(matches.OrderUpdatedDesc)},
+	CursorKey: func(key string) bool { _, _, ok := splitMatchCursorKey(key); return ok },
+	Filters: map[string]FilterSpec{
+		"transaction_id": {Ops: []FilterOp{OpEq}, Check: checkID("transaction_id must be a transaction identifier")},
+		"occurrence_id":  {Ops: []FilterOp{OpEq}, Check: checkID("occurrence_id must be an occurrence identifier")},
+		"state": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+			if !matches.State(v).Valid() {
+				return errors.New("state must be suggested, confirmed, rejected or reversed")
+			}
+			return nil
+		}},
+		"origin": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+			if !matches.Origin(v).Valid() {
+				return errors.New("origin must be auto_rule, model_suggestion or user")
+			}
+			return nil
+		}},
+	}})
 
 func checkID(msg string) func(string) error {
 	return func(v string) error {
@@ -376,7 +404,10 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 			WriteError(w, r, err)
 			return
 		}
-		f := matches.ListFilter{TransactionIDs: q.Filter("transaction_id", OpEq), OccurrenceIDs: q.Filter("occurrence_id", OpEq), After: q.After, Limit: q.Limit + 1}
+		f := matches.ListFilter{TransactionIDs: q.Filter("transaction_id", OpEq), OccurrenceIDs: q.Filter("occurrence_id", OpEq), Order: matches.ListOrder(q.Order), Limit: q.Limit + 1}
+		if q.After != "" {
+			f.AfterUpdatedAt, f.After, _ = splitMatchCursorKey(q.After) // the key was checked by the list spec
+		}
 		for _, v := range q.Filter("state", OpEq) {
 			f.States = append(f.States, matches.State(v))
 		}
@@ -392,7 +423,7 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 				ids = intersectIDs(f.TransactionIDs, ids)
 			}
 			if len(ids) == 0 {
-				WriteJSON(w, http.StatusOK, NewPage([]paymentMatchJSON{}, q, func(m paymentMatchJSON) string { return m.ID }))
+				WriteJSON(w, http.StatusOK, NewPage([]paymentMatchJSON{}, q, func(m paymentMatchJSON) string { return matchCursorKey(f.Order, m) }))
 				return
 			}
 			f.TransactionIDs = ids
@@ -406,7 +437,7 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 		for i, m := range items {
 			out[i] = toPaymentMatchJSON(m, bankText(r))
 		}
-		WriteJSON(w, http.StatusOK, NewPage(out, q, func(m paymentMatchJSON) string { return m.ID }))
+		WriteJSON(w, http.StatusOK, NewPage(out, q, func(m paymentMatchJSON) string { return matchCursorKey(f.Order, m) }))
 	}))
 
 	s.HandleAPI("POST "+PaymentMatchesPath, Requires(grantCommitmentsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

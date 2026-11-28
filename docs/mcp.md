@@ -730,6 +730,15 @@ List links between bank transactions and commitment occurrences, one page at a t
       },
       "type": "array"
     },
+    "order": {
+      "description": "id (default): creation order, oldest first. -updated_at: most recently decided or changed first (newest closed first for rejected and reversed). updated_at: least recent first. A cursor is valid only with the same order.",
+      "enum": [
+        "id",
+        "updated_at",
+        "-updated_at"
+      ],
+      "type": "string"
+    },
     "origin": {
       "description": "Only these origins.",
       "items": {
