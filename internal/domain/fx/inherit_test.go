@@ -21,7 +21,7 @@ func TestInheritCarriesRunHistoryAndDefersTheFirstCycle(t *testing.T) {
 		t.Fatalf("manual run: %+v %v", st, err)
 	}
 	calls := len(e.prov.Calls())
-	*e.clock = e.clock.Add(30*time.Second)
+	*e.clock = e.clock.Add(30 * time.Second)
 
 	next := &fx.RefreshJob{Service: old.Service, Target: old.Target, Currencies: old.Currencies, Interval: 24 * time.Hour,
 		Now: old.Now}
