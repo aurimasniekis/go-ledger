@@ -382,20 +382,21 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// One pass at startup also purges remote answers past their retention when
 	// the remote source has been turned off since.
 	enrichInBackground(enrichCtx, enrichLiveState.Service(), log, &enrichRunning, &enrichWG)
-	var sched *bankimport.Scheduler
-	if cfg.Banking.Refresh.Enabled {
-		sched = bankimport.NewScheduler(facts, engine, providerMap(bankProviders), bankimport.SchedulerOptions{
-			Log: log, Meter: app, Interval: cfg.Banking.Refresh.Interval, MaxBackoff: cfg.Banking.Refresh.MaxBackoff, StaleAfter: cfg.Banking.StaleAfter,
-		})
-	}
+	// The scheduler always exists: banking.refresh.enabled is a runtime
+	// setting, so a switch through the API starts or stops its passes live.
+	bankLive := newBankingLive(cfg.Banking, providerMap(bankProviders))
+	sched := bankimport.NewScheduler(facts, engine, bankLive.Providers(), bankimport.SchedulerOptions{
+		Log: log, Meter: app, Interval: cfg.Banking.Refresh.Interval, MaxBackoff: cfg.Banking.Refresh.MaxBackoff, StaleAfter: cfg.Banking.StaleAfter,
+	})
+	sched.SetEnabled(cfg.Banking.Refresh.Enabled)
+	defer bindBanking(settingsSvc, bankLive, sched, log)()
 	bankTimeout, bankGrace := refreshBudget(cfg.HTTP.WriteTimeout)
 	connSvc := &bankconnect.Service{Facts: facts, Providers: providerMap(bankProviders), Engine: engine, Audit: auditLog, RedirectURL: cfg.Banking.RedirectURL,
-		ConsentTTL: cfg.Banking.ConsentTTL, StaleAfter: cfg.Banking.StaleAfter, Log: log, RefreshTimeout: bankTimeout, RefreshStartGrace: bankGrace, RefreshCooldown: cfg.Banking.Refresh.RequestCooldown}
-	if sched != nil {
-		connSvc.Schedule = sched.Status
-	}
+		ConsentTTL: cfg.Banking.ConsentTTL, StaleAfter: cfg.Banking.StaleAfter, Log: log, RefreshTimeout: bankTimeout, RefreshStartGrace: bankGrace, RefreshCooldown: cfg.Banking.Refresh.RequestCooldown,
+		Live: bankLive.Connect, LiveProviders: bankLive.Providers}
+	connSvc.Schedule = sched.Status
 	parts.banking = connSvc
-	parts.facts, parts.bankStaleAfter = facts, cfg.Banking.StaleAfter
+	parts.facts, parts.bankStaleAfter, parts.bankStaleAfterFn = facts, cfg.Banking.StaleAfter, bankLive.StaleAfter
 	parts.convertTimeout = refreshTimeout(cfg.HTTP.WriteTimeout)
 	// The reporting currency is read per operation: it is a runtime setting.
 	parts.reportingCurrency = reportingLive.Currency
@@ -492,10 +493,12 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// with every other trigger of a refresh (the connection API, B4), so one
 	// connection is never refreshed twice at once. It stops with rctx and is
 	// waited for before the database closes.
-	var refreshDone chan struct{}
-	if sched != nil {
-		refreshDone = make(chan struct{})
-		go func() { defer close(refreshDone); sched.Run(rctx) }()
+	// The loop runs even while banking.refresh.enabled is false: it makes no
+	// pass then, and starts passing at its next poll when the setting is
+	// switched on.
+	refreshDone := make(chan struct{})
+	go func() { defer close(refreshDone); sched.Run(rctx) }()
+	if sched.Enabled() {
 		log.Info("background bank refresh is enabled", "interval", cfg.Banking.Refresh.Interval.String(), "applications", len(bankProviders))
 	} else {
 		log.Info("background bank refresh is disabled; connections are refreshed on request only")
@@ -560,9 +563,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		ccancel()
 	}
 	wcancel()
-	if refreshDone != nil {
-		<-refreshDone
-	}
+	<-refreshDone
 	// Last of the refresh paths: one of them may have started a pass just before
 	// it ended. enrichStop already ran, so none starts now; a running one needs
 	// the database, so it is waited for before the database closes.
@@ -660,15 +661,16 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		// rate service (FX2, ADR-0046); without one only amounts already in
 		// the reporting currency convert and the rest are excluded and
 		// flagged.
-		Rates:             parts.rates,
-		RateCache:         parts.rateCache,
-		Settings:          parts.settings,
-		ConvertTimeout:    parts.convertTimeout,
-		Banks:             banks,
-		BankStaleAfter:    parts.bankStaleAfter,
-		ReportingCurrency: parts.reportingCurrency,
-		Zone:              zone,
-		Now:               now,
+		Rates:              parts.rates,
+		RateCache:          parts.rateCache,
+		Settings:           parts.settings,
+		ConvertTimeout:     parts.convertTimeout,
+		Banks:              banks,
+		BankStaleAfter:     parts.bankStaleAfter,
+		BankStaleAfterFunc: parts.bankStaleAfterFn,
+		ReportingCurrency:  parts.reportingCurrency,
+		Zone:               zone,
+		Now:                now,
 	})
 }
 

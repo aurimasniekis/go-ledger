@@ -203,9 +203,9 @@ type MerchantRemote struct {
 // Banking configures banking-data providers.
 type Banking struct {
 	// RedirectURL is where a bank sends the user back after consent.
-	RedirectURL   string        `cfg:"redirect_url" desc:"Where a bank sends you back after you approve access: Ledger's external address followed by /connections/callback, for example https://ledger.example.com/connections/callback. The same URL must be registered with the banking provider. https only (plain http only on loopback). Empty means connecting a bank (and reconnecting) is switched off; refreshing and disconnecting existing connections still work."`
-	ConsentTTL    time.Duration `cfg:"consent_ttl" default:"1h" desc:"How long a started bank consent may wait for the bank's redirect. After it a completion is refused (409 consent_not_found) and a connection that never connected becomes failed (consent_expired). Between 1 minute and 24 hours."`
-	StaleAfter    time.Duration `cfg:"stale_after" default:"24h" desc:"How old the last successful refresh of a bank account may be before its data is shown as stale (and the background scheduler refreshes it). Between 1 minute and 30 days."`
+	RedirectURL   string        `cfg:"redirect_url" desc:"Where a bank sends you back after you approve access: Ledger's external address followed by /connections/callback, for example https://ledger.example.com/connections/callback. The same URL must be registered with the banking provider. https only (plain http only on loopback). Empty means connecting a bank (and reconnecting) is switched off; refreshing and disconnecting existing connections still work. A runtime setting (the banking group of the settings API; a sensitive write): a change applies from the next consent started, without a restart, unless a configuration layer pins it."`
+	ConsentTTL    time.Duration `cfg:"consent_ttl" default:"1h" desc:"How long a started bank consent may wait for the bank's redirect. After it a completion is refused (409 consent_not_found) and a connection that never connected becomes failed (consent_expired). Between 1 minute and 24 hours. A runtime setting: a change applies from the next consent started or swept."`
+	StaleAfter    time.Duration `cfg:"stale_after" default:"24h" desc:"How old the last successful refresh of a bank account may be before its data is shown as stale (and the background scheduler refreshes it). Between 1 minute and 30 days. A runtime setting: a change applies from the next request or scheduler pass."`
 	EnableBanking EnableBanking `cfg:"enable_banking"`
 	Refresh       BankRefresh   `cfg:"refresh"`
 }
@@ -213,17 +213,17 @@ type Banking struct {
 // BankRefresh configures the background refresh scheduler (ADR-0028). The
 // defaults are proposals, not operator decisions.
 type BankRefresh struct {
-	Enabled         bool          `cfg:"enabled" default:"true" desc:"Refresh active bank connections in the background. When false, connections are only refreshed on request. Retries of one read and the provider's daily fetch budget are not configurable."`
-	Interval        time.Duration `cfg:"interval" default:"6h" desc:"Time between successful background refreshes of a connection. Banks commonly allow about four background fetches a day; the scheduler also keeps to the provider's daily budget whatever this is set to."`
-	RequestCooldown time.Duration `cfg:"request_cooldown" default:"5m" desc:"How long after a refresh of a bank connection finished (whoever started it, whatever the outcome) another refresh on request for that connection is refused with HTTP 429 and Retry-After. It applies to the API, the web UI, the CLI and MCP; the background refresh is not held back. 0s switches it off; at most 24h (decision D-B6c)."`
-	MaxBackoff      time.Duration `cfg:"max_backoff" default:"6h" desc:"Longest wait after failed refreshes. The wait starts at 15 minutes and doubles per consecutive failure. A rate limit waits at least 6 hours, or the provider's Retry-After (at most 24 hours)."`
+	Enabled         bool          `cfg:"enabled" default:"true" desc:"Refresh active bank connections in the background. When false, connections are only refreshed on request. Retries of one read and the provider's daily fetch budget are not configurable. A runtime setting: a change applies at the next scheduler poll (within a minute)."`
+	Interval        time.Duration `cfg:"interval" default:"6h" desc:"Time between successful background refreshes of a connection. Banks commonly allow about four background fetches a day; the scheduler also keeps to the provider's daily budget whatever this is set to. A runtime setting: a change applies from the next scheduler pass."`
+	RequestCooldown time.Duration `cfg:"request_cooldown" default:"5m" desc:"How long after a refresh of a bank connection finished (whoever started it, whatever the outcome) another refresh on request for that connection is refused with HTTP 429 and Retry-After. It applies to the API, the web UI, the CLI and MCP; the background refresh is not held back. 0s switches it off; at most 24h (decision D-B6c). A runtime setting: a change applies from the next refresh request."`
+	MaxBackoff      time.Duration `cfg:"max_backoff" default:"6h" desc:"Longest wait after failed refreshes. The wait starts at 15 minutes and doubles per consecutive failure. A rate limit waits at least 6 hours, or the provider's Retry-After (at most 24 hours). A runtime setting: a change applies from the next scheduler pass."`
 }
 
 // EnableBanking configures Enable Banking applications (ADR-0023). There is
 // one slot per mode (decision D10), and each bank connection records which
 // application and mode it was made with.
 type EnableBanking struct {
-	BaseURL   string           `cfg:"base_url" default:"https://api.enablebanking.com" desc:"Enable Banking API base URL. Sandbox and production applications use the same host; the environment belongs to the application."`
+	BaseURL   string           `cfg:"base_url" default:"https://api.enablebanking.com" desc:"Enable Banking API base URL. Sandbox and production applications use the same host; the environment belongs to the application. A runtime setting (a sensitive write): the bank applications are rebuilt with the new address without a restart, unless a configuration layer pins it."`
 	App       EnableBankingApp `cfg:"app"`
 	Developer EnableBankingApp `cfg:"developer"`
 }

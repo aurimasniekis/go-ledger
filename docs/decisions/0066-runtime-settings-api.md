@@ -236,6 +236,21 @@ One worker each, in go-ledger unless marked. "Sensitive" means point 19 applies.
 - **`config check`** reads the stored layer through `store.OpenReadOnly` (no lock, no migration, no file created), validates it with the same code as startup and prints it under the effective values.
 - **Not done here:** secret flags for `set` (`--<name>-file`, standard input): no member is a writable secret until S2.
 
+## Implementation notes (S3b)
+
+- **Always-present scheduler.** The refresh scheduler is built whether or not `banking.refresh.enabled` is set, and its loop runs
+  from start; `SetEnabled` makes it skip passes (and clears its status) while off, so a switch through the API takes effect at
+  the next poll (`PollEvery`, one minute) with no goroutine started or stopped at runtime.
+- **Live values by seam, not by restart.** `bankconnect.Service.Live` and `LiveProviders`, `outlook.Service.BankStaleAfterFunc`,
+  `httpapi.Deps.BankStaleAfterFunc` and `bankimport.Scheduler.Configure/SetProviders/SetEnabled` read the snapshot's values
+  per operation. The applier (`cmd/ledger/bankinglive.go`) is the only subscriber of the `banking` group.
+- **Adapter rebuild.** Only a change of `banking.enable_banking.base_url` rebuilds the adapters (the configured applications
+  and keys are deployment settings until S7). A failed rebuild empties the adapter set (point 17: the previous instance is not
+  kept) and reports `apply_state: failed`; the log names the key, never the address.
+- **Open (not decided here):** the loader validates `banking.enable_banking.base_url` only when an application is enabled, and
+  does not refuse credentials or a query in it (rates does). Tightening that changes startup validation of existing
+  configurations, so it is left to the operator.
+
 ## Implementation notes (S3)
 
 Choices of the S3 implementation where the text above left room:
