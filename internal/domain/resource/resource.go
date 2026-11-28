@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -20,20 +21,62 @@ const IDLength = 26
 
 // NewID returns a new identifier: a ULID (48 bits of millisecond time, then
 // 80 random bits) as 26 upper-case Crockford base32 characters. Identifiers
-// sort by creation time to the millisecond; within one millisecond their order
-// is random but fixed.
-func NewID() string { return NewIDAt(time.Now()) }
+// are monotonic within the process, as the ULID specification's monotonic
+// mode describes: two identifiers made in the same millisecond keep their
+// creation order, because the second increments the first one's random part.
+// Listings ordered by ID are therefore creation-ordered and stable to page
+// through. Across processes, order is only to the millisecond.
+func NewID() string {
+	mono.Lock()
+	defer mono.Unlock()
+	ms := uint64(time.Now().UnixMilli())
+	if ms <= mono.ms && mono.started {
+		ms = mono.ms // also covers a clock that stepped back
+		if !increment(&mono.entropy) {
+			ms++ // 80 bits exhausted within one millisecond: borrow the next
+			_, _ = rand.Read(mono.entropy[:])
+		}
+	} else {
+		_, _ = rand.Read(mono.entropy[:]) // never fails since Go 1.24
+	}
+	mono.ms, mono.started = ms, true
+	return encode(ms, mono.entropy)
+}
 
-// NewIDAt returns a new identifier whose time part is t. Tests use it to make
-// ordered identifiers.
+// mono is the state of the monotonic generator behind [NewID].
+var mono struct {
+	sync.Mutex
+	started bool
+	ms      uint64
+	entropy [10]byte
+}
+
+// increment adds one to the big-endian number e and reports false on overflow.
+func increment(e *[10]byte) bool {
+	for i := len(e) - 1; i >= 0; i-- {
+		e[i]++
+		if e[i] != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// NewIDAt returns a new identifier whose time part is t, with a random
+// remainder. Tests use it to make ordered identifiers.
 func NewIDAt(t time.Time) string {
+	var e [10]byte
+	_, _ = rand.Read(e[:]) // never fails since Go 1.24
+	return encode(uint64(t.UnixMilli()), e)
+}
+
+func encode(ms uint64, entropy [10]byte) string {
 	var b [16]byte
-	ms := uint64(t.UnixMilli())
 	for i := 5; i >= 0; i-- {
 		b[i] = byte(ms)
 		ms >>= 8
 	}
-	_, _ = rand.Read(b[6:]) // never fails since Go 1.24
+	copy(b[6:], entropy[:])
 	var out [IDLength]byte
 	var acc uint32
 	bits, n := 2, 0 // 128 bits are written as 130, so two leading zero bits
