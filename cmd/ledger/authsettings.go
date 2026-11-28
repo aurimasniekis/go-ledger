@@ -41,8 +41,8 @@ func (e *applyError) ApplyCode() string { return e.code }
 // that does not open is a *settings.SecretUnreadableError and never falls
 // back to another source (ADR-0066 point 12). prev, the single sign-on in
 // force, hands over its pending sign-ins and its start limit, so a change
-// that keeps the provider does not break a sign-in in progress (one with
-// another provider or client fails its callback check, as it should).
+// that keeps the provider does not break a sign-in in progress ([bindAuth]
+// drops the pending sign-ins when the issuer or client ID changes).
 func liveOIDCDeps(snap *settings.Snapshot, prev *httpapi.OIDCDeps, now func() time.Time) (*httpapi.OIDCDeps, config.AuthOIDC, error) {
 	c := snap.Config().Auth.OIDC
 	if !c.Enabled {

@@ -97,17 +97,18 @@ Both groups apply without a restart, from the next request:
   absolute timeout (a shorter one ends sessions that are already older; a longer one never extends a session past the expiry
   it was issued with), the re-authentication window, the minimum password length, the device cookie lifetime and
   `require_2fa` (a user without TOTP is confined to enrolment at their next request).
-- `oidc`: single sign-on is rebuilt from the new values. Sign-ins already in progress with the same provider continue; one
-  started with another provider or client fails its callback check. The provider's discovery document is fetched once
+- `oidc`: single sign-on is rebuilt from the new values. Sign-ins already in progress continue while the issuer and client ID
+  stay the same; a change of either drops them (the person starts the sign-in again). The provider's discovery document is fetched once
   after the write: when it does not answer, the write stays stored and `apply_state` is `failed` with the code
   `discovery_failed` (single sign-on runs with the new values and sign-ins fail until the provider answers).
 
-**No lock-out** (ADR-0066 point 19a). A write to `auth` or `oidc` (`PATCH` or `DELETE`) that leaves password
-sign-in disabled is accepted only while single sign-on is usable by the person writing it:
+**No lock-out** (ADR-0066 point 19a). A write to `auth` or `oidc` (`PATCH` or `DELETE`) that turns password
+sign-in off, or that changes `enabled`, `issuer`, the client credentials or `provisioning` while it is off, is accepted
+only while single sign-on is usable by the person writing it:
 
 1. `oidc` is enabled, valid and its client secret opens;
-2. the caller's account (for a token, its owner's) has an identity linked for the effective issuer, or
-   `provisioning.enabled` is true;
+2. the caller's account (for a token, its owner's) has an identity linked for the effective issuer. Provisioning does not
+   count: it creates a new read-only account for an unknown identity, so it would not keep your administration rights;
 3. from a session, the recent authentication behind the write is a single sign-on: an OIDC sign-in, or an OIDC
    re-authentication (`POST /api/v1/auth/oidc/reauthenticate`). A password check or a recovery sign-in does not count:
    the password about to be disabled cannot authorise its own removal. Each session records how it last authenticated
@@ -115,8 +116,21 @@ sign-in disabled is accepted only while single sign-on is usable by the person w
 4. the provider's discovery succeeds, inside the request, before anything is stored (checked last).
 
 Otherwise the write is 400 `validation_failed`, naming `auth.password.enabled` and the other fields involved, and
-nothing is stored. While password sign-in stays disabled, every later write to either group is checked the same way.
-Turning password sign-in back on needs none of this. The way back without the API stays: set
+nothing is stored. The check is made again just before the write is stored, so a link removed meanwhile still refuses it,
+and a user's own unlink waits for a settings write in progress. Other writes (session timeouts, sign-in limits,
+`require_2fa`, the provider's name, the clock skew) are not checked, so they work while the provider is down. Turning
+password sign-in back on needs none of this.
+
+**Client credentials while password sign-in is off.** Discovery shows that the provider answers, not that it accepts
+Ledger's client, so while password sign-in is off a change of `client_id`, `client_secret`, `redirect_url` or `scopes`
+is refused with 409 `passwords_required_for_credential_change` (naming the keys; a refused secret is never stored,
+logged or echoed). To rotate the client secret or change the client:
+
+1. turn password sign-in on: `PATCH /api/v1/settings/auth` with `{"password.enabled": true}`;
+2. change the credentials: `PATCH /api/v1/settings/oidc`;
+3. sign in, or re-authenticate (`POST /api/v1/auth/oidc/reauthenticate`), with single sign-on: this is what proves the
+   new credentials work;
+4. turn password sign-in off again, from that session: the check above runs. The way back without the API stays: set
 `LEDGER_AUTH_PASSWORD_ENABLED=true` and restart (the key is then pinned, and the API cannot turn it off while the variable
 is set), or issue a one-time sign-in with `ledger auth recovery-sign-in` (host commands read the stored layer, so it works
 when single sign-on is configured only through the API).
@@ -204,7 +218,13 @@ The environment is still the break-glass path for any single setting: a key set 
   validate runtime settings only once the stored layer is read. A runtime setting that neither completes is therefore
   reported after the database is opened (logged as "invalid configuration"), not before.
 - The usable single sign-on check and the discovery check after an `oidc` write each fetch the provider's discovery
-  document inside the request, for at most 10 seconds each: a slow provider slows those writes down.
+  document inside the request, for at most 10 seconds each: a slow provider slows those writes down, and other settings
+  writes and a user's own single-sign-on unlink wait for them.
+- The usable single sign-on check cannot verify client credentials: discovery does not use them. That is why they cannot
+  change while password sign-in is off (see the rotation procedure above). A recent OIDC re-authentication made with the
+  old credentials still counts for step 4 within the re-authentication window, so re-authenticate after the change.
+- Host commands print the runtime settings the configuration alone leaves invalid as a warning (key names and messages,
+  never values), even when the stored settings complete them.
 - Host commands use the configuration alone when the stored layer is invalid (they are the way back and do not depend on
   it); `ledger settings show` and `reset --host` say why it is invalid.
 
