@@ -439,3 +439,97 @@ func TestPaymentMatchAPI(t *testing.T) {
 		}
 	}
 }
+
+// TestMatchOrderTieBreakAtOneInstant closes three matches at one instant, so
+// their update times tie, and walks the closed list one page at a time in both
+// updated orders. Ties break by ID in the order's direction: a walk returns
+// every match once, in strict ID order, however the pages fall.
+func TestMatchOrderTieBreakAtOneInstant(t *testing.T) {
+	f := newAPIFixture(t)
+	f.now = time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	admin := map[string]string{"X-Test-User": f.ids["alice"]}
+	reader := map[string]string{"X-Test-User": f.ids["bob"]}
+	bank := importFakeBank(t, f)
+	rentTx := bank.tx(t, "RENT 2026-10")
+	rentID := f.createCommitmentAt(t, earlier, `{"name":"Rent","kind":"service","amount":{"amount":"800.00","currency":"EUR"},"schedule":{"version":1,"frequency":"monthly","interval":1,"day":2},"start_date":"2026-01-01"}`)
+
+	// Three confirmed matches of one transaction to three occurrences.
+	var ids []string
+	var versions []int64
+	for _, c := range []struct{ month, amount string }{{"2026-08", "200.00"}, {"2026-09", "300.00"}, {"2026-10", "300.00"}} {
+		occ := f.occurrences(t, "month="+c.month+"&commitment_id="+rentID, "alice").Items[0].ID
+		body := fmt.Sprintf(`{"transaction_id":%q,"occurrence_id":%q,"amount":{"amount":%q,"currency":"EUR"}}`, string(rentTx.ID), occ, c.amount)
+		rec := f.do("POST", "/api/v1/payment-matches", body, admin)
+		if rec.Code != 201 {
+			t.Fatalf("match %s: %d %s", c.month, rec.Code, rec.Body.String())
+		}
+		m := decodeMatch(t, rec.Body.Bytes())
+		ids = append(ids, m.ID)
+		versions = append(versions, m.Version)
+	}
+
+	// Close all three at the same instant: unmatching is final for each.
+	f.now = f.now.Add(time.Hour)
+	for i, id := range ids {
+		rec := f.do("POST", "/api/v1/payment-matches/"+id+"/unmatch", `{"reason":"tie test"}`, map[string]string{"X-Test-User": f.ids["alice"], "If-Match": fmt.Sprintf(`"%d"`, versions[i])})
+		if rec.Code != 200 || decodeMatch(t, rec.Body.Bytes()).State != "rejected" {
+			t.Fatalf("unmatch %s: %d %s", id, rec.Code, rec.Body.String())
+		}
+	}
+	// The update times really tie.
+	var updated []time.Time
+	for _, id := range ids {
+		rec := f.do("GET", "/api/v1/payment-matches/"+id, "", reader)
+		var u struct {
+			UpdatedAt time.Time `json:"updated_at"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &u); err != nil {
+			t.Fatal(err)
+		}
+		updated = append(updated, u.UpdatedAt)
+	}
+	if !slices.Equal(updated, []time.Time{updated[0], updated[0], updated[0]}) || !updated[0].Equal(f.now) {
+		t.Fatalf("update times do not tie at %v: %v", f.now, updated)
+	}
+
+	type page struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+		NextCursor *string `json:"next_cursor"`
+	}
+	walk := func(order string, limit int) []string {
+		var got []string
+		cursor := ""
+		for range 10 {
+			rec := f.do("GET", "/api/v1/payment-matches?state=rejected&limit="+strconv.Itoa(limit)+"&order="+order+cursor, "", reader)
+			if rec.Code != 200 {
+				t.Fatalf("walk %s limit %d: %d %s", order, limit, rec.Code, rec.Body.String())
+			}
+			var p page
+			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+				t.Fatal(err)
+			}
+			for _, it := range p.Items {
+				got = append(got, it.ID)
+			}
+			if p.NextCursor == nil {
+				return got
+			}
+			cursor = "&cursor=" + *p.NextCursor
+		}
+		t.Fatalf("walk %s limit %d does not end", order, limit)
+		return nil
+	}
+	asc := slices.Sorted(slices.Values(ids))
+	desc := slices.Clone(asc)
+	slices.Reverse(desc)
+	for _, limit := range []int{1, 2, 10} {
+		if got := walk("updated_at", limit); !slices.Equal(got, asc) {
+			t.Errorf("updated_at, limit %d: %v, want strict ID order %v", limit, got, asc)
+		}
+		if got := walk("-updated_at", limit); !slices.Equal(got, desc) {
+			t.Errorf("-updated_at, limit %d: %v, want strict ID order %v", limit, got, desc)
+		}
+	}
+}
