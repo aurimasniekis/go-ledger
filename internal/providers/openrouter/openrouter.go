@@ -289,19 +289,18 @@ func (c *Client) statusError(resp *http.Response, body []byte) error {
 		label += " " + w.Error.Metadata.ErrorType
 	}
 	after := c.retryAfter(resp.Header.Get("Retry-After"))
-	switch s := resp.StatusCode; {
-	case s == http.StatusRequestTimeout, s == http.StatusTooManyRequests, s == http.StatusBadGateway,
-		s == http.StatusServiceUnavailable, s == 529:
+	switch resp.StatusCode {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, 529:
 		return &decisions.ProviderError{Kind: decisions.KindRetryable, RetryAfter: after, Message: label}
-	case s == http.StatusPaymentRequired:
+	case http.StatusPaymentRequired:
 		// Retryable only for the documented in-flight budget, which comes
 		// with a Retry-After; any other 402 is an empty balance or limit.
 		if w.Error != nil && w.Error.Metadata.LimitSource == "openrouter_in_flight_budget" && after > 0 {
 			return &decisions.ProviderError{Kind: decisions.KindRetryable, RetryAfter: after, Message: label}
 		}
 		return &decisions.ProviderError{Kind: decisions.KindRejected, Message: label}
-	case s == http.StatusBadRequest, s == http.StatusUnauthorized, s == http.StatusForbidden, s == http.StatusNotFound,
-		s == http.StatusPreconditionFailed, s == http.StatusRequestEntityTooLarge, s == http.StatusUnprocessableEntity:
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
+		http.StatusPreconditionFailed, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
 		return &decisions.ProviderError{Kind: decisions.KindRejected, Message: label}
 	default:
 		// 500, 504, 524 and anything the documentation does not list: the
