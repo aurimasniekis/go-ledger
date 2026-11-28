@@ -683,7 +683,8 @@ mcp:
   # needs an API token and is limited to what the token's grants allow,
   # exactly as through the HTTP API. false removes the endpoint (404). The
   # stdio mode (ledger mcp stdio) is a separate client-side command and is not
-  # affected.
+  # affected. A runtime setting (the mcp group of the settings API): a change
+  # applies without a restart unless a configuration layer pins it.
   # Environment: LEDGER_MCP_ENABLED  Flag: --mcp.enabled
   # Runtime setting (group mcp): also changeable through the Management API
   # unless a configuration layer sets it.
@@ -691,14 +692,16 @@ mcp:
 
   # Sustained MCP requests allowed per API token per minute (1 to 100000);
   # more are refused with 429 rate_limited and Retry-After. Counted in memory
-  # per process, reset on restart.
+  # per process, reset on restart. A runtime setting: a change applies from
+  # the next request.
   # Environment: LEDGER_MCP_REQUESTS_PER_MINUTE  Flag: --mcp.requests_per_minute
   # Runtime setting (group mcp): also changeable through the Management API
   # unless a configuration layer sets it.
   requests_per_minute: 120
 
   # Most MCP requests one API token may send at once before the per-minute
-  # rate applies (1 to 10000).
+  # rate applies (1 to 10000). A runtime setting: a change applies from the
+  # next request.
   # Environment: LEDGER_MCP_BURST  Flag: --mcp.burst
   # Runtime setting (group mcp): also changeable through the Management API
   # unless a configuration layer sets it.
@@ -706,7 +709,7 @@ mcp:
 
   # Maximum size of one MCP request body in bytes (1024 to 16777216); larger
   # bodies are refused with 413. The general http.max_body_bytes applies as
-  # well.
+  # well. A runtime setting: a change applies from the next request.
   # Environment: LEDGER_MCP_MAX_REQUEST_BYTES  Flag: --mcp.max_request_bytes
   # Runtime setting (group mcp): also changeable through the Management API
   # unless a configuration layer sets it.

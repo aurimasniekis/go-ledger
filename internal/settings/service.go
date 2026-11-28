@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -107,7 +106,13 @@ func (s *Snapshot) Group(name string) GroupState {
 	if !ok {
 		return GroupState{Version: 1}
 	}
-	g.Values = maps.Clone(g.Values)
+	// Deep copy: a caller may change the raw bytes it gets back without
+	// touching the snapshot that other requests share.
+	values := make(map[string]json.RawMessage, len(g.Values))
+	for k, v := range g.Values {
+		values[k] = bytes.Clone(v)
+	}
+	g.Values = values
 	return g
 }
 
@@ -144,10 +149,7 @@ func Open(ctx context.Context, base *config.Result, st reg.Store, opts Options) 
 	if err != nil {
 		return nil, err
 	}
-	groups := map[string]GroupState{}
-	for _, r := range rows {
-		groups[r.Name] = GroupState{Exists: true, Version: r.Version, UpdatedAt: r.UpdatedAt, Values: r.Values}
-	}
+	groups := groupStates(rows)
 	flat, err := flatten(groups)
 	if err != nil {
 		return nil, err
@@ -161,6 +163,27 @@ func Open(ctx context.Context, base *config.Result, st reg.Store, opts Options) 
 	return s, nil
 }
 
+func groupStates(rows []reg.Stored) map[string]GroupState {
+	groups := map[string]GroupState{}
+	for _, r := range rows {
+		groups[r.Name] = GroupState{Exists: true, Version: r.Version, UpdatedAt: r.UpdatedAt, Values: r.Values}
+	}
+	return groups
+}
+
+// Effective returns the configuration that results from applying the stored
+// rows over base, validated like startup (an invalid stored layer is a
+// *config.Error naming the stored keys). It reads nothing and changes
+// nothing: the host commands and "ledger config check" use it to judge a
+// stored layer without opening a service.
+func Effective(base *config.Result, rows []reg.Stored) (*config.Result, error) {
+	flat, err := flatten(groupStates(rows))
+	if err != nil {
+		return nil, err
+	}
+	return base.WithStored(flat)
+}
+
 // flatten turns the stored rows into the loader's stored layer, keyed by
 // configuration key. A row or member the registry does not know is an error.
 func flatten(groups map[string]GroupState) (map[string]json.RawMessage, error) {
@@ -168,6 +191,9 @@ func flatten(groups map[string]GroupState) (map[string]json.RawMessage, error) {
 	var problems []config.Problem
 	for _, name := range sortedNames(groups) {
 		g, ok := reg.Lookup(name)
+		if !ok && len(groups[name].Values) == 0 {
+			continue // a reset left an empty row of a group this build no longer has
+		}
 		if !ok {
 			problems = append(problems, config.Problem{Source: config.LayerAPI, Key: name, Msg: "stored settings group is unknown"})
 			continue

@@ -42,6 +42,7 @@ a way back that needs no working sign-in: set the variable and restart.
 - The whole would-be configuration is validated with the rules startup uses before anything is stored; a problem is 400
   `validation_failed` with one error per configuration key.
 - Groups of the `integrations` grant (`merchant_enrichment`, `pulse`) also need `integrations:read` or `integrations:write`.
+- `PATCH` and `DELETE` on `/settings/deployment` answer 405 with `Allow: GET`: the deployment view is read-only.
 - Every write is audited in the same transaction as `settings.updated` or `settings.reset` with the group and the names of the
   changed members, never a value.
 - `apply_state` is `applied`, `failed` (a component could not rebuild after the write; the setting stays stored) or
@@ -53,3 +54,40 @@ a way back that needs no working sign-in: set the variable and restart.
 Until the sign-in gate and sealed secrets (task S2) and the reporting-zone rule (task S3) land, every sensitive member, every
 secret and `reporting.timezone` are refused as "not writable through the API yet" (400). The error codes
 `secret_unreadable` and `reclassification_required` are reserved for those tasks.
+
+## The command line
+
+Through a running server's API, with a token (the common flags of the other management commands apply):
+
+```
+ledger settings list
+ledger settings get <group>                       # values, source of each, pins, apply state
+ledger settings set <group> member=value ...      # [--unset member]... [--version N]
+ledger settings reset <group>                     # remove the stored values no configuration layer pins
+ledger settings deployment                        # the read-only deployment settings
+```
+
+`set` reads the group first and sends each value as the type the member has (`true`/`false`, a whole number, text such as
+`30s`, or a comma-separated list); the version is the one just read unless `--version` is given, so a concurrent change is a
+409. The server's validation is the only one: a refusal names the configuration key. Secrets never go through a flag; no
+secret member is writable yet (task S2).
+
+## Host commands and recovery
+
+These open the database directly, with the same configuration as `ledger serve`, and take the instance lock, so **stop the
+server first**. They work on the stored layer even when it is invalid.
+
+```
+ledger settings show [group]                      # the stored layer, pins and invalid values marked; exit 1 if invalid
+ledger settings reset --host [--key member]... <group>
+```
+
+`reset --host` removes the stored values of a group (or of the `--key` members, named as in `show` or by configuration key),
+pinned members included, and says whether the stored layer is valid afterwards. `show` and `reset --host` are audited with
+actor `system` (`settings.shown`, `settings.reset`: group and member names, never a value).
+Without `--host`, `ledger settings reset <group>` is the API command above.
+
+If an upgrade tightens a rule and a stored value becomes invalid, `ledger serve` refuses to start and its log names the group and
+the command, for example `ledger settings reset mcp --host`. `ledger config check` reads the stored layer through a read-only
+connection (also while the server runs), shows it under the effective values with the source of every key, and fails the same way.
+The environment is still the break-glass path for any single setting: a key set there is pinned and wins over the stored value.

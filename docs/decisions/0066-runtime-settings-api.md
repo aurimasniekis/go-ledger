@@ -213,3 +213,12 @@ One worker each, in go-ledger unless marked. "Sensitive" means point 19 applies.
 | TS2 | terraform-provider-ledger: `ledger_bank_application` (imported by name). | S7 |
 | TS3 | terraform-provider-ledger: `ledger_decision_provider`, `ledger_decision_task`, `ledger_decision_consent`. | S8, S9 |
 | TS4 | terraform-provider-ledger: `ledger_rule`. | X2b |
+
+## Implementation notes (S1b)
+
+- **Two `reset` commands, one name.** Points 11 and 24 both name `ledger settings reset <group>`: the host command (database, server stopped) and the API command (token). They are told apart by `--host`: `ledger settings reset <group> --host [--key k]` is the host command (the startup message prints exactly this), and without `--host` the command goes through the API. `show` is host-only; the other API commands are `list`, `get`, `set`, `deployment`. S3's `--reclassify` goes on the host form.
+- **Host `show` is audited too** (point 11 says both commands are): new action `settings.shown`, actor `system`, target the group or `*`, detail `group`. Both host commands exit 1 when the stored layer is (still) invalid.
+- **Host reset is not validated first.** It removes stored members directly, pinned or not, so it works on an invalid layer; an empty row of a group this build no longer has is accepted at startup (it stores nothing).
+- **`mcp` group.** The endpoint is always built; `mcpserver.Endpoint` switches it (404 while off, after token authentication, as before) and rebuilds its handler for a new request size, while the per-token buckets are kept across a change of rate and burst.
+- **`config check`** reads the stored layer through `store.OpenReadOnly` (no lock, no migration, no file created), validates it with the same code as startup and prints it under the effective values.
+- **Not done here:** secret flags for `set` (`--<name>-file`, standard input): no member is a writable secret until S2.
