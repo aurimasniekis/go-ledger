@@ -330,8 +330,9 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 			Log: log, Meter: app, Interval: cfg.Banking.Refresh.Interval, MaxBackoff: cfg.Banking.Refresh.MaxBackoff, StaleAfter: cfg.Banking.StaleAfter,
 		})
 	}
+	bankTimeout, bankGrace := refreshBudget(cfg.HTTP.WriteTimeout)
 	connSvc := &bankconnect.Service{Facts: facts, Providers: providerMap(bankProviders), Engine: engine, Audit: auditLog, RedirectURL: cfg.Banking.RedirectURL,
-		ConsentTTL: cfg.Banking.ConsentTTL, StaleAfter: cfg.Banking.StaleAfter, Log: log, RefreshTimeout: refreshTimeout(cfg.HTTP.WriteTimeout), RefreshCooldown: cfg.Banking.Refresh.RequestCooldown}
+		ConsentTTL: cfg.Banking.ConsentTTL, StaleAfter: cfg.Banking.StaleAfter, Log: log, RefreshTimeout: bankTimeout, RefreshStartGrace: bankGrace, RefreshCooldown: cfg.Banking.Refresh.RequestCooldown}
 	if sched != nil {
 		connSvc.Schedule = sched.Status
 	}
@@ -530,6 +531,19 @@ func refreshTimeout(write time.Duration) time.Duration {
 		return 0
 	}
 	return max(write-5*time.Second, time.Second)
+}
+
+// refreshBudget splits refreshTimeout between the wait for a bank refresh and
+// the start grace that bankconnect adds after it (RefreshStartGrace), so the
+// two together never exceed refreshTimeout: the grace is the default 2s, but
+// at most half the budget, which keeps the margin for small write timeouts.
+func refreshBudget(write time.Duration) (timeout, grace time.Duration) {
+	total := refreshTimeout(write)
+	if total == 0 {
+		return 0, 0
+	}
+	grace = min(bankconnect.DefaultRefreshStartGrace, total/2)
+	return total - grace, grace
 }
 
 // auditLog is what the API needs of the audit log: a writer for changes and a
