@@ -153,7 +153,8 @@ func (c *Client) Call(ctx context.Context, req decisions.Request) (decisions.Res
 //   - x-should-retry: false is never retried, whatever the status;
 //   - 429 rate_limit_error and 529 overloaded_error are retryable, except the
 //     429 that reports the monthly spend cap (error.details.error_code
-//     enforced_spend_limit_reached), which keeps failing until access resumes;
+//     enforced_spend_limit_reached), which keeps failing until access resumes
+//     and is a rejection (the L1 contract lists spend limits as KindRejected);
 //   - 408 is retryable (the documented SDK behaviour);
 //   - 500, 502, 503 and 504 are retried only when the response carries
 //     x-should-retry: true. The documentation gives 500 api_error as
@@ -170,7 +171,11 @@ func (c *Client) statusError(resp *http.Response, body []byte) error {
 	switch resp.StatusCode {
 	case http.StatusRequestTimeout, http.StatusTooManyRequests, 529:
 		pe.Kind = decisions.KindRetryable
-		if should == "false" || (resp.StatusCode == http.StatusTooManyRequests && isSpendCap(body)) {
+		if resp.StatusCode == http.StatusTooManyRequests && isSpendCap(body) {
+			pe.Kind = decisions.KindRejected
+			break
+		}
+		if should == "false" {
 			pe.Kind = decisions.KindUnavailable
 			break
 		}

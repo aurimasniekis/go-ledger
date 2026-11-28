@@ -293,8 +293,15 @@ func TestScheduledRunRecordsASuccessEvenWhenCancelledAsItFinishes(t *testing.T) 
 		}
 		return *e.clock
 	}
-	if err := e.job.Run(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("Run = %v, want context.Canceled", err)
+	done := make(chan error, 1)
+	go func() { done <- e.job.Run(ctx) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run = %v, want context.Canceled", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return after the context was cancelled")
 	}
 	last, ok := e.job.Last()
 	if !ok || last.Trigger != fx.TriggerScheduled || last.Outcome != fx.RunSucceeded || last.Refreshed != 2 {

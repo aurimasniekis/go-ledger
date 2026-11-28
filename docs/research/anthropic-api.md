@@ -41,10 +41,10 @@ for the adapter (`internal/providers/anthropic`, ADR-0070).
    `minLength`; the page truncated before the list of supported features, so the
    adapter uses a tool call (`tool_choice: auto`) and the decision service
    re-validates the input against the schema and the offered candidates.
-3. **Whether `claude-haiku-5-5` supports forced tool use.** The fetched list
-   names other models; `auto` is accepted everywhere, so it is used. The model
-   may then answer in text, which the adapter treats as an outage with no
-   suggestion (not yet measured: no live call).
+3. **Resolved: `claude-haiku-5-5` accepts forced tool use** (define-tools page).
+   The adapter nevertheless keeps `tool_choice: auto`, so the model may answer
+   in text, which the adapter treats as an outage with no suggestion (not yet
+   measured: no live call).
 4. **Any request flag for storage, retention or training.** None was found in
    the Messages request reference; none is set. Retention follows the
    organization's arrangement (fact 16); Ledger cannot enforce or detect it.
