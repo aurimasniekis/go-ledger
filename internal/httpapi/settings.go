@@ -79,8 +79,6 @@ type settingsListItemJSON struct {
 // besides its settings. A patch naming one is a 400.
 var readOnlySettingMembers = []string{"version", "updated_at", "sources", "pinned", "apply_state"}
 
-// singletonGroup returns the singleton group the path names. Keyed objects
-// (one decision task, one provider) have routes of their own (ADR-0066 point 8).
 // deploymentReadOnly answers a write to /settings/deployment: the view is
 // read-only (ADR-0066 point 2), so the method is not allowed, and the Allow
 // header says what is.
@@ -89,6 +87,8 @@ func deploymentReadOnly(w http.ResponseWriter, r *http.Request) {
 	WriteError(w, r, MethodNotAllowed("GET"))
 }
 
+// singletonGroup returns the singleton group the path names. Keyed objects
+// (one decision task, one provider) have routes of their own (ADR-0066 point 8).
 func singletonGroup(name string) (reg.Group, bool) {
 	g, ok := reg.Lookup(name)
 	if !ok || g.Kind != reg.Singleton {

@@ -309,6 +309,11 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 		return 1
 	}
 	if cur == nil || len(cur.Values) == 0 {
+		if len(keys) > 0 {
+			// A named key that is not stored is an error, as it is in a group that has other members stored.
+			say(stderr, fmt.Sprintf("ledger settings reset: nothing is stored under %q in group %s; nothing changed", printable(keys[0]), printable(group)))
+			return 1
+		}
 		say(stdout, "nothing is stored for group "+printable(group)+"; nothing changed")
 		return 0
 	}

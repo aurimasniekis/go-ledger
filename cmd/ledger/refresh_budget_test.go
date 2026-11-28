@@ -29,3 +29,18 @@ func TestRefreshBudgetKeepsTheGraceInsideTheMargin(t *testing.T) {
 		t.Errorf("a large write timeout keeps the default grace, got %v", gr)
 	}
 }
+
+// A write timeout of a second or less leaves half of it for the refresh, so the
+// wait, the start grace and the answer all fit inside the write deadline.
+func TestRefreshBudgetFitsSmallWriteTimeouts(t *testing.T) {
+	for _, write := range []time.Duration{2 * time.Millisecond, 500 * time.Millisecond, time.Second} {
+		total := refreshTimeout(write)
+		if total <= 0 || total > write/2 {
+			t.Errorf("write %v: refreshTimeout %v, want in (0, %v]", write, total, write/2)
+		}
+		to, gr := refreshBudget(write)
+		if to <= 0 || gr <= 0 || to+gr > total || to+gr > write {
+			t.Errorf("write %v: timeout %v grace %v do not fit (refreshTimeout %v)", write, to, gr, total)
+		}
+	}
+}
