@@ -162,15 +162,16 @@ test.describe('1280 CSS px wide', () => {
 // longest link row (the 320, 340, 360 and 390 px cases are the phone widths it was checked at first).
 // "Monthly" keeps its full word on a phone (WCAG 2.5.3: the visible label is part of the accessible name "Monthly view").
 const allGrants = ['commitments:read', 'users:read', 'tokens:read', 'connections:read', 'merchants:read', 'organisation:read']
-const adminGrants = allGrants
+const adminGrants = [...allGrants, 'decisions:read']
 const memberGrants = ['commitments:read', 'users:read', 'tokens:read']
 // Not every width: a sweep of all 961 widths outran the test's timeout on a loaded machine. The widths are every 8 CSS px
-// from 320 to 1280, plus each layout breakpoint (Tailwind's sm 640, md 768, lg 1024 and xl 1280, and the 830 px edge of the
-// 640 to 830 range above) with the widths one px either side, so each boundary is checked on both sides. SHELL_RESPONSIVE_FULL=1
+// from 320 to 1280, plus each layout edge above with the widths one px either side, so each boundary is checked on both sides. SHELL_RESPONSIVE_FULL=1
 // checks every width instead, for a slower, exhaustive run.
 // The administrator's header on /connections has the active link, which is semibold and the widest label (WCAG 1.4.10:
 // the links are only in a row from lg up; below that they are in the Menu, which the sweep does not open).
-const layoutBreakpoints = [640, 768, 830, 1024, 1280]
+// The header's real layout edges: 400 px, where nav.tsx drops its header padding (max-[399px]:px-2); 640 (Tailwind sm);
+// 1024 (lg, where the links move into the header row); 1280 (xl).
+const layoutBreakpoints = [400, 640, 1024, 1280]
 const headerWidths = (() => {
   const full = process.env.SHELL_RESPONSIVE_FULL === '1'
   const step = full ? 1 : 8
@@ -191,6 +192,7 @@ for (const c of headerCases) {
       test.setTimeout(120_000)
       await signedIn(page, [...c.grants])
       await page.goto(c.path)
+      if (c.path === '/connections') await expect(page.locator('header a.active')).toHaveText('Bank connections')
       for (const width of headerWidths) {
         await page.setViewportSize({ width, height: 640 })
         const { rows, scroll, client } = await headerRowsAndScroll(page)
