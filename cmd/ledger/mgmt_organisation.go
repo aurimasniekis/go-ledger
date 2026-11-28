@@ -48,9 +48,9 @@ func init() {
 	mgmtVerbs["organisation"] = map[string]verb{
 		"get":            {"get <type> <id>   (type: transaction, commitment, account or merchant; a merchant needs the admin-only merchants grant)", orgGet},
 		"set-category":   {"set-category <type> <id> --category ID | --none   (your own choice; a rule or model never replaces it; a merchant needs the admin-only merchants grant too)", orgSetCategory},
-		"reset-category": {"reset-category <type> <id>   (hands the category back to automatic assignment)", orgResetCategory},
-		"add-label":      {"add-label <type> <id> --label ID", orgLabel(true)},
-		"remove-label":   {"remove-label <type> <id> --label ID   (a rule or model will not add it back)", orgLabel(false)},
+		"reset-category": {"reset-category <type> <id>   (hands the category back to automatic assignment; a merchant needs the admin-only merchants grant)", orgResetCategory},
+		"add-label":      {"add-label <type> <id> --label ID   (a merchant needs the admin-only merchants grant)", orgLabel(true)},
+		"remove-label":   {"remove-label <type> <id> --label ID   (a rule or model will not add it back; a merchant needs the admin-only merchants grant)", orgLabel(false)},
 	}
 }
 

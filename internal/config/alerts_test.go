@@ -29,6 +29,16 @@ func TestAlertChannelPulseNeedsPulseEnabled(t *testing.T) {
 	}
 }
 
+func TestWriteTimeoutHasAOneSecondFloor(t *testing.T) {
+	for _, v := range []string{"999ms", "1ns"} {
+		_, err := load(t, okEnv(env{"LEDGER_HTTP_WRITE_TIMEOUT": v}), nil, nil, "")
+		wantProblem(t, problems(t, err), "http.write_timeout", "at least 1s")
+	}
+	if _, err := load(t, okEnv(env{"LEDGER_HTTP_WRITE_TIMEOUT": "1s"}), nil, nil, ""); err != nil {
+		t.Errorf("1s refused: %v", err)
+	}
+}
+
 func TestAlertSettingsAreValidated(t *testing.T) {
 	for k, v := range map[string]string{
 		"LEDGER_ALERTS_CHANNELS":             "email",

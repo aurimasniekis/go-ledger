@@ -51,7 +51,7 @@ delivers both the HTTP API and the UI. It never needs live banking access: every
    and expired consents are also ended whenever connections are listed or read (a cheap read finds whether any is due, so the write lock is taken
    only when one is; a failing sweep is logged and does not fail the read). Another user cannot complete it; their attempt leaves
    the state valid for the starter. Migration 0022 adds `consent_started_at` and `consent_initiator`.
-9. **Refresh on request** (D40.4) waits for the run up to a deadline 5 seconds below `http.write_timeout` (at least 1 second), so the
+9. **Refresh on request** (D40.4) waits for the run up to a deadline 5 seconds below `http.write_timeout`, but at least half of it (the configuration refuses a `write_timeout` under 1 second), so the
    answer is not dropped. At the deadline the run is **not** cancelled and not recorded as failed: it goes on in the background (detached from the
    request), the answer is 200 with `refresh_running: true`, and the UI polls the connection list every 3 seconds until no connection is
    running. The refresh audit entry is written when the run ends. A run that outlives the process is closed by the engine's lease like any other

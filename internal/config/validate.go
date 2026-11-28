@@ -122,6 +122,12 @@ func (c *Config) validate(sources map[string]string) []Problem {
 			bad(d.key, "must be a positive duration")
 		}
 	}
+	// The bank refresh and rate conversion bounds are derived from the write
+	// timeout (write minus 5s, at least half of it); below 1s the half rounds
+	// to nothing useful.
+	if w := c.HTTP.WriteTimeout; w > 0 && w < time.Second {
+		bad("http.write_timeout", "must be at least 1s (refresh and conversion deadlines are derived from it)")
+	}
 	if c.HTTP.MaxBodyBytes <= 0 {
 		bad("http.max_body_bytes", "must be positive")
 	}

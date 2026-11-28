@@ -289,6 +289,13 @@ func TestCLIOrganisationObjectTypes(t *testing.T) {
 	c.fail(roToken, 1, "forbidden", "organisation", "set-category", "merchant", mid, "--none")
 	c.fail(scopedTok, 1, "forbidden", "organisation", "get", "merchant", mid)
 	c.fail(scopedTok, 1, "forbidden", "organisation", "add-label", "merchant", mid, "--label", lbl.ID)
+	// A token with the organisation grants but no merchants grant is refused
+	// on every merchant write, naming merchants:write; other types are fine.
+	c.fail(orgTok, 1, "merchants:write", "organisation", "set-category", "merchant", mid, "--none")
+	c.fail(orgTok, 1, "merchants:write", "organisation", "reset-category", "merchant", mid)
+	c.fail(orgTok, 1, "merchants:write", "organisation", "add-label", "merchant", mid, "--label", lbl.ID)
+	c.fail(orgTok, 1, "merchants:write", "organisation", "remove-label", "merchant", mid, "--label", lbl.ID)
+	c.json(orgTok, &a, "organisation", "get", "transaction", txID)
 	c.json(adminToken, &a, "organisation", "reset-category", "merchant", mid)
 	if a.Category != nil || len(a.Labels) != 1 {
 		t.Fatalf("merchant reset-category: %+v", a)
