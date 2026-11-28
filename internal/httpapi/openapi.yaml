@@ -3980,7 +3980,7 @@ paths:
       x-ledger-sensitive-members:
         banking: [redirect_url, "enable_banking.base_url"]
         rates: [base_url]
-        merchant_enrichment: [enabled, url, country, timeout, attribution, store_logo_ref, retention]
+        merchant_enrichment: [enabled, url, api_key, country, timeout, attribution, store_logo_ref, retention]
         auth: ["password.enabled", "password.min_length", "session.idle_timeout", "session.absolute_timeout", "session.reauth_window", "sign_in.account_max_failures", "sign_in.address_max_failures", "sign_in.window", "sign_in.device_cookie_ttl", require_2fa]
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
         pulse: [enabled, url, source, name]
@@ -4064,7 +4064,7 @@ paths:
       x-ledger-sensitive-members:
         banking: [redirect_url, "enable_banking.base_url"]
         rates: [base_url]
-        merchant_enrichment: [enabled, url, country, timeout, attribution, store_logo_ref, retention]
+        merchant_enrichment: [enabled, url, api_key, country, timeout, attribution, store_logo_ref, retention]
         auth: ["password.enabled", "password.min_length", "session.idle_timeout", "session.absolute_timeout", "session.reauth_window", "sign_in.account_max_failures", "sign_in.address_max_failures", "sign_in.window", "sign_in.device_cookie_ttl", require_2fa]
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
         pulse: [enabled, url, source, name]
@@ -7946,6 +7946,29 @@ components:
             "url":
               type: string
               description: "Configuration key `merchants.enrichment.remote.url`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            api_key:
+              type: string
+              description: "Configuration key `merchants.enrichment.remote.api_key`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). Write-only secret: a non-empty string (at most 64 KiB) sets it, sealed with the key-encryption key; null clears it; never returned. Sent only to the configured remote merchant service."
+              writeOnly: true
+            api_key_set:
+              type: boolean
+              readOnly: true
+              description: Whether a value exists, from any source.
+            api_key_set_at:
+              type: [string, "null"]
+              format: date-time
+              readOnly: true
+              description: When the value stored through the API was written; null for a configured value or none.
+            api_key_source:
+              type: string
+              enum: [api, environment, dotenv, file]
+              readOnly: true
+              description: Where the value comes from; absent when none is set. A configured value (environment, dotenv, file) pins the secret.
+            api_key_state:
+              type: string
+              enum: [ok, unreadable]
+              readOnly: true
+              description: Absent when none is set; unreadable when the stored value does not open with the configured key-encryption key (write it again, or run ledger settings reseal on the host).
             "country":
               type: string
               description: "Configuration key `merchants.enrichment.remote.country`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
