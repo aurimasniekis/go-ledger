@@ -1,0 +1,605 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aurimasniekis/go-ledger/internal/config"
+	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	domsettings "github.com/aurimasniekis/go-ledger/internal/domain/settings"
+	"github.com/aurimasniekis/go-ledger/internal/httpapi"
+	"github.com/aurimasniekis/go-ledger/internal/logging"
+	"github.com/aurimasniekis/go-ledger/internal/oidc/oidctest"
+	"github.com/aurimasniekis/go-ledger/internal/redact"
+	"github.com/aurimasniekis/go-ledger/internal/settings"
+	"github.com/aurimasniekis/go-ledger/internal/store"
+)
+
+// authSettingsEnv is ledger serve's API stack with the auth and oidc settings
+// groups live (ADR-0066, task S5): the settings service, the appliers that
+// rebuild the sign-in policy and single sign-on, and the usable-OIDC guard,
+// against a local fake identity provider. Single sign-on starts off; tests
+// turn it on through the API.
+type authSettingsEnv struct {
+	*oidcEnv
+	svc  *settings.Service
+	live *httpapi.LiveOIDC
+	red  *redact.Redactor
+}
+
+// newAuthSettingsEnv builds the stack. env is the configuration's
+// environment; seed, when set, runs on the database before the settings
+// service opens (for example to store settings sealed with another
+// key-encryption key).
+func newAuthSettingsEnv(t *testing.T, env map[string]string, seed func(db *store.DB, al *store.AuditLog), opts settings.Options) *authSettingsEnv {
+	t.Helper()
+	op := oidctest.New(t)
+	out := &authSettingsEnv{red: redact.New()}
+	e := newSignInEnvWith(t, nil, func(e *signInEnv, _ config.Auth) {
+		op.Now = e.clock.now
+		if seed != nil {
+			seed(e.db, e.al)
+		}
+		opts.Redact = out.red.Add
+		svc, _ := newSettingsRigOpts(t, e.db, e.al, env, opts)
+		out.svc = svc
+		e.parts.settings = svc
+		log, err := logging.New(e.log, "debug", "json", out.red)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// As ledger serve: the policy in force is the snapshot's, single
+		// sign-on is built from it (off while its secret does not open), and
+		// both follow later writes.
+		if err := e.parts.auth.Apply(authConfig(svc.Snapshot().Config().Auth)); err != nil {
+			t.Fatal(err)
+		}
+		d, _, _ := liveOIDCDeps(svc.Snapshot(), nil, e.clock.now)
+		out.live = httpapi.NewLiveOIDC(d)
+		e.parts.oidc = out.live
+		t.Cleanup(bindAuth(svc, e.parts.auth, out.live, discoverOIDC, e.clock.now, log))
+		t.Cleanup(svc.Guard(signInGuard(e.parts.auth, discoverOIDC, log), "auth", "oidc"))
+	})
+	out.oidcEnv = &oidcEnv{signInEnv: e, op: op}
+	return out
+}
+
+// write sends a merge patch to a settings group at its current version.
+func (e *authSettingsEnv) write(group, body string, b *browser, hdr map[string]string) (int, map[string]any, string) {
+	e.t.Helper()
+	v := fmt.Sprint(e.svc.Snapshot().Group(group).Version)
+	w := e.req("PATCH", "/api/v1/settings/"+group, body, b, merge(hdr, ifMatch(v)))
+	var out map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	return w.Code, out, w.Body.String()
+}
+
+// oidcOn is the patch that turns single sign-on on with the fake provider.
+func (e *authSettingsEnv) oidcOn() string {
+	return `{"enabled":true,"name":"Test IdP","issuer":"` + e.op.Issuer + `","client_id":"` + oidctest.ClientID +
+		`","client_secret":"` + oidctest.ClientSecret + `","redirect_url":"` + oidcRedirect + `","clock_skew":"1m"}`
+}
+
+type methodsJSON struct {
+	Password struct {
+		Enabled bool `json:"enabled"`
+	} `json:"password"`
+	OIDC struct {
+		Enabled bool    `json:"enabled"`
+		Name    *string `json:"name"`
+	} `json:"oidc"`
+}
+
+func (e *authSettingsEnv) methods() methodsJSON {
+	e.t.Helper()
+	w := e.req("GET", "/api/v1/auth/methods", "", nil, nil)
+	var m methodsJSON
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &m) != nil {
+		e.t.Fatalf("methods: %d %s", w.Code, w.Body.String())
+	}
+	return m
+}
+
+func applyState(body map[string]any) (string, string) {
+	as, _ := body["apply_state"].(map[string]any)
+	s, _ := as["state"].(string)
+	c, _ := as["code"].(string)
+	return s, c
+}
+
+// fieldsOf lists the fields a validation_failed answer names.
+func fieldsOf(body map[string]any) []string {
+	var out []string
+	if f, ok := body["field"].(string); ok && f != "" {
+		out = append(out, f)
+	}
+	errs, _ := body["errors"].([]any)
+	for _, x := range errs {
+		if m, ok := x.(map[string]any); ok {
+			if f, _ := m["field"].(string); f != "" {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+func hasField(body map[string]any, f string) bool {
+	for _, x := range fieldsOf(body) {
+		if x == f {
+			return true
+		}
+	}
+	return false
+}
+
+// sessionAuthMethod reads how a session last authenticated, straight from
+// the database.
+func (e *authSettingsEnv) sessionAuthMethod(b *browser) (started, last string) {
+	e.t.Helper()
+	w := e.req("GET", "/api/v1/auth/session", "", b, nil)
+	var cs currentSession
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &cs) != nil {
+		e.t.Fatalf("session: %d %s", w.Code, w.Body.String())
+	}
+	err := e.db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT method, authenticated_method FROM sessions WHERE id = ?", cs.Session.ID).Scan(&started, &last)
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return started, last
+}
+
+// The auth group applies without a restart (ADR-0066 point 16): sign-in
+// limits, the idle and absolute timeouts (a shorter one ends older sessions,
+// a longer one never extends a session), the re-authentication window,
+// required two-factor authentication and the password policy, each from the
+// next request. The audit entries name fields, never values.
+func TestAuthGroupAppliesLive(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, _ := e.signIn("alice")
+	// Sign-in limits: two failures now block the account.
+	if code, body, raw := e.write("auth", `{"sign_in.account_max_failures":2,"password.min_length":20}`, alice, nil); code != 200 {
+		t.Fatalf("PATCH auth: %d %s", code, raw)
+	} else if s, _ := applyState(body); s != settings.Applied {
+		t.Errorf("apply state %s", raw)
+	}
+	for range 2 {
+		if w := e.req("POST", "/api/v1/auth/sign-in", signInBody("bob", "wrong password here"), nil, nil); w.Code != 401 {
+			t.Fatalf("wrong password: %d %s", w.Code, w.Body.String())
+		}
+	}
+	if w := e.req("POST", "/api/v1/auth/sign-in", signInBody("bob", testPassword), nil, nil); w.Code != 429 {
+		t.Fatalf("third attempt under a limit of two: %d %s", w.Code, w.Body.String())
+	}
+	if e.parts.auth.Config().Policy.MinBytes != 20 {
+		t.Errorf("password policy not applied: %+v", e.parts.auth.Config().Policy)
+	}
+	// Re-authentication window: one minute.
+	if code, _, raw := e.write("auth", `{"session.reauth_window":"1m"}`, alice, nil); code != 200 {
+		t.Fatalf("PATCH reauth_window: %d %s", code, raw)
+	}
+	e.clock.advance(2 * time.Minute)
+	if code, body, raw := e.write("auth", `{"password.min_length":21}`, alice, nil); code != 403 || body["code"] != "reauthentication_required" {
+		t.Fatalf("a 2-minute-old sign-in under a 1-minute window: %d %s", code, raw)
+	}
+	if w := e.req("POST", "/api/v1/auth/reauthenticate", `{"password":"`+testPassword+`"}`, alice, nil); w.Code != 200 {
+		t.Fatalf("reauthenticate: %d %s", w.Code, w.Body.String())
+	}
+	// Idle timeout: five minutes. alice stays active, carol (bob) does not.
+	e.clock.advance(15 * time.Minute) // the account block of bob ends
+	alice, _ = e.signIn("alice")
+	bob, _ := e.signIn("bob")
+	if code, _, raw := e.write("auth", `{"session.idle_timeout":"5m","session.reauth_window":"10m"}`, alice, nil); code != 200 {
+		t.Fatalf("PATCH idle_timeout: %d %s", code, raw)
+	}
+	e.clock.advance(3 * time.Minute)
+	if w := e.req("GET", "/api/v1/auth/session", "", alice, nil); w.Code != 200 {
+		t.Fatalf("alice after 3 minutes: %d", w.Code)
+	}
+	e.clock.advance(3 * time.Minute)
+	if w := e.req("GET", "/api/v1/auth/session", "", bob, nil); w.Code != 401 {
+		t.Fatalf("bob idle for 6 minutes under a 5-minute timeout: %d", w.Code)
+	}
+	if w := e.req("GET", "/api/v1/auth/session", "", alice, nil); w.Code != 200 {
+		t.Fatalf("alice used 3 minutes ago: %d", w.Code)
+	}
+	// Absolute timeout: a shorter one ends sessions that are already older.
+	alice, _ = e.signIn("alice")
+	if code, _, raw := e.write("auth", `{"session.absolute_timeout":"20m"}`, alice, nil); code != 200 {
+		t.Fatalf("PATCH absolute_timeout: %d %s", code, raw)
+	}
+	var cs currentSession
+	w := e.req("GET", "/api/v1/auth/session", "", alice, nil)
+	_ = json.Unmarshal(w.Body.Bytes(), &cs)
+	issued := cs.Session.ExpiresAt
+	for range 4 {
+		e.clock.advance(4 * time.Minute)
+		if w := e.req("GET", "/api/v1/auth/session", "", alice, nil); w.Code != 200 {
+			t.Fatalf("alice before 20 minutes: %d", w.Code)
+		}
+	}
+	e.clock.advance(4 * time.Minute)
+	if w := e.req("GET", "/api/v1/auth/session", "", alice, nil); w.Code != 401 {
+		t.Fatalf("alice past a shortened absolute timeout: %d", w.Code)
+	}
+	// A longer one never extends a session past what it was issued with.
+	alice, _ = e.signIn("alice")
+	w = e.req("GET", "/api/v1/auth/session", "", alice, nil)
+	_ = json.Unmarshal(w.Body.Bytes(), &cs)
+	issued = cs.Session.ExpiresAt
+	if code, _, raw := e.write("auth", `{"session.absolute_timeout":"24h"}`, alice, nil); code != 200 {
+		t.Fatalf("PATCH absolute_timeout 24h: %d %s", code, raw)
+	}
+	w = e.req("GET", "/api/v1/auth/session", "", alice, nil)
+	_ = json.Unmarshal(w.Body.Bytes(), &cs)
+	if !cs.Session.ExpiresAt.Equal(issued) || !issued.Equal(e.clock.now().Add(20*time.Minute)) {
+		t.Errorf("expiry %v, issued %v", cs.Session.ExpiresAt, issued)
+	}
+	// Required two-factor authentication: bob (no authenticator) is confined
+	// to enrolment from his next request.
+	bob, _ = e.signIn("bob")
+	if w := e.req("GET", "/api/v1/commitments", "", bob, nil); w.Code != 200 {
+		t.Fatalf("bob before require_2fa: %d %s", w.Code, w.Body.String())
+	}
+	if code, _, raw := e.write("auth", `{"require_2fa":true}`, alice, nil); code != 200 {
+		t.Fatalf("PATCH require_2fa: %d %s", code, raw)
+	}
+	if w := e.req("GET", "/api/v1/commitments", "", bob, nil); w.Code != 403 || errCode(w.Body.String()) != "two_factor_enrollment_required" {
+		t.Fatalf("bob after require_2fa: %d %s", w.Code, w.Body.String())
+	}
+	// Audit: the group and member names, never a value.
+	g, _ := domsettings.Lookup("auth")
+	n := 0
+	for _, r := range e.auditActions(audit.SettingsUpdated) {
+		if r.Details["group"] != "auth" {
+			continue
+		}
+		n++
+		for _, f := range strings.Split(r.Details["fields"], ",") {
+			if _, ok := g.Member(f); !ok || len(r.Details) != 2 {
+				t.Errorf("audit details %v", r.Details)
+			}
+		}
+	}
+	if n != 6 {
+		t.Errorf("%d settings.updated entries for auth, want 6", n)
+	}
+}
+
+// The oidc group is rebuilt live (ADR-0066 point 16): turning single sign-on
+// on, renaming it and turning it off apply from the next request; a rebuild
+// whose discovery fails reports the group failed (point 17) and a later
+// write recovers it. The client secret is write-only: it never appears in a
+// response, a log line, the audit log or the database in clear.
+func TestOIDCGroupIsRebuiltLive(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	if m := e.methods(); m.OIDC.Enabled {
+		t.Fatal("single sign-on is on before it was configured")
+	}
+	alice, _ := e.signIn("alice")
+	var bodies []string
+	code, body, raw := e.write("oidc", e.oidcOn(), alice, nil)
+	bodies = append(bodies, raw)
+	if code != 200 || body["client_secret_set"] != true || body["client_secret_source"] != "api" {
+		t.Fatalf("turn on: %d %s", code, raw)
+	}
+	if s, _ := applyState(body); s != settings.Applied {
+		t.Errorf("apply state %s", raw)
+	}
+	if m := e.methods(); !m.OIDC.Enabled || m.OIDC.Name == nil || *m.OIDC.Name != "Test IdP" || !m.Password.Enabled {
+		t.Fatalf("methods after turning on: %+v", m)
+	}
+	// It works: link, then sign in with the provider.
+	if w := e.link(alice); w.Code != 303 || location(w) != "/?oidc=linked" {
+		t.Fatalf("link: %d %s", w.Code, location(w))
+	}
+	b := e.sessionFrom(e.signInOIDC())
+	if started, last := e.sessionAuthMethod(b); started != "oidc" || last != "oidc" {
+		t.Errorf("OIDC session: started %s, last %s", started, last)
+	}
+	// A rename applies at once.
+	code, _, raw = e.write("oidc", `{"name":"Corp SSO"}`, alice, nil)
+	bodies = append(bodies, raw)
+	if code != 200 {
+		t.Fatalf("rename: %d %s", code, raw)
+	}
+	if m := e.methods(); *m.OIDC.Name != "Corp SSO" {
+		t.Errorf("name %q", *m.OIDC.Name)
+	}
+	// Discovery fails after the commit: stored, failed, single sign-on in
+	// force with the new settings (the previous instance is not kept).
+	e.op.DiscoveryIssuer = "https://elsewhere.example.com"
+	code, body, raw = e.write("oidc", `{"name":"Broken SSO"}`, alice, nil)
+	bodies = append(bodies, raw)
+	if s, c := applyState(body); code != 200 || s != settings.Failed || c != "discovery_failed" {
+		t.Fatalf("failed rebuild: %d %s", code, raw)
+	}
+	if m := e.methods(); *m.OIDC.Name != "Broken SSO" {
+		t.Errorf("name %q", *m.OIDC.Name)
+	}
+	e.op.DiscoveryIssuer = ""
+	code, body, raw = e.write("oidc", `{"name":"Corp SSO"}`, alice, nil)
+	bodies = append(bodies, raw)
+	if s, _ := applyState(body); code != 200 || s != settings.Applied {
+		t.Fatalf("recovered rebuild: %d %s", code, raw)
+	}
+	if w := e.signInOIDC(); cookieValue(w, httpapi.SessionCookie) == "" {
+		t.Fatalf("sign-in after the rebuild: %s", location(w))
+	}
+	// Off: the routes answer as not configured from the next request.
+	code, _, raw = e.write("oidc", `{"enabled":false}`, alice, nil)
+	bodies = append(bodies, raw)
+	if code != 200 {
+		t.Fatalf("turn off: %d %s", code, raw)
+	}
+	if m := e.methods(); m.OIDC.Enabled {
+		t.Error("single sign-on still on")
+	}
+	if w := e.req("GET", httpapi.OIDCAuthorizePath, "", nil, nil); location(w) != "/sign-in?oidc_error=not_configured" {
+		t.Errorf("authorize while off: %s", location(w))
+	}
+	// The secret, nowhere.
+	w := e.req("GET", "/api/v1/settings/oidc", "", alice, nil)
+	bodies = append(bodies, w.Body.String())
+	all, _ := e.al.List(context.Background(), audit.Filter{Limit: 500})
+	for _, a := range all {
+		bodies = append(bodies, fmt.Sprint(a.Details))
+	}
+	bodies = append(bodies, e.log.String(), dumpDatabase(t, e.db))
+	for i, s := range bodies {
+		if strings.Contains(s, oidctest.ClientSecret) {
+			t.Errorf("the client secret is in output %d", i)
+		}
+	}
+	if n := len(e.auditActions(audit.IntegrationSecretSet)); n != 1 {
+		t.Errorf("integration_secret.set %d times", n)
+	}
+}
+
+// An unreadable stored client secret starts the server with single sign-on
+// off (C-S2-unreadable); writing the secret again through the API brings it
+// back live, with no restart.
+func TestOIDCComesBackLiveWhenAnUnreadableSecretIsRewritten(t *testing.T) {
+	var seeded *settings.Service
+	op := oidctest.New(t)
+	seed := func(db *store.DB, al *store.AuditLog) {
+		// Stored with another key-encryption key: the secret does not open.
+		seeded, _ = newSettingsRigOpts(t, db, al, nil, settings.Options{KEK: settingsSecret + "-old-kek"})
+		body := map[string]json.RawMessage{"enabled": json.RawMessage("true"), "name": json.RawMessage(`"Test IdP"`),
+			"issuer": json.RawMessage(`"` + op.Issuer + `"`), "client_id": json.RawMessage(`"` + oidctest.ClientID + `"`),
+			"client_secret": json.RawMessage(`"` + oidctest.ClientSecret + `"`), "redirect_url": json.RawMessage(`"` + oidcRedirect + `"`),
+			"clock_skew": json.RawMessage(`"1m"`)}
+		if _, err := seeded.Update(context.Background(), audit.System, "oidc", 1, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := newAuthSettingsEnv(t, nil, seed, settings.Options{})
+	e.op = op
+	op.Now = e.clock.now
+	if e.live.Current() != nil || e.methods().OIDC.Enabled {
+		t.Fatal("single sign-on is on with an unreadable client secret")
+	}
+	if st := e.svc.ApplyState("oidc"); st.State != settings.Failed || st.Code != settings.CodeSecretUnreadable {
+		t.Fatalf("apply state %+v", st)
+	}
+	alice, _ := e.signIn("alice")
+	// Another member cannot be applied without the secret.
+	if code, body, raw := e.write("oidc", `{"name":"Renamed"}`, alice, nil); code != 409 || body["code"] != "secret_unreadable" {
+		t.Fatalf("rename with an unreadable secret: %d %s", code, raw)
+	}
+	code, body, raw := e.write("oidc", `{"client_secret":"`+oidctest.ClientSecret+`"}`, alice, nil)
+	if s, _ := applyState(body); code != 200 || s != settings.Applied || body["client_secret_state"] != "ok" {
+		t.Fatalf("rewrite the secret: %d %s", code, raw)
+	}
+	if m := e.methods(); !m.OIDC.Enabled {
+		t.Fatal("single sign-on did not come back")
+	}
+	if w := e.link(alice); location(w) != "/?oidc=linked" {
+		t.Fatalf("link: %s", location(w))
+	}
+	if w := e.signInOIDC(); cookieValue(w, httpapi.SessionCookie) == "" {
+		t.Fatalf("sign-in: %s", location(w))
+	}
+}
+
+// reauthOIDC re-authenticates b's session with the provider.
+func (e *authSettingsEnv) reauthOIDC(b *browser) {
+	e.t.Helper()
+	u, c := e.start("/api/v1/auth/oidc/reauthenticate", b)
+	if w, _ := e.callback(u, c); location(w) != "/?oidc=reauthenticated" {
+		e.t.Fatalf("OIDC re-authentication: %s", location(w))
+	}
+}
+
+// recoverySession signs userID in with a recovery link issued on the host.
+func (e *authSettingsEnv) recoverySession(userID string) *browser {
+	e.t.Helper()
+	tok, _, err := e.parts.auth.IssueRecoverySignIn(context.Background(), userID, 10*time.Minute)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/api/v1/auth/recovery-sign-in", strings.NewReader(url.Values{"token": {tok}}.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.RemoteAddr = "192.0.2.10:4000"
+	w := httptest.NewRecorder()
+	e.srv.Handler().ServeHTTP(w, r)
+	return e.sessionFrom(w)
+}
+
+// A write that leaves password sign-in disabled is accepted only while single
+// sign-on is usable by the person writing it (ADR-0066 point 19a): an
+// identity linked for the effective issuer (or provisioning), a recent OIDC
+// sign-in or OIDC re-authentication behind a session write (never a password
+// or a recovery link), and discovery that succeeds before the commit. A
+// refusal is 400 validation_failed naming the fields and stores nothing.
+func TestPasswordSignInCanOnlyBeDisabledWithUsableOIDC(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	ctx := context.Background()
+	alice, _ := e.signIn("alice")
+	root := e.createToken(alice, `{"name":"terraform","root":true}`)
+	if code, _, raw := e.write("oidc", e.oidcOn(), alice, nil); code != 200 {
+		t.Fatalf("turn single sign-on on: %d %s", code, raw)
+	}
+	disable := `{"password.enabled":false}`
+	refused := func(name string, code int, body map[string]any, raw string, fields ...string) {
+		t.Helper()
+		if code != 400 || body["code"] != "validation_failed" || !hasField(body, "auth.password.enabled") {
+			t.Fatalf("%s: %d %s", name, code, raw)
+		}
+		for _, f := range fields {
+			if !hasField(body, f) {
+				t.Errorf("%s: %s not named: %s", name, f, raw)
+			}
+		}
+		if strings.Contains(raw, oidctest.ClientSecret) {
+			t.Fatalf("%s: the secret is in the answer", name)
+		}
+	}
+	auditedAuth := func() int {
+		n := 0
+		for _, r := range e.auditActions(audit.SettingsUpdated) {
+			if r.Details["group"] == "auth" {
+				n++
+			}
+		}
+		return n
+	}
+	// No identity linked, password session: refused, naming the issuer.
+	code, body, raw := e.write("auth", disable, alice, nil)
+	refused("unlinked", code, body, raw, "auth.oidc.issuer")
+	// Linked, but the recent authentication is a password check.
+	e.link(alice)
+	code, body, raw = e.write("auth", disable, alice, nil)
+	refused("password session", code, body, raw)
+	if hasField(body, "auth.oidc.issuer") {
+		t.Errorf("a linked identity named the issuer: %s", raw)
+	}
+	if w := e.req("POST", "/api/v1/auth/reauthenticate", `{"password":"`+testPassword+`"}`, alice, nil); w.Code != 200 {
+		t.Fatalf("password re-authentication: %d", w.Code)
+	}
+	if _, last := e.sessionAuthMethod(alice); last != "password" {
+		t.Errorf("after a password re-authentication the session last authenticated with %s", last)
+	}
+	code, body, raw = e.write("auth", disable, alice, nil)
+	refused("password re-authentication", code, body, raw)
+	// After an OIDC re-authentication the session last authenticated with
+	// the provider, but discovery fails: refused, nothing stored.
+	e.reauthOIDC(alice)
+	if started, last := e.sessionAuthMethod(alice); started != "password" || last != "oidc" {
+		t.Errorf("after an OIDC re-authentication: started %s, last %s", started, last)
+	}
+	e.op.DiscoveryIssuer = "https://elsewhere.example.com"
+	code, body, raw = e.write("auth", disable, alice, nil)
+	refused("discovery failing", code, body, raw, "auth.oidc.issuer")
+	if auditedAuth() != 0 || e.svc.Snapshot().Group("auth").Exists || !e.methods().Password.Enabled {
+		t.Fatal("a refused write changed something")
+	}
+	// Discovery works: accepted.
+	e.op.DiscoveryIssuer = ""
+	discoveries := e.op.Discoveries.Load()
+	if code, _, raw := e.write("auth", disable, alice, nil); code != 200 {
+		t.Fatalf("usable single sign-on: %d %s", code, raw)
+	}
+	if e.op.Discoveries.Load() <= discoveries {
+		t.Error("no discovery before the commit")
+	}
+	if m := e.methods(); m.Password.Enabled {
+		t.Fatal("password sign-in still on")
+	}
+	if w := e.req("POST", "/api/v1/auth/sign-in", signInBody("bob", testPassword), nil, nil); w.Code == 200 {
+		t.Fatal("a password sign-in worked after it was disabled")
+	}
+	// Passwords stay off: every further auth or oidc write is checked. A new
+	// issuer the account is not linked for is refused.
+	code, body, raw = e.write("oidc", `{"issuer":"https://other-idp.example.com"}`, alice, nil)
+	refused("another issuer", code, body, raw, "auth.oidc.issuer")
+	// A fresh OIDC sign-in counts as the recent authentication.
+	b := e.sessionFrom(e.signInOIDC())
+	if code, _, raw := e.write("oidc", `{"name":"Corp SSO"}`, b, nil); code != 200 {
+		t.Fatalf("OIDC session: %d %s", code, raw)
+	}
+	// A recovery sign-in does not.
+	rec := e.recoverySession(e.ids["alice"])
+	if started, last := e.sessionAuthMethod(rec); started != "recovery" || last != "recovery" {
+		t.Errorf("recovery session: %s %s", started, last)
+	}
+	code, body, raw = e.write("oidc", `{"name":"Recovered SSO"}`, rec, nil)
+	refused("recovery session", code, body, raw)
+	// The root token acts as its owner: linked, accepted with no session
+	// check; once the owner's link is gone (host unlink), refused, until
+	// provisioning makes any identity usable.
+	tok := bearer(root.Secret)
+	if code, _, raw := e.write("oidc", `{"name":"Terraform SSO"}`, nil, tok); code != 200 {
+		t.Fatalf("root token, linked owner: %d %s", code, raw)
+	}
+	if err := e.parts.auth.UnlinkOIDC(ctx, authz.Principal{}, true, e.ids["alice"]); err != nil {
+		t.Fatal(err)
+	}
+	code, body, raw = e.write("oidc", `{"name":"Unlinked SSO"}`, nil, tok)
+	refused("root token, unlinked owner", code, body, raw, "auth.oidc.issuer")
+	if code, _, raw := e.write("oidc", `{"provisioning.enabled":true}`, nil, tok); code != 200 {
+		t.Fatalf("provisioning: %d %s", code, raw)
+	}
+	// A secret that does not open (set behind the service's back by a
+	// sealed copy from another key) is covered by the service itself; an
+	// empty secret is not possible through the API. Turning single sign-on
+	// off while passwords are off is refused by validation, naming both.
+	code, body, raw = e.write("oidc", `{"enabled":false}`, nil, tok)
+	if code != 400 || !hasField(body, "auth.password.enabled") {
+		t.Fatalf("single sign-on off with passwords off: %d %s", code, raw)
+	}
+	// Turning passwords back on needs no single sign-on at all, even with the
+	// provider down.
+	e.op.Server.Close()
+	if code, _, raw := e.write("auth", `{"password.enabled":true}`, nil, tok); code != 200 {
+		t.Fatalf("passwords back on: %d %s", code, raw)
+	}
+	if !e.methods().Password.Enabled {
+		t.Fatal("password sign-in still off")
+	}
+	if _, cs := e.signIn("bob"); cs.UserID != e.ids["bob"] {
+		t.Fatal("bob cannot sign in with a password again")
+	}
+	// Audit: field names, never values, and the secret nowhere.
+	for _, r := range e.auditActions(audit.SettingsUpdated) {
+		if strings.Contains(fmt.Sprint(r.Details), "example.com") || strings.Contains(fmt.Sprint(r.Details), "SSO") {
+			t.Errorf("an audit entry carries a value: %v", r.Details)
+		}
+	}
+	if s := e.log.String() + dumpDatabase(t, e.db); strings.Contains(s, oidctest.ClientSecret) {
+		t.Error("the client secret leaked")
+	}
+}
+
+// The same check through DELETE: a reset of the oidc group while passwords
+// are off would leave nobody able to sign in, and is refused.
+func TestResettingOIDCWithPasswordsOffIsRefused(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, _ := e.signIn("alice")
+	if code, _, raw := e.write("oidc", e.oidcOn(), alice, nil); code != 200 {
+		t.Fatalf("on: %d %s", code, raw)
+	}
+	e.link(alice)
+	e.reauthOIDC(alice)
+	if code, _, raw := e.write("auth", `{"password.enabled":false}`, alice, nil); code != 200 {
+		t.Fatalf("passwords off: %d %s", code, raw)
+	}
+	v := fmt.Sprint(e.svc.Snapshot().Group("oidc").Version)
+	w := e.req("DELETE", "/api/v1/settings/oidc", "", alice, ifMatch(v))
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "auth.password.enabled") {
+		t.Fatalf("reset oidc with passwords off: %d %s", w.Code, w.Body.String())
+	}
+	if !e.svc.Snapshot().Config().Auth.OIDC.Enabled {
+		t.Fatal("the refused reset changed something")
+	}
+}
