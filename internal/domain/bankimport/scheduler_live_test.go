@@ -101,7 +101,9 @@ type namedStub struct {
 	name string
 }
 
-func (n namedStub) Capabilities() banking.Capabilities { return banking.Capabilities{Application: "app"} }
+func (n namedStub) Capabilities() banking.Capabilities {
+	return banking.Capabilities{Application: "app"}
+}
 
 // A rebuilt adapter set (a new base URL) is used by the next pass.
 func TestSetProvidersReachesTheNextPass(t *testing.T) {
