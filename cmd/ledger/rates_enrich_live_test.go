@@ -76,7 +76,7 @@ func TestRatesGroupChangesLive(t *testing.T) {
 	}
 	first := rl.Service()
 	// Ordinary members apply live too.
-	code, g, raw = f.settingsCall("PATCH", "/api/v1/settings/rates", `{"source":"blended","refresh_interval":"48h","stale_after":"240h"}`, "2", f.admin())
+	code, _, raw = f.settingsCall("PATCH", "/api/v1/settings/rates", `{"source":"blended","refresh_interval":"48h","stale_after":"240h"}`, "2", f.admin())
 	if code != 200 {
 		t.Fatalf("tune: %d %s", code, raw)
 	}
