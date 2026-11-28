@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aurimasniekis/go-ledger/internal/bankapps"
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankconnect"
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankimport"
@@ -32,6 +33,15 @@ type bankingLive struct {
 	// the next banking write retries instead of trusting the stored value.
 	builtURL string
 	failed   bool
+	// apps lists the enabled stored bank applications with their opened keys
+	// (task S7); nil means there are none. sched is told about every new
+	// adapter set. status is the apply state of each stored application by
+	// name; an application not in it is applied.
+	apps   func(context.Context) ([]bankapps.Runtime, error)
+	sched  *bankimport.Scheduler
+	status map[string]bankapps.ApplyState
+	// log is where Reload logs; the default logger when nil.
+	log *slog.Logger
 }
 
 // rebuildError is the error a failed rebuild reports: the stable code
@@ -73,31 +83,20 @@ func (b *bankingLive) Providers() map[string]banking.Provider { return *b.provs.
 // address are sensitive, so the log names only the keys that changed. The
 // returned function removes the subscription.
 func bindBanking(svc *settings.Service, b *bankingLive, sched *bankimport.Scheduler, log *slog.Logger) (cancel func()) {
-	return svc.Subscribe(func(_ context.Context, snap *settings.Snapshot) error {
+	return svc.Subscribe(func(ctx context.Context, snap *settings.Snapshot) error {
 		next := snap.Config().Banking
 		sched.Configure(bankimport.Live{Interval: next.Refresh.Interval, MaxBackoff: next.Refresh.MaxBackoff, StaleAfter: next.StaleAfter})
 		sched.SetEnabled(next.Refresh.Enabled)
 		var rebuildErr error
 		b.mu.Lock()
 		defer b.mu.Unlock()
+		b.sched = sched
 		// A failed rebuild stays failed: the next write retries, whatever it
-		// changed, until the adapters are built (ADR-0066 point 17).
+		// changed, until the adapters are built (ADR-0066 point 17). The
+		// shared base_url reaches every application without an address of its
+		// own, so a change of it rebuilds them all.
 		if b.failed || next.EnableBanking.BaseURL != b.builtURL {
-			ps, err := b.build(next.EnableBanking)
-			if err != nil {
-				empty := map[string]banking.Provider{}
-				b.provs.Store(&empty)
-				sched.SetProviders(empty)
-				b.failed = true
-				rebuildErr = rebuildError{}
-				log.Error("rebuilding the Enable Banking applications failed", "key", "banking.enable_banking.base_url")
-			} else {
-				m := providerMap(ps)
-				b.failed, b.builtURL = false, next.EnableBanking.BaseURL
-				b.provs.Store(&m)
-				sched.SetProviders(m)
-				log.Info("Enable Banking applications rebuilt", "key", "banking.enable_banking.base_url", "applications", len(ps))
-			}
+			rebuildErr = b.rebuildLocked(ctx, next.EnableBanking, log)
 		}
 		b.cfg.Store(&next)
 		log.Info("banking settings applied", "refresh_enabled", next.Refresh.Enabled, "refresh_interval", next.Refresh.Interval.String(),
@@ -105,4 +104,108 @@ func bindBanking(svc *settings.Service, b *bankingLive, sched *bankimport.Schedu
 			"consent_ttl", next.ConsentTTL.String(), "stale_after", next.StaleAfter.String())
 		return rebuildErr
 	}, "banking")
+}
+
+// SetApps connects the stored bank applications (task S7): the adapters are
+// built for them too, and Reload rebuilds after one of them changes.
+func (b *bankingLive) SetApps(apps func(context.Context) ([]bankapps.Runtime, error)) {
+	b.mu.Lock()
+	b.apps = apps
+	b.mu.Unlock()
+}
+
+// Reload rebuilds the adapters from the configuration in force and the stored
+// applications. It is the bank-application service's applier: called after a
+// write to an application commits, and once at start. A failure is returned
+// and shown as the application's apply state; the failed state stays sticky,
+// so the next banking or application write retries.
+func (b *bankingLive) Reload(ctx context.Context) error {
+	log := b.log
+	if log == nil {
+		log = slog.Default()
+	}
+	return b.reload(ctx, log)
+}
+
+func (b *bankingLive) reload(ctx context.Context, log *slog.Logger) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.rebuildLocked(ctx, b.cfg.Load().EnableBanking, log)
+}
+
+// Status is the apply state of the stored application named name.
+func (b *bankingLive) Status(name string) bankapps.ApplyState {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if st, ok := b.status[name]; ok {
+		return st
+	}
+	return bankapps.ApplyState{State: bankapps.StateApplied}
+}
+
+// rebuildLocked builds the configured and the stored applications' adapters
+// and publishes them; b.mu is held. It returns a rebuildError only when the
+// whole set could not be built (the configured applications, or reading the
+// stored ones): the previous adapters are then not kept (point 17). One stored
+// application that fails (its key does not open, its address is refused, its
+// name is a configured one's) is left out and shown failed with a code, and
+// the others still work. Nothing here names a value: the log carries the
+// application's name and the code.
+func (b *bankingLive) rebuildLocked(ctx context.Context, eb config.EnableBanking, log *slog.Logger) error {
+	now := time.Now().UTC()
+	status := map[string]bankapps.ApplyState{}
+	var rts []bankapps.Runtime
+	var appsErr error
+	if b.apps != nil {
+		rts, appsErr = b.apps(ctx)
+	}
+	fail := func(code string) error {
+		empty := map[string]banking.Provider{}
+		b.provs.Store(&empty)
+		if b.sched != nil {
+			b.sched.SetProviders(empty)
+		}
+		for _, rt := range rts {
+			status[rt.Name] = bankapps.ApplyState{State: bankapps.StateFailed, Code: code, At: now}
+		}
+		b.status, b.failed = status, true
+		return rebuildError{}
+	}
+	if appsErr != nil {
+		log.Error("reading the stored bank applications failed", "code", bankapps.CodeRebuildFailed)
+		return fail(bankapps.CodeRebuildFailed)
+	}
+	ps, err := b.build(eb)
+	if err != nil {
+		log.Error("rebuilding the Enable Banking applications failed", "key", "banking.enable_banking.base_url")
+		return fail(bankapps.CodeRebuildFailed)
+	}
+	m := providerMap(ps)
+	for _, rt := range rts {
+		st := bankapps.ApplyState{State: bankapps.StateApplied, At: now}
+		code := rt.Code
+		if _, taken := m[rt.Name]; code == "" && taken {
+			code = bankapps.CodeNameConflict
+		}
+		if code == "" {
+			p, err := storedProvider(rt, eb.BaseURL)
+			if err != nil {
+				code = bankapps.CodeRebuildFailed
+			} else {
+				m[rt.Name] = p
+			}
+		}
+		if code != "" {
+			st = bankapps.ApplyState{State: bankapps.StateFailed, Code: code, At: now}
+			log.Error("a stored bank application is not in force", "application", rt.Name, "code", code)
+		}
+		status[rt.Name] = st
+	}
+	b.status, b.failed, b.builtURL = status, false, eb.BaseURL
+	b.provs.Store(&m)
+	if b.sched != nil {
+		b.sched.SetProviders(m)
+	}
+	log.Info("Enable Banking applications rebuilt", "key", "banking.enable_banking.base_url", "applications", len(m))
+	return nil
 }

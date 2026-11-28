@@ -105,6 +105,9 @@ type Deps struct {
 	// Banking is the bank connection service (ADR-0040); nil in tests that
 	// never call the routes.
 	Banking *bankconnect.Service
+	// BankApplications serves the bank-application routes (task S7, ADR-0066
+	// point 8); nil in tests that do not wire it.
+	BankApplications BankApplicationsService
 	// Matching runs the automatic payment matching (ADR-0039).
 	Matching MatchingRunner
 	// Audit reads the audit log.
@@ -202,6 +205,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerBankConnections(s, d.Banking)
+	registerBankApplications(s, d.BankApplications, d.Banking)
 	registerMatching(s, d.Matching)
 	registerRates(s, d.RateCache, d.Now)
 	registerSettings(s, d.Settings)

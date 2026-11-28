@@ -63,6 +63,17 @@ const (
 	IntegrationSecretCleared  Action = "integration_secret.cleared"
 	IntegrationSecretResealed Action = "integration_secret.resealed"
 
+	// Bank applications (ADR-0066 points 8 and 20, task S7). The target is
+	// the application (target type "bank_application", its ULID). Details:
+	// name, mode, environment (created); name, mode, fields, previous_name
+	// (updated: the field names changed, and the former name on a rename);
+	// name, mode (deleted). Never a value, an application id or a key: the
+	// private key's own set and clear are integration_secret.set and
+	// integration_secret.cleared.
+	BankApplicationCreated Action = "bank_application.created"
+	BankApplicationUpdated Action = "bank_application.updated"
+	BankApplicationDeleted Action = "bank_application.deleted"
+
 	// Payment matches (X1, ADR-0035). The target is the match. Details:
 	// occurrence_id, transaction_id, origin, from (the state before; none
 	// for a new match), currency. Never the amount, a reason or bank text.
@@ -284,6 +295,10 @@ var Definitions = map[Action][]Field{
 	IntegrationSecretSet:      {f("owner_type", "setting_group", "decision_provider", "bank_application"), f("owner"), f("secret")},
 	IntegrationSecretCleared:  {f("owner_type", "setting_group", "decision_provider", "bank_application"), f("owner"), f("secret")},
 	IntegrationSecretResealed: {f("count")},
+
+	BankApplicationCreated: {f("name"), f("mode", "app", "developer"), f("environment", "production", "sandbox")},
+	BankApplicationUpdated: {f("name"), f("mode", "app", "developer"), f("fields"), f("previous_name")},
+	BankApplicationDeleted: {f("name"), f("mode", "app", "developer")},
 
 	CommitmentCreated: {f("kind"), f("currency")},
 	CommitmentUpdated: {f("fields")},
