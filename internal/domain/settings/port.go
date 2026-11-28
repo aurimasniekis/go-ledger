@@ -90,6 +90,19 @@ func (e *ValidationError) Error() string {
 	return "settings: invalid write: " + strings.Join(parts, "; ")
 }
 
+// RefusalError is a valid write that a guard refuses because of the state it
+// would change, with a stable error code of its own (409): for example a
+// change of the single-sign-on client credentials while password sign-in is
+// disabled (passwords_required_for_credential_change, ADR-0066 point 19a).
+// Its message and fields name keys, never a value.
+type RefusalError struct {
+	Code    string
+	Message string
+	Fields  []FieldError
+}
+
+func (e *RefusalError) Error() string { return "settings: " + e.Message }
+
 // PinnedKey is one key a configuration layer sets.
 type PinnedKey struct {
 	// Key is the configuration key and Layer the configuration layer that

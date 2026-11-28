@@ -66,7 +66,22 @@ func loadDBResult(fs *flag.FlagSet, fl *config.Flags, args []string, stderr io.W
 		say(stderr, "ledger: "+err.Error())
 		return nil, 1
 	}
+	warnDeferred(stderr, res.Deferred)
 	return res, -1
+}
+
+// warnDeferred tells the person on the host which runtime settings the
+// configuration alone leaves invalid: the stored settings layer must complete
+// them (ADR-0066), and a host command may be the way back when it does not.
+// It names the keys and the loader's messages, never a value.
+func warnDeferred(stderr io.Writer, problems []config.Problem) {
+	if len(problems) == 0 {
+		return
+	}
+	say(stderr, "ledger: warning: the configuration alone leaves these runtime settings invalid; the settings stored through the API must complete them:")
+	for _, p := range problems {
+		say(stderr, "  "+p.Key+": "+p.Msg)
+	}
 }
 
 // hostAuth is the sign-in configuration of a host command on db: the

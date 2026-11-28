@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,6 +34,19 @@ type authSettingsEnv struct {
 	svc  *settings.Service
 	live *httpapi.LiveOIDC
 	red  *redact.Redactor
+	// onDiscover, when set, runs at the start of each discovery the
+	// usable-OIDC guard makes, before the provider is asked.
+	onDiscover atomic.Pointer[func()]
+}
+
+// discoverer is discoverOIDC behind the onDiscover hook.
+func (e *authSettingsEnv) discoverer() func(context.Context, config.AuthOIDC) error {
+	return func(ctx context.Context, c config.AuthOIDC) error {
+		if h := e.onDiscover.Load(); h != nil {
+			(*h)()
+		}
+		return discoverOIDC(ctx, c)
+	}
 }
 
 // newAuthSettingsEnv builds the stack. env is the configuration's
@@ -66,7 +80,9 @@ func newAuthSettingsEnv(t *testing.T, env map[string]string, seed func(db *store
 		out.live = httpapi.NewLiveOIDC(d)
 		e.parts.oidc = out.live
 		t.Cleanup(bindAuth(svc, e.parts.auth, out.live, discoverOIDC, e.clock.now, log))
-		t.Cleanup(svc.Guard(signInGuard(e.parts.auth, discoverOIDC, log), "auth", "oidc"))
+		t.Cleanup(svc.Guard(signInGuard(e.parts.auth, out.discoverer(), log), "auth", "oidc"))
+		e.parts.auth.SetPolicyLock(policyLock(svc))
+		t.Cleanup(func() { e.parts.auth.SetPolicyLock(nil) })
 	})
 	out.oidcEnv = &oidcEnv{signInEnv: e, op: op}
 	return out
@@ -516,13 +532,13 @@ func TestPasswordSignInCanOnlyBeDisabledWithUsableOIDC(t *testing.T) {
 	if w := e.req("POST", "/api/v1/auth/sign-in", signInBody("bob", testPassword), nil, nil); w.Code == 200 {
 		t.Fatal("a password sign-in worked after it was disabled")
 	}
-	// Passwords stay off: every further auth or oidc write is checked. A new
-	// issuer the account is not linked for is refused.
+	// Passwords stay off: a write that changes who single sign-on is usable
+	// by is checked. A new issuer the account is not linked for is refused.
 	code, body, raw = e.write("oidc", `{"issuer":"https://other-idp.example.com"}`, alice, nil)
 	refused("another issuer", code, body, raw, "auth.oidc.issuer")
 	// A fresh OIDC sign-in counts as the recent authentication.
 	b := e.sessionFrom(e.signInOIDC())
-	if code, _, raw := e.write("oidc", `{"name":"Corp SSO"}`, b, nil); code != 200 {
+	if code, _, raw := e.write("oidc", `{"provisioning.enabled":true}`, b, nil); code != 200 {
 		t.Fatalf("OIDC session: %d %s", code, raw)
 	}
 	// A recovery sign-in does not.
@@ -530,22 +546,23 @@ func TestPasswordSignInCanOnlyBeDisabledWithUsableOIDC(t *testing.T) {
 	if started, last := e.sessionAuthMethod(rec); started != "recovery" || last != "recovery" {
 		t.Errorf("recovery session: %s %s", started, last)
 	}
-	code, body, raw = e.write("oidc", `{"name":"Recovered SSO"}`, rec, nil)
+	code, body, raw = e.write("oidc", `{"provisioning.enabled":false}`, rec, nil)
 	refused("recovery session", code, body, raw)
 	// The root token acts as its owner: linked, accepted with no session
-	// check; once the owner's link is gone (host unlink), refused, until
-	// provisioning makes any identity usable.
+	// check; once the owner's link is gone (host unlink), refused, and
+	// provisioning does not make up for it (C-S5-19a-provisioning).
 	tok := bearer(root.Secret)
-	if code, _, raw := e.write("oidc", `{"name":"Terraform SSO"}`, nil, tok); code != 200 {
+	if code, _, raw := e.write("oidc", `{"provisioning.enabled":false}`, nil, tok); code != 200 {
 		t.Fatalf("root token, linked owner: %d %s", code, raw)
 	}
 	if err := e.parts.auth.UnlinkOIDC(ctx, authz.Principal{}, true, e.ids["alice"]); err != nil {
 		t.Fatal(err)
 	}
-	code, body, raw = e.write("oidc", `{"name":"Unlinked SSO"}`, nil, tok)
-	refused("root token, unlinked owner", code, body, raw, "auth.oidc.issuer")
-	if code, _, raw := e.write("oidc", `{"provisioning.enabled":true}`, nil, tok); code != 200 {
-		t.Fatalf("provisioning: %d %s", code, raw)
+	code, body, raw = e.write("oidc", `{"provisioning.enabled":true}`, nil, tok)
+	refused("root token, unlinked owner, provisioning", code, body, raw, "auth.oidc.issuer")
+	// Writes that cannot change who can sign in are not checked.
+	if code, _, raw := e.write("oidc", `{"name":"Unlinked SSO"}`, nil, tok); code != 200 {
+		t.Fatalf("display name, unlinked owner: %d %s", code, raw)
 	}
 	// A secret that does not open (set behind the service's back by a
 	// sealed copy from another key) is covered by the service itself; an
@@ -601,8 +618,9 @@ func TestResettingOIDCWithPasswordsOffIsRefused(t *testing.T) {
 	}
 }
 
-// A refused write that carries a new client secret (the lock-out check, or
-// discovery failing) never stores, logs, audits or echoes it.
+// A refused write that carries a new client secret (refused because
+// password sign-in is off, whatever else holds) never stores, logs, audits or
+// echoes it.
 func TestRefusedOIDCWriteNeverLeaksItsSecret(t *testing.T) {
 	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
 	alice, _ := e.signIn("alice")
@@ -616,16 +634,16 @@ func TestRefusedOIDCWriteNeverLeaksItsSecret(t *testing.T) {
 	}
 	var out []string
 	// Another issuer the account is not linked for.
-	code, _, raw := e.write("oidc", `{"client_secret":"`+settingsSecret+`","issuer":"https://other-idp.example.com"}`, alice, nil)
+	code, body, raw := e.write("oidc", `{"client_secret":"`+settingsSecret+`","issuer":"https://other-idp.example.com"}`, alice, nil)
 	out = append(out, raw)
-	if code != 400 {
+	if code != 409 || body["code"] != "passwords_required_for_credential_change" {
 		t.Fatalf("unlinked issuer: %d %s", code, raw)
 	}
 	// Discovery failing.
 	e.op.DiscoveryIssuer = "https://elsewhere.example.com"
-	code, _, raw = e.write("oidc", `{"client_secret":"`+settingsSecret+`"}`, alice, nil)
+	code, body, raw = e.write("oidc", `{"client_secret":"`+settingsSecret+`"}`, alice, nil)
 	out = append(out, raw)
-	if code != 400 {
+	if code != 409 || body["code"] != "passwords_required_for_credential_change" {
 		t.Fatalf("discovery failing: %d %s", code, raw)
 	}
 	all, _ := e.al.List(context.Background(), audit.Filter{Limit: 500})
@@ -645,5 +663,251 @@ func TestRefusedOIDCWriteNeverLeaksItsSecret(t *testing.T) {
 	e.op.DiscoveryIssuer = ""
 	if w := e.signInOIDC(); cookieValue(w, httpapi.SessionCookie) == "" {
 		t.Fatalf("sign-in with the secret in force: %s", location(w))
+	}
+}
+
+// passwordsOffWithOIDC turns single sign-on on, links alice and turns
+// password sign-in off from alice's OIDC re-authenticated session, which it
+// returns with alice's root token.
+func (e *authSettingsEnv) passwordsOffWithOIDC() (*browser, map[string]string) {
+	e.t.Helper()
+	alice, _ := e.signIn("alice")
+	root := e.createToken(alice, `{"name":"terraform","root":true}`)
+	if code, _, raw := e.write("oidc", e.oidcOn(), alice, nil); code != 200 {
+		e.t.Fatalf("on: %d %s", code, raw)
+	}
+	e.link(alice)
+	e.reauthOIDC(alice)
+	if code, _, raw := e.write("auth", `{"password.enabled":false}`, alice, nil); code != 200 {
+		e.t.Fatalf("passwords off: %d %s", code, raw)
+	}
+	return alice, bearer(root.Secret)
+}
+
+// Provisioning is not proof that single sign-on is usable by the caller
+// (C-S5-19a-provisioning, review finding F1): it creates a new read-only
+// account for an unknown identity, so an administrator who moves single
+// sign-on to an issuer they are not linked for would keep no administration
+// rights. The probe of the review: passwords off, alice linked at issuer A,
+// PATCH oidc {issuer: B, provisioning.enabled: true} is refused; so is the
+// root token whose owner has no link.
+func TestProvisioningIsNoProofOfUsableSingleSignOn(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, tok := e.passwordsOffWithOIDC()
+	issuerBefore := e.svc.Snapshot().Config().Auth.OIDC.Issuer
+	probe := `{"issuer":"https://other-idp.example.com","provisioning.enabled":true}`
+	for _, c := range []struct {
+		name string
+		b    *browser
+		hdr  map[string]string
+	}{{"session", alice, nil}, {"root token", nil, tok}} {
+		code, body, raw := e.write("oidc", probe, c.b, c.hdr)
+		if code != 400 || body["code"] != "validation_failed" || !hasField(body, "auth.oidc.issuer") || !hasField(body, "auth.password.enabled") {
+			t.Fatalf("%s: issuer B with provisioning: %d %s", c.name, code, raw)
+		}
+	}
+	// Provisioning on the issuer alice is linked for is fine; then the owner
+	// of the root token loses the link and provisioning no longer helps.
+	if code, _, raw := e.write("oidc", `{"provisioning.enabled":true}`, nil, tok); code != 200 {
+		t.Fatalf("provisioning on the linked issuer: %d %s", code, raw)
+	}
+	if err := e.parts.auth.UnlinkOIDC(context.Background(), authz.Principal{}, true, e.ids["alice"]); err != nil {
+		t.Fatal(err)
+	}
+	code, body, raw := e.write("oidc", `{"provisioning.role":"administrator"}`, nil, tok)
+	if code != 400 || !hasField(body, "auth.oidc.issuer") {
+		t.Fatalf("root token, unlinked owner, provisioning on: %d %s", code, raw)
+	}
+	if got := e.svc.Snapshot().Config().Auth.OIDC; got.Issuer != issuerBefore || got.Provisioning.Role != "read-only" {
+		t.Fatalf("a refused write changed single sign-on: %+v", got.Provisioning)
+	}
+}
+
+// While password sign-in is off, the single-sign-on client credentials
+// (client_id, client_secret, redirect_url, scopes) cannot change: discovery
+// cannot tell whether the provider accepts them (C-S5-credentials, review
+// finding F2). The refusal is 409 passwords_required_for_credential_change
+// naming the keys; the refused secret is never stored, echoed, logged or
+// audited. With password sign-in on, the same change is accepted (the
+// rotation procedure), and turning passwords off again runs the check.
+func TestCredentialChangesNeedPasswordSignIn(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, tok := e.passwordsOffWithOIDC()
+	var out []string
+	for _, c := range []struct{ patch, key string }{
+		{`{"client_secret":"`+settingsSecret+`"}`, "auth.oidc.client_secret"},
+		{`{"client_id":"another-client"}`, "auth.oidc.client_id"},
+		{`{"redirect_url":"https://ledger.example.net/api/v1/auth/oidc/callback"}`, "auth.oidc.redirect_url"},
+		{`{"scopes":["openid"]}`, "auth.oidc.scopes"},
+	} {
+		for _, who := range []struct {
+			b   *browser
+			hdr map[string]string
+		}{{alice, nil}, {nil, tok}} {
+			code, body, raw := e.write("oidc", c.patch, who.b, who.hdr)
+			out = append(out, raw)
+			if code != 409 || body["code"] != "passwords_required_for_credential_change" || !hasField(body, c.key) {
+				t.Fatalf("%s while passwords are off: %d %s", c.key, code, raw)
+			}
+		}
+	}
+	if n := len(e.auditActions(audit.IntegrationSecretSet)); n != 1 {
+		t.Errorf("integration_secret.set %d times, want only the first write", n)
+	}
+	// Rotation: passwords on (never checked), new credentials, an OIDC
+	// re-authentication with them, passwords off again (checked).
+	if code, _, raw := e.write("auth", `{"password.enabled":true}`, nil, tok); code != 200 {
+		t.Fatalf("passwords on: %d %s", code, raw)
+	}
+	if code, _, raw := e.write("oidc", `{"client_secret":"`+oidctest.ClientSecret+`","scopes":["openid","email"]}`, nil, tok); code != 200 {
+		t.Fatalf("credentials with passwords on: %d %s", code, raw)
+	}
+	e.reauthOIDC(alice)
+	if code, _, raw := e.write("auth", `{"password.enabled":false}`, alice, nil); code != 200 {
+		t.Fatalf("passwords off after the rotation: %d %s", code, raw)
+	}
+	all, _ := e.al.List(context.Background(), audit.Filter{Limit: 500})
+	for _, a := range all {
+		out = append(out, fmt.Sprint(a.Details))
+	}
+	out = append(out, e.log.String(), dumpDatabase(t, e.db))
+	for i, s := range out {
+		if strings.Contains(s, settingsSecret) || strings.Contains(s, oidctest.ClientSecret) {
+			t.Errorf("a secret is in output %d", i)
+		}
+	}
+}
+
+// The check covers only writes that turn password sign-in off or change who
+// single sign-on is usable by while it is off (C-S5-guard-scope): with the
+// provider down, timeouts, limits, require_2fa and the provider's display
+// name still change, and passwords can be turned back on.
+func TestOtherAuthWritesWorkDuringAnIdentityProviderOutage(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, tok := e.passwordsOffWithOIDC()
+	e.op.Server.Close()
+	discoveries := e.op.Discoveries.Load()
+	// From a session too (before require_2fa below asks alice to enrol).
+	if code, _, raw := e.write("auth", `{"session.idle_timeout":"25m"}`, alice, nil); code != 200 {
+		t.Fatalf("session write during an outage: %d %s", code, raw)
+	}
+	for _, c := range []struct{ group, patch string }{
+		{"auth", `{"session.idle_timeout":"20m","session.absolute_timeout":"8h"}`},
+		{"auth", `{"sign_in.account_max_failures":5,"sign_in.window":"10m"}`},
+		{"auth", `{"require_2fa":true}`},
+		{"oidc", `{"require_2fa":true,"name":"Corp SSO"}`},
+	} {
+		if code, _, raw := e.write(c.group, c.patch, nil, tok); code != 200 {
+			t.Fatalf("%s %s during an outage: %d %s", c.group, c.patch, code, raw)
+		}
+	}
+	if e.op.Discoveries.Load() != discoveries {
+		t.Error("an unchecked write asked the provider")
+	}
+	// A checked write still is checked, and fails while the provider is down.
+	code, body, raw := e.write("oidc", `{"provisioning.enabled":true}`, nil, tok)
+	if code != 400 || !hasField(body, "auth.oidc.issuer") {
+		t.Fatalf("checked write during an outage: %d %s", code, raw)
+	}
+	if code, _, raw := e.write("auth", `{"password.enabled":true}`, nil, tok); code != 200 {
+		t.Fatalf("passwords on during an outage: %d %s", code, raw)
+	}
+}
+
+// The link is read again inside the settings write transaction (review
+// finding F4): an unlink that commits while the guard waits on discovery
+// refuses the write. The host unlink stands in for anything that removes
+// the link meanwhile.
+func TestUnlinkDuringDiscoveryRefusesTheSettingsWrite(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, _ := e.signIn("alice")
+	if code, _, raw := e.write("oidc", e.oidcOn(), alice, nil); code != 200 {
+		t.Fatalf("on: %d %s", code, raw)
+	}
+	e.link(alice)
+	e.reauthOIDC(alice)
+	hook := func() {
+		if err := e.parts.auth.UnlinkOIDC(context.Background(), authz.Principal{}, true, e.ids["alice"]); err != nil {
+			t.Errorf("host unlink during discovery: %v", err)
+		}
+	}
+	e.onDiscover.Store(&hook)
+	code, body, raw := e.write("auth", `{"password.enabled":false}`, alice, nil)
+	e.onDiscover.Store(nil)
+	if code != 400 || !hasField(body, "auth.oidc.issuer") {
+		t.Fatalf("passwords off after the link went during discovery: %d %s", code, raw)
+	}
+	if !e.svc.Snapshot().Config().Auth.Password.Enabled || e.svc.Snapshot().Group("auth").Exists {
+		t.Fatal("the refused write was stored")
+	}
+}
+
+// A user's own unlink is serialised with the settings writes (review finding
+// F4): started while a write that disables password sign-in waits on
+// discovery, it runs only after that write commits and then sees password
+// sign-in off, so it is refused as the last sign-in method. Without the lock
+// it would read the policy in memory (passwords still on) and remove the
+// only usable sign-in.
+func TestUserUnlinkWaitsForASettingsWrite(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, _ := e.signIn("alice")
+	if code, _, raw := e.write("oidc", e.oidcOn(), alice, nil); code != 200 {
+		t.Fatalf("on: %d %s", code, raw)
+	}
+	e.link(alice)
+	e.reauthOIDC(alice)
+	unlinked := make(chan string, 1)
+	hook := func() {
+		go func() {
+			w := e.req("DELETE", "/api/v1/auth/oidc/link", "", alice, nil)
+			unlinked <- fmt.Sprint(w.Code, " ", w.Body.String())
+		}()
+		// The unlink cannot finish while this write holds the settings.
+		select {
+		case got := <-unlinked:
+			t.Errorf("the unlink finished during the settings write: %s", got)
+			unlinked <- got
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	e.onDiscover.Store(&hook)
+	code, _, raw := e.write("auth", `{"password.enabled":false}`, alice, nil)
+	e.onDiscover.Store(nil)
+	if code != 200 {
+		t.Fatalf("passwords off: %d %s", code, raw)
+	}
+	select {
+	case got := <-unlinked:
+		if strings.HasPrefix(got, "204") {
+			t.Fatalf("unlink after password sign-in was disabled: %s, want a refusal", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the unlink never finished")
+	}
+	if _, err := e.parts.auth.OIDCLinkOf(context.Background(), e.ids["alice"]); err != nil {
+		t.Fatalf("the link is gone: %v", err)
+	}
+}
+
+// A pending sign-in survives a rebuild that keeps the issuer and client,
+// and is dropped by one that changes the client (C-S5-guard-scope).
+func TestPendingSignInsDroppedWhenTheClientChanges(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, _ := e.signIn("alice")
+	if code, _, raw := e.write("oidc", e.oidcOn(), alice, nil); code != 200 {
+		t.Fatalf("on: %d %s", code, raw)
+	}
+	before := e.live.Current().Transactions
+	if code, _, raw := e.write("oidc", `{"name":"Renamed"}`, alice, nil); code != 200 {
+		t.Fatalf("rename: %d %s", code, raw)
+	}
+	if e.live.Current().Transactions != before {
+		t.Error("a rebuild that keeps the provider dropped the pending sign-ins")
+	}
+	if code, _, raw := e.write("oidc", `{"client_id":"another-client"}`, alice, nil); code != 200 {
+		t.Fatalf("client change: %d %s", code, raw)
+	}
+	if e.live.Current().Transactions == before {
+		t.Error("a rebuild with another client kept the pending sign-ins")
 	}
 }

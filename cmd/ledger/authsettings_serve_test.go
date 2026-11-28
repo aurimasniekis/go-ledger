@@ -211,8 +211,15 @@ func TestHostCommandsReadTheStoredLayer(t *testing.T) {
 	seedServeDB(t, dbPath, map[string]map[string]json.RawMessage{"oidc": {"client_secret": jsonRaw(oidctest.ClientSecret)}})
 	envOIDC := map[string]string{"LEDGER_AUTH_OIDC_ENABLED": "true", "LEDGER_AUTH_OIDC_ISSUER": op.Issuer,
 		"LEDGER_AUTH_OIDC_CLIENT_ID": oidctest.ClientID, "LEDGER_AUTH_OIDC_REDIRECT_URL": oidcRedirect}
-	if code, stdout, stderr := run(envOIDC, "", "recovery-sign-in", "owner"); code != 0 || !strings.Contains(stdout, "?token=") {
+	code, stdout, stderr = run(envOIDC, "", "recovery-sign-in", "owner")
+	if code != 0 || !strings.Contains(stdout, "?token=") {
 		t.Fatalf("recovery-sign-in, OIDC in the environment: %d %q %s", code, stdout, stderr)
+	}
+	// The host command says which runtime setting the configuration alone
+	// leaves incomplete: the key, never a value.
+	if !strings.Contains(stderr, "warning") || !strings.Contains(stderr, "auth.oidc.client_secret") ||
+		strings.Contains(stderr, oidctest.ClientSecret) || strings.Contains(stderr, cmdSentinel) {
+		t.Fatalf("recovery-sign-in, deferred problem warning: %s", stderr)
 	}
 	check := func(db string) (int, string) {
 		all := map[string]string{"LEDGER_DATABASE_PATH": db, "LEDGER_KEK_VALUE": cmdSentinel}

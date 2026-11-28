@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
@@ -11,6 +13,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	domsettings "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 	"github.com/aurimasniekis/go-ledger/internal/httpapi"
+	"github.com/aurimasniekis/go-ledger/internal/oidc"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 )
 
@@ -60,6 +63,19 @@ func liveOIDCDeps(snap *settings.Snapshot, prev *httpapi.OIDCDeps, now func() ti
 	return d, c, nil
 }
 
+// policyLock serialises the auth service's password-dependent checks (a user
+// unlinking their single-sign-on identity) with the settings writes, and
+// reads whether password sign-in is enabled from the snapshot in force under
+// it, which is the stored policy while the writes are held (ADR-0066 point
+// 19a, review finding F4).
+func policyLock(svc *settings.Service) auth.PolicyLock {
+	return func(fn func(passwordEnabled bool) error) error {
+		return svc.Exclusive(func(snap *settings.Snapshot) error {
+			return fn(snap.Config().Auth.Password.Enabled)
+		})
+	}
+}
+
 // discoverOIDC checks the provider's discovery document now (oidc.Client.Discover).
 func discoverOIDC(ctx context.Context, c config.AuthOIDC) error {
 	cl, err := newOIDCClient(c, nil)
@@ -93,11 +109,25 @@ func bindAuth(svc *settings.Service, a *auth.Service, live *httpapi.LiveOIDC, di
 		log.Info("sign-in settings applied")
 		return nil
 	}, "auth")
+	// Pending sign-ins are handed to the rebuilt single sign-on only while
+	// the issuer and client ID stay the same (C-S5-guard-scope): a sign-in
+	// started with another issuer or client is dropped, not left to fail its
+	// callback. The start limit is always kept.
+	var mu sync.Mutex
+	last := svc.Snapshot().Config().Auth.OIDC
 	c2 := svc.Subscribe(func(ctx context.Context, snap *settings.Snapshot) error {
 		if err := applyPolicy(snap); err != nil {
 			return err
 		}
+		next := snap.Config().Auth.OIDC
+		mu.Lock()
+		same := last.Issuer == next.Issuer && last.ClientID == next.ClientID
+		last = next
+		mu.Unlock()
 		d, c, err := liveOIDCDeps(snap, live.Current(), now)
+		if err == nil && d != nil && !same {
+			d.Transactions = oidc.NewTransactions(now)
+		}
 		if err != nil {
 			live.Set(nil)
 			var ue *domsettings.SecretUnreadableError
@@ -131,21 +161,67 @@ const (
 	keyOIDCIssuer      = "auth.oidc.issuer"
 )
 
-// signInGuard is the usable-OIDC check of ADR-0066 point 19a: a write to the
-// auth or oidc group that leaves password sign-in disabled is accepted only
+// changedCredentials lists the credential members a write changes: the
+// effective client_id, redirect_url and scopes, and the client secret when the
+// write sets or clears it (a secret is never compared).
+func changedCredentials(w settings.WriteContext) []string {
+	b, a := w.Before.Auth.OIDC, w.After.Auth.OIDC
+	var out []string
+	if b.ClientID != a.ClientID {
+		out = append(out, "auth.oidc.client_id")
+	}
+	if slices.Contains(w.Changed, oidcSecretKey) {
+		out = append(out, oidcSecretKey)
+	}
+	if b.RedirectURL != a.RedirectURL {
+		out = append(out, "auth.oidc.redirect_url")
+	}
+	if !slices.Equal(b.Scopes, a.Scopes) {
+		out = append(out, "auth.oidc.scopes")
+	}
+	return out
+}
+
+// signInChanged reports whether a write changes what single sign-on is usable
+// by: whether it is on, its issuer, its client credentials or provisioning.
+// Its name, require_2fa and clock_skew do not decide who can sign in.
+func signInChanged(w settings.WriteContext) bool {
+	b, a := w.Before.Auth.OIDC, w.After.Auth.OIDC
+	return b.Enabled != a.Enabled || b.Issuer != a.Issuer || b.Provisioning != a.Provisioning ||
+		len(changedCredentials(w)) > 0
+}
+
+// signInGuard is the usable-OIDC check of ADR-0066 point 19a (as amended by
+// control decisions C-S5-19a-provisioning, C-S5-credentials and
+// C-S5-guard-scope). It checks a write to the auth or oidc group that turns
+// password sign-in off, or that changes the effective single sign-on (see
+// [signInChanged]) while password sign-in stays off. Other writes (timeouts,
+// limits, require_2fa) and turning passwords back on are not checked, so an
+// unreachable provider does not block them. A checked write is accepted only
 // when single sign-on is usable by the person writing it, so the write cannot
 // lock everyone out:
 //
+//   - it changes none of the client credentials (client_id, client_secret,
+//     redirect_url, scopes): discovery cannot check them, so a change while
+//     password sign-in is off is 409 passwords_required_for_credential_change.
+//     Only a write that leaves password sign-in on escapes it; since
+//     auth.password.enabled is in the auth group and the credentials in the
+//     oidc group, that means turning passwords on first (C-S5-credentials);
 //   - the effective oidc group is enabled, valid (the settings service has
 //     validated the whole configuration already) and its client secret opens;
 //   - the acting person (a token acts as its owner) has an identity linked for
-//     the effective issuer, or provisioning is enabled;
+//     the effective issuer; provisioning does not count, since it gives a new
+//     identity a new account, not the caller's rights;
 //   - from a session, the recent authentication behind the write is a single
 //     sign-on (an OIDC sign-in or an OIDC re-authentication), not a password
 //     or a recovery link: the password about to be disabled cannot authorise
 //     its own removal;
 //   - discovery against the effective issuer succeeds, inside the request,
 //     before the commit (checked last, only when everything else holds).
+//
+// The settings service runs the guard again inside the write transaction
+// (WriteContext.InTx): the link is read again there, so an unlink committed
+// while discovery ran refuses the write; discovery is not repeated.
 //
 // A failure is 400 validation_failed naming auth.password.enabled and the
 // other fields involved. The environment (for example
@@ -157,6 +233,19 @@ func signInGuard(a *auth.Service, discover func(context.Context, config.AuthOIDC
 		if after.Password.Enabled {
 			return nil
 		}
+		if !w.Before.Auth.Password.Enabled && !signInChanged(w) {
+			return nil
+		}
+		if creds := changedCredentials(w); len(creds) > 0 {
+			re := &domsettings.RefusalError{Code: string(httpapi.CodePasswordsRequiredForCredentialChange),
+				Message: "the single sign-on client credentials cannot change while password sign-in is disabled: " +
+					"the provider cannot confirm them before the change is stored. Enable password sign-in first (auth.password.enabled true), " +
+					"change the credentials, sign in or re-authenticate with single sign-on to check them, then disable password sign-in again (ADR-0066 point 19a)"}
+			for _, k := range creds {
+				re.Fields = append(re.Fields, domsettings.FieldError{Field: k, Message: "cannot change while password sign-in is disabled"})
+			}
+			return re
+		}
 		o := after.OIDC
 		fes := []domsettings.FieldError{{Field: keyPasswordEnabled,
 			Message: "can only be false while single sign-on is usable by you: otherwise this write could lock everyone out (ADR-0066 point 19a)"}}
@@ -166,32 +255,26 @@ func signInGuard(a *auth.Service, discover func(context.Context, config.AuthOIDC
 			bad("auth.oidc.enabled", "must be true while password sign-in is disabled")
 			return refuse()
 		}
-		for _, k := range w.Unreadable {
-			if k == oidcSecretKey {
-				bad(oidcSecretKey, "the stored client secret does not open with the configured key-encryption key; write it again first")
-				return refuse()
-			}
+		if slices.Contains(w.Unreadable, oidcSecretKey) {
+			bad(oidcSecretKey, "the stored client secret does not open with the configured key-encryption key; write it again first")
+			return refuse()
 		}
 		if o.ClientSecret == "" {
 			bad(oidcSecretKey, "required while password sign-in is disabled")
 			return refuse()
 		}
 		p := w.Principal
-		switch {
-		case p.UserID == "":
+		if p.UserID == "" {
 			bad(keyPasswordEnabled, "the write names no person or token to check single sign-on for")
-		case o.Provisioning.Enabled:
-			// Any identity at the provider gets an account at its first
-			// sign-in.
-		default:
+		} else {
 			l, err := a.OIDCLinkOf(ctx, p.UserID)
 			switch {
 			case errors.Is(err, resource.ErrNotFound):
-				bad(keyOIDCIssuer, "your account has no single-sign-on identity linked, and auth.oidc.provisioning.enabled is false: link one first")
+				bad(keyOIDCIssuer, "your account (a token's owner) has no single-sign-on identity linked: link one for this issuer first (provisioning does not count: it creates another account)")
 			case err != nil:
 				return err
 			case l.Issuer != o.Issuer:
-				bad(keyOIDCIssuer, "your account's single-sign-on identity is linked for another issuer, and auth.oidc.provisioning.enabled is false: link one for this issuer first")
+				bad(keyOIDCIssuer, "your account's (a token's owner's) single-sign-on identity is linked for another issuer: link one for this issuer first (provisioning does not count: it creates another account)")
 			}
 		}
 		if p.SessionID != "" && (p.AuthMethod != auth.SessionMethodOIDC || !a.Recent(p)) {
@@ -200,8 +283,11 @@ func signInGuard(a *auth.Service, discover func(context.Context, config.AuthOIDC
 		if len(fes) > 1 {
 			return refuse()
 		}
+		if w.InTx {
+			return nil
+		}
 		if err := discover(ctx, o); err != nil {
-			log.Warn("a settings write that disables password sign-in was refused: the provider's discovery failed", "issuer", o.Issuer, "error", err.Error())
+			log.Warn("a settings write that leaves password sign-in disabled was refused: the provider's discovery failed", "issuer", o.Issuer, "error", err.Error())
 			bad(keyOIDCIssuer, "discovery against this issuer failed: the provider must answer, name exactly this issuer and support PKCE with S256")
 			return refuse()
 		}

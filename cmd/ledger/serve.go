@@ -288,6 +288,8 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// (point 19a).
 	defer bindAuth(settingsSvc, parts.auth, oidcLive, discoverOIDC, nil, log)()
 	defer settingsSvc.Guard(signInGuard(parts.auth, discoverOIDC, log), "auth", "oidc")()
+	parts.auth.SetPolicyLock(policyLock(settingsSvc))
+	defer parts.auth.SetPolicyLock(nil)
 	if oidcLive.Current() != nil {
 		log.Info("single sign-on is enabled; the provider is contacted at the first sign-in", "provider", cfg.Auth.OIDC.Name,
 			"provisioning", cfg.Auth.OIDC.Provisioning.Enabled, "password_sign_in", cfg.Auth.Password.Enabled)

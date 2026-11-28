@@ -4013,15 +4013,22 @@ paths:
         (integration_secret.cleared); it is never returned, compared or
         echoed, and each change bumps the group's version. A secret set by its
         environment variable or its *_file key is pinned (409 setting_pinned).
-        A write to auth or oidc that leaves password sign-in disabled is
-        accepted only while single sign-on is usable by the caller (ADR-0066
-        point 19a): oidc enabled with a client secret that opens, an identity
-        linked to the caller's account (a token: its owner's) for the effective
-        issuer or provisioning enabled, from a session a recent OIDC sign-in or
+        A write to auth or oidc that turns password sign-in off, or that
+        changes the effective single sign-on (enabled, issuer, client
+        credentials, provisioning) while it is off, is accepted only while
+        single sign-on is usable by the caller (ADR-0066 point 19a): oidc
+        enabled with a client secret that opens, an identity linked to the
+        caller's account (a token: its owner's) for the effective issuer
+        (provisioning does not count), from a session a recent OIDC sign-in or
         OIDC re-authentication (not a password or a recovery sign-in), and the
         provider's discovery answering inside the request before the commit.
         Otherwise 400 validation_failed names auth.password.enabled and the
-        other fields involved, and nothing is stored.
+        other fields involved, and nothing is stored. Other writes (timeouts,
+        limits, require_2fa, the provider's name) and turning passwords back
+        on are not checked. While password sign-in is off, a change of
+        client_id, client_secret, redirect_url or scopes is 409
+        passwords_required_for_credential_change unless the same request sets
+        password.enabled to true: discovery cannot check client credentials.
         A write the group's configuration cannot apply because one of its
         stored secrets does not open with the configured key is 409
         secret_unreadable: write the secret again (or run ledger settings
@@ -4059,7 +4066,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SettingsGroup"
         "409":
-          description: "Code `version_conflict` (stale version, with the current representation), `setting_pinned` (a named key is set by a configuration layer), `secret_unreadable` (a stored integration secret the write needs does not open with the current key) or `reclassification_required` (a reporting zone change without reclassify: true, with `reclassification` naming the zones)."
+          description: "Code `version_conflict` (stale version, with the current representation), `setting_pinned` (a named key is set by a configuration layer), `secret_unreadable` (a stored integration secret the write needs does not open with the current key) `reclassification_required` (a reporting zone change without reclassify: true, with `reclassification` naming the zones) or `passwords_required_for_credential_change` (single sign-on client credentials changed while password sign-in is off, naming the keys)."
           content:
             application/json:
               schema:
@@ -4095,8 +4102,8 @@ paths:
         `{"reclassify": true}` (else 409 reclassification_required) and is
         audited like a PATCH that changes the zone. The group's own grant is
         required, as for PATCH. A reset of auth or oidc that leaves password
-        sign-in disabled passes the same usable single sign-on check as a
-        PATCH (ADR-0066 point 19a). The group stays: it
+        sign-in disabled passes the same usable single sign-on check (and the
+        same credential rule) as a PATCH (ADR-0066 point 19a). The group stays: it
         always exists for the API.
       tags: [settings]
       parameters:
@@ -9002,6 +9009,7 @@ components:
             - setting_pinned
             - secret_unreadable
             - reclassification_required
+            - passwords_required_for_credential_change
             - unauthenticated
             - forbidden
             - not_found

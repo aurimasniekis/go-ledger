@@ -645,14 +645,26 @@ type WriteContext struct {
 	// Unreadable lists the secret keys whose stored value does not open:
 	// After has no value for them.
 	Unreadable []string
+	// Changed lists the configuration keys of the members the write changes in
+	// the stored layer, secrets included (setting a secret is always a
+	// change). A pinned member can be in it without changing After.
+	Changed []string
+	// InTx is false for the first call, before the write transaction opens,
+	// and true for the second, inside it, just before the commit: a guard
+	// re-checks there whatever another writer could have changed in between
+	// (it must not wait on the network then: SQLite's single writer waits
+	// with it). Both calls see the same configurations.
+	InTx bool
 }
 
 // Guard is a check a write must pass before it commits, beyond validation:
 // for example that a write leaving password sign-in disabled leaves a usable
 // single sign-on (ADR-0066 point 19a). It runs only for a write that changes
-// something, before the write transaction opens (it may take a network round
-// trip), with the service's writes held. An error refuses the write with
-// nothing stored; a *settings.ValidationError is a 400.
+// something, with the service's writes held: once before the write
+// transaction opens (it may take a network round trip), and once more inside
+// it (WriteContext.InTx). An error refuses the write with nothing stored; a
+// *settings.ValidationError is a 400, a *settings.RefusalError a 409 with its
+// own code.
 type Guard func(ctx context.Context, w WriteContext) error
 
 type guardEntry struct{ fn Guard }
@@ -679,6 +691,18 @@ func (s *Service) Guard(fn Guard, groups ...string) (cancel func()) {
 			s.guards[g] = slices.DeleteFunc(s.guards[g], func(x *guardEntry) bool { return x == e })
 		}
 	}
+}
+
+// Exclusive runs fn with the service's writes held and the snapshot in
+// force, so no settings write (its guards, commit and appliers included)
+// runs at the same time. Something that must agree with a setting at the
+// moment it commits (unlinking a single-sign-on identity while password
+// sign-in may be turned off, ADR-0066 point 19a) runs inside it. fn must not
+// write settings itself.
+func (s *Service) Exclusive(fn func(snap *Snapshot) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return fn(s.Snapshot())
 }
 
 func (s *Service) guardsOf(group string) []*guardEntry {
@@ -708,7 +732,8 @@ type prepared struct {
 	change  reg.Change
 	result  *config.Result
 	secrets map[string]secretState
-	touched bool // a secret was set or cleared
+	touched bool     // a secret was set or cleared
+	keys    []string // configuration keys of the changed members and secrets
 }
 
 // prepare decides a write from the group's current stored state cur: it
@@ -798,7 +823,17 @@ func (s *Service) prepare(g reg.Group, before *Snapshot, cur reg.Stored, actor a
 		return prepared{}, err
 	}
 	ch.Events = append(ch.Events, zoneEvents...)
-	return prepared{change: ch, result: result, secrets: secrets, touched: len(changes) > 0}, nil
+	var keys []string
+	for _, name := range changed {
+		if m, ok := g.Member(name); ok {
+			keys = append(keys, m.Key)
+		}
+	}
+	for _, name := range sortedNames(changes) {
+		m, _ := g.Member(name)
+		keys = append(keys, m.Key)
+	}
+	return prepared{change: ch, result: result, secrets: secrets, touched: len(changes) > 0, keys: keys}, nil
 }
 
 func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, expected int64, action audit.Action, opts WriteOptions, decide plan) (*Snapshot, error) {
@@ -811,7 +846,9 @@ func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, exp
 	// transaction sees is the snapshot's; the transaction still checks that
 	// it decides the same configuration and refuses the write otherwise.
 	var checked *config.Config
-	if guards := s.guardsOf(g.Name); len(guards) > 0 {
+	var wc WriteContext
+	guards := s.guardsOf(g.Name)
+	if len(guards) > 0 {
 		row := before.storedRow(g)
 		if row.Version != expected {
 			return nil, &resource.VersionConflictError{Expected: expected, Current: row.Version}
@@ -821,7 +858,7 @@ func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, exp
 			return nil, err
 		}
 		if dry.result != nil {
-			wc := WriteContext{Group: g.Name, Actor: actor, Before: &before.config, After: &dry.result.Config}
+			wc = WriteContext{Group: g.Name, Actor: actor, Before: &before.config, After: &dry.result.Config, Changed: dry.keys}
 			if opts.Principal != nil {
 				wc.Principal = *opts.Principal
 			}
@@ -844,6 +881,17 @@ func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, exp
 		}
 		if checked != nil && (p.result == nil || !reflect.DeepEqual(*checked, p.result.Config)) {
 			return reg.Change{}, &resource.VersionConflictError{Expected: expected, Current: cur.Version}
+		}
+		if checked != nil {
+			// Again inside the transaction: what the guards read outside it
+			// (for example a single-sign-on link) may have changed while
+			// they waited on the network.
+			wc.InTx = true
+			for _, e := range guards {
+				if err := e.fn(ctx, wc); err != nil {
+					return reg.Change{}, err
+				}
+			}
 		}
 		return p.change, nil
 	})

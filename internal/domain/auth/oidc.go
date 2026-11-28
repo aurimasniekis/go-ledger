@@ -351,7 +351,11 @@ func (s *Service) OIDCLinkOf(ctx context.Context, userID string) (OIDCLink, erro
 // HasPasswordSignIn reports whether userID can sign in with a password:
 // password sign-in is enabled and the account has a password.
 func (s *Service) HasPasswordSignIn(ctx context.Context, userID string) (bool, error) {
-	if s.conf().PasswordSignInDisabled {
+	return s.hasPasswordSignIn(ctx, userID, !s.conf().PasswordSignInDisabled)
+}
+
+func (s *Service) hasPasswordSignIn(ctx context.Context, userID string, passwordEnabled bool) (bool, error) {
+	if !passwordEnabled {
 		return false, nil
 	}
 	c, err := s.store.CredentialByUser(ctx, userID)
@@ -367,10 +371,18 @@ func (s *Service) HasPasswordSignIn(ctx context.Context, userID string) (bool, e
 // method would remain; the host may always unlink (break-glass), since it can
 // also set a password. Sessions already started stay. Audited as
 // oidc.unlinked (by self or host).
+//
+// With a policy lock ([Service.SetPolicyLock]) the user's check and the
+// delete run under it, against the stored policy rather than the one in
+// memory, so they cannot interleave with a write that disables password
+// sign-in (ADR-0066 point 19a).
 func (s *Service) UnlinkOIDC(ctx context.Context, p authz.Principal, system bool, target string) error {
-	if !system {
-		target = p.UserID
-		ok, err := s.HasPasswordSignIn(ctx, target)
+	if system {
+		return s.store.DeleteOIDCLink(ctx, target, s.oidcEvent(audit.OIDCUnlinked, audit.System, target, ByHost, s.now().UTC()))
+	}
+	target = p.UserID
+	unlink := func(passwordEnabled bool) error {
+		ok, err := s.hasPasswordSignIn(ctx, target, passwordEnabled)
 		if err != nil {
 			return err
 		}
@@ -380,12 +392,12 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p authz.Principal, system bool
 		if !ok {
 			return ErrLastSignInMethod
 		}
+		return s.store.DeleteOIDCLink(ctx, target, s.oidcEvent(audit.OIDCUnlinked, audit.ActorOf(p), target, LinkedBySelf, s.now().UTC()))
 	}
-	actor, by := audit.System, ByHost
-	if !system {
-		actor, by = audit.ActorOf(p), LinkedBySelf
+	if lock := s.policyLock.Load(); lock != nil {
+		return (*lock)(unlink)
 	}
-	return s.store.DeleteOIDCLink(ctx, target, s.oidcEvent(audit.OIDCUnlinked, actor, target, by, s.now().UTC()))
+	return unlink(!s.conf().PasswordSignInDisabled)
 }
 
 // ReauthenticateOIDC marks session sessionID of userID as recently

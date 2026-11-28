@@ -256,6 +256,27 @@ type Service struct {
 	// failed sign-in costs one hash computation. It is made in NewService,
 	// so no request pays for it.
 	dummy string
+	// policyLock, when set, runs a function with the stored sign-in policy
+	// held ([Service.SetPolicyLock]).
+	policyLock atomic.Pointer[PolicyLock]
+}
+
+// PolicyLock runs fn while nothing can change the stored sign-in policy, and
+// passes it whether password sign-in is enabled in the policy stored at that
+// moment (ledger serve: the runtime settings service's writes held).
+type PolicyLock func(fn func(passwordEnabled bool) error) error
+
+// SetPolicyLock makes the checks that depend on whether password sign-in is
+// enabled run under lock (ADR-0066 point 19a): a user unlinking their
+// single-sign-on identity then cannot interleave with a settings write that
+// disables password sign-in, in either order. Nil removes it; the policy in
+// memory is used then.
+func (s *Service) SetPolicyLock(lock PolicyLock) {
+	if lock == nil {
+		s.policyLock.Store(nil)
+		return
+	}
+	s.policyLock.Store(&lock)
 }
 
 // Options are the optional parts of a Service.

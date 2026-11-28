@@ -75,6 +75,13 @@ const (
 	// carry reclassify: true (ADR-0066 point 6a; raised by the reporting-group
 	// task S3).
 	CodeReclassificationRequired Code = "reclassification_required"
+	// CodePasswordsRequiredForCredentialChange: 409, a write changes the
+	// single-sign-on client credentials (client_id, client_secret,
+	// redirect_url or scopes) while password sign-in is disabled, without
+	// turning it back on in the same request: the provider cannot confirm
+	// the credentials before the commit, so a wrong one could lock everyone
+	// out (ADR-0066 point 19a).
+	CodePasswordsRequiredForCredentialChange Code = "passwords_required_for_credential_change"
 )
 
 // SettingsService is what the settings routes need from the runtime settings
@@ -193,7 +200,17 @@ func settingsError(err error) error {
 	var pe *reg.PinnedError
 	var ue *reg.SecretUnreadableError
 	var re *reg.ReclassificationError
+	var fe *reg.RefusalError
 	switch {
+	case errors.As(err, &fe):
+		e := &Error{Status: http.StatusConflict, Code: Code(fe.Code), Message: fe.Message}
+		for _, f := range fe.Fields {
+			e.Errors = append(e.Errors, FieldDetail{Field: f.Field, Message: f.Message})
+		}
+		if len(e.Errors) > 0 {
+			e.Field = e.Errors[0].Field
+		}
+		return e
 	case errors.As(err, &re):
 		return &Error{Status: http.StatusConflict, Code: CodeReclassificationRequired, Message: re.Error(), Field: re.Key,
 			Reclassification: &Reclassification{Key: re.Key, Current: re.Current, Resulting: re.Resulting}}
