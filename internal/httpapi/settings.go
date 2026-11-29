@@ -12,6 +12,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	reg "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
@@ -133,6 +134,42 @@ type settingsListItemJSON struct {
 // besides its settings. A patch naming one is a 400.
 var readOnlySettingMembers = []string{"version", "updated_at", "sources", "pinned", "apply_state"}
 
+// effectiveFieldsMember is a decision task's read-only member: the exact fields
+// that would be sent for its current provider and settings (S8f, R210). It is
+// computed on every read and never stored.
+const (
+	effectiveFieldsMember = "effective_fields"
+	decisionTaskPrefix    = "decision_tasks."
+)
+
+// effectiveFields is the list a decision task would send: its explicit
+// fields, else the provider's defaults for the task (decisions.DefaultFields).
+// With no provider set nothing would be sent, so only explicit fields show.
+func effectiveFields(name string, values map[string]any) []string {
+	out := []string{}
+	var explicit []string
+	switch fs := values["fields"].(type) {
+	case []string:
+		explicit = fs
+	case []any:
+		for _, f := range fs {
+			if s, ok := f.(string); ok {
+				explicit = append(explicit, s)
+			}
+		}
+	}
+	provider, _ := values["provider"].(string)
+	switch {
+	case len(explicit) > 0:
+		out = append(out, explicit...)
+	case provider != "":
+		for _, f := range decisions.DefaultFields(provider, decisions.TaskName(strings.TrimPrefix(name, decisionTaskPrefix))) {
+			out = append(out, string(f))
+		}
+	}
+	return out
+}
+
 // deploymentReadOnly answers a write to /settings/deployment: the view is
 // read-only (ADR-0066 point 2), so the method is not allowed, and the Allow
 // header says what is.
@@ -185,6 +222,9 @@ func groupJSON(snap *settings.Snapshot, g reg.Group, v settings.View) map[string
 	pinned := v.Pinned
 	if pinned == nil {
 		pinned = []string{}
+	}
+	if strings.HasPrefix(g.Name, decisionTaskPrefix) {
+		out[effectiveFieldsMember] = effectiveFields(g.Name, v.Values)
 	}
 	out["version"] = v.Version
 	out["updated_at"] = timePtr(v.UpdatedAt)
@@ -420,6 +460,9 @@ func registerSettings(s *Server, svc SettingsService) {
 				return
 			}
 			known := append([]string{}, readOnlySettingMembers...)
+			if strings.HasPrefix(g.Name, decisionTaskPrefix) {
+				known = append(known, effectiveFieldsMember)
+			}
 			if reclassifies(g) {
 				known = append(known, reclassifyMember)
 			}

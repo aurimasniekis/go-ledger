@@ -78,7 +78,7 @@ func TestKeyedSettingsSchemasMatchTheRegistry(t *testing.T) {
 		}
 		// Nothing in the schema that no group of the kind has.
 		for k := range p {
-			if _, ok := g.Member(k); ok {
+			if _, ok := g.Member(k); ok || (k == effectiveFieldsMember && strings.HasPrefix(g.Name, decisionTaskPrefix)) {
 				continue
 			}
 			known := false
@@ -106,5 +106,28 @@ func TestKeyedSettingsSchemasMatchTheRegistry(t *testing.T) {
 	}
 	if got := enumOf("#/components/schemas/DecisionTaskName"); !slices.Equal(got, tasks) {
 		t.Errorf("DecisionTaskName enum %v, registry %v", got, tasks)
+	}
+}
+
+func TestEffectiveFields(t *testing.T) {
+	str := func(fs ...string) []string { return fs }
+	all := str("description", "amount", "currency", "booking_date", "merchant_name", "candidate_names")
+	cases := []struct {
+		name   string
+		values map[string]any
+		want   []string
+	}{
+		{"decision_tasks.categorisation", map[string]any{"provider": "openai", "fields": []any{"description", "amount"}}, str("description", "amount")},
+		{"decision_tasks.categorisation", map[string]any{"provider": "openai", "fields": []any{}}, all},
+		{"decision_tasks.categorisation", map[string]any{"provider": "anthropic"}, all},
+		{"decision_tasks.categorisation", map[string]any{"provider": "typesafe"}, str("description", "merchant_name", "candidate_names")},
+		{"decision_tasks.alerts", map[string]any{"provider": "openai"}, str("description", "amount", "currency", "booking_date", "merchant_name")},
+		{"decision_tasks.alerts", map[string]any{"provider": "typesafe"}, str("description", "merchant_name")},
+		{"decision_tasks.alerts", map[string]any{}, str()},
+	}
+	for _, c := range cases {
+		if got := effectiveFields(c.name, c.values); !slices.Equal(got, c.want) {
+			t.Errorf("%s %v: %v, want %v", c.name, c.values, got, c.want)
+		}
 	}
 }

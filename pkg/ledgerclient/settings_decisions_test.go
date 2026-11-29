@@ -2,6 +2,7 @@ package ledgerclient
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -66,5 +67,18 @@ func TestDecisionSettingsMethods(t *testing.T) {
 		if i >= len(got) || got[i] != w {
 			t.Errorf("call %d = %q, want %q", i, got[i], w)
 		}
+	}
+}
+
+func TestSettingsGroupEffectiveFields(t *testing.T) {
+	var g SettingsGroup
+	if err := json.Unmarshal([]byte(`{"version":1,"provider":"typesafe","effective_fields":["description","merchant_name"]}`), &g); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.EffectiveFields(); len(got) != 2 || got[0] != "description" || got[1] != "merchant_name" {
+		t.Errorf("EffectiveFields = %v", got)
+	}
+	if (&SettingsGroup{}).EffectiveFields() != nil {
+		t.Error("a group without the member has effective fields")
 	}
 }

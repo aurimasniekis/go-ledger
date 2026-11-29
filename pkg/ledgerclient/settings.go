@@ -45,6 +45,17 @@ type SettingsGroup struct {
 	Values     map[string]json.RawMessage
 }
 
+// EffectiveFields returns a decision task's read-only effective_fields member:
+// the exact fields that would be sent for its current provider and settings.
+// It is nil for any other group. It is computed by the server, never written.
+func (g *SettingsGroup) EffectiveFields() []string {
+	var out []string
+	if raw, ok := g.Values["effective_fields"]; ok && json.Unmarshal(raw, &out) == nil {
+		return out
+	}
+	return nil
+}
+
 // UnmarshalJSON splits the read-only members from the settings.
 func (g *SettingsGroup) UnmarshalJSON(b []byte) error {
 	var all map[string]json.RawMessage

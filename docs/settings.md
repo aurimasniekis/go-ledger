@@ -239,6 +239,11 @@ exists for the API (version 1 until first written), follows the rules above (mer
   for any secret; it is sealed with the key-encryption key, audited as `integration_secret.set` or
   `integration_secret.cleared` (owner type `decision_provider`, the provider, the secret name), and pinned by
   `LEDGER_DECISIONS_PROVIDERS_<NAME>_API_KEY` or its `*_FILE` key. The `*_file` keys stay deployment settings.
+- **`effective_fields`** (tasks only) is read-only: the exact fields that would be sent for the task's current provider and
+  settings, that is the explicit `fields`, else the provider's defaults for the task (TypeSafe sends only `description`,
+  `merchant_name` and `candidate_names`; a generate task such as `alerts` never sends `candidate_names`). It is empty when
+  no `fields` are set and no provider is chosen. The server computes it on every read and never stores it; a patch naming
+  it is 400 `validation_failed` (read-only).
 - **Audit.** A patch is audited as `decision_provider.updated` or `decision_task.updated` (`group`, `fields`: member names,
   never values); a reset is `settings.reset`.
 - **Live.** After a write commits the decision service is rebuilt from the new settings: the next question uses the new route,

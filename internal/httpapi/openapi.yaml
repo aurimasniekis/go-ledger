@@ -8340,6 +8340,12 @@ components:
               items:
                 type: string
               description: "Explicit fallback routes, provider:model entries tried in order only after an outage. Empty means no fallback; each needs its own consent and key. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "effective_fields":
+              type: array
+              readOnly: true
+              items:
+                type: string
+              description: "Read-only. The exact fields that would be sent for the task's current provider and settings: the explicit fields, or the provider's defaults for the task (TypeSafe is narrower; a generate task such as alerts never sends candidate_names). Computed on every read and never stored; empty when no fields are set and no provider is chosen. A write that names it is refused as read-only (400)."
     DecisionProviderPatch:
       type: object
       description: "A merge patch of one decision provider: api_key (write-only), allowed_upstreams (openrouter only), null to remove a stored value, and optionally version. Read-only members are refused."
