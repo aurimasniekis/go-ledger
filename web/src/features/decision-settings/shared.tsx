@@ -69,7 +69,7 @@ export function ApplyNote({ state }: { state: ApplyState }) {
       {state.at && (
         <>
           {' '}
-          Checked <InstantText value={state.at} />.
+          Checked <InstantText value={state.at} wrap />.
         </>
       )}
     </p>
@@ -79,7 +79,7 @@ export function ApplyNote({ state }: { state: ApplyState }) {
 export function Written({ meta }: { meta: SettingsMeta }) {
   return meta.updated_at ? (
     <>
-      Last written here <InstantText value={meta.updated_at} />
+      Last written here <InstantText value={meta.updated_at} wrap />
     </>
   ) : (
     <>Nothing written here yet: every value is a configured value or a default</>

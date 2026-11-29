@@ -167,11 +167,11 @@ function ConsentRow({ c, canWrite, onRevoke }: { c: DecisionConsent; canWrite: b
           : 'No statements about the provider were recorded.'}
       </p>
       <p className="text-xs text-muted-foreground">
-        Granted by {actor(c.granted_by)} <InstantText value={c.granted_at} />. {termsLabel(c.terms)}.
+        Granted by {actor(c.granted_by)} <InstantText value={c.granted_at} wrap />. {termsLabel(c.terms)}.
         {c.revoked_at && c.revoked_by && (
           <>
             {' '}
-            Revoked by {actor(c.revoked_by)} <InstantText value={c.revoked_at} />.
+            Revoked by {actor(c.revoked_by)} <InstantText value={c.revoked_at} wrap />.
           </>
         )}
       </p>
