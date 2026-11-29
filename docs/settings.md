@@ -297,6 +297,37 @@ exists for the API (version 1 until first written), follows the rules above (mer
   `--api-key-stdin`; `--clear-api-key` removes it). A command-line value for `api_key` is refused.
 - **MCP.** The routes refuse every write that arrives through MCP. The read tools are task S10's (ADR-0066 point 25); there will be no write tools for these objects.
 
+### The decision settings screens (L7b)
+
+`/settings/decisions` (Account menu, Administration: "Decision settings"; `integrations:read`, writes need `integrations:write`) is the web
+front end of the objects above and of `/api/v1/decision-consents`; it adds no API of its own.
+
+- **Providers.** Per provider: whether a key exists, where it comes from and when it was written (never the key; the field is
+  write-only and empties after a save), `allowed_upstreams` for OpenRouter, and the apply state. A failed apply (for example
+  `secret_unreadable`, `provider_unavailable`) is shown as "Not in force" with the code and a plain note that no task runs until it is fixed.
+- **Tasks.** Every member shows its value and its source (default, stored here, file, environment, flag); a pinned member is disabled and says
+  so. Each task states exactly what would be sent (fields, provider, model, fallback routes) against the active consent for that provider and
+  purpose, and says when no consent exists or the consent does not cover a field. With no fields ticked the provider's own default fields apply and the screen cannot list them, so it never says a consent "covers" them: it says that coverage cannot be checked here, asks for fields to be ticked, and warns when a task is on with none ticked. Fallback routes are each checked against the active consent for their own provider and the task (their keys are not checked). A stored provider outside the four is shown as "unavailable: <value>". The badge says "Settings applied" (not "In force": whether a task actually runs also depends on consent and key). `capability` is shown but not editable here (the task's own
+  capability is the only valid value).
+- **Consent.** Active and revoked consents with exact fields, the person's recorded attestations (labelled as unverified statements),
+  who granted or revoked and when. Granting shows the exact statement built from the chosen provider, purpose, fields and attestations
+  and needs an explicit acceptance; it records the fixed `terms` name `ledger-ui-consent-statement-1`, shown as "Consent statement version 1".
+  Revoking is a confirmed action that says it cannot be reinstated and that it stops future sends only. Focus returns to the "Record a consent…"
+  button after a grant and moves to the Consent heading after a revoke.
+- **Consent statement template (version 1, pinned).** The wording is built from the choice and pinned verbatim by a unit test in
+  `web/src/features/decision-settings/decision-settings.test.tsx`. **Any wording change bumps the version suffix of `terms`
+  (`CONSENT_STATEMENT_VERSION` in `consents.tsx`), the test and this text together.** Template, with `{…}` filled in:
+
+  > I allow Ledger to send these fields from each {purpose} request to {provider}, a third party outside this machine: {fields}. Nothing else is covered: account numbers (IBAN), counterparty names and balances are never sent, and sending anything more needs a new consent. Revoking this consent stops future sends only; it cannot recall data already sent.
+
+  For OpenRouter with statements ticked it continues: `I state that: {each statement}. Ledger cannot verify this.`
+- **Reversibility and re-authentication.** Resetting a provider or task and clearing a key are confirmed actions. All writes are sensitive: the
+  API client's re-authentication prompt appears when the API asks for it, and the change is made only after it. Nothing is shown as saved before the
+  server confirmed it; a version conflict reloads the latest values and says so.
+
+Open product questions: whether the screen should list a provider's default fields
+(the API reports an empty `fields` as "the provider's default" without naming them).
+
 ## The command line
 
 Through a running server's API, with a token (the common flags of the other management commands apply):
