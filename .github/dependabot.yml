@@ -3,10 +3,12 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    target-branch: work
     schedule:
       interval: weekly
   # Frontend dependencies (web/pnpm-lock.yaml). Proposed as pull requests; CI must pass before a person merges.
   - package-ecosystem: npm
     directory: /web
+    target-branch: work
     schedule:
       interval: weekly

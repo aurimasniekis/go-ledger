@@ -110,12 +110,12 @@ modules are reproduced below.
 | @radix-ui/react-use-size | 1.1.5 | MIT | Copyright (c) 2022 WorkOS |
 | @radix-ui/react-visually-hidden | 1.2.13 | MIT | Copyright (c) 2022 WorkOS |
 | @radix-ui/rect | 1.1.3 | MIT | Copyright (c) 2022 WorkOS |
-| @tanstack/devtools-event-client | 0.4.4 | MIT | Copyright (c) 2025 TanStack |
-| @tanstack/form-core | 1.33.5 | MIT | Copyright (c) 2021-present Tanner Linsley |
+| @tanstack/devtools-event-client | 0.5.1 | MIT | Copyright (c) 2025 TanStack |
+| @tanstack/form-core | 1.33.6 | MIT | Copyright (c) 2021-present Tanner Linsley |
 | @tanstack/history | 1.162.5 | MIT | Copyright (c) 2021-present Tanner Linsley |
 | @tanstack/pacer-lite | 0.1.1 | MIT | Copyright (c) 2025 Tanner Linsley |
 | @tanstack/query-core | 5.108.2 | MIT | Copyright (c) 2021-present Tanner Linsley |
-| @tanstack/react-form | 1.33.5 | MIT | Copyright (c) 2021-present Tanner Linsley |
+| @tanstack/react-form | 1.33.6 | MIT | Copyright (c) 2021-present Tanner Linsley |
 | @tanstack/react-query | 5.108.2 | MIT | Copyright (c) 2021-present Tanner Linsley |
 | @tanstack/react-router | 1.170.46 | MIT | Copyright (c) 2021-present Tanner Linsley |
 | @tanstack/react-store | 0.11.2 | MIT | Copyright (c) 2021 Tanner Linsley |
@@ -128,7 +128,7 @@ modules are reproduced below.
 | detect-node-es | 1.1.0 | MIT | Copyright (c) 2017 Ilya Kantor |
 | get-nonce | 1.0.1 | MIT | Copyright (c) 2020 Anton Korzunov |
 | isbot | 5.2.3 | Unlicense | (none in LICENSE) |
-| lucide-react | 1.77.0 | ISC | Copyright (c) 2026 Lucide Icons and Contributors; Copyright (c) 2013-present Cole Bemis |
+| lucide-react | 1.81.0 | ISC | Copyright (c) 2026 Lucide Icons and Contributors; Copyright (c) 2013-present Cole Bemis |
 | radix-ui | 1.8.1 | MIT | Copyright (c) 2022 WorkOS |
 | react | 19.3.1 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates. |
 | react-dom | 19.3.1 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates. |
