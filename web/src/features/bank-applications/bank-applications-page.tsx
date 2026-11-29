@@ -215,7 +215,7 @@ export function BankApplicationsPage() {
       {dialog && (
         <ApplicationDialog
           app={dialog.edit ? q.data?.find((x) => x.name === dialog.edit) : undefined}
-          connections={dialog.edit ? count(dialog.edit) : 0}
+          countOf={count}
           onClose={() => setDialog(null)}
           onDone={(saved, adoptedCount) => {
             setDialog(null)

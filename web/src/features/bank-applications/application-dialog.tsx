@@ -50,14 +50,14 @@ const NAME_IN_USE =
  */
 export function ApplicationDialog({
   app,
-  connections,
+  countOf,
   onClose,
   onDone,
 }: {
   /** The application being changed; absent when adding one. */
   app?: ManagedApplication
-  /** How many bank connections record this application's name (they pin name, mode, environment and application id). */
-  connections: number
+  /** How many bank connections record an application name (they pin the name, mode, environment and application id of a stored application). */
+  countOf: (name: string) => number
   onClose: () => void
   onDone: (saved: ManagedApplication, adopted: number) => void
 }) {
@@ -70,6 +70,7 @@ export function ApplicationDialog({
     setD((x) => ({ ...x, [k]: v }))
     setLocal((l) => Object.fromEntries(Object.entries(l).filter(([n]) => n !== k)))
   }
+  const connections = app ? countOf(app.name) : 0
   const pinned = app !== undefined && connections > 0
   const patch = app ? buildPatch(app, d) : {}
   const mut = useMutation({
@@ -86,7 +87,7 @@ export function ApplicationDialog({
       void qc.invalidateQueries({ queryKey: ['bank-applications'] })
       void qc.invalidateQueries({ queryKey: ['bank-connections'] })
       announce(app ? `${saved.name} saved.` : `${saved.name} added.`)
-      onDone(saved, app ? 0 : connections)
+      onDone(saved, app ? 0 : countOf(saved.name))
     },
     onError: (e) => {
       if (isVersionConflict(e)) void qc.invalidateQueries({ queryKey: managedKey })

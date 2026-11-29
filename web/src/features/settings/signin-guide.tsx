@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useRouterState } from '@tanstack/react-router'
 import { ApiError, apiFetch } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { navigation } from '@/lib/oidc'
@@ -26,9 +26,9 @@ const wantsSso = (e: ApiError) => e.errors.some((x) => x.field === PASSWORD_KEY 
 
 /** Starts a re-authentication at the identity provider and leaves for it: the person comes back to this page. */
 export function SsoReauthButton({ label = 'Re-authenticate with single sign-on' }: { label?: string }) {
+  const here = useRouterState({ select: (s) => s.location.href })
   const m = useMutation({
     mutationFn: async () => {
-      const here = window.location.pathname + window.location.search
       const r = await apiFetch<{ authorization_url: string }>(api('/auth/oidc/reauthenticate'), { method: 'POST', json: { return_to: here }, noReauth: true })
       navigation.goTo(r.authorization_url)
     },
