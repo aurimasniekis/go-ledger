@@ -6,7 +6,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
-## [0.1.0] - TBD
+## [0.1.0] - 2026-11-29
 
 First release: the initial build. Design decisions are in [docs/decisions](docs/decisions/README.md); what was and was not verified is in [docs/verification-report.md](docs/verification-report.md). The Terraform provider is released from its own repository.
 
@@ -22,7 +22,7 @@ First release: the initial build. Design decisions are in [docs/decisions](docs/
 - **Interfaces:** Management API with a versioned, served OpenAPI document, structured errors, pagination, filtering and optimistic concurrency; Go client and CLI management commands; MCP server; runtime settings API; optional Pulse event publishing from a transactional outbox.
 - **Operations:** YAML, environment and `.env` configuration with `config check`, `config env` and a JSON Schema; structured logs, Prometheus metrics, health and readiness on a separate management listener; `ledger backup` and `ledger restore`; instance lock.
 - **UI:** responsive React interface with a Night Owl-inspired light and dark design system, and shared loading, empty, failed, stale and disconnected states; automated accessibility checks (WCAG 2.2 AA target).
-- **Delivery:** GitHub Actions validation and release workflows; release binaries (linux amd64 and arm64, darwin arm64), checksums, SBOMs and a multi-arch container image; Apache-2.0 licence with NOTICE and a third-party licence report.
+- **Delivery:** GitHub Actions validation and release workflows; release binaries (linux amd64 and arm64, darwin arm64), checksums, SBOMs and a multi-arch container image; a documentation site with screenshots on GitHub Pages; Apache-2.0 licence with NOTICE and a third-party licence report.
 
 ### Known limitations
 
