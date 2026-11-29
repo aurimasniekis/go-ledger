@@ -702,7 +702,8 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"confirm_payment_match_replacing": func() (string, string, string) {
 			return "POST", "/payment-matches/" + fakeID + "/confirm-replacing", `{"version":1,"manual_payment_ids":["` + fakeID + `"]}`
 		},
-		"run_payment_matching": func() (string, string, string) { return "POST", "/payment-matching/runs", "{}" },
+		"run_payment_matching":            func() (string, string, string) { return "POST", "/payment-matching/runs", "{}" },
+		"get_latest_payment_matching_run": func() (string, string, string) { return "GET", "/payment-matching/runs/latest", "" },
 		"record_manual_payment": func() (string, string, string) {
 			return "POST", "/occurrences/" + fakeID + "/manual-payments", `{"amount":{"amount":"1.00","currency":"EUR"},"paid_on":"2026-11-01"}`
 		},
@@ -895,6 +896,7 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"unconfirm_payment_match":         {"id": fakeID, "version": 1},
 		"confirm_payment_match_replacing": {"id": fakeID, "version": 1, "manual_payment_ids": []string{fakeID}},
 		"run_payment_matching":            nil,
+		"get_latest_payment_matching_run": nil,
 		"record_manual_payment":           {"id": fakeID, "amount": map[string]any{"amount": "1.00", "currency": "EUR"}, "paid_on": "2026-11-01"},
 		"delete_manual_payment":           {"id": fakeID, "payment_id": fakeID, "version": 1},
 		"list_manual_payments":            {"id": fakeID},

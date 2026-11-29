@@ -17,8 +17,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -108,7 +110,7 @@ func NewServer(o Options) (*mcp.Server, error) {
 		srv.AddTool(&mcp.Tool{
 			Name:        t.Name,
 			Title:       t.Title,
-			Description: t.Description + " Needs the " + t.grantsText() + " grant" + extraGrants(t) + ".",
+			Description: t.Description + grantNote(t),
 			InputSchema: &sc,
 			Meta:        mcp.Meta{"ledger/grant": t.grantsText(), "ledger/kind": t.Kind.String()},
 			Annotations: &mcp.ToolAnnotations{
@@ -126,15 +128,30 @@ func NewServer(o Options) (*mcp.Server, error) {
 	return srv, nil
 }
 
-// extraGrants says, for the description, what a tool needs for a given
-// object type besides its own grant.
-func extraGrants(t Tool) string {
-	var parts []string
-	for ot, g := range t.ObjectGrants {
-		parts = append(parts, " (and "+g.String()+" for "+t.objectGrantArg()+" "+ot+")")
+// grantNote ends a tool's description with what it needs. A tool with one
+// grant needs it, and the object's grant too for the listed object types. A
+// tool that accepts any of several grants says which grant each object needs
+// ("Needs settings:read when group is alerts, auth; integrations:read when
+// group is pulse"), because the object's grant decides, not a choice.
+func grantNote(t Tool) string {
+	if len(t.AnyGrants) == 0 || len(t.ObjectGrants) == 0 {
+		var parts []string
+		for ot, g := range t.ObjectGrants {
+			parts = append(parts, " (and "+g.String()+" for "+t.objectGrantArg()+" "+ot+")")
+		}
+		sort.Strings(parts)
+		return " Needs the " + t.grantsText() + " grant" + strings.Join(parts, "") + "."
 	}
-	sort.Strings(parts)
-	return strings.Join(parts, "")
+	byGrant := map[string][]string{}
+	for ot, g := range t.ObjectGrants {
+		byGrant[g.String()] = append(byGrant[g.String()], ot)
+	}
+	var parts []string
+	for _, g := range slices.Sorted(maps.Keys(byGrant)) {
+		slices.Sort(byGrant[g])
+		parts = append(parts, g+" when "+t.objectGrantArg()+" is "+strings.Join(byGrant[g], ", "))
+	}
+	return " Needs " + strings.Join(parts, "; ") + "."
 }
 
 func boolPtr(b bool) *bool { return &b }

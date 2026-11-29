@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/rules"
 	"github.com/aurimasniekis/go-ledger/internal/mcpserver"
@@ -117,17 +119,57 @@ func TestMCPSettingsReadsAcceptEitherGrant(t *testing.T) {
 		if integration == r.IsError {
 			t.Errorf("%s with integrations:read only: isError=%v %s", g, r.IsError, resultText(r))
 		}
-		if !integration && (!strings.Contains(resultText(r), "permission denied") || !strings.Contains(resultText(r), "settings:read")) {
-			t.Errorf("%s refusal must name settings:read: %s", g, resultText(r))
+		if !integration && (!strings.Contains(resultText(r), "permission denied") || requiredGrant(r) != "settings:read") {
+			t.Errorf("%s refusal must require exactly settings:read, got %q: %s", g, requiredGrant(r), resultText(r))
 		}
 	}
 	none, _ := f.token(t, f.admin, "commitments:read")
 	r := call(t, f.connect(t, none), "list_settings_groups", nil)
-	if !r.IsError || !strings.Contains(resultText(r), "settings:read or integrations:read") {
-		t.Errorf("a token with neither grant: %s", resultText(r))
+	if !r.IsError || requiredGrant(r) != "settings:read or integrations:read" {
+		t.Errorf("a token with neither grant: %q %s", requiredGrant(r), resultText(r))
 	}
 	if r := call(t, f.connect(t, integ), "get_deployment_settings", nil); !r.IsError || !strings.Contains(resultText(r), "settings:read") {
 		t.Errorf("deployment settings stay settings:read: %s", resultText(r))
+	}
+}
+
+// requiredGrant is the required_grant of a refused tool call's error detail.
+func requiredGrant(r *mcp.CallToolResult) string {
+	b, _ := json.Marshal(r.StructuredContent)
+	var out struct {
+		Error struct {
+			Detail struct {
+				RequiredGrant string `json:"required_grant"`
+			} `json:"detail"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(b, &out)
+	return out.Error.Detail.RequiredGrant
+}
+
+// A tool that accepts either grant says "Needs <grant> when group is ...",
+// not "Also needs": the group's grant is the one it needs, not an addition.
+func TestMCPAnyGrantsToolsDescribeTheirGrantPerGroup(t *testing.T) {
+	for _, tl := range mcpserver.Tools() {
+		if len(tl.AnyGrants) == 0 || len(tl.ObjectGrants) == 0 {
+			continue
+		}
+		doc := mcpserver.Doc()
+		if !strings.Contains(doc, "- Needs `settings:read` when group is `alerts`") || strings.Contains(doc, "- Also needs `settings:read` when group is") {
+			t.Errorf("generated docs for %s must say Needs, not Also needs", tl.Name)
+		}
+		f := newMCPFixture(t, mcpOpts{})
+		tok, _ := f.token(t, f.admin, "settings:read")
+		cs := f.connect(t, tok)
+		tools, err := cs.ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range tools.Tools {
+			if x.Name == tl.Name && (!strings.Contains(x.Description, "; settings:read when group is alerts, auth, banking") || strings.Contains(x.Description, "Also needs")) {
+				t.Errorf("%s description ends: %q", tl.Name, x.Description[max(0, len(x.Description)-300):])
+			}
+		}
 	}
 }
 

@@ -59,6 +59,9 @@ func TestPaymentMatchingRunAPI(t *testing.T) {
 		if rec.Code != 200 {
 			t.Fatalf("latest: %d %s", rec.Code, rec.Body.String())
 		}
+		if !strings.Contains(rec.Body.String(), `"failed":false`) {
+			t.Errorf("latest must say failed:false: %s", rec.Body.String())
+		}
 		var out struct {
 			Ran bool             `json:"ran"`
 			At  *string          `json:"at"`

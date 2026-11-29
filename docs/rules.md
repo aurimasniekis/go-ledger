@@ -58,6 +58,14 @@ Try an expression without saving it: `POST /api/v1/rules/evaluate` with the expr
   `rules_incomplete_reasons` (`evaluation_budget`, `time_limit`, `cancelled`, `evaluation_errors`, `rules_skipped`), and the
   web app shows them on the matches screen. The latest-run state is kept in memory: after a restart `ran` is `false`
   (unknown, not complete) until the next run, which follows every bank refresh that stored something. The /admin/rules screen and the matches screen then say "Unknown since the server started" rather than showing nothing.
+  A run that fails (reading the data, loading the rules or applying the plan) is recorded too: the latest-run state then has
+  `failed: true`, `at` is when it failed and `run` is null (its rule state is not known, and is never shown as complete);
+  the screens say the last run failed. The next successful run clears it. A run requested through the API is audited
+  (`payment_matching.run`) only when it succeeds, with the counts and `rules_incomplete`.
+- `time_limit` means the engine's own 10-second rule budget ran out. A caller that ends the run (a cancelled request or a
+  caller deadline) is reported as `cancelled`.
+- `rules_incomplete_reasons` are in a fixed order: the stop reason (`evaluation_budget`, `time_limit` or `cancelled`),
+  then `evaluation_errors`, then `rules_skipped`.
 - Rules run in ascending `priority` (default 100), then by ID.
 
 ## Managing rules

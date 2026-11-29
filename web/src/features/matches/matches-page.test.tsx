@@ -5,6 +5,7 @@ import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
 import { fail, installApi, ok, renderApp, signedIn, type Handler, type Req } from '@/test/fake-api'
 import { match, occurrence } from './fixtures'
+import { latestRunKey } from './api'
 import { replacedIds } from './replace-manual'
 import type { PaymentMatch } from './types'
 import { shortRef } from './match-card'
@@ -334,12 +335,53 @@ describe('rule evaluation state of the last run (X2d)', () => {
     expect(screen.queryByTestId('rules-run-unknown')).not.toBeInTheDocument()
   })
 
-  it('warns in the result of a run that hit the bound', async () => {
-    extra['POST /api/v1/payment-matching/runs'] = ok(run({ rules_incomplete: true, rules_incomplete_reasons: ['time_limit'] }))
+  it('warns in the result of a run that hit the bound, once', async () => {
+    const incomplete = run({ rules_incomplete: true, rules_incomplete_reasons: ['time_limit'] })
+    // The stored latest-run state is that same run once it has finished.
+    let ran: string | null = null
+    extra['GET /api/v1/payment-matching/runs/latest'] = () => ok(ran ? { ran: true, failed: false, at: ran, run: incomplete } : { ran: false, failed: false, at: null, run: null })
+    extra['POST /api/v1/payment-matching/runs'] = () => {
+      ran = new Date().toISOString()
+      return ok(incomplete)
+    }
     start()
     await userEvent.click(await screen.findByRole('button', { name: 'Run matching now' }))
     expect(await screen.findByTestId('run-result')).toBeInTheDocument()
     expect(await screen.findByTestId('rules-incomplete')).toHaveTextContent('10 seconds')
+    // Let the invalidated latest-run read settle: it must not add a second warning.
+    await new Promise((r) => setTimeout(r, 300))
+    expect(screen.getAllByTestId('rules-incomplete')).toHaveLength(1)
+    expect(screen.queryByTestId('rules-run-incomplete')).not.toBeInTheDocument()
+  })
+
+  it('shows a later failed run instead of the older manual result', async () => {
+    let failedAt: string | null = null
+    extra['GET /api/v1/payment-matching/runs/latest'] = () => ok(failedAt ? { ran: true, failed: true, at: failedAt, run: null } : { ran: false, failed: false, at: null, run: null })
+    extra['POST /api/v1/payment-matching/runs'] = ok(run({}))
+    const client = makeQueryClient()
+    calls = installApi(routes())
+    renderApp('/matches', client)
+    await userEvent.click(await screen.findByRole('button', { name: 'Run matching now' }))
+    expect(await screen.findByTestId('run-result')).toBeInTheDocument()
+    failedAt = new Date(Date.now() + 60_000).toISOString()
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: latestRunKey })
+    })
+    expect(await screen.findByTestId('rules-run-failed')).toBeInTheDocument()
+    expect(screen.queryByTestId('run-result')).not.toBeInTheDocument()
+  })
+
+  it('says the state is unknown before the first run since the server started', async () => {
+    extra['GET /api/v1/payment-matching/runs/latest'] = ok({ ran: false, failed: false, at: null, run: null })
+    start()
+    expect(await screen.findByTestId('rules-run-unknown', undefined, { timeout: 5000 })).toHaveTextContent('Unknown since the server started')
+    expect(screen.queryByTestId('rules-incomplete')).not.toBeInTheDocument()
+  })
+
+  it('says the latest run failed, not that every rule was evaluated', async () => {
+    extra['GET /api/v1/payment-matching/runs/latest'] = ok({ ran: true, failed: true, at: '2026-11-29T10:00:00Z', run: null })
+    start()
+    expect(await screen.findByTestId('rules-run-failed', undefined, { timeout: 5000 })).toHaveTextContent('failed')
   })
 })
 
