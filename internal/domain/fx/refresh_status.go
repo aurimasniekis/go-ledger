@@ -73,6 +73,7 @@ type runState struct {
 	lastManual  time.Time
 	wake        chan struct{} // a manual success tells the scheduled loop to drop its backoff
 	retarget    chan struct{} // a changed target currency wakes the scheduled loop
+	sem         chan struct{} // one-slot run semaphore, see runSem
 }
 
 // retargetCh returns the channel [RefreshJob.Retarget] signals.
@@ -83,6 +84,17 @@ func (j *RefreshJob) retargetCh() chan struct{} {
 		j.st.retarget = make(chan struct{}, 1)
 	}
 	return j.st.retarget
+}
+
+// runSem returns the one-slot semaphore that serialises runs: a send takes
+// it, a receive gives it back.
+func (j *RefreshJob) runSem() chan struct{} {
+	j.st.mu.Lock()
+	defer j.st.mu.Unlock()
+	if j.st.sem == nil {
+		j.st.sem = make(chan struct{}, 1)
+	}
+	return j.st.sem
 }
 
 // wakeCh returns the channel a successful manual refresh signals.
@@ -160,7 +172,7 @@ func (j *RefreshJob) firstWait() time.Duration {
 	return 0
 }
 
-// run is one cycle with its status recorded. The caller holds j.runMu.
+// run is one cycle with its status recorded. The caller holds the run semaphore.
 func (j *RefreshJob) run(ctx context.Context, failures int, trigger string) (Outcome, RunStatus) {
 	st := RunStatus{Trigger: trigger, StartedAt: j.now().UTC()}
 	out := j.Cycle(ctx, failures)
@@ -222,10 +234,13 @@ func (j *RefreshJob) Request(ctx context.Context) (RunStatus, error) {
 	if j.Service == nil || j.Currencies == nil || j.CurrentTarget().IsZero() {
 		return RunStatus{}, ErrRefreshIdle
 	}
-	if !j.runMu.TryLock() {
+	sem := j.runSem()
+	select {
+	case sem <- struct{}{}:
+	default:
 		return RunStatus{}, ErrRefreshInProgress
 	}
-	defer j.runMu.Unlock()
+	defer func() { <-sem }()
 	gap := j.ManualGap
 	if gap <= 0 {
 		gap = DefaultManualGap

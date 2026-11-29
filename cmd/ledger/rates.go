@@ -228,7 +228,8 @@ func (r *ratesLive) Wait() {
 // context is cancelled first and every provider call honours it, so the wait
 // ends within the in-flight HTTP call's cancellation, never a full refresh. A
 // manual refresh runs on the request's goroutine, not the job's, so it is not
-// waited for; it finishes with the old job.
+// waited for: a job cycle queued behind it leaves the run semaphore as soon as
+// its context ends, and the manual run finishes with the old job.
 func (r *ratesLive) Apply(cfg config.Rates) error {
 	svc, job, err := r.build(cfg)
 	if err != nil {
