@@ -26,10 +26,12 @@ First release: the initial build. Design decisions are in [docs/decisions](docs/
 
 ### Known limitations
 
-- **Matching safeguards are safeguards, not proof.** Automatic confirmation requires the same currency, an exact amount (or the person's tolerance, short only), a booked transaction, a date within three days, exactly one candidate on each side and nothing already assigned ([ADR-0039](docs/decisions/0039-automatic-payment-matching.md)). A description similarity never proves a payment; pending transactions only suggest. Ambiguous matches stay in the review queue.
+- **Matching safeguards are safeguards, not proof.** Automatic confirmation requires the same currency, an exact amount (or the person's tolerance, short only), a booked transaction, a date within three days, exactly one candidate on each side and nothing already assigned; with an active deferral plan, a date within three days of the planned date also passes ([ADR-0039](docs/decisions/0039-automatic-payment-matching.md)). A description similarity never proves a payment; pending transactions only suggest. Ambiguous matches stay in the review queue.
 - Rules and model output only suggest; a model's answer is never a confirmation. Quality of model suggestions on real bank descriptions is unmeasured.
 - Duplicate payments (one bill paid twice) are not detected beyond the ambiguity and overpayment checks. Reversal and split transactions have no model beyond the one-to-one rules; they remain an open product decision.
 - The outlook compares balances with the commitments Ledger knows about. It is **not** a statement of money that is safe to spend: balances can be stale, transactions can be pending or missing, and an unrecorded commitment is not counted.
+- Enable Banking's terms of use (the "Restriction of Use" section) have not been read, so the limits on developer-mode use are unconfirmed.
+- The design presets named in the brief (such as the Night Owl-inspired look) were titles only; their texts were never available, so conformance to them is unknown ([verification report](docs/verification-report.md) §1).
 - Enable Banking behaviour follows its public documentation and was never checked against a live account. Rate limits of Enable Banking, the decision providers and Frankfurter are unknown; Ledger's own caps (decision-task monthly cap, refresh cooldown, manual rate-refresh limit) and the freshness thresholds are proposals, not measured numbers.
 - TypeSafe System One (off by default): used for decide tasks only; quality, rate limits and retention are not verified.
 - Failed sign-ins lock a username for everyone not known by a device cookie; restarting the server clears the counts.
@@ -42,7 +44,7 @@ First release: the initial build. Design decisions are in [docs/decisions](docs/
 - Anyone who can push a `v*` tag starts the release workflow; there is no approval gate ([ADR-0018](docs/decisions/0018-release-workflow.md)).
 - The Terraform provider stores a generated API token in state (protect and encrypt state) and cannot manage bank connections, matches, merchant merges, sessions or two-factor set-up.
 
-Not verified for this release: live Enable Banking, live decision providers, a real identity provider, a manual accessibility pass, real container-registry publication, and a deployment behind real proxies. Everything else was verified offline with fixtures, test doubles and an end-to-end suite against the real binary and a simulated bank.
+Not verified for this release: live Enable Banking, live decision providers, a real identity provider, a manual accessibility pass, real container-registry publication, and a deployment behind real proxies. Verification was offline, with fixtures, test doubles and an end-to-end suite against the real binary and a simulated bank. See [docs/verification-report.md](docs/verification-report.md) §3–4 for the full list of what was not verified (including load, soak and large-database behaviour, real devices beyond Chromium, backup and restore on network file systems, and release signing).
 
 [Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/aurimasniekis/go-ledger/releases/tag/v0.1.0
