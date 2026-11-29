@@ -93,24 +93,37 @@ func New(db *store.DB, aw store.AuditWriter, now func() time.Time, newID func() 
 	return &Store{db: db, audit: aw, now: now, newID: newID}
 }
 
+// selectMatches reads matches with their transaction, or with the evidence
+// snapshot when the transaction was purged (ADR-0082; the t columns are then
+// NULL).
 const selectMatches = "SELECT m.id, m.transaction_id, m.occurrence_id, m.amount, m.currency, m.origin, m.state, m.created_by_kind, m.created_by_user," +
-	" m.decided_by_kind, m.decided_by_user, m.decided_at, m.reason, m.version, m.created_at, m.updated_at, m.created_by_via, m.decided_by_via, " + transactionColumns +
-	" FROM payment_matches m JOIN bank_transactions t ON t.id = m.transaction_id"
+	" m.decided_by_kind, m.decided_by_user, m.decided_at, m.reason, m.version, m.created_at, m.updated_at, m.created_by_via, m.decided_by_via," +
+	" m.evidence_purged_at, m.evidence_amount, m.evidence_currency, m.evidence_booking_date, m.evidence_provider, m.evidence_counted, " + transactionColumns +
+	" FROM payment_matches m LEFT JOIN bank_transactions t ON t.id = m.transaction_id"
 
 const transactionColumns = "t.id, t.account_id, t.provider, t.booking_status, t.source_amount, t.source_currency, t.booking_date, t.value_date, t.transaction_date," +
 	" t.raw_description, t.counterparty_name, t.no_longer_reported_at, t.superseded_by"
 
 type rowScanner interface{ Scan(dest ...any) error }
 
+// scanTransactionInto scans transactionColumns into dest. When they are all
+// NULL (a match whose transaction was purged, read through the LEFT JOIN of
+// selectMatches) dest stays zero.
 func scanTransactionInto(dest *matches.Transaction) (args []any, finish func() error) {
-	var amt sqlvalue.Amount
-	var cur sqlvalue.Currency
+	var id, account, provider, status, desc, counterparty sql.Null[string]
+	var amt sql.Null[sqlvalue.Amount]
+	var cur sql.Null[sqlvalue.Currency]
 	var bd, vd, td sql.Null[sqlvalue.Date]
 	var gone sql.Null[store.Timestamp]
 	var superseded sql.Null[string]
-	args = []any{&dest.ID, &dest.AccountID, &dest.Provider, &dest.Status, &amt, &cur, &bd, &vd, &td, &dest.Description, &dest.Counterparty, &gone, &superseded}
+	args = []any{&id, &account, &provider, &status, &amt, &cur, &bd, &vd, &td, &desc, &counterparty, &gone, &superseded}
 	return args, func() error {
-		m, err := sqlvalue.Money(amt, cur)
+		if !id.Valid {
+			return nil
+		}
+		dest.ID, dest.AccountID, dest.Provider, dest.Status = banking.TransactionID(id.V), banking.AccountID(account.V), provider.V, banking.BookingStatus(status.V)
+		dest.Description, dest.Counterparty = desc.V, counterparty.V
+		m, err := sqlvalue.Money(amt.V, cur.V)
 		if err != nil {
 			return err
 		}
@@ -136,14 +149,29 @@ func scanMatch(r rowScanner) (matches.Match, error) {
 	var createdUser, decidedKind, decidedUser, reason, createdVia, decidedVia sql.Null[string]
 	var decidedAt sql.Null[store.Timestamp]
 	var created, updated store.Timestamp
+	var txID, evProvider sql.Null[string]
+	var evAt sql.Null[store.Timestamp]
+	var evAmount sql.Null[sqlvalue.Amount]
+	var evCurrency sql.Null[sqlvalue.Currency]
+	var evDate sql.Null[sqlvalue.Date]
+	var evCounted sql.Null[int64]
 	targs, finish := scanTransactionInto(&m.Transaction)
-	args := append([]any{&m.ID, &m.TransactionID, &m.OccurrenceID, &amount, &currency, &m.Origin, &m.State, &m.CreatedBy.Kind, &createdUser,
-		&decidedKind, &decidedUser, &decidedAt, &reason, &m.Version, &created, &updated, &createdVia, &decidedVia}, targs...)
+	args := append([]any{&m.ID, &txID, &m.OccurrenceID, &amount, &currency, &m.Origin, &m.State, &m.CreatedBy.Kind, &createdUser,
+		&decidedKind, &decidedUser, &decidedAt, &reason, &m.Version, &created, &updated, &createdVia, &decidedVia,
+		&evAt, &evAmount, &evCurrency, &evDate, &evProvider, &evCounted}, targs...)
 	if err := r.Scan(args...); err != nil {
 		return matches.Match{}, err
 	}
 	if err := finish(); err != nil {
 		return matches.Match{}, err
+	}
+	m.TransactionID = banking.TransactionID(txID.V)
+	if evAt.Valid {
+		ev, err := sqlvalue.Money(evAmount.V, evCurrency.V)
+		if err != nil {
+			return matches.Match{}, err
+		}
+		m.Purged = &matches.PurgedEvidence{Amount: ev, BookingDate: evDate.V.Date, Provider: evProvider.V, Counted: evCounted.V == 1, PurgedAt: evAt.V.Time}
 	}
 	a, err := sqlvalue.Money(amount, currency)
 	if err != nil {
@@ -675,6 +703,9 @@ func at(ctx context.Context, tx *sql.Tx, id string, expected int64) (matches.Mat
 	}
 	if m.Version != expected {
 		return matches.Match{}, &resource.VersionConflictError{Expected: expected, Current: m.Version}
+	}
+	if m.Purged != nil {
+		return matches.Match{}, matches.ErrEvidencePurged
 	}
 	return m, nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking/bankingtest"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
+	"github.com/aurimasniekis/go-ledger/internal/store/storetest"
 )
 
 // Import engine (B2) tests: bankimport.Engine against the real store and the
@@ -1106,7 +1107,7 @@ func TestRefreshNeedsTheConnectionsProvider(t *testing.T) {
 func TestPurgeRemovesRefreshBookkeeping(t *testing.T) {
 	e := newEngineEnv(t, banking.ModeApp)
 	e.mustRefresh()
-	if _, err := e.facts.PurgeConnection(e.ctx, e.conn.ID, e.version(e.conn)); err != nil {
+	if _, err := storetest.PurgeConnection(e.ctx, e.db, e.conn.ID, e.clock.now); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range []string{"bank_refresh_runs", "bank_account_sync", "bank_transactions", "bank_accounts", "bank_connections"} {

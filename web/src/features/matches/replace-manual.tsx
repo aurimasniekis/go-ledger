@@ -229,10 +229,10 @@ export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: Paym
         <>
           <p>
             <StatusBadge status="paid" label="Saved" /> Match confirmed for {where}: <Amount amount={saved.amount.amount} currency={saved.amount.currency} /> of the bank transaction of{' '}
-            <Amount amount={saved.transaction.amount.amount} currency={saved.transaction.amount.currency} /> now pays this occurrence.
+            {saved.transaction ? <Amount amount={saved.transaction.amount.amount} currency={saved.transaction.amount.currency} /> : 'a purged bank transaction'} now pays this occurrence.
           </p>
           <p className="flex flex-wrap items-center gap-2">
-            Paid by <ProvenanceMarker kind="bank" /> <span className="text-muted-foreground">(bank: {saved.transaction.provider})</span>
+            Paid by <ProvenanceMarker kind="bank" /> <span className="text-muted-foreground">(bank: {saved.transaction?.provider ?? saved.purged_evidence?.provider})</span>
           </p>
           <p>Your manual {replaced.length === 1 ? 'record' : 'records'} {replaced.length === 1 ? 'was' : 'were'} replaced by it. {replaced.length === 1 ? 'It is' : 'They are'} kept in history and no longer counted, so the payment counts once:</p>
           {records}

@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { item, payment } from './fixtures'
-import { ProvenanceMarker, provenanceOf } from './provenance'
+import { ProvenanceMarker, PurgedEvidenceNote, provenanceOf } from './provenance'
 
 describe('provenance', () => {
   it('derives bank, manual or both from the per-kind evidence counts and override from an applied hand-set status; an override wins', () => {
@@ -23,5 +23,12 @@ describe('provenance', () => {
       expect(el.className).not.toMatch(/status-|warning/)
       unmount()
     }
+  })
+
+  it('notes purged bank evidence with its UTC date, on neutral tokens', () => {
+    render(<PurgedEvidenceNote at="2026-11-02T09:00:00Z" />)
+    const el = screen.getByText('Bank evidence purged on 2026-11-02')
+    expect(el).toHaveAttribute('data-provenance', 'purged')
+    expect(el.className).not.toMatch(/status-|warning/)
   })
 })

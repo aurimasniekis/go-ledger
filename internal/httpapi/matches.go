@@ -115,27 +115,42 @@ type matchEventJSON struct {
 type paymentMatchJSON struct {
 	// BankTextRedacted is true when the caller lacks banking:read and the
 	// transaction's description and counterparty are null.
-	BankTextRedacted bool                `json:"bank_text_redacted"`
-	ID               string              `json:"id"`
-	OccurrenceID     string              `json:"occurrence_id"`
-	TransactionID    string              `json:"transaction_id"`
-	Amount           money.Money         `json:"amount"`
-	Origin           matches.Origin      `json:"origin"`
-	State            matches.State       `json:"state"`
-	CountsAsEvidence bool                `json:"counts_as_evidence"`
-	NeedsReview      bool                `json:"needs_review"`
-	CreatedBy        deciderJSON         `json:"created_by"`
-	DecidedBy        *deciderJSON        `json:"decided_by"`
-	DecidedAt        *time.Time          `json:"decided_at"`
-	Reason           *string             `json:"reason"`
-	Transaction      bankTransactionJSON `json:"transaction"`
-	History          []matchEventJSON    `json:"history"`
-	Version          int64               `json:"version"`
+	BankTextRedacted bool                 `json:"bank_text_redacted"`
+	ID               string               `json:"id"`
+	OccurrenceID     string               `json:"occurrence_id"`
+	TransactionID    *string              `json:"transaction_id"`
+	Amount           money.Money          `json:"amount"`
+	Origin           matches.Origin       `json:"origin"`
+	State            matches.State        `json:"state"`
+	CountsAsEvidence bool                 `json:"counts_as_evidence"`
+	NeedsReview      bool                 `json:"needs_review"`
+	CreatedBy        deciderJSON          `json:"created_by"`
+	DecidedBy        *deciderJSON         `json:"decided_by"`
+	DecidedAt        *time.Time           `json:"decided_at"`
+	Reason           *string              `json:"reason"`
+	Transaction      *bankTransactionJSON `json:"transaction"`
+	// PurgedEvidence is the evidence snapshot of a match whose bank
+	// transaction was purged (ADR-0082); transaction_id and transaction are
+	// then null. Null otherwise.
+	PurgedEvidence *purgedEvidenceJSON `json:"purged_evidence"`
+	History        []matchEventJSON    `json:"history"`
+	Version        int64               `json:"version"`
 	// OccurrenceVersion is the occurrence's new version, set on create and
 	// action responses so a client can send its next If-Match without a refetch.
 	OccurrenceVersion *int64    `json:"occurrence_version,omitempty"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+// purgedEvidenceJSON is a purged transaction's evidence snapshot: the signed
+// source amount, booking date, provider, whether it counted as money moved at
+// the purge and when the bank evidence was purged. No bank text.
+type purgedEvidenceJSON struct {
+	Amount      money.Money   `json:"amount"`
+	BookingDate calendar.Date `json:"booking_date"`
+	Provider    string        `json:"provider"`
+	Counted     bool          `json:"counted"`
+	PurgedAt    time.Time     `json:"purged_at"`
 }
 
 func datePtr(d calendar.Date) *calendar.Date {
@@ -148,7 +163,30 @@ func datePtr(d calendar.Date) *calendar.Date {
 // toPaymentMatchJSON converts a match. Without bankText (the banking:read
 // grant) the bank's description and counterparty are null.
 func toPaymentMatchJSON(m matches.Match, bankText bool) paymentMatchJSON {
-	t := m.Transaction
+	out := paymentMatchJSON{BankTextRedacted: !bankText, ID: m.ID, OccurrenceID: m.OccurrenceID, Amount: m.Amount, Origin: m.Origin, State: m.State,
+		CountsAsEvidence: m.CountsAsEvidence(), NeedsReview: m.NeedsReview(),
+		CreatedBy: toDeciderJSON(m.CreatedBy), DecidedAt: m.DecidedAt, Reason: m.Reason,
+		History: make([]matchEventJSON, len(m.History)), Version: m.Version, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt}
+	if p := m.Purged; p != nil {
+		out.PurgedEvidence = &purgedEvidenceJSON{Amount: p.Amount, BookingDate: p.BookingDate, Provider: p.Provider, Counted: p.Counted, PurgedAt: p.PurgedAt}
+	} else {
+		id := string(m.TransactionID)
+		out.TransactionID, out.Transaction = &id, toMatchedTransactionJSON(m.Transaction, bankText)
+	}
+	if m.DecidedBy != nil {
+		d := toDeciderJSON(*m.DecidedBy)
+		out.DecidedBy = &d
+	}
+	for i, e := range m.History {
+		out.History[i] = matchEventJSON{Action: e.Action, State: e.State, Amount: e.Amount, By: toDeciderJSON(e.By), Reason: e.Reason, At: e.At,
+			ReplacedManualPaymentIDs: e.Replaced, RestoredManualPaymentIDs: e.Restored}
+	}
+	return out
+}
+
+// toMatchedTransactionJSON is the bank fact of a match. Without bankText
+// the bank's description and counterparty are null.
+func toMatchedTransactionJSON(t matches.Transaction, bankText bool) *bankTransactionJSON {
 	tj := bankTransactionJSON{Source: "bank", ID: t.ID, AccountID: t.AccountID, Provider: t.Provider, BookingStatus: t.Status, Amount: t.Amount,
 		Date: t.Date, BookingDate: datePtr(t.BookingDate), ValueDate: datePtr(t.ValueDate), Countable: t.Countable()}
 	if bankText {
@@ -162,19 +200,7 @@ func toPaymentMatchJSON(m matches.Match, bankText bool) paymentMatchJSON {
 		s := t.SupersededBy
 		tj.SupersededBy = &s
 	}
-	out := paymentMatchJSON{BankTextRedacted: !bankText, ID: m.ID, OccurrenceID: m.OccurrenceID, TransactionID: string(m.TransactionID), Amount: m.Amount, Origin: m.Origin, State: m.State,
-		CountsAsEvidence: m.CountsAsEvidence(), NeedsReview: m.NeedsReview(),
-		CreatedBy: toDeciderJSON(m.CreatedBy), DecidedAt: m.DecidedAt, Reason: m.Reason, Transaction: tj,
-		History: make([]matchEventJSON, len(m.History)), Version: m.Version, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt}
-	if m.DecidedBy != nil {
-		d := toDeciderJSON(*m.DecidedBy)
-		out.DecidedBy = &d
-	}
-	for i, e := range m.History {
-		out.History[i] = matchEventJSON{Action: e.Action, State: e.State, Amount: e.Amount, By: toDeciderJSON(e.By), Reason: e.Reason, At: e.At,
-			ReplacedManualPaymentIDs: e.Replaced, RestoredManualPaymentIDs: e.Restored}
-	}
-	return out
+	return &tj
 }
 
 // matchError maps the match rules' errors to API errors.

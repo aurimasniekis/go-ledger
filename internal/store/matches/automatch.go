@@ -154,13 +154,14 @@ func (s *Store) TransactionMatches(ctx context.Context, id banking.TransactionID
 }
 
 // snapshotMatches reads every match, or only those of the transaction txID
-// when it is not empty.
+// when it is not empty. Matches whose transaction was purged (ADR-0082) are
+// left out: they never change and refer to no transaction the engine sees.
 func snapshotMatches(ctx context.Context, tx *sql.Tx, txID string) ([]automatch.Existing, error) {
 	rows, err := tx.QueryContext(ctx, "SELECT m.id, m.transaction_id, m.occurrence_id, m.state, m.origin, m.version, m.created_by_kind,"+
 		" (m.created_by_kind IN ('user', 'token') OR coalesce(m.decided_by_kind, '') IN ('user', 'token')"+
 		" OR EXISTS (SELECT 1 FROM payment_match_events e WHERE e.match_id = m.id AND e.actor_kind IN ('user', 'token')))"+
 		", r.match_id IS NOT NULL, coalesce(r.rule_id, '')"+
-		" FROM payment_matches m LEFT JOIN payment_match_rules r ON r.match_id = m.id WHERE ? = '' OR m.transaction_id = ? ORDER BY m.id", txID, txID)
+		" FROM payment_matches m LEFT JOIN payment_match_rules r ON r.match_id = m.id WHERE m.transaction_id IS NOT NULL AND (? = '' OR m.transaction_id = ?) ORDER BY m.id", txID, txID)
 	if err != nil {
 		return nil, err
 	}

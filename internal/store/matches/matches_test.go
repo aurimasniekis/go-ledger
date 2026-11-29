@@ -26,6 +26,7 @@ import (
 	commitmentstore "github.com/aurimasniekis/go-ledger/internal/store/commitments"
 	matchstore "github.com/aurimasniekis/go-ledger/internal/store/matches"
 	paymentstore "github.com/aurimasniekis/go-ledger/internal/store/payments"
+	"github.com/aurimasniekis/go-ledger/internal/store/storetest"
 )
 
 type recorder struct {
@@ -631,9 +632,13 @@ func TestFullChainSurvivesReimport(t *testing.T) {
 	if st := g.state(o); st.Status != payments.StatusPaid {
 		t.Errorf("status after reload: %+v", st)
 	}
-	// Bank facts with user decisions on them are never purged.
-	if _, err := g.facts.PurgeConnection(g.ctx, f.conn.ID, f.conn.Version); !errors.Is(err, banking.ErrPurgeBlocked) {
+	// A purge keeps the matches with an evidence snapshot (ADR-0082): the
+	// occurrence stays paid.
+	if _, err := storetest.PurgeConnection(g.ctx, g.db, f.conn.ID, purgeAt); err != nil {
 		t.Errorf("purge with matches: %v", err)
+	}
+	if st := g.state(o); st.Status != payments.StatusPaid || st.PurgedEvidenceCount != 1 {
+		t.Errorf("status after the purge: %+v", st)
 	}
 }
 
@@ -717,3 +722,6 @@ func TestConcurrentAllocationsNeverExceedTheTransaction(t *testing.T) {
 		t.Errorf("%d decisions on one version won", wins)
 	}
 }
+
+// purgeAt is when the tests purge a connection (after the fixture's refresh).
+var purgeAt = time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)

@@ -83,6 +83,46 @@ Upgrading means starting a newer binary on an existing database. Migrations only
 | `database has tables but no schema_migrations` | Not a Ledger database. | Check `database.path`. |
 | `another Ledger process is using this database` | Another `serve` or `restore` holds `<database>.lock`. | Stop it. The lock is released by the kernel when its process exits; a leftover `.lock` file is harmless. |
 
+## Purge a bank connection's facts
+
+Ledger keeps bank facts (accounts, balances, transactions) indefinitely; the only way to delete them is the explicit purge
+of one connection ([ADR-0082](decisions/0082-explicit-purge-of-bank-facts.md)). A purge cannot be undone except by
+restoring a backup, so:
+
+1. **Take a backup** and keep it somewhere safe: `ledger backup --output /safe/place/ledger-before-purge.db`. The purge
+   also writes its own verified backup next to the database (`<database>.pre-purge-<UTC time>.db`, mode `0600`)
+   unless you pass `--no-backup` (not recommended); like every backup it holds the bank data you are about to delete,
+   so delete it yourself once you no longer need the way back.
+2. **Disconnect** the connection while `ledger serve` runs (`ledger bank disconnect <connection-id>` or the web UI).
+   This ends access at the bank. The purge refuses a connection that is not disconnected, and one with a refresh still
+   running.
+3. **Stop `ledger serve`**. The purge takes the instance lock and refuses while the server holds it.
+4. **Dry run**: `ledger purge connection <connection-id>`. It changes nothing and prints, as counts:
+   - what would be **deleted**: accounts, balance snapshots, transactions, refresh runs, and derived rows (merchant
+     enrichment, categories and labels a rule or a model set, payment-match suggestions only automation touched);
+   - which payment matches would be **kept with an evidence snapshot**: paid evidence (with how many were confirmed
+     within a tolerance or replace a manual payment), other match history (reversed, rejected, confirmed but not
+     counting), and suggestions you had acted on, which are closed as rejected; and how many occurrences they belong to;
+   - which of **your decisions** on the purged facts would be **removed**: merchant decisions, categories and labels you
+     set, accounts in your buckets;
+   - what would **change**: pending decision suggestions become superseded, open alerts about the connection are
+     resolved.
+
+   Exit status 0 means it can be purged, 1 that it would be refused.
+5. **Purge**: `ledger purge connection --confirm <connection-id> <connection-id>` (the id twice, on purpose). It writes
+   the backup, then does everything in one transaction with the audit entry `bank_connection.purged`, which records
+   the counts (never an account, a description or an amount).
+
+**Paid history stays paid.** Every payment match on a purged transaction that is not a machine suggestion is kept,
+detached from the transaction, with a minimal snapshot: the transaction's amount and currency, its booking date, the
+provider, whether it counted as money moved, and "bank evidence purged on <UTC date>". The description, counterparty
+and provider identifiers are not kept. The occurrence keeps its payment status; the monthly view, the outlook and the
+match list show it as paid with the purged-evidence note. Such a match can no longer be unmatched, corrected or reversed.
+Your merchant decisions, categories, labels and bucket memberships on the purged transactions and accounts are removed
+with them. One account cannot be purged on its own, and there is no API endpoint or MCP tool for this. After a purge the
+outlook no longer shows the purged accounts' balances; commitments, occurrences, their payment status and manual
+payments are unchanged, and the audit log keeps its entries. No Pulse event is published.
+
 ## File permissions
 
 - `ledger serve` creates the database directory with mode `0700` and the database, lock file and backups with `0600`. SQLite gives the `-wal` and `-shm` files the database's mode.
