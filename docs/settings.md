@@ -308,7 +308,7 @@ exists for the API (version 1 until first written), follows the rules above (mer
   never values); a reset is `settings.reset`.
 - **Live.** After a write commits the decision service is rebuilt from the new settings: the next question uses the new route,
   limits and key, and work in flight finishes with the instance it started with. A task that names a provider with no
-  adapter in this build (TypeSafe today; OpenRouter, OpenAI and Anthropic are built in) is refused at write time: 400
+  adapter in this build (all four known providers are built in; an adapter is used only when its key is set) is refused at write time: 400
   `validation_failed` naming `decisions.tasks.<task>.provider` (or `.fallback`). If the rebuild still fails (a stored key
   that does not open: `secret_unreadable`, or `provider_unavailable` for a stored row written around the API) the write
   stays and the object reports `apply_state: failed` with the code; no previous instance is kept, so no task runs until it

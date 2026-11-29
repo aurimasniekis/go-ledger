@@ -17,6 +17,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/providers/anthropic"
 	"github.com/aurimasniekis/go-ledger/internal/providers/openai"
 	"github.com/aurimasniekis/go-ledger/internal/providers/openrouter"
+	"github.com/aurimasniekis/go-ledger/internal/providers/typesafe"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
@@ -25,7 +26,7 @@ import (
 
 // decisionAdapters are the decision-provider adapters built into this
 // version (internal/providers): OpenAI (L3), Anthropic (L4) and OpenRouter
-// (L2). TypeSafe is task L5. An adapter is left out when its key is
+// (L2) and TypeSafe (L5, decide tasks only, off unless selected). An adapter is left out when its key is
 // unset, so a task that uses it fails the configuration check with the key
 // named, never silently.
 var decisionAdapters = func(cfg config.Decisions) []decisions.Provider {
@@ -37,6 +38,9 @@ var decisionAdapters = func(cfg config.Decisions) []decisions.Provider {
 		out = append(out, p)
 	}
 	if p := openRouterAdapter(cfg); p != nil {
+		out = append(out, p)
+	}
+	if p := typeSafeAdapter(cfg); p != nil {
 		out = append(out, p)
 	}
 	return out
@@ -81,6 +85,26 @@ func openRouterAdapter(cfg config.Decisions) decisions.Provider {
 	return p
 }
 
+// typeSafeKey is the one place the TypeSafe key is looked up, like
+// openRouterKey.
+func typeSafeKey(cfg config.Decisions) typesafe.KeyFunc {
+	return func(context.Context) (string, error) { return cfg.APIKey("typesafe"), nil }
+}
+
+// typeSafeAdapter is built only when a key is set; the adapter is used only
+// when an operator selects it for a task and grants consent.
+func typeSafeAdapter(cfg config.Decisions) decisions.Provider {
+	key := typeSafeKey(cfg)
+	if k, err := key(context.Background()); err != nil || k == "" {
+		return nil
+	}
+	p, err := typesafe.New(typesafe.Options{Key: key})
+	if err != nil {
+		return nil
+	}
+	return p
+}
+
 // anthropicKey is the one place the Anthropic key is looked up, like
 // openAIKey.
 func anthropicKey(cfg config.Decisions) func() string {
@@ -100,8 +124,8 @@ func anthropicAdapter(cfg config.Decisions) decisions.Provider {
 }
 
 // builtInDecisionProviders names the providers this binary has an adapter
-// for, whether or not a key is set (TypeSafe is task L5 and has none).
-var builtInDecisionProviders = []string{"openrouter", "openai", "anthropic"}
+// for, whether or not a key is set.
+var builtInDecisionProviders = []string{"openrouter", "openai", "anthropic", "typesafe"}
 
 // builtInDecisionDescriptors are the descriptors of the built-in adapters.
 func builtInDecisionDescriptors() []decisions.Descriptor {

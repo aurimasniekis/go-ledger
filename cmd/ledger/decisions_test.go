@@ -20,6 +20,20 @@ func noAdapters(t *testing.T) {
 	decisionAdapters = func(config.Decisions) []decisions.Provider { return nil }
 }
 
+// TestTypeSafeAdapterNeedsAKey: the TypeSafe adapter is built only when a key is
+// set (it is off by default), and serves decide tasks only.
+func TestTypeSafeAdapterNeedsAKey(t *testing.T) {
+	var cfg config.Decisions
+	if got := decisionAdapters(cfg); len(got) != 0 {
+		t.Fatalf("adapter built without a key: %v", got)
+	}
+	cfg.Providers.TypeSafe.APIKey = "SENTINEL-KEY"
+	got := decisionAdapters(cfg)
+	if len(got) != 1 || got[0].Descriptor().Name != "typesafe" || got[0].Descriptor().Supports(decisions.Generate) {
+		t.Fatalf("got %v", got)
+	}
+}
+
 func TestAnthropicAdapterNeedsAKey(t *testing.T) {
 	var cfg config.Decisions
 	if got := decisionAdapters(cfg); len(got) != 0 {
