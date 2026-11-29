@@ -375,7 +375,7 @@ func registerOIDC(s *Server, svc *auth.Service, src OIDCSource) {
 				redirect(w, r, withQuery(t.ReturnTo, "oidc", "linked"))
 			}
 		case oidc.ModeReauth:
-			_, err := svc.ReauthenticateOIDC(r.Context(), t.UserID, t.SessionID, ident)
+			_, err := svc.ReauthenticateOIDC(r.Context(), t.UserID, t.SessionID, ident, t.CreatedAt)
 			switch {
 			case errors.Is(err, auth.ErrOIDCIdentityMismatch):
 				back(oidcErrMismatch)

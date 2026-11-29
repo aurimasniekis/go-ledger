@@ -369,6 +369,14 @@ Choices of the S5 implementation (the `auth` and `oidc` groups live, point 19a) 
   commit-time re-check. Limit 1 of the check (a sign-in made with the old credentials still counted) is thereby
   enforced, not advice. Remaining limit: credentials set through the environment or file carry no stamp, and a token's
   owner who authenticated after the change on any session counts, not necessarily this very request's operator.
+- **Re-authentication at the rotation boundary (R200c, S5g).** `ReauthenticateOIDC` records the authentication at the
+  OIDC transaction's `CreatedAt` (the start of the flow), not at its completion, so a re-authentication that began on
+  the old client before a credential write and finished after it is earlier than the stamp and is no proof. Equal
+  timestamps are not "later" (tested for a session and a token), and `DELETE /settings/oidc` moves the stamp (tested).
+  The guard's refusal names `auth.password.enabled` once; further problems with the same field extend its message.
+  Audit events (`auth.reauthenticated`, `auth.reauthentication_failed`) keep the completion time so the log stays in
+  order; only the session's `authenticated_at` takes the flow's start. A `reauth_window` shorter than a flow therefore
+  means the next sensitive write asks again.
 - **Open question (for the operator).** None remains for tokens: they are judged by the owner's link and latest OIDC
   authentication.
 
