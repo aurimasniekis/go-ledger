@@ -70,14 +70,14 @@ type Auth struct {
 
 // AuthPassword configures the password policy.
 type AuthPassword struct {
-	Enabled   bool `cfg:"enabled" default:"true" desc:"Allow signing in with a username and password. false refuses password sign-in and password re-authentication for everyone (403 password_sign_in_disabled) and sends the sign-in page to single sign-on; it needs auth.oidc.enabled. Linking an OIDC identity never turns password sign-in off by itself. If the identity provider is unavailable while this is false, the host can issue a one-time sign-in with ledger auth recovery-sign-in (docs/oidc.md)."`
+	Enabled   bool `cfg:"enabled" default:"true" desc:"Allow signing in with a username and password. false refuses password sign-in and password re-authentication for everyone (403 password_sign_in_disabled) and sends the sign-in page to single sign-on; it needs auth.oidc.enabled. Linking an OIDC identity never turns password sign-in off by itself. If the identity provider is unavailable while this is false, the host can issue a one-time sign-in with ledger auth recovery-sign-in (docs/oidc.md). Through the settings API, false is accepted only while single sign-on is usable by the person writing it: a linked identity (or provisioning), a recent single sign-on behind the write and a provider that answers discovery."`
 	MinLength int  `cfg:"min_length" default:"12" desc:"Minimum password length in bytes (1 to 1024). Length is the only rule: there are no composition rules."`
 }
 
 // AuthSession configures sign-in sessions.
 type AuthSession struct {
 	IdleTimeout     time.Duration `cfg:"idle_timeout" default:"30m" desc:"A session not used for this long ends. Must not exceed the absolute timeout."`
-	AbsoluteTimeout time.Duration `cfg:"absolute_timeout" default:"12h" desc:"A session ends this long after sign-in, however much it is used."`
+	AbsoluteTimeout time.Duration `cfg:"absolute_timeout" default:"12h" desc:"A session ends this long after sign-in, however much it is used. Shortened while the server runs, it ends sessions that are already older; lengthened, it never extends a session past the expiry it was issued with."`
 	ReauthWindow    time.Duration `cfg:"reauth_window" default:"10m" desc:"How long a password check counts as recent for sensitive actions (credential changes, token creation, user management). After it, the user confirms their password again."`
 }
 

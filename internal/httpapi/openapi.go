@@ -113,8 +113,10 @@ type Deps struct {
 	Auth *auth.Service
 	// Tokens is API tokens.
 	Tokens *tokens.Service
-	// OIDC is single sign-on (ADR-0033); nil when it is not configured.
-	OIDC *OIDCDeps
+	// OIDC is single sign-on (ADR-0033), read for each request (a
+	// [LiveOIDC] changes with the oidc settings group); nil when it is not
+	// configured.
+	OIDC OIDCSource
 	// MCP serves POST /mcp (internal/mcpserver); nil means MCP is turned off.
 	MCP http.Handler
 	// Banks reads stored bank facts for the outlook (ADR-0044); nil means no

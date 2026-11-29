@@ -75,6 +75,13 @@ const (
 	// carry reclassify: true (ADR-0066 point 6a; raised by the reporting-group
 	// task S3).
 	CodeReclassificationRequired Code = "reclassification_required"
+	// CodePasswordsRequiredForCredentialChange: 409, a write changes the
+	// single-sign-on client credentials (client_id, client_secret,
+	// redirect_url or scopes) while password sign-in is disabled: enable
+	// password sign-in first. The provider cannot confirm the credentials
+	// before the commit, so a wrong one could lock everyone out (ADR-0066
+	// point 19a).
+	CodePasswordsRequiredForCredentialChange Code = "passwords_required_for_credential_change"
 )
 
 // SettingsService is what the settings routes need from the runtime settings
@@ -193,7 +200,17 @@ func settingsError(err error) error {
 	var pe *reg.PinnedError
 	var ue *reg.SecretUnreadableError
 	var re *reg.ReclassificationError
+	var fe *reg.RefusalError
 	switch {
+	case errors.As(err, &fe):
+		e := &Error{Status: http.StatusConflict, Code: Code(fe.Code), Message: fe.Message}
+		for _, f := range fe.Fields {
+			e.Errors = append(e.Errors, FieldDetail{Field: f.Field, Message: f.Message})
+		}
+		if len(e.Errors) > 0 {
+			e.Field = e.Errors[0].Field
+		}
+		return e
 	case errors.As(err, &re):
 		return &Error{Status: http.StatusConflict, Code: CodeReclassificationRequired, Message: re.Error(), Field: re.Key,
 			Reclassification: &Reclassification{Key: re.Key, Current: re.Current, Resulting: re.Resulting}}
@@ -462,6 +479,10 @@ func registerSettings(s *Server, svc SettingsService) {
 				unavailable(w, r)
 				return
 			}
+			// The guards of a group (the usable single sign-on check of auth and
+			// oidc, ADR-0066 point 19a) judge the write by who asks.
+			p := principal(r)
+			opts.Principal = &p
 			snap, err := svc.Update(r.Context(), actor(r), g.Name, expected, patch, opts)
 			if err != nil {
 				fail(w, r, g, err)
@@ -518,6 +539,8 @@ func registerSettings(s *Server, svc SettingsService) {
 				unavailable(w, r)
 				return
 			}
+			p := principal(r)
+			opts.Principal = &p
 			// A reset that removes a stored sensitive member or secret is a
 			// sensitive write; one that removes only ordinary members is not
 			// (ADR-0066 point 19). The check runs on the stored state the reset

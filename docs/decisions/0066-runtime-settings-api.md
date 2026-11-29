@@ -103,7 +103,7 @@ This ADR decides which settings move into the database and the API, how they com
    - A singleton or keyed object **always exists** for the API: Terraform creates it by reading it and patching (adopt), and imports it by its group name. Its `setting_groups` row is created on first write. Until then `GET` synthesises the representation with `version: 1` from the effective configuration. The first `PATCH` (or `DELETE`) must carry `If-Match: 1`, and the service inserts the row with version 2 inside the write transaction; a concurrent first write loses on the unique `name` and gets 409 `version_conflict`. `DELETE` without a row changes nothing and keeps version 1.
    - **Write-only secrets**: a member such as `client_secret` is `writeOnly: true` in OpenAPI 3.1 and is never returned. Its read-only companions are `client_secret_set` (bool), `client_secret_set_at` and `client_secret_source` (`api`, `environment`, `dotenv`, `file`, or absent). Writing `null` clears a stored secret. A secret's value is never compared, hashed into a response or echoed in an error.
    - `GET /api/v1/settings` lists the groups with version, `updated_at` and whether anything is pinned. `GET /api/v1/settings/deployment` (grant `settings:read`) returns the deployment settings of point 2 with their sources; secrets as `set`/`unset` only. It is the read-only view Terraform and the UI use for them.
-   - Errors: field problems are 400 `validation_failed` with per-field errors using the configuration key names; a combination that breaks a cross-field rule (for example `password.enabled=false` without usable OIDC, point 19a) names every field involved. New codes: `setting_pinned` (409), `secret_unreadable` (409, point 12) and `reclassification_required` (409, point 6a).
+   - Errors: field problems are 400 `validation_failed` with per-field errors using the configuration key names; a combination that breaks a cross-field rule (for example `password.enabled=false` without usable OIDC, point 19a) names every field involved. New codes: `setting_pinned` (409), `secret_unreadable` (409, point 12) and `reclassification_required` (409, point 6a); S5 added `passwords_required_for_credential_change` (409, point 19a).
    - Access is declared, not hidden in handlers. Today the root-token rule is a hand-written call (`refuseUnlessRootToken`, `internal/httpapi/users.go`) and the OpenAPI parity check in `internal/httpapi/openapi.go` compares only `x-ledger-access`, `x-ledger-recent-auth` and `x-ledger-during-enrollment` with the route. S2 adds the declarative mode of point 19 and its `x-ledger-root-token` extension to that check.
 
 ### 5. One validation, one effective configuration
@@ -136,12 +136,15 @@ This ADR decides which settings move into the database and the API, how they com
     - **Mechanism (S2).** `Access` gains a declarative root-token mode next to `WithRecentAuth`, checked before the handler runs, with the same test as `refuseUnlessRootToken` (a token principal without `CanCreateTokens`). Routes whose every write is sensitive declare it, and their OpenAPI operation carries `x-ledger-root-token: true`. Routes where only some members are sensitive (`banking`, `rates`, rules) declare `x-ledger-root-token: members` with `x-ledger-sensitive-members` listing them, and the handler applies the same check when a patch names one. The same member rule applies to a `DELETE` of such a group: a `DELETE` that resets a stored sensitive member (for example a stored `redirect_url` or `base_url`) is a sensitive write, needs the root token or recent sign-in like any other, and is not available through MCP (point 25); a `DELETE` that resets only non-sensitive members is an ordinary write. Recent authentication follows the same member rule as the root token on these routes. Because the requirement depends on the request, `x-ledger-recent-auth` is false on mixed routes, and `x-ledger-sensitive-members` covers both checks (root token and recent authentication). The OpenAPI parity test in `internal/httpapi/openapi.go` gains both extensions and compares them with the route's declared access and the settings registry. The existing conditional call sites (`users.go`, `sessions.go`) stay as they are.
     - **Sequencing.** Until S2 lands, the generic PATCH and DELETE of S1 refuse every sensitive member as not writable (400 `validation_failed`, "not writable through the API yet"), with a test. So no sensitive group becomes writable without its gate.
 
-19a. **No lock-out.** `internal/config/validate_oidc.go` only checks that `auth.password.enabled=false` comes with `auth.oidc.enabled=true`, and that is configuration alone: with provisioning off and nobody linked, nobody can sign in. An API write that leaves password sign-in disabled (S5) is accepted only when OIDC is **usable**:
+19a. **No lock-out.** `internal/config/validate_oidc.go` only checks that `auth.password.enabled=false` comes with `auth.oidc.enabled=true`, and that is configuration alone: with provisioning off and nobody linked, nobody can sign in. An API write that turns password sign-in off, or that changes the effective single sign-on (enabled, issuer, client credentials, provisioning) while it is off (S5; scope amended 2026-11-28 by control decision C-S5-guard-scope), is accepted only when OIDC is **usable**:
     - the effective `oidc` group is enabled and passes validation;
-    - the acting person has an OIDC identity linked for the effective issuer, or `auth.oidc.provisioning.enabled` is true (a token acts as its owning user);
+    - the acting person has an OIDC identity linked for the effective issuer (a token acts as its owning user). Provisioning does **not** count (amended 2026-11-28, control decision C-S5-19a-provisioning, from review R200 F1): it gives an unknown identity a new read-only account, so an administrator who moved single sign-on to an issuer they are not linked for would keep no administration rights;
     - discovery against the effective issuer succeeds, inside the request, before the commit;
     - and from a session, the recent authentication behind the write is an OIDC sign-in, not a password check. The password that is about to be disabled cannot authorise its own removal when nothing else would be left. Today `sessions.method` records only how a session started. Two routes re-authenticate: `POST /auth/reauthenticate` (a password check) and `POST /auth/oidc/reauthenticate` (ADR-0033; `Service.ReauthenticateOIDC` calls `store.MarkAuthenticated`, which records the method only in the audit detail, not on the session). S5 stores the method in `MarkAuthenticated` for sign-in, password re-authentication and OIDC re-authentication, so the lock-out check accepts a recent `oidc` sign-in or an OIDC re-authentication, and nothing else.
+    - **Proof after a credential change** (amended 2026-11-29, control decision C-S5-rotation-proof, from review R200b F-A): a write through the API that changes a credential member stamps the `oidc` group with the time and the keys (`settings` table, key `credentials_changed:oidc`, written in the write's transaction; internal, in no representation). A later write that turns password sign-in off, or changes the effective single sign-on while it is off, needs an OIDC authentication by the caller later than that stamp: a session's own authentication time (it must already be an OIDC one), or for a token the latest OIDC-authenticated session of its owner (`sessions.authenticated_method = 'oidc'`). Otherwise 400 naming `auth.password.enabled` and the changed keys. The rotation's step "sign in with the new credentials" is therefore enforced, not advice; it is checked again inside the write transaction. Credentials changed outside the API carry no stamp.
     - A write that fails any of these is 400 `validation_failed` naming the fields involved. The environment break-glass (point 7) and `ledger auth recovery-sign-in` stay the way back.
+    - Writes that cannot change who can sign in (timeouts, limits, `require_2fa`, the provider's display name, the clock skew) are not checked, so an outage of the provider does not block them, and turning password sign-in back on is never checked (C-S5-guard-scope).
+    - **Client credentials** (amended 2026-11-28, control decision C-S5-credentials, from review R200 F2): discovery cannot tell whether the provider accepts `client_id`, `client_secret`, `redirect_url` or `scopes`, so while password sign-in is off a write that changes any of them is refused with 409 `passwords_required_for_credential_change` (naming the keys). Only a write that leaves password sign-in on escapes it; `password.enabled` is in the `auth` group and the credentials in `oidc`, so in practice the rotation is: turn password sign-in on, change the credentials, sign in or re-authenticate with single sign-on to check them, then turn password sign-in off (which runs this check). This is the known limit of the check: it proves the provider answers, not that it accepts the client.
 20. **Audit** (ADR-0025, same transaction as the change): `settings.updated` and `settings.reset` (group, field names), `integration_secret.set`, `integration_secret.cleared` (owner, secret name) and `integration_secret.resealed` (count), `bank_application.created`, `.updated`, `.deleted` (name, mode, field names), `decision_provider.updated`, `decision_task.updated` (field names), the existing `decision_consent.granted`/`revoked`, `rule.created`, `.updated`, `.archived`, `.deleted`. Details carry names, never values (a value may be a URL with a token in it, or a secret). The existing `settings.reporting_timezone_changed` keeps its from/to, is still raised with actor `system` when configuration changes the zone at startup, and is now also raised with the person's or token's identity for an API reclassification (point 6a). Token writes are also covered by `token.write_used`.
 21. There is no separate revision table: the audit log keeps who changed which fields when. Control accepted this. A value history would be a later addition (it needs a rule for which values may be kept).
 
@@ -280,7 +283,6 @@ Choices of the S3 implementation where the text above left room:
 - **Per-operation zone.** `calendar.ZoneFunc` is the seam: the payment, match and deferral stores take one (`WithZoneFunc`), `httpapi.Deps.Zone` is one, and each API request pins the zone in force when it starts into its context (`calendar.WithZone`), which the stores prefer. The outlook takes its zone and "today" from that pin; an automatic matching run after a bank refresh and an alert-detection pass each pin the zone they start with. "Today" of the other API routes and of the matching engine is read from the zone in force when it is asked, at the start of the operation.
 - **Currency live too** (control decision C-S3-currency). `reporting.currency` is read per request by the outlook (default converted currency) and `GET /rates/status`. The rate refresh job is built whenever `rates.enabled`, asks `fx.RefreshJob.TargetFunc` for its target at the start of every cycle, stays idle (fetching nothing, refusing a manual refresh) while no currency is set, and is woken by `Retarget` when the currency changes. `refresh_available` in the rates status is true only while a currency is set. `TargetFunc` is the seam S4 reuses.
 
-
 ## Implementation notes (S4)
 
 - **`rates` is rebuilt whole.** `ratesLive` (cmd/ledger/rates.go) holds the current `fx.Service` and `fx.RefreshJob`; a write builds
@@ -301,6 +303,74 @@ Choices of the S3 implementation where the text above left room:
   A write is applied only when the key opens (`failed`, `secret_unreadable`); nothing falls back to another source.
 - **Open question (not decided here):** whether a failed apply of the `rates` group should keep the previous service (as now)
   or fall back to cache-only. Kept: previous service, group shown as `failed`.
+
+## Implementation notes (S5)
+
+Choices of the S5 implementation (the `auth` and `oidc` groups live, point 19a) where the text above left room:
+
+- **Live policy.** `auth.Service` keeps its policy behind an atomic pointer and gains `Apply`; every operation reads the
+  policy in force when it needs it. The sign-in limiters take a new limit in place (`Limiter.SetLimit`) and keep the
+  failures already counted. A session's expiry is the earlier of its issued expiry and its creation plus the absolute
+  timeout in force, so a shorter timeout ends older sessions and a longer one extends none (point 16); the session list and
+  `GET /auth/session` show that effective expiry.
+- **Single sign-on rebuilt.** The HTTP layer reads single sign-on per request from a live source (`httpapi.LiveOIDC`). The
+  `oidc` applier rebuilds it from the snapshot, reading the client secret through `Snapshot.Secret`, and hands over the
+  pending sign-in transactions and the start limit, so a change that keeps the provider does not break a sign-in in
+  progress. It then fetches the discovery document once (at most 10 s): a failure leaves the write stored, single sign-on
+  running with the new values (the previous instance is not kept, point 17) and `apply_state` `failed` with
+  `discovery_failed`. Other codes: `secret_unreadable` (single sign-on off), `oidc_invalid`, `auth_invalid`.
+- **Unreadable secret (C-S2-unreadable).** Serve still starts with single sign-on off; writing the secret again through the
+  API runs the applier, which turns single sign-on back on without a restart (tested).
+- **The S2 known limit is resolved.** `config.Options.Defer` lets `ledger serve`, the host commands and `ledger config
+  check` keep the validation problems of runtime keys (registry members) until the stored layer is read; the whole
+  configuration is then validated with it, as before. So OIDC enabled by the environment with the client secret stored
+  only through the API starts. A runtime key that neither the configuration nor the stored layer completes is reported
+  after the database opens ("invalid configuration"), not before. Values that do not parse, and deployment keys, still
+  fail at load.
+- **Host commands read the stored layer.** `ledger auth set-password`, `reset-2fa`, `recovery-sign-in` and
+  `unlink-oidc` build the sign-in policy from the effective configuration (stored layer included; the configuration
+  alone when the stored layer is invalid), so the recovery link uses the effective redirect URL and the way back works when
+  single sign-on is configured only through the API.
+- **Latest authentication method (19a).** Migration `0035_session_auth_method` adds `sessions.authenticated_method`
+  (existing rows copy `method`). Sign-in writes it with the session; `MarkAuthenticated` takes the method and writes it
+  next to `authenticated_at` for password and OIDC re-authentication. The principal carries it (`AuthMethod`).
+- **The check (19a) is a write guard.** `settings.Service.Guard` registers a check per group that runs for a write that
+  changes something, on a dry run from the snapshot, **before** the write transaction opens (discovery is a network round
+  trip, and SQLite's single writer must not wait on it), with the service's writes held. The transaction decides the write
+  again and refuses it as a version conflict if the configuration differs from what the guard approved. The API passes the
+  request's principal (`WriteOptions.Principal`). The `auth`/`oidc` guard applies to a write that turns password
+  sign-in off, or that changes `enabled`, `issuer`, the client credentials or `provisioning` while it is off: first a
+  change of `client_id`, `client_secret` (`WriteContext.Changed`: a secret is never compared), `redirect_url` or
+  `scopes` is 409 `passwords_required_for_credential_change` (`settings.RefusalError`); then oidc enabled with a
+  readable client secret; the caller's user (a token's owner) linked for the effective issuer (provisioning does not
+  count); from a session, `AuthMethod` `oidc` and recent (a recovery sign-in does not count); then discovery
+  (`oidc.Client.Discover`, at most 10 s, not cached). Failures are 400 `validation_failed` naming
+  `auth.password.enabled` plus `auth.oidc.issuer`, `auth.oidc.enabled` or `auth.oidc.client_secret` as involved;
+  discovery is tried only when every other condition holds. Host commands are not guarded (the host is the way back).
+- **Re-checked at the commit (review R200 F4).** The service runs every guard a second time inside the write transaction
+  (`WriteContext.InTx`), after deciding the write again; the `auth`/`oidc` guard then reads the caller's link again
+  (no discovery). SQLite's single writer is held, so nothing can remove the link between that read and the commit. The
+  other order is closed by a lock: `auth.Service.SetPolicyLock` makes a user's own unlink (`DELETE
+  /auth/oidc/link`) run under `settings.Service.Exclusive` (the settings writes held) and read whether password
+  sign-in is enabled from the snapshot in force there, which is the stored policy, instead of the policy in memory. The
+  host unlink is not locked (the host is the way back).
+- **Pending sign-ins** survive a rebuild of single sign-on that keeps the issuer and client ID, and are dropped when
+  either changes (C-S5-guard-scope); the sign-in start limit is always kept.
+- **Host commands warn** (review R200 F5): `backup`, `restore`, `auth set-password`, `reset-2fa`,
+  `recovery-sign-in` and `unlink-oidc` print the runtime settings the configuration alone leaves invalid (key and
+  the loader's message, never a value) as a warning on stderr, only when the effective configuration, the stored layer
+  included, still fails (R200b F-C): a stored layer that completes them silences it.
+- **Proof after a credential change (R200b F-A).** A write that changes a credential member (`Member.Credential`:
+  `client_id`, `client_secret`, `redirect_url`, `scopes`) sets `Change.CredentialKeys`; the store writes
+  `credentials_changed:oidc` (changed keys, time) into the `settings` table in the write's transaction
+  (`settings.StampStore`, `Service.CredentialStamp`). The guard compares it with the session's `AuthTime` (already an
+  `oidc` authentication) or, for a token, `auth.Service.LatestOIDCAuthentication` of its owner
+  (`Store.LatestAuthentication`, over `sessions.authenticated_method`), strictly later; the read is repeated in the
+  commit-time re-check. Limit 1 of the check (a sign-in made with the old credentials still counted) is thereby
+  enforced, not advice. Remaining limit: credentials set through the environment or file carry no stamp, and a token's
+  owner who authenticated after the change on any session counts, not necessarily this very request's operator.
+- **Open question (for the operator).** None remains for tokens: they are judged by the owner's link and latest OIDC
+  authentication.
 
 ## Implementation notes (S6)
 

@@ -154,8 +154,23 @@ func TestSessions(t *testing.T) {
 	if err := s.TouchSession(ctx, "01JD3Y4C8V9M2Q7W5R6T0XZBN9", now); err != nil {
 		t.Fatalf("touching a deleted session: %v", err)
 	}
-	if err := s.MarkAuthenticated(ctx, "01JD3Y4C8V9M2Q7W5R6T0XZBN9", now); !errors.Is(err, resource.ErrNotFound) {
+	if err := s.MarkAuthenticated(ctx, "01JD3Y4C8V9M2Q7W5R6T0XZBN9", now, auth.SessionMethodPassword); !errors.Is(err, resource.ErrNotFound) {
 		t.Fatal(err)
+	}
+	// A new session last authenticated the way it started; a
+	// re-authentication records its own method next to its time, and the
+	// way the session started stays (ADR-0066 point 19a).
+	if got, _ := s.SessionByTokenHash(ctx, hexOf('a')); got.Method != auth.SessionMethodPassword || got.AuthMethod != auth.SessionMethodPassword {
+		t.Fatalf("new session: method %q, last %q", got.Method, got.AuthMethod)
+	}
+	if err := s.MarkAuthenticated(ctx, a.ID, now.Add(2*time.Minute), auth.SessionMethodOIDC); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.SessionByTokenHash(ctx, hexOf('a')); got.Method != auth.SessionMethodPassword || got.AuthMethod != auth.SessionMethodOIDC || !got.AuthenticatedAt.Equal(now.Add(2*time.Minute)) {
+		t.Fatalf("after an OIDC re-authentication: %+v", got)
+	}
+	if err := s.MarkAuthenticated(ctx, a.ID, now.Add(3*time.Minute), "telepathy"); err == nil {
+		t.Fatal("an unknown method was stored")
 	}
 	// At now+1h, a has reached its absolute expiry; b (last seen at now+1m)
 	// has been idle since before the cut-off of now+2m.

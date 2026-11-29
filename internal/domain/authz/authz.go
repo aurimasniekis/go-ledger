@@ -330,6 +330,10 @@ type Principal struct {
 	// AuthTime is when the session last checked the user's password (sign-in
 	// or re-authentication), for actions that need recent authentication.
 	AuthTime time.Time
+	// AuthMethod is how the session authenticated at AuthTime: "password",
+	// "oidc" or "recovery" (the sign-in's method, or that of the latest
+	// re-authentication). Empty for API tokens.
+	AuthMethod string
 	// EnrollmentRequired is set for a session principal whose user must
 	// enrol a second factor first (auth.require_2fa, ADR-0030): it may reach
 	// only the enrolment, session and sign-out routes. Never set for API
