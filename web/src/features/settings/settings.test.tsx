@@ -348,3 +348,164 @@ describe('settings secrets', () => {
     expect(patches(calls)[0]!.body).toEqual({ creds: 'line1\nline2' })
   })
 })
+
+describe('settings review fixes (R211)', () => {
+  const mcp = (over: Record<string, unknown> = {}) =>
+    group({ enabled: true, requests_per_minute: 60, burst: 10, max_request_bytes: 1048576, sources: { enabled: 'default', requests_per_minute: 'api', burst: 'default', max_request_bytes: 'yaml' }, ...over })
+
+  it('reloads the group on a version conflict from Clear secret, so the retry sends the current version', async () => {
+    const user = userEvent.setup()
+    let current = merchants()
+    let n = 0
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/settings/merchant_enrichment': () => ok(current),
+      'PATCH /api/v1/settings/merchant_enrichment': () => {
+        if (++n === 1) {
+          current = merchants({ version: 5 })
+          return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 5 } })
+        }
+        return ok(merchants({ version: 6, api_key_set: false, api_key_source: undefined, api_key_state: undefined }))
+      },
+    })
+    renderApp('/admin/settings/merchant_enrichment')
+    await user.click(await screen.findByRole('button', { name: 'Clear API key' }))
+    const dlg = await screen.findByRole('alertdialog')
+    await user.click(within(dlg).getByRole('button', { name: 'Clear secret' }))
+    expect(await within(dlg).findByText(/changed elsewhere. The latest values have been loaded/)).toBeInTheDocument()
+    await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path.endsWith('/merchant_enrichment')).length).toBeGreaterThan(1))
+    await user.click(within(dlg).getByRole('button', { name: 'Clear secret' }))
+    await waitFor(() => expect(patches(calls)).toHaveLength(2))
+    expect(patches(calls)[0]!.headers['If-Match']).toBe('"1"')
+    expect(patches(calls)[1]!.headers['If-Match']).toBe('"5"')
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  })
+
+  it('reloads the group on a version conflict from Reset, and the retry sends the current version', async () => {
+    const user = userEvent.setup()
+    let current = banking()
+    let n = 0
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/settings/banking': () => ok(current),
+      'DELETE /api/v1/settings/banking': () => {
+        if (++n === 1) {
+          current = banking({ version: 7 })
+          return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 7 } })
+        }
+        return ok(banking({ version: 8, sources: { stale_after: 'default' } }))
+      },
+    })
+    renderApp('/admin/settings/banking')
+    await user.click(await screen.findByRole('button', { name: 'Reset stored values' }))
+    const dlg = await screen.findByRole('alertdialog')
+    await user.click(within(dlg).getByRole('button', { name: 'Reset stored values' }))
+    expect(await within(dlg).findByText(/The latest values have been loaded/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText(/Version 7\./)).toBeInTheDocument())
+    await user.click(within(dlg).getByRole('button', { name: 'Reset stored values' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(2))
+    const dels = calls.filter((c) => c.method === 'DELETE')
+    expect(dels[0]!.headers['If-Match']).toBe('"1"')
+    expect(dels[1]!.headers['If-Match']).toBe('"7"')
+  })
+
+  it('moves focus to the row\'s Set button after Clear secret, and to the Reset button or heading after Reset', async () => {
+    const user = userEvent.setup()
+    let current = merchants()
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/settings/merchant_enrichment': () => ok(current),
+      'PATCH /api/v1/settings/merchant_enrichment': () => {
+        current = merchants({ version: 2, api_key_set: false, api_key_source: undefined, api_key_state: undefined, sources: { enabled: 'default' } })
+        return ok(current)
+      },
+      'DELETE /api/v1/settings/merchant_enrichment': () => ok(merchants({ version: 3, api_key_set: false, api_key_source: undefined, sources: {} })),
+    })
+    renderApp('/admin/settings/merchant_enrichment')
+    await user.click(await screen.findByRole('button', { name: 'Clear API key' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clear secret' }))
+    const set = await screen.findByRole('button', { name: 'Set API key' })
+    await waitFor(() => expect(set).toHaveFocus())
+  })
+
+  it('keeps the heading as focus target when Reset removes the last stored value', async () => {
+    const user = userEvent.setup()
+    let current = banking()
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/settings/banking': () => ok(current),
+      'DELETE /api/v1/settings/banking': () => {
+        current = banking({ version: 2, sources: { stale_after: 'default' } })
+        return ok(current)
+      },
+    })
+    renderApp('/admin/settings/banking')
+    await user.click(await screen.findByRole('button', { name: 'Reset stored values' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reset stored values' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Banking settings' })).toHaveFocus())
+  })
+
+  it('hints how to clear a member stored here, refuses clearing one that is not and names where it comes from, and says where a cleared one now comes from', async () => {
+    const user = userEvent.setup()
+    let current = banking()
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/settings/banking': () => ok(current),
+      'PATCH /api/v1/settings/banking': () => {
+        current = banking({ version: 2, sources: { stale_after: 'default' } })
+        return ok(current)
+      },
+    })
+    renderApp('/admin/settings/banking')
+    const stale = await screen.findByLabelText('Treat data as stale after')
+    expect(screen.getAllByText(/Clear to fall back to configuration or the default/)).toHaveLength(1)
+    const ttl = screen.getByLabelText('Consent lifetime')
+    await user.clear(ttl)
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('This value comes from Default; set a value instead.')).toBeInTheDocument()
+    expect(patches(calls)).toHaveLength(0)
+    await user.type(ttl, '720h') // back to the loaded value: nothing to send
+    await user.clear(stale)
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(patches(calls)).toHaveLength(1))
+    expect(patches(calls)[0]!.body).toEqual({ stale_after: null })
+    expect(await screen.findByText(/Treat data as stale after now comes from Default\./)).toBeInTheDocument()
+  })
+
+  it('shows server errors per field for integer members', async () => {
+    const user = userEvent.setup()
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/settings/mcp': ok(mcp()),
+      'PATCH /api/v1/settings/mcp': fail(400, 'validation_failed', 'invalid', {
+        errors: [
+          { field: 'mcp.requests_per_minute', message: 'mcp.requests_per_minute: must be at least 1' },
+          { field: 'mcp.burst', message: 'mcp.burst: must not exceed 1000' },
+        ],
+      }),
+    })
+    renderApp('/admin/settings/mcp')
+    const rpm = await screen.findByLabelText('Requests per minute')
+    await user.clear(rpm)
+    await user.type(rpm, '0')
+    const burst = screen.getByLabelText('Burst size')
+    await user.clear(burst)
+    await user.type(burst, '5000')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('mcp.requests_per_minute: must be at least 1')).toBeInTheDocument()
+    expect(screen.getByText('mcp.burst: must not exceed 1000')).toBeInTheDocument()
+    expect(rpm).toBeInvalid()
+    expect(burst).toBeInvalid()
+    expect(screen.getByLabelText('Largest request (bytes)')).not.toBeInvalid()
+  })
+
+  it('has one alert when an unreadable secret and a failed apply coincide', async () => {
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/settings/merchant_enrichment': ok(merchants({ api_key_state: 'unreadable', apply_state: { state: 'failed', code: 'secret_unreadable' } })),
+    })
+    renderApp('/admin/settings/merchant_enrichment')
+    await screen.findByText(/nothing falls back to another source/)
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+})

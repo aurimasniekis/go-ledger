@@ -349,3 +349,10 @@ sign-on and alert groups are not part of these screens.
   to repair it; set, replace and clear go through a dialog or a confirmation, and the value is never shown, cached or announced.
 - A change of the **reporting zone** always asks for an explicit reclassification confirmation first (and again if the server asks).
 - Sensitive writes ask for a password again through the usual re-authentication prompt.
+- A member stored through the API shows "Clear to fall back to configuration or the default"; after a save that cleared it the status says
+  which source it now comes from. Clearing a value that is not stored here is refused on the screen, naming its source. A **boolean**
+  stored through the API has no cleared state (a checkbox is only on or off): it is un-stored only by a **group reset**, which also removes the
+  other stored values and secrets of the group.
+- Clear secret and reset, like any save, send the version the screen read. On a version conflict the latest values are loaded, the dialog
+  stays open saying so, and the retry sends the current version. When a dialog closes, focus moves to the secret's Set button, the page heading
+  or the save status, never to the page body.

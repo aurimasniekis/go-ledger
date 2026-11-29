@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError, splitErrors } from '@/lib/api'
@@ -47,7 +47,7 @@ function buildPatch(def: GroupDef, g: SettingsGroup, draft: Draft) {
     if (text.trim() === '') {
       // Clearing removes the stored value; a value that is not stored here has nothing to remove.
       if (g.sources[m.name] === 'api') patch[m.name] = null
-      else errors[m.name] = 'Enter a value. Only a value stored here can be cleared.'
+      else errors[m.name] = `This value comes from ${g.sources[m.name] ? SOURCE_LABEL[g.sources[m.name]!] : 'configuration or the default'}; set a value instead.`
     } else if (m.kind === 'int') {
       if (/^\d+$/.test(text)) patch[m.name] = Number(text)
       else errors[m.name] = 'Enter a whole number.'
@@ -77,7 +77,7 @@ function GroupPage({ def }: { def: GroupDef }) {
       <nav aria-label="Breadcrumb" className="text-sm">
         <Link to="/admin/settings" className="underline">Settings</Link>
       </nav>
-      <h1 id="settings-title" className="text-2xl font-semibold">{def.title} settings</h1>
+      <h1 id="settings-title" tabIndex={-1} className="text-2xl font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{def.title} settings</h1>
       <p className="text-sm text-muted-foreground">{def.summary}</p>
       <QueryState query={q} label={`${def.title.toLowerCase()} settings`}>{(g) => <GroupForm def={def} g={g} />}</QueryState>
     </section>
@@ -95,6 +95,26 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   const [secretFor, setSecretFor] = useState<MemberDef | null>(null)
   const [clearing, setClearing] = useState<MemberDef | null>(null)
   const [resetting, setResetting] = useState(false)
+  /** The members the last save cleared, to say where each one now comes from. */
+  const [cleared, setCleared] = useState<string[]>([])
+  const zoneConfirmed = useRef(false)
+  /** Set once a Clear or Reset succeeded: only then did the action take away what opened its dialog. */
+  const clearedSecret = useRef<string | null>(null)
+  const resetDone = useRef(false)
+  const statusRef = useRef<HTMLSpanElement>(null)
+  const staleConflict = (e: unknown) => {
+    // A conflict means the loaded version is old: reload it, so the retry sends the current If-Match.
+    if (!isVersionConflict(e)) throw e
+    void qc.invalidateQueries({ queryKey: groupKey(def.name) })
+    throw new Error('These settings were changed elsewhere. The latest values have been loaded; try again.')
+  }
+  /** Where focus goes when a dialog closes after an action removed what opened it: never a disabled button or the page body. */
+  const focusAfter = (e: Event, target: () => HTMLElement | null | undefined) => {
+    const el = target() ?? document.getElementById('settings-title')
+    if (!el) return
+    e.preventDefault()
+    el.focus()
+  }
 
   const save = useOptimisticSave<PatchVars, SettingsGroup, SettingsGroup>({
     queryKey: groupKey(def.name),
@@ -131,6 +151,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
     setLocal(errors)
     if (Object.keys(errors).length > 0 || Object.keys(patch).length === 0) return
     const vars: PatchVars = { version: g.version, patch }
+    setCleared(Object.keys(patch).filter((k) => patch[k] === null))
     if (def.name === 'reporting' && 'timezone' in patch) {
       setAsking({ vars, from: String(g.timezone ?? ''), to: patch.timezone === null ? 'the zone captured at the first start' : String(patch.timezone) })
       return
@@ -139,8 +160,10 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   }
   const confirmZone = (vars: PatchVars) => {
     setAsking(null)
+    zoneConfirmed.current = true
     save.save({ ...vars, reclassify: true })
   }
+  const firstUnreadable = def.members.find((m) => isSecret(m) && secretInfo(g, m).state === 'unreadable')?.name
   const storedAny = def.members.some((m) => (isSecret(m) ? secretInfo(g, m).source === 'api' : g.sources[m.name] === 'api'))
   const pending = save.phase === 'pending'
 
@@ -177,7 +200,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
         <FormError message={formMessage} />
         {def.members.map((m) =>
           isSecret(m) ? (
-            <SecretRow key={m.name} m={m} g={g} canWrite={canWrite} onSet={() => setSecretFor(m)} onClear={() => setClearing(m)} />
+            <SecretRow key={m.name} m={m} g={g} canWrite={canWrite} alert={g.apply_state.state !== 'failed' && m.name === firstUnreadable} onSet={() => setSecretFor(m)} onClear={() => setClearing(m)} />
           ) : (
             <MemberField
               key={m.name}
@@ -201,10 +224,19 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
             <Button type="button" variant="outline" disabled={!dirty || pending} onClick={() => { setDraft({}); setLocal({}); save.discard() }}>
               Discard changes
             </Button>
-            <span role="status" className="flex items-center gap-2 text-sm">
+            <span ref={statusRef} tabIndex={-1} role="status" className="flex items-center gap-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               {pending && <StatusBadge status="pending" />}
               {save.phase === 'failed' && !ask && <StatusBadge status="save_failed" />}
-              {save.phase === 'saved' && !dirty && <span>Saved.</span>}
+              {save.phase === 'saved' && !dirty && (
+                <span>
+                  Saved.
+                  {cleared.map((n) => {
+                    const m = def.members.find((x) => x.name === n)
+                    const src = g.sources[n]
+                    return m && src ? ` ${m.label} now comes from ${SOURCE_LABEL[src]}.` : ''
+                  })}
+                </span>
+              )}
               {dirty && save.phase !== 'pending' && <span className="text-muted-foreground">Unsaved changes.</span>}
             </span>
           </div>
@@ -213,7 +245,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
 
       {canWrite && storedAny && (
         <div className="space-y-1 border-t border-border pt-3">
-          <Button variant="outline" onClick={() => setResetting(true)}>Reset stored values</Button>
+          <Button variant="outline" data-reset-button onClick={() => setResetting(true)}>Reset stored values</Button>
           <p className="text-xs text-muted-foreground">Removes every value and secret stored here. Values set by configuration are kept and the rest fall back to configuration or the defaults.</p>
         </div>
       )}
@@ -222,6 +254,11 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
         open={asking !== null || ask !== undefined}
         from={asking?.from ?? ask?.current ?? ''}
         to={asking?.to ?? ask?.resulting ?? ''}
+        onCloseAutoFocus={(e) => {
+          if (!zoneConfirmed.current) return // cancelled: focus goes back to where it was, the form is unchanged
+          zoneConfirmed.current = false
+          focusAfter(e, () => statusRef.current)
+        }}
         onCancel={() => {
           setAsking(null)
           save.discard()
@@ -238,8 +275,20 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
         title={`Clear ${clearing?.label ?? 'the secret'}?`}
         description="The stored secret is removed. The feature that uses it stops working until you set a new one."
         confirmLabel="Clear secret"
+        onCloseAutoFocus={(e) => {
+          // The Clear button is gone once the secret is unset: its row's Set button takes focus. After a cancel the opener is still there and keeps it.
+          const name = clearedSecret.current
+          clearedSecret.current = null
+          if (name) focusAfter(e, () => document.querySelector<HTMLElement>(`[data-secret-row="${name}"] button`))
+        }}
         onConfirm={async () => {
-          const s = await patchGroup(def.name, { version: g.version, patch: { [clearing!.name]: null } })
+          let s: SettingsGroup
+          try {
+            s = await patchGroup(def.name, { version: g.version, patch: { [clearing!.name]: null } })
+          } catch (e) {
+            return staleConflict(e)
+          }
+          clearedSecret.current = clearing!.name
           qc.setQueryData(groupKey(def.name), s)
           void qc.invalidateQueries({ queryKey: settingsKey })
         }}
@@ -254,8 +303,19 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
             : 'Every value and secret stored here is removed. Values set by configuration are kept.'
         }
         confirmLabel="Reset stored values"
+        onCloseAutoFocus={(e) => {
+          if (!resetDone.current) return // cancelled: the opener keeps focus
+          resetDone.current = false
+          focusAfter(e, () => document.querySelector<HTMLElement>('[data-reset-button]'))
+        }}
         onConfirm={async () => {
-          const s = await resetGroup(def.name, { version: g.version, reclassify: def.name === 'reporting' })
+          let s: SettingsGroup
+          try {
+            s = await resetGroup(def.name, { version: g.version, reclassify: def.name === 'reporting' })
+          } catch (e) {
+            return staleConflict(e)
+          }
+          resetDone.current = true
           qc.setQueryData(groupKey(def.name), s)
           setDraft({})
           void qc.invalidateQueries({ queryKey: settingsKey })
@@ -265,10 +325,11 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   )
 }
 
-function ZoneDialog({ open, from, to, onCancel, onConfirm }: { open: boolean; from: string; to: string; onCancel: () => void; onConfirm: () => void }) {
+function ZoneDialog({ open, from, to, onCancel, onConfirm, onCloseAutoFocus }: { open: boolean; from: string; to: string; onCancel: () => void; onConfirm: () => void; onCloseAutoFocus: (e: Event) => void }) {
   return (
     <AlertDialog open={open} onOpenChange={(o) => !o && onCancel()}>
       <AlertDialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
         title="Change the reporting zone?"
         description={
           <>
@@ -309,6 +370,7 @@ function MemberField({ m, g, value, disabled, error, onChange }: { m: MemberDef;
   const hint = (
     <>
       {m.hint && <>{m.hint} </>}
+      {g.sources[m.name] === 'api' && m.kind !== 'bool' && m.kind !== 'enum' && !disabled && <>Clear to fall back to configuration or the default. </>}
       <SourceNote m={m} g={g} />
     </>
   )
@@ -387,12 +449,12 @@ function zones(): string[] {
 }
 
 /** A write-only secret: its state and where it comes from, never its value. */
-function SecretRow({ m, g, canWrite, onSet, onClear }: { m: MemberDef; g: SettingsGroup; canWrite: boolean; onSet: () => void; onClear: () => void }) {
+function SecretRow({ m, g, canWrite, alert, onSet, onClear }: { m: MemberDef; g: SettingsGroup; canWrite: boolean; /** Announce the unreadable state: false when the group's own failure alert already does. */ alert: boolean; onSet: () => void; onClear: () => void }) {
   const id = useId()
   const s = secretInfo(g, m)
   const pinned = g.pinned.includes(m.name) || isLayer(s.source)
   return (
-    <div role="group" aria-labelledby={id + '-label'} className="space-y-2 rounded-md border border-border bg-surface p-3">
+    <div role="group" aria-labelledby={id + '-label'} data-secret-row={m.name} className="space-y-2 rounded-md border border-border bg-surface p-3">
       <p id={id + '-label'} className="text-sm font-medium">{m.label}</p>
       <p className="flex flex-wrap items-center gap-2 text-sm">
         {s.state === 'unreadable' ? <StatusBadge status="error" label="Unreadable" /> : s.set ? <StatusBadge status="fresh" label="Set" /> : <StatusBadge status="never_fetched" label="Not set" />}
@@ -402,7 +464,7 @@ function SecretRow({ m, g, canWrite, onSet, onClear }: { m: MemberDef; g: Settin
         </span>
       </p>
       {s.state === 'unreadable' && (
-        <p role="alert" className="text-sm text-status-error">
+        <p role={alert ? 'alert' : undefined} className="text-sm text-status-error">
           The stored value cannot be opened with the current encryption key, so it is not used and nothing falls back to another source. Replace it to repair this
           (an administrator can also run <Mono>ledger settings reseal</Mono> on the host after a key change).
         </p>
