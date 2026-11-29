@@ -3,6 +3,8 @@ package config
 import (
 	"encoding/json"
 	"os"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -120,5 +122,55 @@ func TestSchemaRejectsWhatTheLoaderRejects(t *testing.T) {
 	// schema allows for the log level is accepted by the schema.
 	if err := validateYAML(t, r, "log:\n  level: debug\n  format: text\n"); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestSchemaAcceptsWhatTheLoaderAccepts checks, key by key, that a document
+// the loader takes is also valid against the schema: the default, null, and
+// for durations a quoted bare "0" and padded or sign-prefixed forms.
+func TestSchemaAcceptsWhatTheLoaderAccepts(t *testing.T) {
+	r := resolvedSchema(t, ExampleSchema())
+	doc := func(path, val string) string {
+		segs := strings.Split(path, ".")
+		var b strings.Builder
+		for i, s := range segs {
+			b.WriteString(strings.Repeat("  ", i) + s + ":")
+			if i < len(segs)-1 {
+				b.WriteString("\n")
+			}
+		}
+		b.WriteString(" " + val + "\n")
+		return b.String()
+	}
+	check := func(f Field, val string) {
+		y := doc(f.Path, val)
+		var target Config
+		tv := reflect.ValueOf(&target).Elem()
+		if ps := applyYAML("t.yaml", []byte(y), fields(), tv, map[string]string{}); len(ps) > 0 {
+			t.Errorf("%s=%s: loader refused: %v", f.Path, val, ps)
+			return
+		}
+		if err := validateYAML(t, r, y); err != nil {
+			t.Errorf("%s=%s: loader accepts, schema refuses: %v", f.Path, val, err)
+		}
+	}
+	for _, f := range Fields() {
+		if f.Secret {
+			continue
+		}
+		check(f, "null")
+		switch f.TypeName() {
+		case "duration":
+			for _, v := range []string{`"0"`, `" 5s "`, `".5s"`, `"5.s"`, `"+5s"`, `"1h30m"`} {
+				check(f, v)
+			}
+		case "string":
+			if f.Default != "" {
+				check(f, strconv.Quote(f.Default))
+			}
+		}
+		for _, e := range f.Enum {
+			check(f, strconv.Quote(e))
+		}
 	}
 }

@@ -11,10 +11,12 @@ import (
 // SchemaDialect is the JSON Schema dialect of the generated schema.
 const SchemaDialect = "https://json-schema.org/draft/2020-12/schema"
 
-// durationPattern accepts what time.ParseDuration accepts: one or more
-// decimal numbers each followed by a unit. A bare "0" is also valid there but
-// the YAML loader wants a quoted string like "30s", so it is not offered.
-const durationPattern = `^([0-9]+(\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$`
+// durationPattern follows the grammar of the loader's
+// time.ParseDuration(strings.TrimSpace(raw)): optional surrounding space, an
+// optional sign, then a bare 0 or one or more decimal numbers (a fraction
+// may omit either side of the dot) each followed by a unit. Signs and ranges
+// are left to the validators; the pattern never rejects what the loader takes.
+const durationPattern = `^\s*[-+]?(0|(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\s*$`
 
 // ExampleSchema renders config.schema.json: a JSON Schema (draft 2020-12) of
 // the YAML configuration file, generated from the same field definitions as
@@ -112,7 +114,12 @@ func leafSchema(f Field) map[string]any {
 		typ = "string"
 		s["default"] = f.Default
 		if len(f.Enum) > 0 {
-			s["enum"] = f.Enum
+			// null stays valid: the loader skips a null value.
+			enum := make([]any, 0, len(f.Enum)+1)
+			for _, e := range f.Enum {
+				enum = append(enum, e)
+			}
+			s["enum"] = append(enum, nil)
 		}
 	}
 	// The loader skips a key whose value is null, so null is accepted.

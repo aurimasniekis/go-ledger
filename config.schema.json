@@ -32,7 +32,7 @@
         "interval": {
           "default": "1h",
           "description": "How often the alert detectors run (1m to 24h), besides after every bank refresh that stored something. They check bank consent expiry, commitment amount changes and overdue occurrences with no matching payment, and resolve an alert when its condition no longer holds.",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
           "type": [
             "string",
             "null"
@@ -82,7 +82,7 @@
             "clock_skew": {
               "default": "1m",
               "description": "Clock difference tolerated when checking ID token times (exp, nbf, iat, auth_time): 0 to 5m.",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+              "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
               "type": [
                 "string",
                 "null"
@@ -138,7 +138,8 @@
                   "description": "Role of accounts created by provisioning.",
                   "enum": [
                     "administrator",
-                    "read-only"
+                    "read-only",
+                    null
                   ],
                   "type": [
                     "string",
@@ -241,7 +242,7 @@
             "absolute_timeout": {
               "default": "12h",
               "description": "A session ends this long after sign-in, however much it is used. Shortened while the server runs, it ends sessions that are already older; lengthened, it never extends a session past the expiry it was issued with.",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+              "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
               "type": [
                 "string",
                 "null"
@@ -252,7 +253,7 @@
             "idle_timeout": {
               "default": "30m",
               "description": "A session not used for this long ends. Must not exceed the absolute timeout.",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+              "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
               "type": [
                 "string",
                 "null"
@@ -263,7 +264,7 @@
             "reauth_window": {
               "default": "10m",
               "description": "How long a password check counts as recent for sensitive actions (credential changes, token creation, user management). After it, the user confirms their password again.",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+              "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
               "type": [
                 "string",
                 "null"
@@ -303,7 +304,7 @@
             "device_cookie_ttl": {
               "default": "2160h",
               "description": "Lifetime of the device cookie a browser gets at each complete password sign-in (decision D23-1b). While it is valid, that browser's failed sign-ins count against the cookie instead of the username, so a username locked out by someone else's guesses does not lock out the owner's known browsers; the per-address limit, the password and the second factor still apply. Changing a user's password revokes all of that user's device cookies. Default 2160h (90 days), accepted by the operator (D30, 2026-11-21).",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+              "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
               "type": [
                 "string",
                 "null"
@@ -314,7 +315,7 @@
             "window": {
               "default": "15m",
               "description": "Sliding window over which failed sign-ins are counted.",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+              "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
               "type": [
                 "string",
                 "null"
@@ -340,7 +341,7 @@
         "consent_ttl": {
           "default": "1h",
           "description": "How long a started bank consent may wait for the bank's redirect. After it a completion is refused (409 consent_not_found) and a connection that never connected becomes failed (consent_expired). Between 1 minute and 24 hours. A runtime setting: a change applies from the next consent started or swept.",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
           "type": [
             "string",
             "null"
@@ -379,7 +380,8 @@
                   "description": "Environment the application was registered in at Enable Banking. sandbox is for testing with simulated banks; it is not a mode.",
                   "enum": [
                     "production",
-                    "sandbox"
+                    "sandbox",
+                    null
                   ],
                   "type": [
                     "string",
@@ -459,7 +461,8 @@
                   "description": "Environment the application was registered in at Enable Banking. sandbox is for testing with simulated banks; it is not a mode.",
                   "enum": [
                     "production",
-                    "sandbox"
+                    "sandbox",
+                    null
                   ],
                   "type": [
                     "string",
@@ -533,7 +536,7 @@
             "interval": {
               "default": "6h",
               "description": "Time between successful background refreshes of a connection. Banks commonly allow about four background fetches a day; the scheduler also keeps to the provider's daily budget whatever this is set to. A runtime setting: a change applies from the next scheduler pass.",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+              "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
               "type": [
                 "string",
                 "null"
@@ -544,7 +547,7 @@
             "max_backoff": {
               "default": "6h",
               "description": "Longest wait after failed refreshes. The wait starts at 15 minutes and doubles per consecutive failure. A rate limit waits at least 6 hours, or the provider's Retry-After (at most 24 hours). A runtime setting: a change applies from the next scheduler pass.",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+              "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
               "type": [
                 "string",
                 "null"
@@ -555,7 +558,7 @@
             "request_cooldown": {
               "default": "5m",
               "description": "How long after a refresh of a bank connection finished (whoever started it, whatever the outcome) another refresh on request for that connection is refused with HTTP 429 and Retry-After. It applies to the API, the web UI, the CLI and MCP; the background refresh is not held back. 0s switches it off; at most 24h (decision D-B6c). A runtime setting: a change applies from the next refresh request.",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+              "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
               "type": [
                 "string",
                 "null"
@@ -572,7 +575,7 @@
         "stale_after": {
           "default": "24h",
           "description": "How old the last successful refresh of a bank account may be before its data is shown as stale (and the background scheduler refreshes it). Between 1 minute and 30 days. A runtime setting: a change applies from the next request or scheduler pass.",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
           "type": [
             "string",
             "null"
@@ -592,7 +595,7 @@
         "busy_timeout": {
           "default": "5s",
           "description": "How long a statement waits for a locked database before failing.",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
           "type": [
             "string",
             "null"
@@ -860,7 +863,7 @@
                 "timeout": {
                   "default": "30s",
                   "description": "Time limit for one run of the task on one provider, retries included (1s to 2m). A run that exceeds it ends without a suggestion and changes nothing. A runtime setting (the decision-tasks settings API, ADR-0060 rules): a change rebuilds the decision service without a restart unless a configuration layer pins it.",
-                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+                  "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
                   "type": [
                     "string",
                     "null"
@@ -986,7 +989,7 @@
                 "timeout": {
                   "default": "30s",
                   "description": "Time limit for one run of the task on one provider, retries included (1s to 2m). A run that exceeds it ends without a suggestion and changes nothing. A runtime setting (the decision-tasks settings API, ADR-0060 rules): a change rebuilds the decision service without a restart unless a configuration layer pins it.",
-                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+                  "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
                   "type": [
                     "string",
                     "null"
@@ -1112,7 +1115,7 @@
                 "timeout": {
                   "default": "30s",
                   "description": "Time limit for one run of the task on one provider, retries included (1s to 2m). A run that exceeds it ends without a suggestion and changes nothing. A runtime setting (the decision-tasks settings API, ADR-0060 rules): a change rebuilds the decision service without a restart unless a configuration layer pins it.",
-                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+                  "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
                   "type": [
                     "string",
                     "null"
@@ -1238,7 +1241,7 @@
                 "timeout": {
                   "default": "30s",
                   "description": "Time limit for one run of the task on one provider, retries included (1s to 2m). A run that exceeds it ends without a suggestion and changes nothing. A runtime setting (the decision-tasks settings API, ADR-0060 rules): a change rebuilds the decision service without a restart unless a configuration layer pins it.",
-                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+                  "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
                   "type": [
                     "string",
                     "null"
@@ -1365,7 +1368,7 @@
         "idle_timeout": {
           "default": "120s",
           "description": "Maximum time an idle keep-alive connection stays open.",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
           "type": [
             "string",
             "null"
@@ -1406,7 +1409,7 @@
         "read_header_timeout": {
           "default": "10s",
           "description": "Maximum time to read a request's headers.",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
           "type": [
             "string",
             "null"
@@ -1417,7 +1420,7 @@
         "read_timeout": {
           "default": "30s",
           "description": "Maximum time to read an entire request, body included.",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
           "type": [
             "string",
             "null"
@@ -1428,7 +1431,7 @@
         "shutdown_timeout": {
           "default": "15s",
           "description": "How long graceful shutdown waits for in-flight requests before closing connections.",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
           "type": [
             "string",
             "null"
@@ -1452,7 +1455,7 @@
         "write_timeout": {
           "default": "60s",
           "description": "Maximum time to write a response; at least 1s. Bank refresh and rate conversion wait for it minus 5s, but at least half of it.",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
           "type": [
             "string",
             "null"
@@ -1500,7 +1503,8 @@
           "description": "Log output format: json for machines, text for people.",
           "enum": [
             "text",
-            "json"
+            "json",
+            null
           ],
           "type": [
             "string",
@@ -1516,7 +1520,8 @@
             "debug",
             "info",
             "warn",
-            "error"
+            "error",
+            null
           ],
           "type": [
             "string",
@@ -1639,7 +1644,7 @@
                 "retention": {
                   "default": "720h",
                   "description": "How long answers from the remote service are kept (the longest a licence usually allows is 30 days, the default; 24h to 8760h, or 0 to keep them until replaced). Older answers are deleted, so the transaction is looked up again; your confirmations and corrections are never deleted. The limit still applies after the remote source is turned off: answers it cached are deleted when they pass it (0 keeps them until replaced, which never happens once it is off).",
-                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+                  "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
                   "type": [
                     "string",
                     "null"
@@ -1660,7 +1665,7 @@
                 "timeout": {
                   "default": "10s",
                   "description": "Time limit for one lookup (1s to 1m). A failure or timeout leaves the transaction without a remote answer and never delays or fails an import.",
-                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+                  "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
                   "type": [
                     "string",
                     "null"
@@ -1722,7 +1727,7 @@
         "refresh_interval": {
           "default": "24h",
           "description": "Time between background refreshes of the rates from every currency in use to the reporting currency (decision D11: daily), and how long a cached rate is used without asking Frankfurter again. 1h to the stale_after value. Needs reporting.currency; without it nothing is refreshed in the background.",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
           "type": [
             "string",
             "null"
@@ -1743,7 +1748,7 @@
         "stale_after": {
           "default": "120h",
           "description": "How old a cached rate may get before it is treated as stale and left out of converted totals (decision D11: 5 days): measured from when it was last retrieved, and from its date to the date it is used for. 24h or more.",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
           "type": [
             "string",
             "null"
@@ -1754,7 +1759,7 @@
         "timeout": {
           "default": "15s",
           "description": "Time limit for one request to Frankfurter (1s to 2m). A request that exceeds it counts as an outage: cached rates stay in use.",
-          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|μs|ms|s|m|h))+$",
+          "pattern": "^\\s*[-+]?(0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)\\s*$",
           "type": [
             "string",
             "null"
