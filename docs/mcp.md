@@ -81,6 +81,43 @@ read-only owner. Rules a client must keep:
   access to bank data, so they are done with `ledger bank connect|reconnect|disconnect` or the web UI. No tool returns or
   accepts a consent code, a provider session or bank credentials.
 
+## Settings and rules tools
+
+Task S10 ([ADR-0066](decisions/0066-runtime-settings-api.md) point 25, [ADR-0072](decisions/0072-matching-rules.md)). Each tool is a typed call of
+a Management API route, so grants, validation, pinning, audit and the sensitive-write gate are the route's.
+
+**Reads (every group and object; no secret value is ever returned, only set or unset with when and from where):**
+
+| Tool | Grant | What it reads |
+| --- | --- | --- |
+| `list_settings_groups`, `get_settings_group` | `settings:read` (and `integrations:read` for `merchant_enrichment` and `pulse`) | the ten singleton groups with effective values, sources, pinned members, version and apply state |
+| `get_deployment_settings` | `settings:read` | the read-only deployment settings (configuration only; paths and secrets as set/unset) |
+| `list_decision_providers`, `get_decision_provider`, `list_decision_tasks`, `get_decision_task` | `integrations:read` | the keyed decision objects |
+| `list_decision_consents`, `get_decision_consent` | `integrations:read` | recorded consents and their attestations |
+| `list_bank_applications`, `get_bank_application` | `connections:read` | bank provider applications, by name |
+| `list_rules`, `get_rule` | `rules:read` | matching rules |
+
+**Writes (only where no sensitive member is involved):**
+
+- `update_reporting_settings`, `update_banking_settings`, `update_rates_settings`, `update_logging_settings` change a group
+  with its `version` (a JSON Merge Patch; `null` removes the stored value). They need `settings:write`. The tools do not take
+  `banking`'s `redirect_url` and `enable_banking.base_url` or `rates`'s `base_url`: where a bank sends the person and
+  where data is fetched from are sensitive. A member set by configuration is pinned and refused (409 `setting_pinned`). A
+  change of the reporting zone reclassifies due dates and monthly views and is refused (409 `reclassification_required`)
+  unless `reclassify` is true: set it only when the person has explicitly asked for it. There is no reset tool.
+- `create_rule`, `update_rule`, `archive_rule`, `unarchive_rule` and `delete_rule` need `rules:write`. A rule made through MCP
+  only suggests (its matches are proposals for a person to confirm): `confirming` is accepted only as `false`. Creating a
+  confirming rule, turning `confirming` on, changing the expression, purpose or priority of a confirming rule, enabling one
+  and unarchiving one are sensitive writes: the server refuses them from MCP (403) whatever the client sends. Turning
+  `confirming` off, disabling and archiving are the safe direction and are allowed. `POST /rules/evaluate` (the dry run)
+  has no tool.
+
+**No tool exists** for authentication, single sign-on, `merchant_enrichment`, `pulse`, `alerts` or the `mcp` group, for decision
+providers (their keys), decision tasks, consents (grant and revoke) or bank applications (create, change, delete), nor for
+any secret. A model-driven client is exactly where a prompt-injected change to sign-in, data egress or automatic payment
+confirmation must not be one call away. Those writes need a signed-in session with a recent sign-in, or the root token of
+the root account, used directly.
+
 ## Resources
 
 | URI | Content |
@@ -3505,6 +3542,821 @@ Close an open alert as dismissed. A dismissal sticks: the same situation is not 
   },
   "required": [
     "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_settings_groups`
+
+List the runtime settings groups the token may read (reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts), each with its version, whether any member is pinned by configuration, and when it was last changed. Groups of the integrations grant (merchant_enrichment, pulse) are listed only to a token that also holds integrations:read. Secrets never appear: a secret member is shown only as set or unset (with when and where it was set), never its value.
+
+- Kind: read
+- Operation: `GET /api/v1/settings`
+- Grant: `settings:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_settings_group`
+
+Get one settings group: every member's effective value, where each value comes from (default, stored through the API, captured, or a configuration layer), which members are pinned by configuration (and so cannot be changed through the API), the version (needed to change it) and apply_state (whether the running process uses the values: applied, restart_required or failed with a code). The reporting zone's source captured is the zone taken at first start. The merchant_enrichment and pulse groups also need integrations:read. Secrets never appear: a secret member is shown only as set or unset (with when and where it was set), never its value.
+
+- Kind: read
+- Operation: `GET /api/v1/settings/{group}`
+- Grant: `settings:read`
+- Also needs `integrations:read` when group is `merchant_enrichment`
+- Also needs `integrations:read` when group is `pulse`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "group": {
+      "description": "The settings group.",
+      "enum": [
+        "reporting",
+        "banking",
+        "rates",
+        "merchant_enrichment",
+        "auth",
+        "oidc",
+        "pulse",
+        "mcp",
+        "logging",
+        "alerts"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "group"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_deployment_settings`
+
+Read the deployment settings (listeners, database, proxies, log format, key-encryption key and file-backed secrets) as set by configuration. They are read-only through the API and cannot be changed at runtime: only whether a secret or file is set is shown, never a value or a path.
+
+- Kind: read
+- Operation: `GET /api/v1/settings/deployment`
+- Grant: `settings:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
+### `update_reporting_settings`
+
+Change the reporting time zone and reporting currency. Changing the zone reclassifies due dates and monthly views: it is refused (409 reclassification_required, naming the current and the resulting zone) unless reclassify is true, which you set only when the person has explicitly said they want that. The zone change is audited with the old and new zone. A pinned member is refused (409 setting_pinned). A JSON Merge Patch: only the members given change, null removes the stored value so the member falls back to configuration or the default. A member that configuration (a flag, the environment, .env or YAML) sets is pinned and refused (409 setting_pinned, naming the key and the layer, never a value). A stale version is refused with a conflict that names the current one. The change is audited with field names, never values.
+
+- Kind: write
+- Operation: `PATCH /api/v1/settings/reporting`
+- Grant: `settings:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "currency": {
+      "description": "The reporting currency, ISO 4217, three upper-case letters.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "reclassify": {
+      "description": "Set true only when the person has explicitly asked to change the zone and accepts that due dates and monthly views are reclassified. Never stored.",
+      "type": "boolean"
+    },
+    "timezone": {
+      "description": "An IANA zone name such as Europe/Vilnius. Changing the effective zone needs reclassify true.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "description": "The version of the reporting settings group this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `update_banking_settings`
+
+Change the bank consent lifetime, the staleness threshold and the background refresh schedule. The redirect URL and the provider base URL are sensitive (they decide where a bank sends the person and where bank data is fetched from): they cannot be changed through MCP. Durations are Go duration texts such as 5m or 720h. A JSON Merge Patch: only the members given change, null removes the stored value so the member falls back to configuration or the default. A member that configuration (a flag, the environment, .env or YAML) sets is pinned and refused (409 setting_pinned, naming the key and the layer, never a value). A stale version is refused with a conflict that names the current one. The change is audited with field names, never values.
+
+- Kind: write
+- Operation: `PATCH /api/v1/settings/banking`
+- Grant: `settings:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "consent_ttl": {
+      "description": "How long a bank consent is requested for, a duration such as 2160h.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "refresh.enabled": {
+      "description": "Whether the background refresh runs.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "refresh.interval": {
+      "description": "How often the background refresh runs, a duration.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "refresh.max_backoff": {
+      "description": "The longest wait after repeated refresh failures, a duration.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "refresh.request_cooldown": {
+      "description": "The least time between two refreshes of one connection, a duration.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "stale_after": {
+      "description": "How old fetched data may be before it is shown as stale, a duration such as 24h.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "description": "The version of the banking settings group this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `update_rates_settings`
+
+Change whether the exchange-rate provider is on, its source and its refresh, staleness and timeout settings. The provider's base URL is sensitive (rates are fetched from it) and cannot be changed through MCP. Durations are Go duration texts such as 24h. A JSON Merge Patch: only the members given change, null removes the stored value so the member falls back to configuration or the default. A member that configuration (a flag, the environment, .env or YAML) sets is pinned and refused (409 setting_pinned, naming the key and the layer, never a value). A stale version is refused with a conflict that names the current one. The change is audited with field names, never values.
+
+- Kind: write
+- Operation: `PATCH /api/v1/settings/rates`
+- Grant: `settings:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "enabled": {
+      "description": "Whether the rate provider is on.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "refresh_interval": {
+      "description": "How often rates are refreshed, a duration.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "description": "The rate source key, for example ECB.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "stale_after": {
+      "description": "How old a rate may be before it is stale and unused in converted totals, a duration.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "timeout": {
+      "description": "The provider request timeout, a duration.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "description": "The version of the rates settings group this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `update_logging_settings`
+
+Change the minimum log level; it applies at once without a restart. A JSON Merge Patch: only the members given change, null removes the stored value so the member falls back to configuration or the default. A member that configuration (a flag, the environment, .env or YAML) sets is pinned and refused (409 setting_pinned, naming the key and the layer, never a value). A stale version is refused with a conflict that names the current one. The change is audited with field names, never values.
+
+- Kind: write
+- Operation: `PATCH /api/v1/settings/logging`
+- Grant: `settings:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "level": {
+      "description": "The minimum log level.",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "error",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "description": "The version of the logging settings group this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_decision_providers`
+
+List the model providers Ledger may send decision requests to (openrouter, openai, anthropic, typesafe) with their settings, sources, pinned members and apply state. The API key is write-only: only whether it is set (and when, and from where) is shown. Provider settings can be changed only with a signed-in session or the root token, never through MCP. Secrets never appear: a secret member is shown only as set or unset (with when and where it was set), never its value.
+
+- Kind: read
+- Operation: `GET /api/v1/decision-providers`
+- Grant: `integrations:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_decision_provider`
+
+Get one decision provider's settings with their sources, pinned members, version and apply state. Secrets never appear: a secret member is shown only as set or unset (with when and where it was set), never its value.
+
+- Kind: read
+- Operation: `GET /api/v1/decision-providers/{provider}`
+- Grant: `integrations:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "provider": {
+      "description": "The provider.",
+      "enum": [
+        "openrouter",
+        "openai",
+        "anthropic",
+        "typesafe"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "provider"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_decision_tasks`
+
+List the decision tasks (categorisation, label_suggestion, alerts, payment_matching): whether each is enabled, its provider, model, capability, timeout, monthly request budget, retries, auto-apply, the fields it may send and its fallback. A task decides what leaves the process, so its settings can be changed only with a signed-in session or the root token, never through MCP.
+
+- Kind: read
+- Operation: `GET /api/v1/decision-tasks`
+- Grant: `integrations:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_decision_task`
+
+Get one decision task's settings with their sources, pinned members, version and apply state.
+
+- Kind: read
+- Operation: `GET /api/v1/decision-tasks/{task}`
+- Grant: `integrations:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "task": {
+      "description": "The task.",
+      "enum": [
+        "categorisation",
+        "label_suggestion",
+        "alerts",
+        "payment_matching"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "task"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_decision_consents`
+
+List the recorded consents to send transaction details to a model provider, oldest granted first, one page at a time, each with its provider, the texts and attestations the person accepted, who granted it and whether it was revoked. Granting and revoking a consent need a signed-in session or the root token and are never available through MCP.
+
+- Kind: read
+- Operation: `GET /api/v1/decision-consents`
+- Grant: `integrations:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_decision_consent`
+
+Get one decision consent with what was attested and whether it is revoked.
+
+- Kind: read
+- Operation: `GET /api/v1/decision-consents/{id}`
+- Grant: `integrations:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The decision consent identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_bank_application`
+
+Get one bank-data provider application by name: its mode (app or developer: the provider's own terms, not production versus sandbox), environment, whether it is enabled, whether it comes from configuration or was created through the API, the SHA-256 of its public key (to compare with the provider's control panel) and its capabilities. The private key is write-only and never shown. Applications are created, changed and deleted only with a signed-in session or the root token, never through MCP. Secrets never appear: a secret member is shown only as set or unset (with when and where it was set), never its value.
+
+- Kind: read
+- Operation: `GET /api/v1/bank-applications/{application}`
+- Grant: `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "application": {
+      "description": "The application name, as returned by list_bank_applications.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "application"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_rules`
+
+List the expression rules used for payment matching, one page at a time, each with its name, expression, purpose, confirming flag, priority, whether it is enabled or archived and its version. A rule that is not confirming only suggests a match for a person to decide; a confirming rule can confirm a payment without a person, still subject to every matching safeguard. Expressions may hold fragments of bank text, which is why rules are administrator-only.
+
+- Kind: read
+- Operation: `GET /api/v1/rules`
+- Grant: `rules:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "archived": {
+      "description": "Only archived (true) or only active (false) rules; omit for both.",
+      "type": "boolean"
+    },
+    "confirming": {
+      "description": "Only confirming (true) or only suggesting (false) rules.",
+      "type": "boolean"
+    },
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "enabled": {
+      "description": "Only enabled (true) or disabled (false) rules.",
+      "type": "boolean"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "name[prefix]": {
+      "description": "Only names starting with this text, ignoring case.",
+      "type": "string"
+    },
+    "purpose": {
+      "description": "Only rules of this purpose.",
+      "enum": [
+        "matching"
+      ],
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_rule`
+
+Get one rule with its version (needed to change, archive or delete it).
+
+- Kind: read
+- Operation: `GET /api/v1/rules/{id}`
+- Grant: `rules:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The rule identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `create_rule`
+
+Create a rule that only suggests: its matches are proposals a person must confirm. The expression is compiled when written (a problem is a validation error naming the position, never echoing bank text). A confirming rule can confirm payments without a person, so creating one is a sensitive write and is not available through MCP: confirming is always false here. Not idempotent: list_rules by name before retrying after an unclear answer.
+
+- Kind: write
+- Operation: `POST /api/v1/rules`
+- Grant: `rules:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "confirming": {
+      "description": "Must be false or omitted: a confirming rule cannot be created through MCP.",
+      "enum": [
+        false
+      ],
+      "type": "boolean"
+    },
+    "enabled": {
+      "description": "Whether the rule runs (default true).",
+      "type": "boolean"
+    },
+    "expression": {
+      "description": "The expr-lang expression over the transaction and the occurrence.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "name": {
+      "description": "The rule's name.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "priority": {
+      "description": "Lower numbers are evaluated first (default 100).",
+      "type": "integer"
+    },
+    "purpose": {
+      "description": "What the rule is for.",
+      "enum": [
+        "matching"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "expression"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `update_rule`
+
+Change a rule's members (a JSON Merge Patch: only the members given change). confirming can only be set to false: turning a rule confirming on is sensitive and not available through MCP. Changing the expression, purpose or priority of a rule that is confirming, or enabling one, is also refused (403) from MCP; disabling it is allowed, and so is turning confirming off, which any rules:write token may do. A stale version is refused with a conflict that names the current one.
+
+- Kind: write
+- Operation: `PATCH /api/v1/rules/{id}`
+- Grant: `rules:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "confirming": {
+      "description": "Only false: turns a confirming rule into a suggesting one.",
+      "enum": [
+        false
+      ],
+      "type": "boolean"
+    },
+    "enabled": {
+      "description": "Whether the rule runs.",
+      "type": "boolean"
+    },
+    "expression": {
+      "description": "The expr-lang expression.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "id": {
+      "description": "The rule identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "name": {
+      "description": "The rule's name.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "priority": {
+      "description": "Lower numbers are evaluated first.",
+      "type": "integer"
+    },
+    "purpose": {
+      "description": "What the rule is for.",
+      "enum": [
+        "matching"
+      ],
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the rule this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `archive_rule`
+
+Archive a rule: it stops acting and is kept. Reversible with unarchive_rule for a rule that is not confirming (unarchiving a confirming rule is sensitive and not available through MCP).
+
+- Kind: write
+- Operation: `POST /api/v1/rules/{id}/archive`
+- Grant: `rules:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The rule identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the rule this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `unarchive_rule`
+
+Make an archived rule act again. Refused (403) from MCP for a confirming rule, which needs a signed-in session or the root token.
+
+- Kind: write
+- Operation: `POST /api/v1/rules/{id}/unarchive`
+- Grant: `rules:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The rule identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the rule this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `delete_rule`
+
+Delete a rule. The suggestions it made stay and are dropped as stale by the next matching run. Destructive and not undoable (archive_rule keeps it): confirm with the person first.
+
+- Kind: destructive
+- Operation: `DELETE /api/v1/rules/{id}`
+- Grant: `rules:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The rule identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the rule this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
   ],
   "type": "object"
 }

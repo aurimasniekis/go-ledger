@@ -131,7 +131,7 @@ func NewServer(o Options) (*mcp.Server, error) {
 func extraGrants(t Tool) string {
 	var parts []string
 	for ot, g := range t.ObjectGrants {
-		parts = append(parts, " (and "+g.String()+" for object_type "+ot+")")
+		parts = append(parts, " (and "+g.String()+" for "+t.objectGrantArg()+" "+ot+")")
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, "")
@@ -162,7 +162,7 @@ func (s *server) toolHandler(t *boundTool) mcp.ToolHandler {
 			outcome = "denied"
 			return denied(t.Name, t.Grant), nil
 		}
-		if ot, ok := args["object_type"].(string); ok && havePrincipal {
+		if ot, ok := args[t.objectGrantArg()].(string); ok && havePrincipal {
 			if g, ok := t.ObjectGrants[ot]; ok && !p.Allows(g) {
 				outcome = "denied"
 				return denied(t.Name, g), nil

@@ -18,6 +18,7 @@ import (
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
+	settingsreg "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 	"github.com/aurimasniekis/go-ledger/internal/httpapi"
 	"github.com/aurimasniekis/go-ledger/pkg/ledgerclient"
 )
@@ -361,6 +362,69 @@ func TestLimiterSetLimitsKeepsBuckets(t *testing.T) {
 
 // The order argument of list_payment_matches is the enum the API documents for
 // GET /payment-matches: the same values, and every matches list order is one.
+// The group and object names the settings tools enumerate are the registry's.
+func TestSettingsToolEnumsMatchTheRegistry(t *testing.T) {
+	var singles, providers, tasks []string
+	for _, g := range settingsreg.Groups() {
+		switch {
+		case g.Kind == settingsreg.Singleton:
+			singles = append(singles, g.Name)
+		case strings.HasPrefix(g.Name, "decision_providers."):
+			providers = append(providers, strings.TrimPrefix(g.Name, "decision_providers."))
+		case strings.HasPrefix(g.Name, "decision_tasks."):
+			tasks = append(tasks, strings.TrimPrefix(g.Name, "decision_tasks."))
+		}
+		if g.Grant == settingsreg.GrantIntegrations && g.Kind == settingsreg.Singleton && !slices.Contains(IntegrationGroups, g.Name) {
+			t.Errorf("group %s needs integrations but its read tool does not ask for it", g.Name)
+		}
+	}
+	for what, pair := range map[string][2][]string{"groups": {singles, SettingsGroups}, "providers": {providers, DecisionProviders}, "tasks": {tasks, DecisionTasks}} {
+		a, b := slices.Clone(pair[0]), slices.Clone(pair[1])
+		slices.Sort(a)
+		slices.Sort(b)
+		if !slices.Equal(a, b) {
+			t.Errorf("%s: registry %v, tool enum %v", what, a, b)
+		}
+	}
+}
+
+// Write tools take no sensitive member: the schema of an update tool for a
+// group has none of the group's sensitive or secret members, and the only
+// settings objects with write tools are the non-sensitive groups of ADR-0066
+// point 25 and the (non-confirming) rules.
+func TestSettingsWriteToolsTakeNoSensitiveMember(t *testing.T) {
+	sensitive := httpapi.SettingsSensitiveMembers()
+	allowed := map[string]bool{"reporting": true, "banking": true, "rates": true, "logging": true}
+	for _, tl := range Tools() {
+		if tl.Kind == KindRead {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(tl.Path, "/settings/"):
+			group := strings.TrimPrefix(tl.Path, "/settings/")
+			if !allowed[group] || tl.Method != http.MethodPatch {
+				t.Errorf("tool %s writes /settings/%s, which point 25 does not allow through MCP", tl.Name, group)
+			}
+			props, _ := tl.Schema["properties"].(map[string]any)
+			for _, m := range sensitive[group] {
+				if _, ok := props[m]; ok {
+					t.Errorf("tool %s takes the sensitive member %s", tl.Name, m)
+				}
+			}
+		case strings.HasPrefix(tl.Path, "/decision-"), strings.HasPrefix(tl.Path, "/bank-applications"):
+			t.Errorf("tool %s writes %s, a sensitive object", tl.Name, tl.Path)
+		}
+	}
+	// Rules: confirming may only ever be false in a tool's schema.
+	for _, name := range []string{"create_rule", "update_rule"} {
+		tl, _ := ToolByName(name)
+		c := tl.Schema["properties"].(map[string]any)["confirming"].(map[string]any)
+		if e, _ := c["enum"].([]any); len(e) != 1 || e[0] != false {
+			t.Errorf("%s: confirming must be limited to false, schema %v", name, c)
+		}
+	}
+}
+
 func TestPaymentMatchOrderEnumMatchesOpenAPI(t *testing.T) {
 	raw, err := httpapi.OpenAPIJSON()
 	if err != nil {

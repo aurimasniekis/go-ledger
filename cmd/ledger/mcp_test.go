@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,9 +17,11 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/aurimasniekis/go-ledger/internal/bankapps"
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking/bankingtest"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/fx"
@@ -28,6 +31,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/mcpserver"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	bankappsstore "github.com/aurimasniekis/go-ledger/internal/store/bankapps"
 	commitmentstore "github.com/aurimasniekis/go-ledger/internal/store/commitments"
 	matchstore "github.com/aurimasniekis/go-ledger/internal/store/matches"
 	paymentstore "github.com/aurimasniekis/go-ledger/internal/store/payments"
@@ -80,7 +84,7 @@ func newMCPFixture(t *testing.T, o mcpOpts) *mcpFixture {
 	parts.commitments = commitmentstore.New(db, al, clock, nil)
 	parts.payments = paymentstore.New(db, al, clock, nil)
 	parts.matches = matchstore.New(db, al, clock, nil)
-	bank, _, svc := newFakeBanking(db, al, clock)
+	bank, devBank, svc := newFakeBanking(db, al, clock)
 	parts.banking = svc
 	f := &mcpFixture{db: db, al: al, parts: parts, bank: bank}
 	f.ratesDouble, f.job, _, f.parts.rateCache = newRatesRig(t, db, al, func() time.Time { return time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC) })
@@ -111,6 +115,15 @@ func newMCPFixture(t *testing.T, o mcpOpts) *mcpFixture {
 		}
 		f.parts.mcp = mcpserver.Handler(msrv, mcpserver.HandlerOptions{Limiter: o.limiter, MaxRequestBytes: o.maxBytes})
 	}
+	if f.settings == nil {
+		f.settings, _ = newSettingsRig(t, db, al, nil)
+		f.parts.settings = f.settings
+	}
+	f.parts.bankApps = bankapps.New(bankapps.Options{Store: bankappsstore.New(db, al, clock), KEK: f.settings.Snapshot().Config().KEK.Value,
+		Configured: []bankapps.Configured{
+			{Name: bank.Capabilities().Application, Mode: banking.ModeApp, Environment: bank.Capabilities().Environment, Key: "banking.enable_banking.app", Layer: "environment", PublicKeySHA256: strings.Repeat("a", 64)},
+			{Name: devBank.Capabilities().Application, Mode: banking.ModeDeveloper, Environment: devBank.Capabilities().Environment, Key: "banking.enable_banking.developer", Layer: "yaml", PublicKeySHA256: strings.Repeat("b", 64)},
+		}})
 	registerAPI(f.srv, al, f.parts, calendar.FixedZone(calendar.MustLoadZone("UTC")), clock)
 	f.ts = httptest.NewServer(f.srv.Handler())
 	t.Cleanup(f.ts.Close)
@@ -526,6 +539,49 @@ func TestMCPMissingGrantAndWriteAudit(t *testing.T) {
 	}
 }
 
+func holdsGrant(t *testing.T, grants []string, want authz.Grant) bool {
+	t.Helper()
+	var gs authz.Grants
+	for _, s := range grants {
+		g, err := authz.ParseGrant(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gs = append(gs, g)
+	}
+	return gs.Allows(want)
+}
+
+// routeOfTool finds the route a tool maps to: the same method and path, or a
+// route whose placeholder stands for the tool's fixed segment (PATCH
+// /settings/reporting is served by PATCH /settings/{group}).
+func routeOfTool(routes map[string]httpapi.Route, tl mcpserver.Tool) (httpapi.Route, bool) {
+	if r, ok := routes[tl.Method+" "+tl.Path]; ok {
+		return r, true
+	}
+	want := strings.Split(tl.Path, "/")
+	for key, r := range routes {
+		method, path, _ := strings.Cut(key, " ")
+		if method != tl.Method {
+			continue
+		}
+		have := strings.Split(path, "/")
+		if len(have) != len(want) {
+			continue
+		}
+		match := true
+		for i := range have {
+			if have[i] != want[i] && !(strings.HasPrefix(have[i], "{") && !strings.HasPrefix(want[i], "{")) {
+				match = false
+			}
+		}
+		if match {
+			return r, true
+		}
+	}
+	return httpapi.Route{}, false
+}
+
 // TestMCPHTTPGrantParity: the grant a tool declares is the grant of the route it
 // maps to, and for every tool and every kind of token the MCP outcome (allowed
 // or permission error) is the HTTP outcome (not 403, or 403).
@@ -550,12 +606,15 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		routes[r.Method+" "+strings.TrimPrefix(r.Path, httpapi.APIPrefix)] = r
 	}
 	for _, tl := range mcpserver.Tools() {
-		r, ok := routes[tl.Method+" "+tl.Path]
+		r, ok := routeOfTool(routes, tl)
 		if !ok {
 			t.Errorf("tool %s maps to %s %s, which is not a registered route", tl.Name, tl.Method, tl.Path)
 			continue
 		}
-		if g, ok := r.Access.Grant(); !ok || g != tl.Grant {
+		// A route that accepts either of two grants (the settings group routes) is
+		// matched by the tool's grant being one of them; the group's own grant is
+		// the tool's ObjectGrants and is compared with the HTTP outcome below.
+		if !slices.Contains(r.Access.Grants(), tl.Grant) {
 			t.Errorf("tool %s declares grant %s, its route requires %s", tl.Name, tl.Grant, r.Access)
 		}
 	}
@@ -665,6 +724,32 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"unmark_deferral_adjustment_paid": func() (string, string, string) {
 			return "POST", "/deferral-plans/" + fakeID + "/adjustments/" + fakeID + "/unpaid", ""
 		},
+
+		"list_settings_groups":    func() (string, string, string) { return "GET", "/settings", "" },
+		"get_settings_group":      func() (string, string, string) { return "GET", "/settings/reporting", "" },
+		"get_deployment_settings": func() (string, string, string) { return "GET", "/settings/deployment", "" },
+		"update_reporting_settings": func() (string, string, string) {
+			return "PATCH", "/settings/reporting", `{"version":99,"currency":"EUR"}`
+		},
+		"update_banking_settings": func() (string, string, string) {
+			return "PATCH", "/settings/banking", `{"version":99,"consent_ttl":"2160h"}`
+		},
+		"update_rates_settings":   func() (string, string, string) { return "PATCH", "/settings/rates", `{"version":99,"source":"ECB"}` },
+		"update_logging_settings": func() (string, string, string) { return "PATCH", "/settings/logging", `{"version":99,"level":"info"}` },
+		"list_decision_providers": func() (string, string, string) { return "GET", "/decision-providers", "" },
+		"get_decision_provider":   func() (string, string, string) { return "GET", "/decision-providers/openai", "" },
+		"list_decision_tasks":     func() (string, string, string) { return "GET", "/decision-tasks", "" },
+		"get_decision_task":       func() (string, string, string) { return "GET", "/decision-tasks/categorisation", "" },
+		"list_decision_consents":  func() (string, string, string) { return "GET", "/decision-consents", "" },
+		"get_decision_consent":    func() (string, string, string) { return "GET", "/decision-consents/" + fakeID, "" },
+		"get_bank_application":    func() (string, string, string) { return "GET", "/bank-applications/fake-app", "" },
+		"list_rules":              func() (string, string, string) { return "GET", "/rules", "" },
+		"get_rule":                func() (string, string, string) { return "GET", "/rules/" + fakeID, "" },
+		"create_rule":             func() (string, string, string) { return "POST", "/rules", `{"name":"Parity","expression":"("}` },
+		"update_rule":             func() (string, string, string) { return "PATCH", "/rules/" + fakeID, `{"version":1,"name":"Parity"}` },
+		"archive_rule":            func() (string, string, string) { return "POST", "/rules/" + fakeID + "/archive", "" },
+		"unarchive_rule":          func() (string, string, string) { return "POST", "/rules/" + fakeID + "/unarchive", "" },
+		"delete_rule":             func() (string, string, string) { return "DELETE", "/rules/" + fakeID, "" },
 
 		"list_bank_applications": func() (string, string, string) { return "GET", "/bank-applications", "" },
 		"list_bank_institutions": func() (string, string, string) {
@@ -797,6 +882,28 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"mark_deferral_adjustment_paid":   {"id": fakeID, "adjustment_id": fakeID, "version": 1},
 		"unmark_deferral_adjustment_paid": {"id": fakeID, "adjustment_id": fakeID, "version": 1},
 
+		"list_settings_groups":      nil,
+		"get_settings_group":        {"group": "reporting"},
+		"get_deployment_settings":   nil,
+		"update_reporting_settings": {"version": 99, "currency": "EUR"},
+		"update_banking_settings":   {"version": 99, "consent_ttl": "2160h"},
+		"update_rates_settings":     {"version": 99, "source": "ECB"},
+		"update_logging_settings":   {"version": 99, "level": "info"},
+		"list_decision_providers":   nil,
+		"get_decision_provider":     {"provider": "openai"},
+		"list_decision_tasks":       nil,
+		"get_decision_task":         {"task": "categorisation"},
+		"list_decision_consents":    nil,
+		"get_decision_consent":      {"id": fakeID},
+		"get_bank_application":      {"application": "fake-app"},
+		"list_rules":                nil,
+		"get_rule":                  {"id": fakeID},
+		"create_rule":               {"name": "Parity", "expression": "("},
+		"update_rule":               {"id": fakeID, "version": 1, "name": "Parity"},
+		"archive_rule":              {"id": fakeID, "version": 1},
+		"unarchive_rule":            {"id": fakeID, "version": 1},
+		"delete_rule":               {"id": fakeID, "version": 1},
+
 		"list_bank_applications":  nil,
 		"list_bank_institutions":  {"application": "fake-app", "country": "FI"},
 		"list_bank_connections":   nil,
@@ -860,6 +967,12 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		{"rates:read", f.admin, []string{"rates:read"}},
 		{"organisation:read", f.admin, []string{"organisation:read"}},
 		{"organisation:write", f.admin, []string{"organisation:write"}},
+		{"settings:read", f.admin, []string{"settings:read"}},
+		{"settings:write", f.admin, []string{"settings:write"}},
+		{"integrations:read", f.admin, []string{"integrations:read"}},
+		{"integrations:write", f.admin, []string{"integrations:write"}},
+		{"rules:read", f.admin, []string{"rules:read"}},
+		{"rules:write", f.admin, []string{"rules:write"}},
 		{"read grant of a read-only owner", f.ro, []string{"commitments:read"}},
 	}
 	for _, sub := range subjects {
@@ -882,6 +995,12 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 			httpDenied := resp.StatusCode == 403
+			// A route that accepts either of two grants lets a token through that
+			// holds only the other one, while the tool names one grant and asks for
+			// it: there is no parity to compare for such a token.
+			if rt, ok := routeOfTool(routes, tl); ok && len(rt.Access.Grants()) > 1 && !httpDenied && !holdsGrant(t, sub.grants, tl.Grant) {
+				continue
+			}
 
 			res := call(t, cs, tl.Name, mcpArgs[tl.Name])
 			mcpDenied := res.IsError && strings.Contains(resultText(res), "permission denied") && strings.Contains(resultText(res), tl.Grant.String())
