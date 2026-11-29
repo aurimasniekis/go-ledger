@@ -36,7 +36,7 @@ Ledger shows an **outlook against recorded commitments**. It compares bank balan
 Balances can be stale. Transactions can be pending or missing. A commitment that was never recorded is not counted. Amounts are combined only within one currency, or through an explicit conversion with its rate and date shown. Every figure carries its currency and the time it was last refreshed.
 :::
 
-<Screenshot name="month" alt="The monthly view: each recurring commitment of a month with its status, next to the bank balances" caption="The monthly view with synthetic data: one rent payment confirmed automatically, two identical hosting payments waiting for review." />
+<Screenshot name="month" alt="The monthly view: each recurring commitment of a month with its status, next to the bank balances" caption="The monthly view with synthetic data: the rent was matched to an imported bank payment and confirmed automatically. Every total is per currency and says it is not a measure of money that is safe to spend." />
 
 ## How the pieces fit
 

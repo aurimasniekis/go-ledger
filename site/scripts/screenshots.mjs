@@ -20,7 +20,9 @@ const out = join(root, 'site/content/public/screenshots')
 const bin = resolve(process.argv[2] ?? join(root, 'bin/ledger'))
 // Playwright and its browser come from web/ (the one toolchain the repository pins); sharp comes from site/.
 const webRequire = createRequire(join(root, 'web/package.json'))
-const { chromium, expect } = await import(pathToFileURL(webRequire.resolve('@playwright/test')).href)
+// @playwright/test is CommonJS: its exports arrive on the default of the namespace.
+const playwright = await import(pathToFileURL(webRequire.resolve('@playwright/test')).href)
+const { chromium, expect } = playwright.default ?? playwright
 const { default: sharp } = await import('sharp')
 const { JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } = await import(pathToFileURL(join(root, 'web/e2e/journey-data.mjs')).href)
 
@@ -117,7 +119,12 @@ async function optimise(png, file) {
   await sharp(png).webp({ quality: 82, effort: 6 }).toFile(file)
 }
 
-async function capture(browser, theme, viewport, suffix, list) {
+// Chromium's --single-process mode (PLAYWRIGHT_SINGLE_PROCESS=1, which the shared build host sets, see web/e2e/fixtures.ts)
+// dies when its first browser context closes, so every context gets a browser of its own.
+const launch = () => chromium.launch({ args: process.env.PLAYWRIGHT_SINGLE_PROCESS === '1' ? ['--single-process'] : [] })
+
+async function capture(theme, viewport, suffix, list) {
+  const browser = await launch()
   // reducedMotion and a fixed locale and zone keep animations and date formatting identical between runs.
   const context = await browser.newContext({ viewport, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1 })
   await context.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
@@ -146,6 +153,7 @@ async function capture(browser, theme, viewport, suffix, list) {
     console.log('captured', s.name + suffix, theme)
   }
   await context.close()
+  await browser.close().catch(() => {})
 }
 
 let code = 0
@@ -153,15 +161,13 @@ try {
   await waitFor(base + '/')
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
-  const browser = await chromium.launch({ args: process.env.PLAYWRIGHT_SINGLE_PROCESS === '1' ? ['--single-process'] : [] })
-  const seeder = await (await browser.newContext({ viewport: desktop })).newPage()
-  await seed(seeder)
-  await seeder.context().close()
+  const seedBrowser = await launch()
+  await seed(await (await seedBrowser.newContext({ viewport: desktop })).newPage())
+  await seedBrowser.close().catch(() => {})
   for (const theme of ['light', 'dark']) {
-    await capture(browser, theme, desktop, '', screens)
-    await capture(browser, theme, mobile, '-mobile', screens.filter((s) => s.name === 'month' || s.name === 'sign-in'))
+    await capture(theme, desktop, '', screens)
+    await capture(theme, mobile, '-mobile', screens.filter((s) => s.name === 'month' || s.name === 'sign-in'))
   }
-  await browser.close()
   const files = readdirSync(out)
   const bytes = files.reduce((n, f) => n + statSync(join(out, f)).size, 0)
   console.log(files.length + ' images, ' + Math.round(bytes / 1024) + ' KiB in total')
