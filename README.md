@@ -27,6 +27,10 @@ make build    # build bin/ledger
 - [docs/decisions/](docs/decisions/README.md): architecture decision records.
 - [docs/auth.md](docs/auth.md): sign-in, OIDC linking, break-glass recovery, API tokens, grants and root tokens.
 
+## Configuration
+
+[`config.example.yaml`](config.example.yaml) and [`.env.example`](.env.example) list every key with its default; [`config.schema.json`](config.schema.json) is a JSON Schema (draft 2020-12) of the YAML file for editor validation (`ledger config schema` prints it; secrets are marked and never allowed in the file, each key names its `LEDGER_` variable). All three are generated from the typed configuration by `make config-examples`, and tests fail when they drift. See [ADR-0084](docs/decisions/0084-configuration-json-schema.md).
+
 ## Metrics and health
 
 Freshness and degraded states, readiness, the management listener, timeouts and shutdown: [docs/operations.md](docs/operations.md).
