@@ -23,60 +23,69 @@ const routeOf = (r: string): Route => {
   return i < 0 ? { provider: r, model: '' } : { provider: r.slice(0, i), model: r.slice(i + 1) }
 }
 
-/** What the active consent for a provider and purpose says about the fields a task would send. */
-function coverageText(consents: DecisionConsent[], provider: string, task: TaskName, fields: string[]): string {
-  const active = consents.find((c) => c.state === 'active' && c.provider === provider && c.purpose === task)
+/** What the API reports the runner sends for one route (S8f). */
+type EffectiveRoute = { route: string; fields: string[] }
+
+function activeConsent(consents: DecisionConsent[], provider: string, task: TaskName) {
+  return consents.find((c) => c.state === 'active' && c.provider === provider && c.purpose === task)
+}
+
+/** What the active consent for a provider and purpose says about the fields a route sends, as reported by the API. */
+function coverageText(consents: DecisionConsent[] | undefined, route: EffectiveRoute, task: TaskName): string {
+  if (consents === undefined) return 'consent status is loading'
+  const active = activeConsent(consents, routeOf(route.route).provider, task)
   if (!active) return 'no active consent, so nothing is sent'
-  if (fields.length === 0) return "an active consent exists; coverage of the provider's default fields cannot be checked here"
-  const missing = fields.filter((f) => !active.fields.includes(f))
+  const missing = route.fields.filter((f) => !active.fields.includes(f))
   return missing.length ? 'the active consent does not cover ' + missing.join(', ') : 'the active consent covers these fields'
 }
 
-/** What would leave the process for this task, against the consent on record: the exact fields, to whom, and whether anything is allowed. */
+const fieldList = (fields: string[]) => (fields.length ? fields.join(', ') : 'no fields')
+
+/**
+ * What would leave the process for this task, against the consent on record. The fields come only from the API's
+ * effective_fields_by_route (the runner's own computation); an older server that omits it shows an unknown state, never a guess.
+ */
 export function SendSummary({ task, s, consents }: { task: TaskName; s: DecisionTaskSettings; consents: DecisionConsent[] | undefined }) {
   if (!s.provider) return <p data-testid="send-summary">No provider is chosen, so nothing is sent for this task.</p>
-  const active = consents?.find((c) => c.state === 'active' && c.provider === s.provider && c.purpose === task)
-  const where = s.provider + (s.model ? ' (model ' + s.model + ')' : '')
-  const noFields = s.fields.length === 0
-  const fieldText = noFields ? "the provider's default fields (this screen cannot list them)" : s.fields.join(', ')
-  const missing = active && !noFields ? s.fields.filter((f) => !active.fields.includes(f)) : []
+  const routes = s.effective_fields_by_route
+  const main = routes?.[0]
+  if (!routes || !main) {
+    return (
+      <p data-testid="send-summary" className="font-medium">
+        Fields sent: unknown. This server did not report what this task would send, so this screen cannot say what leaves the process or whether a consent covers it. Treat it as not checked.
+      </p>
+    )
+  }
+  const fallbacks = routes.slice(1)
+  const { provider } = routeOf(main.route)
+  const active = consents && activeConsent(consents, provider, task)
+  const missing = active ? main.fields.filter((f) => !active.fields.includes(f)) : []
   return (
     <div data-testid="send-summary" className="space-y-1">
       <p>
-        When on, each request for this task sends <span className="font-medium">{fieldText}</span> to <span className="font-medium">{where}</span>. Never sent: account numbers, counterparty names, balances.
+        When on, each request for this task sends <span className="font-medium" data-testid="effective-fields">{fieldList(main.fields)}</span> to{' '}
+        <span className="font-medium font-mono">{main.route}</span>, as reported by the server. Never sent: account numbers, counterparty names, balances.
       </p>
       {consents === undefined ? (
         <p>Consent status is loading.</p>
       ) : !active ? (
         <p className="font-medium">
-          No active consent for {s.provider} and {task}: nothing is sent, even when the task is on. Record one under Consent below.
-        </p>
-      ) : noFields ? (
-        <p className="font-medium">
-          An active consent exists, but whether it covers the provider's default fields cannot be checked here. Tick the fields explicitly to check them against it.
+          No active consent for {provider} and {task}: nothing is sent, even when the task is on. Record one under Consent below.
         </p>
       ) : missing.length > 0 ? (
         <p className="font-medium">The active consent does not cover {missing.join(', ')}: a run that includes them is refused. Grant a wider consent.</p>
       ) : (
-        <p>The active consent covers {s.fields.join(', ')}.</p>
+        <p>The active consent covers {fieldList(main.fields)}.</p>
       )}
-      {s.enabled && noFields && (
-        <p className="font-medium text-warning" data-testid="no-fields-warning">
-          Warning: this task is on with no fields ticked, so it sends the provider's default fields, which this screen cannot list. Tick the fields you intend to send.
-        </p>
-      )}
-      {s.fallback.length > 0 && (
+      {fallbacks.length > 0 && (
         <div data-testid="fallback-check">
-          <p>After an outage, requests go to these routes in order, each needing its own consent and key (the key is not checked here):</p>
+          <p>After an outage, requests go to these routes in order, each sending the fields shown and needing its own consent and key (the key is not checked here):</p>
           <ul className="list-disc pl-5">
-            {s.fallback.map((r) => {
-              const { provider } = routeOf(r)
-              return (
-                <li key={r}>
-                  <span className="font-mono">{r}</span>: {consents === undefined ? 'consent status is loading' : coverageText(consents, provider, task, s.fields)}
-                </li>
-              )
-            })}
+            {fallbacks.map((r, i) => (
+              <li key={r.route + i}>
+                <span className="font-mono">{r.route}</span> sends {fieldList(r.fields)}: {coverageText(consents, r, task)}
+              </li>
+            ))}
           </ul>
         </div>
       )}

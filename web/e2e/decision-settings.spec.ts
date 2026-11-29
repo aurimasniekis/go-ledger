@@ -27,7 +27,8 @@ async function stub(page: Page) {
   })
   await page.route('**/api/v1/decision-tasks/*', (r) =>
     r.fulfill(body({ version: 1, updated_at: null, sources: { enabled: 'api', provider: 'yaml' }, pinned: ['provider'], apply_state: applied, enabled: true, provider: 'openrouter', model: 'm-1', capability: '',
-      timeout: '30s', monthly_requests: 500, retries: 1, auto_apply: false, fields: ['description', 'amount', 'merchant_name'], fallback: [] })))
+      timeout: '30s', monthly_requests: 500, retries: 1, auto_apply: false, fields: ['description', 'amount', 'merchant_name'], fallback: [],
+      effective_fields: ['description', 'amount', 'merchant_name'], effective_fields_by_route: [{ route: 'openrouter:m-1', fields: ['description', 'amount', 'merchant_name'] }] })))
   await page.route('**/api/v1/decision-consents', (r) => r.fulfill(body({ items: [consent(revoked ? 'revoked' : 'active')], next_cursor: null })))
   await page.route('**/api/v1/decision-consents/*/revoke', (r) => {
     revoked = true
