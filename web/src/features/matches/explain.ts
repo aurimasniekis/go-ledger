@@ -73,10 +73,12 @@ export interface PlainReason {
 /** The engine's reason string (ADR-0039) in plain words; any other reason is a person's and stays verbatim. */
 export function plainReason(reason: string | null): PlainReason {
   if (!reason) return { lines: [], hint: null, verbatim: null }
-  const m = /^automatic match (confirmed|not confirmed): (.*)$/.exec(reason)
+  // A match a matching rule offered starts with the rule's name (ADR-0072): `rule "<name>" matched; automatic match ...`.
+  const rule = /^rule "(.*)" matched; (?=automatic match )/.exec(reason)
+  const m = /^automatic match (confirmed|not confirmed): (.*)$/.exec(rule ? reason.slice(rule[0].length) : reason)
   if (!m) return { lines: [], hint: null, verbatim: reason }
   let hint: string | null = null
-  const lines: ReasonLine[] = []
+  const lines: ReasonLine[] = rule ? [{ code: 'rule_matched', text: `Offered by your matching rule "${rule[1]}"; a rule only suggests, and the safeguards still decide.` }] : []
   const body = m[2]!.replace(/(?:; )?description similarity (\d+)\/100 \(a hint only\)\s*$/, (_, s: string) => {
     hint = `The description looks ${s}% similar. That is a hint, not proof.`
     return ''

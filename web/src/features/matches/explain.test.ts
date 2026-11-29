@@ -21,7 +21,8 @@ describe('plainReason keeps the engine code of each sentence', () => {
 describe('rules_incomplete', () => {
   it('is explained as a pair a rule could not judge, never confirmed automatically', () => {
     const r = plainReason('rule "Streaming" matched; automatic match not confirmed: rules_incomplete (a matching rule could not be evaluated for this transaction or occurrence)')
-    expect(r.lines.map((l) => l.code)).toContain('rules_incomplete')
+    expect(r.lines.map((l) => l.code)).toEqual(['rule_matched', 'rules_incomplete'])
+    expect(r.lines[0]!.text).toContain('"Streaming"')
     expect(r.lines.find((l) => l.code === 'rules_incomplete')!.text).toContain('never confirmed automatically')
   })
 })

@@ -120,7 +120,7 @@ test('a change made elsewhere keeps the edits and offers the current version', a
   const rules = await stub(page)
   await page.goto('/admin/rules/01JD3Y4C8V9M2Q7W5R6T0XZR01')
   await page.getByLabel('Name', { exact: true }).fill('My edit')
-  Object.assign(rules[0], { name: 'Renamed elsewhere', version: 2 })
+  Object.assign(rules[0]!, { name: 'Renamed elsewhere', version: 2 })
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByTestId('conflict')).toContainText('now at version 2')
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('My edit')
