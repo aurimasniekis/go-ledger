@@ -215,9 +215,9 @@ describe('transaction detail', () => {
 })
 
 describe('navigation', () => {
-  it('offers Accounts and Transactions with connections:read', async () => {
+  it('offers Accounts in the primary navigation with connections:read, and Transactions from it', async () => {
     start('/accounts')
     expect(await screen.findByRole('link', { name: 'Accounts' }, T)).toHaveAttribute('href', '/accounts')
-    expect(screen.getByRole('link', { name: 'Transactions' })).toHaveAttribute('href', '/transactions')
+    expect(await screen.findByRole('link', { name: 'All transactions' })).toHaveAttribute('href', '/transactions')
   })
 })

@@ -27,7 +27,7 @@ export function TransactionDetailPage({ id }: { id: string }) {
   return (
     <section className="space-y-4">
       <p className="text-sm"><Link to="/transactions" search={q.data ? { account: q.data.account_id } : {}} className="underline underline-offset-4">← Transactions</Link></p>
-      <h1 className="text-2xl font-semibold">Transaction{q.data ? ` of ${q.data.date}` : ''}</h1>
+      <h1 className="text-2xl font-semibold break-words">Transaction{q.data ? ` of ${q.data.date}` : ''}</h1>
       <QueryState query={q} label="the transaction">
         {(t) => {
           const account = accounts.data?.find((a) => a.id === t.account_id)

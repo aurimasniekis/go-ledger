@@ -58,12 +58,11 @@ export function PrimaryNav() {
         Menu
         <ChevronDown aria-hidden className={`size-4 ${open ? 'rotate-180' : ''}`} />
       </Button>
-      <nav id={panelId} aria-label="Primary" className={`${open ? 'mt-2 flex' : 'hidden lg:flex'} flex-col text-base lg:mt-0 lg:flex-row lg:flex-wrap lg:gap-x-1`}>
+      <nav id={panelId} aria-label="Primary" className={`${open ? 'mt-2 flex' : 'hidden lg:flex'} flex-col text-base lg:mt-0 lg:flex-row lg:flex-wrap lg:gap-x-1 lg:text-sm`}>
         <Link to="/month" className={navLink}>Monthly view</Link>
         <Link to="/outlook" className={navLink}>Outlook</Link>
         <Link to="/matches" className={navLink}>Payment matches</Link>
         {holds(grants, 'connections:read') && <Link to="/accounts" className={navLink}>Accounts</Link>}
-        {holds(grants, 'connections:read') && <Link to="/transactions" className={navLink}>Transactions</Link>}
         {holds(grants, 'decisions:read') && <Link to="/suggestions" className={navLink}>Suggestions</Link>}
         {holds(grants, 'commitments:read') && <Link to="/commitments" className={navLink}>Commitments</Link>}
         {holds(grants, 'organisation:read') && <Link to="/organisation" className={navLink}>Organisation</Link>}

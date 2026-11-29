@@ -15,7 +15,7 @@ export function AccountDetailPage({ id }: { id: string }) {
   return (
     <section className="space-y-4">
       <p className="text-sm"><Link to="/accounts" className="underline underline-offset-4">← All accounts</Link></p>
-      <h1 className="text-2xl font-semibold">{account.data ? accountTitle(account.data) : 'Account'}: balance history</h1>
+      <h1 className="text-2xl font-semibold break-words">{account.data ? accountTitle(account.data) : 'Account'}: balance history</h1>
       <p className="text-sm text-muted-foreground">{NOT_SPENDABLE}</p>
       <QueryState query={account} label="the account">
         {(a) => <AccountCard a={a} headingLevel={2} />}
@@ -53,7 +53,7 @@ export function AccountDetailPage({ id }: { id: string }) {
                 </table>
               </div>
               {history.hasNextPage && (
-                <Button variant="outline" disabled={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>
+                <Button variant="outline" className="h-auto min-h-9 whitespace-normal" disabled={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>
                   {history.isFetchingNextPage ? 'Loading…' : 'Load more snapshots'}
                 </Button>
               )}

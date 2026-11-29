@@ -82,7 +82,7 @@ export function BankText({ t }: { t: BankTransaction }) {
 function SearchFilters({ s, accounts, canMatch, set, count }: { s: TxSearch; accounts: BankAccountEntry[]; canMatch: boolean; set: (n: TxSearch) => void; count: number }) {
   const bad = s.from && s.to && s.from > s.to ? 'The start date is after the end date, so nothing can match.' : undefined
   const dateField = (key: 'from' | 'to', label: string) => (
-    <Field label={label} name={'tx-' + key} className="w-40" error={key === 'to' ? bad : undefined}>
+    <Field label={label} name={'tx-' + key} className="w-full sm:w-40" error={key === 'to' ? bad : undefined}>
       {(p) => (
         <Input
           {...p}
@@ -99,7 +99,7 @@ function SearchFilters({ s, accounts, canMatch, set, count }: { s: TxSearch; acc
   )
   return (
     <form aria-label="Filter transactions" className="flex flex-wrap items-start gap-3" onSubmit={(e) => e.preventDefault()}>
-      <Field label="Account" name="tx-account" className="min-w-48 grow sm:max-w-xs">
+      <Field label="Account" name="tx-account" className="w-full sm:w-auto sm:min-w-48 sm:max-w-xs sm:grow">
         {(p) => (
           <Select {...p} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
             <option value="">All accounts</option>
@@ -109,7 +109,7 @@ function SearchFilters({ s, accounts, canMatch, set, count }: { s: TxSearch; acc
       </Field>
       {dateField('from', 'From date')}
       {dateField('to', 'To date')}
-      <Field label="Booking" name="tx-status" className="w-36">
+      <Field label="Booking" name="tx-status" className="w-full sm:w-36">
         {(p) => (
           <Select {...p} value={s.status ?? ''} onChange={(e) => set({ ...s, status: (e.target.value || undefined) as TxSearch['status'] })}>
             <option value="">Booked and pending</option>
@@ -118,7 +118,7 @@ function SearchFilters({ s, accounts, canMatch, set, count }: { s: TxSearch; acc
           </Select>
         )}
       </Field>
-      <Field label="Reporting" name="tx-reported" className="w-44">
+      <Field label="Reporting" name="tx-reported" className="w-full sm:w-44">
         {(p) => (
           <Select {...p} value={s.reported ?? ''} onChange={(e) => set({ ...s, reported: (e.target.value || undefined) as TxSearch['reported'] })}>
             <option value="">Reported or not</option>
@@ -128,7 +128,7 @@ function SearchFilters({ s, accounts, canMatch, set, count }: { s: TxSearch; acc
         )}
       </Field>
       {canMatch && (
-        <Field label="Match state" name="tx-match" className="w-44">
+        <Field label="Match state" name="tx-match" className="w-full sm:w-44">
           {(p) => (
             <Select {...p} value={s.match ?? ''} onChange={(e) => set({ ...s, match: (e.target.value || undefined) as TxSearch['match'] })}>
               <option value="">Any</option>
@@ -139,7 +139,7 @@ function SearchFilters({ s, accounts, canMatch, set, count }: { s: TxSearch; acc
           )}
         </Field>
       )}
-      <Field label="Order" name="tx-order" className="w-36">
+      <Field label="Order" name="tx-order" className="w-full sm:w-36">
         {(p) => (
           <Select {...p} value={s.order ?? ''} onChange={(e) => set({ ...s, order: (e.target.value || undefined) as TxSearch['order'] })}>
             <option value="">Newest first</option>
@@ -147,7 +147,7 @@ function SearchFilters({ s, accounts, canMatch, set, count }: { s: TxSearch; acc
           </Select>
         )}
       </Field>
-      <div className="flex min-h-[3.75rem] items-end">
+      <div className="flex items-end sm:min-h-[3.75rem]">
         <Button type="button" variant="outline" disabled={count === 0} onClick={() => set({})}>
           Clear filters
         </Button>
@@ -156,7 +156,7 @@ function SearchFilters({ s, accounts, canMatch, set, count }: { s: TxSearch; acc
   )
 }
 
-const cell = 'px-3 py-2 align-top max-md:flex max-md:gap-2 max-md:px-0 max-md:py-1 max-md:before:min-w-24 max-md:before:shrink-0 max-md:before:text-xs max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)]'
+const cell = 'px-3 py-2 align-top max-md:flex max-md:flex-wrap max-md:gap-x-2 max-md:px-0 max-md:py-1 max-md:before:min-w-20 max-md:before:shrink-0 max-md:before:text-xs max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)]'
 
 function Row({ t, account }: { t: BankTransaction; account?: BankAccountEntry }) {
   const label = t.bank_text_redacted ? `Transaction of ${t.date}` : t.counterparty || t.description || `Transaction of ${t.date}`
@@ -228,10 +228,11 @@ export function TransactionsPage({ search }: { search: TxSearch }) {
   const selected = search.account ? byId.get(search.account) : undefined
   return (
     <section className="space-y-4">
-      <h1 className="text-2xl font-semibold">Transactions{selected ? `: ${accountTitle(selected)}` : ''}</h1>
+      <h1 className="text-2xl font-semibold break-words">Transactions{selected ? `: ${accountTitle(selected)}` : ''}</h1>
       <p className="text-sm text-muted-foreground">
         Bank transactions exactly as the bank reported them: the source amount in the bank's own currency, never converted or added together. Matching to commitments is shown but never changed here.
       </p>
+      <p className="text-sm"><Link to="/accounts" className="underline underline-offset-4">Accounts and balances</Link></p>
       <SearchFilters s={search} accounts={accounts.data ?? []} canMatch={canMatch} set={set} count={filtersActive} />
       {accounts.isError && <p role="alert" className="text-sm">Could not load the accounts, so account names and freshness are missing below.</p>}
       {accounts.data && <FreshnessSummary accounts={accounts.data} scope={search.account} />}
@@ -249,15 +250,15 @@ export function TransactionsPage({ search }: { search: TxSearch }) {
               <div className="overflow-hidden rounded-md md:border md:border-border">
                 <table role="table" className="w-full text-left text-sm max-md:block">
                   <caption className="sr-only">Bank transactions, {search.order === 'oldest' ? 'oldest' : 'newest'} first</caption>
-                  <thead role="rowgroup" className="bg-muted text-xs uppercase text-muted-foreground max-md:sr-only">
-                    <tr role="row">
-                      <th scope="col" role="columnheader" className="px-3 py-2">Date</th>
-                      <th scope="col" role="columnheader" className="px-3 py-2">Bank text</th>
-                      <th scope="col" role="columnheader" className="px-3 py-2">Account</th>
-                      <th scope="col" role="columnheader" className="px-3 py-2 text-right">Amount</th>
-                      <th scope="col" role="columnheader" className="px-3 py-2">Status</th>
-                      <th scope="col" role="columnheader" className="px-3 py-2">Matching</th>
-                      <th scope="col" role="columnheader" className="px-3 py-2">Merchant</th>
+                  <thead role="rowgroup" className="bg-muted text-xs uppercase text-muted-foreground max-md:block max-md:sr-only">
+                    <tr role="row" className="max-md:block">
+                      <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Date</th>
+                      <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Bank text</th>
+                      <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Account</th>
+                      <th scope="col" role="columnheader" className="px-3 py-2 text-right max-md:block">Amount</th>
+                      <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Status</th>
+                      <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Matching</th>
+                      <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Merchant</th>
                     </tr>
                   </thead>
                   <tbody role="rowgroup" className="max-md:block max-md:space-y-2">
@@ -266,7 +267,7 @@ export function TransactionsPage({ search }: { search: TxSearch }) {
                 </table>
               </div>
               {list.hasNextPage && (
-                <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                <Button variant="outline" className="h-auto min-h-9 whitespace-normal" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
                   {list.isFetchingNextPage ? 'Loading…' : 'Load more transactions'}
                 </Button>
               )}

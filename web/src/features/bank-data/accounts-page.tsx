@@ -106,8 +106,9 @@ export function AccountsPage() {
   const list = useBankAccounts()
   return (
     <section className="space-y-4">
-      <h1 className="text-2xl font-semibold">Accounts</h1>
+      <h1 className="text-2xl font-semibold break-words">Accounts</h1>
       <p className="text-sm text-muted-foreground">{NOT_SPENDABLE}</p>
+      <p className="text-sm"><Link to="/transactions" className="underline underline-offset-4">All transactions</Link></p>
       <QueryState query={list} label="accounts">
         {(items) =>
           items.length === 0 ? (

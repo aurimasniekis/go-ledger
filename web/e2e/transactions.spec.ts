@@ -56,7 +56,9 @@ async function stub(page: Page, o: Opts = {}) {
 
 const noOverflow = async (page: Page) => {
   const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
-  expect(scroll, 'no horizontal scrolling').toBeLessThanOrEqual(client)
+  const wide = scroll <= client ? '' : await page.evaluate((w) => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > w).map((e) => e.tagName.toLowerCase() + '.' + String(e.className).slice(0, 50) + ' right=' + Math.round(e.getBoundingClientRect().right)).slice(0, 8).join('; '), client)
+  const inner = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.tagName.toLowerCase() + '.' + String(e.className).slice(0, 40) + ' sw=' + e.scrollWidth + ' cw=' + e.clientWidth).slice(0, 30).join('; '))
+  expect(scroll, 'no horizontal scrolling, scroll=' + scroll + ' client=' + client + ' inner: ' + inner + (wide ? ' (' + wide + ')' : '')).toBeLessThanOrEqual(client)
 }
 async function axe(page: Page, label: string) {
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze()
