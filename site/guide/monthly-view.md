@@ -2,7 +2,7 @@
 
 The monthly view is the main screen: a month of your commitments, each occurrence as **paid**, **upcoming**, **due today**, **partly paid**, **overdue** or **deferred**.
 
-<Shot name="month" alt="The monthly view for the previous month: a confirmed rent payment and two hosting payments awaiting review" caption="The previous month with synthetic data. The rent was paid exactly and confirmed automatically. Totals are per currency and state that they are not a forecast." />
+<Shot name="month" alt="The monthly view for the previous month: the rent occurrence marked Paid with a bank match, and one Server hosting occurrence marked Not recorded" caption="The previous month with synthetic data. The rent was paid exactly and confirmed automatically. Totals are per currency and state that they are not a forecast." />
 
 - **Every status has an icon and a text label**, never colour alone.
 - **Totals stay in one currency.** Where a total spans currencies, Ledger converts only with an explicit policy and shows the rate, its date and its age on the converted figure. A currency without an acceptable rate is excluded and listed, never silently mixed in.

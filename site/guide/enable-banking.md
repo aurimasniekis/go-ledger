@@ -28,6 +28,8 @@ These steps happen in the Enable Banking Control Panel; Ledger cannot do them.
 
 ```yaml
 banking:
+  # Where the bank sends you back after consent. Required: while it is empty, connecting a bank is switched off.
+  redirect_url: "https://<your host>/connections/callback"
   enable_banking:
     app:                    # unrestricted production (app mode)
       enabled: true
@@ -41,7 +43,7 @@ banking:
       private_key_file: "/run/secrets/enablebanking-developer.pem"
 ```
 
-Use the `PRIVATE_KEY_FILE` form; never put the PEM in the YAML file or a flag. `ledger config check` validates the setup without any network call. Applications can also be added at runtime through the API and the Bank applications screen, with the key sealed in the database.
+`banking.redirect_url` must equal the redirect URL you registered in the Control Panel; it is also a runtime setting (Settings screen and API). Use the `PRIVATE_KEY_FILE` form; never put the PEM in the YAML file or a flag. `ledger config check` validates the setup without any network call. Applications can also be added at runtime through the API and the Bank applications screen, with the key sealed in the database.
 
 ## Then connect
 

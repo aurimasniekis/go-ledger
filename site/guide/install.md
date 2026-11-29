@@ -30,6 +30,8 @@ docker run -d --name ledger \
   docker.io/aurimasniekis/ledger:<version>
 ```
 
+The image runs as uid 65532, so that user must be able to read the key file: `chown 65532 ledger.kek && chmod 400 ledger.kek` before starting (a key file owned by you with mode 0600 is unreadable inside the container). A Docker or Compose secret works too.
+
 Publish the management port (`9090`) only to your scraper's network, never publicly. See [operations](/operators/operations).
 
 ## From source

@@ -1,1 +1,0 @@
-import{_ as r,o as a,c as t,a2 as n}from"./chunks/framework.DNXNiDst.js";const h=JSON.parse('{"title":"Licence","description":"","frontmatter":{},"headers":[],"relativePath":"licence.md","filePath":"licence.md"}'),i={name:"licence.md"};function c(o,e,s,l,d,m){return a(),t("div",null,[...e[0]||(e[0]=[n("",3)])])}const p=r(i,[["render",c]]);export{h as __pageData,p as default};

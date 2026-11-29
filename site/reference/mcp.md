@@ -1,6 +1,6 @@
 # MCP server
 
-Ledger serves the [Model Context Protocol](https://modelcontextprotocol.io) so an agent can read the monthly view and manage commitments with the same permissions as the Management API. It is a feature of the product, and it is off unless you create a token for it.
+Ledger serves the [Model Context Protocol](https://modelcontextprotocol.io) so an agent can read the monthly view and manage commitments with the same permissions as the Management API. The endpoint is enabled by default (`mcp.enabled: true`) but every call needs an API token; set `mcp.enabled: false` to remove it (it then answers 404).
 
 ## Connect
 

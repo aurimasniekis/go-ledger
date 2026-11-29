@@ -1,1 +1,0 @@
-import{_ as t,o,c as a,a2 as r}from"./chunks/framework.DNXNiDst.js";const m=JSON.parse('{"title":"API and OpenAPI","description":"","frontmatter":{},"headers":[],"relativePath":"api.md","filePath":"api.md"}'),n={name:"api.md"};function i(s,e,d,c,l,h){return o(),a("div",null,[...e[0]||(e[0]=[r("",11)])])}const u=t(n,[["render",i]]);export{m as __pageData,u as default};

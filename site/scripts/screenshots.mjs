@@ -1,4 +1,4 @@
-// Regenerates the documentation screenshots (site/content/public/screenshots) from the real ledger binary.
+// Regenerates the documentation screenshots (site/public/screenshots) from the real ledger binary.
 //
 // It reuses the offline end-to-end harness (web/e2e/journey-server.mjs): the real binary with its embedded UI, a throwaway
 // database, and a simulated Enable Banking API on loopback. Every figure, name and identifier is invented; no real bank,
@@ -7,16 +7,18 @@
 // Usage (from the repository root, after `make build-full` and `cd web && pnpm exec playwright install chromium`):
 //   node site/scripts/screenshots.mjs [path to the ledger binary]      or: make docs-screenshots
 //
-// Output: <name>-light.webp and <name>-dark.webp for each desktop screen (1440x900), and month-mobile-light/dark.webp (390x844).
+// Output: <name>-light.webp and <name>-dark.webp for each desktop screen (1440x900), and month-mobile and sign-in-mobile in light and dark (390x844).
 import { spawn } from 'node:child_process'
-import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '../..')
-const out = join(root, 'site/public/screenshots')
+// Captured into a staging directory and swapped in only when every screen succeeded, so a failed run keeps the old images.
+const final = join(root, 'site/public/screenshots')
+const out = final + '.new'
 const bin = resolve(process.argv[2] ?? join(root, 'bin/ledger'))
 // Playwright and its browser come from web/ (the one toolchain the repository pins); sharp comes from site/.
 const webRequire = createRequire(join(root, 'web/package.json'))
@@ -177,13 +179,16 @@ try {
     await capture(theme, mobile, '-mobile', screens.filter((s) => s.name === 'month' || s.name === 'sign-in'))
   }
   if (violations.length) throw new Error('axe violations on the captured screens:\n  ' + violations.join('\n  '))
-  const files = readdirSync(out)
-  const bytes = files.reduce((n, f) => n + statSync(join(out, f)).size, 0)
+  rmSync(final, { recursive: true, force: true })
+  renameSync(out, final)
+  const files = readdirSync(final)
+  const bytes = files.reduce((n, f) => n + statSync(join(final, f)).size, 0)
   console.log(files.length + ' images, ' + Math.round(bytes / 1024) + ' KiB in total')
 } catch (e) {
   console.error(e)
   code = 1
 } finally {
+  rmSync(out, { recursive: true, force: true })
   // Let the journey server stop its ledger process and the simulated bank before this script ends.
   const exited = new Promise((resolve) => server.once('exit', resolve))
   stop()
