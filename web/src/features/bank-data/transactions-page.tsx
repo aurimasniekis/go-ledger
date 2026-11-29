@@ -223,7 +223,7 @@ function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccount
             <span>{accountTitle(a)} ({a.institution.name})</span>
             <FreshnessBadge state={a.freshness.state} error={a.freshness.last_error} />
             {a.no_longer_reported && <StatusBadge status="stale" label="No longer reported by the bank" />}
-            <span className="text-xs text-muted-foreground">last success {a.freshness.last_success_at ? <InstantText value={a.freshness.last_success_at} /> : 'never'}</span>
+            <span className="text-xs text-muted-foreground">last success {a.freshness.last_success_at ? <InstantText value={a.freshness.last_success_at} wrap /> : 'never'}</span>
           </li>
         ))}
       </ul>

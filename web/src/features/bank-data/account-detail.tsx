@@ -52,7 +52,7 @@ export function AccountDetailPage({ id }: { id: string }) {
                   <tbody>
                     {items.map((b) => (
                       <tr key={b.id} className="border-t border-border align-top">
-                        <th scope="row" className="px-3 py-2 font-normal"><InstantText value={b.obtained_at} /></th>
+                        <th scope="row" className="px-3 py-2 font-normal"><InstantText value={b.obtained_at} wrap /></th>
                         <td className="px-3 py-2">{BALANCE_LABEL[b.type] ?? b.type}</td>
                         <td className="px-3 py-2"><Amount amount={b.amount.amount} currency={b.amount.currency} className="tabular-nums" /></td>
                         <td className="px-3 py-2">{b.reference_date ? <DateText value={b.reference_date} /> : '—'}</td>

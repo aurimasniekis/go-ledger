@@ -34,8 +34,8 @@ export function SsoReauthButton({ label = 'Re-authenticate with single sign-on' 
     },
   })
   return (
-    <span className="inline-flex flex-col gap-1">
-      <Button type="button" variant="outline" size="sm" disabled={m.isPending} onClick={() => m.mutate()}>
+    <span className="inline-flex max-w-full flex-col gap-1">
+      <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-center" disabled={m.isPending} onClick={() => m.mutate()}>
         {m.isPending ? 'Starting…' : label}
       </Button>
       {m.isError && (
