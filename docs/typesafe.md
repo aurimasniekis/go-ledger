@@ -20,11 +20,19 @@ and confidence. The other candidate pairs stay ordinary rule suggestions. Then:
 - Any failure (timeout, outage, rate limit, rejected or malformed response, no consent, task off, "none of these", or a
   pick that is not one of the candidates) means **no suggestion**: the rule suggestions stay and a failed question never
   fails or delays the run.
-- A pass stops after the first outage, timeout, rate limit, exhausted budget, missing consent or disabled task, under one
-  overall deadline (2 minutes), and asks at most 20 transactions. Questions that were not answered because of an outage,
-  the cap or the deadline are asked again in the next pass (kept in memory, at most 100 groups and 3 outage attempts each;
-  a restart forgets them). A question answered with "none of these" is not asked again, and suggestions that existed
-  before a restart are not re-asked.
+- Only one pass is open at a time. A run that finishes while a pass is open starts nothing: its groups join the queue. A
+  pass stops after the first outage, timeout, rate limit, refusal by the provider (for example a revoked key), exhausted
+  budget, missing consent or disabled task, under one overall deadline (2 minutes), and asks at most 20 transactions.
+  After a stop the next pass starts only from a later run, once that pass has ended. Questions that were not answered
+  because of an outage, the cap or the deadline are asked again in a later pass (kept in memory, at most 100 groups and 3
+  outage attempts each; a restart forgets them). A refusal, a missing consent, a disabled task or an exhausted budget is
+  not queued. A question answered with "none of these" is not asked again, and suggestions that existed before a restart
+  are not re-asked.
+- Before it asks, and again before it stores a pick, Ledger re-reads the transaction's matches. If the transaction has a
+  confirmed match, or any of its suggestions was changed by a person or a run, nothing is sent and nothing is stored.
+- The engine may drop (never confirm) a model suggestion that it stored itself and nobody touched once the pair is no
+  longer a candidate (for example you confirmed the sibling), like its own rule suggestions. A model suggestion you
+  touched is never dropped.
 - Every question is counted in `ledger_decision_questions_total` (task `payment_matching`; outcome `asked`, `skipped` or
   `failed`), and a failure logs its reason code (for example `no_consent`, `timeout`) so a wrong key, a missing consent or an
   exhausted budget shows in the logs and metrics. The run result and API carry no count of model suggestions.
