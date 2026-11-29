@@ -1,4 +1,4 @@
-package automatch_test
+package main
 
 import (
 	"bytes"
@@ -19,7 +19,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions/decisionstest"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
-	"github.com/aurimasniekis/go-ledger/internal/domain/money"
+	dmoney "github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/providers/typesafe"
 )
 
@@ -42,16 +42,16 @@ type tsReply struct {
 	body   string
 }
 
-type tsDouble struct {
+type tsFake struct {
 	srv  *httptest.Server
 	mu   sync.Mutex
 	got  [][]byte
 	next []tsReply
 }
 
-func newDouble(t *testing.T, replies ...tsReply) *tsDouble {
+func newTSFake(t *testing.T, replies ...tsReply) *tsFake {
 	t.Helper()
-	d := &tsDouble{next: replies}
+	d := &tsFake{next: replies}
 	d.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		d.mu.Lock()
@@ -68,30 +68,30 @@ func newDouble(t *testing.T, replies ...tsReply) *tsDouble {
 	return d
 }
 
-func (d *tsDouble) bodies() [][]byte {
+func (d *tsFake) bodies() [][]byte {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([][]byte(nil), d.got...)
 }
 
-func fixture(t *testing.T, name string) string {
+func tsFixture(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile("../../providers/typesafe/testdata/" + name)
+	b, err := os.ReadFile("../../internal/providers/typesafe/testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(b)
 }
 
-// closer stands in for the suggestion store: the assist only closes the
+// tsCloser stands in for the suggestion store: the assist only closes the
 // decision record.
-type closer struct {
+type tsCloser struct {
 	decisiontasks.Suggestions
 	mu     sync.Mutex
 	closed []string
 }
 
-func (c *closer) Decide(_ context.Context, _ audit.Actor, id string, to decisions.SuggestionState, _ audit.Action) (decisions.Suggestion, error) {
+func (c *tsCloser) Decide(_ context.Context, _ audit.Actor, id string, to decisions.SuggestionState, _ audit.Action) (decisions.Suggestion, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closed = append(c.closed, id+":"+string(to))
@@ -117,9 +117,9 @@ func (s *tsStore) Reject(context.Context, audit.Actor, string, int64, *string) (
 	return matches.Change{}, nil
 }
 
-func eur(s string) money.Money { return money.MustParse(s, "EUR") }
+func tsEUR(s string) dmoney.Money { return dmoney.MustParse(s, "EUR") }
 
-func day(s string) calendar.Date {
+func tsDay(s string) calendar.Date {
 	d, err := calendar.ParseDate(s)
 	if err != nil {
 		panic(err)
@@ -127,11 +127,11 @@ func day(s string) calendar.Date {
 	return d
 }
 
-// runMatching runs the engine with the real TypeSafe adapter against the
+// tsRunMatching runs the engine with the real TypeSafe adapter against the
 // double and returns what it stored and what the double received.
-func runMatching(t *testing.T, enabled, consent bool, replies ...tsReply) (*tsStore, *tsDouble, *closer, *decisionstest.Suggestions) {
+func tsRunMatching(t *testing.T, enabled, consent bool, replies ...tsReply) (*tsStore, *tsFake, *tsCloser, *decisionstest.Suggestions) {
 	t.Helper()
-	d := newDouble(t, replies...)
+	d := newTSFake(t, replies...)
 	c, err := typesafe.New(typesafe.Options{Key: typesafe.StaticKey(tsKey), BaseURL: d.srv.URL})
 	if err != nil {
 		t.Fatal(err)
@@ -147,21 +147,21 @@ func runMatching(t *testing.T, enabled, consent bool, replies ...tsReply) (*tsSt
 	if err != nil {
 		t.Fatal(err)
 	}
-	cl := &closer{}
+	cl := &tsCloser{}
 	assist := &decisiontasks.MatchAssist{Runner: func() decisiontasks.Runner { return svc }, Suggestions: cl}
-	tx := automatch.Transaction{ID: banking.TransactionID(tsTx), Amount: eur("-50.00"), Status: banking.StatusBooked, Date: day("2026-10-03"),
+	tx := automatch.Transaction{ID: banking.TransactionID(tsTx), Amount: tsEUR("-50.00"), Status: banking.StatusBooked, Date: tsDay("2026-10-03"),
 		Text: "ACME TELECOM " + tsCounter, Description: "ACME TELECOM MONTHLY", Counterparty: tsCounter}
 	st := &tsStore{snap: automatch.Snapshot{Transactions: []automatch.Transaction{tx}, Occurrences: []automatch.Occurrence{
-		{ID: tsOccMobil, CommitmentID: "c1", Name: "Mobile plan", DueDate: day("2026-10-03"), Amount: eur("50.00")},
-		{ID: tsOccBroad, CommitmentID: "c2", Name: "Broadband", DueDate: day("2026-10-04"), Amount: eur("50.00")}}}}
-	e := automatch.New(st, automatch.Options{Assist: assist, Today: func(context.Context) (calendar.Date, error) { return day("2026-10-28"), nil }})
+		{ID: tsOccMobil, CommitmentID: "c1", Name: "Mobile plan", DueDate: tsDay("2026-10-03"), Amount: tsEUR("50.00")},
+		{ID: tsOccBroad, CommitmentID: "c2", Name: "Broadband", DueDate: tsDay("2026-10-04"), Amount: tsEUR("50.00")}}}}
+	e := automatch.New(st, automatch.Options{Assist: assist, Today: func(context.Context) (calendar.Date, error) { return tsDay("2026-10-28"), nil }})
 	if _, err := e.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	return st, d, cl, sugg
 }
 
-func originOf(st *tsStore, occ string) matches.Origin {
+func tsOriginOf(st *tsStore, occ string) matches.Origin {
 	for _, n := range st.created {
 		if n.OccurrenceID == occ {
 			return n.Origin
@@ -170,7 +170,7 @@ func originOf(st *tsStore, occ string) matches.Origin {
 	return ""
 }
 
-func assertNoModelSuggestion(t *testing.T, st *tsStore) {
+func tsAssertNoModel(t *testing.T, st *tsStore) {
 	t.Helper()
 	if len(st.created) != 2 {
 		t.Fatalf("created %d matches", len(st.created))
@@ -183,9 +183,9 @@ func assertNoModelSuggestion(t *testing.T, st *tsStore) {
 }
 
 func TestTypeSafeSuggestionReachesMatchingAsReviewableSuggestion(t *testing.T) {
-	st, d, cl, _ := runMatching(t, true, true, tsReply{200, fixture(t, "systemone_choice_yes.json")})
+	st, d, cl, _ := tsRunMatching(t, true, true, tsReply{200, tsFixture(t, "systemone_choice_yes.json")})
 	// The fixture answers c1, the first candidate (Mobile plan).
-	if originOf(st, tsOccMobil) != matches.OriginModel || originOf(st, tsOccBroad) != matches.OriginAutoRule {
+	if tsOriginOf(st, tsOccMobil) != matches.OriginModel || tsOriginOf(st, tsOccBroad) != matches.OriginAutoRule {
 		t.Fatalf("created %+v", st.created)
 	}
 	for _, n := range st.created {
@@ -204,7 +204,7 @@ func TestTypeSafeSuggestionReachesMatchingAsReviewableSuggestion(t *testing.T) {
 // TestTypeSafeRequestBodyHoldsOnlyAllowlist: what the engine knew about the
 // transaction and the accounts never reaches the request body.
 func TestTypeSafeRequestBodyHoldsOnlyAllowlist(t *testing.T) {
-	_, d, _, _ := runMatching(t, true, true, tsReply{200, fixture(t, "systemone_choice_yes.json")})
+	_, d, _, _ := tsRunMatching(t, true, true, tsReply{200, tsFixture(t, "systemone_choice_yes.json")})
 	bodies := d.bodies()
 	if len(bodies) != 1 {
 		t.Fatalf("requests %d", len(bodies))
@@ -226,16 +226,16 @@ func TestTypeSafeFailuresGiveNoSuggestion(t *testing.T) {
 		"malformed json":      {200, "{not json"},
 		"empty answers":       {200, "{}"},
 		"unknown choice":      {200, `{"model":"jev-1.14.0","answers":{"pick":{"type":"choice","choice":"c9","confidence":0.9,"probabilities":{"c9":1}},"any":{"type":"noul","noul":0.9}},"usage":{"input_tokens":1,"output_tokens":1}}`},
-		"none apply":          {200, fixture(t, "systemone_choice_none.json")},
+		"none apply":          {200, tsFixture(t, "systemone_choice_none.json")},
 		"server error":        {500, "{}"},
 		"overloaded":          {529, "{}"},
-		"unauthorised":        {401, fixture(t, "error_401.json")},
-		"validation rejected": {422, fixture(t, "error_422.json")},
+		"unauthorised":        {401, tsFixture(t, "error_401.json")},
+		"validation rejected": {422, tsFixture(t, "error_422.json")},
 	}
 	for name, rp := range cases {
 		t.Run(name, func(t *testing.T) {
-			st, _, _, _ := runMatching(t, true, true, rp, rp, rp)
-			assertNoModelSuggestion(t, st)
+			st, _, _, _ := tsRunMatching(t, true, true, rp, rp, rp)
+			tsAssertNoModel(t, st)
 		})
 	}
 }
@@ -276,8 +276,8 @@ func TestTypeSafeOffByDefaultSendsNothing(t *testing.T) {
 		"no consent":    {true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			st, d, _, _ := runMatching(t, tc.enabled, tc.consent, tsReply{200, fixture(t, "systemone_choice_yes.json")})
-			assertNoModelSuggestion(t, st)
+			st, d, _, _ := tsRunMatching(t, tc.enabled, tc.consent, tsReply{200, tsFixture(t, "systemone_choice_yes.json")})
+			tsAssertNoModel(t, st)
 			if len(d.bodies()) != 0 {
 				t.Errorf("%d requests were sent", len(d.bodies()))
 			}

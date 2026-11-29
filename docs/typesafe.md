@@ -47,7 +47,7 @@ By default, per question, to `POST https://api.typesafe.ai/v1/systemone`:
 **Never sent:** the counterparty name, IBANs and account numbers, balances, amounts, currencies and dates (unless you add
 `amount`, `currency` or `booking_date` to the task's `fields` and consent again; the matcher does not supply them
 today), transaction, occurrence, commitment and account identifiers, other transactions, credentials of any kind. The
-request body is checked in the tests (`internal/domain/automatch/assist_typesafe_test.go`). `effective_fields` on
+request body is checked in the tests (`cmd/ledger/matching_typesafe_test.go`). `effective_fields` on
 `GET /api/v1/decision-tasks/payment_matching` reports what would be sent.
 
 Errors and logs carry a status and a fixed label only: never the key, a request or a response body.
