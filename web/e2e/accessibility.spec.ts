@@ -19,15 +19,15 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-prac
 // The signed-in screens of the core journey: monthly view, outlook, payment matches, commitments, bank connections,
 // settings (and the rules page, only scanned here).
 // Each screen also names something only loaded data shows, so a skeleton, an error or an empty screen fails instead of passing axe.
-const screens: [string, string, (page: Page) => Locator][] = [
+const screens: [string, string, (page: Page) => Locator, string?][] = [
   ['monthly view', '/month?month=' + d.prevMonth, (p) => p.getByRole('main').getByText('Rent').first()],
   ['outlook', '/outlook', (p) => p.getByRole('main').getByTestId(/^account-/).first()],
   ['payment matches', '/matches', (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first()],
   ['commitments', '/commitments', (p) => p.getByRole('main').getByText('Rent').first()],
-  ['new commitment', '/commitments/new', (p) => p.getByRole('main').getByRole('heading', { name: 'New commitment', exact: true })],
+  ['new commitment', '/commitments/new', (p) => p.getByLabel('Name', { exact: true }), 'New commitment'],
   ['bank connections', '/connections', (p) => p.getByRole('article', { name: 'Example Bank' })],
-  ['settings', '/admin/settings', (p) => p.getByRole('main').getByRole('heading', { name: 'Settings', exact: true })],
-  ['deployment settings', '/admin/settings/deployment', (p) => p.getByRole('main').getByRole('heading', { name: 'Deployment settings', exact: true })],
+  ['settings', '/admin/settings', (p) => p.getByRole('list', { name: 'Settings groups' }).getByRole('link').first(), 'Settings'],
+  ['deployment settings', '/admin/settings/deployment', (p) => p.getByRole('region', { name: 'Deployment settings table' }), 'Deployment settings'],
   ['rules', '/admin/rules', (p) => p.getByRole('heading', { name: 'No rules yet' })],
 ]
 
@@ -131,7 +131,7 @@ for (const mode of modes) {
       await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
       await page.getByRole('button', { name: 'Sign in' }).click()
       await expect(page).toHaveURL(/\/month/)
-      for (const [name, path, data] of screens) {
+      for (const [name, path, data, heading] of screens) {
         await test.step(name, async () => {
           await page.goto(path)
           await expect(page.getByRole('main')).toBeVisible()
@@ -140,6 +140,9 @@ for (const mode of modes) {
           // Let the page's queries settle: a skeleton or a loading line is not the screen to audit.
           await page.waitForLoadState('networkidle')
           await expect(data(page), name + ': the screen holds its data').toBeVisible()
+          if (heading) await expect(page.getByRole('main').getByRole('heading', { name: heading, exact: true }), name + ': heading').toBeVisible()
+          // The commitment form is read-only until the signed-in user has loaded: the name field must accept input.
+          if (name === 'new commitment') await expect(data(page), name + ': the form is editable').toBeEditable()
           await checkMotion(page, !!mode.reducedMotion, name + ', ' + mode.name)
           await audit(page, name + ', ' + mode.name)
           if (mode.viewport.width <= 640) await noHorizontalScroll(page, name + ', ' + mode.name)
