@@ -21,7 +21,7 @@ export function TokenTable({
 }) {
   if (tokens.length === 0) return <p className="text-sm text-muted-foreground">No API tokens yet.</p>
   return (
-    <div role="region" aria-label={caption} tabIndex={0} className="overflow-x-auto rounded-md border border-border">
+    <div role="region" aria-label={caption} tabIndex={0} className="overflow-x-auto rounded-md border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
       <table className="w-full min-w-[40rem] text-left text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead className="bg-muted text-xs uppercase text-muted-foreground">
