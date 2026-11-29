@@ -7,7 +7,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -X main.version=$(VERSION)
 GORELEASER_VERSION ?= v2.20.3
 
-.PHONY: help web-install web-lint web-typecheck web-test web-build web-check build-full e2e fmt fmt-check vet lint test test-nocgo build config-examples workflow-policy release-check release-dry-run check clean
+.PHONY: help web-install web-lint web-typecheck web-test web-build web-check build-full e2e fmt fmt-check vet lint test test-nocgo build config-examples workflow-policy licences licences-test release-check release-dry-run check clean
 
 help: ## list the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -44,6 +44,12 @@ build: ## build every package and bin/ledger with the version from git, pure Go 
 config-examples: ## regenerate config.example.yaml and .env.example from the config definition
 	$(GO) test ./internal/config -run TestExamplesInSync -update
 
+licences: ## regenerate docs/licences.md, NOTICE and THIRD_PARTY_LICENSES.md (needs web/node_modules; TF_DIR and TF_SOURCE add the provider report)
+	node scripts/licences/generate.mjs $(if $(TF_DIR),--tf-dir "$(TF_DIR)" --tf-source "$(TF_SOURCE)")
+
+licences-test: ## offline tests of the licence generator helpers
+	node --test scripts/licences/generate.test.mjs
+
 workflow-policy: ## workflow permission policy: the negative fixtures must be rejected, then .github/workflows must pass
 	sh scripts/check-workflow-permissions.sh --self-test
 	sh scripts/check-workflow-permissions.sh .github/workflows
@@ -76,7 +82,7 @@ build-full: web-build build ## build the frontend, then bin/ledger with it embed
 e2e: build-full ## Playwright against the built binary (needs: pnpm exec playwright install chromium)
 	cd web && E2E_LEDGER_BIN=../$(BINARY) pnpm test:e2e
 
-check: fmt-check vet lint test test-nocgo web-check build workflow-policy ## everything the checks need, in order
+check: fmt-check vet lint test test-nocgo licences-test web-check build workflow-policy ## everything the checks need, in order
 
 clean: ## remove build output
 	rm -rf $(BIN_DIR)

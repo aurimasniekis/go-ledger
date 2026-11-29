@@ -72,5 +72,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0069: OpenAI decision-provider adapter](0069-openai-decision-adapter.md)
 - [ADR-0071: OpenRouter decision-provider adapter](0071-openrouter-adapter.md)
 - [ADR-0072: Optional expr-lang matching rules](0072-matching-rules.md)
+- [ADR-0073: Licence report, NOTICE and third-party licence texts](0073-licence-report-and-notices.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.
