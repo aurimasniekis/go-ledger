@@ -9,7 +9,9 @@
 //
 // Output: <name>-light.webp and <name>-dark.webp for each desktop screen (1100 px wide at 2x, clipped to the content height), and month-mobile and sign-in-mobile in light and dark (390 px wide at 2x).
 import { spawn } from 'node:child_process'
-import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -42,8 +44,11 @@ const d = journeyDates()
 // The simulated bank dates its balance on the first day of the previous month, which the outlook would show as fresh but older than its payments:
 // JOURNEY_BALANCE_DATE re-dates it a few days before the capture.
 const balanceDate = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10)
+// The journey server makes its throwaway database in the temporary directory; pointing that at a directory of this script's own tells
+// seed() where the database is (it backdates two commitments, see there).
+const scratch = mkdtempSync(join(tmpdir(), 'ledger-shots-'))
 const server = spawn('node', [join(root, 'web/e2e/journey-server.mjs'), bin], {
-  env: { ...process.env, JOURNEY_LEDGER_PORT: String(LEDGER_PORT), JOURNEY_BANK_PORT: String(BANK_PORT), JOURNEY_BALANCE_DATE: balanceDate },
+  env: { ...process.env, TMPDIR: scratch, JOURNEY_LEDGER_PORT: String(LEDGER_PORT), JOURNEY_BANK_PORT: String(BANK_PORT), JOURNEY_BALANCE_DATE: balanceDate },
   stdio: 'inherit',
 })
 let stopping = false
@@ -124,15 +129,29 @@ async function seed(page) {
     return res.json()
   }
   await make({ name: 'Rent', kind: 'service', amount: { amount: '800.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 2 }, start_date: d.day(1), end_date: d.day(28) })
-  await make({ name: 'Server hosting', kind: 'server', amount: { amount: '20.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 12 }, start_date: d.day(1), end_date: d.day(28) })
+  const hosting = await make({ name: 'Server hosting', kind: 'server', amount: { amount: '20.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 12 }, start_date: d.day(1), end_date: d.day(28) })
+  const insurance = await make({ name: 'Insurance premium', kind: 'service', amount: { amount: '45.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 15 }, start_date: d.day(1), end_date: d.day(28) })
   // Commitments for the next month, so the month and the outlook show upcoming amounts and one paid occurrence on any day.
-  // (An occurrence that falls due before its commitment is recorded is "not recorded", so overdue rows cannot be seeded.)
   const next = d.nextMonth
   const nextDay = (n) => next + '-' + String(n).padStart(2, '0')
   const sched = (day) => ({ version: 1, frequency: 'monthly', interval: 1, day })
   const domainCommitment = await make({ name: 'Domain renewal', kind: 'domain', amount: { amount: '15.00', currency: 'EUR' }, schedule: sched(5), start_date: nextDay(1), end_date: nextDay(28) })
   await make({ name: 'Streaming service', kind: 'subscription', amount: { amount: '12.99', currency: 'EUR' }, schedule: sched(20), start_date: nextDay(1), end_date: nextDay(28) })
   await make({ name: 'Backup storage', kind: 'service', amount: { amount: '9.50', currency: 'EUR' }, schedule: sched(24), start_date: nextDay(1), end_date: nextDay(28) })
+  // Overdue and deferred rows. An unpaid occurrence due before its commitment was created is "Not recorded" (ADR-0042), and a commitment
+  // made now is created now, so the hosting and the insurance (both due last month) would show that. The record is therefore dated to
+  // the start of last month directly in the throwaway database, as if they had been entered then. This is a screenshot-only edit of a
+  // file nobody else uses; the product has no way to do it and gains none (ADR-0086).
+  backdate([hosting.id, insurance.id], d.day(1) + 'T08:00:00.000000000Z')
+  const prevOcc = await (await page.request.get(base + '/api/v1/occurrences?month=' + d.prevMonth + '&limit=200')).json()
+  const hostingOcc = prevOcc.items.find((o) => o.commitment_id === hosting.id)
+  if (!hostingOcc) throw new Error('the Server hosting occurrence was not found for ' + d.prevMonth)
+  // The hosting stays unpaid: its planned date moves it into next month (it is still overdue), the insurance stays plainly overdue.
+  const plan = await page.request.post(base + '/api/v1/deferral-plans', {
+    headers,
+    data: { occurrence_id: hostingOcc.id, plan_type: 'personal', planned_date: nextDay(9), reason: 'Waiting for the invoice correction' },
+  })
+  if (plan.status() !== 201) throw new Error('deferral not planned: ' + plan.status() + ' ' + (await plan.text()))
   const occ = await (await page.request.get(base + '/api/v1/occurrences?month=' + next + '&limit=200')).json()
   const domain = occ.items.find((o) => o.commitment_id === domainCommitment.id)
   if (!domain) throw new Error('the Domain renewal occurrence was not found for ' + next)
@@ -145,9 +164,23 @@ async function seed(page) {
   if (run.status() !== 200) throw new Error('matching run failed: ' + run.status())
 }
 
+// Sets the creation time of the given commitments in the journey server's database (the only database under scratch).
+function backdate(ids, createdAt) {
+  const dbs = readdirSync(scratch).filter((n) => n.startsWith('ledger-journey-'))
+  if (dbs.length !== 1) throw new Error('expected one journey database under the scratch directory, found ' + dbs.length)
+  const db = new DatabaseSync(join(scratch, dbs[0], 'ledger.db'))
+  try {
+    db.exec('PRAGMA busy_timeout = 5000')
+    const update = db.prepare('UPDATE commitments SET created_at = ? WHERE id = ?')
+    for (const id of ids) if (update.run(createdAt, id).changes !== 1) throw new Error('commitment ' + id + ' not found')
+  } finally {
+    db.close()
+  }
+}
+
 async function optimise(png, file) {
   // Lossy WebP at this quality keeps UI text crisp and is roughly a tenth of the PNG size.
-  await sharp(png).webp({ quality: 82, effort: 6 }).toFile(file)
+  await sharp(png).webp({ quality: 80, effort: 6 }).toFile(file)
 }
 
 // Chromium's --single-process mode (PLAYWRIGHT_SINGLE_PROCESS=1, which the shared build host sets, see web/e2e/fixtures.ts)
@@ -185,7 +218,7 @@ async function capture(theme, viewport, suffix, list) {
     // Clip to the content: the page's last element, or the top of s.clipTo (phone image of the month), so no blank margin is published.
     let bottom = await page.evaluate(() => Math.max(...[...document.querySelectorAll('main > *, main')].map((e) => e.getBoundingClientRect().bottom)) + scrollY)
     if (s.clipTo && (!s.clipOnlyMobile || viewport.width < 600)) bottom = (await s.clipTo(page).boundingBox()).y - 32
-    const height = Math.round(Math.min(Math.max(bottom + 24, 320), 1400))
+    const height = Math.round(Math.min(Math.max(bottom + 24, 320), 1800))
     const png = await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', fullPage: true, clip: { x: 0, y: 0, width: viewport.width, height } })
     await optimise(png, join(out, s.name + suffix + '-' + theme + '.webp'))
     console.log('captured', s.name + suffix, theme)
@@ -217,9 +250,10 @@ try {
   code = 1
 } finally {
   rmSync(out, { recursive: true, force: true })
-  // Let the journey server stop its ledger process and the simulated bank before this script ends.
+  // Let the journey server stop its ledger process and the simulated bank before this script ends, then remove its scratch directory.
   const exited = new Promise((resolve) => server.once('exit', resolve))
   stop()
   await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))])
+  rmSync(scratch, { recursive: true, force: true })
 }
 process.exit(code)

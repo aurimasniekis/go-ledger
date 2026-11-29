@@ -36,7 +36,7 @@ Ledger shows an **outlook against recorded commitments**. It compares bank balan
 Balances can be stale. Transactions can be pending or missing. A commitment that was never recorded is not counted. Amounts are combined only within one currency, or through an explicit conversion with its rate and date shown. Every figure carries its currency and the time it was last refreshed.
 :::
 
-<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid and two marked Upcoming, with totals per currency" caption="The monthly view with synthetic data: a domain renewal recorded as paid by hand and two upcoming occurrences. Every total is per currency and says it is not a measure of money that is safe to spend." />
+<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid, two marked Upcoming and a carried-in overdue occurrence with a plan, with totals per currency" caption="The monthly view with synthetic data: a domain renewal recorded as paid by hand, two upcoming occurrences, and a hosting payment from an earlier month that is still overdue and planned for this month. Every total is per currency and says it is not a measure of money that is safe to spend." />
 
 The [outlook guide](/guide/outlook) shows the next step: the commitments still due, compared with each bank balance and its date.
 

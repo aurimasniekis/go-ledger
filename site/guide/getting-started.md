@@ -47,7 +47,7 @@ The [monthly view](/guide/monthly-view) shows each occurrence as paid, upcoming 
 
 The [outlook](/guide/outlook) compares what is still due with the balances Ledger last fetched, and says when those balances are not fresh.
 
-<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid and two marked Upcoming, with totals per currency" />
+<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid, two marked Upcoming and a carried-in overdue occurrence with a plan, with totals per currency" />
 
 ## 6. Review matches and correct mistakes
 
