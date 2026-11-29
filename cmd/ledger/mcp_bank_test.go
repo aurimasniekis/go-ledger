@@ -28,12 +28,13 @@ func TestMCPBankConnectionTools(t *testing.T) {
 	// Only the reads and the refresh exist, and they are annotated honestly.
 	tools := map[string]mcpserver.Tool{}
 	for _, tl := range mcpserver.Tools() {
-		if strings.Contains(tl.Name, "bank") {
+		// update_banking_settings belongs to the settings tools (S10).
+		if strings.Contains(tl.Name, "bank") && !strings.HasSuffix(tl.Name, "_settings") {
 			tools[tl.Name] = tl
 		}
 	}
 	want := map[string]mcpserver.Kind{"list_bank_applications": mcpserver.KindRead, "list_bank_institutions": mcpserver.KindRead, "list_bank_connections": mcpserver.KindRead,
-		"get_bank_connection": mcpserver.KindRead, "refresh_bank_connection": mcpserver.KindWrite}
+		"get_bank_connection": mcpserver.KindRead, "get_bank_application": mcpserver.KindRead, "refresh_bank_connection": mcpserver.KindWrite}
 	if len(tools) != len(want) {
 		t.Errorf("bank tools: %v", tools)
 	}

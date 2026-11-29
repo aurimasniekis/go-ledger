@@ -108,9 +108,9 @@ func NewServer(o Options) (*mcp.Server, error) {
 		srv.AddTool(&mcp.Tool{
 			Name:        t.Name,
 			Title:       t.Title,
-			Description: t.Description + " Needs the " + t.Grant.String() + " grant" + extraGrants(t) + ".",
+			Description: t.Description + " Needs the " + t.grantsText() + " grant" + extraGrants(t) + ".",
 			InputSchema: &sc,
-			Meta:        mcp.Meta{"ledger/grant": t.Grant.String(), "ledger/kind": t.Kind.String()},
+			Meta:        mcp.Meta{"ledger/grant": t.grantsText(), "ledger/kind": t.Kind.String()},
 			Annotations: &mcp.ToolAnnotations{
 				Title:           t.Title,
 				ReadOnlyHint:    t.Kind == KindRead,
@@ -131,7 +131,7 @@ func NewServer(o Options) (*mcp.Server, error) {
 func extraGrants(t Tool) string {
 	var parts []string
 	for ot, g := range t.ObjectGrants {
-		parts = append(parts, " (and "+g.String()+" for object_type "+ot+")")
+		parts = append(parts, " (and "+g.String()+" for "+t.objectGrantArg()+" "+ot+")")
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, "")
@@ -158,14 +158,14 @@ func (s *server) toolHandler(t *boundTool) mcp.ToolHandler {
 		}
 		// The grant is checked here first, for a clear error and so a denied
 		// call touches nothing; the route checks it again.
-		if havePrincipal && !p.Allows(t.Grant) {
+		if havePrincipal && !t.allowed(p) {
 			outcome = "denied"
-			return denied(t.Name, t.Grant), nil
+			return denied(t.Name, t.grantsText()), nil
 		}
-		if ot, ok := args["object_type"].(string); ok && havePrincipal {
+		if ot, ok := args[t.objectGrantArg()].(string); ok && havePrincipal {
 			if g, ok := t.ObjectGrants[ot]; ok && !p.Allows(g) {
 				outcome = "denied"
-				return denied(t.Name, g), nil
+				return denied(t.Name, g.String()), nil
 			}
 		}
 		r, err := buildRequest(t.Tool, args)
@@ -178,7 +178,13 @@ func (s *server) toolHandler(t *boundTool) mcp.ToolHandler {
 			s.o.Log.Warn("mcp tool call could not run", "tool", t.Name, "error", err.Error())
 			return errorResult("unavailable", "Ledger could not be reached or answered badly: "+err.Error(), nil), nil
 		}
-		res := s.result(t, resp)
+		need := t.grantsText()
+		if ot, ok := args[t.objectGrantArg()].(string); ok {
+			if g, ok := t.ObjectGrants[ot]; ok {
+				need = g.String()
+			}
+		}
+		res := s.resultNeeding(t, resp, need)
 		if !res.IsError {
 			outcome = "succeeded"
 		} else if resp.Status == http.StatusForbidden {
@@ -302,6 +308,12 @@ func scalar(v any) string {
 // result turns an API answer into a tool result: a 2xx body is the structured
 // result; anything else is a tool error that carries the API's own error body.
 func (s *server) result(t *boundTool, resp Response) *mcp.CallToolResult {
+	return s.resultNeeding(t, resp, t.grantsText())
+}
+
+// resultNeeding is result with the grant(s) a plain 403 names: the one the
+// call's object needed, when the tool declares object grants.
+func (s *server) resultNeeding(t *boundTool, resp Response, need string) *mcp.CallToolResult {
 	if resp.Status >= 200 && resp.Status <= 299 {
 		if resp.Truncated && t.Kind == KindRead {
 			return errorResult("too_large", "the API response is too large to return; narrow the query (filters, a smaller limit)", nil)
@@ -340,7 +352,7 @@ func (s *server) result(t *boundTool, resp Response) *mcp.CallToolResult {
 		if code := codeOr(env.Code, "forbidden"); code != "forbidden" {
 			return errorResult(code, fmt.Sprintf("%s refused (HTTP 403, %s): %s", t.Name, code, msg), json.RawMessage(resp.Body))
 		}
-		return errorResult("forbidden", "permission denied for "+t.Name+": "+msg+" (this tool needs the "+t.Grant.String()+" grant)", json.RawMessage(resp.Body))
+		return errorResult("forbidden", "permission denied for "+t.Name+": "+msg+" (this tool needs the "+need+" grant)", json.RawMessage(resp.Body))
 	case http.StatusUnauthorized:
 		return errorResult("unauthenticated", "the API token was refused: it is invalid, expired, revoked or its owner is disabled", nil)
 	}
@@ -361,9 +373,9 @@ func codeOr(c, d string) string {
 	return c
 }
 
-func denied(tool string, g authz.Grant) *mcp.CallToolResult {
-	return errorResult("forbidden", "permission denied for "+tool+": this token does not hold the "+g.String()+" grant (a write grant also allows reading the same resource). Ask for a token with that grant; read ledger://me to see what this token holds.",
-		map[string]any{"code": "forbidden", "required_grant": g.String()})
+func denied(tool, grants string) *mcp.CallToolResult {
+	return errorResult("forbidden", "permission denied for "+tool+": this token does not hold the "+grants+" grant (a write grant also allows reading the same resource). Ask for a token with that grant; read ledger://me to see what this token holds.",
+		map[string]any{"code": "forbidden", "required_grant": grants})
 }
 
 // errorResult is a tool error: visible to the model, never a protocol error.
