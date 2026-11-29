@@ -1,8 +1,9 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
 import { consent, provider, task } from './fixtures'
+import { consentStatement, CONSENT_TERMS, termsLabel } from './consents'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -88,6 +89,16 @@ describe('decision settings page', () => {
     await user.type(openai.getByLabelText('New API key'), 'k')
     await user.click(openai.getByRole('button', { name: 'Save changes' }))
     expect(await screen.findByText(/this changed elsewhere/)).toBeInTheDocument()
+  })
+
+  it('says why Clear stored key is disabled', async () => {
+    installApi(routes({ 'GET /api/v1/decision-providers/openai': ok(provider({ api_key_set: true, api_key_source: 'environment', pinned: ['api_key'], sources: { api_key: 'environment' } })) }))
+    renderApp('/settings/decisions')
+    const openai = await card('openai')
+    const clear = openai.getByRole('button', { name: 'Clear stored key' })
+    expect(clear).toBeDisabled()
+    expect(clear).toHaveAccessibleDescription(/comes from environment variable, outside Ledger/)
+    expect((await card('anthropic')).getByRole('button', { name: 'Clear stored key' })).toHaveAccessibleDescription('No key is stored, so there is nothing to clear.')
   })
 
   it('confirms before clearing a key and says what happens', async () => {
@@ -194,8 +205,16 @@ describe('decision settings page', () => {
     const dlg = await screen.findByRole('alertdialog')
     expect(dlg).toHaveTextContent('cannot be reinstated')
     expect(calls.some((c) => c.method === 'POST')).toBe(false)
+    expect(screen.getByTestId('revoke-status')).toHaveTextContent('')
     await user.click(within(dlg).getByRole('button', { name: 'Revoke consent' }))
     expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/revoke'))).toBe(true)
+    // The status container is always rendered; success fills it, and focus lands on the Consent heading (the Revoke button is gone).
+    await waitFor(() => expect(screen.getByTestId('revoke-status')).toHaveTextContent('Consent revoked'))
+    expect(screen.getByTestId('revoke-status')).toHaveTextContent('cannot be recalled')
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Consent' })).toHaveFocus())
+    // The next action clears it.
+    await user.click(screen.getByRole('button', { name: /Record a consent/ }))
+    expect(screen.getByTestId('revoke-status')).toHaveTextContent('')
   })
 
   it('shows the exact statement while granting and sends fields and attestations as chosen', async () => {
@@ -209,12 +228,107 @@ describe('decision settings page', () => {
     await user.click(within(dlg).getByRole('checkbox', { name: /description/ }))
     await user.click(within(dlg).getByRole('checkbox', { name: /zero-data-retention/ }))
     const statement = within(dlg).getByTestId('consent-statement')
-    expect(statement).toHaveTextContent('send description of each categorisation request to openrouter')
+    expect(statement).toHaveTextContent('send these fields from each categorisation request to openrouter, a third party outside this machine: description.')
+    expect(statement).toHaveTextContent('cannot recall data already sent')
     expect(statement).toHaveTextContent('Ledger cannot verify this')
     expect(submit).toBeDisabled()
     await user.click(within(dlg).getByRole('checkbox', { name: /I have read the statement/ }))
     await user.click(submit)
     expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ provider: 'openrouter', purpose: 'categorisation', terms: 'ledger-ui-consent-statement-1', fields: ['description'], attestations: ['zdr_only'] })
+    // The dialog closes and focus returns to the button that opened it.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(screen.getByRole('button', { name: /Record a consent/ })).toHaveFocus())
+  })
+
+  it('pins the consent statement template: any wording change bumps the version', () => {
+    expect(CONSENT_TERMS).toBe('ledger-ui-consent-statement-1')
+    expect(termsLabel(CONSENT_TERMS)).toBe('Consent statement version 1')
+    expect(termsLabel('something-else')).toBe('Consent text something-else')
+    expect(consentStatement('openai', 'alerts', ['description', 'amount'], [])).toBe(
+      'I allow Ledger to send these fields from each alerts request to openai, a third party outside this machine: description, amount. Nothing else is covered: account numbers (IBAN), counterparty names and balances are never sent, and sending anything more needs a new consent. Revoking this consent stops future sends only; it cannot recall data already sent.',
+    )
+    expect(consentStatement('openrouter', 'categorisation', ['description'], ['zdr_only'])).toBe(
+      'I allow Ledger to send these fields from each categorisation request to openrouter, a third party outside this machine: description. Nothing else is covered: account numbers (IBAN), counterparty names and balances are never sent, and sending anything more needs a new consent. Revoking this consent stops future sends only; it cannot recall data already sent. I state that: I have limited routing to zero-data-retention endpoints. Ledger cannot verify this.',
+    )
+  })
+
+  it('shows the statement version on a recorded consent', async () => {
+    installApi(routes({ 'GET /api/v1/decision-consents': ok({ items: [consent()], next_cursor: null }) }))
+    renderApp('/settings/decisions')
+    expect(await screen.findByTestId('consent-01JD3Y4C8V9M2Q7W5R6T0XZC01')).toHaveTextContent('Consent statement version 1.')
+  })
+
+  it('never says a consent covers the provider default fields, and warns when a task is on with none ticked', async () => {
+    installApi(
+      routes({
+        'GET /api/v1/decision-tasks/categorisation': ok(task({ enabled: true, provider: 'openrouter', model: 'm-1', fallback: ['openai:gpt-x', 'anthropic:c-1'] })),
+        'GET /api/v1/decision-consents': ok({ items: [consent(), consent({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC03', provider: 'openai', fields: ['description'] })], next_cursor: null }),
+      }),
+    )
+    renderApp('/settings/decisions')
+    const cat = await card('categorisation')
+    const summary = await cat.findByText(/cannot be checked here. Tick the fields explicitly/)
+    expect(summary).toBeInTheDocument()
+    expect(cat.getByTestId('send-summary')).not.toHaveTextContent(/active consent covers/)
+    expect(cat.getByTestId('no-fields-warning')).toHaveTextContent('on with no fields ticked')
+    const fb = cat.getByTestId('fallback-check')
+    expect(fb).toHaveTextContent('openai:gpt-x: an active consent exists; coverage of the provider\'s default fields cannot be checked here')
+    expect(fb).toHaveTextContent('anthropic:c-1: no active consent, so nothing is sent')
+  })
+
+  it('checks each fallback route against its own consent for the fields ticked', async () => {
+    installApi(
+      routes({
+        'GET /api/v1/decision-tasks/categorisation': ok(task({ enabled: true, provider: 'openrouter', model: 'm-1', fields: ['description', 'amount'], fallback: ['openai:gpt-x'] })),
+        'GET /api/v1/decision-consents': ok({ items: [consent(), consent({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC03', provider: 'openai', fields: ['description'] })], next_cursor: null }),
+      }),
+    )
+    renderApp('/settings/decisions')
+    const cat = await card('categorisation')
+    expect(await cat.findByTestId('fallback-check')).toHaveTextContent('openai:gpt-x: the active consent does not cover amount')
+    expect(cat.getByTestId('send-summary')).toHaveTextContent('The active consent covers description, amount.')
+    expect(cat.queryByTestId('no-fields-warning')).toBeNull()
+  })
+
+  it('shows a stored provider that is not one of the four, and keeps it unless changed', async () => {
+    installApi(routes({ 'GET /api/v1/decision-tasks/alerts': ok(task({ provider: 'mystery', model: 'x' })) }))
+    renderApp('/settings/decisions')
+    const alerts = await card('alerts')
+    const select = alerts.getByLabelText('Provider') as HTMLSelectElement
+    expect(select.value).toBe('mystery')
+    expect(within(select).getByRole('option', { name: 'unavailable: mystery' })).toBeInTheDocument()
+    expect(alerts.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  })
+
+  it('treats a field list as a set: a different order is not a change', async () => {
+    installApi(routes({ 'GET /api/v1/decision-tasks/alerts': ok(task({ fields: ['amount', 'description'] })) }))
+    renderApp('/settings/decisions')
+    const alerts = await card('alerts')
+    const user = userEvent.setup()
+    await user.click(alerts.getByRole('checkbox', { name: /description/ }))
+    await user.click(alerts.getByRole('checkbox', { name: /description/ }))
+    expect(alerts.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  })
+
+  it('keeps the saved message after the save changes the version and remounts the form', async () => {
+    let version = 1
+    installApi(
+      routes({
+        'GET /api/v1/decision-tasks/alerts': () => ok(task({ version, model: version > 1 ? 'm-9' : '' })),
+        'PATCH /api/v1/decision-tasks/alerts': () => {
+          version = 2
+          return ok(task({ version: 2, model: 'm-9' }))
+        },
+      }),
+    )
+    renderApp('/settings/decisions')
+    const alerts = await card('alerts')
+    const user = userEvent.setup()
+    expect(alerts.getByTestId('saved-alerts')).toHaveTextContent('')
+    await user.type(alerts.getByLabelText('Model'), 'm-9')
+    await user.click(alerts.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(alerts.getByText(/Version 2/)).toBeInTheDocument())
+    expect(alerts.getByTestId('saved-alerts')).toHaveTextContent('Saved.')
   })
 
   it('offers no attestations for another provider and explains consent_exists', async () => {

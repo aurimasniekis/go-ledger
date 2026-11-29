@@ -49,7 +49,6 @@ function ProviderForm({ name, s, canWrite, patch, reset }: { name: ProviderName;
   const [key, setKey] = useState('')
   const [upstreams, setUpstreams] = useState((s.allowed_upstreams ?? []).join('\n'))
   const [confirm, setConfirm] = useState<'clear' | 'reset' | null>(null)
-  const [saved, setSaved] = useState(false)
   const keyPinned = isPinned(s, 'api_key')
   const upPinned = isPinned(s, 'allowed_upstreams')
   const isRouter = name === 'openrouter'
@@ -59,14 +58,14 @@ function ProviderForm({ name, s, canWrite, patch, reset }: { name: ProviderName;
   if (key !== '' && !keyPinned) body.api_key = key
   if (isRouter && !upPinned && !sameList(lines(upstreams), s.allowed_upstreams ?? [])) body.allowed_upstreams = lines(upstreams)
   const dirty = Object.keys(body).length > 0
+  const clearOff = !s.api_key_set ? 'No key is stored, so there is nothing to clear.' : s.api_key_source !== 'api' ? 'The key comes from ' + (API_KEY_SOURCE[s.api_key_source ?? ''] ?? 'configuration') + ', outside Ledger: it cannot be cleared here.' : undefined
 
   return (
     <form
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault()
-        setSaved(false)
-        patch.mutate({ version: s.version, patch: body }, { onSuccess: () => setSaved(true) })
+        patch.mutate({ version: s.version, patch: body })
       }}
     >
       <FormError message={form} />
@@ -110,15 +109,18 @@ function ProviderForm({ name, s, canWrite, patch, reset }: { name: ProviderName;
           <Button type="submit" size="sm" disabled={!dirty || patch.isPending}>
             {patch.isPending ? 'Saving…' : 'Save changes'}
           </Button>
-          <Button type="button" size="sm" variant="outline" disabled={!s.api_key_set || s.api_key_source !== 'api' || patch.isPending} onClick={() => setConfirm('clear')}>
+          <Button type="button" size="sm" variant="outline" disabled={clearOff !== undefined || patch.isPending} aria-describedby={clearOff ? 'clear-why-' + name : undefined} onClick={() => setConfirm('clear')}>
             Clear stored key
           </Button>
+          {clearOff && (
+            <span id={'clear-why-' + name} className="text-xs text-muted-foreground">
+              {clearOff}
+            </span>
+          )}
           <Button type="button" size="sm" variant="outline" disabled={patch.isPending || reset.isPending} onClick={() => setConfirm('reset')}>
             Reset to defaults
           </Button>
-          <span role="status" aria-live="polite" className="text-xs text-muted-foreground">
-            {patch.isPending ? 'Not saved yet…' : saved && !patch.isError ? 'Saved. Re-check the status above.' : ''}
-          </span>
+          {patch.isPending && <span className="text-xs text-muted-foreground">Not saved yet…</span>}
         </div>
       )}
       <ConfirmDialog
@@ -164,6 +166,10 @@ export function ProviderCard({ name, canWrite }: { name: ProviderName; canWrite:
             )}
           </p>
           <ProviderForm key={s.version} name={name} s={s} canWrite={canWrite} patch={patch} reset={reset} />
+          {/* Outside the keyed form: a save changes the version and remounts the form, which would drop the message. */}
+          <p role="status" aria-live="polite" data-testid={'saved-' + name} className="text-xs text-muted-foreground">
+            {patch.isSuccess ? 'Saved. Check "Settings applied" above to see whether it is in force.' : ''}
+          </p>
         </Card>
       )}
     </QueryState>

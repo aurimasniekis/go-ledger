@@ -7,7 +7,7 @@ import { QueryState } from '@/components/query-state'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { StatusBadge } from '@/components/status-badge'
 import { useDecisionObject, usePatchDecisionObject, useResetDecisionObject } from './api'
-import { ApplyBadge, ApplyNote, Card, isPinned, lines, memberErrors, sameList, Source, SENDABLE_FIELDS, Written } from './shared'
+import { ApplyBadge, ApplyNote, Card, isPinned, lines, memberErrors, sameList, sameSet, Source, SENDABLE_FIELDS, Written } from './shared'
 import { PROVIDERS, type DecisionConsent, type DecisionTaskSettings, type TaskName } from './types'
 
 export const TASK_TEXT: Record<TaskName, string> = {
@@ -17,18 +17,33 @@ export const TASK_TEXT: Record<TaskName, string> = {
   payment_matching: 'Payment matching: helps choose between candidate payments',
 }
 
+type Route = { provider: string; model: string }
+const routeOf = (r: string): Route => {
+  const i = r.indexOf(':')
+  return i < 0 ? { provider: r, model: '' } : { provider: r.slice(0, i), model: r.slice(i + 1) }
+}
+
+/** What the active consent for a provider and purpose says about the fields a task would send. */
+function coverageText(consents: DecisionConsent[], provider: string, task: TaskName, fields: string[]): string {
+  const active = consents.find((c) => c.state === 'active' && c.provider === provider && c.purpose === task)
+  if (!active) return 'no active consent, so nothing is sent'
+  if (fields.length === 0) return "an active consent exists; coverage of the provider's default fields cannot be checked here"
+  const missing = fields.filter((f) => !active.fields.includes(f))
+  return missing.length ? 'the active consent does not cover ' + missing.join(', ') : 'the active consent covers these fields'
+}
+
 /** What would leave the process for this task, against the consent on record: the exact fields, to whom, and whether anything is allowed. */
 export function SendSummary({ task, s, consents }: { task: TaskName; s: DecisionTaskSettings; consents: DecisionConsent[] | undefined }) {
   if (!s.provider) return <p data-testid="send-summary">No provider is chosen, so nothing is sent for this task.</p>
   const active = consents?.find((c) => c.state === 'active' && c.provider === s.provider && c.purpose === task)
   const where = s.provider + (s.model ? ' (model ' + s.model + ')' : '')
-  const fieldText = s.fields.length ? s.fields.join(', ') : "the provider's default fields (this screen cannot list them)"
-  const missing = active && s.fields.length ? s.fields.filter((f) => !active.fields.includes(f)) : []
+  const noFields = s.fields.length === 0
+  const fieldText = noFields ? "the provider's default fields (this screen cannot list them)" : s.fields.join(', ')
+  const missing = active && !noFields ? s.fields.filter((f) => !active.fields.includes(f)) : []
   return (
     <div data-testid="send-summary" className="space-y-1">
       <p>
-        When on, each request for this task sends <span className="font-medium">{fieldText}</span> to <span className="font-medium">{where}</span>
-        {s.fallback.length > 0 && <>, and after an outage to {s.fallback.join(', ')} (each needs its own consent and key)</>}. Never sent: account numbers, counterparty names, balances.
+        When on, each request for this task sends <span className="font-medium">{fieldText}</span> to <span className="font-medium">{where}</span>. Never sent: account numbers, counterparty names, balances.
       </p>
       {consents === undefined ? (
         <p>Consent status is loading.</p>
@@ -36,10 +51,34 @@ export function SendSummary({ task, s, consents }: { task: TaskName; s: Decision
         <p className="font-medium">
           No active consent for {s.provider} and {task}: nothing is sent, even when the task is on. Record one under Consent below.
         </p>
+      ) : noFields ? (
+        <p className="font-medium">
+          An active consent exists, but whether it covers the provider's default fields cannot be checked here. Tick the fields explicitly to check them against it.
+        </p>
       ) : missing.length > 0 ? (
         <p className="font-medium">The active consent does not cover {missing.join(', ')}: a run that includes them is refused. Grant a wider consent.</p>
       ) : (
-        <p>The active consent covers {active.fields.join(', ')}.</p>
+        <p>The active consent covers {s.fields.join(', ')}.</p>
+      )}
+      {s.enabled && noFields && (
+        <p className="font-medium text-warning" data-testid="no-fields-warning">
+          Warning: this task is on with no fields ticked, so it sends the provider's default fields, which this screen cannot list. Tick the fields you intend to send.
+        </p>
+      )}
+      {s.fallback.length > 0 && (
+        <div data-testid="fallback-check">
+          <p>After an outage, requests go to these routes in order, each needing its own consent and key (the key is not checked here):</p>
+          <ul className="list-disc pl-5">
+            {s.fallback.map((r) => {
+              const { provider } = routeOf(r)
+              return (
+                <li key={r}>
+                  <span className="font-mono">{r}</span>: {consents === undefined ? 'consent status is loading' : coverageText(consents, provider, task, s.fields)}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       )}
     </div>
   )
@@ -54,7 +93,6 @@ function TaskForm({ task, s, canWrite, patch, reset }: { task: TaskName; s: Deci
     autoApply: s.auto_apply, fields: s.fields, fallback: s.fallback.join('\n'),
   })
   const [confirm, setConfirm] = useState(false)
-  const [saved, setSaved] = useState(false)
   const { fields: errs, form } = memberErrors(patch.error)
   const off = (m: string) => !canWrite || isPinned(s, m)
   const pinHint = (m: string, hint: string) => (isPinned(s, m) ? 'Set by configuration; it cannot be changed here.' : hint)
@@ -70,7 +108,7 @@ function TaskForm({ task, s, canWrite, patch, reset }: { task: TaskName; s: Deci
   put('monthly_requests', v.monthly !== String(s.monthly_requests), Number(v.monthly))
   put('retries', v.retries !== String(s.retries), Number(v.retries))
   put('auto_apply', v.autoApply !== s.auto_apply, v.autoApply)
-  put('fields', !sameList(v.fields, s.fields), v.fields)
+  put('fields', !sameSet(v.fields, s.fields), v.fields)
   put('fallback', !sameList(lines(v.fallback), s.fallback), lines(v.fallback))
   const dirty = Object.keys(body).length > 0
 
@@ -79,8 +117,7 @@ function TaskForm({ task, s, canWrite, patch, reset }: { task: TaskName; s: Deci
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault()
-        setSaved(false)
-        patch.mutate({ version: s.version, patch: body }, { onSuccess: () => setSaved(true) })
+        patch.mutate({ version: s.version, patch: body })
       }}
     >
       <FormError message={form} />
@@ -97,6 +134,7 @@ function TaskForm({ task, s, canWrite, patch, reset }: { task: TaskName; s: Deci
           {(p) => (
             <Select {...p} disabled={off('provider')} value={v.provider} onChange={(e) => setV({ ...v, provider: e.target.value })}>
               <option value="">None</option>
+              {v.provider !== '' && !(PROVIDERS as readonly string[]).includes(v.provider) && <option value={v.provider}>unavailable: {v.provider}</option>}
               {PROVIDERS.map((n) => (
                 <option key={n} value={n}>
                   {n}
@@ -169,9 +207,6 @@ function TaskForm({ task, s, canWrite, patch, reset }: { task: TaskName; s: Deci
             Reset to defaults
           </Button>
           {patch.isPending && <StatusBadge status="pending" />}
-          <span role="status" aria-live="polite" className="text-xs text-muted-foreground">
-            {saved && !patch.isError && !patch.isPending ? 'Saved. Re-check the status above.' : ''}
-          </span>
         </div>
       )}
       <ConfirmDialog
@@ -226,6 +261,10 @@ export function TaskCard({ task, canWrite, consents }: { task: TaskName; canWrit
           </dl>
           <SendSummary task={task} s={s} consents={consents} />
           <TaskForm key={s.version} task={task} s={s} canWrite={canWrite} patch={patch} reset={reset} />
+          {/* Outside the keyed form: a save changes the version and remounts the form, which would drop the message. */}
+          <p role="status" aria-live="polite" data-testid={'saved-' + task} className="text-xs text-muted-foreground">
+            {patch.isSuccess ? 'Saved. Check "Settings applied" above to see whether it is in force.' : ''}
+          </p>
         </Card>
       )}
     </QueryState>

@@ -53,7 +53,7 @@ const APPLY_CODES: Record<string, string> = {
 
 /** Whether the saved values are in force. A failed rebuild leaves the write stored but no task running: said plainly. */
 export function ApplyBadge({ state }: { state: ApplyState }) {
-  if (state.state === 'applied') return <StatusBadge status="fresh" label="In force" />
+  if (state.state === 'applied') return <StatusBadge status="fresh" label="Settings applied" />
   if (state.state === 'restart_required') return <StatusBadge status="pending" label="Applies at next start" />
   return <StatusBadge status="error" label="Not in force" />
 }
@@ -111,6 +111,8 @@ export function memberErrors(err: unknown): { fields: Record<string, string>; fo
 
 export const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean)
 export const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i])
+/** Same members, whatever the order (the order of a field list means nothing). */
+export const sameSet = (a: readonly string[], b: readonly string[]) => new Set(a).size === new Set(b).size && a.every((x) => b.includes(x))
 
 export function Card({ id, title, aside, children }: { id: string; title: ReactNode; aside?: ReactNode; children: ReactNode }) {
   return (
