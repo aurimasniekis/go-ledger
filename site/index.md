@@ -38,6 +38,8 @@ Balances can be stale. Transactions can be pending or missing. A commitment that
 
 <Shot name="month" alt="The monthly view for next month: one occurrence marked Paid and two marked Upcoming, with totals per currency" caption="The monthly view with synthetic data: a domain renewal recorded as paid by hand and two upcoming occurrences. Every total is per currency and says it is not a measure of money that is safe to spend." />
 
+The [outlook guide](/guide/outlook) shows the next step: the commitments still due, compared with each bank balance and its date.
+
 ## How the pieces fit
 
 - **Bank facts stay separate from your corrections.** Imported accounts, balances and transactions are read-only copies of what the provider said. Matches, manual payments and status overrides are yours, stored beside them and never written over them.

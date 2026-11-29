@@ -124,7 +124,8 @@ const bank = createServer((req, res) => {
       if (am[2] === 'details') return json(res, 200, account(am[1]))
       if (am[2] === 'balances') {
         // The balance is as of the first day of the previous month: payments recorded since are not in it.
-        return json(res, 200, { balances: [{ name: 'Closing booked', balance_amount: eur('1250.40'), balance_type: 'CLBD', reference_date: d.day(1) }] })
+        // JOURNEY_BALANCE_DATE (YYYY-MM-DD) overrides it; only site/scripts/screenshots.mjs sets it.
+        return json(res, 200, { balances: [{ name: 'Closing booked', balance_amount: eur('1250.40'), balance_type: 'CLBD', reference_date: process.env.JOURNEY_BALANCE_DATE || d.day(1) }] })
       }
       // One page, then done: the first request has no continuation key.
       return json(res, 200, { transactions: url.searchParams.get('continuation_key') ? [] : transactions, continuation_key: null })
