@@ -12,7 +12,7 @@ Exact results of the automated accessibility run (U2). The method, the fixes, th
 | Browser | Chromium, the build Playwright installs; Chromium only |
 | axe tags | wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa, best-practice; no allow-list |
 | Command | `make e2e` (builds the binary, then `pnpm test:e2e` in `web/`) |
-| Exit code | 0 (95 passed in the whole e2e suite, of which 17 are `web/e2e/accessibility.spec.ts`) |
+| Exit code | 0 (95 passed in the whole e2e suite when this run was made; later runs have more tests, see the final verification report; 17 are `web/e2e/accessibility.spec.ts`) |
 | Where it ran | **locally** on 2026-11-29. CI runs the same command in the `e2e` job of `.github/workflows/ci.yml`; no CI run result is recorded here, check that job on the pull request |
 
 ## Result per screen and mode
