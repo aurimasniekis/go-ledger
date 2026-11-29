@@ -127,7 +127,6 @@ export function AccountMenu() {
     holds(grants, 'users:read') && { to: '/admin/roles', label: 'Roles' },
     holds(grants, 'tokens:read') && { to: '/admin/tokens', label: 'All API tokens' },
     (holds(grants, 'settings:read') || holds(grants, 'integrations:read')) && { to: '/admin/settings', label: 'Settings' },
-    holds(grants, 'integrations:read') && { to: '/settings/decisions', label: 'Decision settings' },
   ].filter((x): x is { to: string; label: string } => !!x)
 
   return (

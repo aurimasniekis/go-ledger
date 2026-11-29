@@ -351,11 +351,13 @@ describe('decision settings page', () => {
     expect(await screen.findByTestId('consents-empty')).toHaveTextContent('nothing is sent to any provider')
   })
 
-  it('is reachable from the Account menu for administrators', async () => {
+  it('is reachable from the Settings screen, under the Account menu, for administrators', async () => {
     installApi(routes({ 'GET /api/v1/occurrences/summary': ok({ month: '2026-11', as_of: '2026-11-21', items: [], totals: [], freshness: { computed_at: '2026-11-21T10:00:00Z', occurrences_changed_at: null, bank: { available: false, note: '' } } }) }))
     renderApp('/month')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Account' }))
+    expect(screen.queryByRole('link', { name: 'Decision settings' })).toBeNull() // one place for it: under Settings
+    await user.click(await screen.findByRole('link', { name: 'Settings' }))
     await user.click(await screen.findByRole('link', { name: 'Decision settings' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Decision settings' })).toBeInTheDocument()
   })
