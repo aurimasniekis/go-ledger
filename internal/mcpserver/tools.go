@@ -56,10 +56,17 @@ type Tool struct {
 	Method string
 	Path   string
 	Grant  authz.Grant
+	// AnyGrants, when set instead of Grant, is a list of grants of which the
+	// token needs at least one, mirroring the route's httpapi.RequiresAny. The
+	// route (or ObjectGrants) then decides per object.
+	AnyGrants []authz.Grant
 	// ObjectGrants names a grant needed in addition to Grant when the
 	// object_type argument has the given value (a merchant's assignments need
 	// the admin-only merchants grant, as the route requires).
 	ObjectGrants map[string]authz.Grant
+	// ObjectGrantArg names the argument ObjectGrants is keyed by; empty means
+	// object_type.
+	ObjectGrantArg string
 	// IfMatchArg names the top-level argument sent as the If-Match version
 	// (such as "version"); empty when the operation takes none. It must be a
 	// required integer argument and is not part of the body.
@@ -70,6 +77,40 @@ type Tool struct {
 	OpenWorld bool
 	// Schema is the JSON Schema of the arguments (an object).
 	Schema map[string]any
+}
+
+// Grants returns the grants the tool accepts: AnyGrants, or Grant alone.
+func (t Tool) Grants() []authz.Grant {
+	if len(t.AnyGrants) > 0 {
+		return t.AnyGrants
+	}
+	return []authz.Grant{t.Grant}
+}
+
+// grantsText names the grants as "a" or "a or b".
+func (t Tool) grantsText() string {
+	var parts []string
+	for _, g := range t.Grants() {
+		parts = append(parts, g.String())
+	}
+	return strings.Join(parts, " or ")
+}
+
+// allowed reports whether the principal holds one of the tool's grants.
+func (t Tool) allowed(p authz.Principal) bool {
+	for _, g := range t.Grants() {
+		if p.Allows(g) {
+			return true
+		}
+	}
+	return false
+}
+
+func (t Tool) objectGrantArg() string {
+	if t.ObjectGrantArg != "" {
+		return t.ObjectGrantArg
+	}
+	return "object_type"
 }
 
 // object builds an object schema that refuses unknown members.
@@ -139,7 +180,7 @@ var grantCommitmentsRead = authz.G(authz.ResourceCommitments, authz.ActionRead)
 var grantCommitmentsWrite = authz.G(authz.ResourceCommitments, authz.ActionWrite)
 
 func registry() []Tool {
-	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), rateTools(), organisationTools(), decisionTools())
+	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), rateTools(), organisationTools(), decisionTools(), settingsTools())
 }
 
 func coreTools() []Tool {
@@ -610,9 +651,9 @@ func ToolByName(name string) (Tool, bool) {
 func Doc() string {
 	var b strings.Builder
 	for _, t := range registry() {
-		fmt.Fprintf(&b, "### `%s`\n\n%s\n\n- Kind: %s\n- Operation: `%s /api/v1%s`\n- Grant: `%s`\n", t.Name, t.Description, t.Kind, t.Method, t.Path, t.Grant)
+		fmt.Fprintf(&b, "### `%s`\n\n%s\n\n- Kind: %s\n- Operation: `%s /api/v1%s`\n- Grant: `%s`\n", t.Name, t.Description, t.Kind, t.Method, t.Path, strings.ReplaceAll(t.grantsText(), " or ", "` or `"))
 		for _, ot := range slices.Sorted(maps.Keys(t.ObjectGrants)) {
-			fmt.Fprintf(&b, "- Also needs `%s` when object_type is `%s`\n", t.ObjectGrants[ot], ot)
+			fmt.Fprintf(&b, "- Also needs `%s` when %s is `%s`\n", t.ObjectGrants[ot], t.objectGrantArg(), ot)
 		}
 		schema, _ := json.MarshalIndent(t.Schema, "", "  ")
 		fmt.Fprintf(&b, "\n<details><summary>Input schema</summary>\n\n```json\n%s\n```\n\n</details>\n\n", schema)

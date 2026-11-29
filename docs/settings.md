@@ -305,7 +305,7 @@ exists for the API (version 1 until first written), follows the rules above (mer
 - **Command line.** `ledger decision-providers list|get|set|reset` and `ledger decision-tasks list|get|set|reset`. The key
   is read from a file or standard input and never shown: `ledger decision-providers set openai --api-key-file PATH` (or
   `--api-key-stdin`; `--clear-api-key` removes it). A command-line value for `api_key` is refused.
-- **MCP.** The routes refuse every write that arrives through MCP. The read tools are task S10's (ADR-0066 point 25); there will be no write tools for these objects.
+- **MCP.** The routes refuse every write that arrives through MCP. The read tools (`list_decision_providers`, `get_decision_provider`, `list_decision_tasks`, `get_decision_task`; `integrations:read`) are task S10's (ADR-0066 point 25); there are no write tools for these objects.
 
 ### The decision settings screens (L7b)
 

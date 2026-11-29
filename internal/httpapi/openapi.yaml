@@ -3220,6 +3220,17 @@ paths:
         this API description) is offered as resources. Nothing secret is in a
         tool result or a resource.
 
+        Runtime settings (ADR-0066 point 25): read tools cover every
+        settings group, the deployment settings, the decision providers, tasks
+        and consents, the bank applications and the matching rules (a secret
+        member is shown only as set or unset). Write tools exist only for the
+        reporting, banking, rates and logging groups, without their sensitive
+        members (`banking.redirect_url`, `banking.enable_banking.base_url`,
+        `rates.base_url`), and for matching rules that do not confirm. Every
+        other write that is sensitive in the sense of ADR-0066 point 19, a
+        confirming rule included, is refused from MCP with 403 `forbidden` by the
+        route itself, whatever a client sends.
+
         A JSON-RPC batch (a JSON array) is refused with 400 `validation`:
         it would carry many tool calls in one request and so get around the
         per-token rate limit. Send one message per request.

@@ -23,8 +23,8 @@ func TestMCPRateTools(t *testing.T) {
 		}
 	}
 	for _, tl := range mcpserver.Tools() {
-		if strings.Contains(tl.Name, "rate") && tl.Kind != mcpserver.KindRead {
-			t.Errorf("%s must not be a write tool: refreshing is done with the CLI or the web UI", tl.Name)
+		if strings.Contains(tl.Name, "rate") && !strings.HasSuffix(tl.Name, "_settings") && tl.Kind != mcpserver.KindRead {
+			t.Errorf("%s must not be a write tool: refreshing is done with the CLI or the web UI (only the rates settings group has a write tool, S10)", tl.Name)
 		}
 	}
 	// Rates cached by one refresh the way the daily job makes it; the
