@@ -28,6 +28,8 @@ function sentence(code: string, detail: string | undefined): string {
     }
     case 'transaction_has_open_match':
       return 'This transaction already has another open match.'
+    case 'rules_incomplete':
+      return 'A matching rule could not be evaluated for this transaction or occurrence (it failed, no longer compiles, or the run stopped first), so it might have made the pair ambiguous: it is only suggested, never confirmed automatically.'
     default:
       return detail ? `${code} (${detail})` : code
   }

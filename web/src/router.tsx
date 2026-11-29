@@ -20,6 +20,8 @@ import { OrganisationPage } from '@/features/organisation/organisation-page'
 import { MerchantsPage } from '@/features/merchants/merchants-page'
 import { MerchantDetailPage } from '@/features/merchants/merchant-detail'
 import { RatesPage } from '@/features/rates/rates-page'
+import { RulesPage } from '@/features/rules/rules-page'
+import { EditRulePage, NewRulePage } from '@/features/rules/rule-pages'
 import { DecisionSettingsPage } from '@/features/decision-settings/decision-settings-page'
 import { RequireSession, useBankReturn } from '@/features/auth/require-session'
 import { SignInPage } from '@/features/auth/sign-in'
@@ -157,6 +159,16 @@ const settingsGroupRoute = createRoute({
   },
 })
 
+// Matching rules (X2c): /admin/rules lists them, /admin/rules/new creates one, /admin/rules/$id edits, archives or deletes it ("new" is static, so it wins over $id).
+const ruleEditRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/admin/rules/$id',
+  validateSearch: (s: Record<string, unknown>): { created?: boolean } => (s.created === true || s.created === 'true' ? { created: true } : {}),
+  component: function RuleEditRoute() {
+    return <EditRulePage id={ruleEditRoute.useParams().id} created={ruleEditRoute.useSearch().created} />
+  },
+})
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   designRoute,
@@ -185,6 +197,9 @@ const routeTree = rootRoute.addChildren([
     child('/admin/settings', SettingsIndexPage),
     child('/admin/settings/deployment', DeploymentSettingsPage),
     settingsGroupRoute,
+    child('/admin/rules', RulesPage),
+    child('/admin/rules/new', NewRulePage),
+    ruleEditRoute,
   ]),
 ])
 
