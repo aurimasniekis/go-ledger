@@ -198,7 +198,7 @@ func withProps(props, extra map[string]any) map[string]any {
 }
 
 func registry() []Tool {
-	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), rateTools(), merchantTools(), organisationTools(), decisionTools(), settingsTools())
+	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), rateTools(), merchantTools(), merchantWriteTools(), organisationTools(), decisionTools(), settingsTools())
 }
 
 func commitmentProps() map[string]any {
@@ -307,7 +307,7 @@ func coreTools() []Tool {
 		{
 			Name: "update_commitment", Title: "Change a commitment", Method: "PATCH", Path: "/commitments/{id}",
 			Grant: grantCommitmentsWrite, IfMatchArg: "version", Kind: KindWrite,
-			Description: "Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member, so schedule {day:15} changes only the day; to switch frequency send frequency with the new members and null for the member that no longer applies: monthly to annual is {frequency: 'annual', month: 3, day: 15, interval: null}, annual to monthly is {frequency: 'monthly', interval: 1, month: null}; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.",
+			Description: "Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member, so schedule {day:15} changes only the day; to switch frequency send frequency with the new members and null for the member that no longer applies: monthly to annual is {frequency: 'annual', month: 3, day: 15, interval: null}, annual to monthly is {frequency: 'monthly', interval: 1, month: null}; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A currency change should normally come with the amount (a currency-only patch keeps the number and only relabels it). A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.",
 			Schema: object(withProps(commitmentPatchProps(), map[string]any{
 				"id":      idArg("commitment"),
 				"version": versionArg("commitment"),

@@ -727,6 +727,30 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"get_merchant":             func() (string, string, string) { return "GET", "/merchants/" + fakeID, "" },
 		"list_merchant_sources":    func() (string, string, string) { return "GET", "/merchants/sources", "" },
 		"get_transaction_merchant": func() (string, string, string) { return "GET", "/transactions/" + fakeID + "/merchant", "" },
+		"create_merchant": func() (string, string, string) {
+			return "POST", "/merchants", `{"display_name":"Parity"}`
+		},
+		"update_merchant": func() (string, string, string) {
+			return "PATCH", "/merchants/" + fakeID, `{"version":1,"display_name":"Parity"}`
+		},
+		"archive_merchant":   func() (string, string, string) { return "POST", "/merchants/" + fakeID + "/archive", "{}" },
+		"unarchive_merchant": func() (string, string, string) { return "POST", "/merchants/" + fakeID + "/unarchive", "{}" },
+		"delete_merchant":    func() (string, string, string) { return "DELETE", "/merchants/" + fakeID, "" },
+		"add_merchant_alias": func() (string, string, string) {
+			return "POST", "/merchants/" + fakeID + "/aliases", `{"name":"Parity"}`
+		},
+		"remove_merchant_alias": func() (string, string, string) {
+			return "DELETE", "/merchants/" + fakeID + "/aliases/" + fakeID, ""
+		},
+		"merge_merchants": func() (string, string, string) {
+			return "POST", "/merchants/" + fakeID + "/merge", `{"merchant_id":"` + fakeID + `"}`
+		},
+		"set_transaction_merchant_decision": func() (string, string, string) {
+			return "PUT", "/transactions/" + fakeID + "/merchant/review", `{"decision":"rejected"}`
+		},
+		"clear_transaction_merchant_decision": func() (string, string, string) {
+			return "DELETE", "/transactions/" + fakeID + "/merchant/review", ""
+		},
 
 		"list_deferral_plans":        func() (string, string, string) { return "GET", "/deferral-plans", "" },
 		"get_deferral_plan":          func() (string, string, string) { return "GET", "/deferral-plans/" + fakeID, "" },
@@ -885,29 +909,39 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"create_commitment": newCommitmentArgs("Parity 2"),
 		"delete_commitment": {"id": "01JD3Y4C8V9M2Q7W5R6T0XZBNT", "version": 1},
 
-		"list_payment_matches":            nil,
-		"get_payment_match":               {"id": fakeID},
-		"create_payment_match":            createMatchArgs(),
-		"confirm_payment_match":           {"id": fakeID, "version": 1},
-		"correct_payment_match":           {"id": fakeID, "version": 1, "amount": map[string]any{"amount": "1.00", "currency": "EUR"}},
-		"reject_payment_match":            {"id": fakeID, "version": 1},
-		"unmatch_payment_match":           {"id": fakeID, "version": 1},
-		"reverse_payment_match":           {"id": fakeID, "version": 1},
-		"unconfirm_payment_match":         {"id": fakeID, "version": 1},
-		"confirm_payment_match_replacing": {"id": fakeID, "version": 1, "manual_payment_ids": []string{fakeID}},
-		"run_payment_matching":            nil,
-		"get_latest_payment_matching_run": nil,
-		"record_manual_payment":           {"id": fakeID, "amount": map[string]any{"amount": "1.00", "currency": "EUR"}, "paid_on": "2026-11-01"},
-		"delete_manual_payment":           {"id": fakeID, "payment_id": fakeID, "version": 1},
-		"list_manual_payments":            {"id": fakeID},
-		"get_manual_payment":              {"id": fakeID, "payment_id": fakeID},
-		"set_occurrence_status_override":  {"id": fakeID, "version": 1, "status": "unpaid", "reason": "Parity"},
-		"undo_occurrence_status_override": {"id": fakeID, "version": 1},
-		"update_commitment":               {"id": fakeID, "version": 1, "notes": "Parity"},
-		"list_merchants":                  nil,
-		"get_merchant":                    {"id": fakeID},
-		"list_merchant_sources":           nil,
-		"get_transaction_merchant":        {"id": fakeID},
+		"list_payment_matches":                nil,
+		"get_payment_match":                   {"id": fakeID},
+		"create_payment_match":                createMatchArgs(),
+		"confirm_payment_match":               {"id": fakeID, "version": 1},
+		"correct_payment_match":               {"id": fakeID, "version": 1, "amount": map[string]any{"amount": "1.00", "currency": "EUR"}},
+		"reject_payment_match":                {"id": fakeID, "version": 1},
+		"unmatch_payment_match":               {"id": fakeID, "version": 1},
+		"reverse_payment_match":               {"id": fakeID, "version": 1},
+		"unconfirm_payment_match":             {"id": fakeID, "version": 1},
+		"confirm_payment_match_replacing":     {"id": fakeID, "version": 1, "manual_payment_ids": []string{fakeID}},
+		"run_payment_matching":                nil,
+		"get_latest_payment_matching_run":     nil,
+		"record_manual_payment":               {"id": fakeID, "amount": map[string]any{"amount": "1.00", "currency": "EUR"}, "paid_on": "2026-11-01"},
+		"delete_manual_payment":               {"id": fakeID, "payment_id": fakeID, "version": 1},
+		"list_manual_payments":                {"id": fakeID},
+		"get_manual_payment":                  {"id": fakeID, "payment_id": fakeID},
+		"set_occurrence_status_override":      {"id": fakeID, "version": 1, "status": "unpaid", "reason": "Parity"},
+		"undo_occurrence_status_override":     {"id": fakeID, "version": 1},
+		"update_commitment":                   {"id": fakeID, "version": 1, "notes": "Parity"},
+		"list_merchants":                      nil,
+		"get_merchant":                        {"id": fakeID},
+		"list_merchant_sources":               nil,
+		"get_transaction_merchant":            {"id": fakeID},
+		"create_merchant":                     {"display_name": "Parity"},
+		"update_merchant":                     {"id": fakeID, "version": 1, "display_name": "Parity"},
+		"archive_merchant":                    {"id": fakeID, "version": 1},
+		"unarchive_merchant":                  {"id": fakeID, "version": 1},
+		"delete_merchant":                     {"id": fakeID, "version": 1},
+		"add_merchant_alias":                  {"id": fakeID, "name": "Parity"},
+		"remove_merchant_alias":               {"id": fakeID, "alias_id": fakeID},
+		"merge_merchants":                     {"id": fakeID, "version": 1, "merchant_id": fakeID},
+		"set_transaction_merchant_decision":   {"id": fakeID, "decision": "rejected"},
+		"clear_transaction_merchant_decision": {"id": fakeID},
 
 		"list_deferral_plans":        nil,
 		"get_deferral_plan":          {"id": fakeID},

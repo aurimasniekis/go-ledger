@@ -4,10 +4,9 @@ package mcpserver
 // the merchant records, the sources that name merchants and the merchant of one
 // bank transaction. Reads only. Merchant names and aliases derive from bank text,
 // so the grants are the administrator-only merchants grants, like the routes;
-// without one a token gets the refusal that names it. Merchant changes (records,
-// aliases, merges and decisions about a transaction's merchant) are not tools
-// yet: assigning a merchant to an object is set_object_category and its
-// siblings with object_type merchant.
+// without one a token gets the refusal that names it. The changes are merchantWriteTools (task
+// P-MCP3, ADR-0076). Assigning a merchant to an object is set_object_category and
+// its siblings with object_type merchant.
 func merchantTools() []Tool {
 	return []Tool{
 		{
