@@ -12,6 +12,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
+	"github.com/aurimasniekis/go-ledger/internal/domain/payments"
 )
 
 // Kind classifies what a tool does, for the MCP tool annotations and for
@@ -179,8 +180,61 @@ var grantConnectionsWrite = authz.G(authz.ResourceConnections, authz.ActionWrite
 var grantCommitmentsRead = authz.G(authz.ResourceCommitments, authz.ActionRead)
 var grantCommitmentsWrite = authz.G(authz.ResourceCommitments, authz.ActionWrite)
 
+// withProps adds the extra members to props.
+func withProps(props, extra map[string]any) map[string]any {
+	maps.Copy(props, extra)
+	return props
+}
+
 func registry() []Tool {
-	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), rateTools(), organisationTools(), decisionTools(), settingsTools())
+	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), rateTools(), merchantTools(), organisationTools(), decisionTools(), settingsTools())
+}
+
+func commitmentProps() map[string]any {
+	return map[string]any{
+		"name":       map[string]any{"type": "string", "minLength": 1, "description": "Display name."},
+		"kind":       enum("What kind of commitment it is.", commitments.Kinds()),
+		"amount":     withDescription(moneyArg(), "The amount due each time, in one currency."),
+		"schedule":   scheduleSchema(),
+		"start_date": map[string]any{"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "First date the commitment applies, YYYY-MM-DD."},
+		"end_date":   map[string]any{"type": []string{"string", "null"}, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Last date it applies, YYYY-MM-DD; omit for none."},
+		"priority":   map[string]any{"type": []string{"string", "null"}, "enum": priorityNames(), "description": "essential, important or flexible; omit for none."},
+		"notes":      map[string]any{"type": []string{"string", "null"}, "description": "Free-form notes."},
+		"match_tolerance": map[string]any{"oneOf": []any{moneyArg(), map[string]any{"type": "null"}},
+			"description": "Optional, in the commitment's currency; omit or null for none. How far a booked bank payment may fall short of amount and still be confirmed automatically. A payment above amount is never confirmed automatically."},
+		"leeway": map[string]any{"type": []string{"object", "null"}, "additionalProperties": false, "required": []string{"kind"},
+			"description": "Optional; omit when the person said nothing. What the person knows about the grace after a due date. kind unknown: they do not know. none: no grace. period: days (1 to 365) after each due date. deadline: until a fixed date. Never infer it from payment history or from the commitment's name.",
+			"properties": map[string]any{
+				"kind":         map[string]any{"type": "string", "enum": []string{"unknown", "none", "period", "deadline"}},
+				"days":         map[string]any{"type": []string{"integer", "null"}, "minimum": 1, "maximum": 365, "description": "Only for kind period."},
+				"until":        map[string]any{"type": []string{"string", "null"}, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Only for kind deadline, YYYY-MM-DD."},
+				"conditions":   map[string]any{"type": []string{"string", "null"}, "maxLength": 500, "description": "What the grace depends on."},
+				"consequences": map[string]any{"type": []string{"string", "null"}, "maxLength": 500, "description": "Known fees or other consequences of paying late."},
+				"source":       map[string]any{"type": []string{"string", "null"}, "maxLength": 200, "description": "Where the information comes from."},
+			}},
+	}
+}
+
+// commitmentPatchProps is commitmentProps for a merge patch: amount and schedule take any members, interval and month may be
+// null (which removes them, so the frequency can change), and the merged result is validated by the HTTP API.
+func commitmentPatchProps() map[string]any {
+	props := commitmentProps()
+	props["amount"] = map[string]any{"type": "object", "additionalProperties": false,
+		"description": "Merged member by member: send only what changes, such as {amount:\"20.00\"}. The amount is in one currency.",
+		"properties": map[string]any{
+			"amount":   map[string]any{"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$", "description": "A decimal string such as \"12.50\", never a number."},
+			"currency": map[string]any{"type": "string", "pattern": "^[A-Z]{3}$", "description": "ISO 4217 code, three upper-case letters."},
+		}}
+	props["schedule"] = map[string]any{"type": "object", "additionalProperties": false,
+		"description": "Merged member by member (ADR-0024). To change frequency send the new frequency with its members and null for the member of the old one (interval or month). The merged schedule is validated as a whole.",
+		"properties": map[string]any{
+			"version":   map[string]any{"const": 1},
+			"frequency": map[string]any{"type": "string", "enum": []string{"monthly", "annual"}},
+			"interval":  map[string]any{"type": []string{"integer", "null"}, "minimum": 1, "maximum": 120, "description": "Months between due dates; monthly only, null for annual."},
+			"month":     map[string]any{"type": []string{"integer", "null"}, "minimum": 1, "maximum": 12, "description": "Annual only, null for monthly."},
+			"day":       map[string]any{"type": "integer", "minimum": 1, "maximum": 31},
+		}}
+	return props
 }
 
 func coreTools() []Tool {
@@ -237,28 +291,18 @@ func coreTools() []Tool {
 			Name: "create_commitment", Title: "Create a commitment", Method: "POST", Path: "/commitments",
 			Grant: grantCommitmentsWrite, Kind: KindWrite,
 			Description: "Create a recurring commitment. Its occurrences are generated from the schedule. The same validation as the HTTP API applies; field errors name the member that is wrong. Optionally sets match_tolerance for automatic payment matching and leeway (the grace the creditor allows, only as the person states it: never guess it, and use kind 'unknown' when they say they do not know; omit it when they said nothing). Not idempotent: calling it twice creates two commitments. If the answer is reported as too large to return, the commitment WAS created: find it with list_commitments instead of calling this again.",
-			Schema: object(map[string]any{
-				"name":       map[string]any{"type": "string", "minLength": 1, "description": "Display name."},
-				"kind":       enum("What kind of commitment it is.", commitments.Kinds()),
-				"amount":     withDescription(moneyArg(), "The amount due each time, in one currency."),
-				"schedule":   scheduleSchema(),
-				"start_date": map[string]any{"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "First date the commitment applies, YYYY-MM-DD."},
-				"end_date":   map[string]any{"type": []string{"string", "null"}, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Last date it applies, YYYY-MM-DD; omit for none."},
-				"priority":   map[string]any{"type": []string{"string", "null"}, "enum": priorityNames(), "description": "essential, important or flexible; omit for none."},
-				"notes":      map[string]any{"type": []string{"string", "null"}, "description": "Free-form notes."},
-				"match_tolerance": map[string]any{"oneOf": []any{moneyArg(), map[string]any{"type": "null"}},
-					"description": "Optional, in the commitment's currency; omit or null for none. How far a booked bank payment may fall short of amount and still be confirmed automatically. A payment above amount is never confirmed automatically."},
-				"leeway": map[string]any{"type": []string{"object", "null"}, "additionalProperties": false, "required": []string{"kind"},
-					"description": "Optional; omit when the person said nothing. What the person knows about the grace after a due date. kind unknown: they do not know. none: no grace. period: days (1 to 365) after each due date. deadline: until a fixed date. Never infer it from payment history or from the commitment's name.",
-					"properties": map[string]any{
-						"kind":         map[string]any{"type": "string", "enum": []string{"unknown", "none", "period", "deadline"}},
-						"days":         map[string]any{"type": []string{"integer", "null"}, "minimum": 1, "maximum": 365, "description": "Only for kind period."},
-						"until":        map[string]any{"type": []string{"string", "null"}, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Only for kind deadline, YYYY-MM-DD."},
-						"conditions":   map[string]any{"type": []string{"string", "null"}, "maxLength": 500, "description": "What the grace depends on."},
-						"consequences": map[string]any{"type": []string{"string", "null"}, "maxLength": 500, "description": "Known fees or other consequences of paying late."},
-						"source":       map[string]any{"type": []string{"string", "null"}, "maxLength": 200, "description": "Where the information comes from."},
-					}},
-			}, "name", "kind", "amount", "schedule", "start_date"),
+			Schema:      object(commitmentProps(), "name", "kind", "amount", "schedule", "start_date"),
+		},
+		{
+			Name: "update_commitment", Title: "Change a commitment", Method: "PATCH", Path: "/commitments/{id}",
+			Grant: grantCommitmentsWrite, IfMatchArg: "version", Kind: KindWrite,
+			Description: "Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member, so schedule {day:15} changes only the day; to switch frequency send frequency with the new members and null for the member that no longer applies: monthly to annual is {frequency: 'annual', month: 3, day: 15, interval: null}, annual to monthly is {frequency: 'monthly', interval: 1, month: null}; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.",
+			Schema: object(withProps(commitmentPatchProps(), map[string]any{
+				"id":      idArg("commitment"),
+				"version": versionArg("commitment"),
+				"effective_from": map[string]any{"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+					"description": "Optional, YYYY-MM-DD: the first date from which changed terms reach occurrences. Not a member of the commitment. Defaults to today; at most 60 months after the current month."},
+			}), "id", "version"),
 		},
 		{
 			Name: "delete_commitment", Title: "Delete a commitment", Method: "DELETE", Path: "/commitments/{id}",
@@ -365,6 +409,35 @@ func matchTools() []Tool {
 				"payment_id": idArg("manual payment"),
 				"version":    versionArg("manual payment"),
 			}, "id", "payment_id", "version"),
+		},
+		{
+			Name: "list_manual_payments", Title: "List the manual payments of an occurrence", Method: "GET", Path: "/occurrences/{id}/manual-payments",
+			Grant: grantCommitmentsRead, Kind: KindRead,
+			Description: "List the manual payments the person recorded on an occurrence (amount, paid date, note, version, and whether it was removed), one page at a time. These are the person's own records, kept apart from bank transactions and confirmed matches; the occurrence's payment state combines all of them.",
+			Schema:      object(pagingArgs(map[string]any{"id": idArg("occurrence")}), "id"),
+		},
+		{
+			Name: "get_manual_payment", Title: "Get a manual payment", Method: "GET", Path: "/occurrences/{id}/manual-payments/{payment_id}",
+			Grant: grantCommitmentsRead, Kind: KindRead,
+			Description: "Get one manual payment record with its version (needed to delete it).",
+			Schema:      object(map[string]any{"id": idArg("occurrence"), "payment_id": idArg("manual payment")}, "id", "payment_id"),
+		},
+		{
+			Name: "set_occurrence_status_override", Title: "Override an occurrence's payment status", Method: "PUT", Path: "/occurrences/{id}/status-override",
+			Grant: grantCommitmentsWrite, IfMatchArg: "version", Kind: KindWrite,
+			Description: "Record the person's own statement that an occurrence is paid or unpaid although the counted evidence says otherwise (for example a payment in another currency, or a creditor accepting less). paid needs evidence on the occurrence; unpaid says the evidence does not settle it. It changes what the monthly view shows as paid, so use it only on the person's instruction and give the reason they gave. Replaces an active override (undo_occurrence_status_override restores the previous one). The version is the occurrence's, from get_occurrence; a stale one is a version_conflict.",
+			Schema: object(map[string]any{
+				"id":      idArg("occurrence"),
+				"version": versionArg("occurrence"),
+				"status":  enum("paid: the occurrence is settled; unpaid: the evidence does not settle it.", payments.OverrideStatuses()),
+				"reason":  map[string]any{"type": "string", "minLength": 1, "maxLength": payments.MaxReason, "description": "Why, in 1 to 500 characters; kept on the occurrence and in the audit log."},
+			}, "id", "version", "status", "reason"),
+		},
+		{
+			Name: "undo_occurrence_status_override", Title: "Undo the last status override", Method: "DELETE", Path: "/occurrences/{id}/status-override",
+			Grant: grantCommitmentsWrite, IfMatchArg: "version", Kind: KindDestructive,
+			Description: "Undo the last override change of an occurrence: restores the override the active one replaced, or none, so the status follows the recorded payments again. Destructive for the person's override; confirm with them first. The version is the occurrence's, from get_occurrence.",
+			Schema:      object(map[string]any{"id": idArg("occurrence"), "version": versionArg("occurrence")}, "id", "version"),
 		},
 	}
 }

@@ -73,5 +73,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0071: OpenRouter decision-provider adapter](0071-openrouter-adapter.md)
 - [ADR-0072: Optional expr-lang matching rules](0072-matching-rules.md)
 - [ADR-0074: TypeSafe System One decision-provider adapter](0074-typesafe-adapter.md)
+- [ADR-0075: MCP coverage audit](0075-mcp-coverage-audit.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.
