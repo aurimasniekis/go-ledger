@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BUNDLED_BUILD_OUTPUT, bodyId, checkDrift, classifyText, copyrightLines, goModRequires, licenceBody, parseLockfile, tableKeys } from './generate.mjs';
+import { BUNDLED_BUILD_OUTPUT, bodyId, checkDrift, classifyText, copyrightLines, fenceFor, goModRequires, licenceBody, parseLockfile, tableKeys } from './generate.mjs';
 
 const MIT = 'MIT License\n\nCopyright (c) 2020 Example Author\n\nPermission is hereby granted, free of charge, to any person';
 const BSD3 = 'Copyright 2009 The Go Authors.\n\nRedistribution and use in source and binary forms, with or without\nNeither the name of Google LLC nor the names';
@@ -23,10 +23,17 @@ test('classifyText returns UNKNOWN rather than guessing', () => {
   assert.equal(classifyText('Some proprietary terms'), 'UNKNOWN');
 });
 
-test('copyrightLines keeps distinct copyright lines, at most three', () => {
+test('copyrightLines keeps every distinct copyright line', () => {
   assert.deepEqual(copyrightLines(MIT), ['Copyright (c) 2020 Example Author']);
   const many = 'Copyright 2001 A\nCopyright 2002 B\nCopyright 2003 C\nCopyright 2004 D\nCopyright 2001 A';
-  assert.deepEqual(copyrightLines(many), ['Copyright 2001 A', 'Copyright 2002 B', 'Copyright 2003 C']);
+  assert.deepEqual(copyrightLines(many), ['Copyright 2001 A', 'Copyright 2002 B', 'Copyright 2003 C', 'Copyright 2004 D']);
+  const six = ['Klaus Post', 'The Snappy-Go Authors', 'The filepathx Authors', 'D', 'E', 'F'].map((h) => 'Copyright (c) 2015 ' + h);
+  assert.deepEqual(copyrightLines(six.join('\n') + '\n' + MIT), [...six, 'Copyright (c) 2020 Example Author']);
+});
+
+test('fenceFor outgrows backtick runs inside the text', () => {
+  assert.equal(fenceFor('plain'), '```');
+  assert.equal(fenceFor('a\n```text\nb\n```'), '````');
 });
 
 test('equal licence bodies share an id whatever their copyright lines', () => {

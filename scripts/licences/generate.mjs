@@ -31,7 +31,11 @@ export const TARGETS = [['linux', 'amd64'], ['linux', 'arm64'], ['darwin', 'arm6
 // Dev dependencies whose code ends up in the shipped bundle (tailwindcss base CSS via @import 'tailwindcss'; vite and
 // rolldown runtime helpers). The bundle was not inspected: the list is a conservative allowlist.
 export const BUNDLED_BUILD_OUTPUT = ['tailwindcss', 'vite', 'rolldown'];
-const FENCE = '```';
+// A code fence longer than any backtick run in the text, so embedded fences cannot close it early.
+export function fenceFor(text) {
+  const runs = text.match(/`+/g) || [];
+  return '`'.repeat(Math.max(3, ...runs.map((r) => r.length + 1)));
+}
 
 // Classifies a licence from its text; UNKNOWN when no known pattern matches.
 export function classifyText(text) {
@@ -48,10 +52,10 @@ export function classifyText(text) {
   return 'UNKNOWN';
 }
 
-// Copyright notice lines of a licence text: at most three, de-duplicated.
+// Every distinct copyright notice line of a licence text (none is dropped: the printed body omits them).
 export function copyrightLines(text) {
   const lines = text.split('\n').map((l) => l.trim()).filter((l) => COPYRIGHT.test(l) && l.length < 200);
-  return [...new Set(lines)].slice(0, 3);
+  return [...new Set(lines)];
 }
 
 // The licence text without its copyright lines, whitespace-normalised.
@@ -378,12 +382,12 @@ function generateReport({ root, tfDir, tfSource = 'not recorded', heavy }) {
   for (const [id, t] of texts) {
     const owners = new Set(t.owners).size;
     tp.push('### ' + (n++) + '. ' + t.licence + ' (' + owners + ' package' + (owners === 1 ? '' : 's') + ', text ' + id + ')', '',
-      FENCE + 'text', t.body, FENCE, '');
+      fenceFor(t.body) + 'text', t.body, fenceFor(t.body), '');
   }
   tp.push('## Additional licence and notice files of compiled modules', '');
   for (const m of compiled) {
     for (const f of [...m.extraLicence, ...m.notices]) {
-      tp.push('### ' + m.path + ' ' + m.version + ': ' + f.name, '', FENCE + 'text', f.text.trim(), FENCE, '');
+      tp.push('### ' + m.path + ' ' + m.version + ': ' + f.name, '', fenceFor(f.text) + 'text', f.text.trim(), fenceFor(f.text), '');
     }
   }
 

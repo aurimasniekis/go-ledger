@@ -17,7 +17,7 @@ modules are reproduced below.
 | github.com/go-jose/go-jose/v4 | v4.1.9 | Apache-2.0 | (none in LICENSE) |
 | github.com/google/jsonschema-go | v0.4.3 | MIT | Copyright (c) 2025 JSON Schema Go Project Authors |
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause | Copyright (c) 2009,2014 Google Inc. All rights reserved. |
-| github.com/klauspost/compress | v1.20.1 | Apache-2.0 + MIT + BSD-3-Clause | Copyright (c) 2012 The Go Authors. All rights reserved.; Copyright (c) 2019 Klaus Post. All rights reserved.; Copyright 2016-2017 The New York Times Company |
+| github.com/klauspost/compress | v1.20.1 | Apache-2.0 + MIT + BSD-3-Clause | Copyright (c) 2012 The Go Authors. All rights reserved.; Copyright (c) 2019 Klaus Post. All rights reserved.; Copyright 2016-2017 The New York Times Company; Copyright (c) 2015 Klaus Post; Copyright (c) 2011 The Snappy-Go Authors. All rights reserved.; Copyright 2016 The filepathx Authors |
 | github.com/mattn/go-isatty | v0.0.24 | MIT | Copyright (c) Yasuhiro MATSUMOTO <mattn.jp@gmail.com> |
 | github.com/modelcontextprotocol/go-sdk | v1.8.0 | Apache-2.0 + MIT | Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC. |
 | github.com/nats-io/jwt/v2 | v2.8.2 | Apache-2.0 | (none in LICENSE) |
@@ -124,7 +124,7 @@ modules are reproduced below.
 | aria-hidden | 1.2.6 | MIT | Copyright (c) 2017 Anton Korzunov |
 | class-variance-authority | 0.7.1 | Apache-2.0 | Copyright 2022 Joe Bell |
 | clsx | 2.1.1 | MIT | Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com) |
-| cookie-es | 3.1.1 | MIT | Cookie-es copyright (c) Pooya Parsa <pooya@pi0.io>; Copyright (c) 2012-2014 Roman Shtylman <shtylman@gmail.com>; Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com> |
+| cookie-es | 3.1.1 | MIT | Cookie-es copyright (c) Pooya Parsa <pooya@pi0.io>; Copyright (c) 2012-2014 Roman Shtylman <shtylman@gmail.com>; Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>; Copyright (c) 2015 Nathan Friedly <nathan@nfriedly.com> (http://nfriedly.com/) |
 | detect-node-es | 1.1.0 | MIT | Copyright (c) 2017 Ilya Kantor |
 | get-nonce | 1.0.1 | MIT | Copyright (c) 2020 Anton Korzunov |
 | isbot | 5.2.3 | Unlicense | (none in LICENSE) |
@@ -145,7 +145,7 @@ modules are reproduced below.
 | use-callback-ref | 1.3.3 | MIT | Copyright (c) 2017 Anton Korzunov |
 | use-sidecar | 1.1.3 | MIT | Copyright (c) 2017 Anton Korzunov |
 | use-sync-external-store | 1.7.0 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates. |
-| vite | 8.3.8 | MIT | Copyright (c) 2019-present, VoidZero Inc. and Vite contributors; > Copyright 2024 Justin Ridgewell <justin@ridgewell.name>; > Copyright 2019 Justin Ridgewell <jridgewell@google.com> |
+| vite | 8.3.8 | MIT | Copyright (c) 2019-present, VoidZero Inc. and Vite contributors; > Copyright 2024 Justin Ridgewell <justin@ridgewell.name>; > Copyright 2019 Justin Ridgewell <jridgewell@google.com>; > Copyright (c) 2019 RollupJS Plugin Contributors (https://github.com/rollup/plugins/graphs/contributors); > Copyright (c) 2021-Present VoidZero Inc. and Vitest contributors; > Copyright (c) 2026-present, VoidZero Inc.; > Copyright (c) 2019 Elan Shanker, Paul Miller (https://paulmillr.com); > Copyright (c) 2020-present, Yuxi (Evan) You; > Copyright (c) 2023-present, sapphi-red; > Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com); > Copyright (c) Paul Miller (https://paulmillr.com); > Copyright (c) 2014-present, Jon Schlinkert.; > Copyright (c) EGOIST <0x142857@gmail.com> (https://github.com/egoist); > Copyright (c) 2012-2019 Paul Miller (https://paulmillr.com), Elan Shanker; > Copyright (c) 2010 Sencha Inc.; > Copyright (c) 2011 LearnBoost; > Copyright (c) 2011-2014 TJ Holowaychuk; > Copyright (c) 2015 Douglas Christopher Wilson; > Copyright 2013 Thorsten Lorenz.; > Copyright (c) 2013 Troy Goode <troygoode@gmail.com>; > Copyright (c) 2016, Scott Motte; > Copyright (c) 2014 Jonathan Ong me@jongleberry.com; > Copyright (c) 2016 Douglas Christopher Wilson; > Copyright (c) Felix Böhm; > Copyright (C) 2018-2022 Guy Bedford; > Copyright (c) 2012-2013 TJ Holowaychuk; > Copyright (c) 2015 Andreas Lubbe; > Copyright (c) 2015 Tiancheng "Timothy" Gu; > Copyright (c) 2015-20 [these people](https://github.com/Rich-Harris/estree-walker/graphs/contributors); > Copyright (c) 2014-2016 Douglas Christopher Wilson; > Copyright (c) 2014-2017 Douglas Christopher Wilson <doug@somethingdoug.com>; > Copyright 2014–present Olivier Lalonde <olalonde@gmail.com>, James Talmage <james@talmage.io>, Ruben Verborgh; > Copyright (c) 2026 sapphi-red; > Copyright (c) 2015 Alexey Litvinov; > Copyright (c) 2015, 2019 Elan Shanker; > Copyright (c) 2025 sapphi-red; > Copyright (c) 2010-2025 William Stein, Charlie Robbins, Jarrett Cruger & the Contributors.; > Copyright 2018 Glen Maddern; > Copyright (c) 2019 Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com), Paul Miller (https://paulmillr.com); > Copyright (c) 2014-2016, Jon Schlinkert; > Copyright (c) 2014-2017, Jon Schlinkert.; > Copyright (c) 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025 Simon Lydell; > Copyright (c) 2017-present, Yuxi (Evan) You; > Copyright (c) 2022 Anton Kastritskiy; > Copyright 2018 Rich Harris; > Copyright (c) Pooya Parsa <pooya@pi0.io>; > Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (https://lukeed.com); > Copyright (c) 2014-2018, Jon Schlinkert.; > Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com); > Copyright © 2025-PRESENT Kevin Deng (https://github.com/sxzz); > Copyright (c) 2014-2017 TJ Holowaychuk <tj@vision-media.ca>; > Copyright (c) 2018-2021 Josh Junon; > Copyright (c) 2013 Jonathan Ong <me@jongleberry.com>; > Copyright (c) 2014 Douglas Christopher Wilson <doug@somethingdoug.com>; > Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin); > Copyright (c) 2014 Jonathan Ong <me@jongleberry.com>; > Copyright (c) 2019 Rich Harris; > Copyright (c) 2021-2024 Oleksii Raspopov, Kostiantyn Denysov, Anton Verinov; > Copyright (c) 2014 Maxime Thirouin, Jason Campbell & Kevin Mårtensson; > Copyright 2015-present Alexander Madyankin <alexander@madyankin.name>; > Copyright 2015 Glen Maddern; > Copyright 2015 Mark Dalgleish <mark.john.dalgleish@gmail.com>; > Copyright (c) 2015, Glen Maddern; > Copyright (c) Ben Briggs <beneb.info@gmail.com> (http://beneb.info); > Copyright (c) Bogdan Chadkin <trysound@yandex.ru>; > Copyright (c) 2012-2019 Thorsten Lorenz, Paul Miller (https://paulmillr.com); > Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com); > Copyright (c) 2013 James Halliday (mail@substack.net); > Copyright (c) 2016 Douglas Christopher Wilson <doug@somethingdoug.com>; > Copyright (c) 2022 Anthony Fu <https://github.com/antfu>; > Copyright (c) 2024 Tinylibs; > Copyright (c) 2015-present, Jon Schlinkert.; > Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>; > Copyright (c) 2014 Nathan Rajlich <nathan@tootallnate.net>; > Copyright (c) 2013-2017 Jared Hanson; > Copyright (c) 2014-2017 Douglas Christopher Wilson; > Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>; > Copyright (c) 2013 Arnout Kazemier and contributors; > Copyright (c) 2016 Luigi Pinca and contributors; > Copyright (c) 2023 [these people](https://github.com/Rich-Harris/zimmerframe/graphs/contributors) |
 
 ## Licence texts
 
@@ -4120,7 +4120,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### modernc.org/sqlite v1.62.0: LICENSE-3RD-PARTY.md
 
-```text
+````text
 # Third-Party Licenses
 
 `modernc.org/sqlite` is BSD-3-Clause; that license is in [LICENSE](LICENSE) and it is
@@ -5735,7 +5735,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ---
-```
+````
 
 ### modernc.org/sqlite v1.62.0: LICENSE-SQLITE
 
