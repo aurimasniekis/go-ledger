@@ -155,6 +155,10 @@ Besides the two configuration slots, applications can be added, changed and remo
 without a restart: see [Bank applications](settings.md#bank-applications). The private key is written through the API and
 sealed in the database; the answer shows a fingerprint of its public key, never the key. Keys given in the configuration (or
 in a file it names) stay in the configuration. An application defined in the configuration cannot be changed through the API.
+A stored application with the same name as a configured one is not used; disable or delete it by its id (shown by
+`ledger bank applications` and the Bank applications page) before the configuration drops the other one. When the name is
+free again, a stored application is built only if its mode and environment equal those of the connections that record the
+name; otherwise it stays failed with `adoption_refused` and does not take them.
 
 ## What each mode changes
 

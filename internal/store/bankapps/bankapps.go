@@ -129,6 +129,17 @@ func get(ctx context.Context, q querier, name string) (bankapps.Stored, error) {
 	return withKey(ctx, q, a)
 }
 
+func getByID(ctx context.Context, q querier, id string) (bankapps.Stored, error) {
+	a, err := scan(q.QueryRowContext(ctx, "SELECT "+columns+" FROM bank_applications WHERE id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return bankapps.Stored{}, resource.ErrNotFound
+	}
+	if err != nil {
+		return bankapps.Stored{}, err
+	}
+	return withKey(ctx, q, a)
+}
+
 // connections counts the bank connections that record the application name.
 func connections(ctx context.Context, tx *sql.Tx, name string) (int, error) {
 	var n int
@@ -143,6 +154,15 @@ func nameStored(ctx context.Context, tx *sql.Tx, name string) (bool, error) {
 	return n > 0, err
 }
 
+// differing counts the connections that record the application's name with
+// another mode or environment.
+func differing(ctx context.Context, q querier, app bankapps.Application) (int, error) {
+	var n int
+	err := q.QueryRowContext(ctx, "SELECT count(*) FROM bank_connections WHERE application = ? AND (mode <> ? OR environment <> ?)",
+		app.Name, string(app.Mode), string(app.Environment)).Scan(&n)
+	return n, err
+}
+
 // adopt decides whether app may take the name its connections already
 // record (C-S7-name-adoption), in the caller's transaction. With none it
 // returns nothing. Otherwise every connection must record the application's
@@ -153,9 +173,7 @@ func adopt(ctx context.Context, tx *sql.Tx, app bankapps.Application, by audit.A
 	if err != nil || n == 0 {
 		return nil, err
 	}
-	var differing int
-	err = tx.QueryRowContext(ctx, "SELECT count(*) FROM bank_connections WHERE application = ? AND (mode <> ? OR environment <> ?)",
-		app.Name, string(app.Mode), string(app.Environment)).Scan(&differing)
+	differing, err := differing(ctx, tx, app)
 	if err != nil {
 		return nil, err
 	}
@@ -314,22 +332,56 @@ func (s *Store) Update(ctx context.Context, name string, expected int64, decide 
 	return out, err
 }
 
+// GetByID implements [bankapps.Store].
+func (s *Store) GetByID(ctx context.Context, id string) (bankapps.Stored, error) {
+	var out bankapps.Stored
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) (err error) {
+		out, err = getByID(ctx, tx, id)
+		return err
+	})
+	return out, err
+}
+
+// ConnectionsDiffering implements [bankapps.Store].
+func (s *Store) ConnectionsDiffering(ctx context.Context, app bankapps.Application) (int, error) {
+	var n int
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) (err error) {
+		n, err = differing(ctx, tx, app)
+		return err
+	})
+	return n, err
+}
+
 // Delete implements [bankapps.Store].
 func (s *Store) Delete(ctx context.Context, name string, expected int64, decide func(cur bankapps.Stored) ([]audit.Event, error)) error {
+	return s.delete(ctx, func(ctx context.Context, tx *sql.Tx) (bankapps.Stored, error) { return get(ctx, tx, name) }, true, expected, decide)
+}
+
+// DeleteByID implements [bankapps.Store].
+func (s *Store) DeleteByID(ctx context.Context, id string, expected int64, decide func(cur bankapps.Stored) ([]audit.Event, error)) error {
+	return s.delete(ctx, func(ctx context.Context, tx *sql.Tx) (bankapps.Stored, error) { return getByID(ctx, tx, id) }, false, expected, decide)
+}
+
+// delete removes the row find returns. checkInUse refuses it while a
+// connection records the name; DeleteByID skips that, for a row that does not
+// own the connections of its name.
+func (s *Store) delete(ctx context.Context, find func(context.Context, *sql.Tx) (bankapps.Stored, error), checkInUse bool, expected int64, decide func(cur bankapps.Stored) ([]audit.Event, error)) error {
 	return s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		cur, err := get(ctx, tx, name)
+		cur, err := find(ctx, tx)
 		if err != nil {
 			return err
 		}
 		if cur.Version != expected {
 			return &resource.VersionConflictError{Expected: expected, Current: cur.Version}
 		}
-		n, err := connections(ctx, tx, name)
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			return bankapps.ErrInUse
+		if checkInUse {
+			n, err := connections(ctx, tx, cur.Name)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				return bankapps.ErrInUse
+			}
 		}
 		events, err := decide(cur)
 		if err != nil {

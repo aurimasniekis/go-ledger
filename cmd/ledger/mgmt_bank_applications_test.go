@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,4 +80,41 @@ func TestCLIBankApplications(t *testing.T) {
 		t.Fatalf("delete: %d %s %s", rc, out, errb)
 	}
 	c.fail(adminToken, 1, "no such bank application", "bank", "application", "omega")
+}
+
+// A stored application that shares its name with a configured one is listed
+// with its id and is disabled and deleted through that id (C-S7c-shadow); by
+// name the CLI still reaches the configured one and refuses.
+func TestCLIShadowedBankApplication(t *testing.T) {
+	c := newCLIFixture(t)
+	keyFile := filepath.Join(t.TempDir(), "app.pem")
+	if err := os.WriteFile(keyFile, []byte(testEBKeys().pem[0]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var made ledgerclient.BankApplication
+	c.json(adminToken, &made, "bank", "application-add", "--name", "alpha", "--mode", "app", "--app-id", appUUIDApp, "--private-key-file", keyFile)
+	id := *made.ID
+	err := c.api.db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE bank_applications SET name = 'fake-app' WHERE id = ?", id)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc, out, errb := c.run(adminToken, "bank", "applications")
+	if rc != 0 || !strings.Contains(out, id) || strings.Count(out, "fake-app") != 2 {
+		t.Fatalf("applications: %d %s %s", rc, out, errb)
+	}
+	c.fail(adminToken, 1, "defined in the configuration", "bank", "application-set", "fake-app", "--enabled", "false")
+	c.fail(adminToken, 1, "setting_pinned", "bank", "application-set", id, "--enabled", "true")
+	var set ledgerclient.BankApplication
+	c.json(adminToken, &set, "bank", "application-set", id, "--enabled", "false")
+	if set.Enabled || set.Source != "api" || set.Name != "fake-app" {
+		t.Fatalf("disable by id: %+v", set)
+	}
+	rc, out, errb = c.run(adminToken, "bank", "application-delete", id)
+	if rc != 0 || !strings.Contains(out, "deleted "+id) {
+		t.Fatalf("delete by id: %d %s %s", rc, out, errb)
+	}
+	c.fail(adminToken, 1, "no such bank application", "bank", "application", id)
 }

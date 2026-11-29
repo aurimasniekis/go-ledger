@@ -33,9 +33,9 @@ func bankApplications(m *mgmt, _ context.Context, args []string) int {
 			apps = []ledgerclient.BankApplication{}
 		}
 		return m.emit(map[string]any{"items": apps}, func(w io.Writer) {
-			tw := table(w, "NAME", "SOURCE", "ENABLED", "MODE", "ENVIRONMENT", "ACCOUNT ACCESS", "KEY", "APPLY", "MAX CONSENT DAYS", "MAX HISTORY DAYS")
+			tw := table(w, "NAME", "ID", "SOURCE", "ENABLED", "MODE", "ENVIRONMENT", "ACCOUNT ACCESS", "KEY", "APPLY", "MAX CONSENT DAYS", "MAX HISTORY DAYS")
 			for _, a := range apps {
-				row(tw, a.Name, a.Source, a.Enabled, a.Mode, a.Environment, a.AccountAccess, bankKeyText(a), applyText(a.ApplyState), zeroUnknown(a.Capabilities.MaxConsentValidityDays), zeroUnknown(a.Capabilities.MaxHistoryDays))
+				row(tw, a.Name, idText(a), a.Source, a.Enabled, a.Mode, a.Environment, a.AccountAccess, bankKeyText(a), applyText(a.ApplyState), zeroUnknown(a.Capabilities.MaxConsentValidityDays), zeroUnknown(a.Capabilities.MaxHistoryDays))
 			}
 			_ = tw.Flush()
 			if len(apps) == 0 {
@@ -254,6 +254,15 @@ func bankConnectionText(w io.Writer, b *ledgerclient.BankConnection) {
 
 // bankKeyText says whether an application's private key is set and readable,
 // never anything of the key itself.
+// idText is the identifier a stored application is reached by when its name
+// is shared with a configured one; configured applications have none.
+func idText(a ledgerclient.BankApplication) string {
+	if a.ID == nil {
+		return "-"
+	}
+	return *a.ID
+}
+
 func bankKeyText(a ledgerclient.BankApplication) string {
 	switch {
 	case !a.PrivateKeySet:
