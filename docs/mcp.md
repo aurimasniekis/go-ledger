@@ -131,7 +131,7 @@ test, `TestMCPHTTPGrantParity`, requires every tool to map to a registered route
 | Occurrences, monthly view, outlook | covered | `list_occurrences`, `get_occurrence`, `get_month_summary`, `get_outlook` |
 | Manual payments: list, read, record, delete | covered | `list_manual_payments`, `get_manual_payment`, `record_manual_payment`, `delete_manual_payment` |
 | Manual status override: set, undo | covered | `set_occurrence_status_override`, `undo_occurrence_status_override` (on the person's instruction only) |
-| Payment matches and matching run | covered | the match tools above; `run_payment_matching` (the run-status read is added with task X2e) |
+| Payment matches and matching run | partly covered | the match tools above; `run_payment_matching` (the run-status read is added with task X2e) |
 | Deferral plans and their fees | covered | the deferral tools |
 | Bank applications and connections: reads, refresh | covered | the bank tools; starting, renewing and disconnecting a connection and changing applications are not tools (the person must be at the bank's consent page, or it ends access to bank data) |
 | Exchange rates: cached rates and status | covered | `list_exchange_rates`, `get_exchange_rate_status`; refreshing rates (`POST /rates/refreshes`) calls the provider and is an administrator action for the CLI or web UI, so it is not a tool |
@@ -709,7 +709,7 @@ Create a recurring commitment. Its occurrences are generated from the schedule. 
 
 ### `update_commitment`
 
-Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.
+Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member, so schedule {day:15} changes only the day; to switch frequency send frequency with the new members and null for the member that no longer applies: monthly to annual is {frequency: 'annual', month: 3, day: 15, interval: null}, annual to monthly is {frequency: 'monthly', interval: 1, month: null}; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.
 
 - Kind: write
 - Operation: `PATCH /api/v1/commitments/{id}`
@@ -723,7 +723,7 @@ Change a commitment definition (send only the members that change, a JSON Merge 
   "properties": {
     "amount": {
       "additionalProperties": false,
-      "description": "The amount due each time, in one currency.",
+      "description": "Merged member by member: send only what changes, such as {amount:\"20.00\"}. The amount is in one currency.",
       "properties": {
         "amount": {
           "description": "A decimal string such as \"12.50\", never a number.",
@@ -736,10 +736,6 @@ Change a commitment definition (send only the members that change, a JSON Merge 
           "type": "string"
         }
       },
-      "required": [
-        "amount",
-        "currency"
-      ],
       "type": "object"
     },
     "effective_from": {
@@ -888,66 +884,44 @@ Change a commitment definition (send only the members that change, a JSON Merge 
       ]
     },
     "schedule": {
-      "description": "When it falls due (ADR-0024). A day past the end of a month falls on that month's last day.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "day": {
-              "maximum": 31,
-              "minimum": 1,
-              "type": "integer"
-            },
-            "frequency": {
-              "const": "monthly"
-            },
-            "interval": {
-              "description": "Months between due dates (1 = every month, 3 = quarterly).",
-              "maximum": 120,
-              "minimum": 1,
-              "type": "integer"
-            },
-            "version": {
-              "const": 1
-            }
-          },
-          "required": [
-            "version",
-            "frequency",
-            "interval",
-            "day"
-          ],
-          "type": "object"
+      "additionalProperties": false,
+      "description": "Merged member by member (ADR-0024). To change frequency send the new frequency with its members and null for the member of the old one (interval or month). The merged schedule is validated as a whole.",
+      "properties": {
+        "day": {
+          "maximum": 31,
+          "minimum": 1,
+          "type": "integer"
         },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "day": {
-              "maximum": 31,
-              "minimum": 1,
-              "type": "integer"
-            },
-            "frequency": {
-              "const": "annual"
-            },
-            "month": {
-              "maximum": 12,
-              "minimum": 1,
-              "type": "integer"
-            },
-            "version": {
-              "const": 1
-            }
-          },
-          "required": [
-            "version",
-            "frequency",
-            "month",
-            "day"
+        "frequency": {
+          "enum": [
+            "monthly",
+            "annual"
           ],
-          "type": "object"
+          "type": "string"
+        },
+        "interval": {
+          "description": "Months between due dates; monthly only, null for annual.",
+          "maximum": 120,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "month": {
+          "description": "Annual only, null for monthly.",
+          "maximum": 12,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "version": {
+          "const": 1
         }
-      ]
+      },
+      "type": "object"
     },
     "start_date": {
       "description": "First date the commitment applies, YYYY-MM-DD.",

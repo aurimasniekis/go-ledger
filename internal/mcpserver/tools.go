@@ -215,6 +215,28 @@ func commitmentProps() map[string]any {
 	}
 }
 
+// commitmentPatchProps is commitmentProps for a merge patch: amount and schedule take any members, interval and month may be
+// null (which removes them, so the frequency can change), and the merged result is validated by the HTTP API.
+func commitmentPatchProps() map[string]any {
+	props := commitmentProps()
+	props["amount"] = map[string]any{"type": "object", "additionalProperties": false,
+		"description": "Merged member by member: send only what changes, such as {amount:\"20.00\"}. The amount is in one currency.",
+		"properties": map[string]any{
+			"amount":   map[string]any{"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$", "description": "A decimal string such as \"12.50\", never a number."},
+			"currency": map[string]any{"type": "string", "pattern": "^[A-Z]{3}$", "description": "ISO 4217 code, three upper-case letters."},
+		}}
+	props["schedule"] = map[string]any{"type": "object", "additionalProperties": false,
+		"description": "Merged member by member (ADR-0024). To change frequency send the new frequency with its members and null for the member of the old one (interval or month). The merged schedule is validated as a whole.",
+		"properties": map[string]any{
+			"version":   map[string]any{"const": 1},
+			"frequency": map[string]any{"type": "string", "enum": []string{"monthly", "annual"}},
+			"interval":  map[string]any{"type": []string{"integer", "null"}, "minimum": 1, "maximum": 120, "description": "Months between due dates; monthly only, null for annual."},
+			"month":     map[string]any{"type": []string{"integer", "null"}, "minimum": 1, "maximum": 12, "description": "Annual only, null for monthly."},
+			"day":       map[string]any{"type": "integer", "minimum": 1, "maximum": 31},
+		}}
+	return props
+}
+
 func coreTools() []Tool {
 	return []Tool{
 		{
@@ -274,8 +296,8 @@ func coreTools() []Tool {
 		{
 			Name: "update_commitment", Title: "Change a commitment", Method: "PATCH", Path: "/commitments/{id}",
 			Grant: grantCommitmentsWrite, IfMatchArg: "version", Kind: KindWrite,
-			Description: "Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.",
-			Schema: object(withProps(commitmentProps(), map[string]any{
+			Description: "Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member, so schedule {day:15} changes only the day; to switch frequency send frequency with the new members and null for the member that no longer applies: monthly to annual is {frequency: 'annual', month: 3, day: 15, interval: null}, annual to monthly is {frequency: 'monthly', interval: 1, month: null}; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.",
+			Schema: object(withProps(commitmentPatchProps(), map[string]any{
 				"id":      idArg("commitment"),
 				"version": versionArg("commitment"),
 				"effective_from": map[string]any{"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",

@@ -36,6 +36,43 @@ func TestMCPCommitmentEditPaymentRecordsAndMerchantReads(t *testing.T) {
 	if !bad.IsError {
 		t.Errorf("clearing the name must be refused: %q", resultText(bad))
 	}
+	// Frequency switch and partial patches: monthly to annual with interval null, a day-only schedule, an amount-only change.
+	sw := call(t, c, "update_commitment", map[string]any{"id": cm.ID, "version": upd.Version,
+		"schedule": map[string]any{"frequency": "annual", "month": 3, "day": 15, "interval": nil}})
+	if sw.IsError {
+		t.Fatalf("monthly to annual: %s", resultText(sw))
+	}
+	swd := decodeJSONText[struct {
+		Version  int64
+		Schedule struct {
+			Frequency string
+			Month     *int
+			Interval  *int
+		}
+	}](t, sw)
+	if swd.Schedule.Frequency != "annual" || swd.Schedule.Month == nil || *swd.Schedule.Month != 3 || swd.Schedule.Interval != nil {
+		t.Errorf("schedule after switch: %+v", swd.Schedule)
+	}
+	back := call(t, c, "update_commitment", map[string]any{"id": cm.ID, "version": swd.Version,
+		"schedule": map[string]any{"frequency": "monthly", "interval": 1, "month": nil}})
+	if back.IsError {
+		t.Fatalf("annual to monthly: %s", resultText(back))
+	}
+	bd := decodeJSONText[struct{ Version int64 }](t, back)
+	day := call(t, c, "update_commitment", map[string]any{"id": cm.ID, "version": bd.Version, "schedule": map[string]any{"day": 20}})
+	if day.IsError {
+		t.Fatalf("schedule day only: %s", resultText(day))
+	}
+	dd := decodeJSONText[struct{ Version int64 }](t, day)
+	amt := call(t, c, "update_commitment", map[string]any{"id": cm.ID, "version": dd.Version, "amount": map[string]any{"amount": "20.00"}})
+	if amt.IsError {
+		t.Fatalf("amount only: %s", resultText(amt))
+	}
+	upd.Version = decodeJSONText[struct{ Version int64 }](t, amt).Version
+	if n := len(f.auditEntries(t, audit.CommitmentUpdated)); n < 5 {
+		t.Errorf("commitment.updated audit entries = %d, want at least 5", n)
+	}
+
 	var changed int
 	for _, e := range f.auditEntries(t, audit.Action("mcp.tool_called")) {
 		if e.Details["tool"] == "update_commitment" {
@@ -73,8 +110,17 @@ func TestMCPCommitmentEditPaymentRecordsAndMerchantReads(t *testing.T) {
 	if r := call(t, c, "set_occurrence_status_override", map[string]any{"id": oid, "version": o.Version, "status": "paid", "reason": "x"}); !r.IsError || !strings.Contains(resultText(r), "version_conflict") {
 		t.Errorf("a stale occurrence version must be a version_conflict: %q", resultText(r))
 	}
+	if n := len(f.auditEntries(t, audit.OccurrenceStatusOverridden)); n != 1 {
+		t.Errorf("occurrence.status_overridden audit entries = %d, want 1", n)
+	}
+	if r := call(t, c, "undo_occurrence_status_override", map[string]any{"id": oid, "version": o.Version}); !r.IsError || !strings.Contains(resultText(r), "version_conflict") {
+		t.Errorf("a stale version on undo must be a version_conflict: %q", resultText(r))
+	}
 	if r := call(t, c, "undo_occurrence_status_override", map[string]any{"id": oid, "version": after.Version}); r.IsError {
 		t.Errorf("undo_occurrence_status_override: %s", resultText(r))
+	}
+	if n := len(f.auditEntries(t, audit.OccurrenceStatusOverrideUndone)); n != 1 {
+		t.Errorf("occurrence.status_override_undone audit entries = %d, want 1", n)
 	}
 
 	// Merchant reads need the administrator-only merchants:read grant and name it when it is missing.

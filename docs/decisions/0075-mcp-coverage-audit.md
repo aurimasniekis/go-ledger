@@ -1,4 +1,4 @@
-# ADR-0073: MCP coverage audit (task P-MCP2)
+# ADR-0075: MCP coverage audit (task P-MCP2)
 
 ## Context
 
