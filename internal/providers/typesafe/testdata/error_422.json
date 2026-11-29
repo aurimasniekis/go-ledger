@@ -1,0 +1,12 @@
+{
+  "detail": [
+    {
+      "loc": [
+        "body",
+        "questions"
+      ],
+      "msg": "SENTINEL-ECHO",
+      "type": "value_error"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "model": "jev-1.14.0",
+  "answers": {
+    "member_c1": {
+      "type": "noul",
+      "noul": 0.97
+    },
+    "member_c2": {
+      "type": "noul",
+      "noul": 0.05
+    },
+    "member_c3": {
+      "type": "noul",
+      "noul": 0.85
+    }
+  },
+  "usage": {
+    "input_tokens": 400,
+    "output_tokens": 30
+  }
+}

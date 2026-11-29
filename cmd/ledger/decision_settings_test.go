@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -87,6 +88,7 @@ func rootHdr(f *apiFixture) map[string]string {
 }
 
 func TestDecisionSettingsOverTheAPI(t *testing.T) {
+	withoutBuiltIn(t, "typesafe")
 	f := newAPIFixture(t)
 	rig := bindDecisionRig(t, f.settings, f.db)
 	root := rootHdr(f)
@@ -230,7 +232,8 @@ func TestDecisionSettingsOverTheAPI(t *testing.T) {
 	if code, got := call("PATCH", "/api/v1/decision-tasks/categorisation", `{}`, "3"); code != 200 || got["version"] != float64(3) {
 		t.Errorf("empty patch: %d %v", code, got)
 	}
-	// A task naming a provider with no adapter in this build (TypeSafe, task L5)
+	// A task naming a provider with no adapter in this build (TypeSafe is
+	// taken out of the built-in list for this test, as a build without it)
 	// is refused at write time, naming the key; nothing is stored or rebuilt
 	// (R201 F1, decision C-S8-adapter-validation). The provider's own key can
 	// still be written.
@@ -602,6 +605,7 @@ func TestServeAppliesStoredDecisionSettings(t *testing.T) {
 // it) does not stop serve: it warns, starts with the tasks off and never
 // shows the key (R201 F1, decision C-S8-adapter-validation).
 func TestServeToleratesStoredTaskWithoutAdapter(t *testing.T) {
+	withoutBuiltIn(t, "typesafe")
 	dbPath := filepath.Join(t.TempDir(), "ledger.db")
 	startServe(t, dbPath, nil, hostIs("UTC")).stop(t)
 	var tokenSecret string
@@ -688,6 +692,7 @@ func TestServeToleratesStoredTaskWithoutAdapter(t *testing.T) {
 // unavailable fallback written through the API a deployment choice, and an
 // unavailable provider from the environment still does.
 func TestStoredUnavailableTasksChecksTheUnavailableField(t *testing.T) {
+	withoutBuiltIn(t, "typesafe")
 	ctx := context.Background()
 	open := func(env map[string]string) *settings.Snapshot {
 		db, err := store.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"), store.Options{})
@@ -717,4 +722,14 @@ func TestStoredUnavailableTasksChecksTheUnavailableField(t *testing.T) {
 	if len(groups) != 1 || stored {
 		t.Errorf("provider from the environment: %v %v", groups, stored)
 	}
+}
+
+// withoutBuiltIn makes the build behave as if the named providers had no
+// adapter: the tests of "no adapter in this build" need one provider that is
+// unavailable, and every provider Ledger knows now has an adapter.
+func withoutBuiltIn(t *testing.T, names ...string) {
+	t.Helper()
+	old := builtInDecisionProviders
+	t.Cleanup(func() { builtInDecisionProviders = old })
+	builtInDecisionProviders = slices.DeleteFunc(slices.Clone(old), func(p string) bool { return slices.Contains(names, p) })
 }
