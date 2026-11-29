@@ -41,14 +41,14 @@ const BANK_PORT = 18122
 const base = 'http://127.0.0.1:' + LEDGER_PORT
 const d = journeyDates()
 
-// The simulated bank dates its balance two months back, which the outlook would show as fresh but older than its payments. The preload
-// re-dates it a few days before the capture (see balance-date-preload.mjs).
+// The simulated bank dates its balance on the first day of the previous month, which the outlook would show as fresh but older than its payments:
+// JOURNEY_BALANCE_DATE re-dates it a few days before the capture.
 const balanceDate = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10)
 // The journey server makes its throwaway database in the temporary directory; pointing that at a directory of this script's own tells
 // seed() where the database is (it backdates two commitments, see there).
 const scratch = mkdtempSync(join(tmpdir(), 'ledger-shots-'))
-const server = spawn('node', ['--import', pathToFileURL(join(here, 'balance-date-preload.mjs')).href, join(root, 'web/e2e/journey-server.mjs'), bin], {
-  env: { ...process.env, TMPDIR: scratch, JOURNEY_LEDGER_PORT: String(LEDGER_PORT), JOURNEY_BANK_PORT: String(BANK_PORT), SCREENSHOT_BALANCE_DATE: balanceDate },
+const server = spawn('node', [join(root, 'web/e2e/journey-server.mjs'), bin], {
+  env: { ...process.env, TMPDIR: scratch, JOURNEY_LEDGER_PORT: String(LEDGER_PORT), JOURNEY_BANK_PORT: String(BANK_PORT), JOURNEY_BALANCE_DATE: balanceDate },
   stdio: 'inherit',
 })
 let stopping = false
@@ -132,7 +132,6 @@ async function seed(page) {
   const hosting = await make({ name: 'Server hosting', kind: 'server', amount: { amount: '20.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 12 }, start_date: d.day(1), end_date: d.day(28) })
   const insurance = await make({ name: 'Insurance premium', kind: 'service', amount: { amount: '45.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 15 }, start_date: d.day(1), end_date: d.day(28) })
   // Commitments for the next month, so the month and the outlook show upcoming amounts and one paid occurrence on any day.
-  // (An occurrence that falls due before its commitment is recorded is "not recorded", so overdue rows cannot be seeded.)
   const next = d.nextMonth
   const nextDay = (n) => next + '-' + String(n).padStart(2, '0')
   const sched = (day) => ({ version: 1, frequency: 'monthly', interval: 1, day })
@@ -181,7 +180,7 @@ function backdate(ids, createdAt) {
 
 async function optimise(png, file) {
   // Lossy WebP at this quality keeps UI text crisp and is roughly a tenth of the PNG size.
-  await sharp(png).webp({ quality: 82, effort: 6 }).toFile(file)
+  await sharp(png).webp({ quality: 80, effort: 6 }).toFile(file)
 }
 
 // Chromium's --single-process mode (PLAYWRIGHT_SINGLE_PROCESS=1, which the shared build host sets, see web/e2e/fixtures.ts)
@@ -251,10 +250,10 @@ try {
   code = 1
 } finally {
   rmSync(out, { recursive: true, force: true })
-  rmSync(scratch, { recursive: true, force: true })
-  // Let the journey server stop its ledger process and the simulated bank before this script ends.
+  // Let the journey server stop its ledger process and the simulated bank before this script ends, then remove its scratch directory.
   const exited = new Promise((resolve) => server.once('exit', resolve))
   stop()
   await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))])
+  rmSync(scratch, { recursive: true, force: true })
 }
 process.exit(code)

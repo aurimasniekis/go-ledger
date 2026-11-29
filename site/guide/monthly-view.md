@@ -6,7 +6,7 @@ The monthly view is the main screen: a month of your commitments, each occurrenc
 
 A past month, where one rent payment was matched to an imported bank payment and confirmed automatically:
 
-<Shot name="month-past" alt="The monthly view for the previous month: the rent occurrence marked Paid with a bank match, an Overdue Server hosting occurrence with a deferral plan, and an Overdue insurance premium" caption="The previous month: the rent was matched to a bank payment, the hosting is overdue with a plan for a later date (still owed from its original due date), and the insurance premium is plainly overdue. An occurrence that fell due before its commitment was recorded would show as Not recorded instead." />
+<Shot name="month-past" alt="The monthly view for the previous month: the rent occurrence marked Paid with a bank match, an Overdue Server hosting occurrence with a deferral plan, and an Overdue insurance premium" caption="The previous month: the rent was matched to a bank payment, the hosting is overdue with a plan for a later date (still owed from its original due date), and the insurance premium is plainly overdue. The note under the hosting row says a bank suggestion is waiting for review before a payment is recorded by hand. An occurrence that fell due before its commitment was recorded would show as Not recorded instead." />
 
 - **Every status has an icon and a text label**, never colour alone.
 - **Totals stay in one currency.** Where a total spans currencies, Ledger converts only with an explicit policy and shows the rate, its date and its age on the converted figure. A currency without an acceptable rate is excluded and listed, never silently mixed in.
