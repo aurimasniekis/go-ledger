@@ -4,6 +4,7 @@ import { holds, useMe } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { Field } from '@/components/field'
+import { Mono } from '@/components/mono'
 import { Notice } from '@/components/notice'
 import { QueryState } from '@/components/query-state'
 import { EmptyState, LoadingState } from '@/components/state-panels'
@@ -52,14 +53,14 @@ export function RulesPage() {
         </p>
         <p data-testid="rules-run-state" className="rounded-md border border-border bg-surface p-3 text-sm">
           Rules run in ascending priority, then by identifier. One matching run makes at most 100 000 rule evaluations and spends at most 10 seconds on rules. A pair a rule could not judge (it failed, it no longer compiles, or the
-          run stopped first) is only suggested, with the reason <code className="font-mono">rules_incomplete</code> on the payment matches, and is never confirmed automatically. The state of the last run is shown below.
+          run stopped first) is only suggested, with the reason <Mono>rules_incomplete</Mono> on the payment matches, and is never confirmed automatically. The state of the last run is shown below.
         </p>
         <RulesRunState showUnknown />
         {!canWrite && <p className="text-sm text-muted-foreground">You can read these rules but not change them: your token or role does not hold rules:write.</p>}
       </header>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label="Show" name="rules-archived" className="w-48">
+        <div className="flex max-w-full flex-wrap items-end gap-3">
+          <Field label="Show" name="rules-archived" className="w-48 max-w-full">
             {(p) => (
               <Select {...p} value={archived} onChange={(e) => setArchived(e.target.value as ArchivedFilter)}>
                 <option value="false">Active rules</option>
@@ -68,7 +69,7 @@ export function RulesPage() {
               </Select>
             )}
           </Field>
-          <Field label="Name starts with" name="rules-prefix" className="min-w-48 grow sm:max-w-xs">
+          <Field label="Name starts with" name="rules-prefix" className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
             {(p) => <Input {...p} type="search" value={prefix} onChange={(e) => setPrefix(e.target.value)} />}
           </Field>
         </div>

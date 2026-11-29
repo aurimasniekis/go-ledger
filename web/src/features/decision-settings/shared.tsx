@@ -61,7 +61,7 @@ export function ApplyBadge({ state }: { state: ApplyState }) {
 export function ApplyNote({ state }: { state: ApplyState }) {
   if (state.state === 'applied') return null
   return (
-    <p role="alert" className="rounded-md border-2 border-warning bg-warning-bg p-2 text-sm text-warning" data-testid="apply-note">
+    <p role="alert" className="rounded-md border-2 border-warning bg-warning-bg p-2 text-sm text-warning [overflow-wrap:anywhere]" data-testid="apply-note">
       {state.state === 'failed'
         ? 'The last change is saved but could not be applied: no decision task runs until this is fixed'
         : 'The last change is saved and applies at the next start'}
@@ -118,7 +118,7 @@ export function Card({ id, title, aside, children }: { id: string; title: ReactN
   return (
     <section aria-labelledby={id} className="space-y-3 rounded-md border border-border bg-surface p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={id} className="text-base font-semibold">
+        <h3 id={id} className="text-base font-semibold [overflow-wrap:anywhere]">
           {title}
         </h3>
         {aside}

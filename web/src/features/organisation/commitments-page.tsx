@@ -28,7 +28,7 @@ export function CommitmentsPage() {
     <section className="space-y-4" aria-labelledby="commitments-title">
       <header className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 id="commitments-title" className="text-2xl font-semibold">
+          <h1 id="commitments-title" className="max-w-full text-2xl font-semibold [overflow-wrap:anywhere]">
             Commitments
           </h1>
           {canWrite && (

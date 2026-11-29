@@ -183,7 +183,7 @@ function CategoryPart({ a, canWrite, busy, pending, subject, run, objectType, ob
       {cur && cur.origin !== 'user' && <p className="text-xs text-muted-foreground">This was assigned automatically. Choose a category below to override it: your choice then stays until you hand it back.</p>}
       {canWrite && (
         <div className="flex flex-wrap items-end gap-2">
-          <Field label={`Category for ${subject}`} name="category" className="min-w-48 grow sm:max-w-xs">
+          <Field label={`Category for ${subject}`} name="category" className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
             {(p) => (
               <Select {...p} value={choice} disabled={busy} onChange={(e) => setChoice(e.target.value)}>
                 <option value="">Choose…</option>
@@ -266,7 +266,7 @@ function LabelsPart({ a, canWrite, busy, pending, subject, run, objectType, obje
       )}
       {canWrite && (
         <div className="flex flex-wrap items-end gap-2">
-          <Field label={`Label to add to ${subject}`} name="label" className="min-w-48 grow sm:max-w-xs">
+          <Field label={`Label to add to ${subject}`} name="label" className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
             {(p) => (
               <Select {...p} value={pick} disabled={busy} onChange={(e) => setPick(e.target.value)}>
                 <option value="">Choose…</option>
@@ -319,7 +319,7 @@ function BucketsPart({ a, canWrite, busy, pending, subject, run, objectType, obj
       )}
       {canWrite && (
         <div className="flex flex-wrap items-end gap-2">
-          <Field label={`Bucket to put ${subject} in`} name="bucket" hint="A bucket only groups; it holds no money." className="min-w-48 grow sm:max-w-xs">
+          <Field label={`Bucket to put ${subject} in`} name="bucket" hint="A bucket only groups; it holds no money." className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
             {(p) => (
               <Select {...p} value={pick} disabled={busy} onChange={(e) => setPick(e.target.value)}>
                 <option value="">Choose…</option>

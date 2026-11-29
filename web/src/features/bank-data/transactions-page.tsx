@@ -110,7 +110,7 @@ function SearchFilters({ s, accounts, canMatch, set, count }: { s: TxSearch; acc
   )
   return (
     <form aria-label="Filter transactions" className="flex flex-wrap items-start gap-3" onSubmit={(e) => e.preventDefault()}>
-      <Field label="Account" name="tx-account" className="w-full sm:w-auto sm:min-w-48 sm:max-w-xs sm:grow">
+      <Field label="Account" name="tx-account" className="w-full sm:w-auto sm:min-w-[min(12rem,100%)] sm:max-w-xs sm:grow">
         {(p) => (
           <Select {...p} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
             <option value="">All accounts</option>

@@ -297,7 +297,7 @@ function Aliases({ m, canWrite, pending, onAdd, onRemove }: { m: MerchantRecord;
             ).finally(() => setAdding(false))
           }}
         >
-          <Field label="Add an alias" name="alias" className="min-w-48 grow sm:max-w-sm" error={local}>
+          <Field label="Add an alias" name="alias" className="min-w-[min(12rem,100%)] grow sm:max-w-sm" error={local}>
             {(p) => <Input {...p} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
           </Field>
           <Button type="submit" className="mt-6" disabled={pending || adding}>{adding ? 'Saving…' : 'Add alias'}</Button>

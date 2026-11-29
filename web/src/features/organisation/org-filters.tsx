@@ -38,7 +38,7 @@ export function useOrgFilters(subject: string): OrgFilters {
   if (!canRead || (categories.items.length === 0 && labels.items.length === 0)) return { control: null, params: {}, active: false, describe: '' }
   const control = (
     <div className="flex flex-wrap items-end gap-3">
-      <Field label={'Show only ' + subject + ' in category'} name="category-filter" className="min-w-48 max-w-xs">
+      <Field label={'Show only ' + subject + ' in category'} name="category-filter" className="min-w-[min(12rem,100%)] max-w-xs">
         {(p) => (
           <Select {...p} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
             <option value="">Any category</option>
@@ -50,7 +50,7 @@ export function useOrgFilters(subject: string): OrgFilters {
           </Select>
         )}
       </Field>
-      <Field label={'Show only ' + subject + ' with label'} name="label-filter" className="min-w-48 max-w-xs">
+      <Field label={'Show only ' + subject + ' with label'} name="label-filter" className="min-w-[min(12rem,100%)] max-w-xs">
         {(p) => (
           <Select {...p} value={labelId} onChange={(e) => setLabelId(e.target.value)}>
             <option value="">Any label</option>

@@ -151,7 +151,7 @@ function DefinitionSection({ kind, canWrite }: { kind: Kind; canWrite: boolean }
         {canWrite && <Button onClick={() => setEditing('new')}>Add {names.one}</Button>}
       </div>
       <div className="flex flex-wrap items-end gap-3">
-        <Field label={`Find a ${names.one} by name`} name={`${kind}-find`} className="min-w-48 grow sm:max-w-xs">
+        <Field label={`Find a ${names.one} by name`} name={`${kind}-find`} className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
           {(p) => <Input {...p} type="search" value={prefix} onChange={(e) => setPrefix(e.target.value)} />}
         </Field>
         <label className="flex items-center gap-2 pb-2 text-sm">

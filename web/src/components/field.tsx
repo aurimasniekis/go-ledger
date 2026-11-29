@@ -40,7 +40,7 @@ export function Field({
       </label>
       {children({ id, name, 'aria-describedby': describedBy, 'aria-invalid': error ? true : undefined })}
       {hint && (
-        <p id={hintId} className="text-xs text-muted-foreground">
+        <p id={hintId} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {hint}
         </p>
       )}
