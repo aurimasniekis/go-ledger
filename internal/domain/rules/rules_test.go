@@ -2,6 +2,7 @@ package rules
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -180,6 +181,44 @@ func TestCompileRefusesCostlyPatterns(t *testing.T) {
 		if _, err := Compile(src); err != nil {
 			t.Errorf("Compile(%q): %v", src, err)
 		}
+	}
+}
+
+// The total cap is exact: patterns summing to MaxPatternProgramTotal
+// instructions are accepted, and one more instruction refuses the expression.
+func TestPatternTotalCapBoundary(t *testing.T) {
+	base, msg := checkPattern("a{1}")
+	if msg != "" {
+		t.Fatal(msg)
+	}
+	per := base - 1 // instructions beyond the repeat count
+	// build returns an expression of patterns a{n} whose programs sum to total.
+	build := func(total int) string {
+		var parts []string
+		for left := total; left > 0; {
+			n := min(MaxPatternRepeat, left-per)
+			if n < 1 {
+				t.Fatalf("cannot split %d instructions", total)
+			}
+			if left-(n+per) != 0 && left-(n+per) < per+1 {
+				n-- // keep the remainder large enough for one more pattern
+			}
+			parts = append(parts, "tx.description matches 'a{"+strconv.Itoa(n)+"}'")
+			left -= n + per
+		}
+		return strings.Join(parts, " or ")
+	}
+	exact := build(MaxPatternProgramTotal)
+	if len(exact) > MaxExpression {
+		t.Fatalf("the test expression is %d bytes, over the %d byte cap", len(exact), MaxExpression)
+	}
+	if _, err := Compile(exact); err != nil {
+		t.Fatalf("patterns summing to exactly %d instructions: %v", MaxPatternProgramTotal, err)
+	}
+	over := build(MaxPatternProgramTotal + 1)
+	var ce *CompileError
+	if _, err := Compile(over); !errors.As(err, &ce) || !strings.Contains(ce.Message, "together") {
+		t.Fatalf("patterns summing to %d instructions: %v, want the total cap error", MaxPatternProgramTotal+1, err)
 	}
 }
 

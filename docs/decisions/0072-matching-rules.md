@@ -32,7 +32,7 @@ administrator-only and the audit log must never hold an expression. A descriptio
 ## Decision
 
 1. **Layout.** `internal/domain/rules` holds the rule type, its validation, the sandbox and the evaluation (it imports no
-   store and no HTTP); `internal/store/rules` persists rules (migration `0035_matching_rules`); `internal/httpapi/rules.go`
+   store and no HTTP); `internal/store/rules` persists rules (migration `0038_matching_rules`); `internal/httpapi/rules.go`
    is the API. `internal/domain/automatch` takes the compiled rules in its snapshot, and the engine reads them through
    `automatch.Options.Rules`.
 2. **Language.** An expression is a boolean over two variables:
@@ -97,7 +97,7 @@ administrator-only and the audit log must never hold an expression. A descriptio
 7. **Storage.** `matching_rules` (ULID, `name` unique ignoring case with archived ones included, `expression` at most 1000
    bytes, `purpose` (`matching` only), `confirming`, `priority`, `enabled`, `archived_at`, `version`, timestamps) and
    `payment_match_rules` (the rule that made a match; `rule_id` becomes NULL when the rule is deleted, which the engine reads as
-   "unattributed": point 5). `payment_matches` is not altered. Fixture `0034_integration_secrets` accompanies it.
+   "unattributed": point 5). `payment_matches` is not altered. Fixture `0037_bank_applications` accompanies it.
 8. **API.** `/api/v1/rules` (list with `archived`, `enabled`, `confirming`, `purpose` and `name[prefix]` filters and cursor
    paging; create), `/rules/{id}` (get, merge-patch, delete with `If-Match`), `/rules/{id}/archive` and `/unarchive`, and the dry run
    `POST /rules/evaluate` (an expression and a sample `transaction` and `occurrence`; compile errors are 400, an evaluation error

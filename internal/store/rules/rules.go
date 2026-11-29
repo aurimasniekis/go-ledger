@@ -1,5 +1,5 @@
 // Package rules persists the optional matching rules (task X2b, ADR-0072) in
-// the matching_rules table of migration 0035_matching_rules. It implements
+// the matching_rules table of migration 0038_matching_rules. It implements
 // [rules.Store]. Every write runs in one transaction with its audit event,
 // which names the rule and says whether it is confirming, never what its
 // expression says.
