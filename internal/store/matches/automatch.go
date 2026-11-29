@@ -67,6 +67,7 @@ func snapshotTransactions(ctx context.Context, tx *sql.Tx) ([]automatch.Transact
 			return nil, err
 		}
 		t.Date, t.Text = date.Date, desc+" "+counterparty
+		t.Description, t.Counterparty = desc, counterparty
 		out = append(out, t)
 	}
 	return out, rows.Err()
@@ -144,7 +145,8 @@ func snapshotMatches(ctx context.Context, tx *sql.Tx) ([]automatch.Existing, err
 	rows, err := tx.QueryContext(ctx, "SELECT m.id, m.transaction_id, m.occurrence_id, m.state, m.origin, m.version, m.created_by_kind,"+
 		" (m.created_by_kind IN ('user', 'token') OR coalesce(m.decided_by_kind, '') IN ('user', 'token')"+
 		" OR EXISTS (SELECT 1 FROM payment_match_events e WHERE e.match_id = m.id AND e.actor_kind IN ('user', 'token')))"+
-		" FROM payment_matches m ORDER BY m.id")
+		", r.match_id IS NOT NULL, coalesce(r.rule_id, '')"+
+		" FROM payment_matches m LEFT JOIN payment_match_rules r ON r.match_id = m.id ORDER BY m.id")
 	if err != nil {
 		return nil, err
 	}
@@ -153,12 +155,12 @@ func snapshotMatches(ctx context.Context, tx *sql.Tx) ([]automatch.Existing, err
 	for rows.Next() {
 		var e automatch.Existing
 		var txID, createdBy string
-		var person int64
-		if err := rows.Scan(&e.ID, &txID, &e.OccurrenceID, &e.State, &e.Origin, &e.Version, &createdBy, &person); err != nil {
+		var person, viaRule int64
+		if err := rows.Scan(&e.ID, &txID, &e.OccurrenceID, &e.State, &e.Origin, &e.Version, &createdBy, &person, &viaRule, &e.RuleID); err != nil {
 			return nil, err
 		}
 		e.TransactionID = banking.TransactionID(txID)
-		e.ByPerson, e.BySystem = person != 0, audit.ActorKind(createdBy) == audit.ActorSystem
+		e.ByPerson, e.BySystem, e.ViaRule = person != 0, audit.ActorKind(createdBy) == audit.ActorSystem, viaRule != 0
 		out = append(out, e)
 	}
 	return out, rows.Err()

@@ -25,7 +25,7 @@ func TestMatcherStoreUsesTheReportingZone(t *testing.T) {
 	al := store.NewAuditLog(db)
 	ms := matchstore.New(db, al, func() time.Time { return now }, nil)
 
-	eng := newMatcher(db, al, ms, calendar.FixedZone(zone), func() time.Time { return now }, nil)
+	eng := newMatcher(db, al, ms, nil, calendar.FixedZone(zone), func() time.Time { return now }, nil)
 	got, ok := eng.Store().(*matchstore.Store)
 	if !ok {
 		t.Fatalf("engine store is %T, want *matches.Store", eng.Store())

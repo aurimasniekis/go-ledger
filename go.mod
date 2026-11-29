@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/aurimasniekis/go-pulse v0.1.7
 	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/expr-lang/expr v1.18.1
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/google/jsonschema-go v0.4.3
 	github.com/modelcontextprotocol/go-sdk v1.8.0

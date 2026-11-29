@@ -20,7 +20,8 @@ import (
 // the Enable Banking adapter (ADR-0023), the rate cache and conversion
 // service (ADR-0022) with its test doubles, commitment definitions
 // (ADR-0024), their occurrences (ADR-0027), payment state (ADR-0031) and payment
-// matches (ADR-0035) and the automatic matching engine (ADR-0039). Paths are
+// matches (ADR-0035), the automatic matching engine (ADR-0039) and the matching
+// rules, whose expressions carry amounts as exact decimal strings (ADR-0072). Paths are
 // relative to this package's directory.
 var moneyPackages = []string{
 	".",
@@ -39,6 +40,7 @@ var moneyPackages = []string{
 	"../matches",
 	"../../store/matches",
 	"../automatch",
+	"../rules",
 	"../outlook",
 	"../deferrals",
 	"../../store/deferrals",
