@@ -3891,7 +3891,9 @@ paths:
       summary: Delete a merchant record
       description: |
         Deletes a merchant that no decision, organisation assignment or merged merchant refers to,
-        with its aliases. A merchant that was itself merged into another cannot be deleted either, so
+        with its aliases. A person's stored label removals do not count as assignments and are deleted
+        with it; an active label or category assignment, or an explicit "no category", still blocks
+        until it is removed or reset. A merchant that was itself merged into another cannot be deleted either, so
         merged ids keep resolving (409 merchant_in_use in both cases: archive or merge instead). Enrichment answers that
         resolved to it lose the reference (they are derived data). Requires If-Match. Audited
         (merchant.deleted).

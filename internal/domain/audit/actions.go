@@ -113,7 +113,8 @@ const (
 	// updated; for a merge, merged_from (the merchant merged away) and the
 	// counts of aliases, decisions, enrichments, categories and labels moved,
 	// of assignments kept and of automatic assignments replaced. Never a name
-	// or an alias: they derive from bank text.
+	// or an alias: they derive from bank text. A delete carries label_removals, the
+	// count of the person's stored label removals deleted with the merchant.
 	MerchantCreated      Action = "merchant.created"
 	MerchantUpdated      Action = "merchant.updated"
 	MerchantArchived     Action = "merchant.archived"
@@ -364,7 +365,7 @@ var Definitions = map[Action][]Field{
 	MerchantUpdated:                  {f("via", matchVias...), f("fields")},
 	MerchantArchived:                 {f("via", matchVias...)},
 	MerchantUnarchived:               {f("via", matchVias...)},
-	MerchantDeleted:                  {f("via", matchVias...)},
+	MerchantDeleted:                  {f("via", matchVias...), f("label_removals")},
 	MerchantAliasAdded:               {f("via", matchVias...)},
 	MerchantAliasRemoved:             {f("via", matchVias...)},
 	MerchantMerged:                   {f("via", matchVias...), f("merged_from"), f("aliases"), f("decisions"), f("categories"), f("labels"), f("kept"), f("enrichments"), f("replaced")},

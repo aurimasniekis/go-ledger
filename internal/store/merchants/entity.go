@@ -334,6 +334,7 @@ func count(ctx context.Context, tx *sql.Tx, q string, args ...any) (int, error) 
 }
 
 // DeleteEntity deletes a merchant that no decision, organisation assignment
+// (a person's stored label removal is not one; an explicit "no category" is)
 // or merged merchant refers to, and that was not itself merged into another
 // (merchants.ErrInUse, or ErrMergedAway for a merged one: merged ids keep resolving), with its
 // aliases. Answers that resolved to it lose the reference (they are derived
@@ -353,7 +354,7 @@ func (s *Store) DeleteEntity(ctx context.Context, actor audit.Actor, id string, 
 			return merchants.ErrMergedAway
 		}
 		n, err := count(ctx, tx, "SELECT (SELECT count(*) FROM merchant_reviews WHERE merchant_id = ?1) + (SELECT count(*) FROM category_assignments WHERE merchant_id = ?1)"+
-			" + (SELECT count(*) FROM label_assignments WHERE merchant_id = ?1) + (SELECT count(*) FROM merchants WHERE merged_into_id = ?1)", id)
+			" + (SELECT count(*) FROM label_assignments WHERE merchant_id = ?1 AND removed = 0) + (SELECT count(*) FROM merchants WHERE merged_into_id = ?1)", id)
 		if err != nil {
 			return err
 		}
@@ -363,10 +364,20 @@ func (s *Store) DeleteEntity(ctx context.Context, actor audit.Actor, id string, 
 		if _, err := tx.ExecContext(ctx, "DELETE FROM merchant_aliases WHERE merchant_id = ?", id); err != nil {
 			return err
 		}
+		// Only the person's stored label removals are left (the count above
+		// ignores them): they go with the merchant, like a deleted label's.
+		res, err := tx.ExecContext(ctx, "DELETE FROM label_assignments WHERE merchant_id = ? AND removed = 1", id)
+		if err != nil {
+			return err
+		}
+		removals, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
 		if err := store.DeleteVersioned(ctx, tx, "merchants", id, expected); err != nil {
 			return err
 		}
-		return s.entityEvent(ctx, tx, audit.MerchantDeleted, actor, id, at, nil)
+		return s.entityEvent(ctx, tx, audit.MerchantDeleted, actor, id, at, map[string]string{"label_removals": strconv.FormatInt(removals, 10)})
 	})
 }
 
