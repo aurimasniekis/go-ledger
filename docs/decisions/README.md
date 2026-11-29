@@ -87,5 +87,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0083: Accounts and transactions screens](0083-accounts-and-transactions-screens.md)
 - [ADR-0084: Configuration JSON Schema](0084-configuration-json-schema.md)
 - [ADR-0085: Layout holds under wider system fonts](0085-layout-under-wider-fonts.md)
+- [ADR-0086: Documentation site on GitHub Pages](0086-documentation-site.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

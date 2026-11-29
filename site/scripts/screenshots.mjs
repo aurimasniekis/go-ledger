@@ -1,0 +1,177 @@
+// Regenerates the documentation screenshots (site/content/public/screenshots) from the real ledger binary.
+//
+// It reuses the offline end-to-end harness (web/e2e/journey-server.mjs): the real binary with its embedded UI, a throwaway
+// database, and a simulated Enable Banking API on loopback. Every figure, name and identifier is invented; no real bank,
+// credential or personal data is involved, and nothing leaves the machine.
+//
+// Usage (from the repository root, after `make build-full` and `cd web && pnpm exec playwright install chromium`):
+//   node site/scripts/screenshots.mjs [path to the ledger binary]      or: make docs-screenshots
+//
+// Output: <name>-light.webp and <name>-dark.webp for each desktop screen (1280x800), and month-mobile-light/dark.webp (390x844).
+import { spawn } from 'node:child_process'
+import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const root = resolve(here, '../..')
+const out = join(root, 'site/content/public/screenshots')
+const bin = resolve(process.argv[2] ?? join(root, 'bin/ledger'))
+// Playwright and its browser come from web/ (the one toolchain the repository pins); sharp comes from site/.
+const webRequire = createRequire(join(root, 'web/package.json'))
+const { chromium, expect } = await import(pathToFileURL(webRequire.resolve('@playwright/test')).href)
+const { default: sharp } = await import('sharp')
+const { JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } = await import(pathToFileURL(join(root, 'web/e2e/journey-data.mjs')).href)
+
+// Its own ports, clear of every port playwright.config.ts uses (18080-18111). The management listener is the ledger port + 10.
+const LEDGER_PORT = 18121
+const BANK_PORT = 18122
+const base = 'http://127.0.0.1:' + LEDGER_PORT
+const d = journeyDates()
+
+const server = spawn('node', [join(root, 'web/e2e/journey-server.mjs'), bin], {
+  env: { ...process.env, JOURNEY_LEDGER_PORT: String(LEDGER_PORT), JOURNEY_BANK_PORT: String(BANK_PORT) },
+  stdio: 'inherit',
+})
+let stopping = false
+const stop = () => {
+  stopping = true
+  server.kill('SIGTERM')
+}
+process.on('SIGINT', stop)
+process.on('SIGTERM', stop)
+server.on('exit', (code) => {
+  if (!stopping) {
+    console.error('the journey server exited early with code', code)
+    process.exit(1)
+  }
+})
+
+async function waitFor(url) {
+  for (let i = 0; i < 150; i++) {
+    try {
+      if ((await fetch(url)).ok) return
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  throw new Error('timed out waiting for ' + url)
+}
+
+// Each screen names something only loaded data shows, so a skeleton or an error screen is never captured.
+// main: the locator that must be visible; wait: 'networkidle' lets the queries settle first.
+const screens = [
+  { name: 'sign-in', path: '/sign-in', signedOut: true, ready: (p) => p.getByRole('button', { name: 'Sign in' }) },
+  { name: 'month', path: '/month?month=' + d.prevMonth, ready: (p) => p.getByRole('main').getByText('Rent').first() },
+  { name: 'outlook', path: '/outlook', ready: (p) => p.getByRole('main').getByTestId(/^account-/).first() },
+  { name: 'matches', path: '/matches', ready: (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first() },
+  { name: 'commitments', path: '/commitments', ready: (p) => p.getByRole('main').getByText('Rent').first() },
+  { name: 'commitment-new', path: '/commitments/new', ready: (p) => p.getByLabel('Name', { exact: true }) },
+  { name: 'accounts', path: '/accounts', ready: (p) => p.getByRole('main').getByRole('article').first() },
+  { name: 'transactions', path: '/transactions', ready: (p) => p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1) },
+  { name: 'connections', path: '/connections', ready: (p) => p.getByRole('article', { name: 'Example Bank' }) },
+  { name: 'merchants', path: '/merchants', ready: (p) => p.getByRole('main').getByRole('heading').first() },
+  { name: 'organisation', path: '/organisation', ready: (p) => p.getByRole('main').getByRole('heading').first() },
+  { name: 'rates', path: '/rates', ready: (p) => p.getByRole('main').getByRole('heading').first() },
+  { name: 'settings', path: '/admin/settings', ready: (p) => p.getByRole('list', { name: 'Settings groups' }).getByRole('link').first() },
+  { name: 'rules', path: '/admin/rules', ready: (p) => p.getByRole('main').getByRole('heading').first() },
+  { name: 'security', path: '/account/security', ready: (p) => p.getByRole('main').getByRole('heading').first() },
+]
+const desktop = { width: 1280, height: 800 }
+const mobile = { width: 390, height: 844 }
+
+// Seeds the same data the accessibility checks use: connect the simulated bank, fetch its account, record two
+// commitments and run matching. The rent is confirmed automatically; the two identical hosting payments stay ambiguous.
+async function seed(page) {
+  await page.goto(base + '/')
+  await page.getByLabel('Username').fill(JOURNEY_USER)
+  await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/\/month/)
+  await page.goto(base + '/connections')
+  await page.getByRole('button', { name: 'Connect a bank' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Connect a bank' })
+  await dialog.getByLabel('Country of the bank').fill('FI')
+  await page.keyboard.press('Enter')
+  await dialog.getByLabel('Bank', { exact: true }).selectOption('Example Bank')
+  await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Example Bank is connected' })).toBeVisible()
+  await page.getByRole('button', { name: 'Fetch accounts now' }).click()
+  await expect(page.getByText('Fetched 1 account(s).')).toBeVisible()
+  const session = await (await page.request.get(base + '/api/v1/auth/session')).json()
+  const headers = { 'X-CSRF-Token': session.csrf_token }
+  const make = async (data) => {
+    const res = await page.request.post(base + '/api/v1/commitments', { headers, data })
+    if (res.status() !== 201) throw new Error('commitment not created: ' + res.status() + ' ' + (await res.text()))
+  }
+  await make({ name: 'Rent', kind: 'service', amount: { amount: '800.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 2 }, start_date: d.day(1), end_date: d.day(28) })
+  await make({ name: 'Server hosting', kind: 'server', amount: { amount: '20.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 12 }, start_date: d.day(1), end_date: d.day(28) })
+  const run = await page.request.post(base + '/api/v1/payment-matching/runs', { headers })
+  if (run.status() !== 200) throw new Error('matching run failed: ' + run.status())
+}
+
+async function optimise(png, file) {
+  // Lossy WebP at this quality keeps UI text crisp and is roughly a tenth of the PNG size.
+  await sharp(png).webp({ quality: 82, effort: 6 }).toFile(file)
+}
+
+async function capture(browser, theme, viewport, suffix, list) {
+  // reducedMotion and a fixed locale and zone keep animations and date formatting identical between runs.
+  const context = await browser.newContext({ viewport, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1 })
+  await context.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+  const page = await context.newPage()
+  let signedIn = false
+  for (const s of list) {
+    if (!s.signedOut && !signedIn) {
+      await page.goto(base + '/')
+      await page.getByLabel('Username').fill(JOURNEY_USER)
+      await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+      await page.getByRole('button', { name: 'Sign in' }).click()
+      await expect(page).toHaveURL(/\/month/)
+      signedIn = true
+    }
+    if (s.signedOut && signedIn) {
+      await context.clearCookies()
+      signedIn = false
+    }
+    await page.goto(base + s.path)
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await page.waitForLoadState('networkidle')
+    await expect(s.ready(page), s.name + ' holds its data').toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const png = await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide' })
+    await optimise(png, join(out, s.name + suffix + '-' + theme + '.webp'))
+    console.log('captured', s.name + suffix, theme)
+  }
+  await context.close()
+}
+
+let code = 0
+try {
+  await waitFor(base + '/')
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  const browser = await chromium.launch({ args: process.env.PLAYWRIGHT_SINGLE_PROCESS === '1' ? ['--single-process'] : [] })
+  const seeder = await (await browser.newContext({ viewport: desktop })).newPage()
+  await seed(seeder)
+  await seeder.context().close()
+  for (const theme of ['light', 'dark']) {
+    await capture(browser, theme, desktop, '', screens)
+    await capture(browser, theme, mobile, '-mobile', screens.filter((s) => s.name === 'month' || s.name === 'sign-in'))
+  }
+  await browser.close()
+  const files = readdirSync(out)
+  const bytes = files.reduce((n, f) => n + statSync(join(out, f)).size, 0)
+  console.log(files.length + ' images, ' + Math.round(bytes / 1024) + ' KiB in total')
+} catch (e) {
+  console.error(e)
+  code = 1
+} finally {
+  // Let the journey server stop its ledger process and the simulated bank before this script ends.
+  const exited = new Promise((resolve) => server.once('exit', resolve))
+  stop()
+  await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))])
+}
+process.exit(code)

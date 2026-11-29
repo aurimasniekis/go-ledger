@@ -7,7 +7,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -X main.version=$(VERSION)
 GORELEASER_VERSION ?= v2.20.3
 
-.PHONY: help web-install web-lint web-typecheck web-test web-build web-check build-full e2e fmt fmt-check vet lint test test-nocgo build config-examples workflow-policy licences licences-test release-check release-dry-run check clean
+.PHONY: help docs-install docs-build docs-screenshots web-install web-lint web-typecheck web-test web-build web-check build-full e2e fmt fmt-check vet lint test test-nocgo build config-examples workflow-policy licences licences-test release-check release-dry-run check clean
 
 help: ## list the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -78,6 +78,15 @@ web-build: ## build the frontend into internal/web/dist (embedded by the Go bina
 web-check: web-lint web-typecheck web-test web-build ## every frontend check, then the production build
 
 build-full: web-build build ## build the frontend, then bin/ledger with it embedded
+
+docs-install: ## install the documentation site's dependencies from its lockfile (pnpm)
+	cd site && pnpm install --frozen-lockfile
+
+docs-build: ## build the VitePress documentation site into site/dist (ADR-0086)
+	cd site && pnpm build
+
+docs-screenshots: build-full ## regenerate the site's screenshots from the offline harness (needs web-install, docs-install and: cd web && pnpm exec playwright install chromium)
+	cd site && pnpm screenshots ../$(BINARY)
 
 e2e: build-full ## Playwright against the built binary (needs: pnpm exec playwright install chromium)
 	cd web && E2E_LEDGER_BIN=../$(BINARY) pnpm test:e2e
