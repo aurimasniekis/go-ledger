@@ -255,3 +255,43 @@ test('the Settings screen is the one way in to decision settings and bank applic
   await expect(page.getByRole('link', { name: 'Bank applications' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Decision settings' })).toHaveAttribute('href', '/settings/decisions')
 })
+
+test('a stored application shadowed by a configured one is disabled and deleted by its id', async ({ page }) => {
+  const s = await stub(page)
+  const ID = '01JD3Y4C8V9M2Q7W5R6T0XZSH1'
+  s.apps = [
+    app({ id: null, name: 'developer', mode: 'developer', environment: 'sandbox', app_id: null, source: 'config', private_key_set_at: null, version: null, account_access: 'linked_only' }),
+    app({ id: ID, name: 'developer', apply_state: { state: 'failed', code: 'name_conflict' }, version: 2 }),
+  ]
+  // Registered after the stub's own route, so it answers first: the id is upper case, which the stub's name pattern does not match.
+  await page.route(/\/api\/v1\/bank-applications\/01JD3Y4C8V9M2Q7W5R6T0XZSH1$/, async (r) => {
+    const req = r.request()
+    const body = req.postData() ? (JSON.parse(req.postData()!) as G) : undefined
+    s.writes.push({ method: req.method(), url: ID, ifMatch: req.headers()['if-match'], body })
+    if (req.method() === 'DELETE') {
+      s.apps = s.apps.filter((a) => a.id !== ID)
+      return r.fulfill({ status: 204 })
+    }
+    const row = s.apps.find((a) => a.id === ID)!
+    Object.assign(row, body, { version: 3 })
+    return r.fulfill(json(200, row))
+  })
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/admin/bank-applications')
+  const row = page.locator('[data-shadowed]')
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText('name_conflict')
+  await expect(row.getByRole('button', { name: 'Change developer' })).toHaveCount(0)
+  await row.getByRole('button', { name: 'Disable developer' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Disable application' }).click()
+  await expect.poll(() => s.writes.filter((w) => w.method === 'PATCH').length).toBe(1)
+  const patch = s.writes.find((w) => w.method === 'PATCH')!
+  expect(patch.body).toEqual({ enabled: false })
+  expect(patch.url).toBe(ID)
+  await page.locator('[data-shadowed]').getByRole('button', { name: 'Delete developer' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete application' }).click()
+  await expect(page.locator('[data-shadowed]')).toHaveCount(0)
+  const del = s.writes.find((w) => w.method === 'DELETE')!
+  expect(del.url).toBe(ID)
+  expect(del.ifMatch).toBe('"3"')
+})
