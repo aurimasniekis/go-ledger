@@ -63,6 +63,9 @@ func newSettingsRigOpts(t *testing.T, db *store.DB, aw store.AuditWriter, env ma
 	if opts.KEK == "" {
 		opts.KEK = res.Config.KEK.Value
 	}
+	if opts.CheckWrite == nil {
+		opts.CheckWrite = checkDecisionWrite // as ledger serve
+	}
 	svc, err := settings.Open(context.Background(), res, settingsstore.New(db, aw, nil, nil), opts)
 	if err != nil {
 		t.Fatal(err)

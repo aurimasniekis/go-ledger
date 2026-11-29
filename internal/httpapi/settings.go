@@ -333,214 +333,225 @@ func registerSettings(s *Server, svc SettingsService) {
 		WriteJSON(w, http.StatusOK, Page[deploymentItemJSON]{Items: items})
 	}))
 
-	s.HandleAPI("GET "+SettingsGroupPath, settingsReadAccess, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		g, ok := singletonGroup(r.PathValue("group"))
-		if !ok {
-			WriteError(w, r, NotFound("no such settings group"))
-			return
-		}
-		if !held(r, g, false) {
-			WriteError(w, r, denied(g, false))
-			return
-		}
-		if svc == nil {
-			unavailable(w, r)
-			return
-		}
-		snap := svc.Snapshot()
-		v, err := svc.View(g.Name, snap)
-		if err != nil {
-			WriteError(w, r, Internal(err))
-			return
-		}
-		SetVersion(w, v.Version)
-		WriteJSON(w, http.StatusOK, groupJSON(snap, g, v))
-	}))
+	// groupRoutes registers the GET, PATCH and DELETE of one kind of group at
+	// path: the singleton groups at /settings/{group}, and the keyed decision
+	// providers and tasks (ADR-0066 point 8) at their own paths. The same
+	// handlers serve them, so every group follows one set of rules.
+	groupRoutes := func(path string, readAccess, writeAccess Access, resolve func(*http.Request) (reg.Group, bool), notFound string) {
+		s.HandleAPI("GET "+path, readAccess, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			g, ok := resolve(r)
+			if !ok {
+				WriteError(w, r, NotFound(notFound))
+				return
+			}
+			if !held(r, g, false) {
+				WriteError(w, r, denied(g, false))
+				return
+			}
+			if svc == nil {
+				unavailable(w, r)
+				return
+			}
+			snap := svc.Snapshot()
+			v, err := svc.View(g.Name, snap)
+			if err != nil {
+				WriteError(w, r, Internal(err))
+				return
+			}
+			SetVersion(w, v.Version)
+			WriteJSON(w, http.StatusOK, groupJSON(snap, g, v))
+		}))
 
-	// current is the group's representation for a version conflict.
-	current := func(g reg.Group) any {
-		snap := svc.Snapshot()
-		v, err := svc.View(g.Name, snap)
-		if err != nil {
-			return nil
+		// current is the group's representation for a version conflict.
+		current := func(g reg.Group) any {
+			snap := svc.Snapshot()
+			v, err := svc.View(g.Name, snap)
+			if err != nil {
+				return nil
+			}
+			return groupJSON(snap, g, v)
 		}
-		return groupJSON(snap, g, v)
-	}
-	fail := func(w http.ResponseWriter, r *http.Request, g reg.Group, err error) {
-		var vc *resource.VersionConflictError
-		var ae *Error
-		if errors.As(err, &vc) {
-			WriteError(w, r, VersionConflict(vc.Current, current(g)))
-			return
+		fail := func(w http.ResponseWriter, r *http.Request, g reg.Group, err error) {
+			var vc *resource.VersionConflictError
+			var ae *Error
+			if errors.As(err, &vc) {
+				WriteError(w, r, VersionConflict(vc.Current, current(g)))
+				return
+			}
+			if errors.As(err, &ae) { // the sensitive-write gate of a reset
+				WriteError(w, r, ae)
+				return
+			}
+			WriteError(w, r, settingsError(err))
 		}
-		if errors.As(err, &ae) { // the sensitive-write gate of a reset
-			WriteError(w, r, ae)
-			return
-		}
-		WriteError(w, r, settingsError(err))
-	}
 
-	// PATCH is a JSON Merge Patch (ADR-0015). Members are named as in the
-	// representation; null removes the stored value. A group always exists: the
-	// first write names version 1 (ADR-0066 point 9).
-	s.HandleAPI("PATCH "+SettingsGroupPath, settingsWriteAccess, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.PathValue("group") == "deployment" {
-			deploymentReadOnly(w, r)
-			return
-		}
-		g, ok := singletonGroup(r.PathValue("group"))
-		if !ok {
-			WriteError(w, r, NotFound("no such settings group"))
-			return
-		}
-		if !held(r, g, true) {
-			WriteError(w, r, denied(g, true))
-			return
-		}
-		known := append([]string{}, readOnlySettingMembers...)
-		if reclassifies(g) {
-			known = append(known, reclassifyMember)
-		}
-		for _, m := range g.Members {
-			known = append(known, m.Name)
-			if m.Secret {
-				c := secretCompanions(m.Name)
-				known = append(known, c[:]...)
-			}
-		}
-		patch, err := DecodeMergePatch(r, known...)
-		if err != nil {
-			WriteError(w, r, err)
-			return
-		}
-		var bodyVersion *int64
-		if patch.Has("version") {
-			var v int64
-			if patch.IsNull("version") || patch.Decode("version", &v) != nil {
-				WriteError(w, r, Validation("version", "version must be a positive integer"))
+		// PATCH is a JSON Merge Patch (ADR-0015). Members are named as in the
+		// representation; null removes the stored value. A group always exists: the
+		// first write names version 1 (ADR-0066 point 9).
+		s.HandleAPI("PATCH "+path, writeAccess, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.PathValue("group") == "deployment" {
+				deploymentReadOnly(w, r)
 				return
 			}
-			bodyVersion = &v
-		}
-		expected, err := ExpectedVersion(r, bodyVersion)
-		if err != nil {
-			WriteError(w, r, err)
-			return
-		}
-		delete(patch, "version")
-		var opts settings.WriteOptions
-		if patch.Has(reclassifyMember) {
-			if patch.IsNull(reclassifyMember) || patch.Decode(reclassifyMember, &opts.Reclassify) != nil {
-				WriteError(w, r, Validation(reclassifyMember, "reclassify must be true or false"))
+			g, ok := resolve(r)
+			if !ok {
+				WriteError(w, r, NotFound(notFound))
 				return
 			}
-			delete(patch, reclassifyMember)
-		}
-		var sensitive []string
-		for _, k := range sortedKeys(patch) {
-			m, member := g.Member(k)
-			if !member {
-				WriteError(w, r, Validation(k, k+" is read-only"))
+			if !held(r, g, true) {
+				WriteError(w, r, denied(g, true))
 				return
 			}
-			if m.Sensitive || m.Secret {
-				sensitive = append(sensitive, m.Key)
+			known := append([]string{}, readOnlySettingMembers...)
+			if reclassifies(g) {
+				known = append(known, reclassifyMember)
 			}
-		}
-		if len(sensitive) > 0 {
-			if err := s.SensitiveWrite(r, "changing "+strings.Join(sensitive, ", ")); err != nil {
+			for _, m := range g.Members {
+				known = append(known, m.Name)
+				if m.Secret {
+					c := secretCompanions(m.Name)
+					known = append(known, c[:]...)
+				}
+			}
+			patch, err := DecodeMergePatch(r, known...)
+			if err != nil {
 				WriteError(w, r, err)
 				return
 			}
-		}
-		if svc == nil {
-			unavailable(w, r)
-			return
-		}
-		snap, err := svc.Update(r.Context(), actor(r), g.Name, expected, patch, opts)
-		if err != nil {
-			fail(w, r, g, err)
-			return
-		}
-		v, err := svc.View(g.Name, snap)
-		if err != nil {
-			WriteError(w, r, Internal(err))
-			return
-		}
-		SetVersion(w, v.Version)
-		WriteJSON(w, http.StatusOK, groupJSON(snap, g, v))
-	}))
-
-	// DELETE resets every unpinned member to its default (the destroy of a
-	// Terraform settings resource); the group itself stays.
-	s.HandleAPI("DELETE "+SettingsGroupPath, settingsWriteAccess, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.PathValue("group") == "deployment" {
-			deploymentReadOnly(w, r)
-			return
-		}
-		g, ok := singletonGroup(r.PathValue("group"))
-		if !ok {
-			WriteError(w, r, NotFound("no such settings group"))
-			return
-		}
-		if !held(r, g, true) {
-			WriteError(w, r, denied(g, true))
-			return
-		}
-		expected, err := ExpectedVersion(r, nil)
-		if err != nil {
-			WriteError(w, r, err)
-			return
-		}
-		// An optional body carries the write-only reclassify member, for a
-		// reset that removes an API reporting zone (ADR-0066 point 6a).
-		var body struct {
-			Reclassify *bool `json:"reclassify"`
-		}
-		if err := decodeOptionalJSON(r, &body); err != nil {
-			WriteError(w, r, err)
-			return
-		}
-		var opts settings.WriteOptions
-		if body.Reclassify != nil {
-			if !reclassifies(g) {
-				WriteError(w, r, Validation(reclassifyMember, "reclassify applies only to the reporting group"))
+			var bodyVersion *int64
+			if patch.Has("version") {
+				var v int64
+				if patch.IsNull("version") || patch.Decode("version", &v) != nil {
+					WriteError(w, r, Validation("version", "version must be a positive integer"))
+					return
+				}
+				bodyVersion = &v
+			}
+			expected, err := ExpectedVersion(r, bodyVersion)
+			if err != nil {
+				WriteError(w, r, err)
 				return
 			}
-			opts.Reclassify = *body.Reclassify
-		}
-		if svc == nil {
-			unavailable(w, r)
-			return
-		}
-		// A reset that removes a stored sensitive member or secret is a
-		// sensitive write; one that removes only ordinary members is not
-		// (ADR-0066 point 19). The check runs on the stored state the reset
-		// itself sees.
-		snap, err := svc.ResetChecked(r.Context(), actor(r), g.Name, expected, func(removed []reg.Member) error {
-			var keys []string
-			for _, m := range removed {
+			delete(patch, "version")
+			var opts settings.WriteOptions
+			if patch.Has(reclassifyMember) {
+				if patch.IsNull(reclassifyMember) || patch.Decode(reclassifyMember, &opts.Reclassify) != nil {
+					WriteError(w, r, Validation(reclassifyMember, "reclassify must be true or false"))
+					return
+				}
+				delete(patch, reclassifyMember)
+			}
+			var sensitive []string
+			for _, k := range sortedKeys(patch) {
+				m, member := g.Member(k)
+				if !member {
+					WriteError(w, r, Validation(k, k+" is read-only"))
+					return
+				}
 				if m.Sensitive || m.Secret {
-					keys = append(keys, m.Key)
+					sensitive = append(sensitive, m.Key)
 				}
 			}
-			if len(keys) == 0 {
-				return nil
+			if len(sensitive) > 0 {
+				if err := s.SensitiveWrite(r, "changing "+strings.Join(sensitive, ", ")); err != nil {
+					WriteError(w, r, err)
+					return
+				}
 			}
-			return s.SensitiveWrite(r, "resetting "+strings.Join(keys, ", "))
-		}, opts)
-		if err != nil {
-			fail(w, r, g, err)
-			return
-		}
-		v, err := svc.View(g.Name, snap)
-		if err != nil {
-			WriteError(w, r, Internal(err))
-			return
-		}
-		SetVersion(w, v.Version)
-		WriteJSON(w, http.StatusOK, groupJSON(snap, g, v))
-	}))
+			if svc == nil {
+				unavailable(w, r)
+				return
+			}
+			snap, err := svc.Update(r.Context(), actor(r), g.Name, expected, patch, opts)
+			if err != nil {
+				fail(w, r, g, err)
+				return
+			}
+			v, err := svc.View(g.Name, snap)
+			if err != nil {
+				WriteError(w, r, Internal(err))
+				return
+			}
+			SetVersion(w, v.Version)
+			WriteJSON(w, http.StatusOK, groupJSON(snap, g, v))
+		}))
+
+		// DELETE resets every unpinned member to its default (the destroy of a
+		// Terraform settings resource); the group itself stays.
+		s.HandleAPI("DELETE "+path, writeAccess, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.PathValue("group") == "deployment" {
+				deploymentReadOnly(w, r)
+				return
+			}
+			g, ok := resolve(r)
+			if !ok {
+				WriteError(w, r, NotFound(notFound))
+				return
+			}
+			if !held(r, g, true) {
+				WriteError(w, r, denied(g, true))
+				return
+			}
+			expected, err := ExpectedVersion(r, nil)
+			if err != nil {
+				WriteError(w, r, err)
+				return
+			}
+			// An optional body carries the write-only reclassify member, for a
+			// reset that removes an API reporting zone (ADR-0066 point 6a).
+			var body struct {
+				Reclassify *bool `json:"reclassify"`
+			}
+			if err := decodeOptionalJSON(r, &body); err != nil {
+				WriteError(w, r, err)
+				return
+			}
+			var opts settings.WriteOptions
+			if body.Reclassify != nil {
+				if !reclassifies(g) {
+					WriteError(w, r, Validation(reclassifyMember, "reclassify applies only to the reporting group"))
+					return
+				}
+				opts.Reclassify = *body.Reclassify
+			}
+			if svc == nil {
+				unavailable(w, r)
+				return
+			}
+			// A reset that removes a stored sensitive member or secret is a
+			// sensitive write; one that removes only ordinary members is not
+			// (ADR-0066 point 19). The check runs on the stored state the reset
+			// itself sees.
+			snap, err := svc.ResetChecked(r.Context(), actor(r), g.Name, expected, func(removed []reg.Member) error {
+				var keys []string
+				for _, m := range removed {
+					if m.Sensitive || m.Secret {
+						keys = append(keys, m.Key)
+					}
+				}
+				if len(keys) == 0 {
+					return nil
+				}
+				return s.SensitiveWrite(r, "resetting "+strings.Join(keys, ", "))
+			}, opts)
+			if err != nil {
+				fail(w, r, g, err)
+				return
+			}
+			v, err := svc.View(g.Name, snap)
+			if err != nil {
+				WriteError(w, r, Internal(err))
+				return
+			}
+			SetVersion(w, v.Version)
+			WriteJSON(w, http.StatusOK, groupJSON(snap, g, v))
+		}))
+
+	}
+	groupRoutes(SettingsGroupPath, settingsReadAccess, settingsWriteAccess, func(r *http.Request) (reg.Group, bool) {
+		return singletonGroup(r.PathValue("group"))
+	}, "no such settings group")
+	registerKeyedSettings(s, svc, held, groupRoutes)
 }
 
 func sortedKeys[V any](m map[string]V) []string {

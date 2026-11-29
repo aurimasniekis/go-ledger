@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -179,7 +180,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// derived from the key-encryption key (ADR-0066 point 12) and registered
 	// with the redactor as they are opened or written.
 	settingsSvc, err := settings.Open(ctx, res, settingsstore.New(db, auditLog, nil, nil),
-		settings.Options{KEK: cfg.KEK.Value, Redact: redact.Default().Add, Captured: capturedLayer(zone)})
+		settings.Options{KEK: cfg.KEK.Value, Redact: redact.Default().Add, Captured: capturedLayer(zone), CheckWrite: checkDecisionWrite})
 	if err != nil {
 		// An invalid stored layer (for example after an upgrade tightened a
 		// rule) is fixed on the host: name the command (ADR-0066 point 11).
@@ -423,15 +424,50 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	}
 	defer bindRates(settingsSvc, ratesLiveState, log)()
 	parts.rates = ratesLiveState
-	// Decision providers (L1, ADR-0060): nothing runs them yet (L6), but an
-	// enabled task must be servable, so a misconfiguration stops startup.
-	decisionSvc, err := buildDecisions(cfg.Decisions, db, auditLog, time.Now)
-	if err != nil {
-		log.Error("invalid decision-provider settings", "error", err.Error())
-		_ = ln.Close()
-		return 1
+	// Decision providers (L1, ADR-0060): an enabled task must be servable, so a
+	// misconfiguration stops startup.
+	// The decision settings are live (ADR-0066 points 15 to 17, task S8): a
+	// write to a provider or task rebuilds the service from the new snapshot.
+	// A stored key that does not open does not stop the server: nothing is
+	// asked of a provider until the key is written again, and the settings
+	// API shows the object as failed with secret_unreadable.
+	applyDecisions := func(snap *settings.Snapshot) error {
+		svc, err := buildDecisionsFrom(snap, db, auditLog, time.Now)
+		if err != nil {
+			decisionTrigger.Store(nil)
+			return err
+		}
+		decisionTrigger.Store(buildDecisionTrigger(svc, snap.Config().Decisions, db, auditLog, time.Now, facts, parts.organisation, log, app))
+		return nil
 	}
-	decisionTrigger.Store(buildDecisionTrigger(decisionSvc, cfg.Decisions, db, auditLog, time.Now, facts, parts.organisation, log, app))
+	if err := applyDecisions(settingsSvc.Snapshot()); err != nil {
+		var ue *domsettings.SecretUnreadableError
+		var ac interface{ ApplyCode() string }
+		groups, stored := storedUnavailableTasks(settingsSvc.Snapshot())
+		switch {
+		case !errors.As(err, &ue) && errors.As(err, &ac) && ac.ApplyCode() == "provider_unavailable" && stored:
+			// A stored task names a provider this build has no adapter for
+			// (an older or different build, or a row written directly): warn,
+			// start with the decision tasks off and show the objects as failed.
+			// The write path refuses such a task, so this never blocks a
+			// restart (decision C-S8-adapter-validation).
+			for _, g := range groups {
+				settingsSvc.MarkFailed(g, "provider_unavailable")
+			}
+			log.Warn("decision tasks are off: a stored decision task names a provider with no adapter in this build",
+				"groups", strings.Join(groups, ","),
+				"recovery", "write the task again through the settings API with a built-in provider, or run \"ledger settings reset decision_tasks.<task> --host\" with serve stopped")
+		case !errors.As(err, &ue):
+			log.Error("invalid decision-provider settings", "error", err.Error())
+			_ = ln.Close()
+			return 1
+		default:
+			log.Warn("decision tasks are off: a stored decision-provider key does not open with the configured key-encryption key",
+				"key", ue.Key,
+				"recovery", "write it again through the settings API, run \"ledger settings reseal --old-kek-file <path>\" with serve stopped, run \"ledger settings reset decision_providers.<provider> --host\", or pin it with the provider's API key variable")
+		}
+	}
+	defer bindDecisions(settingsSvc, applyDecisions, log)()
 	// The rates routes (FX2c, ADR-0048) list the cache and trigger a refresh. The
 	// provider is optional, so its state is reported (status route, metrics)
 	// and never gates readiness.
