@@ -82,7 +82,20 @@ describe('rules list', () => {
     expect(screen.queryByRole('link', { name: 'New rule' })).toBeNull()
     expect(screen.getByText(/You can read these rules but not change them/)).toBeInTheDocument()
     expect(screen.getByTestId('rules-run-state')).toHaveTextContent('rules_incomplete')
-    expect(screen.getByTestId('rules-run-state')).toHaveTextContent('Ledger does not report that yet')
+    expect(screen.getByTestId('rules-run-state')).not.toHaveTextContent('does not report')
+  })
+
+  it('shows whether the last matching run hit its bound, or that it is not known (X2d)', async () => {
+    const run = { candidates: 1, confirmed: 0, suggested: 1, dropped: 0, skipped: 0, rules_incomplete: true, rules_incomplete_reasons: ['time_limit'] }
+    installApi(routes({ 'GET /api/v1/rules': page([]), 'GET /api/v1/payment-matching/runs/latest': ok({ ran: true, at: '2026-11-29T10:00:00Z', run }) }))
+    renderApp('/admin/rules')
+    expect(await screen.findByTestId('rules-incomplete', undefined, { timeout: 5000 })).toHaveTextContent('10 seconds')
+  })
+
+  it('says it is not known before any run since the server started', async () => {
+    installApi(routes({ 'GET /api/v1/rules': page([]), 'GET /api/v1/payment-matching/runs/latest': ok({ ran: false, at: null, run: null }) }))
+    renderApp('/admin/rules')
+    expect(await screen.findByTestId('rules-run-unknown', undefined, { timeout: 5000 })).toHaveTextContent('Unknown since the server started')
   })
 
   it('filters by archived state and name on the server', async () => {

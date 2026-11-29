@@ -34,17 +34,23 @@ export function RulesIncompleteNote({ run }: { run: Pick<MatchingRunResult, 'rul
  */
 export function RulesRunState({ showUnknown }: { showUnknown?: boolean }) {
   const q = useLatestRun()
-  if (!q.data) return null
+  if (!q.data) {
+    return showUnknown && q.isError ? (
+      <p role="status" className="text-sm text-muted-foreground" data-testid="rules-run-unreadable">
+        The state of the last matching run could not be read{q.error instanceof Error ? `: ${q.error.message}` : ''}. Rules that were not all evaluated would still only be suggested, never confirmed.
+      </p>
+    ) : null
+  }
   if (!q.data.ran || !q.data.run) {
     return showUnknown ? (
       <p role="status" className="text-sm text-muted-foreground" data-testid="rules-run-unknown">
-        No matching run has finished since the server started, so it is not known whether every rule was evaluated. The next run (one follows each bank refresh) shows it here.
+        Unknown since the server started: no matching run has finished since then, so it is not known whether every rule was evaluated (never read this as complete). The next run (one follows each bank refresh) shows it here.
       </p>
     ) : null
   }
   if (!q.data.run.rules_incomplete) return null
   return (
-    <div data-testid="rules-run-state">
+    <div data-testid="rules-run-incomplete">
       <RulesIncompleteNote run={q.data.run} />
       {q.data.at && <p className="text-xs text-muted-foreground">Run finished {new Date(q.data.at).toLocaleString()}.</p>}
     </div>
