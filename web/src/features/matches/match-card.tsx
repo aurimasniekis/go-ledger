@@ -139,7 +139,55 @@ export interface MatchCardProps {
  * what was typed; a version conflict shows the server's latest version of the match, with only the actions that
  * version still allows, and offers the same change on it only when it still applies.
  */
-export function MatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept }: MatchCardProps) {
+export function MatchCard(props: MatchCardProps) {
+  if (!props.match.transaction) return <PurgedMatchCard match={props.match} />
+  return <LiveMatchCard {...props} />
+}
+
+/**
+ * A match whose bank transaction was purged (decision D8, ADR-0082): the operator's "evidence snapshot, then purge".
+ * It is kept as history with a minimal snapshot (amount, booking date, provider) and never changes, so no action is
+ * offered. A confirmed one still pays its occurrence exactly as before.
+ */
+function PurgedMatchCard({ match: m }: { match: PaymentMatch }) {
+  const uid = useId()
+  const occ = useOccurrence(m.occurrence_id)
+  const name = useCommitmentName(occ.data?.commitment_id)
+  const ev = m.purged_evidence
+  const heading = name.data ?? (occ.isError || name.isError ? 'Unnamed commitment' : 'Loading commitment…')
+  const allocated = <Amount className="font-mono" amount={m.amount.amount} currency={m.amount.currency} />
+  return (
+    <article aria-labelledby={`${uid}-h`} data-match-id={m.id} data-state={m.state} data-purged-evidence className="space-y-3 rounded-md border border-border bg-surface p-3 text-sm">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id={`${uid}-h`} className="min-w-0 font-semibold break-words">{heading}</h2>
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
+          <StatusBadge status={m.counts_as_evidence ? 'paid' : 'stale'} label={m.state.charAt(0).toUpperCase() + m.state.slice(1)} />
+          <StatusBadge status="stale" label="Bank evidence purged" />
+        </span>
+      </header>
+      <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
+        <dt className="text-muted-foreground">Due</dt>
+        <dd className="min-w-0">
+          {occ.data ? <><DateText value={occ.data.due_date} />, <Amount className="font-mono" amount={occ.data.amount.amount} currency={occ.data.amount.currency} /></> : occ.isError ? 'Could not load the occurrence.' : 'Loading…'}
+        </dd>
+        <dt className="text-muted-foreground">Bank evidence</dt>
+        <dd className="min-w-0">
+          {ev ? <><DateText value={ev.booking_date} />, <Amount className="font-mono" amount={ev.amount.amount} currency={ev.amount.currency} />, reported by {ev.provider}</> : 'Not available.'}
+        </dd>
+        <dt className="text-muted-foreground">Allocated</dt>
+        <dd className="min-w-0">
+          {m.counts_as_evidence ? <>{allocated} pays this occurrence</> : <>{allocated}; it does not count as payment</>}
+        </dd>
+      </dl>
+      <p role="note" className="text-xs">
+        Bank evidence purged on {ev ? ev.purged_at.slice(0, 10) : 'an unknown date'} (UTC). The bank transaction was deleted by an explicit purge; this match is kept as history with a snapshot of the evidence (no bank description) and can no longer change.
+      </p>
+    </article>
+  )
+}
+
+/** A match whose bank transaction is still stored: the reviewable card. */
+function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept }: MatchCardProps) {
   const qc = useQueryClient()
   const uid = useId()
   const me = useSession().data?.user_id
@@ -199,7 +247,7 @@ export function MatchCard({ match: listed, offline, competing = 1, onSaved, onHo
   // Where the existing payment comes from decides what is honest to say: a bank match, a manual record or a status set by hand.
   const paidBy: PaidBy = !pay?.override?.applied ? ((pay?.bank_evidence_count ?? 0) > 0 ? 'bank' : (pay?.manual_evidence_count ?? 0) > 0 ? 'manual' : 'unknown') : ((pay.bank_evidence_count ?? 0) > 0 ? 'bank' : 'override')
   const replaceable = useReplaceableRecords(m, m.state === 'suggested' && (pay?.manual_evidence_count ?? 0) > 0)
-  const canReplace = m.state === 'suggested' && replaceable.length > 0 && m.transaction.booking_status === 'booked' && m.transaction.countable
+  const canReplace = m.state === 'suggested' && replaceable.length > 0 && m.transaction?.booking_status === 'booked' && !!m.transaction?.countable
   const replacedAll = m.state === 'confirmed' ? replacedIds(m) : []
   // A replaced record deleted since is not listed among the occurrence's manual records, and it stays deleted when the match is unmatched or reversed (X5j).
   const manualList = useManualPayments(m.occurrence_id, replacedAll.length > 0)
@@ -225,7 +273,8 @@ export function MatchCard({ match: listed, offline, competing = 1, onSaved, onHo
   useEffect(() => {
     if (conflict) alertBox.current?.focus()
   }, [conflict])
-  const t = m.transaction
+  // LiveMatchCard is only rendered with a transaction (MatchCard routes purged matches away); a conflict copy keeps it.
+  const t = m.transaction ?? listed.transaction!
   const booked = t.booking_status === 'booked'
   const canConfirm = booked && t.countable
   const heading = name.data ?? (occ.isError || name.isError ? 'Unnamed commitment' : 'Loading commitment…')

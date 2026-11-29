@@ -36,6 +36,12 @@ import { SettingsGroupPage } from '@/features/settings/group-page'
 import { BankApplicationsPage } from '@/features/bank-applications/bank-applications-page'
 import { ConnectionsPage } from '@/features/banking/connections-page'
 import { ConsentCallbackPage } from '@/features/banking/callback-page'
+import { AccountsPage } from '@/features/bank-data/accounts-page'
+import { AccountDetailPage } from '@/features/bank-data/account-detail'
+import { TransactionsPage } from '@/features/bank-data/transactions-page'
+import { TransactionDetailPage } from '@/features/bank-data/transaction-detail'
+import { isIsoDate } from '@/lib/format'
+import type { TxSearch } from '@/features/bank-data/types'
 
 export interface RouterContext {
   queryClient: QueryClient
@@ -115,6 +121,39 @@ const connectionsCallbackRoute = createRoute({
   },
 })
 
+// Imported accounts and transactions (TXN-UI, ADR-0081 and ADR-0082). The transaction filters live in the address.
+const oneOf = <T extends string>(v: unknown, allowed: readonly T[]): T | undefined => (typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : undefined)
+const accountDetailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/accounts/$id',
+  component: function AccountDetailRoute() {
+    return <AccountDetailPage id={accountDetailRoute.useParams().id} />
+  },
+})
+const transactionsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/transactions',
+  validateSearch: (s: Record<string, unknown>): TxSearch => ({
+    ...(typeof s.account === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.account) ? { account: s.account } : {}),
+    ...(typeof s.from === 'string' && isIsoDate(s.from) ? { from: s.from } : {}),
+    ...(typeof s.to === 'string' && isIsoDate(s.to) ? { to: s.to } : {}),
+    ...(oneOf(s.status, ['booked', 'pending'] as const) ? { status: oneOf(s.status, ['booked', 'pending'] as const) } : {}),
+    ...(oneOf(s.reported, ['yes', 'no'] as const) ? { reported: oneOf(s.reported, ['yes', 'no'] as const) } : {}),
+    ...(oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) ? { match: oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) } : {}),
+    ...(s.order === 'oldest' ? { order: 'oldest' as const } : {}),
+  }),
+  component: function TransactionsRoute() {
+    return <TransactionsPage search={transactionsRoute.useSearch()} />
+  },
+})
+const transactionDetailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/transactions/$id',
+  component: function TransactionDetailRoute() {
+    return <TransactionDetailPage id={transactionDetailRoute.useParams().id} />
+  },
+})
+
 // The outlook (FX3): ?through=YYYY-MM and ?currency=XXX are optional; the server defaults them. ?bucket=<id> slices it by a bucket (O3).
 const outlookRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -180,6 +219,10 @@ const routeTree = rootRoute.addChildren([
     child('/suggestions', SuggestionsPage),
     connectionsRoute,
     connectionsCallbackRoute,
+    child('/accounts', AccountsPage),
+    accountDetailRoute,
+    transactionsRoute,
+    transactionDetailRoute,
     outlookRoute,
     child('/merchants', MerchantsPage),
     merchantRoute,

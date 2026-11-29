@@ -210,8 +210,12 @@ type PaymentState struct {
 	EvidenceCount         int      `json:"evidence_count"`
 	ManualEvidenceCount   int      `json:"manual_evidence_count"`
 	BankEvidenceCount     int      `json:"bank_evidence_count"`
-	GraceUntil            *string  `json:"grace_until"`
-	WithinGrace           bool     `json:"within_grace"`
+	// PurgedEvidenceCount counts bank evidence whose bank transaction was
+	// purged (ADR-0082); EvidencePurgedAt is the latest purge, nil when none.
+	PurgedEvidenceCount int     `json:"purged_evidence_count"`
+	EvidencePurgedAt    *string `json:"evidence_purged_at"`
+	GraceUntil          *string `json:"grace_until"`
+	WithinGrace         bool    `json:"within_grace"`
 	// Leeway is not_recorded, unknown, none, period or deadline for an
 	// overdue occurrence; nil otherwise.
 	Leeway   *string          `json:"leeway"`
@@ -311,27 +315,42 @@ type MatchEvent struct {
 // allocated to it. Origin says who proposed it, State the decision, and
 // CountsAsEvidence whether it pays the occurrence now.
 type PaymentMatch struct {
-	ID               string                 `json:"id"`
-	OccurrenceID     string                 `json:"occurrence_id"`
-	TransactionID    string                 `json:"transaction_id"`
-	Amount           Money                  `json:"amount"`
-	Origin           string                 `json:"origin"`
-	State            string                 `json:"state"`
-	CountsAsEvidence bool                   `json:"counts_as_evidence"`
-	NeedsReview      bool                   `json:"needs_review"`
-	BankTextRedacted bool                   `json:"bank_text_redacted"`
-	CreatedBy        MatchActor             `json:"created_by"`
-	DecidedBy        *MatchActor            `json:"decided_by"`
-	DecidedAt        *string                `json:"decided_at"`
-	Reason           *string                `json:"reason"`
-	Transaction      MatchedBankTransaction `json:"transaction"`
-	History          []MatchEvent           `json:"history"`
-	Version          int64                  `json:"version"`
+	ID           string `json:"id"`
+	OccurrenceID string `json:"occurrence_id"`
+	// TransactionID and Transaction are nil when the bank transaction was
+	// purged; PurgedEvidence then holds the snapshot (ADR-0082).
+	TransactionID    *string                 `json:"transaction_id"`
+	Amount           Money                   `json:"amount"`
+	Origin           string                  `json:"origin"`
+	State            string                  `json:"state"`
+	CountsAsEvidence bool                    `json:"counts_as_evidence"`
+	NeedsReview      bool                    `json:"needs_review"`
+	BankTextRedacted bool                    `json:"bank_text_redacted"`
+	CreatedBy        MatchActor              `json:"created_by"`
+	DecidedBy        *MatchActor             `json:"decided_by"`
+	DecidedAt        *string                 `json:"decided_at"`
+	Reason           *string                 `json:"reason"`
+	Transaction      *MatchedBankTransaction `json:"transaction"`
+	PurgedEvidence   *PurgedEvidence         `json:"purged_evidence"`
+	History          []MatchEvent            `json:"history"`
+	Version          int64                   `json:"version"`
 	// OccurrenceVersion is the occurrence's new version on create and action
 	// responses; nil on reads.
 	OccurrenceVersion *int64 `json:"occurrence_version,omitempty"`
 	CreatedAt         string `json:"created_at"`
 	UpdatedAt         string `json:"updated_at"`
+}
+
+// PurgedEvidence is the evidence snapshot a payment match keeps when its bank
+// transaction is purged (ADR-0082): no bank text.
+type PurgedEvidence struct {
+	// Amount is the transaction's signed source amount (negative for a payment).
+	Amount      Money  `json:"amount"`
+	BookingDate string `json:"booking_date"`
+	Provider    string `json:"provider"`
+	// Counted is true when the transaction counted as money moved at the purge.
+	Counted  bool   `json:"counted"`
+	PurgedAt string `json:"purged_at"`
 }
 
 // PaymentMatchingRun counts what one automatic payment-matching run did.

@@ -67,6 +67,9 @@ type ListSpec struct {
 	// first is the default (what no order parameter means); empty means the
 	// endpoint has one fixed order and refuses the parameter.
 	Orders []string
+	// Scope binds a cursor to what the path selects (an account's balances),
+	// so a cursor from another scope is refused. Set it per request.
+	Scope string
 }
 
 // Filter is one parsed filter. Values has one entry, except for OpEq, where
@@ -90,6 +93,8 @@ type ListQuery struct {
 	// Order is the requested order when it is not the endpoint's default
 	// ("" for the default). The cursor is valid only with the same order.
 	Order string
+	// Scope is the spec's Scope; the cursor is valid only within it.
+	Scope string
 }
 
 // Filter returns the values of the field's filter with op, or nil.
@@ -111,7 +116,7 @@ func ParseList(r *http.Request, spec ListSpec) (ListQuery, error) {
 	if err != nil {
 		return ListQuery{}, Validation("", "the query string is malformed")
 	}
-	q := ListQuery{Limit: DefaultLimit}
+	q := ListQuery{Limit: DefaultLimit, Scope: spec.Scope}
 	byKey := map[[2]string]*Filter{}
 	var cursor string
 	for key, vals := range values {
@@ -227,6 +232,9 @@ func (q ListQuery) filterHash() string {
 	}
 	if q.Order != "" {
 		b.WriteString("order=" + url.QueryEscape(q.Order) + "&")
+	}
+	if q.Scope != "" {
+		b.WriteString("scope=" + url.QueryEscape(q.Scope) + "&")
 	}
 	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:8])

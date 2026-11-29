@@ -21,6 +21,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 	merchantstore "github.com/aurimasniekis/go-ledger/internal/store/merchants"
+	"github.com/aurimasniekis/go-ledger/internal/store/storetest"
 )
 
 type recorder struct {
@@ -592,25 +593,26 @@ func TestReviewBlocksPurgeButEnrichmentDoesNot(t *testing.T) {
 	f := newFixture(t)
 	id := f.tx("STREAMING SERVICE").ID
 	f.record(id, identified("Streamly", 900))
-	conn, err := f.facts.Connection(f.ctx, f.conn.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
 	// Enrichment alone is derived data and goes with the transactions.
-	if _, err := f.facts.PurgeConnection(f.ctx, f.conn.ID, conn.Version); err != nil {
+	if _, err := storetest.PurgeConnection(f.ctx, f.db, f.conn.ID, purgeAt); err != nil {
 		t.Fatalf("purge with enrichment only: %v", err)
 	}
 }
 
-func TestPurgeBlockedByDecision(t *testing.T) {
+// TestPurgeRemovesDecision: the person's merchant decision on a purged
+// transaction goes with it and is counted (ADR-0082).
+func TestPurgeRemovesDecision(t *testing.T) {
 	f := newFixture(t)
 	id := f.tx("STREAMING SERVICE").ID
 	f.review(id, merchants.Request{Decision: merchants.DecisionRejected})
-	conn, err := f.facts.Connection(f.ctx, f.conn.ID)
+	plan, err := storetest.PurgeConnection(f.ctx, f.db, f.conn.ID, purgeAt)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.facts.PurgeConnection(f.ctx, f.conn.ID, conn.Version); !errors.Is(err, banking.ErrPurgeBlocked) {
 		t.Fatalf("purge with a decision: %v", err)
 	}
+	if plan.Removed.MerchantDecisions != 1 {
+		t.Errorf("removed %+v, want one merchant decision", plan.Removed)
+	}
 }
+
+// purgeAt is when the tests purge a connection (after the fixture's refresh).
+var purgeAt = time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)

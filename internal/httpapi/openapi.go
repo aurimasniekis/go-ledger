@@ -17,6 +17,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/auth"
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankconnect"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
@@ -106,6 +107,9 @@ type Deps struct {
 	// Banking is the bank connection service (ADR-0040); nil in tests that
 	// never call the routes.
 	Banking *bankconnect.Service
+	// BankFacts reads imported accounts, balance snapshots and transactions
+	// for the bank-data lists (ADR-0081); nil in tests that never call them.
+	BankFacts banking.Reader
 	// BankApplications serves the bank-application routes (task S7, ADR-0066
 	// point 8); nil in tests that do not wire it.
 	BankApplications BankApplicationsService
@@ -215,6 +219,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerDecisionConsents(s, d.Consents)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerBankConnections(s, d.Banking)
+	registerBankData(s, d.Banking, d.BankFacts)
 	registerBankApplications(s, d.BankApplications, d.Banking)
 	registerMatching(s, d.Matching)
 	registerRates(s, d.RateCache, d.Now)

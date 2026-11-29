@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking/bankingtest"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
@@ -16,6 +17,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
+	"github.com/aurimasniekis/go-ledger/internal/store/storetest"
 )
 
 var t0 = time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
@@ -46,7 +48,7 @@ func newEnv(t *testing.T, mode banking.Mode, opts ...func(*bankingtest.Options))
 	for _, f := range opts {
 		f(&o)
 	}
-	return &env{t: t, ctx: ctx, db: db, facts: bankfacts.New(db, nil), clock: c, p: bankingtest.New(o, bankingtest.Standard())}
+	return &env{t: t, ctx: ctx, db: db, facts: bankfacts.New(db, nil).WithAudit(store.NewAuditLog(db)), clock: c, p: bankingtest.New(o, bankingtest.Standard())}
 }
 
 // connect runs the consent flow against the fake and records it.
@@ -442,7 +444,7 @@ func TestPurgeIsExplicitAndBlockedByUserData(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := e.count("bank_transactions")
-	if _, err := e.facts.PurgeConnection(e.ctx, conn.ID, e.version(conn)); !errors.Is(err, banking.ErrPurgeBlocked) {
+	if _, err := storetest.PurgeConnection(e.ctx, e.db, conn.ID, e.clock.now); !errors.Is(err, banking.ErrPurgeBlocked) {
 		t.Fatalf("purge with user data: %v, want ErrPurgeBlocked", err)
 	}
 	if e.count("bank_transactions") != before || e.count("bank_connections") != 1 {
@@ -455,7 +457,7 @@ func TestPurgeIsExplicitAndBlockedByUserData(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.facts.PurgeConnection(e.ctx, conn.ID, e.version(conn))
+	res, err := storetest.PurgeConnection(e.ctx, e.db, conn.ID, e.clock.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,6 +472,13 @@ func TestPurgeIsExplicitAndBlockedByUserData(t *testing.T) {
 			t.Errorf("%s has %d rows after purge", table, n)
 		}
 	}
+}
+
+// purge purges conn at version expected, audited by the system.
+func (e *env) purge(id banking.ConnectionID, expected int64) (banking.PurgePlan, error) {
+	e.t.Helper()
+	return e.facts.PurgeConnection(e.ctx, banking.PurgeRequest{Connection: id, Expected: expected, At: e.clock.now,
+		Audit: func(p banking.PurgePlan) audit.Event { return banking.PurgeAudit(p, audit.System, "host", e.clock.now) }})
 }
 
 // version is the connection's current version.
@@ -504,7 +513,7 @@ func TestPurgeWithSupersededPairInsertedBookedFirst(t *testing.T) {
 	if err := e.exec("UPDATE bank_transactions SET superseded_by = ? WHERE id = ?", booked.ID, pending.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.facts.PurgeConnection(e.ctx, conn.ID, e.version(conn)); err != nil {
+	if _, err := storetest.PurgeConnection(e.ctx, e.db, conn.ID, e.clock.now); err != nil {
 		t.Fatalf("purge with a superseded pair: %v", err)
 	}
 	for _, table := range []string{"bank_transactions", "bank_balance_snapshots", "bank_accounts", "bank_connections"} {
@@ -523,7 +532,7 @@ func TestDisconnectAndPurgeUseExpectedVersion(t *testing.T) {
 	if _, err := e.facts.DisconnectConnection(e.ctx, conn.ID, v-1, e.clock.now); !errors.As(err, &vc) {
 		t.Fatalf("disconnect at a stale version: %v, want a version conflict", err)
 	}
-	if _, err := e.facts.PurgeConnection(e.ctx, conn.ID, v+1); !errors.As(err, &vc) {
+	if _, err := e.purge(conn.ID, v+1); !errors.As(err, &vc) {
 		t.Fatalf("purge at a wrong version: %v, want a version conflict", err)
 	}
 	if e.count("bank_connections") != 1 {
@@ -539,7 +548,7 @@ func TestDisconnectAndPurgeUseExpectedVersion(t *testing.T) {
 	if _, err := e.facts.DisconnectConnection(e.ctx, "01JZ0000000000000000000009", 1, e.clock.now); !errors.Is(err, banking.ErrNotFound) {
 		t.Errorf("disconnect of an unknown connection: %v", err)
 	}
-	if _, err := e.facts.PurgeConnection(e.ctx, conn.ID, got.Version); err != nil {
+	if _, err := e.purge(conn.ID, got.Version); err != nil {
 		t.Fatal(err)
 	}
 }

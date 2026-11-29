@@ -120,10 +120,17 @@ var mgmtVerbs = map[string]map[string]verb{
 		"institutions":       {"institutions <application> --country DE   (banks an application offers)", bankInstitutions},
 		"list":               {"list [--limit N] [--cursor C] [--all]   (connections with account freshness)", bankList},
 		"get":                {"get <id>", bankGet},
+		"accounts":           {"accounts [--connection-id C] [--provider P] [--currency CUR] [--no-longer-reported true|false] [--limit N] [--cursor C] [--all]   (imported accounts with their latest balances and freshness; needs connections:read)", bankAccounts},
+		"account":            {"account <id>   (one imported account)", bankAccount},
+		"balances":           {"balances <account-id> [--type booked|available|expected|other] [--from RFC3339] [--before RFC3339] [--oldest] [--limit N] [--cursor C] [--all]   (stored balance snapshots, newest first)", bankBalances},
 		"connect":            {"connect --application A --institution-id I --country DE [--psu-type personal|business] [--valid-for-days N]   (prints the bank's consent page; needs connections:write)", bankConnect},
 		"reconnect":          {"reconnect <id> [--valid-for-days N]   (new consent for an existing connection)", bankReconnect},
 		"refresh":            {"refresh <id>   (fetch now; a failed refresh keeps stored data and is shown in the answer)", bankRefresh},
 		"disconnect":         {"disconnect <id> [--version N]   (ends the provider session; stored data stays as history)", bankDisconnect},
+	},
+	"transactions": {
+		"list": {"list [--account-id A] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--status booked|pending|cancelled|other] [--reported true|false] [--match-state confirmed|suggested|unmatched] [--oldest] [--limit N] [--cursor C] [--all]   (imported bank transactions, newest first; needs connections:read, the bank's text also banking:read)", transactionsList},
+		"get":  {"get <id>   (one imported transaction with provenance, freshness and its payment matches)", transactionsGet},
 	},
 	"rates": {
 		"list":    {"list [--provider P] [--source S] [--base CUR] [--quote CUR] [--from YYYY-MM-DD] [--until YYYY-MM-DD] [--limit N] [--cursor C] [--all]   (cached exchange rates with date, retrieval time and staleness; administrator, needs rates:read)", ratesList},
