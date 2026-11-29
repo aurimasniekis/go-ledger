@@ -1,0 +1,31 @@
+{
+  "id": "resp_test_001",
+  "object": "response",
+  "status": "completed",
+  "model": "gpt-test-2026-01-01",
+  "error": null,
+  "incomplete_details": null,
+  "output": [
+    {
+      "type": "reasoning",
+      "id": "rs_1",
+      "summary": []
+    },
+    {
+      "type": "message",
+      "id": "msg_1",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "{\"choice\":\"c2\",\"confidence\":0.8}",
+          "annotations": []
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "input_tokens": 50,
+    "output_tokens": 10
+  }
+}

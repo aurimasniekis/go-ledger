@@ -1,0 +1,82 @@
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { defineConfig, devices } from '@playwright/test'
+
+// E2E scaffold (F7). It drives a real `ledger serve` with the embedded UI, so build
+// the frontend and the binary first (`make build-full`). Tests are offline.
+// Run: E2E_LEDGER_BIN=../bin/ledger pnpm test:e2e
+const port = 18080
+const journeyPort = 18081 // journey-server.mjs
+const deferralPort = 18083 // journey-server.mjs, deferral scenario (its bank double is on the next port)
+const commitmentsPort = 18085 // journey-server.mjs, commitments scenario (CM-UI; its bank double is on the next port)
+const a11yPort = 18101 // journey-server.mjs, accessibility checks (U2; its bank double is on the next port, management on 18111)
+// Each journey server also listens for management on its port + 10 (18090-18096). e2e/callback-signed-out.spec.ts runs
+// its own instance on 18087 (+10 = 18097): keep new ports clear of all of these.
+// Opt-in for sandboxed hosts where Chromium crashes: PLAYWRIGHT_SINGLE_PROCESS=1
+// starts it with --single-process. Off by default; see CONTRIBUTING.md.
+const singleProcess = process.env.PLAYWRIGHT_SINGLE_PROCESS === '1'
+export default defineConfig({
+  testDir: './e2e',
+  fullyParallel: true,
+  // Single-process Chromium dies when its first browser context closes, so a worker can run one test only. With
+  // the opt-in flag every test gets its own worker (the count is an upper bound, not a number of processes started).
+  forbidOnly: !!process.env.CI,
+  reporter: 'list',
+  use: { baseURL: `http://127.0.0.1:${port}`, trace: 'retain-on-failure' },
+  projects: [
+    {
+      name: 'chromium',
+      use: {
+        ...devices['Desktop Chrome'],
+        ...(singleProcess ? { launchOptions: { args: ['--single-process'] } } : {}),
+      },
+    },
+  ],
+  webServer: [
+    {
+    command: `${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'} serve`,
+    // Synthetic values for a throwaway server: no real key, no real data. The store
+    // needs a file path (not :memory:), so each run gets its own temporary database.
+    env: {
+      LEDGER_HTTP_LISTEN: `127.0.0.1:${port}`,
+      LEDGER_KEK_VALUE: 'e2e-only-not-a-secret-0123456789abcdef',
+      LEDGER_DATABASE_PATH: join(mkdtempSync(join(tmpdir(), 'ledger-e2e-')), 'ledger.db'),
+    },
+    url: `http://127.0.0.1:${port}/`,
+    reuseExistingServer: false,
+    timeout: 30_000,
+    },
+    // The offline main journey (U3, e2e/journey.spec.ts): the same binary with a simulated Enable Banking API.
+    {
+      command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
+      url: `http://127.0.0.1:${journeyPort}/`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    // The deferral journey (DF3, e2e/deferral.spec.ts): its own instance, ports, simulated bank data and database.
+    {
+      command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
+      env: { JOURNEY_LEDGER_PORT: String(deferralPort), JOURNEY_BANK_PORT: String(deferralPort + 1), JOURNEY_SCENARIO: 'deferral' },
+      url: `http://127.0.0.1:${deferralPort}/`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    // The commitment forms (CM-UI, e2e/commitments.spec.ts): its own instance and database, so creating commitments cannot change the journeys' figures.
+    {
+      command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
+      env: { JOURNEY_LEDGER_PORT: String(commitmentsPort), JOURNEY_BANK_PORT: String(commitmentsPort + 1), JOURNEY_SCENARIO: 'commitments' },
+      url: `http://127.0.0.1:${commitmentsPort}/`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    // The accessibility checks (U2, e2e/accessibility.spec.ts): its own instance and database; the spec imports a simulated bank first.
+    {
+      command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
+      env: { JOURNEY_LEDGER_PORT: String(a11yPort), JOURNEY_BANK_PORT: String(a11yPort + 1) },
+      url: `http://127.0.0.1:${a11yPort}/`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+  ],
+})

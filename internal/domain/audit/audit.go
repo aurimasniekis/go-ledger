@@ -1,0 +1,165 @@
+// Package audit defines audit events (ADR-0021, ADR-0025): who did what to
+// which object. store.AuditWriter is the port features write through, in the
+// same transaction as the change they record; store.AuditLog implements it
+// with the append-only audit_log table and serves the admin read API.
+//
+// An event never carries secrets, request bodies or free-form user content:
+// every action declares the few detail fields it may carry (see [Validate]),
+// and a writer refuses anything else.
+package audit
+
+import (
+	"time"
+
+	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+)
+
+// ActorKind says what kind of actor made a change.
+type ActorKind string
+
+// Actor kinds.
+const (
+	ActorUser   ActorKind = "user"   // a signed-in user
+	ActorToken  ActorKind = "token"  // an API token (HTTP or MCP); interactive steps such as 2FA were skipped
+	ActorSystem ActorKind = "system" // the server itself or a host CLI command (bootstrap, break-glass)
+	// ActorAnonymous is nobody who could be identified: a failed sign-in
+	// whose username matches no account.
+	ActorAnonymous ActorKind = "anonymous"
+)
+
+// Actor is who made a change.
+type Actor struct {
+	Kind ActorKind
+	// UserID is the user, or the token's owner; empty for the system.
+	UserID string
+	// TokenID is set for token actors.
+	TokenID string
+	// Via is how the actor reached the server, when the caller knows it
+	// (decision D42 3a); empty means the default of [Actor.Channel].
+	Via Via
+}
+
+// Via is the provenance of a change: how its actor reached the server. A
+// token acts as its owner whether it calls the Management API directly or
+// through the MCP server (decision D33); Via keeps the two apart.
+type Via string
+
+// Provenances.
+const (
+	ViaSession Via = "session" // a signed-in browser session
+	ViaToken   Via = "token"   // an API token calling the Management API directly
+	ViaMCP     Via = "mcp"     // an API token calling through the MCP server
+	ViaSystem  Via = "system"  // the server itself or a host CLI command
+)
+
+// Vias lists the provenances.
+func Vias() []Via { return []Via{ViaSession, ViaToken, ViaMCP, ViaSystem} }
+
+// Channel is how the actor reached the server: Via when set, otherwise what
+// the kind implies (a user a session, a token the API, the system itself).
+// Empty for an anonymous actor.
+func (a Actor) Channel() Via {
+	if a.Via != "" {
+		return a.Via
+	}
+	switch a.Kind {
+	case ActorUser:
+		return ViaSession
+	case ActorToken:
+		return ViaToken
+	case ActorSystem:
+		return ViaSystem
+	}
+	return ""
+}
+
+// viaFits reports whether a provenance fits an actor kind: a session is a
+// user's, the API and MCP a token's, system the system's.
+func viaFits(v Via, k ActorKind) bool {
+	switch v {
+	case ViaSession:
+		return k == ActorUser
+	case ViaToken, ViaMCP:
+		return k == ActorToken
+	case ViaSystem:
+		return k == ActorSystem
+	}
+	return false
+}
+
+// System is the actor of changes made by the server or a host CLI command.
+var System = Actor{Kind: ActorSystem}
+
+// ActorOf returns the actor for a principal.
+func ActorOf(p authz.Principal) Actor {
+	if p.Kind == authz.PrincipalToken {
+		return Actor{Kind: ActorToken, UserID: p.UserID, TokenID: p.TokenID}
+	}
+	return Actor{Kind: ActorUser, UserID: p.UserID}
+}
+
+// Action names an audited change. Names are stable: they are read by the
+// audit API and by people.
+type Action string
+
+// User management actions.
+const (
+	UserCreated     Action = "user.created"      // Details: username, role
+	UserUpdated     Action = "user.updated"      // Details: fields (comma-separated names of changed profile fields)
+	UserRoleChanged Action = "user.role_changed" // Details: from, to
+	UserDisabled    Action = "user.disabled"
+	UserEnabled     Action = "user.enabled"
+)
+
+// Commitment actions (task C1). Details never carry names or notes.
+const (
+	CommitmentCreated Action = "commitment.created" // Details: kind, currency
+	CommitmentUpdated Action = "commitment.updated" // Details: fields (comma-separated names of changed fields)
+	CommitmentDeleted Action = "commitment.deleted" // Details: kind, unpaid_occurrences_removed
+
+	// OccurrencesRegenerated records changed commitment terms reaching stored
+	// occurrences (task C2, ADR-0027); the target is the commitment.
+	// Details: effective_from, created, updated, removed, kept_paid (counts).
+	OccurrencesRegenerated Action = "occurrences.regenerated"
+)
+
+// Payment-state actions (task C3, ADR-0031). The target is the occurrence.
+// Details never carry notes or override reasons, nor amounts, except the
+// amount of a deleted manual payment (decision D26-3a).
+const (
+	ManualPaymentRecorded Action = "manual_payment.recorded" // Details: payment_id, currency
+	ManualPaymentDeleted  Action = "manual_payment.deleted"  // Details: payment_id, amount, currency
+	// A manual payment marked replaced by a confirmed bank match, and one
+	// that counts again because that confirmation was undone (D45,
+	// ADR-0049). The target is the occurrence. Details: payment_id, match_id,
+	// amount, currency, via and, for a restoration, the change that did it
+	// (unconfirmed or unmatched).
+	ManualPaymentReplaced          Action = "manual_payment.replaced"
+	ManualPaymentRestored          Action = "manual_payment.restored"
+	OccurrenceStatusOverridden     Action = "occurrence.status_overridden"      // Details: status, previous (none, paid, unpaid)
+	OccurrenceStatusOverrideUndone Action = "occurrence.status_override_undone" // Details: undone, restored (none, paid, unpaid)
+)
+
+// Deferral plans (DF1, ADR-0050). The target is the plan. Details:
+// occurrence_id, plan_type, planned_date, currency, via and, for a revision,
+// fields (the changed field names); for an adjustment, adjustment_id and
+// kind. Never a reason, a note or an amount.
+const (
+	DeferralPlanCreated       Action = "deferral_plan.created"
+	DeferralPlanRevised       Action = "deferral_plan.revised"
+	DeferralPlanUndone        Action = "deferral_plan.undone"
+	DeferralAdjustmentAdded   Action = "deferral_plan.adjustment_added"
+	DeferralAdjustmentRemoved Action = "deferral_plan.adjustment_removed"
+	DeferralAdjustmentPaid    Action = "deferral_plan.adjustment_paid"
+	DeferralAdjustmentUnpaid  Action = "deferral_plan.adjustment_unpaid"
+)
+
+// Event is one audited change.
+type Event struct {
+	Action     Action
+	Actor      Actor
+	TargetType string // for example "user"
+	TargetID   string
+	At         time.Time
+	Details    map[string]string
+}

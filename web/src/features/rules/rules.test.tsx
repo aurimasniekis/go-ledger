@@ -1,0 +1,402 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { QueryClient } from '@tanstack/react-query'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ALL_GRANTS, fail, installApi, ok, none, renderApp, signedIn, type Handler } from '@/test/fake-api'
+import { compilePosition, isSensitive, offsetOf } from './problems'
+import type { MatchingRule } from './types'
+
+afterEach(() => vi.unstubAllGlobals())
+
+const GRANTS = [...ALL_GRANTS, 'rules:read', 'rules:write']
+const now = '2026-11-21T10:00:00Z'
+const rule = (over: Partial<MatchingRule> = {}): MatchingRule => ({
+  id: '01JD3Y4C8V9M2Q7W5R6T0XZR01',
+  name: 'Streaming',
+  expression: "lowercase(tx.description) contains 'netflix'",
+  purpose: 'matching',
+  confirming: false,
+  priority: 100,
+  enabled: true,
+  archived: false,
+  archived_at: null,
+  version: 1,
+  created_at: now,
+  updated_at: now,
+  ...over,
+})
+const page = (items: MatchingRule[]) => ok({ items, next_cursor: null })
+const routes = (over: Record<string, Handler> = {}, grants = GRANTS): Record<string, Handler> => ({ ...signedIn(undefined, grants), ...over })
+const URL1 = 'GET /api/v1/rules/01JD3Y4C8V9M2Q7W5R6T0XZR01'
+const ID1 = '01JD3Y4C8V9M2Q7W5R6T0XZR01'
+
+describe('helpers', () => {
+  it('reads the position of a compile error and maps it to an offset', () => {
+    expect(compilePosition('unexpected token EOF (line 2, column 14)')).toEqual({ line: 2, column: 14 })
+    expect(compilePosition('expression must be at most 1000 bytes')).toBeNull()
+    expect(offsetOf('ab\ncde\nf', 2, 3)).toBe(5)
+    expect(offsetOf('ab', 1, 99)).toBe(2)
+  })
+  it('knows which writes are sensitive, as the server does', () => {
+    const cur = { confirming: false, expression: 'true', priority: 100, enabled: true }
+    expect(isSensitive(null, { ...cur, confirming: true })).toBe(true)
+    expect(isSensitive(null, cur)).toBe(false)
+    expect(isSensitive(cur, { ...cur, expression: 'false', priority: 1 })).toBe(false)
+    expect(isSensitive(cur, { ...cur, confirming: true })).toBe(true)
+    const conf = { ...cur, confirming: true }
+    expect(isSensitive(conf, { ...conf, expression: 'false' })).toBe(true)
+    expect(isSensitive(conf, { ...conf, priority: 5 })).toBe(true)
+    expect(isSensitive(conf, { ...conf, enabled: false })).toBe(false)
+    expect(isSensitive({ ...conf, enabled: false }, conf)).toBe(true)
+    expect(isSensitive(conf, { ...conf, confirming: false })).toBe(false)
+  })
+})
+
+describe('rules list', () => {
+  it('is for administrators: a person without rules:read sees no rule', async () => {
+    const calls = installApi(routes({}, ['commitments:read']))
+    renderApp('/admin/rules')
+    expect(await screen.findByText(/You are not permitted to see this page/)).toBeInTheDocument()
+    expect(calls.some((c) => c.path === '/api/v1/rules')).toBe(false)
+  })
+
+  it('lists rules in evaluation order with their state, and offers no write control to a reader', async () => {
+    installApi(
+      routes(
+        {
+          'GET /api/v1/rules': page([
+            rule({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR02', name: 'Late', priority: 200, confirming: true }),
+            rule({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR03', name: 'Off', priority: 5, enabled: false }),
+            rule(),
+          ]),
+        },
+        ['rules:read'],
+      ),
+    )
+    renderApp('/admin/rules')
+    const list = await screen.findByRole('list', { name: 'rules' })
+    const items = within(list).getAllByRole('listitem')
+    expect(items.map((i) => within(i).getByRole('link').textContent)).toEqual(['Off', 'Streaming', 'Late'])
+    expect(items[0]).toHaveTextContent('Disabled: not evaluated.')
+    expect(items[2]).toHaveTextContent('Confirming')
+    expect(screen.queryByRole('link', { name: 'New rule' })).toBeNull()
+    expect(screen.getByText(/You can read these rules but not change them/)).toBeInTheDocument()
+    expect(screen.getByTestId('rules-run-state')).toHaveTextContent('rules_incomplete')
+    expect(screen.getByTestId('rules-run-state')).not.toHaveTextContent('does not report')
+  })
+
+  it('shows whether the last matching run hit its bound, or that it is not known (X2d)', async () => {
+    const run = { candidates: 1, confirmed: 0, suggested: 1, dropped: 0, skipped: 0, rules_incomplete: true, rules_incomplete_reasons: ['time_limit'] }
+    installApi(routes({ 'GET /api/v1/rules': page([]), 'GET /api/v1/payment-matching/runs/latest': ok({ ran: true, at: '2026-11-29T10:00:00Z', run }) }))
+    renderApp('/admin/rules')
+    expect(await screen.findByTestId('rules-incomplete', undefined, { timeout: 5000 })).toHaveTextContent('10 seconds')
+  })
+
+  it('says it is not known before any run since the server started', async () => {
+    installApi(routes({ 'GET /api/v1/rules': page([]), 'GET /api/v1/payment-matching/runs/latest': ok({ ran: false, at: null, run: null }) }))
+    renderApp('/admin/rules')
+    expect(await screen.findByTestId('rules-run-unknown', undefined, { timeout: 5000 })).toHaveTextContent('Unknown since the server started')
+  })
+
+  it('filters by archived state and name on the server', async () => {
+    const calls = installApi(routes({ 'GET /api/v1/rules': page([]) }))
+    renderApp('/admin/rules')
+    expect(await screen.findByText('No rules yet')).toBeInTheDocument()
+    expect(calls.find((c) => c.path === '/api/v1/rules')!.query.get('archived')).toBe('false')
+    const user = userEvent.setup()
+    await user.selectOptions(screen.getByLabelText('Show'), 'all')
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/rules').some((c) => !c.query.has('archived'))).toBe(true))
+    await user.type(screen.getByLabelText('Name starts with'), 'Str')
+    await waitFor(() => expect(calls.some((c) => c.query.get('name[prefix]') === 'Str')).toBe(true))
+  })
+
+  it('keeps the rules and says they are stale when a refresh fails', async () => {
+    let n = 0
+    installApi(routes({ 'GET /api/v1/rules': () => (n++ === 0 ? page([rule()]) : fail(500, 'internal', 'boom')) }))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderApp('/admin/rules', client)
+    expect(await screen.findByText('Streaming')).toBeInTheDocument()
+    await client.refetchQueries({ queryKey: ['rules'] })
+    expect(await screen.findByText(/Could not refresh rules; showing data from/)).toBeInTheDocument()
+    expect(screen.getByText('Streaming')).toBeInTheDocument()
+  })
+})
+
+describe('new rule', () => {
+  it('shows a compile error with its line and column and moves the caret there', async () => {
+    installApi(
+      routes({
+        'POST /api/v1/rules': fail(400, 'validation_failed', 'invalid', { errors: [{ field: 'expression', message: 'unexpected token EOF (line 1, column 10)' }] }),
+      }),
+    )
+    renderApp('/admin/rules/new')
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Name'), 'Bad')
+    await user.type(screen.getByLabelText('Expression'), 'tx.status ==')
+    await user.click(screen.getByRole('button', { name: 'Create rule' }))
+    expect(await screen.findByText('unexpected token EOF (line 1, column 10)')).toBeInTheDocument()
+    expect(screen.getByLabelText('Expression')).toHaveAttribute('aria-invalid', 'true')
+    await user.click(screen.getByRole('button', { name: 'Go to line 1, column 10' }))
+    const ta = screen.getByLabelText('Expression') as HTMLTextAreaElement
+    expect(ta).toHaveFocus()
+    expect(ta.selectionStart).toBe(9)
+  })
+
+  it('checks local rules before sending, then creates and opens the rule', async () => {
+    const created = rule({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR09', name: 'New one', priority: 7 })
+    const calls = installApi(routes({ 'POST /api/v1/rules': ok(created, 201), ['GET /api/v1/rules/' + created.id]: ok(created) }))
+    renderApp('/admin/rules/new')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Create rule' }))
+    expect(screen.getByText('Enter a name for the rule.')).toBeInTheDocument()
+    expect(screen.getByText('Enter the expression.')).toBeInTheDocument()
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+    await user.type(screen.getByLabelText('Name'), '  New one ')
+    await user.type(screen.getByLabelText('Expression'), 'true')
+    await user.clear(screen.getByLabelText('Priority'))
+    await user.type(screen.getByLabelText('Priority'), '7')
+    await user.click(screen.getByRole('button', { name: 'Create rule' }))
+    expect(await screen.findByRole('heading', { name: /New one/ })).toBeInTheDocument()
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ name: 'New one', expression: 'true', confirming: false, enabled: true, priority: 7 })
+    expect(screen.getByTestId('rule-notice')).toHaveTextContent('The rule was created.')
+  })
+
+  it('asks before creating a confirming rule, and explains the sensitive write', async () => {
+    const created = rule({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR09', name: 'Sure', confirming: true })
+    const calls = installApi(routes({ 'POST /api/v1/rules': ok(created, 201), ['GET /api/v1/rules/' + created.id]: ok(created) }))
+    renderApp('/admin/rules/new')
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Name'), 'Sure')
+    await user.type(screen.getByLabelText('Expression'), 'true')
+    await user.click(screen.getByLabelText(/^Confirming/))
+    expect(screen.getByText(/This change is sensitive/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Create rule' }))
+    const dlg = await screen.findByRole('alertdialog')
+    expect(dlg).toHaveTextContent('A description is never proof of a payment')
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+    await user.click(within(dlg).getByRole('button', { name: 'Make it confirming' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')!.body).toMatchObject({ confirming: true }))
+  })
+
+  it('names the root token when the server refuses a sensitive write', async () => {
+    installApi(routes({ 'POST /api/v1/rules': fail(403, 'root_token_required', 'needs the root token') }))
+    renderApp('/admin/rules/new')
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Name'), 'Sure')
+    await user.type(screen.getByLabelText('Expression'), 'true')
+    await user.click(screen.getByLabelText(/^Confirming/))
+    await user.click(screen.getByRole('button', { name: 'Create rule' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Make it confirming' }))
+    expect(await screen.findByText(/needs the root token; a session or an ordinary token is not enough/)).toBeInTheDocument()
+  })
+})
+
+describe('edit rule', () => {
+  it('sends only the changed members with the version it saw', async () => {
+    const calls = installApi(
+      routes({
+        [URL1]: ok(rule()),
+        ['PATCH /api/v1/rules/' + ID1]: ok(rule({ name: 'Streaming services', version: 2 })),
+        'GET /api/v1/rules': page([]),
+      }),
+    )
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    const save = await screen.findByRole('button', { name: 'Save changes' })
+    expect(save).toBeDisabled()
+    await user.clear(screen.getByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'Streaming services')
+    await user.click(save)
+    expect(await screen.findByTestId('rule-notice')).toHaveTextContent('Saved. The rule is at version 2.')
+    const patch = calls.find((c) => c.method === 'PATCH')!
+    expect(patch.body).toEqual({ name: 'Streaming services' })
+    expect(patch.headers['If-Match']).toBe('"1"')
+    expect(patch.headers['Content-Type']).toBe('application/merge-patch+json')
+    expect(screen.queryByText(/This change is sensitive/)).toBeNull()
+  })
+
+  it('warns before changing the expression of a confirming rule, and asks in the same dialog before sending it', async () => {
+    const calls = installApi(routes({ [URL1]: ok(rule({ confirming: true })), ['PATCH /api/v1/rules/' + ID1]: ok(rule({ confirming: true, expression: 'true', version: 2 })), 'GET /api/v1/rules': page([]) }))
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    const ta = await screen.findByLabelText('Expression')
+    await user.clear(ta)
+    await user.type(ta, 'true')
+    expect(screen.getByText(/This change is sensitive/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    const dlg = await screen.findByRole('alertdialog')
+    expect(dlg).toHaveTextContent('Change this confirming rule?')
+    expect(dlg).toHaveTextContent('A description is never proof of a payment')
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
+    await user.click(within(dlg).getByRole('button', { name: 'Save the change' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ expression: 'true' }))
+  })
+
+  it('asks before enabling a confirming rule, and not before an edit that is not sensitive', async () => {
+    const calls = installApi(
+      routes({ [URL1]: ok(rule({ confirming: true, enabled: false })), ['PATCH /api/v1/rules/' + ID1]: ok(rule({ confirming: true, enabled: true, version: 2 })), 'GET /api/v1/rules': page([]) }),
+    )
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.click(await screen.findByLabelText(/^Enabled/))
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save the change' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ enabled: true }))
+  })
+
+  it('renames a confirming rule without a dialog', async () => {
+    const calls = installApi(routes({ [URL1]: ok(rule({ confirming: true })), ['PATCH /api/v1/rules/' + ID1]: ok(rule({ confirming: true, name: 'New', version: 2 })), 'GET /api/v1/rules': page([]) }))
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    const name = await screen.findByLabelText('Name')
+    await user.clear(name)
+    await user.type(name, 'New')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ name: 'New' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('keeps the edits on a version conflict and loads the current version only on request', async () => {
+    let current = rule()
+    const calls = installApi(
+      routes({
+        [URL1]: () => ok(current),
+        ['PATCH /api/v1/rules/' + ID1]: () => {
+          current = rule({ name: 'Renamed elsewhere', version: 2 })
+          return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 2 } })
+        },
+      }),
+    )
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.clear(await screen.findByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'My edit')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    const box = await screen.findByTestId('conflict')
+    expect(box).toHaveTextContent('now at version 2')
+    expect(screen.getByLabelText('Name')).toHaveValue('My edit')
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1)
+    await user.click(within(box).getByRole('button', { name: /Load the current version/ }))
+    expect(screen.getByLabelText('Name')).toHaveValue('Renamed elsewhere')
+    expect(screen.queryByTestId('conflict')).toBeNull()
+  })
+
+  it('archives and unarchives with the version, and says what archiving does', async () => {
+    let r = rule()
+    const calls = installApi(
+      routes({
+        [URL1]: () => ok(r),
+        ['POST /api/v1/rules/' + ID1 + '/archive']: () => ok((r = rule({ archived: true, archived_at: now, version: 2 }))),
+        ['POST /api/v1/rules/' + ID1 + '/unarchive']: () => ok((r = rule({ version: 3 }))),
+        'GET /api/v1/rules': page([]),
+      }),
+    )
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Archive' }))
+    expect(await screen.findByTestId('rule-notice')).toHaveTextContent('no longer evaluated')
+    expect(calls.find((c) => c.path.endsWith('/archive'))!.headers['If-Match']).toBe('"1"')
+    await user.click(screen.getByRole('button', { name: 'Unarchive' }))
+    expect(await screen.findByTestId('rule-notice')).toHaveTextContent('active again')
+    expect(calls.find((c) => c.path.endsWith('/unarchive'))!.headers['If-Match']).toBe('"2"')
+  })
+
+  it('asks before unarchiving a confirming rule', async () => {
+    const archivedRule = rule({ confirming: true, archived: true, archived_at: now, version: 2 })
+    const calls = installApi(routes({ [URL1]: ok(archivedRule), ['POST /api/v1/rules/' + ID1 + '/unarchive']: ok(rule({ confirming: true, version: 3 })), 'GET /api/v1/rules': page([]) }))
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Unarchive' }))
+    const dlg = await screen.findByRole('alertdialog')
+    expect(dlg).toHaveTextContent('Unarchive this confirming rule?')
+    expect(calls.some((c) => c.path.endsWith('/unarchive'))).toBe(false)
+    await user.click(within(dlg).getByRole('button', { name: 'Unarchive the rule' }))
+    await waitFor(() => expect(calls.find((c) => c.path.endsWith('/unarchive'))!.headers['If-Match']).toBe('"2"'))
+  })
+
+  it('deletes only after a confirmation that names what stays', async () => {
+    const calls = installApi(routes({ [URL1]: ok(rule()), ['DELETE /api/v1/rules/' + ID1]: none(), 'GET /api/v1/rules': page([]) }))
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Delete' }))
+    const dlg = await screen.findByRole('alertdialog')
+    expect(dlg).toHaveTextContent('unattributed')
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+    await user.click(within(dlg).getByRole('button', { name: 'Delete rule' }))
+    expect(await screen.findByText('No rules yet')).toBeInTheDocument()
+    expect(calls.find((c) => c.method === 'DELETE')!.headers['If-Match']).toBe('"1"')
+    expect(screen.getByRole('heading', { name: 'Matching rules' })).toHaveFocus()
+  })
+
+  it('says so when the rule does not exist, and is read-only without rules:write', async () => {
+    installApi(routes({ [URL1]: fail(404, 'not_found', 'no rule') }))
+    renderApp('/admin/rules/' + ID1)
+    expect(await screen.findByRole('heading', { name: 'Rule not found' })).toBeInTheDocument()
+    vi.unstubAllGlobals()
+    installApi(routes({ [URL1]: ok(rule()) }, ['rules:read']))
+    renderApp('/admin/rules/' + ID1)
+    expect(await screen.findAllByText(/You can read this rule but not change it/)).not.toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Run on this pair' })).toBeDisabled()
+  })
+})
+
+describe('dry run', () => {
+  it('is off without rules:write: the sample fields and the button are disabled', async () => {
+    installApi(routes({ [URL1]: ok(rule()) }, [...ALL_GRANTS, 'rules:read']))
+    renderApp('/admin/rules/' + ID1)
+    const amount = await screen.findByLabelText('Amount')
+    expect(amount).toBeDisabled()
+    expect(screen.getByLabelText('Due date')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Run on this pair' })).toBeDisabled()
+    expect(screen.getByText(/needs the rules:write grant/)).toBeInTheDocument()
+  })
+
+  it('asks about the unsaved expression and the sample pair, and shows the answer in words', async () => {
+    let answer: unknown = { matched: true, error: null }
+    const calls = installApi(routes({ [URL1]: ok(rule()), 'POST /api/v1/rules/evaluate': () => ok(answer) }))
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.clear(await screen.findByLabelText('Expression'))
+    await user.type(screen.getByLabelText('Expression'), 'true')
+    await user.type(screen.getByLabelText('Amount'), '12.50')
+    await user.type(screen.getByLabelText('Description'), 'NETFLIX')
+    await user.type(screen.getByLabelText('Commitment name'), 'Streaming')
+    await user.click(screen.getByRole('button', { name: 'Run on this pair' }))
+    expect(await screen.findByTestId('dry-run-result')).toHaveTextContent('This rule would suggest this pair.')
+    const body = calls.find((c) => c.path.endsWith('/evaluate'))!.body as { expression: string; transaction: Record<string, string>; occurrence: Record<string, string> }
+    expect(body.expression).toBe('true')
+    expect(body.transaction).toMatchObject({ amount: '12.50', description: 'NETFLIX', status: 'booked' })
+    expect(body.occurrence.commitment).toBe('Streaming')
+    answer = { matched: false, error: null }
+    await user.click(screen.getByRole('button', { name: 'Run on this pair' }))
+    await waitFor(() => expect(screen.getByTestId('dry-run-result')).toHaveTextContent('does not match this pair'))
+    answer = { matched: false, error: 'decimal_cmp: the first argument is not a decimal amount' }
+    await user.click(screen.getByRole('button', { name: 'Run on this pair' }))
+    await waitFor(() => expect(screen.getByTestId('dry-run-result')).toHaveTextContent('Could not be judged for this pair: decimal_cmp'))
+  })
+
+  it('puts a compile error of the dry run beside the expression, and checks an expression on its own', async () => {
+    installApi(
+      routes({
+        [URL1]: ok(rule()),
+        'POST /api/v1/rules/evaluate': (req) =>
+          (req.body as { expression: string }).expression === 'true' ? ok({ matched: false, error: null }) : fail(400, 'validation_failed', 'invalid', { errors: [{ field: 'expression', message: 'function len is not allowed (line 1, column 1)' }] }),
+      }),
+    )
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    const ta = await screen.findByLabelText('Expression')
+    await user.clear(ta)
+    await user.type(ta, 'len(x)')
+    await user.click(screen.getByRole('button', { name: 'Run on this pair' }))
+    expect(await screen.findByText('function len is not allowed (line 1, column 1)')).toBeInTheDocument()
+    expect(screen.queryByTestId('dry-run-result')).toBeNull()
+    await user.clear(ta)
+    await user.type(ta, 'true')
+    await user.click(screen.getByRole('button', { name: 'Check that it compiles' }))
+    expect(await screen.findByTestId('expression-ok')).toHaveTextContent('That says nothing about which pairs it matches')
+    expect(screen.queryByText(/function len is not allowed/)).toBeNull()
+  })
+})

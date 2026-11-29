@@ -1,0 +1,9 @@
+{
+  "id": "resp_test_004",
+  "status": "incomplete",
+  "model": "gpt-test",
+  "incomplete_details": {
+    "reason": "max_output_tokens"
+  },
+  "output": []
+}

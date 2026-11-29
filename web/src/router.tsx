@@ -1,0 +1,259 @@
+import {
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  redirect,
+  Link,
+} from '@tanstack/react-router'
+import type { QueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { AppShell } from '@/components/app-shell'
+import { DesignPage } from '@/routes-design'
+import { MonthPage } from '@/features/month/month-page'
+import { MatchesPage } from '@/features/matches/matches-page'
+import { SuggestionsPage } from '@/features/decisions/suggestions-page'
+import { isMonth, monthOf } from '@/features/month/month'
+import { OutlookPage } from '@/features/outlook/outlook-page'
+import { CommitmentsPage } from '@/features/organisation/commitments-page'
+import { EditCommitmentPage, NewCommitmentPage } from '@/features/commitments/commitment-pages'
+import { OrganisationPage } from '@/features/organisation/organisation-page'
+import { MerchantsPage } from '@/features/merchants/merchants-page'
+import { MerchantDetailPage } from '@/features/merchants/merchant-detail'
+import { RatesPage } from '@/features/rates/rates-page'
+import { RulesPage } from '@/features/rules/rules-page'
+import { EditRulePage, NewRulePage } from '@/features/rules/rule-pages'
+import { DecisionSettingsPage } from '@/features/decision-settings/decision-settings-page'
+import { RequireSession, useBankReturn } from '@/features/auth/require-session'
+import { SignInPage } from '@/features/auth/sign-in'
+import { SecurityPage } from '@/features/account/security'
+import { SessionsPage } from '@/features/account/sessions'
+import { MyTokensPage } from '@/features/tokens/my-tokens'
+import { AdminTokensPage } from '@/features/tokens/admin-tokens'
+import { UsersPage } from '@/features/admin/users'
+import { RolesPage } from '@/features/admin/roles'
+import { SettingsIndexPage, DeploymentSettingsPage } from '@/features/settings/settings-pages'
+import { SettingsGroupPage } from '@/features/settings/group-page'
+import { BankApplicationsPage } from '@/features/bank-applications/bank-applications-page'
+import { ConnectionsPage } from '@/features/banking/connections-page'
+import { ConsentCallbackPage } from '@/features/banking/callback-page'
+import { AccountsPage } from '@/features/bank-data/accounts-page'
+import { AccountDetailPage } from '@/features/bank-data/account-detail'
+import { TransactionsPage } from '@/features/bank-data/transactions-page'
+import { TransactionDetailPage } from '@/features/bank-data/transaction-detail'
+import { isIsoDate } from '@/lib/format'
+import type { TxSearch } from '@/features/bank-data/types'
+
+export interface RouterContext {
+  queryClient: QueryClient
+}
+
+function NotFound() {
+  return (
+    <section className="space-y-3">
+      <h1 className="text-2xl font-semibold">Page not found</h1>
+      <p className="text-muted-foreground">This address does not match any page in Ledger.</p>
+      <Button asChild>
+        <Link to="/month">Go to the monthly view</Link>
+      </Button>
+    </section>
+  )
+}
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: AppShell,
+  notFoundComponent: NotFound,
+})
+
+const signInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/sign-in',
+  validateSearch: (s: Record<string, unknown>): { redirect?: string; oidc_error?: string; recovery_error?: string; notice?: string } => ({
+    redirect: typeof s.redirect === 'string' ? s.redirect : undefined,
+    notice: s.notice === 'bank_incomplete' ? s.notice : undefined,
+    oidc_error: typeof s.oidc_error === 'string' ? s.oidc_error : undefined,
+    recovery_error: typeof s.recovery_error === 'string' ? s.recovery_error : undefined,
+  }),
+  component: function SignIn() {
+    const s = signInRoute.useSearch()
+    return <SignInPage redirect={s.redirect} oidcError={s.oidc_error} recoveryError={s.recovery_error} notice={s.notice} />
+  },
+})
+const designRoute = createRoute({ getParentRoute: () => rootRoute, path: '/design', component: DesignPage })
+
+// Everything below needs a session.
+const appRoute = createRoute({ getParentRoute: () => rootRoute, id: 'app', component: RequireSession })
+const child = <P extends string>(path: P, component: () => React.JSX.Element) =>
+  createRoute({ getParentRoute: () => appRoute, path, component })
+
+// The landing page is the monthly view: "/" leads straight to it (the current month).
+const indexRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/',
+  beforeLoad: () => {
+    throw redirect({ to: '/month', replace: true })
+  },
+})
+
+// The month comes from the address (?month=YYYY-MM); without a valid one it is the current month in the browser's zone (limitation: the server's reporting zone may differ near a month boundary).
+const monthRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/month',
+  validateSearch: (s: Record<string, unknown>): { month?: string } => (isMonth(s.month) ? { month: s.month } : {}),
+  component: function MonthRoute() {
+    const { month } = monthRoute.useSearch()
+    return <MonthPage month={month ?? monthOf(new Date())} />
+  },
+})
+
+// Bank connections (B4). The callback is where a bank sends the user back after consent: its address carries a
+// single-use state and code, which the page uses once and removes from the address.
+const connectionsRoute = createRoute({ getParentRoute: () => appRoute, path: '/connections', component: ConnectionsPage })
+const connectionsCallbackRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/connections/callback',
+  validateSearch: (s: Record<string, unknown>): { state?: string; code?: string; error?: string } => ({
+    state: typeof s.state === 'string' ? s.state : undefined,
+    code: typeof s.code === 'string' ? s.code : undefined,
+    error: typeof s.error === 'string' ? s.error : undefined,
+  }),
+  component: function ConsentCallback() {
+    return <ConsentCallbackPage redirect={useBankReturn(connectionsCallbackRoute.useSearch())} />
+  },
+})
+
+// Imported accounts and transactions (TXN-UI, ADR-0081 and ADR-0082). The transaction filters live in the address.
+const oneOf = <T extends string>(v: unknown, allowed: readonly T[]): T | undefined => (typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : undefined)
+const accountDetailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/accounts/$id',
+  component: function AccountDetailRoute() {
+    return <AccountDetailPage id={accountDetailRoute.useParams().id} />
+  },
+})
+const transactionsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/transactions',
+  validateSearch: (s: Record<string, unknown>): TxSearch => ({
+    ...(typeof s.account === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.account) ? { account: s.account } : {}),
+    ...(typeof s.from === 'string' && isIsoDate(s.from) ? { from: s.from } : {}),
+    ...(typeof s.to === 'string' && isIsoDate(s.to) ? { to: s.to } : {}),
+    ...(oneOf(s.status, ['booked', 'pending'] as const) ? { status: oneOf(s.status, ['booked', 'pending'] as const) } : {}),
+    ...(oneOf(s.reported, ['yes', 'no'] as const) ? { reported: oneOf(s.reported, ['yes', 'no'] as const) } : {}),
+    ...(oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) ? { match: oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) } : {}),
+    ...(s.order === 'oldest' ? { order: 'oldest' as const } : {}),
+  }),
+  component: function TransactionsRoute() {
+    return <TransactionsPage search={transactionsRoute.useSearch()} />
+  },
+})
+const transactionDetailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/transactions/$id',
+  component: function TransactionDetailRoute() {
+    return <TransactionDetailPage id={transactionDetailRoute.useParams().id} />
+  },
+})
+
+// The outlook (FX3): ?through=YYYY-MM and ?currency=XXX are optional; the server defaults them. ?bucket=<id> slices it by a bucket (O3).
+const outlookRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/outlook',
+  validateSearch: (s: Record<string, unknown>): { through?: string; currency?: string; bucket?: string } => ({
+    ...(isMonth(s.through) ? { through: s.through } : {}),
+    ...(typeof s.currency === 'string' && /^[A-Z]{3}$/.test(s.currency) ? { currency: s.currency } : {}),
+    ...(typeof s.bucket === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.bucket) ? { bucket: s.bucket } : {}),
+  }),
+  component: function OutlookRoute() {
+    const { through, currency, bucket } = outlookRoute.useSearch()
+    return <OutlookPage through={through} currency={currency} bucket={bucket} />
+  },
+})
+
+// Merchant records (E3): /merchants lists them, /merchants/<id> is one record.
+const merchantRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/merchants/$id',
+  component: function MerchantRoute() {
+    return <MerchantDetailPage id={merchantRoute.useParams().id} />
+  },
+})
+
+// Commitments (CM-UI): /commitments/new creates one, /commitments/$id edits, ends or deletes it. "new" is a static segment, so it wins over $id.
+const commitmentNewRoute = createRoute({ getParentRoute: () => appRoute, path: '/commitments/new', component: NewCommitmentPage })
+const commitmentEditRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/commitments/$id',
+  validateSearch: (s: Record<string, unknown>): { created?: boolean } => (s.created === true || s.created === 'true' ? { created: true } : {}),
+  component: function EditRoute() {
+    const { id } = commitmentEditRoute.useParams()
+    return <EditCommitmentPage id={id} created={commitmentEditRoute.useSearch().created} />
+  },
+})
+
+// Runtime settings (S11): /admin/settings lists the groups, /admin/settings/deployment is the read-only configuration view ("deployment" is a static segment, so it wins over $group).
+const settingsGroupRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/admin/settings/$group',
+  component: function SettingsGroupRoute() {
+    return <SettingsGroupPage name={settingsGroupRoute.useParams().group} />
+  },
+})
+
+// Matching rules (X2c): /admin/rules lists them, /admin/rules/new creates one, /admin/rules/$id edits, archives or deletes it ("new" is static, so it wins over $id).
+const ruleEditRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/admin/rules/$id',
+  validateSearch: (s: Record<string, unknown>): { created?: boolean } => (s.created === true || s.created === 'true' ? { created: true } : {}),
+  component: function RuleEditRoute() {
+    return <EditRulePage id={ruleEditRoute.useParams().id} created={ruleEditRoute.useSearch().created} />
+  },
+})
+
+const routeTree = rootRoute.addChildren([
+  signInRoute,
+  designRoute,
+  appRoute.addChildren([
+    indexRoute,
+    monthRoute,
+    child('/matches', MatchesPage),
+    child('/suggestions', SuggestionsPage),
+    connectionsRoute,
+    connectionsCallbackRoute,
+    child('/accounts', AccountsPage),
+    accountDetailRoute,
+    transactionsRoute,
+    transactionDetailRoute,
+    outlookRoute,
+    child('/merchants', MerchantsPage),
+    merchantRoute,
+    child('/rates', RatesPage),
+    child('/settings/decisions', DecisionSettingsPage),
+    child('/organisation', OrganisationPage),
+    child('/commitments', CommitmentsPage),
+    commitmentNewRoute,
+    commitmentEditRoute,
+    child('/account/security', SecurityPage),
+    child('/account/sessions', SessionsPage),
+    child('/account/tokens', MyTokensPage),
+    child('/admin/users', UsersPage),
+    child('/admin/roles', RolesPage),
+    child('/admin/tokens', AdminTokensPage),
+    child('/admin/settings', SettingsIndexPage),
+    child('/admin/settings/deployment', DeploymentSettingsPage),
+    child('/admin/bank-applications', BankApplicationsPage),
+    settingsGroupRoute,
+    child('/admin/rules', RulesPage),
+    child('/admin/rules/new', NewRulePage),
+    ruleEditRoute,
+  ]),
+])
+
+export function makeRouter(context: RouterContext, history?: Parameters<typeof createRouter>[0]['history']) {
+  return createRouter({ routeTree, context, history, defaultPreload: 'intent' })
+}
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: ReturnType<typeof makeRouter>
+  }
+}

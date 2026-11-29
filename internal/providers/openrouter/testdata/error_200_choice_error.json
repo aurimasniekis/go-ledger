@@ -1,0 +1,1 @@
+{"id":"gen-3","model":"m","choices":[{"index":0,"finish_reason":"error","error":{"code":500,"message":"x"},"message":{"role":"assistant","content":""}}]}

@@ -1,0 +1,111 @@
+// Shapes of GET /api/v1/occurrences/summary (OpenAPI MonthSummary). Amounts are
+// decimal strings with their currency: the UI displays them and never does
+// arithmetic on them (ADR-0005).
+
+import type { DeferralPlan } from '@/features/deferrals/types'
+
+export interface Money {
+  amount: string
+  currency: string
+}
+
+export type PaymentStatus = 'paid' | 'partially_paid' | 'upcoming' | 'due' | 'overdue' | 'not_recorded' | 'cancelled'
+
+export interface PaymentState {
+  status: PaymentStatus
+  derived_status: PaymentStatus
+  timing: PaymentStatus | null
+  paid_amount: Money
+  outstanding_amount: Money
+  overpaid_amount: Money
+  /** How far a bank payment confirmed within the commitment's match tolerance fell short (D39 5a); zero otherwise. */
+  shortfall_amount: Money
+  unconverted_currencies: string[]
+  evidence_count: number
+  /** Manual payment records and confirmed bank matches; they add up to evidence_count. */
+  manual_evidence_count: number
+  bank_evidence_count: number
+  /** Bank evidence whose bank transaction was purged (ADR-0082): it still counts, kept as a snapshot. */
+  purged_evidence_count?: number
+  /** When the bank evidence was last purged (UTC); null when none. */
+  evidence_purged_at?: string | null
+  grace_until: string | null
+  within_grace: boolean
+  /** What the user recorded about grace for an overdue occurrence; null when not overdue. */
+  leeway: 'not_recorded' | 'unknown' | 'none' | 'period' | 'deadline' | null
+  override: {
+    status: 'paid' | 'unpaid'
+    reason: string
+    set_at: string
+    applied: boolean
+  } | null
+}
+
+export interface MonthItem {
+  id: string
+  commitment_id: string
+  commitment_name: string
+  month: string
+  due_date: string
+  amount: Money
+  version: number
+  payment: PaymentState
+  /** The occurrence's active deferral plan (ADR-0050); null when it has none. It never changes the payment state beside it. */
+  deferral?: DeferralPlan | null
+}
+
+export interface MonthTotals {
+  currency: string
+  due: Money
+  paid: Money
+  outstanding: Money
+  overdue: Money
+  overpaid: Money
+  occurrence_count: number
+  overdue_count: number
+  unconverted_evidence_count: number
+  /** What is planned to be paid this month: outstanding − deferred_out + carried_in + adjustments (ADR-0050). Absent from older servers. */
+  planned?: Money
+  /** The part of outstanding whose plan falls in a later month. */
+  deferred_out?: Money
+  /** Outstanding of earlier months' occurrences planned into this month. */
+  carried_in?: Money
+  /** Fees and charges still planned this month (not removed, not marked paid). */
+  adjustments?: Money
+}
+
+export interface MonthSummary {
+  month: string
+  as_of: string
+  items: MonthItem[]
+  /** Occurrences of earlier months whose active plan falls in this month; they keep their own month and due date. */
+  carried_in?: MonthItem[]
+  totals: MonthTotals[]
+  /** Set when a category or label filter restricted the month: the items and totals cover only the matching commitments. */
+  filter?: { category_ids: string[]; label_ids: string[]; note: string } | null
+  freshness: {
+    computed_at: string
+    occurrences_changed_at: string | null
+    bank: MonthBankFreshness
+  }
+}
+
+/** What the month view knows about bank data; `available` is true whenever a connection exists, whatever its state. */
+export interface MonthBankFreshness {
+  available: boolean
+  connections: number
+  state: 'none' | 'unknown' | 'fresh' | 'stale' | 'never_refreshed' | 'failed' | 'disconnected' | 'reconnect_required'
+  last_success_at: string | null
+  note: string
+}
+
+export interface ManualPayment {
+  id: string
+  occurrence_id: string
+  amount: Money
+  paid_on: string
+  note?: string | null
+  version: number
+  /** The confirmed bank match that replaced this record (D45, ADR-0049): kept and listed, but it no longer counts. Null when none. */
+  replaced_by_match_id?: string | null
+}
