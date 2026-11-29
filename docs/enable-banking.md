@@ -36,6 +36,8 @@ connection; that display **arrives with B4**.
 
 Changing an application's Ledger name (`name`) orphans the connections recorded under the old name.
 
+A stored application can share its name with a configured one (stored before the configuration defined that name). While the configured one is in place, the stored application with that name is shown as failed with `name_conflict` at every rebuild (startup included) and is left out of the registry; the connections under that name use the configured one. `Get` answers with the configured view, while `List` returns both rows. Update, rename, disable and delete of the stored application are refused as pinned. When the configuration is later changed to remove the configured one, the stored application is built at the next rebuild and takes those connections without the check that applies to a create or rename, whatever its mode and environment. There is currently no way to retire it first: remove the configured one, then disable or delete the stored application straight away (scheduled refreshes can use it in between). Task S7c (in progress) changes this (ADR-0066, bank applications).
+
 ## Set up the Enable Banking side (a person does this)
 
 These steps happen in the Enable Banking Control Panel and at the banks. Ledger cannot do them, and no credentials

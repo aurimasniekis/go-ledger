@@ -274,6 +274,24 @@ describe('decision settings page', () => {
     expect(cat.queryByTestId('fallback-check')).toBeNull()
   })
 
+  it('shows no fields, not an unknown state, when the main route reports an empty list', async () => {
+    installApi(
+      routes({
+        'GET /api/v1/decision-tasks/categorisation': ok(
+          task({ enabled: true, provider: 'openrouter', model: 'm-1', fields: [], effective_fields: [], effective_fields_by_route: [{ route: 'openrouter:m-1', fields: [] }] }),
+        ),
+        'GET /api/v1/decision-consents': ok({ items: [consent()], next_cursor: null }),
+      }),
+    )
+    renderApp('/settings/decisions')
+    const cat = await card('categorisation')
+    const summary = await cat.findByTestId('send-summary')
+    expect(summary).not.toHaveTextContent('Fields sent: unknown')
+    expect(summary).not.toHaveAttribute('role', 'status')
+    expect(cat.getByTestId('effective-fields')).toHaveTextContent('no fields')
+    expect(summary).toHaveTextContent('openrouter:m-1')
+  })
+
   it('shows the API-reported fields for the main route and each fallback, checked against each consent', async () => {
     installApi(
       routes({
