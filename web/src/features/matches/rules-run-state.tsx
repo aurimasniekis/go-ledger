@@ -41,6 +41,14 @@ export function RulesRunState({ showUnknown }: { showUnknown?: boolean }) {
       </p>
     ) : null
   }
+  if (q.data.failed) {
+    // A failed run says nothing about the rules: never read it as "every rule was evaluated".
+    return (
+      <p role="status" className="text-sm" data-testid="rules-run-failed">
+        <StatusBadge status="stale" label="Run failed" /> The last matching run{q.data.at ? ` (${new Date(q.data.at).toLocaleString()})` : ''} failed before it finished, so it is not known whether every rule was evaluated. Nothing it did not finish was changed; the next run (one follows each bank refresh) decides again.
+      </p>
+    )
+  }
   if (!q.data.ran || !q.data.run) {
     return showUnknown ? (
       <p role="status" className="text-sm text-muted-foreground" data-testid="rules-run-unknown">

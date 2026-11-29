@@ -83,8 +83,14 @@ const (
 // LastRun is the outcome of the engine's latest finished run since the
 // process started (X2d). Ran is false before the first one: the state is then
 // unknown, not "complete".
+//
+// Failed is true when the run ended with an error (reading the data, loading
+// the rules or applying the plan): At is then when it failed, and Result must
+// not be read as the state of the rules (counts are only what was done before
+// the failure). A later successful run clears it.
 type LastRun struct {
 	Ran    bool
+	Failed bool
 	At     time.Time
 	Result Result
 }
@@ -97,10 +103,13 @@ func (e *Engine) Latest() LastRun {
 	return e.last
 }
 
-func (e *Engine) record(res Result) {
+func (e *Engine) record(res Result, failed bool) {
 	e.lastMu.Lock()
 	defer e.lastMu.Unlock()
-	e.last = LastRun{Ran: true, At: e.o.Now().UTC(), Result: res}
+	if res.RulesIncompleteReasons == nil {
+		res.RulesIncompleteReasons = []string{}
+	}
+	e.last = LastRun{Ran: true, Failed: failed, At: e.o.Now().UTC(), Result: res}
 }
 
 // Changed reports whether the run wrote anything.
@@ -180,6 +189,7 @@ const RunTargetType = "payment_matching"
 // database ends the run with what was done so far.
 func (e *Engine) Run(ctx context.Context) (Result, error) {
 	res, groups, err := e.run(ctx)
+	e.record(res, err != nil)
 	// After the lock is released and every write is made: the optional
 	// assist runs in the background.
 	e.startAssist(groups)
@@ -233,7 +243,6 @@ func (e *Engine) runLocked(ctx context.Context, groups *[]assistGroup) (Result, 
 		res.RulesIncompleteReasons = append(res.RulesIncompleteReasons, ReasonRulesSkipped)
 	}
 	res.RulesIncomplete = len(res.RulesIncompleteReasons) > 0
-	defer func() { e.record(res) }()
 	created := map[banking.TransactionID][]assistItem{}
 	var order []banking.TransactionID
 	for _, a := range actions {
@@ -315,7 +324,7 @@ func (e *Engine) Request(ctx context.Context, actor audit.Actor) (Result, error)
 	if e.o.Recorder != nil {
 		ev := audit.Event{Action: audit.PaymentMatchingRun, Actor: actor, TargetType: RunTargetType, TargetID: "run", At: e.o.Now().UTC(),
 			Details: map[string]string{"confirmed": strconv.Itoa(res.Confirmed), "suggested": strconv.Itoa(res.Suggested),
-				"dropped": strconv.Itoa(res.Dropped), "skipped": strconv.Itoa(res.Skipped)}}
+				"dropped": strconv.Itoa(res.Dropped), "skipped": strconv.Itoa(res.Skipped), "rules_incomplete": strconv.FormatBool(res.RulesIncomplete)}}
 		if err := e.o.Recorder.Record(ctx, ev); err != nil {
 			return res, err
 		}

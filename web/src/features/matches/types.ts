@@ -103,6 +103,8 @@ export type RulesIncompleteReason = 'evaluation_budget' | 'time_limit' | 'cancel
 /** GET /payment-matching/runs/latest: ran is false before the first run since the server started (unknown, not complete). */
 export interface LatestMatchingRun {
   ran: boolean
+  /** True when the latest run ended with an error: `at` is when it failed and `run` is null (its rule state is not known). */
+  failed: boolean
   at: string | null
   run: MatchingRunResult | null
 }

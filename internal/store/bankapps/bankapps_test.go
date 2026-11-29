@@ -359,14 +359,20 @@ func TestByIDReadDifferingAndDelete(t *testing.T) {
 		return []audit.Event{{Action: dom.ActionDeleted, Actor: audit.System, Details: map[string]string{"name": cur.Name, "mode": string(cur.Mode)}}}, nil
 	}
 	var vc *resource.VersionConflictError
-	if err := st.DeleteByID(ctx, idA, 4, del); !errors.As(err, &vc) {
+	if err := st.DeleteByID(ctx, idA, 4, "app", "production", del); !errors.As(err, &vc) {
 		t.Errorf("stale version: %v", err)
 	}
-	if err := st.DeleteByID(ctx, idB, 1, del); !errors.Is(err, resource.ErrNotFound) {
+	if err := st.DeleteByID(ctx, idB, 1, "app", "production", del); !errors.Is(err, resource.ErrNotFound) {
 		t.Errorf("unknown id: %v", err)
 	}
-	// Connections record the name, and the delete by id still goes through.
-	if err := st.DeleteByID(ctx, idA, 1, del); err != nil {
+	// A slot of another mode: the connections recording the row's own mode
+	// and environment are the row's, so the delete refuses (C-S7d).
+	if err := st.DeleteByID(ctx, idA, 1, "developer", "production", del); !errors.Is(err, dom.ErrInUse) {
+		t.Errorf("row's own connections: %v", err)
+	}
+	// Same mode and environment as the slot: ownership is ambiguous, so the
+	// delete goes through although connections record the name.
+	if err := st.DeleteByID(ctx, idA, 1, "app", "production", del); err != nil {
 		t.Fatalf("DeleteByID: %v", err)
 	}
 	if n := scalar(t, db, "SELECT count(*) FROM integration_secrets WHERE owner_key = ?", idA); n != "0" {

@@ -215,12 +215,45 @@ describe('edit rule', () => {
     expect(screen.queryByText(/This change is sensitive/)).toBeNull()
   })
 
-  it('warns before changing the expression of a confirming rule', async () => {
-    installApi(routes({ [URL1]: ok(rule({ confirming: true })) }))
+  it('warns before changing the expression of a confirming rule, and asks in the same dialog before sending it', async () => {
+    const calls = installApi(routes({ [URL1]: ok(rule({ confirming: true })), ['PATCH /api/v1/rules/' + ID1]: ok(rule({ confirming: true, expression: 'true', version: 2 })), 'GET /api/v1/rules': page([]) }))
     renderApp('/admin/rules/' + ID1)
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText('Expression'), ' and true')
+    const ta = await screen.findByLabelText('Expression')
+    await user.clear(ta)
+    await user.type(ta, 'true')
     expect(screen.getByText(/This change is sensitive/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    const dlg = await screen.findByRole('alertdialog')
+    expect(dlg).toHaveTextContent('Change this confirming rule?')
+    expect(dlg).toHaveTextContent('A description is never proof of a payment')
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
+    await user.click(within(dlg).getByRole('button', { name: 'Save the change' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ expression: 'true' }))
+  })
+
+  it('asks before enabling a confirming rule, and not before an edit that is not sensitive', async () => {
+    const calls = installApi(
+      routes({ [URL1]: ok(rule({ confirming: true, enabled: false })), ['PATCH /api/v1/rules/' + ID1]: ok(rule({ confirming: true, enabled: true, version: 2 })), 'GET /api/v1/rules': page([]) }),
+    )
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.click(await screen.findByLabelText(/^Enabled/))
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save the change' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ enabled: true }))
+  })
+
+  it('renames a confirming rule without a dialog', async () => {
+    const calls = installApi(routes({ [URL1]: ok(rule({ confirming: true })), ['PATCH /api/v1/rules/' + ID1]: ok(rule({ confirming: true, name: 'New', version: 2 })), 'GET /api/v1/rules': page([]) }))
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    const name = await screen.findByLabelText('Name')
+    await user.clear(name)
+    await user.type(name, 'New')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ name: 'New' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
   it('keeps the edits on a version conflict and loads the current version only on request', async () => {
@@ -268,6 +301,19 @@ describe('edit rule', () => {
     expect(calls.find((c) => c.path.endsWith('/unarchive'))!.headers['If-Match']).toBe('"2"')
   })
 
+  it('asks before unarchiving a confirming rule', async () => {
+    const archivedRule = rule({ confirming: true, archived: true, archived_at: now, version: 2 })
+    const calls = installApi(routes({ [URL1]: ok(archivedRule), ['POST /api/v1/rules/' + ID1 + '/unarchive']: ok(rule({ confirming: true, version: 3 })), 'GET /api/v1/rules': page([]) }))
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Unarchive' }))
+    const dlg = await screen.findByRole('alertdialog')
+    expect(dlg).toHaveTextContent('Unarchive this confirming rule?')
+    expect(calls.some((c) => c.path.endsWith('/unarchive'))).toBe(false)
+    await user.click(within(dlg).getByRole('button', { name: 'Unarchive the rule' }))
+    await waitFor(() => expect(calls.find((c) => c.path.endsWith('/unarchive'))!.headers['If-Match']).toBe('"2"'))
+  })
+
   it('deletes only after a confirmation that names what stays', async () => {
     const calls = installApi(routes({ [URL1]: ok(rule()), ['DELETE /api/v1/rules/' + ID1]: none(), 'GET /api/v1/rules': page([]) }))
     renderApp('/admin/rules/' + ID1)
@@ -297,6 +343,16 @@ describe('edit rule', () => {
 })
 
 describe('dry run', () => {
+  it('is off without rules:write: the sample fields and the button are disabled', async () => {
+    installApi(routes({ [URL1]: ok(rule()) }, [...ALL_GRANTS, 'rules:read']))
+    renderApp('/admin/rules/' + ID1)
+    const amount = await screen.findByLabelText('Amount')
+    expect(amount).toBeDisabled()
+    expect(screen.getByLabelText('Due date')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Run on this pair' })).toBeDisabled()
+    expect(screen.getByText(/needs the rules:write grant/)).toBeInTheDocument()
+  })
+
   it('asks about the unsaved expression and the sample pair, and shows the answer in words', async () => {
     let answer: unknown = { matched: true, error: null }
     const calls = installApi(routes({ [URL1]: ok(rule()), 'POST /api/v1/rules/evaluate': () => ok(answer) }))
@@ -339,7 +395,7 @@ describe('dry run', () => {
     expect(screen.queryByTestId('dry-run-result')).toBeNull()
     await user.clear(ta)
     await user.type(ta, 'true')
-    await user.click(screen.getByRole('button', { name: 'Check the expression' }))
+    await user.click(screen.getByRole('button', { name: 'Check that it compiles' }))
     expect(await screen.findByTestId('expression-ok')).toHaveTextContent('That says nothing about which pairs it matches')
     expect(screen.queryByText(/function len is not allowed/)).toBeNull()
   })

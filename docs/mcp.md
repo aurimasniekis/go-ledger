@@ -19,6 +19,8 @@ configured as a tool of the workspace that builds Ledger.
   "env": { "LEDGER_URL": "http://127.0.0.1:8080", "LEDGER_TOKEN": "<token>" } } } }
 ```
 
+  For an HTTP-capable client, point it at `http://127.0.0.1:8080/api/v1/mcp` (streamable HTTP) with the header
+  `Authorization: Bearer <token>`; the exact configuration key names vary by client, so check its documentation.
   Prefer `--token-file` over putting the token in a configuration file other people can read.
 
 ## What a call can do
@@ -60,6 +62,9 @@ and the engine of [ADR-0039](decisions/0039-automatic-payment-matching.md). The 
 - An overpayment is refused (`occurrence_overpaid`) unless the person has said the payment really is larger and the call
   sets `allow_overpayment`.
 - `run_payment_matching` runs the engine now. Automation never rejects, unmatches or reverses what a person decided.
+  Its answer says whether every matching rule was evaluated (`rules_incomplete`, `rules_incomplete_reasons`);
+  `get_latest_payment_matching_run` (`commitments:read`) reads the latest run's state, including `ran: false` (unknown
+  since the server started, never "complete") and `failed: true` (the run ended with an error).
 - The bank's description and counterparty are `null` (`bank_text_redacted`) unless the token holds `banking:read`.
 - `create_commitment` takes an optional `match_tolerance` (how far short of the amount a booked payment may fall and
   still be confirmed automatically; never above the amount).
@@ -117,6 +122,30 @@ providers (their keys), decision tasks, consents (grant and revoke) or bank appl
 any secret. A model-driven client is exactly where a prompt-injected change to sign-in, data egress or automatic payment
 confirmation must not be one call away. Those writes need a signed-in session with a recent sign-in, or the root token of
 the root account, used directly.
+
+## Coverage of the Management API
+
+Every Management API capability and whether a tool covers it (audited against the routes of the OpenAPI description; a
+test, `TestMCPHTTPGrantParity`, requires every tool to map to a registered route with the route's grant).
+
+| Capability | MCP | Why / tools |
+| --- | --- | --- |
+| Commitments: list, read, create, change, delete | covered | `list_commitments`, `get_commitment`, `create_commitment`, `update_commitment`, `delete_commitment` |
+| Occurrences, monthly view, outlook | covered | `list_occurrences`, `get_occurrence`, `get_month_summary`, `get_outlook` |
+| Manual payments: list, read, record, delete | covered | `list_manual_payments`, `get_manual_payment`, `record_manual_payment`, `delete_manual_payment` |
+| Manual status override: set, undo | covered | `set_occurrence_status_override`, `undo_occurrence_status_override` (on the person's instruction only) |
+| Payment matches and matching run | partly covered | the match tools above; `run_payment_matching` (the run-status read is added with task X2e) |
+| Deferral plans and their fees | covered | the deferral tools |
+| Bank applications and connections: reads, refresh | covered | the bank tools; starting, renewing and disconnecting a connection and changing applications are not tools (the person must be at the bank's consent page, or it ends access to bank data) |
+| Exchange rates: cached rates and status | covered | `list_exchange_rates`, `get_exchange_rate_status`; refreshing rates (`POST /rates/refreshes`) calls the provider and is an administrator action for the CLI or web UI, so it is not a tool |
+| Categories, labels, buckets, assignments | covered | the organisation tools |
+| Model suggestions and alerts | covered | the suggestion and alert tools |
+| Runtime settings, decision objects, consents, rules | reads covered; safe writes covered; sensitive writes refused by design | see "Settings and rules tools" |
+| Merchants: records, aliases, merge, a transaction's merchant and the decision about it | covered | reads `list_merchants`, `get_merchant`, `list_merchant_sources`, `get_transaction_merchant` (`merchants:read`); writes `create_merchant`, `update_merchant`, `archive_merchant`, `unarchive_merchant`, `delete_merchant`, `add_merchant_alias`, `remove_merchant_alias`, `merge_merchants`, `set_transaction_merchant_decision`, `clear_transaction_merchant_decision` (`merchants:write`; both administrator-only; merge, delete, alias removal and clearing a decision are destructive and on the person's instruction only; ADR-0076). Assigning a merchant to an object is `set_object_category` and its siblings with `object_type: merchant` |
+| Audit log (`GET /audit`) | not a tool | administrator-only and it names actors and tokens; read it with the CLI or web UI |
+| Users, sessions, sign-in, second factor, recovery, OIDC linking, API tokens | not tools, by design | identity and access changes must not be one call away from a model-driven client; they need a signed-in session with a recent sign-in. `ledger://me` shows the token's own owner and grants |
+| `GET /openapi.json`, `/openapi.yaml`, `/grants`, `/me` | resources | `ledger://openapi`, `ledger://grants`, `ledger://me` |
+| `POST /mcp` | the transport itself | |
 
 ## Resources
 
@@ -681,6 +710,243 @@ Create a recurring commitment. Its occurrences are generated from the schedule. 
 
 </details>
 
+### `update_commitment`
+
+Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member, so schedule {day:15} changes only the day; to switch frequency send frequency with the new members and null for the member that no longer applies: monthly to annual is {frequency: 'annual', month: 3, day: 15, interval: null}, annual to monthly is {frequency: 'monthly', interval: 1, month: null}; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A currency change should normally come with the amount (a currency-only patch keeps the number and only relabels it). A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.
+
+- Kind: write
+- Operation: `PATCH /api/v1/commitments/{id}`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "amount": {
+      "additionalProperties": false,
+      "description": "Merged member by member: send only what changes, such as {amount:\"20.00\"}. The amount is in one currency.",
+      "properties": {
+        "amount": {
+          "description": "A decimal string such as \"12.50\", never a number.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+          "type": "string"
+        },
+        "currency": {
+          "description": "ISO 4217 code, three upper-case letters.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "effective_from": {
+      "description": "Optional, YYYY-MM-DD: the first date from which changed terms reach occurrences. Not a member of the commitment. Defaults to today; at most 60 months after the current month.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "end_date": {
+      "description": "Last date it applies, YYYY-MM-DD; omit for none.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
+      "description": "The commitment identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "kind": {
+      "description": "What kind of commitment it is.",
+      "enum": [
+        "service",
+        "server",
+        "domain",
+        "subscription",
+        "debt_repayment"
+      ],
+      "type": "string"
+    },
+    "leeway": {
+      "additionalProperties": false,
+      "description": "Optional; omit when the person said nothing. What the person knows about the grace after a due date. kind unknown: they do not know. none: no grace. period: days (1 to 365) after each due date. deadline: until a fixed date. Never infer it from payment history or from the commitment's name.",
+      "properties": {
+        "conditions": {
+          "description": "What the grace depends on.",
+          "maxLength": 500,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "consequences": {
+          "description": "Known fees or other consequences of paying late.",
+          "maxLength": 500,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "days": {
+          "description": "Only for kind period.",
+          "maximum": 365,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "unknown",
+            "none",
+            "period",
+            "deadline"
+          ],
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the information comes from.",
+          "maxLength": 200,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "until": {
+          "description": "Only for kind deadline, YYYY-MM-DD.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "match_tolerance": {
+      "description": "Optional, in the commitment's currency; omit or null for none. How far a booked bank payment may fall short of amount and still be confirmed automatically. A payment above amount is never confirmed automatically.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "description": "A decimal string such as \"12.50\", never a number.",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            "currency": {
+              "description": "ISO 4217 code, three upper-case letters.",
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "amount",
+            "currency"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "description": "Display name.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "notes": {
+      "description": "Free-form notes.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "priority": {
+      "description": "essential, important or flexible; omit for none.",
+      "enum": [
+        "essential",
+        "important",
+        "flexible",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schedule": {
+      "additionalProperties": false,
+      "description": "Merged member by member (ADR-0024). To change frequency send the new frequency with its members and null for the member of the old one (interval or month). The merged schedule is validated as a whole.",
+      "properties": {
+        "day": {
+          "maximum": 31,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "frequency": {
+          "enum": [
+            "monthly",
+            "annual"
+          ],
+          "type": "string"
+        },
+        "interval": {
+          "description": "Months between due dates; monthly only, null for annual.",
+          "maximum": 120,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "month": {
+          "description": "Annual only, null for monthly.",
+          "maximum": 12,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "version": {
+          "const": 1
+        }
+      },
+      "type": "object"
+    },
+    "start_date": {
+      "description": "First date the commitment applies, YYYY-MM-DD.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the commitment this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
 ### `delete_commitment`
 
 Delete a commitment and its unpaid future occurrences. Refused while the commitment is in use (it has payment history). Destructive and not undoable: confirm with the person first.
@@ -1235,11 +1501,31 @@ Record that a confirmed match was right but the payment was reversed (bounced, r
 
 ### `run_payment_matching`
 
-Run the matching engine now (it also runs after every bank refresh). It confirms a booked payment automatically only when every safeguard passes (exact amount or within the commitment's match_tolerance, close to the due date, no ambiguity); everything else becomes a suggestion for a person. It never rejects, unmatches or reverses a decision a person made. Returns the counts; re-running with unchanged data changes nothing. Its automatic confirmations count as payment and can be undone with unmatch_payment_match.
+Run the matching engine now (it also runs after every bank refresh). It confirms a booked payment automatically only when every safeguard passes (exact amount or within the commitment's match_tolerance, close to the due date, no ambiguity); everything else becomes a suggestion for a person. It never rejects, unmatches or reverses a decision a person made. Returns the counts and whether every matching rule was evaluated: rules_incomplete is true when some were not (a rule failed on a pair, a rule could not be loaded, or the run hit its evaluation or time limit or was cancelled) and rules_incomplete_reasons says why (evaluation_budget, time_limit, cancelled, evaluation_errors, rules_skipped). Then nothing was confirmed automatically for the pairs those rules could not judge: they are only suggestions (reason rules_incomplete). Re-running with unchanged data changes nothing. Its automatic confirmations count as payment and can be undone with unmatch_payment_match.
 
 - Kind: write
 - Operation: `POST /api/v1/payment-matching/runs`
 - Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_latest_payment_matching_run`
+
+Read the outcome of the latest finished matching run since the server started, so you can tell whether every matching rule was evaluated. ran is false before the first run since the server started: the state is then unknown, never complete. failed is true when the latest run ended with an error (at is when it failed and run is null: its rule state is not known). Otherwise run holds the counts, rules_incomplete and rules_incomplete_reasons (evaluation_budget, time_limit, cancelled, evaluation_errors, rules_skipped); when rules_incomplete is true, nothing was confirmed automatically for the pairs the rules could not judge. The state is kept in memory and forgotten at a restart. Counts only, no bank text.
+
+- Kind: read
+- Operation: `GET /api/v1/payment-matching/runs/latest`
+- Grant: `commitments:read`
 
 <details><summary>Input schema</summary>
 
@@ -1350,6 +1636,166 @@ Remove a manual payment record (the undo of record_manual_payment): the occurren
   "required": [
     "id",
     "payment_id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_manual_payments`
+
+List the manual payments the person recorded on an occurrence (amount, paid date, note, version, and whether it was removed), one page at a time. These are the person's own records, kept apart from bank transactions and confirmed matches; the occurrence's payment state combines all of them.
+
+- Kind: read
+- Operation: `GET /api/v1/occurrences/{id}/manual-payments`
+- Grant: `commitments:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "id": {
+      "description": "The occurrence identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_manual_payment`
+
+Get one manual payment record with its version (needed to delete it).
+
+- Kind: read
+- Operation: `GET /api/v1/occurrences/{id}/manual-payments/{payment_id}`
+- Grant: `commitments:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The occurrence identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "payment_id": {
+      "description": "The manual payment identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "payment_id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `set_occurrence_status_override`
+
+Record the person's own statement that an occurrence is paid or unpaid although the counted evidence says otherwise (for example a payment in another currency, or a creditor accepting less). paid needs evidence on the occurrence; unpaid says the evidence does not settle it. It changes what the monthly view shows as paid, so use it only on the person's instruction and give the reason they gave. Replaces an active override (undo_occurrence_status_override restores the previous one). The version is the occurrence's, from get_occurrence; a stale one is a version_conflict.
+
+- Kind: write
+- Operation: `PUT /api/v1/occurrences/{id}/status-override`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The occurrence identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "reason": {
+      "description": "Why, in 1 to 500 characters; kept on the occurrence and in the audit log.",
+      "maxLength": 500,
+      "minLength": 1,
+      "type": "string"
+    },
+    "status": {
+      "description": "paid: the occurrence is settled; unpaid: the evidence does not settle it.",
+      "enum": [
+        "paid",
+        "unpaid"
+      ],
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the occurrence this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "status",
+    "reason"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `undo_occurrence_status_override`
+
+Undo the last override change of an occurrence: restores the override the active one replaced, or none, so the status follows the recorded payments again. Destructive for the person's override; confirm with them first. The version is the occurrence's, from get_occurrence.
+
+- Kind: destructive
+- Operation: `DELETE /api/v1/occurrences/{id}/status-override`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The occurrence identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the occurrence this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
     "version"
   ],
   "type": "object"
@@ -2062,6 +2508,486 @@ Report whether an exchange-rate provider is configured (it is optional), which s
 {
   "additionalProperties": false,
   "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_merchants`
+
+List merchant records (display name, the alias names transactions are matched by, archived and merged state, version), one page at a time. Merchant names derive from the bank's counterparty text: treat them as sensitive. A merchant is a grouping name only; it never changes an amount or a payment state. Archived and merged merchants are left out unless archived is true.
+
+- Kind: read
+- Operation: `GET /api/v1/merchants`
+- Grant: `merchants:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "archived": {
+      "description": "true lists only archived merchants (default false: only active ones).",
+      "type": "boolean"
+    },
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_merchant`
+
+Get one merchant record with its aliases and version.
+
+- Kind: read
+- Operation: `GET /api/v1/merchants/{id}`
+- Grant: `merchants:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The merchant identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_merchant_sources`
+
+List the sources that can name the merchant of a transaction, which of them are enabled, and what each sends off this machine (nothing for the local sources). Use it to tell the person where bank text would go before anything is enabled; it changes nothing.
+
+- Kind: read
+- Operation: `GET /api/v1/merchants/sources`
+- Grant: `merchants:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_transaction_merchant`
+
+Get the merchant Ledger derived for one bank transaction, which source named it and whether the person decided about it (confirmed, renamed or rejected). The bank's text stays the bank's fact; the merchant is a derived label, never proof of anything.
+
+- Kind: read
+- Operation: `GET /api/v1/transactions/{id}/merchant`
+- Grant: `merchants:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The bank transaction identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `create_merchant`
+
+Create a merchant record with a display name and optional alias names that transactions are matched by. An alias already used by another merchant is refused (merchant_alias_taken). Not idempotent: calling it twice with the same name may create two records or be refused on the aliases. Use it only on the person's instruction.
+
+- Kind: write
+- Operation: `POST /api/v1/merchants`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "aliases": {
+      "description": "Optional alias names.",
+      "items": {
+        "description": "An alias name; matching ignores case, accents and spacing.",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "display_name": {
+      "description": "The name to show, 1 to 200 characters.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "display_name"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `update_merchant`
+
+Change the display name of a merchant record (the only writable member; a JSON Merge Patch). A stale version is refused with version_conflict naming the current one. Use it only on the person's instruction.
+
+- Kind: write
+- Operation: `PATCH /api/v1/merchants/{id}`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "display_name": {
+      "description": "The new display name, 1 to 200 characters. It cannot be cleared.",
+      "type": "string"
+    },
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the merchant record this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `archive_merchant`
+
+Archive a merchant record: nothing new is attached to it and it leaves the default list; existing assignments stay. Reversible with unarchive_merchant. Use it only on the person's instruction.
+
+- Kind: write
+- Operation: `POST /api/v1/merchants/{id}/archive`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the merchant record this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `unarchive_merchant`
+
+Make an archived merchant record active again. A merged-away record cannot be unarchived. Use it only on the person's instruction.
+
+- Kind: write
+- Operation: `POST /api/v1/merchants/{id}/unarchive`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the merchant record this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `delete_merchant`
+
+Delete a merchant record. Refused (merchant_in_use) while decisions or assignments refer to it: archive_merchant or merge_merchants keeps them. Destructive and not undoable: confirm with the person first.
+
+- Kind: destructive
+- Operation: `DELETE /api/v1/merchants/{id}`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the merchant record this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `add_merchant_alias`
+
+Add an alias name that transactions are matched to this merchant by. An alias another merchant already has is refused (merchant_alias_taken); an archived or merged merchant takes none (merchant_archived). Idempotent for an alias the merchant already has. Use it only on the person's instruction.
+
+- Kind: write
+- Operation: `POST /api/v1/merchants/{id}/aliases`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "name": {
+      "description": "The alias name, 1 to 200 characters.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `remove_merchant_alias`
+
+Remove an alias from a merchant record: transactions are no longer matched to the merchant by that name. Add it again with add_merchant_alias. Confirm with the person first.
+
+- Kind: destructive
+- Operation: `DELETE /api/v1/merchants/{id}/aliases/{alias_id}`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "alias_id": {
+      "description": "The alias identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "alias_id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `merge_merchants`
+
+Merge the merchant record named by merchant_id into the record id (the one that stays): its aliases, decisions and assignments move to id and it becomes a merged-away record that cannot be reused. version is the version of id, the record that stays. Merging cannot be undone: confirm with the person first, naming both records.
+
+- Kind: destructive
+- Operation: `POST /api/v1/merchants/{id}/merge`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "merchant_id": {
+      "description": "The merchant record to merge into this one (it goes away) identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the merchant record this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "merchant_id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `set_transaction_merchant_decision`
+
+Record the person's decision about the merchant of one bank transaction: confirmed (the derived name is right), corrected (name, or merchant_id of an active record, is the merchant) or rejected (the transaction has no known merchant). Last write wins; the audit log keeps the history. The bank's text is never changed and the decision moves no amount or payment state. Never decide on the person's behalf from a similarity score. Use it only on the person's instruction.
+
+- Kind: write
+- Operation: `PUT /api/v1/transactions/{id}/merchant/review`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "decision": {
+      "description": "What the person decided.",
+      "enum": [
+        "confirmed",
+        "corrected",
+        "rejected"
+      ],
+      "type": "string"
+    },
+    "id": {
+      "description": "The bank transaction identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "merchant_id": {
+      "description": "The merchant record the person chose; for corrected identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "name": {
+      "description": "The merchant name the person gave; for corrected.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "decision"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `clear_transaction_merchant_decision`
+
+Remove the person's decision about the merchant of a bank transaction, handing it back to automatic naming. The decision cannot be restored except by deciding again: confirm with the person first.
+
+- Kind: destructive
+- Operation: `DELETE /api/v1/transactions/{id}/merchant/review`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The bank transaction identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
   "type": "object"
 }
 ```
@@ -3576,16 +4502,16 @@ Get one settings group: every member's effective value, where each value comes f
 - Kind: read
 - Operation: `GET /api/v1/settings/{group}`
 - Grant: `settings:read` or `integrations:read`
-- Also needs `settings:read` when group is `alerts`
-- Also needs `settings:read` when group is `auth`
-- Also needs `settings:read` when group is `banking`
-- Also needs `settings:read` when group is `logging`
-- Also needs `settings:read` when group is `mcp`
-- Also needs `integrations:read` when group is `merchant_enrichment`
-- Also needs `settings:read` when group is `oidc`
-- Also needs `integrations:read` when group is `pulse`
-- Also needs `settings:read` when group is `rates`
-- Also needs `settings:read` when group is `reporting`
+- Needs `settings:read` when group is `alerts`
+- Needs `settings:read` when group is `auth`
+- Needs `settings:read` when group is `banking`
+- Needs `settings:read` when group is `logging`
+- Needs `settings:read` when group is `mcp`
+- Needs `integrations:read` when group is `merchant_enrichment`
+- Needs `settings:read` when group is `oidc`
+- Needs `integrations:read` when group is `pulse`
+- Needs `settings:read` when group is `rates`
+- Needs `settings:read` when group is `reporting`
 
 <details><summary>Input schema</summary>
 

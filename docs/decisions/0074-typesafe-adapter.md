@@ -58,7 +58,7 @@ was used.
 7. **No leaks.** Errors and the optional debug log carry a status and a fixed
    label only: never a body (400 and 422 can echo input), URL, key or request
    content. Redirects are not followed, so the key cannot reach another host.
-   The key is read per call through one function and never kept.
+   The key is read per call through one function and is not stored by the adapter.
 
 ## Consequences
 

@@ -352,20 +352,38 @@ func (s *Store) ConnectionsDiffering(ctx context.Context, app bankapps.Applicati
 	return n, err
 }
 
+// ConnectionsRecording implements [bankapps.Store].
+func (s *Store) ConnectionsRecording(ctx context.Context, name string) (int, error) {
+	var n int
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) (err error) {
+		n, err = connections(ctx, tx, name)
+		return err
+	})
+	return n, err
+}
+
 // Delete implements [bankapps.Store].
 func (s *Store) Delete(ctx context.Context, name string, expected int64, decide func(cur bankapps.Stored) ([]audit.Event, error)) error {
-	return s.delete(ctx, func(ctx context.Context, tx *sql.Tx) (bankapps.Stored, error) { return get(ctx, tx, name) }, true, expected, decide)
+	return s.delete(ctx, func(ctx context.Context, tx *sql.Tx) (bankapps.Stored, error) { return get(ctx, tx, name) }, func(ctx context.Context, tx *sql.Tx, cur bankapps.Stored) (int, error) {
+		return connections(ctx, tx, cur.Name)
+	}, expected, decide)
 }
 
 // DeleteByID implements [bankapps.Store].
-func (s *Store) DeleteByID(ctx context.Context, id string, expected int64, decide func(cur bankapps.Stored) ([]audit.Event, error)) error {
-	return s.delete(ctx, func(ctx context.Context, tx *sql.Tx) (bankapps.Stored, error) { return getByID(ctx, tx, id) }, false, expected, decide)
+func (s *Store) DeleteByID(ctx context.Context, id string, expected int64, slotMode banking.Mode, slotEnv banking.Environment, decide func(cur bankapps.Stored) ([]audit.Event, error)) error {
+	return s.delete(ctx, func(ctx context.Context, tx *sql.Tx) (bankapps.Stored, error) { return getByID(ctx, tx, id) },
+		func(ctx context.Context, tx *sql.Tx, cur bankapps.Stored) (int, error) {
+			var n int
+			err := tx.QueryRowContext(ctx, "SELECT count(*) FROM bank_connections WHERE application = ? AND mode = ? AND environment = ? AND NOT (mode = ? AND environment = ?)",
+				cur.Name, string(cur.Mode), string(cur.Environment), string(slotMode), string(slotEnv)).Scan(&n)
+			return n, err
+		}, expected, decide)
 }
 
-// delete removes the row find returns. checkInUse refuses it while a
-// connection records the name; DeleteByID skips that, for a row that does not
-// own the connections of its name.
-func (s *Store) delete(ctx context.Context, find func(context.Context, *sql.Tx) (bankapps.Stored, error), checkInUse bool, expected int64, decide func(cur bankapps.Stored) ([]audit.Event, error)) error {
+// delete removes the row find returns. It refuses with ErrInUse while inUse
+// counts a connection as the row's own: all that record the name for Delete,
+// only those the slot does not own for DeleteByID.
+func (s *Store) delete(ctx context.Context, find func(context.Context, *sql.Tx) (bankapps.Stored, error), inUse func(context.Context, *sql.Tx, bankapps.Stored) (int, error), expected int64, decide func(cur bankapps.Stored) ([]audit.Event, error)) error {
 	return s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		cur, err := find(ctx, tx)
 		if err != nil {
@@ -374,14 +392,12 @@ func (s *Store) delete(ctx context.Context, find func(context.Context, *sql.Tx) 
 		if cur.Version != expected {
 			return &resource.VersionConflictError{Expected: expected, Current: cur.Version}
 		}
-		if checkInUse {
-			n, err := connections(ctx, tx, cur.Name)
-			if err != nil {
-				return err
-			}
-			if n > 0 {
-				return bankapps.ErrInUse
-			}
+		n, err := inUse(ctx, tx, cur)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return bankapps.ErrInUse
 		}
 		events, err := decide(cur)
 		if err != nil {

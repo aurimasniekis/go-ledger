@@ -1,0 +1,153 @@
+import type { Locator, Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test } from './fixtures'
+import { A11Y_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
+
+// Automated accessibility checks (U2): axe-core on the core journey's screens, in both themes, with reduced motion,
+// at 320 CSS px and at 200% zoom (640 CSS px, the width a 1280 px window has at 200%). The real ledger binary and its
+// embedded UI run against a simulated bank (journey-server.mjs, its own instance and database); nothing is stubbed.
+// axe finds roughly a third of the WCAG problems: docs/accessibility.md records the manual keyboard and screen-reader
+// checks and what no tool covers. A violation fails the test; there is no allow-list, so a new one cannot hide.
+test.use({ baseURL: `http://127.0.0.1:${A11Y_LEDGER_PORT}`, timezoneId: 'UTC' })
+// One worker runs the file in order (the setup test first); a failure does not skip the rest, so one run lists every violation.
+test.describe.configure({ mode: 'default' })
+
+const d = journeyDates()
+// WCAG tags plus axe's best-practice rules (landmark-one-main, region, page-has-heading-one, ...): both are enforced.
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
+
+// The signed-in screens of the core journey: monthly view, outlook, payment matches, commitments, bank connections,
+// settings (and the rules page, only scanned here).
+// Each screen also names something only loaded data shows, so a skeleton, an error or an empty screen fails instead of passing axe.
+const screens: [string, string, (page: Page) => Locator, string?][] = [
+  ['monthly view', '/month?month=' + d.prevMonth, (p) => p.getByRole('main').getByText('Rent').first()],
+  ['outlook', '/outlook', (p) => p.getByRole('main').getByTestId(/^account-/).first()],
+  ['payment matches', '/matches', (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first()],
+  ['commitments', '/commitments', (p) => p.getByRole('main').getByText('Rent').first()],
+  ['new commitment', '/commitments/new', (p) => p.getByLabel('Name', { exact: true }), 'New commitment'],
+  ['bank connections', '/connections', (p) => p.getByRole('article', { name: 'Example Bank' })],
+  ['settings', '/admin/settings', (p) => p.getByRole('list', { name: 'Settings groups' }).getByRole('link').first(), 'Settings'],
+  ['deployment settings', '/admin/settings/deployment', (p) => p.getByRole('region', { name: 'Deployment settings table' }), 'Deployment settings'],
+  ['rules', '/admin/rules', (p) => p.getByRole('heading', { name: 'No rules yet' })],
+]
+
+const modes: { name: string; theme: 'light' | 'dark'; reducedMotion?: boolean; viewport: { width: number; height: number } }[] = [
+  { name: 'light', theme: 'light', viewport: { width: 1280, height: 800 } },
+  { name: 'dark', theme: 'dark', viewport: { width: 1280, height: 800 } },
+  { name: 'reduced motion', theme: 'light', reducedMotion: true, viewport: { width: 1280, height: 800 } },
+  { name: 'dark, reduced motion', theme: 'dark', reducedMotion: true, viewport: { width: 1280, height: 800 } },
+  { name: '320 px, light', theme: 'light', viewport: { width: 320, height: 640 } },
+  { name: '320 px, dark', theme: 'dark', viewport: { width: 320, height: 640 } },
+  { name: '200% zoom, light', theme: 'light', viewport: { width: 640, height: 400 } },
+  { name: '200% zoom, dark', theme: 'dark', viewport: { width: 640, height: 400 } },
+]
+
+async function audit(page: Page, label: string) {
+  const results = await new AxeBuilder({ page }).withTags(TAGS).analyze()
+  const summary = results.violations.map((v) => v.id + ' (' + v.impact + '): ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 5).join(' | '))
+  expect.soft(summary, label + ': axe violations').toEqual([])
+}
+
+// Reflow (WCAG 1.4.10): at 320 and 640 CSS px nothing may need horizontal scrolling.
+async function noHorizontalScroll(page: Page, label: string) {
+  const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
+  // Name the widest elements in the message, so a failure says what to fix.
+  const wide = scroll <= client ? '' : await page.evaluate((w) => [...document.querySelectorAll('body *')]
+    .filter((e) => e.getBoundingClientRect().right > w && e.children.length < 3)
+    .map((e) => e.tagName.toLowerCase() + '.' + String(e.className).slice(0, 60) + ' right=' + Math.round(e.getBoundingClientRect().right))
+    .slice(0, 8).join('; '), client)
+  expect.soft(scroll, label + ': horizontal scroll' + (wide ? ' (' + wide + ')' : '')).toBeLessThanOrEqual(client)
+}
+
+async function setUp(page: Page, theme: 'light' | 'dark') {
+  await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+}
+
+// Reduced motion is Playwright's emulation of the OS setting: check the media query matches and nothing animates.
+// (Whether the app honours it everywhere stays a manual check; axe has no motion rule.)
+async function checkMotion(page: Page, reduced: boolean, label: string) {
+  const state = await page.evaluate(() => ({
+    reduce: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    running: document.getAnimations().filter((a) => a.playState === 'running' && (a.effect?.getComputedTiming().iterations ?? 1) === Infinity).length,
+  }))
+  expect.soft(state.reduce, label + ': prefers-reduced-motion matches').toBe(reduced)
+  if (reduced) expect.soft(state.running, label + ': infinite animations still running').toBe(0)
+}
+
+test.describe('setup', () => {
+  test('connect the simulated bank, import, record a commitment and run matching', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.goto('/')
+    await page.getByLabel('Username').fill(JOURNEY_USER)
+    await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page).toHaveURL(/\/month/)
+    await page.goto('/connections')
+    await page.getByRole('button', { name: 'Connect a bank' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Connect a bank' })
+    await dialog.getByLabel('Country of the bank').fill('FI')
+    await page.keyboard.press('Enter')
+    await dialog.getByLabel('Bank', { exact: true }).selectOption('Example Bank')
+    await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Example Bank is connected' })).toBeVisible()
+    await page.getByRole('button', { name: 'Fetch accounts now' }).click()
+    await expect(page.getByText('Fetched 1 account(s).')).toBeVisible()
+    const session = await (await page.request.get('/api/v1/auth/session')).json()
+    const headers = { 'X-CSRF-Token': session.csrf_token }
+    const rent = await page.request.post('/api/v1/commitments', {
+      headers,
+      data: { name: 'Rent', kind: 'service', amount: { amount: '800.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 2 }, start_date: d.day(1), end_date: d.day(28) },
+    })
+    expect(rent.status(), await rent.text()).toBe(201)
+    const host = await page.request.post('/api/v1/commitments', {
+      headers,
+      data: { name: 'Server hosting', kind: 'server', amount: { amount: '20.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 12 }, start_date: d.day(1), end_date: d.day(28) },
+    })
+    expect(host.status(), await host.text()).toBe(201)
+    const run = await page.request.post('/api/v1/payment-matching/runs', { headers })
+    expect(run.status()).toBe(200)
+  })
+})
+
+for (const mode of modes) {
+  test.describe(mode.name, () => {
+    test.use({ viewport: mode.viewport, reducedMotion: mode.reducedMotion ? 'reduce' : 'no-preference' })
+
+    test('sign-in screen', async ({ page }) => {
+      await setUp(page, mode.theme)
+      await page.goto('/sign-in')
+      await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', mode.theme)
+      await checkMotion(page, !!mode.reducedMotion, 'sign-in, ' + mode.name)
+      await audit(page, 'sign-in, ' + mode.name)
+      if (mode.viewport.width <= 640) await noHorizontalScroll(page, 'sign-in, ' + mode.name)
+    })
+
+    test('core journey screens, signed in', async ({ page }) => {
+      test.setTimeout(120_000)
+      await setUp(page, mode.theme)
+      await page.goto('/')
+      await page.getByLabel('Username').fill(JOURNEY_USER)
+      await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+      await page.getByRole('button', { name: 'Sign in' }).click()
+      await expect(page).toHaveURL(/\/month/)
+      for (const [name, path, data, heading] of screens) {
+        await test.step(name, async () => {
+          await page.goto(path)
+          await expect(page.getByRole('main')).toBeVisible()
+          await expect(page.getByRole('main').getByRole('heading').first()).toBeVisible()
+          await expect(page.locator('html')).toHaveAttribute('data-theme', mode.theme)
+          // Let the page's queries settle: a skeleton or a loading line is not the screen to audit.
+          await page.waitForLoadState('networkidle')
+          await expect(data(page), name + ': the screen holds its data').toBeVisible()
+          if (heading) await expect(page.getByRole('main').getByRole('heading', { name: heading, exact: true }), name + ': heading').toBeVisible()
+          // The commitment form is read-only until the signed-in user has loaded: the name field must accept input.
+          if (name === 'new commitment') await expect(data(page), name + ': the form is editable').toBeEditable()
+          await checkMotion(page, !!mode.reducedMotion, name + ', ' + mode.name)
+          await audit(page, name + ', ' + mode.name)
+          if (mode.viewport.width <= 640) await noHorizontalScroll(page, name + ', ' + mode.name)
+        })
+      }
+    })
+  })
+}

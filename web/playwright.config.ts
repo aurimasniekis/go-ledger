@@ -10,6 +10,7 @@ const port = 18080
 const journeyPort = 18081 // journey-server.mjs
 const deferralPort = 18083 // journey-server.mjs, deferral scenario (its bank double is on the next port)
 const commitmentsPort = 18085 // journey-server.mjs, commitments scenario (CM-UI; its bank double is on the next port)
+const a11yPort = 18101 // journey-server.mjs, accessibility checks (U2; its bank double is on the next port, management on 18111)
 // Each journey server also listens for management on its port + 10 (18090-18096). e2e/callback-signed-out.spec.ts runs
 // its own instance on 18087 (+10 = 18097): keep new ports clear of all of these.
 // Opt-in for sandboxed hosts where Chromium crashes: PLAYWRIGHT_SINGLE_PROCESS=1
@@ -66,6 +67,14 @@ export default defineConfig({
       command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
       env: { JOURNEY_LEDGER_PORT: String(commitmentsPort), JOURNEY_BANK_PORT: String(commitmentsPort + 1), JOURNEY_SCENARIO: 'commitments' },
       url: `http://127.0.0.1:${commitmentsPort}/`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    // The accessibility checks (U2, e2e/accessibility.spec.ts): its own instance and database; the spec imports a simulated bank first.
+    {
+      command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
+      env: { JOURNEY_LEDGER_PORT: String(a11yPort), JOURNEY_BANK_PORT: String(a11yPort + 1) },
+      url: `http://127.0.0.1:${a11yPort}/`,
       reuseExistingServer: false,
       timeout: 30_000,
     },

@@ -196,7 +196,7 @@ export function BankApplicationsPage() {
                       <dd>
                         {complete ? (
                           <>
-                            {n} {n === 1 ? 'connection uses' : 'connections use'} {shadowed ? 'this name (served by the configured application)' : 'it'}
+                            {n} {n === 1 ? 'connection uses' : 'connections use'} {shadowed ? 'this name (served by the configured application, except those made with this stored application\'s own mode and environment, which block deleting it)' : 'it'}
                           </>
                         ) : conns.isError ? (
                           conns.data ? (

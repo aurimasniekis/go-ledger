@@ -15,10 +15,13 @@ const PaymentMatchingRunsPath = APIPrefix + "/payment-matching/runs"
 
 // latestRun is the body of GET /payment-matching/runs/latest: Ran is false
 // before the first run since the server started (the state is unknown).
+// Failed is true when the latest run ended with an error (At is then when it
+// failed, and Run is null: its rule state is not known, not complete).
 type latestRun struct {
-	Ran bool              `json:"ran"`
-	At  *string           `json:"at"`
-	Run *automatch.Result `json:"run"`
+	Ran    bool              `json:"ran"`
+	Failed bool              `json:"failed"`
+	At     *string           `json:"at"`
+	Run    *automatch.Result `json:"run"`
 }
 
 // MatchingRunner runs the automatic payment matching for an actor.
@@ -42,10 +45,13 @@ func registerMatching(s *Server, run MatchingRunner) {
 	// its bound (X2d). It holds counts only, no bank text.
 	s.HandleAPI("GET "+PaymentMatchingLatestRunPath, Requires(grantCommitmentsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		l := run.Latest()
-		out := latestRun{Ran: l.Ran}
+		out := latestRun{Ran: l.Ran, Failed: l.Failed}
 		if l.Ran {
 			at := l.At.UTC().Format(time.RFC3339Nano)
-			out.At, out.Run = &at, &l.Result
+			out.At = &at
+			if !l.Failed {
+				out.Run = &l.Result
+			}
 		}
 		WriteJSON(w, http.StatusOK, out)
 	}))

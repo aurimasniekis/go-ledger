@@ -413,6 +413,10 @@ func planFull(ctx context.Context, s Snapshot) planResult {
 // planWithDeadline is [planFull] with the run's deadline given, so a test can
 // reach it without waiting.
 func planWithDeadline(ctx context.Context, s Snapshot, deadline time.Duration) planResult {
+	// parent is the caller's context: when it has ended the run was cancelled
+	// (or the caller's own deadline passed), whatever the engine's own
+	// deadline says. Only the engine's deadline is ReasonTimeLimit.
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, deadline)
 	defer cancel()
 	txs := slices.Clone(s.Transactions)
@@ -513,7 +517,7 @@ func planWithDeadline(ctx context.Context, s Snapshot, deadline time.Duration) p
 						switch {
 						case evals >= RuleBudget:
 							res.ruleStop = ReasonEvaluationBudget
-						case errors.Is(ctx.Err(), context.DeadlineExceeded):
+						case parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
 							res.ruleStop = ReasonTimeLimit
 						default:
 							res.ruleStop = ReasonCancelled

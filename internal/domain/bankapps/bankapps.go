@@ -120,11 +120,16 @@ type Store interface {
 	// application's name with another mode or environment than the
 	// application's (the adoption check of C-S7-name-adoption).
 	ConnectionsDiffering(ctx context.Context, app Application) (int, error)
-	// DeleteByID is Delete addressed by identifier and without the
-	// connection check, for a row whose name a configured slot holds: the
-	// connections of that name belong to the slot, not to the row. decide
-	// must confirm that.
-	DeleteByID(ctx context.Context, id string, expected int64, decide func(cur Stored) ([]audit.Event, error)) error
+	// ConnectionsRecording counts the bank connections that record the name.
+	ConnectionsRecording(ctx context.Context, name string) (int, error)
+	// DeleteByID is Delete addressed by identifier, for a row whose name a
+	// configured slot holds (with the slot's mode and environment). The
+	// connections of that name belong to the slot, except those that record
+	// the row's mode and environment and not the slot's: they are the row's
+	// own and refuse the delete (ErrInUse). When the row and the slot share
+	// mode and environment, ownership is ambiguous and the delete goes
+	// through. decide must confirm the row is still shadowed.
+	DeleteByID(ctx context.Context, id string, expected int64, slotMode banking.Mode, slotEnv banking.Environment, decide func(cur Stored) ([]audit.Event, error)) error
 	// Update runs decide with the current row inside one write transaction,
 	// after checking that its version is expected (a
 	// *resource.VersionConflictError otherwise). connections is how many bank

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
@@ -306,7 +307,9 @@ func registerRules(s *Server, st rules.Store) {
 			WriteError(w, r, Validation("expression", "expression is required"))
 			return
 		}
-		prog, cerr := rules.Compile(*in.Expression)
+		// Trimmed like create and PATCH (rules.Fields.Validate), so the dry run
+		// and the save agree at the expression cap.
+		prog, cerr := rules.Compile(strings.TrimSpace(*in.Expression))
 		if cerr != nil {
 			WriteError(w, r, Validation("expression", cerr.Error()))
 			return

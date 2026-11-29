@@ -99,6 +99,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
   const [exprProblem, setExprProblem] = useState<string>()
   const [exprOk, setExprOk] = useState(false)
   const [confirmingOn, setConfirmingOn] = useState(false)
+  const [unarchiving, setUnarchiving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [rowError, setRowError] = useState<string>()
   const area = useRef<HTMLTextAreaElement>(null)
@@ -115,6 +116,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
   const priorityNum = /^\d+$/.test(draft.priority.trim()) ? Number(draft.priority.trim()) : NaN
   const next = { confirming: draft.confirming, expression: draft.expression, priority: priorityNum, enabled: draft.enabled }
   const sensitive = canWrite && isSensitive(base, next)
+  const becomingConfirming = draft.confirming && !base?.confirming
   const conflicted = !!base && !!latest && latest.version !== base.version
 
   const validate = () => {
@@ -169,7 +171,8 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
   const submit = () => {
     setNotice(undefined)
     if (!validate()) return
-    if (draft.confirming && !base?.confirming) setConfirmingOn(true)
+    // Every sensitive edit asks first, not only making a rule confirming.
+    if (sensitive) setConfirmingOn(true)
     else save.mutate()
   }
 
@@ -232,7 +235,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
         ) : null}
         <p className="text-sm text-muted-foreground">
           The expression is true or false for one pair: a transaction <Mono>tx</Mono> and an open occurrence <Mono>occ</Mono>. Amounts are strings: compare them with <Mono>decimal_cmp(a, b)</Mono>. A rule only suggests; it never relaxes a safeguard.
-          It is checked when you save it, and an error names the line and column.
+          It is checked when you save it, and an error names the line and column. "Check that it compiles" only checks that the expression compiles; it does not run it on any pair (use the sample below for that).
         </p>
         {archived && <p role="status" className="text-sm">This rule is archived: it is kept but never evaluated. Unarchive it to use it again.</p>}
         {readOnly && <p role="status" className="text-sm text-muted-foreground">You can read this rule but not change it: your token or role does not hold rules:write.</p>}
@@ -332,7 +335,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={busy || (!!base && !dirty)}>{save.isPending ? 'Saving…' : base ? 'Save changes' : 'Create rule'}</Button>
             <Button type="button" variant="outline" disabled={check.isPending || draft.expression.trim() === ''} onClick={() => check.mutate()}>
-              {check.isPending ? 'Checking…' : 'Check the expression'}
+              {check.isPending ? 'Checking…' : 'Check that it compiles'}
             </Button>
             {!base && (
               <Button asChild variant="outline">
@@ -353,7 +356,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
           </p>
           {dirty && <p className="text-xs text-muted-foreground">You have unsaved changes above: save them first, so they are not lost.</p>}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" disabled={busy || dirty} onClick={() => archive.mutate(!archived)}>
+            <Button type="button" variant="outline" disabled={busy || dirty} onClick={() => (archived && base.confirming ? setUnarchiving(true) : archive.mutate(!archived))}>
               {archive.isPending ? 'Saving…' : archived ? 'Unarchive' : 'Archive'}
             </Button>
             <Button type="button" variant="outline" disabled={busy || dirty} onClick={() => setDeleting(true)}>Delete</Button>
@@ -366,10 +369,22 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
       <ConfirmDialog
         open={confirmingOn}
         onOpenChange={setConfirmingOn}
-        title="Make this rule confirming?"
-        description="A confirming rule lets Ledger confirm the payment matches that this rule made, without you, whenever every safeguard passes: same currency, exact amount, a booked transaction, a date within 3 days, one candidate on each side and nothing already assigned. A description is never proof of a payment. This is a sensitive change and may ask for your password."
-        confirmLabel="Make it confirming"
+        title={becomingConfirming ? 'Make this rule confirming?' : 'Change this confirming rule?'}
+        description={
+          becomingConfirming
+            ? 'A confirming rule lets Ledger confirm the payment matches that this rule made, without you, whenever every safeguard passes: same currency, exact amount, a booked transaction, a date within 3 days, one candidate on each side and nothing already assigned. A description is never proof of a payment. This is a sensitive change and may ask for your password.'
+            : 'This rule confirms the payment matches it made without you, whenever every safeguard passes. Changing its expression or priority, or enabling it, changes which payments it can confirm that way. A description is never proof of a payment. This is a sensitive change and may ask for your password.'
+        }
+        confirmLabel={becomingConfirming ? 'Make it confirming' : 'Save the change'}
         onConfirm={() => save.mutateAsync()}
+      />
+      <ConfirmDialog
+        open={unarchiving}
+        onOpenChange={setUnarchiving}
+        title="Unarchive this confirming rule?"
+        description="This rule confirms the payment matches it made without you, whenever every safeguard passes. Unarchiving it makes it evaluate again, so it can confirm payments that way. A description is never proof of a payment. This is a sensitive change and may ask for your password."
+        confirmLabel="Unarchive the rule"
+        onConfirm={() => archive.mutateAsync(false)}
       />
       <ConfirmDialog
         open={deleting}

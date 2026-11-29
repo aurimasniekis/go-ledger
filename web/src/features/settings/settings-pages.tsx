@@ -92,7 +92,7 @@ export function DeploymentSettingsPage() {
       </p>
       <QueryState query={q} label="deployment settings">
         {(items) => (
-          <div className="overflow-x-auto">
+          <div role="region" aria-label="Deployment settings table" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">Deployment settings and where each value comes from</caption>
               <thead>

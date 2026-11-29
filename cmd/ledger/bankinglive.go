@@ -33,6 +33,10 @@ type bankingLive struct {
 	// the next banking write retries instead of trusting the stored value.
 	builtURL string
 	failed   bool
+	// noted is set once the first registry build of the process has been
+	// through the stored applications: only that build writes the
+	// connections log line.
+	noted bool
 	// apps lists the enabled stored bank applications with their opened keys
 	// (task S7); nil means there are none. sched is told about every new
 	// adapter set. status is the apply state of each stored application by
@@ -211,6 +215,11 @@ func (b *bankingLive) rebuildLocked(ctx context.Context, eb config.EnableBanking
 				code = bankapps.CodeRebuildFailed
 			} else {
 				m[rt.Name] = p
+				if !b.noted && rt.Connections > 0 {
+					// First build only, neutral: the count includes the application's own connections, and
+					// nothing here can tell a takeover from a restart.
+					log.Info("stored bank application serves connections recording its name", "application", rt.Name, "connections", rt.Connections)
+				}
 			}
 		}
 		if code != "" {
@@ -220,6 +229,7 @@ func (b *bankingLive) rebuildLocked(ctx context.Context, eb config.EnableBanking
 		status[rt.Name] = st
 	}
 	b.status, b.failed, b.builtURL = status, false, eb.BaseURL
+	b.noted = true
 	b.provs.Store(&m)
 	if b.sched != nil {
 		b.sched.SetProviders(m)

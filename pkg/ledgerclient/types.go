@@ -359,7 +359,10 @@ type PaymentMatchingRun struct {
 // server started. Ran is false before the first one: unknown, not complete.
 type PaymentMatchingLatestRun struct {
 	Ran bool `json:"ran"`
-	// At is when the run finished (RFC 3339, UTC); nil when Ran is false.
+	// Failed is true when the latest run ended with an error: At is when it
+	// failed and Run is nil (its rule state is not known).
+	Failed bool `json:"failed"`
+	// At is when the run finished or failed (RFC 3339, UTC); nil when Ran is false.
 	At  *string             `json:"at"`
 	Run *PaymentMatchingRun `json:"run"`
 }

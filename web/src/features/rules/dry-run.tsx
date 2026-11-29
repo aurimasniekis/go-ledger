@@ -50,7 +50,7 @@ export function DryRun({ expression, canRun, onCompile }: { expression: string; 
           run.mutate()
         }}
       >
-        <fieldset className="space-y-2">
+        <fieldset className="space-y-2" disabled={!canRun}>
           <legend className="text-sm font-medium">Bank transaction (tx)</legend>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Amount" name="tx-amount" hint="Without sign">{(p) => <Input {...p} inputMode="decimal" value={s.transaction.amount} onChange={tx('amount')} />}</Field>
@@ -68,7 +68,7 @@ export function DryRun({ expression, canRun, onCompile }: { expression: string; 
             <Field label="Counterparty" name="tx-counterparty" className="sm:col-span-3">{(p) => <Input {...p} value={s.transaction.counterparty} onChange={tx('counterparty')} />}</Field>
           </div>
         </fieldset>
-        <fieldset className="space-y-2">
+        <fieldset className="space-y-2" disabled={!canRun}>
           <legend className="text-sm font-medium">Open occurrence (occ)</legend>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Commitment name" name="occ-commitment" className="sm:col-span-3">{(p) => <Input {...p} value={s.occurrence.commitment} onChange={occ('commitment')} />}</Field>
