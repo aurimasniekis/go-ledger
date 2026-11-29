@@ -43,7 +43,10 @@ const (
 	// pairs stay rule suggestions and the pass goes on.
 	OutcomeNoPick Outcome = "no_pick"
 	// The outcomes below stop the pass: asking again now would fail the same way.
-	OutcomeTimeout     Outcome = "timeout"
+	OutcomeTimeout Outcome = "timeout"
+	// OutcomeRejected: the provider refused the request (a revoked or wrong
+	// key, a rejected request). Not queued: asking again fails the same way.
+	OutcomeRejected    Outcome = "provider_rejected"
 	OutcomeRateLimited Outcome = "rate_limited"
 	OutcomeUnavailable Outcome = "unavailable"
 	OutcomeBudget      Outcome = "budget_exhausted"
@@ -167,11 +170,49 @@ func (e *Engine) startAssist(groups []assistGroup) {
 	if e.o.Assist == nil {
 		return
 	}
+	e.retryMu.Lock()
+	if e.assistOpen {
+		// One pass at a time: the fresh groups wait in the queue, no new
+		// goroutine is started, and nothing is asked until a pass starts
+		// again from a later run.
+		e.retry = capGroups(append(e.retry, groups...))
+		e.assistPending = e.assistPending || len(groups) > 0
+		e.retryMu.Unlock()
+		return
+	}
+	queue := append(e.retry, groups...)
+	e.retry = nil
+	if len(queue) == 0 {
+		e.retryMu.Unlock()
+		return
+	}
+	e.assistOpen, e.assistPending = true, false
 	e.assistWG.Add(1)
+	e.retryMu.Unlock()
 	go func() {
 		defer e.assistWG.Done()
-		e.assistPass(groups)
+		for {
+			stopped := e.assistPass(queue)
+			e.retryMu.Lock()
+			if stopped || !e.assistPending || e.assistBase().Err() != nil {
+				// After a stopping outcome (an outage, a refusal, no budget or
+				// consent) the groups queued meanwhile wait for a run after
+				// this pass has ended.
+				e.assistOpen = false
+				e.retryMu.Unlock()
+				return
+			}
+			queue, e.retry, e.assistPending = e.retry, nil, false
+			e.retryMu.Unlock()
+		}
 	}()
+}
+
+func capGroups(g []assistGroup) []assistGroup {
+	if len(g) > MaxAssistRetry {
+		return g[:MaxAssistRetry]
+	}
+	return g
 }
 
 // WaitAssist waits until the background assist passes started so far have
@@ -185,17 +226,15 @@ func (e *Engine) assistBase() context.Context {
 	return context.Background()
 }
 
-// assistPass asks the assist about the new groups and the retry queue under
-// one overall deadline, outside the engine's lock. It stops after the first
-// outage, budget or consent problem. A group that was not answered because of a
+// assistPass asks the assist about the groups it is given (the new ones and
+// the retry queue) under one overall deadline, outside the engine's lock; the
+// caller guarantees one pass at a time. It stops after the first outage,
+// refusal, budget or consent problem and reports that. A group that was not answered because of a
 // transient outage, the cap or the deadline waits for a later pass, in memory
 // only (a restart forgets it).
-func (e *Engine) assistPass(fresh []assistGroup) {
-	e.askMu.Lock()
-	defer e.askMu.Unlock()
-	groups := append(e.takeRetry(), fresh...)
+func (e *Engine) assistPass(groups []assistGroup) (stopped bool) {
 	if len(groups) == 0 {
-		return
+		return false
 	}
 	deadline := e.o.AssistDeadline
 	if deadline <= 0 {
@@ -207,11 +246,14 @@ func (e *Engine) assistPass(fresh []assistGroup) {
 	asked := 0
 	for i, g := range groups {
 		if e.assistBase().Err() != nil {
-			return // shutting down
+			return true // shutting down
 		}
 		if asked >= MaxAssistQuestions || ctx.Err() != nil {
 			later = append(later, groups[i:]...)
 			break
+		}
+		if !e.groupPending(ctx, g) {
+			continue // a person or a later run settled it: nothing is sent
 		}
 		asked++
 		q := Question{TransactionID: g.tx, Description: g.desc}
@@ -234,29 +276,44 @@ func (e *Engine) assistPass(fresh []assistGroup) {
 			}
 			later = append(later, groups[i+1:]...)
 		}
+		stopped = true
 		break
 	}
 	e.keepRetry(later)
-}
-
-func (e *Engine) takeRetry() []assistGroup {
-	e.retryMu.Lock()
-	defer e.retryMu.Unlock()
-	g := e.retry
-	e.retry = nil
-	return g
+	return stopped
 }
 
 func (e *Engine) keepRetry(g []assistGroup) {
-	if len(g) > MaxAssistRetry {
-		g = g[:MaxAssistRetry]
-	}
 	e.retryMu.Lock()
 	defer e.retryMu.Unlock()
-	e.retry = append(e.retry, g...)
-	if len(e.retry) > MaxAssistRetry {
-		e.retry = e.retry[:MaxAssistRetry]
+	// The groups kept from this pass come first: they are older.
+	e.retry = capGroups(append(capGroups(g), e.retry...))
+}
+
+// groupPending reports whether every suggestion of the group is still the
+// pending suggestion this process wrote, at the version it wrote, and the
+// transaction has no confirmed match. Anything else means a person (or a later
+// run) settled the transaction: it is not asked about, and its description is
+// not sent. A read failure counts as not pending.
+func (e *Engine) groupPending(ctx context.Context, g assistGroup) bool {
+	ms, err := e.st.TransactionMatches(ctx, g.tx)
+	if err != nil {
+		e.log.Warn("matcher assist skipped a transaction: its matches could not be read", "transaction_id", string(g.tx), "error", err.Error())
+		return false
 	}
+	byID := map[string]Existing{}
+	for _, m := range ms {
+		if m.State == matches.StateConfirmed {
+			return false
+		}
+		byID[m.ID] = m
+	}
+	for _, it := range g.items {
+		if m, ok := byID[it.matchID]; !ok || m.State != matches.StateSuggested || m.Version != it.version {
+			return false
+		}
+	}
+	return true
 }
 
 // applyPick re-origins the chosen pair: the origin of a match never changes,
@@ -281,6 +338,12 @@ func (e *Engine) applyPick(g assistGroup, p Pick) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(e.assistBase()), assistWriteTimeout)
 	defer cancel()
 	if e.assistBase().Err() != nil {
+		return
+	}
+	// Under the lock, so no run writes between this read and the rejection:
+	// a person who settled the transaction while the question was open wins.
+	if !e.groupPending(ctx, g) {
+		e.log.Info("model suggestion not stored: the transaction was settled meanwhile", "transaction_id", string(g.tx))
 		return
 	}
 	why := "replaced by a model suggestion for the same pair"

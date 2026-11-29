@@ -112,6 +112,23 @@ func (s *tsStore) Create(_ context.Context, _ audit.Actor, n matches.New) (match
 	s.created = append(s.created, n)
 	return matches.Change{Match: matches.Match{ID: "m-" + n.OccurrenceID, Version: 1}}, nil
 }
+func (s *tsStore) TransactionMatches(_ context.Context, tx banking.TransactionID) ([]automatch.Existing, error) {
+	var out []automatch.Existing
+	for _, n := range s.created {
+		if n.TransactionID != tx {
+			continue
+		}
+		m := automatch.Existing{ID: "m-" + n.OccurrenceID, TransactionID: tx, OccurrenceID: n.OccurrenceID, State: n.State, Origin: n.Origin, Version: 1, BySystem: true}
+		for _, id := range s.rejected {
+			if id == m.ID {
+				m.State = matches.StateRejected
+			}
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
 func (s *tsStore) ConfirmAuto(context.Context, string, int64, *string) (matches.Change, error) {
 	return matches.Change{}, nil
 }
@@ -330,6 +347,7 @@ func TestMatchAssistMetersAndLogsEveryOutcome(t *testing.T) {
 		"no consent": {true, false, tsReply{200, "{}"}, automatch.OutcomeNoConsent, "skipped"},
 		"disabled":   {false, true, tsReply{200, "{}"}, automatch.OutcomeDisabled, "skipped"},
 		"outage":     {true, true, tsReply{500, "{}"}, automatch.OutcomeUnavailable, "failed"},
+		"rejected":   {true, true, tsReply{401, tsFixture(t, "error_401.json")}, automatch.OutcomeRejected, "failed"}, // a revoked key stops the pass
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newTSFake(t, tc.reply, tc.reply, tc.reply)

@@ -31,6 +31,9 @@ type Store interface {
 	ConfirmAuto(ctx context.Context, id string, expected int64, reason *string) (matches.Change, error)
 	// Reject rejects a suggestion.
 	Reject(ctx context.Context, actor audit.Actor, id string, expected int64, reason *string) (matches.Change, error)
+	// TransactionMatches reads the matches of one transaction in any state
+	// (the assist's re-check before it asks and before it writes).
+	TransactionMatches(ctx context.Context, tx banking.TransactionID) ([]Existing, error)
 }
 
 // RuleSource supplies the active matching rules of a run (ADR-0072).
@@ -151,12 +154,14 @@ type Engine struct {
 	lastMu sync.Mutex
 	last   LastRun
 
-	// The background assist (ADR-0078): one pass at a time, and a bounded
-	// in-memory queue of groups that were not answered.
-	askMu    sync.Mutex
-	assistWG sync.WaitGroup
-	retryMu  sync.Mutex
-	retry    []assistGroup
+	// The background assist (ADR-0078): at most one open pass, and a bounded
+	// in-memory queue of groups that were not answered or that arrived while
+	// a pass was open (all guarded by retryMu).
+	assistWG      sync.WaitGroup
+	retryMu       sync.Mutex
+	retry         []assistGroup
+	assistOpen    bool
+	assistPending bool
 }
 
 // Store returns the store the engine acts through.

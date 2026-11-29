@@ -85,6 +85,8 @@ func (m *MatchAssist) reason(r decisions.Reason) automatch.Outcome {
 		out = automatch.OutcomeRateLimited
 	case decisions.ReasonUnavailable:
 		out = automatch.OutcomeUnavailable
+	case decisions.ReasonRejected:
+		out = automatch.OutcomeRejected
 	case decisions.ReasonBudget:
 		out, metric = automatch.OutcomeBudget, QuestionSkipped
 	case decisions.ReasonNoConsent:

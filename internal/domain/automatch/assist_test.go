@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 )
@@ -45,6 +46,23 @@ type assistStore struct {
 	created   []matches.New
 	rejected  []string
 	failModel error // makes the creation of a model suggestion fail
+	live      map[string]Existing
+	settled   map[banking.TransactionID]bool // a person confirmed another match meanwhile
+}
+
+func (s *assistStore) TransactionMatches(_ context.Context, tx banking.TransactionID) ([]Existing, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Existing
+	for _, m := range s.live {
+		if m.TransactionID == tx {
+			out = append(out, m)
+		}
+	}
+	if s.settled[tx] {
+		out = append(out, Existing{ID: "person-" + string(tx), TransactionID: tx, State: matches.StateConfirmed, Origin: matches.OriginUser, Version: 2, ByPerson: true})
+	}
+	return out, nil
 }
 
 func (s *assistStore) Snapshot(context.Context, calendar.YearMonth) (Snapshot, error) {
@@ -67,6 +85,11 @@ func (s *assistStore) Create(_ context.Context, actor audit.Actor, n matches.New
 	}
 	s.calls = append(s.calls, "create-"+string(n.State)+":"+string(n.TransactionID)+">"+n.OccurrenceID)
 	s.created = append(s.created, n)
+	if s.live == nil {
+		s.live = map[string]Existing{}
+	}
+	id := "m-" + string(n.TransactionID) + "-" + n.OccurrenceID
+	s.live[id] = Existing{ID: id, TransactionID: n.TransactionID, OccurrenceID: n.OccurrenceID, State: n.State, Origin: n.Origin, Version: 1, BySystem: true}
 	return matches.Change{Match: matches.Match{ID: "m-" + string(n.TransactionID) + "-" + n.OccurrenceID, Version: 1}}, nil
 }
 
@@ -81,6 +104,10 @@ func (s *assistStore) Reject(_ context.Context, _ audit.Actor, id string, _ int6
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.rejected = append(s.rejected, id)
+	if m, ok := s.live[id]; ok {
+		m.State = matches.StateRejected
+		s.live[id] = m
+	}
 	return matches.Change{}, nil
 }
 
@@ -386,5 +413,103 @@ func TestNoAssistIsUnchanged(t *testing.T) {
 		if n.Origin != matches.OriginAutoRule {
 			t.Errorf("%s has origin %s", n.OccurrenceID, n.Origin)
 		}
+	}
+}
+
+// N runs during an open pass add no goroutine and ask nothing; when the open
+// pass ends in an outage the queue waits for a later run: one question in all.
+func TestRunsDuringAnOpenPassAreCoalescedAndAnOutageAsksOnce(t *testing.T) {
+	release := make(chan struct{})
+	entered := make(chan struct{}, 8)
+	a := &fakeAssist{pick: func(context.Context, Question) (Pick, Outcome) {
+		entered <- struct{}{}
+		<-release
+		return Pick{}, OutcomeTimeout
+	}}
+	st := &assistStore{snap: manyAmbiguous(1)}
+	e := newAssistEngine(st, a)
+	if _, err := e.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	<-entered
+	const n = 5
+	for i := range n {
+		st.mu.Lock()
+		st.snap = manyAmbiguous(1)
+		st.snap.Transactions[0].ID = banking.TransactionID("x" + string(rune('a'+i)))
+		st.mu.Unlock()
+		if _, err := e.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.retryMu.Lock()
+	queued := len(e.retry)
+	e.retryMu.Unlock()
+	if queued != n {
+		t.Errorf("%d groups queued, want %d", queued, n)
+	}
+	close(release)
+	e.WaitAssist()
+	if a.count() != 1 {
+		t.Fatalf("asked %d, want exactly 1", a.count())
+	}
+	// A later run, after the pass ended, starts the next pass.
+	st.mu.Lock()
+	st.snap = Snapshot{}
+	st.mu.Unlock()
+	if _, err := e.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.WaitAssist()
+	if a.count() != 2 {
+		t.Errorf("asked %d after the later run, want 2 (it stops at its first outage too)", a.count())
+	}
+}
+
+// Without groups no pass starts.
+func TestNoGroupsStartNoPass(t *testing.T) {
+	a := &fakeAssist{pick: answer(Pick{}, OutcomeNoPick)}
+	st := &assistStore{snap: Snapshot{}}
+	e, _ := runAssist(t, st, a)
+	e.retryMu.Lock()
+	open := e.assistOpen
+	e.retryMu.Unlock()
+	if open || a.count() != 0 {
+		t.Errorf("open %v asked %d", open, a.count())
+	}
+}
+
+// A provider refusal (a revoked key) stops the pass and is not retried.
+func TestAssistRefusalStopsAndIsNotQueued(t *testing.T) {
+	a := &fakeAssist{pick: answer(Pick{}, OutcomeRejected)}
+	st := &assistStore{snap: manyAmbiguous(4)}
+	e, _ := runAssist(t, st, a)
+	st.snap = Snapshot{}
+	for range 3 {
+		if _, err := e.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		e.WaitAssist()
+	}
+	if a.count() != 1 {
+		t.Errorf("asked %d, want 1", a.count())
+	}
+}
+
+// A transaction a person confirmed while it waited is never sent to the assist.
+func TestAssistSkipsATransactionSettledMeanwhile(t *testing.T) {
+	a := &fakeAssist{pick: answer(Pick{}, OutcomeTimeout)}
+	st := &assistStore{snap: manyAmbiguous(1)}
+	e, _ := runAssist(t, st, a) // queued after the outage
+	st.mu.Lock()
+	st.settled = map[banking.TransactionID]bool{st.snap.Transactions[0].ID: true}
+	st.snap = Snapshot{}
+	st.mu.Unlock()
+	if _, err := e.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.WaitAssist()
+	if a.count() != 1 {
+		t.Errorf("asked %d, want 1: the settled transaction was sent again", a.count())
 	}
 }

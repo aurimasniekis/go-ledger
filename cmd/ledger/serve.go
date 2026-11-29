@@ -319,6 +319,12 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// The optional matcher assist (X3, ADR-0078) asks the payment_matching
 	// decision task through whichever decision service is in force now.
 	var decisionSvc atomic.Pointer[decisions.Service]
+	// enrichCtx ends where stop() runs (below), so a background pass (the
+	// enrichment, the matcher assist) ends with the servers and none starts
+	// afterwards, on a signal or on an error alike; the shutdown waits for
+	// them after the refreshes.
+	enrichCtx, enrichStop := context.WithCancel(ctx)
+	defer enrichStop()
 	matchAssist := &decisiontasks.MatchAssist{
 		Runner: func() decisiontasks.Runner {
 			if svc := decisionSvc.Load(); svc != nil {
@@ -330,7 +336,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		Meter:       app,
 		Log:         log,
 	}
-	parts.matching = newMatcher(db, auditLog, parts.matches, parts.rules, zone.ZoneFunc(), nil, log, matchAssist, ctx)
+	parts.matching = newMatcher(db, auditLog, parts.matches, parts.rules, zone.ZoneFunc(), nil, log, matchAssist, enrichCtx)
 	// The MCP tools run through the API's own routes, so they share its
 	// validation, grants and token-write audit (ADR-0038). The endpoint is
 	// always built: the mcp settings group switches it and changes its limits
@@ -380,10 +386,6 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	parts.merchantSourcesFunc = enrichLiveState.Sources
 	var enrichRunning atomic.Bool
 	var enrichWG sync.WaitGroup
-	// enrichCtx ends where stop() runs (below), so a pass ends with the servers
-	// and none starts afterwards; the shutdown waits for it after the refreshes.
-	enrichCtx, enrichStop := context.WithCancel(ctx)
-	defer enrichStop()
 	// Alert detectors (L6, ADR-0065): after a refresh and on a schedule.
 	alertRun := newAlertRunner(cfg.Alerts, db, auditLog, ob, parts, facts, zone.ZoneFunc(), nil, log)
 	alertRun.done = app.JobDoneFor(alertJobName)
