@@ -140,7 +140,8 @@ After a restore, freshness is that of the backup, and the scheduler refreshes as
 
 Bank facts are kept until you purge them: a disconnected connection stays visible with its last data and freshness. To
 delete one connection's facts for good, follow "Purge a bank connection's facts" in [backup-restore.md](backup-restore.md)
-(backup first, serve stopped, dry run, then `--confirm`; ADR-0081).
+(backup first, disconnect, serve stopped, dry run, then `--confirm`; ADR-0082). Payment matches on the purged
+transactions keep an evidence snapshot, so paid occurrences stay paid and show "bank evidence purged on <date>".
 
 ## Known limitations
 

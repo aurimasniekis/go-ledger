@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -66,7 +67,7 @@ func disconnectFake(t *testing.T, b *bankFixture) {
 	}
 }
 
-// TestPurgeCommand walks the explicit purge (decision D8, ADR-0081): a dry
+// TestPurgeCommand walks the explicit purge (decision D8, ADR-0082): a dry
 // run of an active connection is refused, a disconnected one with only
 // derived rows is reported and then purged after a backup, with an audit
 // entry; the month view's payment statuses and the outlook's commitment side
@@ -132,7 +133,7 @@ func TestPurgeCommand(t *testing.T) {
 		t.Fatalf("dry run: %d\n%s\n%s", code, out, errOut)
 	}
 	for _, re := range []string{`transactions\s+` + fmt.Sprint(txs) + `\n`, `accounts\s+3\n`, `balance snapshots\s+3\n`, `payment-match suggestions only automation touched\s+1\n`,
-		`paid evidence \(confirmed or reversed\)\s+0\n`, `dry run: nothing was changed`} {
+		`paid evidence \(confirmed, counting now\)\s+0\n`, `dry run: nothing was changed`} {
 		if !regexp.MustCompile(re).MatchString(out) {
 			t.Errorf("dry run output lacks %s:\n%s", re, out)
 		}
@@ -204,9 +205,39 @@ func TestPurgeCommand(t *testing.T) {
 	}
 }
 
-// TestPurgeCommandKeepsPaidHistory: a person's confirmed match makes the
-// connection's facts paid evidence; the dry run says so and the purge refuses
-// before any backup, leaving the occurrence paid.
+// monthFigures is what the month view says about payments: the totals and
+// each row's status, paid and outstanding amounts.
+func monthFigures(t *testing.T, f *apiFixture, month string, h map[string]string) string {
+	t.Helper()
+	rec := f.do("GET", "/api/v1/occurrences/summary?month="+month, "", h)
+	if rec.Code != 200 {
+		t.Fatalf("month summary: %d %s", rec.Code, rec.Body.String())
+	}
+	var s struct {
+		Items []struct {
+			ID      string         `json:"id"`
+			Payment map[string]any `json:"payment"`
+		} `json:"items"`
+		Totals json.RawMessage `json:"totals"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &s); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	b.Write(s.Totals)
+	for _, i := range s.Items {
+		fmt.Fprintf(&b, "\n%s %v %v %v", i.ID, i.Payment["status"], i.Payment["paid_amount"], i.Payment["outstanding_amount"])
+	}
+	return b.String()
+}
+
+// TestPurgeCommandKeepsPaidHistory is the operator's policy end to end
+// (ADR-0082, "evidence snapshot, then purge"): a person's confirmed match
+// pays rent; the dry run reports the snapshot and writes nothing; the purge
+// keeps the match with its evidence snapshot, rent stays paid with the
+// purged-evidence note, the month view's figures and the outlook's
+// commitment side are unchanged, the match can no longer change and the
+// audit entry counts it.
 func TestPurgeCommandKeepsPaidHistory(t *testing.T) {
 	f := newAPIFixture(t)
 	admin := map[string]string{"X-Test-User": f.ids["alice"]}
@@ -214,47 +245,116 @@ func TestPurgeCommandKeepsPaidHistory(t *testing.T) {
 	b := importFakeBank(t, f)
 	rentID := f.createCommitmentAt(t, earlier, `{"name":"Rent","kind":"service","amount":{"amount":"800.00","currency":"EUR"},"schedule":{"version":1,"frequency":"monthly","interval":1,"day":2},"start_date":"2026-01-01"}`)
 	oct := f.occurrences(t, "month=2026-10&commitment_id="+rentID, "alice").Items[0].ID
-	body := fmt.Sprintf(`{"transaction_id":%q,"occurrence_id":%q,"amount":{"amount":"800.00","currency":"EUR"}}`, b.tx(t, "RENT 2026-10").ID, oct)
-	if rec := f.do("POST", "/api/v1/payment-matches", body, admin); rec.Code != 201 {
+	rentTx := b.tx(t, "RENT 2026-10")
+	body := fmt.Sprintf(`{"transaction_id":%q,"occurrence_id":%q,"amount":{"amount":"800.00","currency":"EUR"}}`, rentTx.ID, oct)
+	rec := f.do("POST", "/api/v1/payment-matches", body, admin)
+	if rec.Code != 201 {
 		t.Fatalf("match: %d %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		ID      string `json:"id"`
+		Version int64  `json:"version"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
 	}
 	if got := f.getOccurrence(t, oct).Payment.Status; got != "paid" {
 		t.Fatalf("before: %s", got)
 	}
+	monthBefore := monthFigures(t, f, "2026-10", admin)
+	outlookBefore, _ := f.outlook(t, "?currency=EUR", admin)
 	disconnectFake(t, b)
 	id := string(b.conn.ID)
+
 	code, out, errOut := purgeRun(t, f, "connection", id)
-	if code != 1 || !strings.Contains(errOut, "paid history stays paid") || !regexp.MustCompile(`paid evidence \(confirmed or reversed\)\s+1\n`).MatchString(out) {
+	if code != 0 || errOut != "" || !regexp.MustCompile(`paid evidence \(confirmed, counting now\)\s+1\n`).MatchString(out) ||
+		!regexp.MustCompile(`occurrences of these matches \(payment state unchanged\)\s+1\n`).MatchString(out) {
 		t.Fatalf("dry run: %d\n%s\n%s", code, out, errOut)
 	}
-	code, _, errOut = purgeRun(t, f, "connection", "--confirm", id, id)
-	if code != 1 || !strings.Contains(errOut, "refused, nothing was changed") {
-		t.Fatalf("purge: %d %s", code, errOut)
+	if f.countRows(t, "SELECT count(*) FROM payment_matches WHERE transaction_id IS NOT NULL") != 1 || f.countRows(t, "SELECT count(*) FROM bank_connections") != 1 {
+		t.Fatal("the dry run changed something")
 	}
-	if backups, _ := filepath.Glob(f.db.Path() + ".pre-purge-*.db"); len(backups) != 0 {
-		t.Errorf("a refused purge wrote a backup: %v", backups)
+	code, out, errOut = purgeRun(t, f, "connection", "--confirm", id, id)
+	if code != 0 || !strings.Contains(out, "backup written: ") || !strings.Contains(out, "purged bank connection "+id) {
+		t.Fatalf("purge: %d\n%s\n%s", code, out, errOut)
 	}
-	if n := f.countRows(t, "SELECT count(*) FROM bank_connections WHERE id = ?", id); n != 1 {
-		t.Error("the connection is gone")
+	if n := f.countRows(t, "SELECT count(*) FROM pragma_foreign_key_check"); n != 0 {
+		t.Errorf("%d foreign-key violations after the purge", n)
 	}
-	if got := f.getOccurrence(t, oct).Payment.Status; got != "paid" {
-		t.Errorf("after a refused purge: %s", got)
+	var integrity string
+	if err := f.db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity)
+	}); err != nil || integrity != "ok" {
+		t.Errorf("integrity_check: %q %v", integrity, err)
 	}
-	if n := f.countRows(t, "SELECT count(*) FROM audit_log WHERE action = 'bank_connection.purged'"); n != 0 {
-		t.Errorf("a refused purge was audited")
+
+	// Paid history: rent stays paid, with the note; the figures are as before.
+	occ := f.getOccurrence(t, oct)
+	if occ.Payment.Status != "paid" {
+		t.Errorf("after the purge: %s", occ.Payment.Status)
+	}
+	rec = f.do("GET", "/api/v1/occurrences/"+oct, "", admin)
+	if !strings.Contains(rec.Body.String(), `"purged_evidence_count":1`) || !strings.Contains(rec.Body.String(), `"evidence_purged_at":"2026-11-02T09:00:00Z"`) {
+		t.Errorf("occurrence after the purge: %s", rec.Body.String())
+	}
+	if got := monthFigures(t, f, "2026-10", admin); got != monthBefore {
+		t.Errorf("month view changed:\n%s\nbefore:\n%s", got, monthBefore)
+	}
+	outlookAfter, _ := f.outlook(t, "?currency=EUR", admin)
+	if outlookDue(outlookAfter) != outlookDue(outlookBefore) {
+		t.Errorf("outlook commitments changed:\n%s\nbefore:\n%s", outlookDue(outlookAfter), outlookDue(outlookBefore))
+	}
+
+	// The match: no transaction, the snapshot, no bank text, frozen.
+	rec = f.do("GET", "/api/v1/payment-matches/"+created.ID, "", admin)
+	var m struct {
+		TransactionID    *string         `json:"transaction_id"`
+		Transaction      json.RawMessage `json:"transaction"`
+		CountsAsEvidence bool            `json:"counts_as_evidence"`
+		Version          int64           `json:"version"`
+		PurgedEvidence   *struct {
+			Amount      struct{ Amount, Currency string } `json:"amount"`
+			BookingDate string                            `json:"booking_date"`
+			Provider    string                            `json:"provider"`
+			Counted     bool                              `json:"counted"`
+			PurgedAt    string                            `json:"purged_at"`
+		} `json:"purged_evidence"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil || rec.Code != 200 {
+		t.Fatalf("match after the purge: %d %s %v", rec.Code, rec.Body.String(), err)
+	}
+	if m.TransactionID != nil || string(m.Transaction) != "null" || !m.CountsAsEvidence || m.PurgedEvidence == nil ||
+		m.PurgedEvidence.Amount.Amount != "-800.00" || m.PurgedEvidence.Amount.Currency != "EUR" || m.PurgedEvidence.BookingDate != "2026-10-02" ||
+		m.PurgedEvidence.Provider != rentTx.Provider || !m.PurgedEvidence.Counted || m.PurgedEvidence.PurgedAt != "2026-11-02T09:00:00Z" {
+		t.Errorf("match after the purge: %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "RENT 2026-10") || strings.Contains(rec.Body.String(), "Example Landlord") {
+		t.Errorf("bank text kept after the purge: %s", rec.Body.String())
+	}
+	f.now = time.Date(2026, 11, 21, 13, 0, 0, 0, time.UTC)
+	rec = f.do("POST", "/api/v1/payment-matches/"+created.ID+"/unmatch", `{}`, map[string]string{"X-Test-User": f.ids["alice"], "If-Match": fmt.Sprintf(`"%d"`, m.Version)})
+	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "match_state") || !strings.Contains(rec.Body.String(), "purged") {
+		t.Errorf("unmatch of a purged match: %d %s", rec.Code, rec.Body.String())
+	}
+	if n := f.countRows(t, "SELECT count(*) FROM audit_log WHERE action = 'bank_connection.purged' AND json_extract(details, '$.snapshots_paid') = '1' AND json_extract(details, '$.occurrences') = '1'"); n != 1 {
+		t.Errorf("%d purge audit entries with the snapshot counts", n)
 	}
 }
 
-// TestPurgeHasNoAPIOrMCP: the purge is a host command only (ADR-0081): no
-// route of the served API and no MCP tool can purge bank facts.
+// TestPurgeHasNoAPIOrMCP: the purge is a host command only (ADR-0082): no
+// route or operation of the served API and no MCP tool can purge bank facts.
+// (The API does describe the evidence snapshot a purge leaves on a match.)
 func TestPurgeHasNoAPIOrMCP(t *testing.T) {
 	f := newAPIFixture(t)
 	rec := f.do("GET", "/api/v1/openapi.yaml", "", nil)
 	if rec.Code != 200 {
 		t.Fatalf("openapi: %d", rec.Code)
 	}
-	if strings.Contains(strings.ToLower(rec.Body.String()), "purge") {
-		t.Error("the served API mentions a purge")
+	route := regexp.MustCompile(`(?m)^  (/\S*):|operationId:\s*(\S+)`)
+	for _, m := range route.FindAllStringSubmatch(rec.Body.String(), -1) {
+		if strings.Contains(strings.ToLower(m[1]+m[2]), "purge") {
+			t.Errorf("the served API has a purge route or operation: %s%s", m[1], m[2])
+		}
 	}
 	for _, tl := range mcpserver.Tools() {
 		if strings.Contains(strings.ToLower(tl.Name+" "+tl.Path+" "+tl.Description), "purge") {

@@ -32,6 +32,17 @@ export interface MatchTransaction {
   countable: boolean
 }
 
+/** The minimal snapshot a match keeps when its bank transaction was purged (ADR-0082): no bank text. */
+export interface PurgedEvidence {
+  /** The transaction's signed source amount (a payment is negative). */
+  amount: Money
+  booking_date: string
+  provider: string
+  /** True when the transaction counted as money moved when it was purged. */
+  counted: boolean
+  purged_at: string
+}
+
 export interface MatchEvent {
   action: string
   state: MatchState
@@ -48,7 +59,8 @@ export interface MatchEvent {
 export interface PaymentMatch {
   id: string
   occurrence_id: string
-  transaction_id: string
+  /** Null when the bank transaction was purged; purged_evidence holds the snapshot then. */
+  transaction_id: string | null
   amount: Money
   origin: MatchOrigin
   state: MatchState
@@ -59,7 +71,9 @@ export interface PaymentMatch {
   decided_by: Decider | null
   decided_at: string | null
   reason: string | null
-  transaction: MatchTransaction
+  transaction: MatchTransaction | null
+  /** Set when the bank transaction was purged (ADR-0082): the match is history and never changes. */
+  purged_evidence?: PurgedEvidence | null
   history: MatchEvent[]
   version: number
   occurrence_version?: number

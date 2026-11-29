@@ -8160,7 +8160,7 @@ components:
         override (ADR-0031). Only evidence in the occurrence's currency is
         counted; other currencies are listed in unconverted_currencies and
         never converted or summed.
-      required: [status, derived_status, timing, paid_amount, outstanding_amount, overpaid_amount, shortfall_amount, unconverted_currencies, evidence_count, manual_evidence_count, bank_evidence_count, grace_until, within_grace, leeway, override]
+      required: [status, derived_status, timing, paid_amount, outstanding_amount, overpaid_amount, shortfall_amount, unconverted_currencies, evidence_count, manual_evidence_count, bank_evidence_count, purged_evidence_count, evidence_purged_at, grace_until, within_grace, leeway, override]
       properties:
         status:
           $ref: "#/components/schemas/PaymentStatus"
@@ -8206,6 +8206,18 @@ components:
           description: Pieces of evidence that are confirmed matches of bank transactions.
           type: integer
           minimum: 0
+        purged_evidence_count:
+          description: |
+            How many of the bank_evidence_count matches had their bank
+            transaction purged ("ledger purge connection", ADR-0082). Such a
+            match keeps an evidence snapshot and counts exactly as before;
+            show it as paid with a "bank evidence purged on" note.
+          type: integer
+          minimum: 0
+        evidence_purged_at:
+          description: When the bank evidence was last purged for this occurrence (UTC); null when purged_evidence_count is zero.
+          type: [string, "null"]
+          format: date-time
         grace_until:
           description: |
             End of the grace period the user recorded for the commitment of an
@@ -8555,15 +8567,21 @@ components:
         of the transaction allocated to it (ADR-0035). The bank fact
         (transaction, source "bank"), who proposed the match (origin), the
         decision (state, decided_by, decided_at) and whether it is payment
-        evidence now (counts_as_evidence) are separate fields.
-      required: [id, occurrence_id, transaction_id, amount, origin, state, counts_as_evidence, needs_review, bank_text_redacted, created_by, decided_by, decided_at, reason, transaction, history, version, created_at, updated_at]
+        evidence now (counts_as_evidence) are separate fields. When the bank
+        transaction was purged (ADR-0082), transaction_id and transaction are
+        null and purged_evidence holds a minimal snapshot instead; such a
+        match never changes again (every action answers 409 match_state).
+      required: [id, occurrence_id, transaction_id, amount, origin, state, counts_as_evidence, needs_review, bank_text_redacted, created_by, decided_by, decided_at, reason, transaction, purged_evidence, history, version, created_at, updated_at]
       properties:
         id:
           $ref: "#/components/schemas/ID"
         occurrence_id:
           $ref: "#/components/schemas/ID"
         transaction_id:
-          $ref: "#/components/schemas/ID"
+          description: The bank transaction; null when it was purged (see purged_evidence).
+          oneOf:
+            - $ref: "#/components/schemas/ID"
+            - type: "null"
         amount:
           description: The allocated amount, in the currency of both the transaction and the occurrence.
           $ref: "#/components/schemas/PositiveMoney"
@@ -8573,7 +8591,7 @@ components:
           $ref: "#/components/schemas/MatchState"
         counts_as_evidence:
           type: boolean
-          description: True when confirmed and the transaction is booked, still reported and not superseded.
+          description: True when confirmed and the transaction is booked, still reported and not superseded (for a purged transaction, as purged_evidence.counted records).
         needs_review:
           type: boolean
           description: |
@@ -8610,7 +8628,37 @@ components:
           description: The reason given with the latest change, if any.
           type: [string, "null"]
         transaction:
-          $ref: "#/components/schemas/MatchedBankTransaction"
+          description: The bank fact; null when it was purged.
+          oneOf:
+            - $ref: "#/components/schemas/MatchedBankTransaction"
+            - type: "null"
+        purged_evidence:
+          description: |
+            The evidence snapshot kept when the bank transaction was purged
+            (decision D8, ADR-0082); null otherwise. It holds no description,
+            counterparty or provider identifier.
+          oneOf:
+            - type: object
+              required: [amount, booking_date, provider, counted, purged_at]
+              properties:
+                amount:
+                  description: The transaction's signed source amount and currency, exact (a payment is negative).
+                  $ref: "#/components/schemas/SignedMoney"
+                booking_date:
+                  description: The booking date (else value date, else transaction date).
+                  type: string
+                  format: date
+                provider:
+                  description: The banking-data provider that reported the transaction.
+                  type: string
+                counted:
+                  description: True when the transaction was booked, still reported and not superseded at the purge.
+                  type: boolean
+                purged_at:
+                  description: When the bank evidence was purged (UTC).
+                  type: string
+                  format: date-time
+            - type: "null"
         history:
           type: array
           description: Every change, oldest first, with the state and amount after it.

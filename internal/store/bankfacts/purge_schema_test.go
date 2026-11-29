@@ -13,7 +13,7 @@ import (
 // a bank table is listed in purgeReferences with what the purge does to it,
 // and the list names no table that has gone. A migration that adds a
 // reference must decide whether its rows are derived (deleted by the purge)
-// or user data (blocks it), and say so in ADR-0081's terms.
+// or user data (snapshotted or removed), and say so in ADR-0082 terms.
 func TestPurgeCoversEveryReferenceToBankFacts(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"), store.Options{})

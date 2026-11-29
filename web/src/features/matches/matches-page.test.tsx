@@ -51,14 +51,14 @@ describe('the review queue', () => {
   })
 
   it('hides bank text without banking:read and says why', async () => {
-    store = [match('a', { bank_text_redacted: true, transaction: { ...match('a').transaction, description: null, counterparty: null } })]
+    store = [match('a', { bank_text_redacted: true, transaction: { ...match('a').transaction!, description: null, counterparty: null } })]
     start()
     expect(await screen.findByText(/needs the banking:read grant/)).toBeInTheDocument()
     expect(screen.queryByTestId('bank-text')).not.toBeInTheDocument()
   })
 
   it('does not offer to confirm a pending transaction and says when it can be', async () => {
-    store = [match('a', { transaction: { ...match('a').transaction, booking_status: 'pending', countable: false } })]
+    store = [match('a', { transaction: { ...match('a').transaction!, booking_status: 'pending', countable: false } })]
     start()
     const card = await screen.findByRole('article', { name: 'Rent' })
     expect(within(card).getByRole('button', { name: 'Confirm match' })).toBeDisabled()
@@ -770,7 +770,7 @@ describe('ambiguity and reasons in plain words', () => {
   })
 
   it('shows the short transaction id in mono, exposes the full id as text for keyboard, screen reader and touch, and says the bank reported separate transactions', async () => {
-    const base = match('a').transaction
+    const base = match('a').transaction!
     const longId = 'bank-tx-0000111122223333'
     const other = 'bank-tx-0000111144445555'
     store = [match('a', { transaction_id: longId, transaction: { ...base, id: longId } }), match('b', { occurrence_id: 'occ-a', transaction_id: other, transaction: { ...base, id: other } })]
@@ -1269,7 +1269,7 @@ describe('"This is the payment I recorded" (D45)', () => {
     ['pending', { booking_status: 'pending', countable: false }],
     ['not countable', { countable: false }],
   ] as [string, Partial<PaymentMatch['transaction']>][])('is not offered for a transaction that is %s', async (_n, tx) => {
-    store = [match('a', { transaction: { ...match('a').transaction, ...tx } })]
+    store = [match('a', { transaction: { ...match('a').transaction!, ...tx } })]
     start()
     const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
     await within(card).findByTestId('already-paid')
@@ -1487,5 +1487,27 @@ describe('Undo after a refusal, and the Closed card wording', () => {
     const reversed = await within(list).findByRole('article', { name: 'Phone' })
     expect(reversed).toHaveTextContent('no longer counts: payment reversed')
     expect(reversed).not.toHaveTextContent('pays this occurrence')
+  })
+})
+
+describe('a match whose bank transaction was purged (ADR-0082)', () => {
+  it('shows the evidence snapshot and the purge note, no bank text and no action', async () => {
+    store = [match('a', {
+      state: 'reversed', version: 3, transaction_id: null, transaction: null, counts_as_evidence: false,
+      decided_by: { kind: 'user', user_id: '01JD3Y4C8V9M2Q7W5R6T0XZBNA', via: 'session' },
+      purged_evidence: { amount: { amount: '-800.00', currency: 'EUR' }, booking_date: '2026-10-02', provider: 'enablebanking', counted: true, purged_at: '2026-11-02T09:00:00Z' },
+    })]
+    extra['GET /api/v1/payment-matches'] = (r) => ok({ items: store.filter((m) => r.query.getAll('state').includes(m.state)), next_cursor: null })
+    start()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Closed' }))
+    const list = await screen.findByRole('list', { name: 'Closed matches' })
+    const card = await within(list).findByRole('article', { name: 'Rent' })
+    expect(card).toHaveAttribute('data-purged-evidence')
+    expect(card).toHaveTextContent('Bank evidence purged on 2026-11-02 (UTC)')
+    expect(card).toHaveTextContent('reported by enablebanking')
+    expect(card).toHaveTextContent('can no longer change')
+    expect(card).not.toHaveTextContent('RENT NOVEMBER')
+    expect(within(card).queryAllByRole('button')).toHaveLength(0)
   })
 })
