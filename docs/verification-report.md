@@ -3,7 +3,7 @@
 Final verification report for Ledger's initial build, with the decision log. It records what each capability is and where it lives, what was executed and with what result, what was **not** executed, the known limitations, and the product decisions taken.
 
 - Report date: 2026-11-29.
-- Code verified: `aurimasniekis/go-ledger` at `2140423` (tip of the `work` branch at the time of the last run; this report is documentation-only on top of it) and `aurimasniekis/terraform-provider-ledger` at `b408329` (tip of its `work` branch).
+- Code verified: `aurimasniekis/go-ledger` at `597f35e` (tip of the `work` branch; this report is documentation-only on top of it) and `aurimasniekis/terraform-provider-ledger` at `9a0c2f0` (tip of its `work` branch). The provider pins go-ledger `92a9c06`; `597f35e` adds only UI (the accounts and transactions screens) on top of that.
 - Ledger is a record of commitments and balances. Its outlook is **never** a statement of money that is safe to spend, and nothing in this report says otherwise.
 
 ## Summary
@@ -89,21 +89,20 @@ All commands were run by the report's author on the build machine, one at a time
 
 | Repository | Commit | Command | Exit code | What it covers |
 | --- | --- | --- | --- | --- |
-| go-ledger | `2140423` | `make check` | 0 | gofmt check, `go vet`, golangci-lint (0 issues), `go test -race ./...` (103 packages ok, none failed), the store tests with `CGO_ENABLED=0`, licence-generator tests and drift check, the frontend lint, typecheck and Vitest (51 files, 1027 tests passed) and production build, the Go build, the workflow permission policy and its negative fixtures |
-| go-ledger | `2140423` | `make e2e` | 0 | Builds the binary with the embedded UI, then Playwright (Chromium): 97 tests passed, including the offline main journey and 17 axe accessibility checks. (The accessibility record was written when the suite had 95 tests; the suite has grown since) |
-| go-ledger | `2140423` | `make release-check` | 0 | Validates `.goreleaser.yaml` with GoReleaser 2.20.3 |
-| go-ledger | `2140423` | `make licences-test` | 0 | Offline tests of the licence generator helpers and drift of `THIRD_PARTY_LICENSES.md` (also part of `make check`) |
-| terraform-provider-ledger | `b408329` | `make check` | 0 | gofmt check, vet, lint, `go test -race` (no acceptance tests), build, generated-docs check (`docs-check`), workflow policy, third-party notices check |
-| terraform-provider-ledger | `b408329` | `make acceptance LEDGER_ACC_SOURCE=<go-ledger checkout at 120a12b>` | 0 | Acceptance tests (`TF_ACC=1`) against a Ledger built from go-ledger at the commit in `internal/ledgertest/ledger.pin` (`120a12b`), plus the port-collision recovery test. Loopback only, a synthetic key, a temporary database |
-| terraform-provider-ledger | `b408329` | `make inventory-check LEDGER_INVENTORY_SOURCE=<same checkout>` | 0 | The coverage inventory (ADR-0005) against that checkout's OpenAPI document |
-| terraform-provider-ledger | `b408329` | `make release-check` | 0 | Validates `.goreleaser.yml` |
-| terraform-provider-ledger | `b408329` | `make release-snapshot` | 0 | Offline unsigned snapshot build into `dist/` (no tag, no publish, no signing) |
-| terraform-provider-ledger | `b408329` | `make release-targets-check` | 0 | The notices target list matches the 13 binaries of the snapshot |
+| go-ledger | `597f35e` | `make check` | 0 | gofmt check, `go vet`, golangci-lint (0 issues), `go test -race ./...` (87 packages ok, 11 without test files, none failed), the store tests with `CGO_ENABLED=0`, licence-generator tests and drift check, the frontend lint, typecheck and Vitest (52 files, 1056 tests passed) and production build, the Go build, the workflow permission policy and its negative fixtures |
+| go-ledger | `597f35e` | `make e2e` | 0 | Builds the binary with the embedded UI, then Playwright (Chromium): 105 tests passed, including the offline main journey, the accounts and transactions screens and the axe accessibility checks in eight modes |
+| terraform-provider-ledger | `9a0c2f0` | `make check` | 0 | gofmt check, vet, lint, `go test -race` (no acceptance tests), build, generated-docs check, workflow policy, third-party notices check |
+| terraform-provider-ledger | `9a0c2f0` | `make acceptance` (against go-ledger `92a9c06`, the pinned commit) | 0 | Acceptance tests (`TF_ACC=1`; the acceptance package took 103 s) plus the port-collision recovery test. Loopback only, a synthetic key, a temporary database |
+| terraform-provider-ledger | `9a0c2f0` | `make inventory-check` (against go-ledger `92a9c06`) | 0 | The coverage inventory against that checkout's OpenAPI document, including the bank read endpoints and the purge evidence fields |
+
+Run through the shared heavy-job gate, one command at a time, output kept in a file, the exit code printed by the shell itself, never through a pipe. The provider commands ran in a detached worktree of its `work` branch, removed afterwards.
+
+An earlier run on go-ledger `2140423` and provider `b408329` also exited 0 and additionally covered `make release-check` (both repositories), `make licences-test`, `make release-snapshot` and `make release-targets-check` (provider). Those were **not repeated** on the later commits.
 
 Notes on the table:
 
-- The go-ledger commands ran on a checkout of `2140423`; this report and the README link are the only changes on top, and `make check` was run again after adding them (exit code 0).
-- The provider's acceptance tests ran against go-ledger at `120a12b`, the commit the provider pins, not at `2140423`. The OpenAPI document (`internal/httpapi/openapi.yaml`) is byte-identical between the two commits (checked with `git diff`), so the API the provider was tested against is the API at the tip. Later go-ledger commits touch matching, documentation and the operational-path guard, not the API description.
+- The go-ledger commands ran on a checkout of `597f35e`, before this report's own edits (documentation only); the pull request's CI runs on the final head.
+- The provider's acceptance tests ran against go-ledger `92a9c06`, the commit the provider pins, not at `597f35e`. The OpenAPI document (`internal/httpapi/openapi.yaml`) is byte-identical between the two (checked with `git diff`; `597f35e` adds only UI), so the API the provider was tested against is the API at the tip.
 - The provider's `make check` regenerates the docs with a pinned Terraform CLI; it passed on this machine without a change to the committed docs.
 - Real exit codes only: each command ran alone, with output written to a file, not piped.
 
@@ -124,7 +123,7 @@ Terraform provider: `make fmt`, `make docs`, `make notices` (`make fmt` and `mak
 | Manual keyboard and screen-reader accessibility pass | Needs a person and assistive technology | Automated axe run only; every manual row in [docs/accessibility.md](accessibility.md) reads "not run". Nothing is inferred from the automated result |
 | Real browsers other than Chromium; real device testing | Not available | Playwright with Chromium, 320 px and 640 px viewports |
 | Real zoom (200% text-only resize, 400%), OS reduced-motion setting | Playwright emulates them | Emulated viewports and media queries, as stated in [docs/accessibility-verification.md](accessibility-verification.md) |
-| Container image publishing, release signing, Terraform Registry publishing | Needs registry access, a signing key and an operator step; none was done | Local configuration checks and snapshot builds (section 2). The first provider release and its Registry listing are manual operator steps ([RELEASING.md in the provider repository](https://github.com/aurimasniekis/terraform-provider-ledger/blob/work/RELEASING.md)) |
+| Container image publishing, release signing, Terraform Registry publishing | Needs registry access, a signing key and an operator step; none was done | Local configuration checks and snapshot builds (section 2). The first provider release and its Registry listing are manual operator steps (`RELEASING.md` in the provider repository) |
 | CI runs of the workflows | Workflows run on GitHub, not on the build machine | The same make targets, locally. The workflow files themselves are checked by `make workflow-policy` |
 | A live deployment behind a real reverse proxy or TLS terminator | None available | Operations guide only ([docs/operations.md](operations.md)); the management listener is unauthenticated by design and must stay on loopback or a private network |
 | Load, soak and large-database behaviour; behaviour under large clock jumps | Not measured | None |
@@ -214,3 +213,50 @@ Decisions were taken by the operator, in most cases by accepting a written recom
 | Releases | Registry for container images is Docker Hub, with the Terraform provider signed by a GPG key; both need operator-side setup. Binaries for linux amd64 and arm64 and darwin arm64, checksums and SBOMs | [ADR-0018](decisions/0018-release-workflow.md), [docs/release.md](release.md) |
 | Secrets | Never in files, commits, prompts, logs or reports; live integration checks need an operator-approved secret source | [docs/settings.md](settings.md), [ADR-0004](decisions/0004-configuration.md) |
 | Presets | Titles only; the build follows the brief's explicit statements | section 1 |
+
+## 6. Checklist against the acceptance criteria and expected deliverables
+
+Status words: **verified offline** (an automated check ran, section 2), **documented** (a document exists; no automated check beyond link and drift checks), **unverified** (cannot be checked here, section 3), **open** (an unresolved policy, section 4).
+
+### 6.1 Acceptance criteria
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| A local Ledger serves the API and the embedded UI and supports the offline finance journey | Verified offline | e2e `journey.spec.ts` against the real binary and a simulated bank |
+| Enable Banking: implemented and documented app and developer modes, tested provider boundary | Verified offline (fixtures and a simulated API); live behaviour unverified | Section 1.1; [docs/enable-banking.md](enable-banking.md); the Terms of Service section is unread |
+| Monthly totals and payment states stay correct after reload, repeated imports, match correction and delayed-payment planning | Verified offline | `journey.spec.ts`, import-engine idempotency tests, `deferral.spec.ts` |
+| Cross-currency totals never silently mix amounts; rates show provenance and freshness | Verified offline | `internal/domain/fx` and reporting tests, `rates.spec.ts` |
+| Deferrals keep original obligations and overdue history; catch-up totals do not double count | Verified offline | `deferrals_api_test.go`, `outlook_planned_api_test.go`, `deferral.spec.ts` |
+| Required two-factor blocks access until satisfied | Verified offline | `twofactor_test.go` |
+| Disabled password sign-in redirects to OIDC; unlinked identities get no access unless provisioning is enabled | Verified offline against a fake provider only | `internal/oidc` tests, `oidc_test.go` |
+| Ending another session takes effect on its next request | Verified offline | session tests in `signin_test.go` and `internal/store/auth` |
+| Tokens shown once, hashed, grant-limited, revocable, bootstrappable without the UI, audited without secrets | Verified offline | `tokens_test.go`, `roottoken_test.go`, `audit_test.go` |
+| An MCP client can authenticate, list tools and call a read tool; a missing grant gives a clear error; every write is audited | Verified offline | `mcp_test.go` and the other `mcp_*_test.go` files |
+| Terraform provider in its own repository: import, clean reapply, drift, offline real-instance acceptance tests | Verified offline | Provider `make acceptance` (section 2). Registry publication not done |
+| Disabled optional integrations do not block startup; failures keep local functionality safe | Verified offline | `serve_test.go`, `settings_pulse_test.go`, enrichment and decision-provider tests |
+| Events published from a transactional outbox with stable retry IDs | Verified offline | `internal/outbox` and `internal/pulsebus` tests; no live Pulse |
+| Categories, labels, buckets, model decisions and merchant enrichment meet their semantics and safeguards | Verified offline | Section 1.1 organisation, merchant and decision rows |
+| Responsive and accessibility checks on the core journey, with manual results recorded | **Partly**: automated axe and responsive runs pass; the manual keyboard and screen-reader results are **not recorded** (pending a person) | [docs/accessibility-verification.md](accessibility-verification.md), [docs/accessibility.md](accessibility.md) |
+| Configuration, observability, security, CI/CD, documentation and licensing implemented | Verified offline for the local targets; CI results are on the pull request, not recorded here | Sections 1.2 and 1.3 |
+| Unresolved policy is explicit | Done | Section 4 |
+
+### 6.2 Expected deliverables
+
+| Deliverable | Status | Where |
+| --- | --- | --- |
+| Application source and embedded frontend | Delivered | go-ledger |
+| Terraform provider source | Delivered | terraform-provider-ledger |
+| Forward-only SQLite migrations | Delivered, 39 | `internal/store`, [ADR-0003](decisions/0003-sqlite-driver-and-migrations.md) |
+| Versioned, served OpenAPI | Delivered | `internal/httpapi/openapi.yaml` |
+| Configuration schema, `config check`, `config env`, synchronised examples | Delivered | [ADR-0004](decisions/0004-configuration.md); `make config-examples` was not re-run, drift is part of `make check` |
+| Enable Banking setup for both modes | Documented | [docs/enable-banking.md](enable-banking.md) |
+| Authentication, OIDC, break-glass, token bootstrap, rotation, least privilege | Documented | [docs/auth.md](auth.md), [docs/oidc.md](oidc.md) |
+| Terraform inventory, exceptions, import, examples, compatibility, prerequisites, state-secret guidance | Delivered in the provider repository | Its ADR-0005 and generated docs |
+| MCP client configuration and tool documentation | Documented | [docs/mcp.md](mcp.md) |
+| Event catalogue and Pulse configuration | Documented | [docs/events.md](events.md) |
+| Documented precision, rounding, provenance, matching safeguards, recurrence, data sharing | Documented | Decision log; ADRs; [docs/rules.md](rules.md), [docs/typesafe.md](typesafe.md) |
+| Operations documentation (freshness, listener exposure, migration recovery, backup and restore) | Documented | [docs/operations.md](operations.md), [docs/backup-restore.md](backup-restore.md); network file systems untested |
+| Offline suites, accessibility record, executed-check report | Delivered | Sections 1 to 3; this report |
+| GitHub Actions validation and release | Delivered, not run on GitHub by this report | [ADR-0007](decisions/0007-ci-validation-workflow.md), [ADR-0018](decisions/0018-release-workflow.md) |
+| Apache-2.0 licence, NOTICE | Delivered | `LICENSE`, `NOTICE` |
+| Record of decisions, tradeoffs, limitations, unresolved issues | Delivered | Sections 4 and 5 |
