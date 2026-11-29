@@ -8,7 +8,7 @@ import (
 )
 
 // TestBankApplicationsConstraints pins the CHECK constraints of
-// bank_applications (migration 0035, ADR-0066 task S7): the database refuses
+// bank_applications (migration 0037, ADR-0066 task S7): the database refuses
 // what the service validates, so a bug cannot store it.
 func TestBankApplicationsConstraints(t *testing.T) {
 	ctx := context.Background()

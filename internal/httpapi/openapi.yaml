@@ -4133,7 +4133,7 @@ paths:
         merchant_enrichment: [enabled, url, api_key, country, timeout, attribution, store_logo_ref, retention]
         auth: ["password.enabled", "password.min_length", "session.idle_timeout", "session.absolute_timeout", "session.reauth_window", "sign_in.account_max_failures", "sign_in.address_max_failures", "sign_in.window", "sign_in.device_cookie_ttl", require_2fa]
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
-        pulse: [enabled, url, source, name]
+        pulse: [enabled, url, source, name, creds, ca_pem]
         alerts: [channels]
       summary: Change members of a settings group
       description: |
@@ -4163,6 +4163,28 @@ paths:
         (integration_secret.cleared); it is never returned, compared or
         echoed, and each change bumps the group's version. A secret set by its
         environment variable or its *_file key is pinned (409 setting_pinned).
+        A write to auth or oidc that turns password sign-in off, or that
+        changes the effective single sign-on (enabled, issuer, client
+        credentials, provisioning) while it is off, is accepted only while
+        single sign-on is usable by the caller (ADR-0066 point 19a): oidc
+        enabled with a client secret that opens, an identity linked to the
+        caller's account (a token: its owner's) for the effective issuer
+        (provisioning does not count), from a session a recent OIDC sign-in or
+        OIDC re-authentication (not a password or a recovery sign-in), and the
+        provider's discovery answering inside the request before the commit.
+        Otherwise 400 validation_failed names auth.password.enabled and the
+        other fields involved, and nothing is stored. Other writes (timeouts,
+        limits, require_2fa, the provider's name) and turning passwords back
+        on are not checked. While password sign-in is off, a change of
+        client_id, client_secret, redirect_url or scopes is 409
+        passwords_required_for_credential_change: enable password sign-in first
+        (a separate write to the auth group), because discovery cannot check
+        client credentials. Once the credentials changed through the API,
+        turning password sign-in off (or a guarded oidc change while it is off)
+        also needs a single-sign-on sign-in or re-authentication by the
+        caller (a token's owner) later than the change; otherwise 400
+        validation_failed naming auth.password.enabled and the changed
+        credential. The change time is internal and never shown.
         A write the group's configuration cannot apply because one of its
         stored secrets does not open with the configured key is 409
         secret_unreadable: write the secret again (or run ledger settings
@@ -4200,7 +4222,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SettingsGroup"
         "409":
-          description: "Code `version_conflict` (stale version, with the current representation), `setting_pinned` (a named key is set by a configuration layer), `secret_unreadable` (a stored integration secret the write needs does not open with the current key) or `reclassification_required` (a reporting zone change without reclassify: true, with `reclassification` naming the zones)."
+          description: "Code `version_conflict` (stale version, with the current representation), `setting_pinned` (a named key is set by a configuration layer), `secret_unreadable` (a stored integration secret the write needs does not open with the current key) `reclassification_required` (a reporting zone change without reclassify: true, with `reclassification` naming the zones) or `passwords_required_for_credential_change` (single sign-on client credentials changed while password sign-in is off, naming the keys)."
           content:
             application/json:
               schema:
@@ -4217,7 +4239,7 @@ paths:
         merchant_enrichment: [enabled, url, api_key, country, timeout, attribution, store_logo_ref, retention]
         auth: ["password.enabled", "password.min_length", "session.idle_timeout", "session.absolute_timeout", "session.reauth_window", "sign_in.account_max_failures", "sign_in.address_max_failures", "sign_in.window", "sign_in.device_cookie_ttl", require_2fa]
         oidc: [enabled, name, issuer, client_id, client_secret, redirect_url, scopes, require_2fa, clock_skew, "provisioning.enabled", "provisioning.role"]
-        pulse: [enabled, url, source, name]
+        pulse: [enabled, url, source, name, creds, ca_pem]
         alerts: [channels]
       summary: Reset a settings group to its defaults
       description: |
@@ -4235,7 +4257,9 @@ paths:
         captured zone is a reclassification: it needs the optional body
         `{"reclassify": true}` (else 409 reclassification_required) and is
         audited like a PATCH that changes the zone. The group's own grant is
-        required, as for PATCH. The group stays: it
+        required, as for PATCH. A reset of auth or oidc that leaves password
+        sign-in disabled passes the same usable single sign-on check (and the
+        same credential rule) as a PATCH (ADR-0066 point 19a). The group stays: it
         always exists for the API.
       tags: [settings]
       parameters:
@@ -4256,6 +4280,224 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SettingsGroup"
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-providers:
+    get:
+      operationId: listDecisionProviders
+      x-ledger-access: integrations:read
+      summary: List the decision providers
+      description: |
+        The fixed set of decision providers (ADR-0060) with version, when each was last written (null while nothing is stored), whether any member is pinned and the apply state. Always one page. Each has its own route.
+      tags: [settings]
+      responses:
+        "200":
+          description: The providers.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DecisionObjectSummary"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-providers/{provider}:
+    parameters:
+      - name: provider
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/DecisionProviderName"
+    get:
+      operationId: getDecisionProvider
+      x-ledger-access: integrations:read
+      summary: Get a decision provider's settings
+      description: |
+        The effective values with the version (also in ETag), the source of every member, the pinned members and the apply state, as for a settings group (precedence: flags, environment, .env file, YAML file, the value stored through this API, the built-in default). The object always exists: until first written it is synthesised with version 1. The api_key is never returned: api_key_set, api_key_set_at, api_key_source and api_key_state say whether it exists, when it was written, where it comes from and whether a stored key opens.
+      tags: [settings]
+      responses:
+        "200":
+          description: The object.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionProviderSettings"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateDecisionProvider
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Change a decision provider's settings
+      description: |
+        A JSON Merge Patch (RFC 7396, ADR-0015); null removes the stored value so the member falls back to configuration or the default. Needs the version in If-Match or the body (a never-written object is version 1). The whole would-be configuration is validated with the rules startup and `ledger config check` use, including ADR-0060 (400 validation_failed, one error per configuration key; for example an enabled task needs a provider, a model and the provider's key, auto_apply is for categorisation only and excluded fields are never allowed). A member a configuration layer sets is pinned (409 setting_pinned, naming keys and layers, never a value). Every member is sensitive: every write is a sensitive write (ADR-0066 point 19): a session needs recent authentication (403 reauthentication_required), an API token the root token of the root account (403 root_token_required), and MCP is refused. Audited as decision_provider.updated, plus integration_secret.set or integration_secret.cleared for the key (owner and secret name) (field names, never values). After the commit the decision service is rebuilt from the new settings; a failure is reported in apply_state, the setting stays committed. The api_key is write-only: a non-empty string sets it, sealed with the key-encryption key; null clears it; it is never returned, compared, logged or echoed, and a key set by its environment variable or its *_file key is pinned.
+      tags: [settings]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/DecisionProviderPatch"
+      responses:
+        "200":
+          description: The object after the change.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionProviderSettings"
+        "409":
+          description: "Code `version_conflict`, `setting_pinned` or `secret_unreadable`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetDecisionProvider
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Reset a decision provider's settings
+      description: |
+        Removes every stored member that no configuration layer pins, so each falls back to configuration or the default (the destroy of a Terraform resource); a stored key is cleared too (integration_secret.cleared). Needs If-Match. The object stays. The same sensitive-write gate as PATCH applies to every reset. The key is cleared with the other stored members. Audited as settings.reset.
+      tags: [settings]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The object after the reset.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionProviderSettings"
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-tasks:
+    get:
+      operationId: listDecisionTasks
+      x-ledger-access: integrations:read
+      summary: List the decision tasks
+      description: |
+        The fixed set of decision tasks (ADR-0060) with version, when each was last written (null while nothing is stored), whether any member is pinned and the apply state. Always one page. Each has its own route.
+      tags: [settings]
+      responses:
+        "200":
+          description: The tasks.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DecisionObjectSummary"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-tasks/{task}:
+    parameters:
+      - name: task
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/DecisionTaskName"
+    get:
+      operationId: getDecisionTask
+      x-ledger-access: integrations:read
+      summary: Get a decision task's settings
+      description: |
+        The effective values with the version (also in ETag), the source of every member, the pinned members and the apply state, as for a settings group (precedence: flags, environment, .env file, YAML file, the value stored through this API, the built-in default). The object always exists: until first written it is synthesised with version 1. 
+      tags: [settings]
+      responses:
+        "200":
+          description: The object.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionTaskSettings"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateDecisionTask
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Change a decision task's settings
+      description: |
+        A JSON Merge Patch (RFC 7396, ADR-0015); null removes the stored value so the member falls back to configuration or the default. Needs the version in If-Match or the body (a never-written object is version 1). The whole would-be configuration is validated with the rules startup and `ledger config check` use, including ADR-0060 (400 validation_failed, one error per configuration key; for example an enabled task needs a provider, a model and the provider's key, auto_apply is for categorisation only and excluded fields are never allowed). A member a configuration layer sets is pinned (409 setting_pinned, naming keys and layers, never a value). Every member is sensitive: every write is a sensitive write (ADR-0066 point 19): a session needs recent authentication (403 reauthentication_required), an API token the root token of the root account (403 root_token_required), and MCP is refused. Audited as decision_task.updated (field names, never values). After the commit the decision service is rebuilt from the new settings; a failure is reported in apply_state, the setting stays committed. 
+      tags: [settings]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/DecisionTaskPatch"
+      responses:
+        "200":
+          description: The object after the change.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionTaskSettings"
+        "409":
+          description: "Code `version_conflict`, `setting_pinned` or `secret_unreadable`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetDecisionTask
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Reset a decision task's settings
+      description: |
+        Removes every stored member that no configuration layer pins, so each falls back to configuration or the default (the destroy of a Terraform resource); a stored key is cleared too (integration_secret.cleared). Needs If-Match. The object stays. The same sensitive-write gate as PATCH applies to every reset.  Audited as settings.reset.
+      tags: [settings]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The object after the reset.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionTaskSettings"
         default:
           $ref: "#/components/responses/Error"
   /deferral-plans:
@@ -5770,6 +6012,156 @@ paths:
                 $ref: "#/components/schemas/ObjectAssignments"
         default:
           $ref: "#/components/responses/Error"
+  /decision-consents:
+    get:
+      operationId: listDecisionConsents
+      x-ledger-access: integrations:read
+      summary: List decision consents
+      description: |
+        Every consent to send data to a decision provider, active and revoked, oldest first (granted_at, then the order they were
+        written in; task S9, ADR-0066 point 8). A consent is exact: it covers one provider and one purpose, the listed fields and
+        nothing else, and a consent is revoked, never edited or deleted, so this is also the history of what was allowed. A consent
+        holds no secret; the provider's API key is a write-only secret of the decision provider. Administrators only.
+      tags: [decisions]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: provider
+          in: query
+          schema:
+            $ref: "#/components/schemas/DecisionProvider"
+        - name: purpose
+          in: query
+          schema:
+            $ref: "#/components/schemas/DecisionPurpose"
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: [active, revoked]
+      responses:
+        "200":
+          description: One page of consents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DecisionConsent"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: grantDecisionConsent
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Grant a decision consent
+      description: |
+        Records the person's consent to send the listed fields to one provider for one purpose, with the attestations they make
+        about the provider's handling (task S9, ADR-0066 points 8 and 23). A consent for one provider and purpose enables nothing
+        else; the decision service refuses a run whose fields are not all in the consent, and widening needs a new consent. At most
+        one consent is active per provider and purpose: another is 409 consent_exists until the active one is revoked. fields are
+        distinct permitted fields (the always-excluded ones, account numbers, counterparty names and balances, are refused).
+        attestations are optional codes from the provider's vocabulary (openrouter: no_data_collection, zdr_only; no other provider
+        has any yet); they are the person's own statements, recorded and frozen with the consent, and Ledger cannot verify them.
+        The granting actor is a person or a token acting as its owner, never the system. A sensitive write (ADR-0066 point 19): from
+        a session it needs recent authentication (403 reauthentication_required), from an API token the root token of the root
+        account (403 root_token_required), and it is never available through MCP (403). Audited (decision_consent.granted: provider,
+        purpose, field and attestation names; never the terms text).
+      tags: [decisions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GrantDecisionConsent"
+      responses:
+        "201":
+          description: Granted.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionConsent"
+        "409":
+          description: "consent_exists."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-consents/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getDecisionConsent
+      x-ledger-access: integrations:read
+      summary: Get a decision consent
+      tags: [decisions]
+      responses:
+        "200":
+          description: The consent.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionConsent"
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-consents/{id}/revoke:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: revokeDecisionConsent
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Revoke a decision consent
+      description: |
+        Ends the consent: from the next run the provider is refused for that purpose (no_consent). The record stays, with who revoked
+        it and when; a consent is revoked once (409 consent_revoked) and never reinstated: grant a new one. A sensitive write like
+        the grant (ADR-0066 point 19: recent authentication, or the root token; never MCP). Audited (decision_consent.revoked).
+      tags: [decisions]
+      responses:
+        "200":
+          description: The revoked consent.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionConsent"
+        "409":
+          description: "consent_revoked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
   /suggestions:
     get:
       operationId: listSuggestions
@@ -6160,7 +6552,7 @@ tags:
   - name: commitments
     description: Recurring commitment definitions.
   - name: decisions
-    description: Model suggestions to review (accept, correct, reject, revert) with the provider and model that said them, and in-app alerts (administrators).
+    description: Model suggestions to review (accept, correct, reject, revert) with the provider and model that said them, in-app alerts, and the consents to send data to a decision provider (administrators).
   - name: deferral-plans
     description: Plans to pay an outstanding occurrence later (personal, creditor-agreed or documented grace), with revisions, undo, explicit fees and history. Never payment.
   - name: auth
@@ -7912,7 +8304,7 @@ components:
       type: object
       required: [state]
       description: |
-        Whether the group's values are in force: applied; failed (a component could not rebuild after the last write, the setting stays committed; code is a stable error code, never a value); restart_required (stored and valid, but no component applies the group live yet, so it takes effect at the next start).
+        Whether the group's values are in force: applied; failed (a component could not rebuild after the last write, the setting stays committed; code is a stable error code, never a value); restart_required (stored and valid, but no component applies the group live yet, so it takes effect at the next start). Codes include secret_unreadable (a stored secret does not open with the key-encryption key), discovery_failed (oidc: the provider's discovery failed after the write; single sign-on runs with the new settings and sign-ins fail until it answers), oidc_invalid (oidc: single sign-on could not be rebuilt and is off), auth_invalid (auth: the sign-in policy could not be applied; the previous one stays) and apply_failed.
       properties:
         state:
           type: string
@@ -7999,6 +8391,119 @@ components:
           type: boolean
           writeOnly: true
           description: Reporting group only. Confirms that the reset removes an API zone differing from the captured zone, which reclassifies due dates and monthly views.
+    DecisionProviderName:
+      type: string
+      enum: [openrouter, openai, anthropic, typesafe]
+    DecisionTaskName:
+      type: string
+      enum: [categorisation, label_suggestion, alerts, payment_matching]
+    DecisionObjectSummary:
+      type: object
+      required: [name, version, updated_at, pinned, apply_state]
+      properties:
+        name:
+          type: string
+          description: The provider or task name, the key of its route.
+        version:
+          $ref: "#/components/schemas/Version"
+        updated_at:
+          type: [string, "null"]
+          format: date-time
+        pinned:
+          type: boolean
+          description: Whether any member is set by a configuration layer.
+        apply_state:
+          $ref: "#/components/schemas/SettingsApplyState"
+    DecisionProviderSettings:
+      description: |
+        Settings of one decision provider (grant integrations): the effective value of every member as a top-level member, then the read-only members. `allowed_upstreams` exists for openrouter only.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            api_key:
+              type: string
+              description: "Configuration key `decisions.providers.<provider>.api_key`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). Write-only secret: a non-empty string (at most 64 KiB) sets it, sealed with the key-encryption key; null clears it (400 while an enabled task uses the provider); never returned."
+              writeOnly: true
+            api_key_set:
+              type: boolean
+              readOnly: true
+              description: Whether a key exists, from any source.
+            api_key_set_at:
+              type: [string, "null"]
+              format: date-time
+              readOnly: true
+              description: When the key stored through the API was written; null for a configured key or none.
+            api_key_source:
+              type: string
+              enum: [api, environment, dotenv, file]
+              readOnly: true
+              description: Where the key comes from; absent when none is set. A configured key (environment, dotenv, file) pins it.
+            api_key_state:
+              type: string
+              enum: [ok, unreadable]
+              readOnly: true
+              description: Absent when none is set; unreadable when the stored key does not open with the configured key-encryption key (write it again, or run ledger settings reseal on the host).
+            "allowed_upstreams":
+              type: array
+              items:
+                type: string
+              description: "Configuration key `decisions.providers.openrouter.allowed_upstreams`. Upstream providers OpenRouter may forward to; empty means no task may use OpenRouter (decision D13). openrouter only. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+    DecisionTaskSettings:
+      description: |
+        Settings of one decision task (grant integrations), validated with the ADR-0060 rules: the effective value of every member as a top-level member, then the read-only members.
+      allOf:
+        - $ref: "#/components/schemas/SettingsGroupMeta"
+        - type: object
+          properties:
+            "enabled":
+              type: boolean
+              description: "Ask the provider for suggestions for this task. Off by default; even when on, nothing is sent until consent for this provider and purpose is recorded. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "provider":
+              type: string
+              description: "Decision provider of the task: openrouter, openai, anthropic or typesafe. Required when the task is enabled; its api_key must be set (400 validation_failed otherwise). Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "model":
+              type: string
+              description: "Model identifier at the provider. Required when the task is enabled. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "capability":
+              type: string
+              description: "Capability the task needs: decide or generate. Empty means the task's own; any other value than the task's is refused (ADR-0060). Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "timeout":
+              type: string
+              description: "Time limit for one run on one provider, retries included (1s to 2m). A duration with a unit, such as 30s. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "monthly_requests":
+              type: integer
+              description: "Most requests per calendar month (UTC), every attempt counted (1 to 1000000). Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "retries":
+              type: integer
+              description: "Retries of a request the provider refused before generating anything (0 to 2). Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "auto_apply":
+              type: boolean
+              description: "Mark suggestions for automatic application instead of review. Allowed for the categorisation task only (ADR-0060). Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "fields":
+              type: array
+              items:
+                type: string
+              description: "Fields the task may send to its provider, from description, amount, currency, booking_date, merchant_name and candidate_names. iban, account_number, counterparty_name and balance are never allowed (400). Empty means the provider's default. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "fallback":
+              type: array
+              items:
+                type: string
+              description: "Explicit fallback routes, provider:model entries tried in order only after an outage. Empty means no fallback; each needs its own consent and key. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+    DecisionProviderPatch:
+      type: object
+      description: "A merge patch of one decision provider: api_key (write-only), allowed_upstreams (openrouter only), null to remove a stored value, and optionally version. Read-only members are refused."
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+      additionalProperties: true
+    DecisionTaskPatch:
+      type: object
+      description: "A merge patch of one decision task, naming members as in DecisionTaskSettings, null to remove a stored value, and optionally version. Read-only members are refused."
+      properties:
+        version:
+          $ref: "#/components/schemas/Version"
+      additionalProperties: true
     DeploymentSetting:
       type: object
       required: [key, source]
@@ -8136,7 +8641,7 @@ components:
               description: "Configuration key `merchants.enrichment.remote.retention`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
     SettingsAuth:
       description: |
-        Runtime settings group `auth` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+        Runtime settings group `auth` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only. Applied live from the next request: sign-in limits keep the failures already counted, a shorter absolute timeout ends sessions that are already older (a longer one never extends a session past its issued expiry), and require_2fa confines users without TOTP at their next request. password.enabled false is accepted only while single sign-on is usable by the caller (see PATCH).
       allOf:
         - $ref: "#/components/schemas/SettingsGroupMeta"
         - type: object
@@ -8173,7 +8678,7 @@ components:
               description: "Configuration key `auth.require_2fa`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
     SettingsOidc:
       description: |
-        Runtime settings group `oidc` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+        Runtime settings group `oidc` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only. Applied live: single sign-on is rebuilt from the new values (sign-ins in progress with the same provider continue) and its discovery is checked, so apply_state is failed with discovery_failed when the provider does not answer. With an unreadable client secret it is off (apply_state failed, secret_unreadable) until the secret is written again, which turns it back on without a restart. While password sign-in is disabled, every write is checked for a usable single sign-on (see PATCH).
       allOf:
         - $ref: "#/components/schemas/SettingsGroupMeta"
         - type: object
@@ -8253,6 +8758,32 @@ components:
             "name":
               type: string
               description: "Configuration key `events.pulse.name`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            creds:
+              type: string
+              description: "Configuration key `events.pulse.creds`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). Write-only secret: the content of the Pulse .creds file (a non-empty string, at most 64 KiB) sets it, sealed with the key-encryption key; null clears it; never returned. Written, cleared or replaced, it reconnects Pulse at once. A configured value (the environment variable or events.pulse.creds_file) pins it."
+              writeOnly: true
+            creds_set:
+              type: boolean
+              readOnly: true
+              description: Whether a value exists, from any source.
+            creds_set_at:
+              type: [string, "null"]
+              format: date-time
+              readOnly: true
+              description: When the value stored through the API was written; null for a configured value or none.
+            creds_source:
+              type: string
+              enum: [api, environment, dotenv, file]
+              readOnly: true
+              description: Where the value comes from; absent when none is set. A configured value (environment, dotenv, file) pins the secret.
+            creds_state:
+              type: string
+              enum: [ok, unreadable]
+              readOnly: true
+              description: Absent when none is set; unreadable when the stored value does not open with the configured key-encryption key (write it again, or run ledger settings reseal on the host). Publishing stays paused and apply_state is failed with code secret_unreadable until then.
+            ca_pem:
+              type: string
+              description: "Configuration key `events.pulse.ca_pem`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). Optional PEM text of an extra CA to trust for the Pulse server (a public certificate, so it is returned). It must hold at least one PEM certificate. Pinned by events.pulse.ca_file."
     SettingsMcp:
       description: |
         Runtime settings group `mcp` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
@@ -9188,6 +9719,7 @@ components:
             - setting_pinned
             - secret_unreadable
             - reclassification_required
+            - passwords_required_for_credential_change
             - unauthenticated
             - forbidden
             - not_found
@@ -9253,6 +9785,8 @@ components:
             - nothing_to_apply
             - wrong_task
             - alert_not_open
+            - consent_exists
+            - consent_revoked
         message:
           type: string
         field:
@@ -9287,6 +9821,84 @@ components:
         label:
           type: string
           description: provider/model, the text to show after "suggested by".
+    DecisionProvider:
+      type: string
+      enum: [openrouter, openai, anthropic, typesafe]
+    DecisionPurpose:
+      type: string
+      enum: [categorisation, label_suggestion, alerts, payment_matching]
+    DecisionAttestation:
+      type: string
+      description: |
+        A statement the person makes about a provider's handling of what is sent. openrouter: no_data_collection (data collection is
+        denied for the account and requests) and zdr_only (zero-data-retention routing only). No other provider defines any yet.
+      enum: [no_data_collection, zdr_only]
+    GrantDecisionConsent:
+      type: object
+      additionalProperties: false
+      required: [provider, purpose, terms, fields]
+      properties:
+        provider:
+          $ref: "#/components/schemas/DecisionProvider"
+        purpose:
+          $ref: "#/components/schemas/DecisionPurpose"
+        terms:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Names the consent text accepted, for example its version. Never a secret; not recorded in the audit log.
+        fields:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          description: The distinct permitted fields the consent covers (for example description, amount, merchant_name).
+        attestations:
+          type: array
+          items:
+            $ref: "#/components/schemas/DecisionAttestation"
+          description: Optional; distinct, from the provider's vocabulary. Omitting it attests nothing.
+    DecisionConsent:
+      type: object
+      description: |
+        The person's recorded consent to send the listed fields to one provider for one purpose (ADR-0060 point 5, ADR-0066 point 8).
+        Exact, never edited: it is revoked, once. It holds no secret.
+      required: [id, provider, purpose, terms, fields, attestations, state, granted_by, granted_at, revoked_by, revoked_at, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/ID"
+        provider:
+          $ref: "#/components/schemas/DecisionProvider"
+        purpose:
+          $ref: "#/components/schemas/DecisionPurpose"
+        terms:
+          type: string
+        fields:
+          type: array
+          items:
+            type: string
+        attestations:
+          type: array
+          description: The person's own statements, recorded with the consent. Empty for a consent granted before attestations existed.
+          items:
+            $ref: "#/components/schemas/DecisionAttestation"
+        state:
+          type: string
+          enum: [active, revoked]
+        granted_by:
+          $ref: "#/components/schemas/OrganisationActor"
+        granted_at:
+          type: string
+          format: date-time
+        revoked_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OrganisationActor"
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
     Suggestion:
       type: object
       description: |

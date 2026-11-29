@@ -279,7 +279,9 @@ func TestCSRFToken(t *testing.T) {
 
 func TestRecent(t *testing.T) {
 	now := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
-	s := &Service{cfg: DefaultConfig(), now: func() time.Time { return now }}
+	s := &Service{now: func() time.Time { return now }}
+	cfg := DefaultConfig()
+	s.cfg.Store(&cfg)
 	user := authz.UserPrincipal("U", authz.RoleAdministrator)
 	user.SessionID = "S"
 	for name, c := range map[string]struct {
@@ -325,5 +327,82 @@ func TestClean(t *testing.T) {
 	}
 	if got := clean(strings.Repeat("ą", 200), 7); got != "ąąą" {
 		t.Errorf("%q", got)
+	}
+}
+
+// A limit changed while the server runs keeps the failures already counted
+// and judges them by the new limit (ADR-0066 point 16).
+func TestLimiterSetLimitKeepsCountedFailures(t *testing.T) {
+	now := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
+	l := NewLimiter(Limit{Max: 5, Window: 15 * time.Minute}, 0, func() time.Time { return now })
+	for range 3 {
+		if blocked, _, _ := l.Begin("k"); blocked {
+			t.Fatal("blocked under the limit")
+		}
+		l.Confirm("k")
+	}
+	l.SetLimit(Limit{Max: 3, Window: 15 * time.Minute})
+	if blocked, _, _ := l.Begin("k"); !blocked {
+		t.Fatal("three failures under a new maximum of three: not blocked")
+	}
+	l.SetLimit(Limit{Max: 4, Window: 15 * time.Minute})
+	if blocked, _, _ := l.Begin("k"); blocked {
+		t.Fatal("three failures under a new maximum of four: blocked")
+	}
+	l.Release("k")
+	// A shorter window forgets the older failures sooner.
+	now = now.Add(2 * time.Minute)
+	l.SetLimit(Limit{Max: 3, Window: time.Minute})
+	if blocked, _, _ := l.Begin("k"); blocked {
+		t.Fatal("failures older than the new window still block")
+	}
+	l.Release("k")
+	l.SetLimit(Limit{Max: 0, Window: time.Minute})
+	if blocked, _, _ := l.Begin("k"); blocked {
+		t.Fatal("a maximum below 1 must count as 1")
+	}
+}
+
+// A shorter absolute timeout ends a session that is already older; a longer
+// one never extends a session past its issued expiry (ADR-0066 point 16).
+func TestSessionExpiryUnderTheTimeoutInForce(t *testing.T) {
+	created := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
+	s := Session{CreatedAt: created, ExpiresAt: created.Add(12 * time.Hour)}
+	if got := s.expiresUnder(time.Hour); !got.Equal(created.Add(time.Hour)) {
+		t.Errorf("shorter timeout: %v", got)
+	}
+	if got := s.expiresUnder(24 * time.Hour); !got.Equal(created.Add(12 * time.Hour)) {
+		t.Errorf("longer timeout extended the session: %v", got)
+	}
+	if s.lastMethod() != "" || (Session{Method: "oidc"}).lastMethod() != "oidc" || (Session{Method: "password", AuthMethod: "oidc"}).lastMethod() != "oidc" {
+		t.Error("lastMethod")
+	}
+}
+
+func TestApplyRefusesAnInvalidPolicyAndKeepsTheOneInForce(t *testing.T) {
+	s := &Service{accounts: NewLimiter(DefaultAccountLimit, 0, nil), addresses: NewLimiter(DefaultAddressLimit, 0, nil)}
+	cfg := DefaultConfig()
+	s.cfg.Store(&cfg)
+	bad := DefaultConfig()
+	bad.IdleTimeout = 0
+	if err := s.Apply(bad); err == nil {
+		t.Fatal("an invalid policy was applied")
+	}
+	if s.Config().IdleTimeout != DefaultIdleTimeout {
+		t.Error("the policy in force changed")
+	}
+	prov := DefaultConfig()
+	prov.OIDC = OIDCPolicy{Enabled: true, Issuer: "https://idp.example.com", Provider: "IdP", Provisioning: true, ProvisionRole: authz.RoleReadOnly}
+	if err := s.Apply(prov); err == nil {
+		t.Fatal("provisioning without a user creator was applied")
+	}
+	good := DefaultConfig()
+	good.IdleTimeout = time.Minute
+	good.AccountLimit = Limit{Max: 2, Window: time.Minute}
+	if err := s.Apply(good); err != nil {
+		t.Fatal(err)
+	}
+	if s.Config().IdleTimeout != time.Minute || s.accounts.limit.Max != 2 {
+		t.Errorf("not applied: %+v", s.Config())
 	}
 }

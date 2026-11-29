@@ -36,6 +36,9 @@ type mgmtEnv struct {
 	ReadFile   func(string) ([]byte, error)
 	Stat       func(string) (fs.FileInfo, error)
 	HTTPClient *http.Client
+	// Stdin is where a secret is read from for --api-key-stdin (default: the
+	// process's standard input).
+	Stdin io.Reader
 }
 
 func (e mgmtEnv) getenv(k string) string {

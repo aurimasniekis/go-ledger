@@ -44,6 +44,12 @@ page to the provider. It needs `auth.oidc.enabled: true`. Linking an identity ne
 With passwords off, people confirm sensitive actions by re-authenticating at the provider
 (`POST /api/v1/auth/oidc/reauthenticate`), and nobody can remove their own link (it would be their only way in).
 
+Through the settings API (`PATCH /api/v1/settings/auth`), passwords can be turned off only while single sign-on is usable
+by the person doing it: an identity linked for the configured issuer (or provisioning on), a recent sign-in or
+re-authentication **at the provider** (not with the password being turned off) and a provider that answers discovery at
+that moment. The same check applies to every later change of the `auth` or `oidc` group while passwords stay off. Both
+groups apply without a restart; see [settings.md](settings.md#sign-in-settings-auth-and-oidc).
+
 ## Break-glass: the provider is down, or you are locked out
 
 On the host, with `ledger serve` stopped:
@@ -61,7 +67,8 @@ Other host commands:
 
 - `ledger auth unlink-oidc <username>` removes a user's link (for example when their provider account was replaced);
   they link the new identity after signing in.
-- To bring passwords back, set `auth.password.enabled: true` and, for an account without a password,
+- To bring passwords back, set `auth.password.enabled: true` (for example `LEDGER_AUTH_PASSWORD_ENABLED=true`, which wins
+  over a value stored through the settings API) and restart, and, for an account without a password,
   `ledger auth set-password <username>`.
 - `ledger auth reset-2fa <username>` removes a lost authenticator (ADR-0030).
 

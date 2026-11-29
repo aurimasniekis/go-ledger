@@ -46,6 +46,26 @@ type Change struct {
 	// each event's time, and its target (the group) unless the event names
 	// one.
 	Events []audit.Event
+	// CredentialKeys lists the configuration keys of the credential members
+	// ([Member.Credential]) the write changes. When it is not empty the store
+	// stamps the group with the write's time and these keys, in the write's
+	// transaction, so a later check can tell whether a sign-in came after the
+	// credentials last changed (ADR-0066 point 19a). The stamp is internal:
+	// no representation shows it.
+	CredentialKeys []string
+}
+
+// CredentialStamp is when a group's credential members last changed through
+// the API and which ones. The zero value means they never did.
+type CredentialStamp struct {
+	At   time.Time
+	Keys []string
+}
+
+// StampStore is implemented by a [Store] that keeps credential stamps.
+type StampStore interface {
+	// CredentialStamp returns the group's stamp (zero when none).
+	CredentialStamp(ctx context.Context, group string) (CredentialStamp, error)
 }
 
 // Store keeps the stored settings layer (the setting_groups table).
@@ -89,6 +109,19 @@ func (e *ValidationError) Error() string {
 	}
 	return "settings: invalid write: " + strings.Join(parts, "; ")
 }
+
+// RefusalError is a valid write that a guard refuses because of the state it
+// would change, with a stable error code of its own (409): for example a
+// change of the single-sign-on client credentials while password sign-in is
+// disabled (passwords_required_for_credential_change, ADR-0066 point 19a).
+// Its message and fields name keys, never a value.
+type RefusalError struct {
+	Code    string
+	Message string
+	Fields  []FieldError
+}
+
+func (e *RefusalError) Error() string { return "settings: " + e.Message }
 
 // PinnedKey is one key a configuration layer sets.
 type PinnedKey struct {

@@ -26,9 +26,10 @@ import (
 )
 
 var (
-	_ decisions.Consents    = (*Store)(nil)
-	_ decisions.Usage       = (*Store)(nil)
-	_ decisions.Suggestions = (*Store)(nil)
+	_ decisions.Consents     = (*Store)(nil)
+	_ decisions.ConsentStore = (*Store)(nil)
+	_ decisions.Usage        = (*Store)(nil)
+	_ decisions.Suggestions  = (*Store)(nil)
 )
 
 // Store keeps decision data on a [store.DB].
@@ -71,23 +72,29 @@ func who(a audit.Actor) (string, any) {
 
 func consentEvent(action audit.Action, actor audit.Actor, c decisions.Consent, at time.Time) audit.Event {
 	return audit.Event{Action: action, Actor: actor, TargetType: "decision_consent", TargetID: c.ID, At: at,
-		Details: map[string]string{"provider": c.Provider, "purpose": string(c.Purpose), "fields": joinFieldNames(c.Fields), "via": string(actor.Channel())}}
+		Details: map[string]string{"provider": c.Provider, "purpose": string(c.Purpose), "fields": joinFieldNames(c.Fields), "attestations": joinAttestationNames(c.Attestations), "via": string(actor.Channel())}}
 }
 
-const consentColumns = "id, provider, purpose, terms, fields, granted_by_kind, granted_by_user, granted_at, revoked_by_kind, revoked_by_user, revoked_at, version"
+const consentColumns = "id, provider, purpose, terms, fields, attestations, granted_by_kind, granted_by_user, granted_at, revoked_by_kind, revoked_by_user, revoked_at, version"
 
 func scanConsent(row interface{ Scan(...any) error }) (decisions.Consent, error) {
 	var c decisions.Consent
-	var purpose, gk, fields string
+	var purpose, gk, fields, attestations string
 	var gu, rk, ru sql.Null[string]
 	var granted store.Timestamp
 	var revoked sql.Null[store.Timestamp]
-	if err := row.Scan(&c.ID, &c.Provider, &purpose, &c.Terms, &fields, &gk, &gu, &granted, &rk, &ru, &revoked, &c.Version); err != nil {
+	if err := row.Scan(&c.ID, &c.Provider, &purpose, &c.Terms, &fields, &attestations, &gk, &gu, &granted, &rk, &ru, &revoked, &c.Version); err != nil {
 		return decisions.Consent{}, err
 	}
 	c.Purpose = decisions.TaskName(purpose)
 	if err := parseFields(fields, &c.Fields); err != nil {
 		return decisions.Consent{}, err
+	}
+	if err := json.Unmarshal([]byte(attestations), &c.Attestations); err != nil {
+		return decisions.Consent{}, fmt.Errorf("decisions: stored consent attestations: %w", err)
+	}
+	if c.Attestations == nil {
+		c.Attestations = []decisions.Attestation{}
 	}
 	c.GrantedBy = audit.Actor{Kind: audit.ActorKind(gk), UserID: gu.V}
 	c.GrantedAt = granted.Time
@@ -99,30 +106,43 @@ func scanConsent(row interface{ Scan(...any) error }) (decisions.Consent, error)
 	return c, nil
 }
 
-// Grant records consent for one provider and purpose
-// ([decisions.ErrConsentExists] when one is active).
+// Grant records consent for one provider and purpose with no attestations
+// ([decisions.ErrConsentExists] when one is active). It does not check who the
+// actor is: the Management API goes through [decisions.ConsentService], which
+// refuses the system actor.
 func (s *Store) Grant(ctx context.Context, actor audit.Actor, provider string, purpose decisions.TaskName, terms string, fields []decisions.Field) (decisions.Consent, error) {
-	terms = strings.TrimSpace(terms)
-	if errs := decisions.ValidateConsent(provider, purpose, terms, fields); len(errs) > 0 {
+	return s.GrantConsent(ctx, actor, decisions.NewConsent{Provider: provider, Purpose: purpose, Terms: terms, Fields: fields})
+}
+
+// GrantConsent records a consent ([decisions.ErrConsentExists] when one is
+// active for the pair, a validation error for bad input).
+func (s *Store) GrantConsent(ctx context.Context, actor audit.Actor, nc decisions.NewConsent) (decisions.Consent, error) {
+	terms := strings.TrimSpace(nc.Terms)
+	if errs := decisions.ValidateConsent(nc.Provider, nc.Purpose, terms, nc.Fields, nc.Attestations); len(errs) > 0 {
 		return decisions.Consent{}, commitments.Validation(errs)
 	}
-	fieldsJSON, err := marshalFields(fields)
+	attestations, _ := decisions.NormalizeAttestations(nc.Provider, nc.Attestations)
+	fieldsJSON, err := marshalFields(nc.Fields)
+	if err != nil {
+		return decisions.Consent{}, err
+	}
+	attJSON, err := json.Marshal(attestations)
 	if err != nil {
 		return decisions.Consent{}, err
 	}
 	now := s.now().UTC()
-	c := decisions.Consent{ID: s.newID(), Provider: provider, Purpose: purpose, Terms: terms, Fields: slices.Clone(fields), GrantedBy: actor, GrantedAt: now, Version: 1}
+	c := decisions.Consent{ID: s.newID(), Provider: nc.Provider, Purpose: nc.Purpose, Terms: terms, Fields: slices.Clone(nc.Fields), Attestations: attestations, GrantedBy: actor, GrantedAt: now, Version: 1}
 	err = s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var n int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM decision_consents WHERE provider = ? AND purpose = ? AND revoked_at IS NULL", provider, string(purpose)).Scan(&n); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM decision_consents WHERE provider = ? AND purpose = ? AND revoked_at IS NULL", c.Provider, string(c.Purpose)).Scan(&n); err != nil {
 			return err
 		}
 		if n > 0 {
 			return decisions.ErrConsentExists
 		}
 		kind, user := who(actor)
-		if _, err := tx.ExecContext(ctx, "INSERT INTO decision_consents (id, provider, purpose, terms, fields, granted_by_kind, granted_by_user, granted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-			c.ID, provider, string(purpose), terms, fieldsJSON, kind, user, store.Timestamp{Time: now}); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO decision_consents (id, provider, purpose, terms, fields, attestations, granted_by_kind, granted_by_user, granted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			c.ID, c.Provider, string(c.Purpose), terms, fieldsJSON, string(attJSON), kind, user, store.Timestamp{Time: now}); err != nil {
 			return err
 		}
 		return s.audit.WriteAudit(ctx, tx, consentEvent(audit.DecisionConsentGranted, actor, c, now))
@@ -136,16 +156,29 @@ func (s *Store) Grant(ctx context.Context, actor audit.Actor, provider string, p
 // Revoke ends the active consent for a provider and purpose
 // ([decisions.ErrNoConsent] when there is none).
 func (s *Store) Revoke(ctx context.Context, actor audit.Actor, provider string, purpose decisions.TaskName) (decisions.Consent, error) {
+	return s.revoke(ctx, actor, "provider = ? AND purpose = ? AND revoked_at IS NULL", []any{provider, string(purpose)}, decisions.ErrNoConsent)
+}
+
+// RevokeConsent ends the consent with the given ID: [resource.ErrNotFound]
+// when there is none, [decisions.ErrConsentRevoked] when it already ended.
+func (s *Store) RevokeConsent(ctx context.Context, actor audit.Actor, id string) (decisions.Consent, error) {
+	return s.revoke(ctx, actor, "id = ?", []any{id}, resource.ErrNotFound)
+}
+
+func (s *Store) revoke(ctx context.Context, actor audit.Actor, where string, args []any, none error) (decisions.Consent, error) {
 	now := s.now().UTC()
 	var c decisions.Consent
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var err error
-		c, err = scanConsent(tx.QueryRowContext(ctx, "SELECT "+consentColumns+" FROM decision_consents WHERE provider = ? AND purpose = ? AND revoked_at IS NULL", provider, string(purpose)))
+		c, err = scanConsent(tx.QueryRowContext(ctx, "SELECT "+consentColumns+" FROM decision_consents WHERE "+where, args...))
 		if errors.Is(err, sql.ErrNoRows) {
-			return decisions.ErrNoConsent
+			return none
 		}
 		if err != nil {
 			return err
+		}
+		if !c.Active() {
+			return decisions.ErrConsentRevoked
 		}
 		kind, user := who(actor)
 		if _, err := tx.ExecContext(ctx, "UPDATE decision_consents SET revoked_by_kind = ?, revoked_by_user = ?, revoked_at = ?, version = version + 1 WHERE id = ?",
@@ -161,13 +194,66 @@ func (s *Store) Revoke(ctx context.Context, actor audit.Actor, provider string, 
 	return c, nil
 }
 
+// Consent returns one consent ([resource.ErrNotFound] when there is none).
+func (s *Store) Consent(ctx context.Context, id string) (decisions.Consent, error) {
+	var c decisions.Consent
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		c, err = scanConsent(tx.QueryRowContext(ctx, "SELECT "+consentColumns+" FROM decision_consents WHERE id = ?", id))
+		if errors.Is(err, sql.ErrNoRows) {
+			return resource.ErrNotFound
+		}
+		return err
+	})
+	return c, err
+}
+
 // Consents lists every consent, active and revoked, oldest first; consents
-// granted at the same instant keep the order they were written in (a random
-// ID does not sort by creation within one millisecond).
+// granted at the same instant keep the order they were written in (rowid;
+// IDs are monotonic within one process, but granted_at is the order that counts).
 func (s *Store) Consents(ctx context.Context) ([]decisions.Consent, error) {
+	return s.ListConsents(ctx, decisions.ConsentFilter{})
+}
+
+// ListConsents lists consents matching f in the same order: oldest first,
+// granted_at then rowid. After is a keyset cursor on that order; a consent
+// that does not exist is [resource.ErrNotFound].
+func (s *Store) ListConsents(ctx context.Context, f decisions.ConsentFilter) ([]decisions.Consent, error) {
+	q := "SELECT " + consentColumns + " FROM decision_consents WHERE 1 = 1"
+	var args []any
+	if f.Provider != "" {
+		q += " AND provider = ?"
+		args = append(args, f.Provider)
+	}
+	if f.Purpose != "" {
+		q += " AND purpose = ?"
+		args = append(args, string(f.Purpose))
+	}
+	switch f.State {
+	case decisions.ConsentActive:
+		q += " AND revoked_at IS NULL"
+	case decisions.ConsentRevoked:
+		q += " AND revoked_at IS NOT NULL"
+	}
 	var out []decisions.Consent
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT "+consentColumns+" FROM decision_consents ORDER BY granted_at, rowid")
+		if f.After != "" {
+			var n int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM decision_consents WHERE id = ?", f.After).Scan(&n); err != nil {
+				return err
+			}
+			if n == 0 {
+				return resource.ErrNotFound
+			}
+			q += " AND (granted_at, rowid) > (SELECT granted_at, rowid FROM decision_consents WHERE id = ?)"
+			args = append(args, f.After)
+		}
+		q += " ORDER BY granted_at, rowid"
+		if f.Limit > 0 {
+			q += " LIMIT ?"
+			args = append(args, f.Limit)
+		}
+		rows, err := tx.QueryContext(ctx, q, args...)
 		if err != nil {
 			return err
 		}
@@ -211,6 +297,14 @@ func joinFieldNames(fs []decisions.Field) string {
 	s := make([]string, len(fs))
 	for i, f := range fs {
 		s[i] = string(f)
+	}
+	return strings.Join(s, ",")
+}
+
+func joinAttestationNames(as []decisions.Attestation) string {
+	s := make([]string, len(as))
+	for i, a := range as {
+		s[i] = string(a)
 	}
 	return strings.Join(s, ",")
 }

@@ -70,6 +70,15 @@ type Options struct {
 	// between the defaults and the YAML file, so every configuration layer
 	// beats it. Nil means none (the configuration alone).
 	Stored map[string]json.RawMessage
+	// Defer, when set, names the keys whose validation problems the stored
+	// settings layer, read later, can still resolve: the runtime settings
+	// (ADR-0066). Load then keeps their validation problems in
+	// [Result.Deferred] instead of failing, and the caller must validate the
+	// whole configuration again with the stored layer ([Result.WithStoredLayer],
+	// as the settings service does). A value that does not parse is still an
+	// error. ledger serve uses it so that, for example, OIDC enabled in the
+	// environment with its client secret stored through the API starts.
+	Defer func(key string) bool
 }
 
 // Result is a loaded configuration and how it came to be.
@@ -97,6 +106,10 @@ type Result struct {
 	// and the settings service reports them as 409 secret_unreadable to a
 	// write that needs the secret.
 	Unreadable []Problem
+	// Deferred holds the validation problems of keys that [Options.Defer]
+	// named: the configuration alone is not valid yet, and the stored layer
+	// must resolve them (validate again with [Result.WithStoredLayer]).
+	Deferred []Problem
 }
 
 // unknownEnv returns the sorted names with the LEDGER_ prefix that no key or
@@ -247,7 +260,13 @@ func Load(opts Options) (*Result, error) {
 	}
 
 	problems = append(problems, resolveSecretFiles(&res.Config, res.Sources, readFile)...)
-	problems = append(problems, res.Config.validate(res.Sources)...)
+	for _, p := range res.Config.validate(res.Sources) {
+		if opts.Defer != nil && p.Key != "" && opts.Defer(p.Key) {
+			res.Deferred = append(res.Deferred, p)
+			continue
+		}
+		problems = append(problems, p)
+	}
 	if len(problems) > 0 {
 		return nil, &Error{Problems: problems, UnknownEnv: res.UnknownEnv}
 	}

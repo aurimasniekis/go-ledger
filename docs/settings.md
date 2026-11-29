@@ -4,7 +4,8 @@ Ledger's settings come in two kinds (ADR-0066).
 
 - **Runtime settings** are stored in the database, managed through the Management API and applied without a restart. Every
   user-configurable product setting is one. They are grouped by the component that uses them: `reporting`, `banking`,
-  `rates`, `merchant_enrichment`, `auth`, `oidc`, `pulse`, `mcp`, `logging` and `alerts`.
+  `rates`, `merchant_enrichment`, `auth`, `oidc`, `pulse`, `mcp`, `logging` and `alerts`, plus the keyed objects of the
+  decision layer: one per decision provider and per decision task (below).
 - **Deployment settings** stay in the configuration files and the environment: the database path, the listeners and their
   timeouts, the trusted proxies, the log format, the key-encryption key and every key that names a secret file. The API shows
   them read-only (`GET /api/v1/settings/deployment`); secrets, file paths and application identifiers appear as set or unset
@@ -48,7 +49,7 @@ a way back that needs no working sign-in: set the variable and restart.
   changed members, never a value.
 - `apply_state` is `applied`, `failed` (a component could not rebuild after the write; the setting stays stored) or
   `restart_required` (stored and valid, but the group has no live consumer yet, so it takes effect at the next start). Today
-  `logging`, `mcp`, `reporting`, `rates`, `merchant_enrichment` and `banking` are applied live.
+  `logging`, `mcp`, `reporting`, `auth`, `oidc`, `rates`, `merchant_enrichment`, `banking`, `pulse` and the decision providers and tasks are applied live.
 
 ## The banking group
 
@@ -63,7 +64,7 @@ Everything in `banking` applies without a restart; work in flight finishes with 
 - `enable_banking.base_url` must be https (http only on loopback) without credentials, query or fragment; it is checked on every
   write and at load, whether or not an application is enabled. It rebuilds the Enable Banking adapters for the configured applications. If that fails the previous
   adapters are not kept: `apply_state` is `failed` with code `adapter_rebuild_failed`, and connections show no provider. The failure is sticky: any
-  later write to the banking group retries the rebuild, and the next one that succeeds reports `applied` (ADR-0066 point 17). Nothing logs or audits the address: both audit and log name the field only.
+  later write that changes a banking member retries the rebuild, and the next one that succeeds reports `applied` (ADR-0066 point 17). Nothing logs or audits the address: both audit and log name the field only.
 - `redirect_url` and `enable_banking.base_url` are sensitive writes (root token, or a recent sign-in from a session); the other
   members need only `settings:write`. The Enable Banking applications themselves are in the next section.
 
@@ -150,10 +151,80 @@ A patch is sensitive when it names a sensitive member. A `DELETE` is sensitive w
 or secret; a `DELETE` that resets only ordinary members is an ordinary write. Ordinary members of a mixed group (for example
 `banking.stale_after`) need only the group's write grant.
 
+## Decision consents
+
+`/api/v1/decision-consents` records the person's consent to send listed fields to one decision provider for one purpose
+(ADR-0060 point 5, ADR-0066 point 8; task S9). Reading needs `integrations:read`. **Granting and revoking are sensitive writes
+as a whole** (the table above applies to every call), and neither is available through MCP. A consent is never edited or
+deleted: it is revoked, once, and a new one is granted. At most one is active per provider and purpose.
+
+- `POST` takes `provider`, `purpose`, `terms` (the consent text version, 1 to 200 characters, never audited), `fields` (distinct
+  permitted fields) and optional `attestations`. The decision service refuses a run whose fields are not all in the consent.
+- Attestations are the person's own statements about the provider's handling: `zdr_only` and `no_data_collection` for
+  `openrouter`, none for the other providers yet. They are recorded and frozen with the consent. Ledger cannot verify them and
+  does not read them when a task runs.
+- The granting actor is a user, or a token acting as its owner; the system never consents (a consent granted before this
+  migration shows `attestations: []`).
+- Audit: `decision_consent.granted` and `.revoked` carry provider, purpose, field names and attestation names.
+
+## Sign-in settings (auth and oidc)
+
+Both groups apply without a restart, from the next request:
+
+- `auth`: the sign-in limits (failures already counted are kept and judged by the new limit), the idle timeout, the
+  absolute timeout (a shorter one ends sessions that are already older; a longer one never extends a session past the expiry
+  it was issued with), the re-authentication window, the minimum password length, the device cookie lifetime and
+  `require_2fa` (a user without TOTP is confined to enrolment at their next request).
+- `oidc`: single sign-on is rebuilt from the new values. Sign-ins already in progress continue while the issuer and client ID
+  stay the same; a change of either drops them (the person starts the sign-in again). The provider's discovery document is fetched once
+  after the write: when it does not answer, the write stays stored and `apply_state` is `failed` with the code
+  `discovery_failed` (single sign-on runs with the new values and sign-ins fail until the provider answers).
+
+**No lock-out** (ADR-0066 point 19a). A write to `auth` or `oidc` (`PATCH` or `DELETE`) that turns password
+sign-in off, or that changes `enabled`, `issuer`, the client credentials or `provisioning` while it is off, is accepted
+only while single sign-on is usable by the person writing it:
+
+1. `oidc` is enabled, valid and its client secret opens;
+2. the caller's account (for a token, its owner's) has an identity linked for the effective issuer. Provisioning does not
+   count: it creates a new read-only account for an unknown identity, so it would not keep your administration rights;
+3. from a session, the recent authentication behind the write is a single sign-on: an OIDC sign-in, or an OIDC
+   re-authentication (`POST /api/v1/auth/oidc/reauthenticate`). A password check or a recovery sign-in does not count:
+   the password about to be disabled cannot authorise its own removal. Each session records how it last authenticated
+   (sign-in, password re-authentication or OIDC re-authentication) for this check;
+4. if the client credentials (`client_id`, `client_secret`, `redirect_url`, `scopes`) were ever changed through the API,
+   the caller (for a token, its owner) has authenticated with single sign-on **after the last such change**: a session's
+   own latest authentication must be an OIDC one later than the change, a token's owner needs an OIDC-authenticated
+   session later than it. This is the proof step of the rotation below: a wrong secret cannot be followed by turning
+   passwords off, from any token or session, until a sign-in with the stored credentials worked. The change time is
+   kept internally (the `settings` table) and no representation shows it. Credentials set only by the environment or
+   the configuration file have no such time (they need a restart, which is the operator's act);
+5. the provider's discovery succeeds, inside the request, before anything is stored (checked last).
+
+Otherwise the write is 400 `validation_failed`, naming `auth.password.enabled` and the other fields involved, and
+nothing is stored. The check is made again just before the write is stored, so a link removed meanwhile still refuses it,
+and a user's own unlink waits for a settings write in progress. Other writes (session timeouts, sign-in limits,
+`require_2fa`, the provider's name, the clock skew) are not checked, so they work while the provider is down. Turning
+password sign-in back on needs none of this.
+
+**Client credentials while password sign-in is off.** Discovery shows that the provider answers, not that it accepts
+Ledger's client, so while password sign-in is off a change of `client_id`, `client_secret`, `redirect_url` or `scopes`
+is refused with 409 `passwords_required_for_credential_change` (naming the keys; a refused secret is never stored,
+logged or echoed). To rotate the client secret or change the client:
+
+1. turn password sign-in on: `PATCH /api/v1/settings/auth` with `{"password.enabled": true}`;
+2. change the credentials: `PATCH /api/v1/settings/oidc`;
+3. sign in, or re-authenticate (`POST /api/v1/auth/oidc/reauthenticate`), with single sign-on: this is what proves the
+   new credentials work;
+4. turn password sign-in off again, from that session (or a token whose owner signed in): the check above runs, and
+   refuses with 400 until step 3 happened after step 2. The way back without the API stays: set
+`LEDGER_AUTH_PASSWORD_ENABLED=true` and restart (the key is then pinned, and the API cannot turn it off while the variable
+is set), or issue a one-time sign-in with `ledger auth recovery-sign-in` (host commands read the stored layer, so it works
+when single sign-on is configured only through the API).
+
 ## Secrets
 
-A secret member (today `oidc.client_secret` and `merchant_enrichment.api_key`; later the decision-provider keys, the Pulse
-credentials and the bank applications' private keys) is **write-only**:
+A secret member (today `oidc.client_secret`, `merchant_enrichment.api_key` and `pulse.creds`; later the decision-provider
+keys and the bank applications' private keys) is **write-only**. `pulse.ca_pem` is public, not a secret:
 
 - A non-empty string (at most 64 KiB) sets it; `null` clears it. It is never returned, compared or echoed in an error.
 - It is sealed with the key-encryption key before it is stored (AES-256-GCM under a key derived with HKDF-SHA256 for its kind
@@ -169,7 +240,7 @@ credentials and the bank applications' private keys) is **write-only**:
 - A stored secret that does not open with the configured key-encryption key (the key changed, or the database was restored on
   a host with another key) is **unreadable**: the group shows `<name>_state: unreadable` and `apply_state` `failed` with the
   code `secret_unreadable`, and a write the group cannot apply without it is 409 `secret_unreadable`. Nothing falls back to
-  another source. Startup is not refused: `ledger serve` logs a warning naming the key and starts with single sign-on off when the OIDC secret is the unreadable one. Write the secret again, run `ledger settings reseal` (below), pin it through the environment, or clear it with `ledger settings reset oidc --host`.
+  another source. Startup is not refused: `ledger serve` logs a warning naming the key and starts with single sign-on off when the OIDC secret is the unreadable one. Write the secret again (single sign-on comes back at once, without a restart), run `ledger settings reseal` (below), pin it through the environment, or clear it with `ledger settings reset oidc --host`.
 
 ### After a key-encryption key change
 
@@ -184,6 +255,47 @@ value opens with neither key, nothing changes and the owners and secret names (n
 the groups' versions and is audited as `integration_secret.resealed` with the count. TOTP secrets are not covered: users sign
 in with a recovery code, or the host runs `ledger auth reset-2fa` (see [auth.md](auth.md)). Without a reseal, write every
 integration secret again through the API.
+
+## Decision providers and tasks
+
+The decision layer (ADR-0060, ADR-0065) has two keyed objects, a fixed set of keys with no create or delete. Each always
+exists for the API (version 1 until first written), follows the rules above (merge patch with `If-Match`, pinning, sources,
+`apply_state`) and is reset by `DELETE`.
+
+| Request | Does |
+| --- | --- |
+| `GET /api/v1/decision-providers`, `GET /api/v1/decision-tasks` | The four providers (`openrouter`, `openai`, `anthropic`, `typesafe`) or four tasks (`categorisation`, `label_suggestion`, `alerts`, `payment_matching`) with version, last write, pinned and apply state. |
+| `GET`, `PATCH`, `DELETE /api/v1/decision-providers/{provider}` | `api_key` (write-only secret) and, for `openrouter`, `allowed_upstreams`. |
+| `GET`, `PATCH`, `DELETE /api/v1/decision-tasks/{task}` | `enabled`, `provider`, `model`, `capability`, `timeout`, `monthly_requests`, `retries`, `auto_apply`, `fields`, `fallback`. |
+
+- **Grants.** `integrations:read` reads, `integrations:write` writes; both are administrator-only. Every member is sensitive
+  (a provider's key and upstreams and a task's switch, provider, model and fields decide what leaves the process), so **every
+  write, a `DELETE` included, is a sensitive write**: a session needs recent authentication, an API token must be the root
+  token of the root account (403 `root_token_required`), and MCP is refused.
+- **Validation** is the ADR-0060 validation of `ledger config check` and startup, so the API accepts exactly what the
+  configuration accepts: an enabled task needs a provider, a model and the provider's key; `timeout` is 1s to 2m, `retries`
+  0 to 2, `monthly_requests` 1 to 1000000; a capability other than the task's, `auto_apply` outside categorisation, a field
+  that is never sent (`iban`, `account_number`, `counterparty_name`, `balance`) and an OpenRouter route without
+  `allowed_upstreams` are 400 `validation_failed` naming the configuration key. Write the provider's key before enabling a
+  task that uses it, and disable the task before clearing the key.
+- **The API key** is never returned. `api_key_set`, `api_key_set_at`, `api_key_source` and `api_key_state` describe it as
+  for any secret; it is sealed with the key-encryption key, audited as `integration_secret.set` or
+  `integration_secret.cleared` (owner type `decision_provider`, the provider, the secret name), and pinned by
+  `LEDGER_DECISIONS_PROVIDERS_<NAME>_API_KEY` or its `*_FILE` key. The `*_file` keys stay deployment settings.
+- **Audit.** A patch is audited as `decision_provider.updated` or `decision_task.updated` (`group`, `fields`: member names,
+  never values); a reset is `settings.reset`.
+- **Live.** After a write commits the decision service is rebuilt from the new settings: the next question uses the new route,
+  limits and key, and work in flight finishes with the instance it started with. A task that names a provider with no
+  adapter in this build (TypeSafe today; OpenRouter, OpenAI and Anthropic are built in) is refused at write time: 400
+  `validation_failed` naming `decisions.tasks.<task>.provider` (or `.fallback`). If the rebuild still fails (a stored key
+  that does not open: `secret_unreadable`, or `provider_unavailable` for a stored row written around the API) the write
+  stays and the object reports `apply_state: failed` with the code; no previous instance is kept, so no task runs until it
+  is fixed. Startup is never refused for either: `ledger serve` logs a warning, starts with the decision tasks off and shows
+  the objects as failed. A task provider that a configuration layer (not the API) names without an adapter still stops startup.
+- **Command line.** `ledger decision-providers list|get|set|reset` and `ledger decision-tasks list|get|set|reset`. The key
+  is read from a file or standard input and never shown: `ledger decision-providers set openai --api-key-file PATH` (or
+  `--api-key-stdin`; `--clear-api-key` removes it). A command-line value for `api_key` is refused.
+- **MCP.** The routes refuse every write that arrives through MCP. The read tools are task S10's (ADR-0066 point 25); there will be no write tools for these objects.
 
 ## The command line
 
@@ -228,15 +340,27 @@ The environment is still the break-glass path for any single setting: a key set 
 
 ## Known limits
 
-- The configuration loaded before the stored layer is validated on its own. A configured setting that depends on a value
-  stored through the API (for example `LEDGER_AUTH_OIDC_ENABLED=true` with the client secret stored only through the API)
-  is refused at startup; enable OIDC through the API too, or configure the secret as well. Tracked for task S5.
+- A configured runtime setting may depend on a value stored through the API (for example `LEDGER_AUTH_OIDC_ENABLED=true`
+  with the client secret stored only through the API): `ledger serve`, the host commands and `ledger config check`
+  validate runtime settings only once the stored layer is read. A runtime setting that neither completes is therefore
+  reported after the database is opened (logged as "invalid configuration"), not before.
+- The usable single sign-on check and the discovery check after an `oidc` write each fetch the provider's discovery
+  document inside the request, for at most 10 seconds each: a slow provider slows those writes down, and other settings
+  writes and a user's own single-sign-on unlink wait for them.
+- The usable single sign-on check cannot verify client credentials: discovery does not use them. That is why they cannot
+  change while password sign-in is off (see the rotation procedure above). A sign-in made before the last credential
+  change does not count (point 4 of the check): sign in or re-authenticate after the change. Credentials changed outside
+  the API (environment, file) carry no such proof.
+- Host commands print the runtime settings the configuration alone leaves invalid as a warning (key names and messages,
+  never values) only when the stored settings do not complete them (the effective configuration still fails).
+- Host commands use the configuration alone when the stored layer is invalid (they are the way back and do not depend on
+  it); `ledger settings show` and `reset --host` say why it is invalid.
 
 ## Rates and merchant enrichment
 
 - **`rates`** (grant `settings`; `base_url` is sensitive) rebuilds the rate service and the refresh job when it changes: turning
   the provider on or off, the Frankfurter source, the base URL, the refresh interval, the staleness limit and the timeout all
-  apply from the next request or refresh cycle. The old job is stopped and the new one starts at once; a conversion already in
+  apply from the next request or refresh cycle. The old job is stopped and the new one starts at once, keeping the old job's run history while the provider, source and base URL are unchanged (`last_run` and `last_success_at` stay, the one-minute manual-refresh gap still holds, and after a successful run the first cycle waits out the rest of the refresh interval; so a write that only tunes the timeout does not fetch from the provider); a conversion already in
   flight finishes with the service it started with. Cached rates stay readable, with their age, while the provider is off. A
   rebuild that fails leaves the service in force running and shows the group as `failed`. The refresh limits of ADR-0066 point
   3 stay constants in code.

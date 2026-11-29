@@ -202,7 +202,7 @@ func (s *Service) TwoFactorStatus(ctx context.Context, userID string) (TwoFactor
 	if err != nil {
 		return TwoFactorStatus{}, err
 	}
-	out := TwoFactorStatus{Enabled: st.Enabled(), EnabledAt: st.EnabledAt, RecoveryCodesRemaining: st.RecoveryCodes, Required: s.cfg.Require2FA}
+	out := TwoFactorStatus{Enabled: st.Enabled(), EnabledAt: st.EnabledAt, RecoveryCodesRemaining: st.RecoveryCodes, Required: s.conf().Require2FA}
 	if st.PendingSecret != "" && s.now().Before(st.PendingAt.Add(EnrollmentTTL)) {
 		out.PendingUntil = st.PendingAt.Add(EnrollmentTTL)
 	}
@@ -389,7 +389,7 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, p authz.Principal
 // host) must also prove a current TOTP code or recovery code in current
 // (decision D26-1a); the host command needs none.
 func (s *Service) DisableTwoFactor(ctx context.Context, actor authz.Principal, system bool, target, by string, current CurrentFactor) error {
-	if !system && s.cfg.Require2FA {
+	if !system && s.conf().Require2FA {
 		return ErrTwoFactorRequired
 	}
 	a := audit.System
@@ -644,7 +644,7 @@ func (s *Service) checkSecondFactor(ctx context.Context, userID string, st TwoFa
 // session was not started through OIDC while Ledger trusts the identity
 // provider's own authentication (auth.oidc.require_2fa off, decision D16).
 func (s *Service) sessionConfined(ctx context.Context, sess Session) (bool, error) {
-	if sess.Method == SessionMethodOIDC && !s.cfg.OIDC.Require2FA {
+	if sess.Method == SessionMethodOIDC && !s.conf().OIDC.Require2FA {
 		return false, nil
 	}
 	return s.enrollmentRequired(ctx, sess.UserID)
@@ -653,7 +653,7 @@ func (s *Service) sessionConfined(ctx context.Context, sess Session) (bool, erro
 // enrollmentRequired reports whether userID must enrol a second factor before
 // anything else: auth.require_2fa is on and TOTP is not enabled.
 func (s *Service) enrollmentRequired(ctx context.Context, userID string) (bool, error) {
-	if !s.cfg.Require2FA {
+	if !s.conf().Require2FA {
 		return false, nil
 	}
 	st, err := s.store.TwoFactor(ctx, userID)

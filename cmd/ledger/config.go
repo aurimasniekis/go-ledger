@@ -57,6 +57,9 @@ func configCheck(args []string, stdout, stderr io.Writer, base config.Options) i
 	}
 	opts := fl.Options()
 	opts.LookupEnv, opts.ReadFile, opts.Environ = base.LookupEnv, base.ReadFile, base.Environ
+	// As in ledger serve, a runtime setting's validation waits for the stored
+	// layer; without a readable one the deferred problems are errors below.
+	opts.Defer = runtimeKey
 	res, err := config.Load(opts)
 	if err != nil {
 		// Warn before the error: a typo in a variable name is often why
@@ -72,6 +75,13 @@ func configCheck(args []string, stdout, stderr io.Writer, base config.Options) i
 	// YAML file; when the database can be read it is part of what check
 	// validates and shows.
 	stored, eff, err := readStoredLayer(res)
+	if err == nil && stored.rows == nil && len(res.Deferred) > 0 {
+		// No stored layer could resolve them: the configuration is invalid
+		// as ledger serve would find it.
+		warnUnknown(stderr, res.UnknownEnv)
+		say(stderr, "ledger: "+(&config.Error{Problems: res.Deferred}).Error())
+		return 1
+	}
 	if err != nil {
 		var ce *config.Error
 		if errors.As(err, &ce) {

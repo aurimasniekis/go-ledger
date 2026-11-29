@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankimport"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
 	"github.com/aurimasniekis/go-ledger/internal/domain/fx"
@@ -82,6 +84,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	}
 	opts := fl.Options()
 	opts.LookupEnv, opts.ReadFile, opts.Environ = env.Options.LookupEnv, env.Options.ReadFile, env.Options.Environ
+	// A runtime setting's validation waits for the stored settings layer
+	// (ADR-0066): the configuration may rely on a value stored through the
+	// API, such as OIDC enabled here with its client secret stored there.
+	// settings.Open validates the whole once the layer is read.
+	opts.Defer = runtimeKey
 	res, err := config.Load(opts)
 	if err != nil {
 		// The logger needs a valid configuration, so this is plain text.
@@ -97,7 +104,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// Everything that is logged or returned in an error from here on passes
 	// through the redactor, which knows the configured secrets.
 	eb := cfg.Banking.EnableBanking
-	redact.Default().Add(cfg.KEK.Value, eb.App.PrivateKey, eb.Developer.PrivateKey, eb.App.AppID, eb.Developer.AppID, cfg.Auth.OIDC.ClientSecret)
+	redact.Default().Add(cfg.KEK.Value, eb.App.PrivateKey, eb.Developer.PrivateKey, eb.App.AppID, eb.Developer.AppID, cfg.Auth.OIDC.ClientSecret, cfg.Events.Pulse.Creds)
 	for _, p := range decisionProviderNames {
 		redact.Default().Add(cfg.Decisions.APIKey(p))
 	}
@@ -177,14 +184,19 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// derived from the key-encryption key (ADR-0066 point 12) and registered
 	// with the redactor as they are opened or written.
 	settingsSvc, err := settings.Open(ctx, res, settingsstore.New(db, auditLog, nil, nil),
-		settings.Options{KEK: cfg.KEK.Value, Redact: redact.Default().Add, Captured: capturedLayer(zone)})
+		settings.Options{KEK: cfg.KEK.Value, Redact: redact.Default().Add, Captured: capturedLayer(zone), CheckWrite: checkDecisionWrite})
 	if err != nil {
 		// An invalid stored layer (for example after an upgrade tightened a
 		// rule) is fixed on the host: name the command (ADR-0066 point 11).
 		var ce *config.Error
-		if errors.As(err, &ce) {
+		switch {
+		case errors.As(err, &ce) && !storedProblem(ce):
+			// The configuration alone was wrong (a deferred runtime key),
+			// and the stored layer does not make up for it.
+			log.Error("invalid configuration", "error", err.Error())
+		case errors.As(err, &ce):
 			log.Error("invalid stored settings", "error", err.Error(), "fix", recoveryHint(err))
-		} else {
+		default:
 			log.Error("cannot read the stored settings", "error", err.Error())
 		}
 		return 1
@@ -242,37 +254,58 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		ui = web.Assets()
 	}
 	app := metrics.NewApp(version)
+	// The pulse group is live (ADR-0066 point 16): the outbox switch and the
+	// publisher follow the settings, reconnecting when a connection setting
+	// or the credentials change.
+	var pulseDial func(pulsebus.Config) outbox.Dialer
+	if env.PulseDial != nil {
+		pulseDial = func(pulsebus.Config) outbox.Dialer { return env.PulseDial }
+	}
+	pulse := newPulseLive(db, ob, log, app, pulseDial)
+	defer bindPulse(settingsSvc, pulse)()
 	ready := health.NewReadiness(log)
 	// Per D17, readiness gates only on the database; optional integrations belong on a
 	// status endpoint, never here.
 	ready.Add(health.Func("database", db.Ping))
 	parts, err := buildAPI(db, auditLog, cfg.Auth, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, hashConcurrency), nil, log)
+	// Single sign-on is read per request and rebuilt when the oidc group
+	// changes (ADR-0066 point 16); nothing is fetched from the provider at
+	// startup.
+	oidcLive := httpapi.NewLiveOIDC(nil)
 	if err == nil {
-		oidcCfg := cfg.Auth.OIDC
+		var d *httpapi.OIDCDeps
+		d, _, err = liveOIDCDeps(settingsSvc.Snapshot(), nil, nil)
 		// An unreadable stored client secret does not stop the server
 		// (ADR-0066 point 12): sign-in by password still works, so start with
 		// single sign-on off. The settings API shows the group as failed
-		// with secret_unreadable. Never fall back to another source.
-		if _, serr := settingsSvc.Snapshot().Secret("auth.oidc.client_secret"); oidcCfg.Enabled && serr != nil {
-			var ue *domsettings.SecretUnreadableError
-			if !errors.As(serr, &ue) {
-				err = serr
-			}
-			oidcCfg.Enabled = false
+		// with secret_unreadable, and writing the secret again turns single
+		// sign-on back on without a restart. Never fall back to another
+		// source.
+		var ue *domsettings.SecretUnreadableError
+		if errors.As(err, &ue) {
+			err = nil
 			log.Warn("single sign-on is off: the stored OIDC client secret does not open with the configured key-encryption key",
-				"key", "auth.oidc.client_secret",
-				"recovery", "write it again through the settings API, run \"ledger settings reseal --old-kek-file <path>\" with serve stopped, run \"ledger settings reset oidc --host\", or pin it with LEDGER_AUTH_OIDC_CLIENT_SECRET")
+				"key", oidcSecretKey,
+				"recovery", "write it again through the settings API (single sign-on comes back without a restart), run \"ledger settings reseal --old-kek-file <path>\" with serve stopped, run \"ledger settings reset oidc --host\", or pin it with LEDGER_AUTH_OIDC_CLIENT_SECRET")
 		}
-		if err == nil {
-			parts.oidc, err = oidcDeps(oidcCfg, nil)
-		}
+		oidcLive.Set(d)
+		parts.oidc = oidcLive
 	}
 	if err != nil {
 		log.Error("invalid sign-in settings", "error", err.Error())
 		_ = ln.Close()
 		return 1
 	}
-	if parts.oidc != nil {
+	// The auth and oidc groups are live (ADR-0066 point 16), and a write that
+	// leaves password sign-in disabled must leave a usable single sign-on
+	// (point 19a).
+	defer bindAuth(settingsSvc, parts.auth, oidcLive, discoverOIDC, nil, log)()
+	defer settingsSvc.Guard(signInGuard(parts.auth, func(ctx context.Context) (domsettings.CredentialStamp, error) {
+		return settingsSvc.CredentialStamp(ctx, "oidc")
+	}, discoverOIDC, log), "auth", "oidc")()
+	parts.auth.SetPolicyLock(policyLock(settingsSvc))
+	defer parts.auth.SetPolicyLock(nil)
+	if oidcLive.Current() != nil {
 		log.Info("single sign-on is enabled; the provider is contacted at the first sign-in", "provider", cfg.Auth.OIDC.Name,
 			"provisioning", cfg.Auth.OIDC.Provisioning.Enabled, "password_sign_in", cfg.Auth.Password.Enabled)
 	}
@@ -307,7 +340,14 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	remoteCfg, err := enrichmentConfig(settingsSvc.Snapshot())
 	if err != nil {
 		// An unreadable stored key does not stop the server (ADR-0066 point
-		// 12): the remote source stays off and the group shows as failed.
+		// 12): the remote source stays off and the group shows as failed. Any
+		// other error stops startup, as for OIDC.
+		var ue *domsettings.SecretUnreadableError
+		if !errors.As(err, &ue) {
+			log.Error("invalid merchant enrichment settings", "error", err.Error())
+			_ = ln.Close()
+			return 1
+		}
 		remoteCfg.Enabled = false
 		log.Warn("the remote merchant source is off: the stored API key does not open with the configured key-encryption key",
 			"key", enrichmentKey,
@@ -425,15 +465,50 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	}
 	defer bindRates(settingsSvc, ratesLiveState, log)()
 	parts.rates = ratesLiveState
-	// Decision providers (L1, ADR-0060): nothing runs them yet (L6), but an
-	// enabled task must be servable, so a misconfiguration stops startup.
-	decisionSvc, err := buildDecisions(cfg.Decisions, db, auditLog, time.Now)
-	if err != nil {
-		log.Error("invalid decision-provider settings", "error", err.Error())
-		_ = ln.Close()
-		return 1
+	// Decision providers (L1, ADR-0060): an enabled task must be servable, so a
+	// misconfiguration stops startup.
+	// The decision settings are live (ADR-0066 points 15 to 17, task S8): a
+	// write to a provider or task rebuilds the service from the new snapshot.
+	// A stored key that does not open does not stop the server: nothing is
+	// asked of a provider until the key is written again, and the settings
+	// API shows the object as failed with secret_unreadable.
+	applyDecisions := func(snap *settings.Snapshot) error {
+		svc, err := buildDecisionsFrom(snap, db, auditLog, time.Now)
+		if err != nil {
+			decisionTrigger.Store(nil)
+			return err
+		}
+		decisionTrigger.Store(buildDecisionTrigger(svc, snap.Config().Decisions, db, auditLog, time.Now, facts, parts.organisation, log, app))
+		return nil
 	}
-	decisionTrigger.Store(buildDecisionTrigger(decisionSvc, cfg.Decisions, db, auditLog, time.Now, facts, parts.organisation, log, app))
+	if err := applyDecisions(settingsSvc.Snapshot()); err != nil {
+		var ue *domsettings.SecretUnreadableError
+		var ac interface{ ApplyCode() string }
+		groups, stored := storedUnavailableTasks(settingsSvc.Snapshot())
+		switch {
+		case !errors.As(err, &ue) && errors.As(err, &ac) && ac.ApplyCode() == "provider_unavailable" && stored:
+			// A stored task names a provider this build has no adapter for
+			// (an older or different build, or a row written directly): warn,
+			// start with the decision tasks off and show the objects as failed.
+			// The write path refuses such a task, so this never blocks a
+			// restart (decision C-S8-adapter-validation).
+			for _, g := range groups {
+				settingsSvc.MarkFailed(g, "provider_unavailable")
+			}
+			log.Warn("decision tasks are off: a stored decision task names a provider with no adapter in this build",
+				"groups", strings.Join(groups, ","),
+				"recovery", "write the task again through the settings API with a built-in provider, or run \"ledger settings reset decision_tasks.<task> --host\" with serve stopped")
+		case !errors.As(err, &ue):
+			log.Error("invalid decision-provider settings", "error", err.Error())
+			_ = ln.Close()
+			return 1
+		default:
+			log.Warn("decision tasks are off: a stored decision-provider key does not open with the configured key-encryption key",
+				"key", ue.Key,
+				"recovery", "write it again through the settings API, run \"ledger settings reseal --old-kek-file <path>\" with serve stopped, run \"ledger settings reset decision_providers.<provider> --host\", or pin it with the provider's API key variable")
+		}
+	}
+	defer bindDecisions(settingsSvc, applyDecisions, log)()
 	// The rates routes (FX2c, ADR-0048) list the cache and trigger a refresh. The
 	// provider is optional, so its state is reported (status route, metrics)
 	// and never gates readiness.
@@ -490,7 +565,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	retentionDone := make(chan struct{})
 	go func() {
 		defer close(retentionDone)
-		outbox.NewRetention(outbox.RetentionConfig{DB: db, Log: log, Meter: app, Publishing: cfg.Events.Pulse.Enabled}).Run(rctx)
+		outbox.NewRetention(outbox.RetentionConfig{DB: db, Log: log, Meter: app, PublishingFunc: pulse.Publishing}).Run(rctx)
 	}()
 	// Alert detectors on a schedule: consent expiry and overdue dates change with
 	// time, not only after a refresh. In-app only unless alerts.channels says
@@ -526,23 +601,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	default:
 		log.Info("exchange rates are disabled; only cached rates are used")
 	}
-	var pulseDone chan struct{}
-	if cfg.Events.Pulse.Enabled {
-		dial := env.PulseDial
-		if dial == nil {
-			dial = pulsebus.Dialer(pulsebus.Config{
-				URL: cfg.Events.Pulse.URL, CredsFile: cfg.Events.Pulse.CredsFile, CAFile: cfg.Events.Pulse.CAFile,
-				Name: cfg.Events.Pulse.Name, Source: cfg.Events.Pulse.Source,
-			})
-		}
-		pub, err := outbox.NewPublisher(outbox.PublisherConfig{DB: db, Dial: dial, Log: log, Meter: app})
-		if err != nil {
-			log.Error("cannot start the event publisher", "error", err.Error())
-		} else {
-			pulseDone = make(chan struct{})
-			go func() { defer close(pulseDone); pub.Run(rctx) }()
-			log.Info("event publishing to Pulse is enabled; events leave this machine", "source", cfg.Events.Pulse.Source)
-		}
+	// Pulse publishing is optional: a problem with it never affects startup or
+	// readiness. An unreadable stored credential leaves it paused (the group
+	// reports it), the same as any other failure to build the connection.
+	if err := pulse.Start(rctx, settingsSvc.Snapshot()); err != nil {
+		log.Warn("Pulse publishing did not start; the pulse settings group reports why", "error", err.Error())
 	}
 	code := 0
 	for i := 0; i < n; i++ {
@@ -578,9 +641,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	enrichWG.Wait()
 	decisionWG.Wait()
 	ratesLiveState.Wait()
-	if pulseDone != nil {
-		<-pulseDone
-	}
+	pulse.Wait()
 	return code
 }
 
@@ -673,6 +734,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		RateCache:          parts.rateCache,
 		Settings:           parts.settings,
 		BankApplications:   parts.bankApps,
+		Consents:           consentsDep(parts.consents),
 		ConvertTimeout:     parts.convertTimeout,
 		Banks:              banks,
 		BankStaleAfter:     parts.bankStaleAfter,
@@ -685,6 +747,13 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 
 // deferralsDep keeps a missing deferral store a nil interface, so the API
 // leaves the plan routes out instead of calling a nil store.
+func consentsDep(s *decisions.ConsentService) httpapi.ConsentService {
+	if s == nil {
+		return nil
+	}
+	return s
+}
+
 func deferralsDep(s *deferralstore.Store) deferrals.Store {
 	if s == nil {
 		return nil

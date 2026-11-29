@@ -26,6 +26,7 @@ import (
 var (
 	_ settings.Store       = (*Store)(nil)
 	_ settings.SecretStore = (*Store)(nil)
+	_ settings.StampStore  = (*Store)(nil)
 )
 
 // TargetType is the audit target type of a settings write; the target ID is
@@ -219,6 +220,15 @@ func (s *Store) Write(ctx context.Context, group string, expected int64, decide 
 				return err
 			}
 		}
+		if len(ch.CredentialKeys) > 0 {
+			// Internal bookkeeping in the settings table, never part of a
+			// representation: when the credentials last changed and which.
+			if _, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)"+
+				" ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+				stampKey(group), strings.Join(ch.CredentialKeys, ","), store.Timestamp{Time: now}); err != nil {
+				return err
+			}
+		}
 		next.Secrets, err = writeSecrets(ctx, tx, group, cur.Secrets, ch.Secrets, ch.Events[0].Actor, now)
 		if err != nil {
 			return err
@@ -242,6 +252,30 @@ func (s *Store) Write(ctx context.Context, group string, expected int64, decide 
 		return settings.Stored{}, err
 	}
 	return out, nil
+}
+
+// stampKey is the key of a group's credential stamp in the settings table.
+func stampKey(group string) string { return "credentials_changed:" + group }
+
+// CredentialStamp implements [settings.StampStore].
+func (s *Store) CredentialStamp(ctx context.Context, group string) (settings.CredentialStamp, error) {
+	var out settings.CredentialStamp
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var (
+			keys string
+			at   store.Timestamp
+		)
+		err := tx.QueryRowContext(ctx, "SELECT value, updated_at FROM settings WHERE key = ?", stampKey(group)).Scan(&keys, &at)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		out = settings.CredentialStamp{At: at.Time, Keys: strings.Split(keys, ",")}
+		return nil
+	})
+	return out, err
 }
 
 // writeSecrets sets or clears the group's secrets named in changes and returns

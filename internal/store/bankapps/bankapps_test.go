@@ -295,3 +295,35 @@ func TestNameAdoption(t *testing.T) {
 		t.Errorf("adopted events after a rename to a free name: %s", n)
 	}
 }
+
+// A name held by another stored application is the plain conflict, even when
+// connections record that name with a different mode (N1): the stored row is
+// checked before the adoption rule.
+func TestStoredNameWinsOverAdoption(t *testing.T) {
+	ctx := context.Background()
+	st, db := newStore(t)
+	connection(t, db, "01JD3Y4C8V9M2Q7W5R6T0XZC05", "held", "developer", "sandbox")
+	a := app(idA, "held", "developer", "sandbox")
+	if _, err := st.Create(ctx, a, sealed1, created(a)); err != nil {
+		t.Fatal(err)
+	}
+	dup := app(idB, "held", "app", "production")
+	if _, err := st.Create(ctx, dup, sealed2, created(dup)); !errors.Is(err, dom.ErrNameTaken) {
+		t.Fatalf("create over a stored name: %v", err)
+	}
+	other := app(idB, "other", "app", "production")
+	if _, err := st.Create(ctx, other, sealed2, created(other)); err != nil {
+		t.Fatal(err)
+	}
+	rename := func(cur dom.Stored, _ int) (dom.Change, error) {
+		next := cur.Application
+		next.Name = "held"
+		return dom.Change{Application: next, Events: []audit.Event{{Action: dom.ActionUpdated, Actor: audit.System, Details: map[string]string{"name": "held", "fields": "name"}}}}, nil
+	}
+	if _, err := st.Update(ctx, "other", 1, rename); !errors.Is(err, dom.ErrNameTaken) {
+		t.Fatalf("rename onto a stored name: %v", err)
+	}
+	if n := scalar(t, db, "SELECT count(*) FROM audit_log WHERE action = 'bank_application.adopted'"); n != "1" { // the first create adopted the one connection; the refusals added none
+		t.Errorf("adopted events: %s", n)
+	}
+}

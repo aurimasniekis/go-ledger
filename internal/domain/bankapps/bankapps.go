@@ -103,7 +103,7 @@ type Change struct {
 	Events []audit.Event
 }
 
-// Store keeps the applications (the bank_applications table of migration 0035)
+// Store keeps the applications (the bank_applications table of migration 0037)
 // and their sealed keys (integration_secrets).
 type Store interface {
 	// List returns every row, ordered by name.

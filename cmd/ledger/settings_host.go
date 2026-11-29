@@ -117,6 +117,9 @@ type hostSettings struct {
 func openHostSettings(ctx context.Context, fl *config.Flags, stderr io.Writer, env opsEnv, cmd string) (*hostSettings, int) {
 	opts := fl.Options()
 	opts.LookupEnv, opts.ReadFile, opts.Environ = env.Options.LookupEnv, env.Options.ReadFile, env.Options.Environ
+	// As in ledger serve, a runtime setting's validation waits for the stored
+	// layer, which these commands judge with it.
+	opts.Defer = runtimeKey
 	res, err := config.Load(opts)
 	if err != nil {
 		var ce *config.Error
@@ -388,6 +391,12 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 			}
 		}
 		if name == "" && !isSecret {
+			for stored := range cur.Secrets {
+				if m, ok := g.Member(stored); stored == k || ok && m.Key == k {
+					say(stderr, fmt.Sprintf("ledger settings reset: %q in group %s has a stored secret, but a configuration layer pins it (a configuration layer overrides its stored secrets), so a host reset does not remove it; nothing changed", printable(k), printable(group)))
+					return 1
+				}
+			}
 			say(stderr, fmt.Sprintf("ledger settings reset: nothing is stored under %q in group %s; nothing changed", printable(k), printable(group)))
 			return 1
 		}
@@ -407,7 +416,7 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 	sort.Strings(secretNames)
 	if len(removed) == 0 && len(secretNames) == 0 {
 		// Only secrets that a configuration layer pins are stored: nothing a host reset may remove.
-		say(stdout, "nothing is stored for group "+printable(group)+" that a host reset can remove (its stored secrets are set by the configuration); nothing changed")
+		say(stdout, "nothing is stored for group "+printable(group)+" that a host reset can remove (a configuration layer overrides its stored secrets); nothing changed")
 		return 0
 	}
 	zoneEvent, err := hostReclassification(ctx, h, g, cur.Values, remove)
@@ -523,6 +532,25 @@ func recoveryHint(err error) string {
 	}
 	return "with ledger serve stopped and the same configuration, run \"ledger settings show\" to see the stored settings, and " +
 		strings.Join(cmds, " and ") + " to remove the stored values of the group" + plural(len(groups)) + " named"
+}
+
+// runtimeKey reports whether a configuration key is a runtime setting
+// (ADR-0066): a member of a settings group, whose value the stored layer can
+// still supply after the configuration is loaded.
+func runtimeKey(key string) bool {
+	_, _, ok := reg.GroupOfKey(key)
+	return ok
+}
+
+// storedProblem reports whether any problem of an invalid configuration comes
+// from the stored settings layer.
+func storedProblem(ce *config.Error) bool {
+	for _, p := range ce.Problems {
+		if config.Layer(p.Source) == config.LayerAPI {
+			return true
+		}
+	}
+	return false
 }
 
 func plural(n int) string {

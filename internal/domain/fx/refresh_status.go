@@ -73,6 +73,7 @@ type runState struct {
 	lastManual  time.Time
 	wake        chan struct{} // a manual success tells the scheduled loop to drop its backoff
 	retarget    chan struct{} // a changed target currency wakes the scheduled loop
+	sem         chan struct{} // one-slot run semaphore, see runSem
 }
 
 // retargetCh returns the channel [RefreshJob.Retarget] signals.
@@ -83,6 +84,17 @@ func (j *RefreshJob) retargetCh() chan struct{} {
 		j.st.retarget = make(chan struct{}, 1)
 	}
 	return j.st.retarget
+}
+
+// runSem returns the one-slot semaphore that serialises runs: a send takes
+// it, a receive gives it back.
+func (j *RefreshJob) runSem() chan struct{} {
+	j.st.mu.Lock()
+	defer j.st.mu.Unlock()
+	if j.st.sem == nil {
+		j.st.sem = make(chan struct{}, 1)
+	}
+	return j.st.sem
 }
 
 // wakeCh returns the channel a successful manual refresh signals.
@@ -120,7 +132,47 @@ func (j *RefreshJob) LastSuccess() time.Time {
 	return j.st.lastSuccess
 }
 
-// run is one cycle with its status recorded. The caller holds j.runMu.
+// Inherit carries the run history of old over to j, which replaces it after a
+// settings change: the last finished run, the last success and the last manual
+// request, so freshness stays visible, the manual gap cannot be bypassed by a
+// rebuild, and (when the last run succeeded) j's first scheduled cycle waits
+// out what is left of its Interval instead of fetching at once. Call it before
+// j runs, and only when the provider, source and endpoint did not change: a
+// different one has no history in common. old is quiescent or stopped.
+func (j *RefreshJob) Inherit(old *RefreshJob) {
+	if old == nil || old == j {
+		return
+	}
+	old.st.mu.Lock()
+	var last *RunStatus
+	if old.st.last != nil {
+		cp := *old.st.last
+		last = &cp
+	}
+	lastSuccess, lastManual := old.st.lastSuccess, old.st.lastManual
+	old.st.mu.Unlock()
+	j.st.mu.Lock()
+	j.st.last, j.st.lastSuccess, j.st.lastManual = last, lastSuccess, lastManual
+	j.deferFirst = last != nil && last.Outcome == RunSucceeded && !lastSuccess.IsZero()
+	j.st.mu.Unlock()
+}
+
+// firstWait is how long the first scheduled cycle waits: what is left of
+// Interval since an inherited success, else nothing.
+func (j *RefreshJob) firstWait() time.Duration {
+	j.st.mu.Lock()
+	defer j.st.mu.Unlock()
+	if !j.deferFirst {
+		return 0
+	}
+	j.deferFirst = false
+	if left := j.Interval - j.now().Sub(j.st.lastSuccess); left > 0 {
+		return left
+	}
+	return 0
+}
+
+// run is one cycle with its status recorded. The caller holds the run semaphore.
 func (j *RefreshJob) run(ctx context.Context, failures int, trigger string) (Outcome, RunStatus) {
 	st := RunStatus{Trigger: trigger, StartedAt: j.now().UTC()}
 	out := j.Cycle(ctx, failures)
@@ -182,10 +234,13 @@ func (j *RefreshJob) Request(ctx context.Context) (RunStatus, error) {
 	if j.Service == nil || j.Currencies == nil || j.CurrentTarget().IsZero() {
 		return RunStatus{}, ErrRefreshIdle
 	}
-	if !j.runMu.TryLock() {
+	sem := j.runSem()
+	select {
+	case sem <- struct{}{}:
+	default:
 		return RunStatus{}, ErrRefreshInProgress
 	}
-	defer j.runMu.Unlock()
+	defer func() { <-sem }()
 	gap := j.ManualGap
 	if gap <= 0 {
 		gap = DefaultManualGap

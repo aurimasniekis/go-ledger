@@ -1,9 +1,8 @@
--- Fixture: a database at schema version 34 (the version 33 contents plus the
--- empty integration_secrets table of migration 0034), holding every row of the
--- version 33 fixture plus one sealed integration secret. Upgrading it must
--- apply migration 0035 (bank_applications, the Enable Banking applications
--- written through the API) and leave every existing row as it is. All
--- identifiers, hashes and the sealed value are synthetic.
+-- Fixture: a database at schema version 33 (the version 32 contents plus the
+-- empty setting_groups table of migration 0033), holding every row of the
+-- version 32 fixture plus one stored settings group. Upgrading it must apply
+-- migration 0034 (integration_secrets, the sealed integration secrets) and
+-- leave every existing row as it is. All identifiers and hashes are synthetic.
 CREATE TABLE schema_migrations (
     version    INTEGER PRIMARY KEY CHECK (version > 0),
     name       TEXT NOT NULL CHECK (name <> ''),
@@ -2167,6 +2166,15 @@ CREATE TABLE setting_groups (
 INSERT INTO setting_groups (id, name, stored, version, created_at, updated_at) VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0B', 'logging', '{"level":"warn"}', 2, '2026-02-04T03:04:05.000000000Z', '2026-02-04T03:04:05.000000000Z');
 INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (33, 'setting_groups', '004ee45bdb3724a7a52aeae2c1efcb84f4b6dac4a71399328d82e4d9ecede405', '2026-02-04T03:04:05.000000000Z');
 
+-- Runtime settings (ADR-0066, task S2): integration secrets written through
+-- the Management API. Each value is sealed with the key-encryption key (the
+-- ADR-0030 sealer: AES-256-GCM under a key derived with HKDF-SHA256, the HKDF
+-- info naming the owner type, format "v1." + base64url(nonce || ciphertext))
+-- and bound to its row by the associated data owner_type|owner_key|secret_name.
+-- The plain value is never stored. The owner carries the version: every change
+-- of a secret through the API bumps it, so this table is not versioned. A
+-- reseal after a key-encryption key change ("ledger settings reseal") replaces
+-- sealed values and keeps set_at and set_by: the secret itself did not change.
 CREATE TABLE integration_secrets (
     owner_type   TEXT NOT NULL CHECK (owner_type IN ('setting_group', 'decision_provider', 'bank_application')),
     owner_key    TEXT NOT NULL CHECK (length(owner_key) BETWEEN 1 AND 127 AND owner_key NOT GLOB '*[^A-Za-z0-9_.-]*'),
@@ -2181,5 +2189,5 @@ CREATE TABLE integration_secrets (
     CHECK ((set_by_kind = 'token') = (set_by_token IS NOT NULL))
 ) STRICT;
 
-INSERT INTO integration_secrets (owner_type, owner_key, secret_name, sealed, set_at, set_by_kind, set_by_user, set_by_token) VALUES ('setting_group', 'oidc', 'client_secret', 'v1.c3ludGhldGljLWZpeHR1cmUtbm90LWEtcmVhbC12YWx1ZQ', '2026-02-05T03:04:05.000000000Z', 'system', NULL, NULL);
+INSERT INTO sessions (id, user_id, token_hash, created_at, last_seen_at, authenticated_at, expires_at, user_agent, address, method) VALUES ('01JZ0000000000000000000101', '01JZ0000000000000000000030', '0000000000000000000000000000000000000000000000000000000000000002', '2026-01-14T05:00:00.000000000Z', '2026-01-14T05:10:00.000000000Z', '2026-01-14T05:00:00.000000000Z', '2026-01-14T17:00:00.000000000Z', 'fixture', '192.0.2.11', 'oidc');
 INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (34, 'integration_secrets', '480667ba9d65e4b8a7fc6c0f55640cf8c2ce8d0b6bb473fa408ea3c25b15fd0d', '2026-02-05T03:04:05.000000000Z');

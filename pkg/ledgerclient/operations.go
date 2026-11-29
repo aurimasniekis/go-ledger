@@ -130,21 +130,35 @@ var (
 	opClearTransactionMerchantReview = operation{ID: "clearTransactionMerchantReview", Method: http.MethodDelete, Path: "/transactions/{id}/merchant/review"}
 
 	// Decision tasks (task L6c, ADR-0065).
-	opListSuggestions   = operation{ID: "listSuggestions", Method: http.MethodGet, Path: "/suggestions", Query: []string{"limit", "cursor", "state", "task", "object_type", "object_id"}}
-	opGetSuggestion     = operation{ID: "getSuggestion", Method: http.MethodGet, Path: "/suggestions/{id}"}
-	opAcceptSuggestion  = operation{ID: "acceptSuggestion", Method: http.MethodPost, Path: "/suggestions/{id}/accept"}
-	opCorrectSuggestion = operation{ID: "correctSuggestion", Method: http.MethodPost, Path: "/suggestions/{id}/correct"}
-	opRejectSuggestion  = operation{ID: "rejectSuggestion", Method: http.MethodPost, Path: "/suggestions/{id}/reject"}
-	opRevertSuggestion  = operation{ID: "revertSuggestion", Method: http.MethodPost, Path: "/suggestions/{id}/revert"}
-	opListAlerts        = operation{ID: "listAlerts", Method: http.MethodGet, Path: "/alerts", Query: []string{"limit", "cursor", "state", "kind", "object_type", "object_id"}}
-	opGetAlert          = operation{ID: "getAlert", Method: http.MethodGet, Path: "/alerts/{id}"}
-	opDismissAlert      = operation{ID: "dismissAlert", Method: http.MethodPost, Path: "/alerts/{id}/dismiss"}
+	opListSuggestions       = operation{ID: "listSuggestions", Method: http.MethodGet, Path: "/suggestions", Query: []string{"limit", "cursor", "state", "task", "object_type", "object_id"}}
+	opGetSuggestion         = operation{ID: "getSuggestion", Method: http.MethodGet, Path: "/suggestions/{id}"}
+	opAcceptSuggestion      = operation{ID: "acceptSuggestion", Method: http.MethodPost, Path: "/suggestions/{id}/accept"}
+	opCorrectSuggestion     = operation{ID: "correctSuggestion", Method: http.MethodPost, Path: "/suggestions/{id}/correct"}
+	opRejectSuggestion      = operation{ID: "rejectSuggestion", Method: http.MethodPost, Path: "/suggestions/{id}/reject"}
+	opRevertSuggestion      = operation{ID: "revertSuggestion", Method: http.MethodPost, Path: "/suggestions/{id}/revert"}
+	opListDecisionConsents  = operation{ID: "listDecisionConsents", Method: http.MethodGet, Path: "/decision-consents", Query: []string{"limit", "cursor", "provider", "purpose", "state"}}
+	opGetDecisionConsent    = operation{ID: "getDecisionConsent", Method: http.MethodGet, Path: "/decision-consents/{id}"}
+	opGrantDecisionConsent  = operation{ID: "grantDecisionConsent", Method: http.MethodPost, Path: "/decision-consents"}
+	opRevokeDecisionConsent = operation{ID: "revokeDecisionConsent", Method: http.MethodPost, Path: "/decision-consents/{id}/revoke"}
+	opListAlerts            = operation{ID: "listAlerts", Method: http.MethodGet, Path: "/alerts", Query: []string{"limit", "cursor", "state", "kind", "object_type", "object_id"}}
+	opGetAlert              = operation{ID: "getAlert", Method: http.MethodGet, Path: "/alerts/{id}"}
+	opDismissAlert          = operation{ID: "dismissAlert", Method: http.MethodPost, Path: "/alerts/{id}/dismiss"}
 
 	opListSettings         = operation{ID: "listSettings", Method: http.MethodGet, Path: "/settings"}
 	opGetDeploymentSetting = operation{ID: "getDeploymentSettings", Method: http.MethodGet, Path: "/settings/deployment"}
 	opGetSettingsGroup     = operation{ID: "getSettingsGroup", Method: http.MethodGet, Path: "/settings/{group}"}
 	opUpdateSettingsGroup  = operation{ID: "updateSettingsGroup", Method: http.MethodPatch, Path: "/settings/{group}"}
 	opResetSettingsGroup   = operation{ID: "resetSettingsGroup", Method: http.MethodDelete, Path: "/settings/{group}"}
+
+	// Keyed decision settings (task S8, ADR-0066 point 8).
+	opListDecisionProviders  = operation{ID: "listDecisionProviders", Method: http.MethodGet, Path: "/decision-providers"}
+	opGetDecisionProvider    = operation{ID: "getDecisionProvider", Method: http.MethodGet, Path: "/decision-providers/{provider}"}
+	opUpdateDecisionProvider = operation{ID: "updateDecisionProvider", Method: http.MethodPatch, Path: "/decision-providers/{provider}"}
+	opResetDecisionProvider  = operation{ID: "resetDecisionProvider", Method: http.MethodDelete, Path: "/decision-providers/{provider}"}
+	opListDecisionTasks      = operation{ID: "listDecisionTasks", Method: http.MethodGet, Path: "/decision-tasks"}
+	opGetDecisionTask        = operation{ID: "getDecisionTask", Method: http.MethodGet, Path: "/decision-tasks/{task}"}
+	opUpdateDecisionTask     = operation{ID: "updateDecisionTask", Method: http.MethodPatch, Path: "/decision-tasks/{task}"}
+	opResetDecisionTask      = operation{ID: "resetDecisionTask", Method: http.MethodDelete, Path: "/decision-tasks/{task}"}
 
 	// opCreateMyToken needs a root token of the root account (decision D25).
 	opCreateMyToken = operation{ID: "createMyToken", Method: http.MethodPost, Path: "/auth/tokens"}
@@ -166,9 +180,12 @@ var operations = []operation{
 	opListBankApps, opCreateBankApp, opGetBankApp, opUpdateBankApp, opDeleteBankApp, opListBankInstitutions, opListBankConns, opStartBankConn, opGetBankConn, opReconnectBankConn, opRefreshBankConn, opDisconnectBankConn,
 	opListRates, opRatesStatus, opRefreshRates,
 	opListSettings, opGetDeploymentSetting, opGetSettingsGroup, opUpdateSettingsGroup, opResetSettingsGroup,
+	opListDecisionProviders, opGetDecisionProvider, opUpdateDecisionProvider, opResetDecisionProvider,
+	opListDecisionTasks, opGetDecisionTask, opUpdateDecisionTask, opResetDecisionTask,
 	opListTokens, opGetToken, opRevokeToken, opCreateMyToken,
 	opListCategories, opCreateCategory, opGetCategory, opUpdateCategory, opArchiveCategory, opUnarchiveCategory, opDeleteCategory, opListLabels, opCreateLabel, opGetLabel, opUpdateLabel, opArchiveLabel, opUnarchiveLabel, opDeleteLabel, opListBuckets, opCreateBucket, opGetBucket, opUpdateBucket, opArchiveBucket, opUnarchiveBucket, opDeleteBucket, opListBucketMembers, opAddBucketMember, opRemoveBucketMember, opGetObjectOrg, opSetObjectCategory, opResetObjectCategory, opAddObjectLabel, opRemoveObjectLabel,
 	opListMerchants, opCreateMerchant, opGetMerchant, opUpdateMerchant, opDeleteMerchant, opArchiveMerchant, opUnarchiveMerchant, opAddMerchantAlias, opRemoveMerchantAlias, opMergeMerchants, opListMerchantSources,
 	opGetTransactionMerchant, opReviewTransactionMerchant, opClearTransactionMerchantReview,
 	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlerts, opGetAlert, opDismissAlert,
+	opListDecisionConsents, opGetDecisionConsent, opGrantDecisionConsent, opRevokeDecisionConsent,
 }

@@ -409,6 +409,36 @@ func TestLeftoverWakeTokenDoesNotDefeatBackoff(t *testing.T) {
 	}
 }
 
+// A scheduled run that is due while a manual refresh is in flight must give
+// up when its context ends, not wait for the manual run: a settings rebuild
+// cancels the job and waits for it under the settings write lock.
+func TestRunStopsPromptlyWhenCancelledBehindAManualRefresh(t *testing.T) {
+	e := newJobEnv(t, "USD")
+	release := e.prov.Hold()
+	manualDone := make(chan error, 1)
+	go func() { _, err := e.job.Request(t.Context()); manualDone <- err }()
+	for len(e.prov.Calls()) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- e.job.Run(ctx) }() // its first cycle is due now and finds the manual run in flight
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("Run = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("Run did not return after cancel while a manual refresh was running")
+	}
+	release()
+	if err := <-manualDone; err != nil {
+		t.Errorf("manual refresh: %v", err)
+	}
+}
+
 // A manual refresh that succeeds ends the scheduled loop's failure backoff:
 // the loop waits a normal interval instead of its shortened retry.
 func TestSuccessfulManualRefreshResetsTheScheduledBackoff(t *testing.T) {

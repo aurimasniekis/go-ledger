@@ -1,5 +1,5 @@
 // Package bankapps persists the bank applications written through the
-// Management API (bank_applications, migration 0035) and their sealed private
+// Management API (bank_applications, migration 0037) and their sealed private
 // keys (integration_secrets, owner type bank_application, owner key the
 // application's ULID). It implements [bankapps.Store]. Keys arrive sealed:
 // this package never sees a plain one.
@@ -136,6 +136,13 @@ func connections(ctx context.Context, tx *sql.Tx, name string) (int, error) {
 	return n, err
 }
 
+// nameStored reports whether a stored application holds the name.
+func nameStored(ctx context.Context, tx *sql.Tx, name string) (bool, error) {
+	var n int
+	err := tx.QueryRowContext(ctx, "SELECT count(*) FROM bank_applications WHERE name = ?", name).Scan(&n)
+	return n > 0, err
+}
+
 // adopt decides whether app may take the name its connections already
 // record (C-S7-name-adoption), in the caller's transaction. With none it
 // returns nothing. Otherwise every connection must record the application's
@@ -216,6 +223,11 @@ func (s *Store) Create(ctx context.Context, app bankapps.Application, sealedKey 
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := s.now().UTC()
 		app.Version, app.CreatedAt, app.UpdatedAt = 1, now, now
+		if taken, err := nameStored(ctx, tx, app.Name); err != nil {
+			return err
+		} else if taken {
+			return bankapps.ErrNameTaken
+		}
 		adopted, err := adopt(ctx, tx, app, events[0].Actor)
 		if err != nil {
 			return err
@@ -269,6 +281,11 @@ func (s *Store) Update(ctx context.Context, name string, expected int64, decide 
 		next := ch.Application
 		next.ID, next.CreatedAt, next.UpdatedAt = cur.ID, cur.CreatedAt, now
 		if next.Name != cur.Name {
+			if taken, err := nameStored(ctx, tx, next.Name); err != nil {
+				return err
+			} else if taken {
+				return bankapps.ErrNameTaken
+			}
 			adopted, err := adopt(ctx, tx, next, ch.Events[0].Actor)
 			if err != nil {
 				return err
