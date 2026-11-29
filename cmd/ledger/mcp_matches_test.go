@@ -189,8 +189,8 @@ func TestMCPPaymentMatchJourney(t *testing.T) {
 			seen++
 		}
 	}
-	if seen != 14 {
-		t.Errorf("expected 14 matching and manual payment tools, listed %d", seen)
+	if seen != 15 {
+		t.Errorf("expected 15 matching and manual payment tools, listed %d", seen)
 	}
 
 	// A read-only owner: the queue is readable with the bank text redacted, writes name the missing grant.
