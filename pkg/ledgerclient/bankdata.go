@@ -1,0 +1,266 @@
+package ledgerclient
+
+import (
+	"context"
+	"iter"
+	"net/url"
+)
+
+// Imported bank data, read-only (ADR-0081): accounts with their latest
+// balances and freshness, balance snapshots and transactions. These need
+// connections:read; the bank's own text (Description, Counterparty) also needs
+// banking:read and is nil without it (BankTextRedacted says so). Amounts are
+// exact decimal strings with their currency and are never converted.
+
+// BankAccountEntryInstitution is the bank an account is with.
+type BankAccountEntryInstitution struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Country string `json:"country"`
+}
+
+// BankAccountEntry is an imported account with where it comes from, how
+// current its data is (Freshness) and its latest balances. IdentifierHint is
+// only the last four characters of the account number.
+type BankAccountEntry struct {
+	ID                  string                      `json:"id"`
+	Name                string                      `json:"name"`
+	Product             string                      `json:"product"`
+	Currency            string                      `json:"currency"`
+	IdentifierHint      *string                     `json:"identifier_hint"`
+	NoLongerReported    bool                        `json:"no_longer_reported"`
+	TransactionsThrough *string                     `json:"transactions_through"`
+	Freshness           BankFreshness               `json:"freshness"`
+	Balances            []BankBalance               `json:"balances"`
+	ConnectionID        string                      `json:"connection_id"`
+	Provider            string                      `json:"provider"`
+	ConnectionStatus    string                      `json:"connection_status"`
+	Institution         BankAccountEntryInstitution `json:"institution"`
+	FirstSeenAt         string                      `json:"first_seen_at"`
+	LastSeenAt          string                      `json:"last_seen_at"`
+	AsOf                string                      `json:"as_of"`
+}
+
+// BalanceSnapshot is one stored balance observation of an account.
+// ObtainedAt is when Ledger fetched the figure; ReferenceDate the date the
+// bank says it applies to.
+type BalanceSnapshot struct {
+	ID            string  `json:"id"`
+	AccountID     string  `json:"account_id"`
+	Type          string  `json:"type"`
+	ProviderType  string  `json:"provider_type"`
+	Amount        Money   `json:"amount"`
+	ReferenceDate *string `json:"reference_date"`
+	ObtainedAt    string  `json:"obtained_at"`
+}
+
+// BankTransactionProvenance says where a transaction came from.
+type BankTransactionProvenance struct {
+	Provider              string  `json:"provider"`
+	ConnectionID          string  `json:"connection_id"`
+	AccountID             string  `json:"account_id"`
+	KeyKind               string  `json:"key_kind"`
+	EntryReference        *string `json:"entry_reference"`
+	ProviderTransactionID *string `json:"provider_transaction_id"`
+	ImportedAt            string  `json:"imported_at"`
+}
+
+// BankTransactionFreshness is how current a transaction is: the account's
+// freshness, the latest import that saw it and whether it is still reported.
+type BankTransactionFreshness struct {
+	State                string  `json:"state"`
+	Stale                bool    `json:"stale"`
+	AccountLastSuccessAt *string `json:"account_last_success_at"`
+	LastSeenAt           string  `json:"last_seen_at"`
+	Reported             bool    `json:"reported"`
+	NoLongerReportedAt   *string `json:"no_longer_reported_at"`
+}
+
+// BankTransactionMatch is a payment match that refers to a transaction.
+type BankTransactionMatch struct {
+	ID           string `json:"id"`
+	OccurrenceID string `json:"occurrence_id"`
+	State        string `json:"state"`
+	Amount       Money  `json:"amount"`
+}
+
+// BankTransactionLinks point at the transaction and what refers to it.
+type BankTransactionLinks struct {
+	Self           string `json:"self"`
+	PaymentMatches string `json:"payment_matches"`
+	Merchant       string `json:"merchant"`
+}
+
+// BankTransaction is a transaction as the provider reported it, apart from
+// what the person decided about it. Amount is the source amount in the bank's
+// currency, signed (negative is money out). MatchState is confirmed,
+// suggested or unmatched, derived from Matches.
+type BankTransaction struct {
+	Source           string                    `json:"source"`
+	ID               string                    `json:"id"`
+	AccountID        string                    `json:"account_id"`
+	ConnectionID     string                    `json:"connection_id"`
+	BookingStatus    string                    `json:"booking_status"`
+	ProviderStatus   string                    `json:"provider_status"`
+	Amount           Money                     `json:"amount"`
+	InstructedAmount *Money                    `json:"instructed_amount"`
+	Date             string                    `json:"date"`
+	BookingDate      *string                   `json:"booking_date"`
+	ValueDate        *string                   `json:"value_date"`
+	TransactionDate  *string                   `json:"transaction_date"`
+	Description      *string                   `json:"description"`
+	Counterparty     *string                   `json:"counterparty"`
+	BankTextRedacted bool                      `json:"bank_text_redacted"`
+	Countable        bool                      `json:"countable"`
+	SupersededBy     *string                   `json:"superseded_by"`
+	Provenance       BankTransactionProvenance `json:"provenance"`
+	Freshness        BankTransactionFreshness  `json:"freshness"`
+	MatchState       string                    `json:"match_state"`
+	Matches          []BankTransactionMatch    `json:"matches"`
+	Links            BankTransactionLinks      `json:"links"`
+}
+
+func addBool(q url.Values, key string, v *bool) {
+	if v == nil {
+		return
+	}
+	if *v {
+		q.Set(key, "true")
+	} else {
+		q.Set(key, "false")
+	}
+}
+
+// BankAccountFilter filters ListBankAccounts; each list matches any of its
+// values.
+type BankAccountFilter struct {
+	ListOptions
+	ConnectionIDs []string
+	Providers     []string
+	Currencies    []string
+	// NoLongerReported keeps the accounts the provider stopped returning (true)
+	// or the others (false); nil keeps both.
+	NoLongerReported *bool
+}
+
+// ListBankAccounts returns one page of imported accounts, in ID order.
+func (c *Client) ListBankAccounts(ctx context.Context, f BankAccountFilter) (Page[BankAccountEntry], error) {
+	var p Page[BankAccountEntry]
+	q := url.Values{}
+	f.apply(q)
+	addAll(q, "connection_id", f.ConnectionIDs)
+	addAll(q, "provider", f.Providers)
+	addAll(q, "currency", f.Currencies)
+	addBool(q, "no_longer_reported", f.NoLongerReported)
+	err := c.do(ctx, request{op: opListBankAccounts, query: q}, &p)
+	return p, err
+}
+
+// AllBankAccounts walks every account matching f (its Cursor is ignored).
+func (c *Client) AllBankAccounts(ctx context.Context, f BankAccountFilter) iter.Seq2[BankAccountEntry, error] {
+	return Walk(ctx, func(ctx context.Context, cur string) (Page[BankAccountEntry], error) {
+		f.Cursor = cur
+		return c.ListBankAccounts(ctx, f)
+	})
+}
+
+// GetBankAccount returns one imported account.
+func (c *Client) GetBankAccount(ctx context.Context, id string) (*BankAccountEntry, error) {
+	var a BankAccountEntry
+	if err := c.do(ctx, request{op: opGetBankAccount, pathID: id}, &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// BalanceSnapshotFilter filters ListBankAccountBalances.
+type BalanceSnapshotFilter struct {
+	ListOptions
+	// Oldest lists the oldest snapshot first; the default is newest first. A
+	// cursor is valid only with the same order and filters.
+	Oldest bool
+	// Types keeps the snapshots of any of these balance types (booked,
+	// available, expected, other).
+	Types []string
+	// ObtainedFrom (inclusive) and ObtainedBefore (exclusive) bound when Ledger
+	// fetched the figure, as RFC 3339 times.
+	ObtainedFrom, ObtainedBefore string
+}
+
+// ListBankAccountBalances returns one page of an account's balance snapshots.
+func (c *Client) ListBankAccountBalances(ctx context.Context, accountID string, f BalanceSnapshotFilter) (Page[BalanceSnapshot], error) {
+	var p Page[BalanceSnapshot]
+	q := url.Values{}
+	f.apply(q)
+	if f.Oldest {
+		q.Set("order", "oldest")
+	}
+	addAll(q, "type", f.Types)
+	setIf(q, "obtained_at[gte]", f.ObtainedFrom)
+	setIf(q, "obtained_at[lt]", f.ObtainedBefore)
+	err := c.do(ctx, request{op: opListBankAccountBalances, pathID: accountID, query: q}, &p)
+	return p, err
+}
+
+// AllBankAccountBalances walks every snapshot matching f (its Cursor is ignored).
+func (c *Client) AllBankAccountBalances(ctx context.Context, accountID string, f BalanceSnapshotFilter) iter.Seq2[BalanceSnapshot, error] {
+	return Walk(ctx, func(ctx context.Context, cur string) (Page[BalanceSnapshot], error) {
+		f.Cursor = cur
+		return c.ListBankAccountBalances(ctx, accountID, f)
+	})
+}
+
+// BankTransactionFilter filters ListBankTransactions; each list matches any of
+// its values.
+type BankTransactionFilter struct {
+	ListOptions
+	// Oldest lists the oldest transaction first; the default is newest first.
+	Oldest     bool
+	AccountIDs []string
+	// From and To bound the date that places a transaction (booking date, else
+	// value date, else transaction date), both inclusive, as YYYY-MM-DD.
+	From, To string
+	// Statuses keeps booked, pending, cancelled or other transactions.
+	Statuses []string
+	// Reported keeps the transactions the provider still reports (true) or
+	// stopped returning (false); nil keeps both.
+	Reported *bool
+	// MatchStates keeps confirmed, suggested or unmatched transactions.
+	MatchStates []string
+}
+
+// ListBankTransactions returns one page of imported transactions, newest first
+// unless f.Oldest.
+func (c *Client) ListBankTransactions(ctx context.Context, f BankTransactionFilter) (Page[BankTransaction], error) {
+	var p Page[BankTransaction]
+	q := url.Values{}
+	f.apply(q)
+	if f.Oldest {
+		q.Set("order", "oldest")
+	}
+	addAll(q, "account_id", f.AccountIDs)
+	setIf(q, "date[gte]", f.From)
+	setIf(q, "date[lte]", f.To)
+	addAll(q, "status", f.Statuses)
+	addBool(q, "reported", f.Reported)
+	addAll(q, "match_state", f.MatchStates)
+	err := c.do(ctx, request{op: opListTransactions, query: q}, &p)
+	return p, err
+}
+
+// AllBankTransactions walks every transaction matching f (its Cursor is ignored).
+func (c *Client) AllBankTransactions(ctx context.Context, f BankTransactionFilter) iter.Seq2[BankTransaction, error] {
+	return Walk(ctx, func(ctx context.Context, cur string) (Page[BankTransaction], error) {
+		f.Cursor = cur
+		return c.ListBankTransactions(ctx, f)
+	})
+}
+
+// GetBankTransaction returns one imported transaction.
+func (c *Client) GetBankTransaction(ctx context.Context, id string) (*BankTransaction, error) {
+	var t BankTransaction
+	if err := c.do(ctx, request{op: opGetTransaction, pathID: id}, &t); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}

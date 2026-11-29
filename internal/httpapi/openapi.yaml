@@ -10842,25 +10842,44 @@ components:
       enum: [confirmed, suggested, unmatched]
       description: Derived from the transaction's payment matches. confirmed when any is confirmed, else suggested when any is suggested, else unmatched (rejected and reversed matches do not count).
     BankAccountEntry:
+      type: object
       description: An imported account with where it comes from, its freshness and its latest balances.
-      allOf:
-        - $ref: "#/components/schemas/BankAccount"
-        - type: object
-          required: [connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
+      required: [id, name, product, currency, identifier_hint, no_longer_reported, transactions_through, freshness, balances, connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
+      properties:
+        id: {$ref: "#/components/schemas/ID"}
+        name: {type: string}
+        product: {type: string}
+        currency: {type: string, description: ISO 4217, or XXX when the bank reports the account in several currencies.}
+        identifier_hint:
+          type: [string, "null"]
+          description: The last four characters of the account number; never the whole number.
+        no_longer_reported: {type: boolean}
+        transactions_through: {type: [string, "null"], format: date}
+        freshness: {$ref: "#/components/schemas/BankFreshness"}
+        balances:
+          type: array
+          description: The latest balance of each type the bank reported, with when Ledger obtained it. Empty when none was ever reported.
+          items:
+            type: object
+            required: [type, amount, reference_date, obtained_at]
+            properties:
+              type: {type: string, enum: [booked, available, expected, other]}
+              amount: {$ref: "#/components/schemas/Money"}
+              reference_date: {type: [string, "null"], format: date}
+              obtained_at: {type: string, format: date-time}
+        connection_id: {$ref: "#/components/schemas/ID"}
+        provider: {type: string}
+        connection_status: {type: string, enum: [pending, active, reconnect_required, failed, disconnected]}
+        institution:
+          type: object
+          required: [id, name, country]
           properties:
-            connection_id: {$ref: "#/components/schemas/ID"}
-            provider: {type: string}
-            connection_status: {type: string, enum: [pending, active, reconnect_required, failed, disconnected]}
-            institution:
-              type: object
-              required: [id, name, country]
-              properties:
-                id: {type: string}
-                name: {type: string}
-                country: {type: string}
-            first_seen_at: {type: string, format: date-time}
-            last_seen_at: {type: string, format: date-time}
-            as_of: {type: string, format: date-time, description: When freshness was judged.}
+            id: {type: string}
+            name: {type: string}
+            country: {type: string}
+        first_seen_at: {type: string, format: date-time}
+        last_seen_at: {type: string, format: date-time}
+        as_of: {type: string, format: date-time, description: When freshness was judged.}
     BalanceSnapshot:
       type: object
       description: One balance observation of an account (append-only).
