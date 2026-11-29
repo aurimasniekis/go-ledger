@@ -1,12 +1,19 @@
 package httpapi
 
 import (
+	"context"
+	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/aurimasniekis/go-ledger/internal/config"
+	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
+	"github.com/aurimasniekis/go-ledger/internal/domain/decisions/decisionstest"
 	reg "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 )
 
@@ -78,7 +85,7 @@ func TestKeyedSettingsSchemasMatchTheRegistry(t *testing.T) {
 		}
 		// Nothing in the schema that no group of the kind has.
 		for k := range p {
-			if _, ok := g.Member(k); ok || (k == effectiveFieldsMember && strings.HasPrefix(g.Name, decisionTaskPrefix)) {
+			if _, ok := g.Member(k); ok || ((k == effectiveFieldsMember || k == effectiveFieldsByRouteMember) && strings.HasPrefix(g.Name, decisionTaskPrefix)) {
 				continue
 			}
 			known := false
@@ -109,25 +116,141 @@ func TestKeyedSettingsSchemasMatchTheRegistry(t *testing.T) {
 	}
 }
 
-func TestEffectiveFields(t *testing.T) {
+// effectiveCase configures a task of the decisions configuration for the
+// tests of effective_fields.
+type effectiveCase struct {
+	name     string
+	task     decisions.TaskName
+	provider string
+	fields   []string
+	fallback []string
+	want     []string
+	routes   []routeFieldsJSON
+}
+
+func (c effectiveCase) config() config.Decisions {
+	var d config.Decisions
+	tc := &d.Tasks.Categorisation
+	switch c.task {
+	case decisions.TaskAlerts:
+		tc = &d.Tasks.Alerts
+	}
+	tc.Enabled, tc.Provider, tc.Model = c.provider != "", c.provider, "m"
+	tc.Timeout, tc.MonthlyRequests, tc.Retries = 5*time.Second, 100, 0
+	tc.Fields, tc.Fallback = c.fields, c.fallback
+	return d
+}
+
+func effectiveCases() []effectiveCase {
 	str := func(fs ...string) []string { return fs }
 	all := str("description", "amount", "currency", "booking_date", "merchant_name", "candidate_names")
-	cases := []struct {
-		name   string
-		values map[string]any
-		want   []string
-	}{
-		{"decision_tasks.categorisation", map[string]any{"provider": "openai", "fields": []any{"description", "amount"}}, str("description", "amount")},
-		{"decision_tasks.categorisation", map[string]any{"provider": "openai", "fields": []any{}}, all},
-		{"decision_tasks.categorisation", map[string]any{"provider": "anthropic"}, all},
-		{"decision_tasks.categorisation", map[string]any{"provider": "typesafe"}, str("description", "merchant_name", "candidate_names")},
-		{"decision_tasks.alerts", map[string]any{"provider": "openai"}, str("description", "amount", "currency", "booking_date", "merchant_name")},
-		{"decision_tasks.alerts", map[string]any{"provider": "typesafe"}, str("description", "merchant_name")},
-		{"decision_tasks.alerts", map[string]any{}, str()},
+	cat, alerts := decisions.TaskCategorisation, decisions.TaskAlerts
+	return []effectiveCase{
+		{name: "explicit", task: cat, provider: "openai", fields: str("description", "amount", "candidate_names"), want: str("description", "amount", "candidate_names")},
+		{name: "explicit is put in permitted order", task: cat, provider: "openai", fields: str("candidate_names", "amount", "description"), want: str("description", "amount", "candidate_names")},
+		{name: "empty means the default", task: cat, provider: "openai", fields: []string{}, want: all},
+		{name: "default openai", task: cat, provider: "openai", want: all},
+		{name: "default anthropic", task: cat, provider: "anthropic", want: all},
+		{name: "typesafe is narrower", task: cat, provider: "typesafe", want: str("description", "merchant_name", "candidate_names")},
+		{name: "generate task drops candidate_names by default", task: alerts, provider: "openai", want: str("description", "amount", "currency", "booking_date", "merchant_name")},
+		{name: "generate task drops an explicit candidate_names", task: alerts, provider: "openai", fields: str("description", "candidate_names"), want: str("description")},
+		{name: "duplicates and whitespace", task: cat, provider: "openai", fields: str("amount", "description", "amount", " description ", "candidate_names"), want: str("description", "amount", "candidate_names")},
+		{name: "no provider", task: alerts, want: str()},
+		{name: "fallbacks use their provider's defaults", task: cat, provider: "openai", fields: str("description", "candidate_names"), fallback: str("typesafe:s1", "anthropic:m2"),
+			want: str("description", "candidate_names"),
+			routes: []routeFieldsJSON{{"openai:m", str("description", "candidate_names")},
+				{"typesafe:s1", str("description", "merchant_name", "candidate_names")}, {"anthropic:m2", all}}},
 	}
-	for _, c := range cases {
-		if got := effectiveFields(c.name, c.values); !slices.Equal(got, c.want) {
-			t.Errorf("%s %v: %v, want %v", c.name, c.values, got, c.want)
+}
+
+func TestEffectiveFields(t *testing.T) {
+	for _, c := range effectiveCases() {
+		t.Run(c.name, func(t *testing.T) {
+			dc, _ := c.config().Domain()
+			got, routes := effectiveFields(dc, decisionTaskPrefix+string(c.task))
+			if !slices.Equal(got, c.want) {
+				t.Errorf("effective_fields %v, want %v", got, c.want)
+			}
+			if c.routes != nil && !reflect.DeepEqual(routes, c.routes) {
+				t.Errorf("by route %v, want %v", routes, c.routes)
+			}
+			if c.provider == "" && len(routes) != 0 || c.provider != "" && (len(routes) == 0 || !slices.Equal(routes[0].Fields, got)) {
+				t.Errorf("by route %v is not led by the main list %v", routes, got)
+			}
+		})
+	}
+}
+
+// TestEffectiveFieldsMatchWhatIsSent runs every case through the decision
+// service with a fake provider per route and compares what it received (the
+// fields, and the options for candidate_names) with the reported lists.
+func TestEffectiveFieldsMatchWhatIsSent(t *testing.T) {
+	for _, c := range effectiveCases() {
+		if c.provider == "" {
+			continue
 		}
+		t.Run(c.name, func(t *testing.T) {
+			dc, ps := c.config().Domain()
+			if len(ps) > 0 {
+				t.Fatal(ps)
+			}
+			_, routes := effectiveFields(dc, decisionTaskPrefix+string(c.task))
+			consents := &decisionstest.Consents{}
+			providers := map[string]*decisionstest.Provider{}
+			var list []decisions.Provider
+			fail := &decisions.ProviderError{Kind: decisions.KindUnavailable}
+			tc := dc.Tasks[c.task]
+			for _, r := range append([]decisions.Route{tc.Route}, tc.Fallback...) {
+				consents.Grant(r.Provider, c.task, decisions.Permitted()...)
+				p := providers[r.Provider]
+				if p == nil {
+					p = decisionstest.NewProvider(r.Provider)
+					providers[r.Provider] = p
+					list = append(list, p)
+				}
+				// Every route but the last has an outage, so each one is asked.
+				p.Script(decisionstest.Reply{Err: fail})
+			}
+			svc, err := decisions.New(dc, list, decisions.Deps{Consents: consents, Usage: &decisionstest.Usage{}, Suggestions: &decisionstest.Suggestions{},
+				Now:   func() time.Time { return time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC) },
+				Sleep: func(ctx context.Context, _ time.Duration) error { return ctx.Err() }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := decisions.Input{Object: decisions.ObjectRef{Type: "transaction", ID: "t1"}, Candidates: []decisions.Candidate{{ID: "x1", Name: "Groceries"}, {ID: "x2", Name: "Rent"}},
+				Values: map[decisions.Field]string{decisions.FieldDescription: "d", decisions.FieldAmount: "-1.00", decisions.FieldCurrency: "EUR",
+					decisions.FieldBookingDate: "2026-11-20", decisions.FieldMerchantName: "m"}}
+			if c.task == decisions.TaskAlerts {
+				in.Candidates = nil
+			}
+			if _, err := svc.Run(context.Background(), c.task, in); err != nil {
+				t.Fatal(err)
+			}
+			for i, r := range routes {
+				calls := providers[strings.SplitN(r.Route, ":", 2)[0]].Sent()
+				if len(calls) == 0 {
+					t.Fatalf("route %s received nothing", r.Route)
+				}
+				var req struct {
+					Fields []struct {
+						Field string `json:"field"`
+					} `json:"fields"`
+					Options []json.RawMessage `json:"options"`
+				}
+				if err := json.Unmarshal(calls[0], &req); err != nil {
+					t.Fatal(err)
+				}
+				got := []string{}
+				for _, f := range req.Fields {
+					got = append(got, f.Field)
+				}
+				if len(req.Options) > 0 {
+					got = append(got, "candidate_names")
+				}
+				if !slices.Equal(got, r.Fields) {
+					t.Errorf("route %d %s received %v, effective_fields_by_route says %v", i, r.Route, got, r.Fields)
+				}
+			}
+		})
 	}
 }

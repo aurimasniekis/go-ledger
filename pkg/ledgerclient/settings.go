@@ -56,6 +56,25 @@ func (g *SettingsGroup) EffectiveFields() []string {
 	return nil
 }
 
+// RouteFields is one route's entry of a decision task's effective_fields_by_route.
+type RouteFields struct {
+	// Route is "provider:model".
+	Route  string   `json:"route"`
+	Fields []string `json:"fields"`
+}
+
+// EffectiveFieldsByRoute returns a decision task's read-only
+// effective_fields_by_route member: what each route would send, the main
+// route first (its list is EffectiveFields), then each fallback in order. It is
+// nil for any other group. It is computed by the server, never written.
+func (g *SettingsGroup) EffectiveFieldsByRoute() []RouteFields {
+	var out []RouteFields
+	if raw, ok := g.Values["effective_fields_by_route"]; ok && json.Unmarshal(raw, &out) == nil {
+		return out
+	}
+	return nil
+}
+
 // UnmarshalJSON splits the read-only members from the settings.
 func (g *SettingsGroup) UnmarshalJSON(b []byte) error {
 	var all map[string]json.RawMessage

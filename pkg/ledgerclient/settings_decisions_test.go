@@ -78,6 +78,15 @@ func TestSettingsGroupEffectiveFields(t *testing.T) {
 	if got := g.EffectiveFields(); len(got) != 2 || got[0] != "description" || got[1] != "merchant_name" {
 		t.Errorf("EffectiveFields = %v", got)
 	}
+	if err := json.Unmarshal([]byte(`{"version":1,"effective_fields_by_route":[{"route":"typesafe:s","fields":["description"]},{"route":"openai:m","fields":["description","amount"]}]}`), &g); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.EffectiveFieldsByRoute(); len(got) != 2 || got[0].Route != "typesafe:s" || got[1].Fields[1] != "amount" {
+		t.Errorf("EffectiveFieldsByRoute = %v", got)
+	}
+	if (&SettingsGroup{}).EffectiveFieldsByRoute() != nil {
+		t.Error("a group without the member has routes")
+	}
 	if (&SettingsGroup{}).EffectiveFields() != nil {
 		t.Error("a group without the member has effective fields")
 	}

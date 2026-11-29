@@ -150,6 +150,10 @@ func TestDecisionSettingsOverTheAPI(t *testing.T) {
 		{`{"monthly_requests":0}`, "decisions.tasks.categorisation.monthly_requests"},
 		{`{"enabled":true,"provider":"nope","model":"m"}`, "decisions.tasks.categorisation"},
 		{`{"fallback":["openai"]}`, "decisions.tasks.categorisation.fallback"},
+		{`{"provider":" openai"}`, "decisions.tasks.categorisation.provider"},
+		{`{"provider":"openai "}`, "decisions.tasks.categorisation.provider"},
+		{`{"fields":["description"," amount"]}`, "decisions.tasks.categorisation.fields"},
+		{`{"fields":["description","candidate_names\n"]}`, "decisions.tasks.categorisation.fields"},
 	} {
 		if code, got := call("PATCH", "/api/v1/decision-tasks/categorisation", c.body, "1"); code != 400 || got["code"] != "validation_failed" || !strings.Contains(field(got), c.key) {
 			t.Errorf("%s: %d %v, want 400 naming %s", c.body, code, got, c.key)
@@ -164,6 +168,12 @@ func TestDecisionSettingsOverTheAPI(t *testing.T) {
 	// effective_fields is computed, never written (S8f): no provider means nothing to send.
 	if got, _ := task["effective_fields"].([]any); got == nil || len(got) != 0 {
 		t.Errorf("effective_fields with no provider: %v", task["effective_fields"])
+	}
+	if got, _ := task["effective_fields_by_route"].([]any); got == nil || len(got) != 0 {
+		t.Errorf("effective_fields_by_route with no provider: %v", task["effective_fields_by_route"])
+	}
+	if code, got := call("PATCH", "/api/v1/decision-tasks/categorisation", `{"effective_fields_by_route":[]}`, "1"); code != 400 || !strings.Contains(field(got), "effective_fields_by_route") || !strings.Contains(jsonString(got), "read-only") {
+		t.Errorf("write of effective_fields_by_route: %d %v", code, got)
 	}
 	if code, got := call("PATCH", "/api/v1/decision-tasks/categorisation", `{"effective_fields":["amount"]}`, "1"); code != 400 || !strings.Contains(field(got), "effective_fields") || !strings.Contains(jsonString(got), "read-only") {
 		t.Errorf("write of effective_fields: %d %v", code, got)
@@ -195,6 +205,9 @@ func TestDecisionSettingsOverTheAPI(t *testing.T) {
 	}
 	if got := jsonString(task["effective_fields"]); got != `["description","amount","currency","booking_date","merchant_name","candidate_names"]` {
 		t.Errorf("default effective_fields for openai: %s", got)
+	}
+	if got := jsonString(task["effective_fields_by_route"]); !strings.Contains(got, `"route":"openai:`) {
+		t.Errorf("effective_fields_by_route: %s", got)
 	}
 	if b := rig.last(t); !b.service || b.err != nil {
 		t.Errorf("rebuild after enabling: %+v", b)
