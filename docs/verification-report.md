@@ -3,12 +3,12 @@
 Final verification report for Ledger's initial build, with the decision log. It records what each capability is and where it lives, what was executed and with what result, what was **not** executed, the known limitations, and the product decisions taken.
 
 - Report date: 2026-11-29.
-- Code verified: `aurimasniekis/go-ledger` at `2140423` (tip of the `work` branch; this report is documentation-only on top of it) and `aurimasniekis/terraform-provider-ledger` at `b408329` (tip of its `work` branch).
+- Code verified: `aurimasniekis/go-ledger` at `597f35e` (tip of the `work` branch; this report is documentation-only on top of it) and `aurimasniekis/terraform-provider-ledger` at `9a0c2f0` (tip of its `work` branch). The provider pins go-ledger `92a9c06`; `597f35e` adds only UI (the accounts and transactions screens) on top of that.
 - Ledger is a record of commitments and balances. Its outlook is **never** a statement of money that is safe to spend, and nothing in this report says otherwise.
 
 ## Summary
 
-- The specified capabilities are implemented in the two repositories. The one gap in the specification's wording that is not closed by code is the **presets** (see [Limitations](#4-limitations-and-unresolved-items)).
+- The specified capabilities are implemented in the two repositories. The one gap in the specification's wording that is not closed by code is the **presets**, and the one unconfirmed legal item is Enable Banking's Terms of Service (see [Limitations](#4-limitations-and-unresolved-items)).
 - Everything below was verified **offline**: unit and integration tests with fixtures and test doubles, a Playwright end-to-end suite against the real binary and a simulated bank, and the Terraform provider's acceptance tests against a locally built Ledger. No live bank, exchange-rate service, decision provider, identity provider, container registry or production deployment was contacted.
 - The following were **not** run: live Enable Banking, live decision providers, a manual keyboard and screen-reader pass (needs a person), real container or Terraform Registry publishing, a deployment behind real proxies. See [section 3](#3-checks-not-executed).
 - Results of the executed commands are in [section 2](#2-commands-executed-for-this-report). On the executed commands: every one exited 0. Nothing failed and nothing was skipped within the commands listed.
@@ -22,8 +22,10 @@ Final verification report for Ledger's initial build, with the decision log. It 
 | Capability | Implemented in | Verified by |
 | --- | --- | --- |
 | Single binary: Go HTTP server, API and embedded UI | [ADR-0001](decisions/0001-repository-layout.md), [0006](decisions/0006-http-server-logging-and-errors.md), [0008](decisions/0008-frontend-skeleton-and-embedding.md), [0010](decisions/0010-serve-wiring-and-reporting-zone.md); `cmd/ledger`, `internal/httpapi`, `internal/web` | `cmd/ledger` serve tests (`serve_test.go`, `ops_test.go`), `internal/web` tests, e2e suite (builds and runs the binary) |
-| SQLite storage, forward-only migrations, WAL, foreign keys, pure-Go driver | [ADR-0003](decisions/0003-sqlite-driver-and-migrations.md); `internal/store` (38 migrations) | `internal/store` suites; `make test-nocgo` (store tests with `CGO_ENABLED=0`) |
+| SQLite storage, forward-only migrations, WAL, foreign keys, pure-Go driver | [ADR-0003](decisions/0003-sqlite-driver-and-migrations.md); `internal/store` (39 migrations) | `internal/store` suites; `make test-nocgo` (store tests with `CGO_ENABLED=0`) |
 | Exact money and time (decimal with currency, no floats, UTC, reporting zone) | [ADR-0005](decisions/0005-money-and-time-primitives.md), [0010](decisions/0010-serve-wiring-and-reporting-zone.md); `internal/domain/money` | `internal/domain` tests including the float ban (`nofloat_test.go`); `internal/reporting` tests |
+| Imported bank data is visible: accounts with freshness and balance history, and a filterable transaction list with matched state | [ADR-0081](decisions/0081-bank-data-read-api.md) (read API: `/bank-accounts`, balances, `/transactions`, with client, CLI and MCP read tools), [ADR-0083](decisions/0083-accounts-and-transactions-screens.md) (screens `/accounts`, `/accounts/{id}`, `/transactions`, `/transactions/{id}`); also on the connection cards, the payment-matches screen and the merchant screen | read-API tests in `cmd/ledger`, `web/src/features/bank-data` tests; e2e `transactions.spec.ts` and the two screens in `accessibility.spec.ts`. Bank text can be hidden, and the screens show it as hidden rather than guessing |
+| Explicit purge of a connection's bank facts (`ledger purge connection`): dry run, verified pre-purge backup, evidence snapshots | [ADR-0082](decisions/0082-explicit-purge-of-bank-facts.md), [docs/backup-restore.md](backup-restore.md); migration 0039 | purge tests under `cmd/ledger` and `internal/store/bankfacts`, including the schema test that every reference to bank facts is `ON DELETE RESTRICT` |
 | Pluggable banking provider boundary and bank-fact separation | [ADR-0013](decisions/0013-banking-provider-boundary-and-bank-facts.md), [0020](decisions/0020-bank-import-engine.md); `internal/domain/banking`, `internal/domain/bankimport`, `internal/store/bankfacts` | boundary test (domain and store packages do not import the adapter), `internal/store/bankfacts`, import-engine tests (idempotent import, whole-window keying, no-longer-reported marking) |
 | Enable Banking adapter, **app mode and developer mode** (Ledger's names, defined in the setup guide; per connection) | [ADR-0023](decisions/0023-enable-banking-adapter.md), [0040](decisions/0040-bank-connection-api-and-ui.md), [0041](decisions/0041-enable-banking-setup-docs.md), [docs/enable-banking.md](enable-banking.md); `internal/providers/enablebanking`, `internal/bankapps` | `internal/providers/enablebanking` tests with fixtures written from the public OpenAPI schemas (`testdata/`: consent, sessions, balances, errors, rate limit, revoked and expired sessions); `cmd/ledger` `bank_connections_api_test.go`, `bank_applications_*_test.go`; e2e `bank-connections.spec.ts` and `journey.spec.ts` (a simulated Enable Banking API on loopback) |
 | Background refresh, cooldown, freshness and degraded states | [ADR-0028](decisions/0028-background-refresh-scheduler.md), [0055](decisions/0055-bank-refresh-request-cooldown.md), [docs/operations.md](operations.md) | `cmd/ledger` `refresh_budget_test.go`, `refresh_cooldown_test.go`; scheduler tests |
@@ -53,14 +55,14 @@ Final verification report for Ledger's initial build, with the decision log. It 
 | Optional OIDC, password disablement, break-glass | [ADR-0033](decisions/0033-oidc-single-sign-on.md), [docs/oidc.md](oidc.md); `internal/oidc` | `internal/oidc` tests and `oidc_test.go` against a local fake provider (`oidctest`); not a real identity provider |
 | API tokens (shown once, hashed, grant-limited, revocable, bootstrap without the UI) | [ADR-0029](decisions/0029-api-tokens-and-bootstrap.md), [docs/auth.md](auth.md) | `tokens_test.go`, `roottoken_test.go`, `roottoken_protect_test.go`, `roottoken_users_test.go` |
 | Audit log (no secret values) | [ADR-0025](decisions/0025-audit-log.md) | `audit_test.go`; store audit tests |
-| Management API with versioned, served OpenAPI (170 operations on 122 paths), structured errors, pagination, filtering, merge patch, optimistic concurrency | [ADR-0011](decisions/0011-api-conventions-and-openapi.md), [0015](decisions/0015-api-conventions-amendments.md), [0017](decisions/0017-merge-patch-recursion.md); `internal/httpapi/openapi.yaml` | `internal/httpapi` tests (including OpenAPI consistency), the `*_api_test.go` files in `cmd/ledger`, `pkg/ledgerclient` tests, the Terraform provider's acceptance tests |
+| Management API with versioned, served OpenAPI (175 operations on 127 paths), structured errors, pagination, filtering, merge patch, optimistic concurrency | [ADR-0011](decisions/0011-api-conventions-and-openapi.md), [0015](decisions/0015-api-conventions-amendments.md), [0017](decisions/0017-merge-patch-recursion.md); `internal/httpapi/openapi.yaml` | `internal/httpapi` tests (including OpenAPI consistency), the `*_api_test.go` files in `cmd/ledger`, `pkg/ledgerclient` tests, the Terraform provider's acceptance tests |
 | Go client and CLI management commands | [ADR-0032](decisions/0032-go-client-and-cli-management-commands.md); `pkg/ledgerclient` | `pkg/ledgerclient` tests, `mgmt_test.go`, `settings_cli_test.go`, `reporting_cli_test.go` |
 | Runtime settings through the API (deployment settings stay configuration-only) | [ADR-0066](decisions/0066-runtime-settings-api.md), [docs/settings.md](settings.md); `internal/settings` | `settings_api_test.go`, `settings_host_test.go`, `settings_secrets_test.go`, `internal/settings` tests; e2e `settings.spec.ts` |
 | MCP server (read and write tools, grants, audited writes) | [ADR-0038](decisions/0038-mcp-server-core.md), [0043](decisions/0043-matching-ui-and-mcp-match-tools.md), [0057](decisions/0057-organisation-ui-and-mcp.md), [0062](decisions/0062-merchant-organisation-ui-and-mcp.md), [0075](decisions/0075-mcp-coverage-audit.md), [0076](decisions/0076-mcp-merchant-writes.md), [docs/mcp.md](mcp.md); `internal/mcpserver` | `internal/mcpserver` tests, `mcp_test.go` and the other `mcp_*_test.go` files (authenticate, list tools, call a read tool, missing-grant error, audited write) |
 | Optional Pulse event publishing from a transactional outbox, stable retry IDs, event catalog | [ADR-0012](decisions/0012-transactional-outbox.md), [0016](decisions/0016-pulse-publisher.md), [docs/events.md](events.md); `internal/outbox`, `internal/pulsebus` | `internal/outbox`, `internal/pulsebus` tests, `settings_pulse_test.go`. A disabled Pulse does not block startup |
 | Configuration: YAML, environment and `.env`; `config check`; `config env`; synchronised `config.example.yaml` and `.env.example` | [ADR-0004](decisions/0004-configuration.md); `internal/config` | `internal/config` tests, `config_test.go`; `make config-examples` regenerates the examples |
 | Observability: structured logs, Prometheus metrics, health and readiness on a separate management listener | [ADR-0009](decisions/0009-metrics-and-health.md), [0080](decisions/0080-ops-paths-404-on-main-listener.md), [docs/operations.md](operations.md) | `internal/metrics`, `internal/health` tests, `ops_test.go` |
-| Responsive UI, design system (Night Owl-inspired tokens, light and dark), navigation, shared loading, empty, failed, stale and disconnected states | [ADR-0014](decisions/0014-design-tokens-and-theme-system.md), [0037](decisions/0037-app-shell-and-state-primitives.md), [0064](decisions/0064-primary-navigation.md), [docs/design-system.md](design-system.md); `web/src` | Vitest and Testing Library tests under `web/src` (51 test files); e2e `shell.spec.ts`, `shell-responsive.spec.ts` |
+| Responsive UI, design system (Night Owl-inspired tokens, light and dark), navigation, shared loading, empty, failed, stale and disconnected states | [ADR-0014](decisions/0014-design-tokens-and-theme-system.md), [0037](decisions/0037-app-shell-and-state-primitives.md), [0064](decisions/0064-primary-navigation.md), [docs/design-system.md](design-system.md); `web/src` | Vitest and Testing Library tests under `web/src` (see section 2 for the count); e2e `shell.spec.ts`, `shell-responsive.spec.ts` |
 | Accessibility (WCAG 2.2 AA target) | [docs/accessibility.md](accessibility.md), [docs/accessibility-verification.md](accessibility-verification.md) | e2e `accessibility.spec.ts` (axe-core, 10 screens, light, dark, reduced motion, 320 px, 640 px). **The manual keyboard and screen-reader pass is not done** |
 | Offline main journey (import, commitment, match, correct, monthly view, outlook, reload) | [ADR-0047](decisions/0047-offline-main-journey.md) | e2e `journey.spec.ts` against the real binary and a simulated bank |
 
@@ -77,8 +79,7 @@ Final verification report for Ledger's initial build, with the decision log. It 
 **Not implemented, stated plainly:**
 
 - The **presets** named in the brief (Apache-2.0, Night Owl-inspired professional UI, GitHub Actions validation and release, engineering quality, stack, role and capability presets) are titles only; their underlying text was never available. The behaviour follows the brief's explicit statements and the snapshots recorded by the operator, which are current requirement-block texts and not certified exports of the original templates. Whether the build satisfies the original preset texts is **unknown**.
-- Enable Banking's own Terms of Service "Restriction of Use" section was not read, so the limits on developer-mode use are unconfirmed ([docs/enable-banking.md](enable-banking.md)).
-- Items the specification names as non-goals are not built: team collaboration, a guarantee of money safe to spend, executing or cancelling bank payments, additional named banking providers and unselected notification channels.
+- Items the specification names as non-goals are not built: team collaboration, comprehensive budgeting as the primary product, a guarantee of money safe to spend, executing or cancelling bank payments, additional named banking providers, unselected notification channels and unapproved paid services.
 
 Everything else specified has an implementation at the commits above. "Implemented" means the code and its offline tests exist and pass, not that it has been proven against a live service.
 
@@ -88,21 +89,20 @@ All commands were run by the report's author on the build machine, one at a time
 
 | Repository | Commit | Command | Exit code | What it covers |
 | --- | --- | --- | --- | --- |
-| go-ledger | `2140423` | `make check` | 0 | gofmt check, `go vet`, golangci-lint (0 issues), `go test -race ./...` (103 packages ok, none failed), the store tests with `CGO_ENABLED=0`, licence-generator tests and drift check, the frontend lint, typecheck and Vitest (51 files, 1027 tests passed) and production build, the Go build, the workflow permission policy and its negative fixtures |
-| go-ledger | `2140423` | `make e2e` | 0 | Builds the binary with the embedded UI, then Playwright (Chromium): 97 tests passed, including the offline main journey and 17 axe accessibility checks. (The accessibility record was written when the suite had 95 tests; the suite has grown since) |
-| go-ledger | `2140423` | `make release-check` | 0 | Validates `.goreleaser.yaml` with GoReleaser 2.20.3 |
-| go-ledger | `2140423` | `make licences-test` | 0 | Offline tests of the licence generator helpers and drift of `THIRD_PARTY_LICENSES.md` (also part of `make check`) |
-| terraform-provider-ledger | `b408329` | `make check` | 0 | gofmt check, vet, lint, `go test -race` (no acceptance tests), build, generated-docs check (`docs-check`), workflow policy, third-party notices check |
-| terraform-provider-ledger | `b408329` | `make acceptance LEDGER_ACC_SOURCE=<go-ledger checkout at 120a12b>` | 0 | Acceptance tests (`TF_ACC=1`) against a Ledger built from go-ledger at the commit in `internal/ledgertest/ledger.pin` (`120a12b`), plus the port-collision recovery test. Loopback only, a synthetic key, a temporary database |
-| terraform-provider-ledger | `b408329` | `make inventory-check LEDGER_INVENTORY_SOURCE=<same checkout>` | 0 | The coverage inventory (ADR-0005) against that checkout's OpenAPI document |
-| terraform-provider-ledger | `b408329` | `make release-check` | 0 | Validates `.goreleaser.yml` |
-| terraform-provider-ledger | `b408329` | `make release-snapshot` | 0 | Offline unsigned snapshot build into `dist/` (no tag, no publish, no signing) |
-| terraform-provider-ledger | `b408329` | `make release-targets-check` | 0 | The notices target list matches the 13 binaries of the snapshot |
+| go-ledger | `597f35e` | `make check` | 0 | gofmt check, `go vet`, golangci-lint (0 issues), `go test -race ./...` (87 packages ok, 11 without test files, none failed), the store tests with `CGO_ENABLED=0`, licence-generator tests and drift check, the frontend lint, typecheck and Vitest (52 files, 1056 tests passed) and production build, the Go build, the workflow permission policy and its negative fixtures |
+| go-ledger | `597f35e` | `make e2e` | 0 | Builds the binary with the embedded UI, then Playwright (Chromium): 105 tests passed, including the offline main journey, the accounts and transactions screens and the axe accessibility checks in eight modes |
+| terraform-provider-ledger | `9a0c2f0` | `make check` | 0 | gofmt check, vet, lint, `go test -race` (no acceptance tests), build, generated-docs check, workflow policy, third-party notices check |
+| terraform-provider-ledger | `9a0c2f0` | `make acceptance` (against go-ledger `92a9c06`, the pinned commit) | 0 | Acceptance tests (`TF_ACC=1`; the acceptance package took 103 s) plus the port-collision recovery test. Loopback only, a synthetic key, a temporary database |
+| terraform-provider-ledger | `9a0c2f0` | `make inventory-check` (against go-ledger `92a9c06`) | 0 | The coverage inventory against that checkout's OpenAPI document, including the bank read endpoints and the purge evidence fields |
+
+Run through the shared heavy-job gate, one command at a time, output kept in a file, the exit code printed by the shell itself, never through a pipe. The provider commands ran in a detached worktree of its `work` branch, removed afterwards.
+
+An earlier run on go-ledger `2140423` and provider `b408329` also exited 0 and additionally covered `make release-check` (both repositories), `make licences-test`, `make release-snapshot` and `make release-targets-check` (provider). Those were **not repeated** on the later commits.
 
 Notes on the table:
 
-- The go-ledger commands ran on a checkout of `2140423`; this report and the README link are the only changes on top, and `make check` was run again after adding them (exit code 0).
-- The provider's acceptance tests ran against go-ledger at `120a12b`, the commit the provider pins, not at `2140423`. The OpenAPI document (`internal/httpapi/openapi.yaml`) is byte-identical between the two commits (checked with `git diff`), so the API the provider was tested against is the API at the tip. Later go-ledger commits touch matching, documentation and the operational-path guard, not the API description.
+- The go-ledger commands ran on a checkout of `597f35e`, before this report's own edits (documentation only); the pull request's CI runs on the final head.
+- The provider's acceptance tests ran against go-ledger `92a9c06`, the commit the provider pins, not at `597f35e`. The OpenAPI document (`internal/httpapi/openapi.yaml`) is byte-identical between the two (checked with `git diff`; `597f35e` adds only UI), so the API the provider was tested against is the API at the tip.
 - The provider's `make check` regenerates the docs with a pinned Terraform CLI; it passed on this machine without a change to the committed docs.
 - Real exit codes only: each command ran alone, with output written to a file, not piped.
 
@@ -117,12 +117,13 @@ Terraform provider: `make fmt`, `make docs`, `make notices` (`make fmt` and `mak
 | --- | --- | --- |
 | Live Enable Banking in either mode | Banking credentials are never collected, by design. No application, key or bank session exists for this build | Adapter tests with fixtures written from the public OpenAPI schemas; a simulated Enable Banking API in the end-to-end journey. Real bank behaviour, quotas and the consent flow at a bank's own pages are unverified |
 | Live decision providers (OpenAI, OpenRouter, Anthropic, TypeSafe) | No keys, and sending transaction details to a provider needs the operator's recorded consent | Adapter tests with response fixtures and a local test server. Answer quality on real bank descriptions, rate limits and retention at the providers are unmeasured |
+| Enable Banking's own Terms of Service "Restriction of Use" section | Not read, so the limits on developer-mode use are unconfirmed ([docs/enable-banking.md](enable-banking.md)) | The public API documentation only |
 | Live exchange-rate service | The suite must not need the network | Frankfurter fixtures recorded by hand from one observed response |
 | Real OIDC identity provider | None available | A local fake provider (`internal/oidc/oidctest`) |
 | Manual keyboard and screen-reader accessibility pass | Needs a person and assistive technology | Automated axe run only; every manual row in [docs/accessibility.md](accessibility.md) reads "not run". Nothing is inferred from the automated result |
 | Real browsers other than Chromium; real device testing | Not available | Playwright with Chromium, 320 px and 640 px viewports |
 | Real zoom (200% text-only resize, 400%), OS reduced-motion setting | Playwright emulates them | Emulated viewports and media queries, as stated in [docs/accessibility-verification.md](accessibility-verification.md) |
-| Container image publishing, release signing, Terraform Registry publishing | Needs registry access, a signing key and an operator step; none was done | Local configuration checks and snapshot builds (section 2). The first provider release and its Registry listing are manual operator steps ([RELEASING.md in the provider repository](https://github.com/aurimasniekis/terraform-provider-ledger/blob/work/RELEASING.md)) |
+| Container image publishing, release signing, Terraform Registry publishing | Needs registry access, a signing key and an operator step; none was done | Local configuration checks and snapshot builds (section 2). The first provider release and its Registry listing are manual operator steps (`RELEASING.md` in the provider repository) |
 | CI runs of the workflows | Workflows run on GitHub, not on the build machine | The same make targets, locally. The workflow files themselves are checked by `make workflow-policy` |
 | A live deployment behind a real reverse proxy or TLS terminator | None available | Operations guide only ([docs/operations.md](operations.md)); the management listener is unauthenticated by design and must stay on loopback or a private network |
 | Load, soak and large-database behaviour; behaviour under large clock jumps | Not measured | None |
@@ -138,6 +139,8 @@ From the ADRs and documentation; nothing here is hidden behind a claim of comple
 - **Matching safeguards are safeguards, not proof.** Automatic confirmation requires the same currency, an exact amount (or the person's tolerance, short only), a booked transaction, a date within three days, exactly one candidate on each side and nothing already assigned ([ADR-0039](decisions/0039-automatic-payment-matching.md)). A description similarity never proves a payment. Pending transactions only suggest.
 - **Rules and model output only suggest.** A matching rule marked confirming can only let Ledger confirm the matches that rule made, through the same checks ([ADR-0072](decisions/0072-matching-rules.md)). A model's answer is never a confirmation. Ambiguous matches stay in the review queue ([ADR-0078](decisions/0078-typesafe-matcher-assist.md)).
 - A dedicated "needs review" visual state for ambiguous matches is reserved but not built; existing badges are used ([docs/design-system.md](design-system.md)).
+- **Duplicate payments** (one bill paid twice) are not detected beyond the ambiguity and overpayment checks ([ADR-0039](decisions/0039-automatic-payment-matching.md)).
+- Reversal and split transactions have no model beyond the one-to-one rules above; they remain an open product decision ([ADR-0081](decisions/0081-bank-data-read-api.md)).
 - Quality of model suggestions on real bank descriptions is **unmeasured**.
 - Amounts are combined only within one currency or through an explicit conversion with provenance; items without an acceptable rate are excluded and listed, never silently mixed.
 - The outlook compares balances with commitments Ledger knows about. Balances can be stale, transactions can be pending or missing, an unrecorded commitment is not counted.
@@ -163,19 +166,19 @@ From the ADRs and documentation; nothing here is hidden behind a claim of comple
 
 - Container image and release binaries are configured and dry-run only; the first signed release, registry publication and the Terraform Registry listing remain operator steps.
 - Accessibility: automated results only; the manual results are pending a person.
-- The ADR index in [decisions/README.md](decisions/README.md) does not list ADR-0068 (suggestions review UI) and ADR-0070 (Anthropic adapter); both files exist and are linked from this report.
-- [docs/plan.md](plan.md) is the early delivery plan: its "Open: D11-D20" status and its lists of follow-ups are out of date. The decision log below and the ADRs are the current record.
+- The ADR index in [decisions/README.md](decisions/README.md) previously missed ADR-0068 and ADR-0070; both lines were added with this report.
+- [docs/plan.md](plan.md) is the early delivery plan and is **badly out of date**: it was last updated on 2026-11-20 and lists only the repository skeleton as done. It now carries a banner pointing here. This report, the decision log below and the ADRs are the current record.
 - Merging the `work` branch to `main` is a decision for the operator and has not been done by this report.
 
 **Unresolved policy** (named in the specification as open at the start; where a decision was later taken it is in the log below):
 
 - Whether Ledger should stay single-person in practice (it has multiple users and roles, with the interface built for one owner).
-- Retention beyond "keep indefinitely, explicit purge command" and the treatment of split transactions beyond one-to-one automatic matching.
+- Retention beyond "keep indefinitely, explicit purge" (a purge is per connection and only for a disconnected one) and the treatment of split transactions beyond one-to-one automatic matching.
 - The detailed requirements behind the named presets (see section 1).
 
 ## 5. Decision log
 
-Decisions were taken by the operator, in most cases by accepting a written recommendation, and are recorded in the ADRs named below. "Ledger" never presents the outlook as money safe to spend.
+Decisions were taken by the operator, in most cases by accepting a written recommendation, and are recorded in the ADRs named below. Ledger never presents the outlook as money safe to spend.
 
 | Topic | Decision | Recorded in |
 | --- | --- | --- |
@@ -185,7 +188,7 @@ Decisions were taken by the operator, in most cases by accepting a written recom
 | Recurrence | Monthly on day N, every N months, annual; month-end days clamp to the last day; 29 February becomes 28 February in non-leap years; edits apply from an effective date forward and paid history is immutable | [ADR-0024](decisions/0024-commitment-definitions.md), [0027](decisions/0027-commitment-occurrences.md) |
 | Payment state | Status is derived on every read from payments, overrides and dates, never stored; a manual override carries a reason; an overdue commitment counts from its original due date with any grace shown as an annotation | [ADR-0031](decisions/0031-payment-state-and-manual-payments.md), [0052](decisions/0052-commitment-leeway.md) |
 | Occurrences before a commitment existed | Unpaid occurrences due before the commitment was created are shown as "not recorded" and not counted as outstanding; a payment within the person's tolerance counts as paid | [ADR-0042](decisions/0042-not-recorded-and-tolerance-paid.md) |
-| Pending, reversed and split transactions; retention | Pending transactions only suggest; a reversal reopens the occurrence with an audit entry; one transaction can be allocated across several occurrences and part payments are supported, automatic matching is one-to-one; provider-deleted transactions are marked "no longer reported", never hard-deleted; data is kept until an explicit purge | [ADR-0020](decisions/0020-bank-import-engine.md), [0031](decisions/0031-payment-state-and-manual-payments.md), [0035](decisions/0035-payment-matches-and-corrections.md) |
+| Pending, reversed and split transactions; retention | Pending transactions only suggest; a reversal reopens the occurrence with an audit entry; one transaction can be allocated across several occurrences and part payments are supported, automatic matching is one-to-one; provider-deleted transactions are marked "no longer reported", never hard-deleted; data is kept until an explicit purge of a disconnected connection, which first takes evidence snapshots so paid occurrences stay paid ("bank evidence purged on <date>"), keeping merchants, aliases and the person's own typed reasons (operator decision) | [ADR-0020](decisions/0020-bank-import-engine.md), [0031](decisions/0031-payment-state-and-manual-payments.md), [0035](decisions/0035-payment-matches-and-corrections.md), [0082](decisions/0082-explicit-purge-of-bank-facts.md) |
 | Matching safeguards | Automatic confirmation only under the listed checks; a person's confirmation is never undone by automatic matching; rules suggest, and confirm only if marked so and only through the same checks; model output only suggests | [ADR-0035](decisions/0035-payment-matches-and-corrections.md), [0039](decisions/0039-automatic-payment-matching.md), [0072](decisions/0072-matching-rules.md) |
 | Unconfirm and provenance | A confirmation can be undone, and match events record who or what acted | [ADR-0045](decisions/0045-unconfirm-and-match-provenance.md) |
 | Manual payment replaced by a bank match | A bank match can replace a manual record; the record is restored if the match is undone or unmatched, and stays replaced if the payment was reversed | [ADR-0049](decisions/0049-confirm-match-replacing-manual-payment.md) |
@@ -201,8 +204,59 @@ Decisions were taken by the operator, in most cases by accepting a written recom
 | OIDC | Optional, one provider, links by the person, no provisioning unless enabled, break-glass on the host | [ADR-0033](decisions/0033-oidc-single-sign-on.md) |
 | Operations parameters | Outbound timeouts and bounded retries for idempotent reads; optimistic concurrency with conflict responses; outbox retry with retention; readiness gates on the database only; backup with `ledger backup` and an automatic pre-migration backup | [ADR-0011](decisions/0011-api-conventions-and-openapi.md), [0012](decisions/0012-transactional-outbox.md), [0009](decisions/0009-metrics-and-health.md), [0019](decisions/0019-backup-restore-and-instance-lock.md) |
 | Operational paths | With a management listener configured, the main listener answers 404 for `/healthz`, `/readyz` and `/metrics`, so a misdirected probe fails loudly | [ADR-0080](decisions/0080-ops-paths-404-on-main-listener.md) |
-| Runtime settings | Every user-configurable product setting is a runtime setting managed through the API; deployment settings (listeners, database, timeouts, key material) stay in configuration; internal tuning limits stay constants in code | [ADR-0066](decisions/0066-runtime-settings-api.md) |
+| Runtime settings (two scope reductions approved by the operator) | Every user-configurable product setting is a runtime setting managed through the API. Reduction 1: deployment settings (listeners, database, timeouts, key material) stay file and environment only, with a read-only `GET /settings/deployment`. Reduction 2: matching windows, outbox limits and the refresh budget stay constants in code | [ADR-0066](decisions/0066-runtime-settings-api.md) |
+| Auto-apply confidence | Operator decision: a per-task minimum confidence for automatic application, default 0.90 | [ADR-0079](decisions/0079-auto-apply-confidence-floor.md), provider `auto_apply_min_confidence` |
+| Own model suggestions | Maintainers' decision: the engine drops its own untouched model suggestions | [ADR-0078](decisions/0078-typesafe-matcher-assist.md) |
+| Match data in the transaction API | Maintainers' decision: match data in the transaction API needs `commitments:read` | [ADR-0081](decisions/0081-bank-data-read-api.md) |
+| Terraform review actions | Maintainers' decision: the provider keeps review actions (confirming matches, merchant merges) as documented exceptions | provider repository ADR-0005 |
 | Terraform coverage | Blanket coverage of settings and objects, with explicit exceptions for bank facts, consent, sessions, credentials, two-factor and interactive flows; API token values are write-once; the provider checks the supported API major version | provider repository ADR-0005, 0008, 0015, 0016 |
 | Releases | Registry for container images is Docker Hub, with the Terraform provider signed by a GPG key; both need operator-side setup. Binaries for linux amd64 and arm64 and darwin arm64, checksums and SBOMs | [ADR-0018](decisions/0018-release-workflow.md), [docs/release.md](release.md) |
 | Secrets | Never in files, commits, prompts, logs or reports; live integration checks need an operator-approved secret source | [docs/settings.md](settings.md), [ADR-0004](decisions/0004-configuration.md) |
 | Presets | Titles only; the build follows the brief's explicit statements | section 1 |
+
+## 6. Checklist against the acceptance criteria and expected deliverables
+
+Status words: **verified offline** (an automated check ran, section 2), **documented** (a document exists; no automated check beyond link and drift checks), **unverified** (cannot be checked here, section 3), **open** (an unresolved policy, section 4).
+
+### 6.1 Acceptance criteria
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| A local Ledger serves the API and the embedded UI and supports the offline finance journey | Verified offline | e2e `journey.spec.ts` against the real binary and a simulated bank |
+| Enable Banking: implemented and documented app and developer modes, tested provider boundary | Verified offline (fixtures and a simulated API); live behaviour unverified | Section 1.1; [docs/enable-banking.md](enable-banking.md); the Terms of Service section is unread |
+| Monthly totals and payment states stay correct after reload, repeated imports, match correction and delayed-payment planning | Verified offline | `journey.spec.ts`, import-engine idempotency tests, `deferral.spec.ts` |
+| Cross-currency totals never silently mix amounts; rates show provenance and freshness | Verified offline | `internal/domain/fx` and reporting tests, `rates.spec.ts` |
+| Deferrals keep original obligations and overdue history; catch-up totals do not double count | Verified offline | `deferrals_api_test.go`, `outlook_planned_api_test.go`, `deferral.spec.ts` |
+| Required two-factor blocks access until satisfied | Verified offline | `twofactor_test.go` |
+| Disabled password sign-in redirects to OIDC; unlinked identities get no access unless provisioning is enabled | Verified offline against a fake provider only | `internal/oidc` tests, `oidc_test.go` |
+| Ending another session takes effect on its next request | Verified offline | session tests in `signin_test.go` and `internal/store/auth` |
+| Tokens shown once, hashed, grant-limited, revocable, bootstrappable without the UI, audited without secrets | Verified offline | `tokens_test.go`, `roottoken_test.go`, `audit_test.go` |
+| An MCP client can authenticate, list tools and call a read tool; a missing grant gives a clear error; every write is audited | Verified offline | `mcp_test.go` and the other `mcp_*_test.go` files |
+| Terraform provider in its own repository: import, clean reapply, drift, offline real-instance acceptance tests | Verified offline | Provider `make acceptance` (section 2). Registry publication not done |
+| Disabled optional integrations do not block startup; failures keep local functionality safe | Verified offline | `serve_test.go`, `settings_pulse_test.go`, enrichment and decision-provider tests |
+| Events published from a transactional outbox with stable retry IDs | Verified offline | `internal/outbox` and `internal/pulsebus` tests; no live Pulse |
+| Categories, labels, buckets, model decisions and merchant enrichment meet their semantics and safeguards | Verified offline | Section 1.1 organisation, merchant and decision rows |
+| Responsive and accessibility checks on the core journey, with manual results recorded | **Partly**: automated axe and responsive runs pass; the manual keyboard and screen-reader results are **not recorded** (pending a person) | [docs/accessibility-verification.md](accessibility-verification.md), [docs/accessibility.md](accessibility.md) |
+| Configuration, observability, security, CI/CD, documentation and licensing implemented | Verified offline for the local targets; CI results are on the pull request, not recorded here | Sections 1.2 and 1.3 |
+| Unresolved policy is explicit | Done | Section 4 |
+
+### 6.2 Expected deliverables
+
+| Deliverable | Status | Where |
+| --- | --- | --- |
+| Application source and embedded frontend | Delivered | go-ledger |
+| Terraform provider source | Delivered | terraform-provider-ledger |
+| Forward-only SQLite migrations | Delivered, 39 | `internal/store`, [ADR-0003](decisions/0003-sqlite-driver-and-migrations.md) |
+| Versioned, served OpenAPI | Delivered | `internal/httpapi/openapi.yaml` |
+| Configuration schema, `config check`, `config env`, synchronised examples | Delivered | [ADR-0004](decisions/0004-configuration.md); `make config-examples` was not re-run, drift is part of `make check` |
+| Enable Banking setup for both modes | Documented | [docs/enable-banking.md](enable-banking.md) |
+| Authentication, OIDC, break-glass, token bootstrap, rotation, least privilege | Documented | [docs/auth.md](auth.md), [docs/oidc.md](oidc.md) |
+| Terraform inventory, exceptions, import, examples, compatibility, prerequisites, state-secret guidance | Delivered in the provider repository | Its ADR-0005 and generated docs |
+| MCP client configuration and tool documentation | Documented | [docs/mcp.md](mcp.md) |
+| Event catalogue and Pulse configuration | Documented | [docs/events.md](events.md) |
+| Documented precision, rounding, provenance, matching safeguards, recurrence, data sharing | Documented | Decision log; ADRs; [docs/rules.md](rules.md), [docs/typesafe.md](typesafe.md) |
+| Operations documentation (freshness, listener exposure, migration recovery, backup and restore) | Documented | [docs/operations.md](operations.md), [docs/backup-restore.md](backup-restore.md); network file systems untested |
+| Offline suites, accessibility record, executed-check report | Delivered | Sections 1 to 3; this report |
+| GitHub Actions validation and release | Delivered, not run on GitHub by this report | [ADR-0007](decisions/0007-ci-validation-workflow.md), [ADR-0018](decisions/0018-release-workflow.md) |
+| Apache-2.0 licence, NOTICE | Delivered | `LICENSE`, `NOTICE` |
+| Record of decisions, tradeoffs, limitations, unresolved issues | Delivered | Sections 4 and 5 |

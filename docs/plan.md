@@ -1,5 +1,7 @@
 # Ledger plan (living)
 
+> **Superseded; see [docs/verification-report.md](verification-report.md).** This early plan is out of date and is kept for history.
+
 Short, in-repo view of the initial build. Updated when a task changes state. The full plan, with dependencies and open decisions, is kept outside this repository.
 
 Last updated: 2026-11-20.

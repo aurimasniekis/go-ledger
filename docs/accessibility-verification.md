@@ -12,7 +12,7 @@ Exact results of the automated accessibility run (U2). The method, the fixes, th
 | Browser | Chromium, the build Playwright installs; Chromium only |
 | axe tags | wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa, best-practice; no allow-list |
 | Command | `make e2e` (builds the binary, then `pnpm test:e2e` in `web/`) |
-| Exit code | 0 (95 passed in the whole e2e suite, of which 17 are `web/e2e/accessibility.spec.ts`) |
+| Exit code | 0 (95 passed in the whole e2e suite when this run was made; later runs have more tests, see the final verification report; 17 are `web/e2e/accessibility.spec.ts`) |
 | Where it ran | **locally** on 2026-11-29. CI runs the same command in the `e2e` job of `.github/workflows/ci.yml`; no CI run result is recorded here, check that job on the pull request |
 
 ## Result per screen and mode
@@ -36,7 +36,7 @@ Each cell: zero axe violations, the screen showed its loaded data, and (320 and 
 
 Findings from this run: enabling best-practice rules reported `heading-order` on payment matches (the card title was an h3 directly under the h1); fixed (h2) and re-run clean. Earlier findings are in accessibility.md.
 
-The accounts and transactions rows were added with the TXN-UI change (ADR-0083): `make e2e` exited 0 with 105 tests passed on that branch, including these two screens in all eight modes of `accessibility.spec.ts` (real binary, simulated bank) and `web/e2e/transactions.spec.ts` (stubbed API: states, redaction, keyboard-only journey, reflow at 320 px, 640 px and 320 px with 200% text). The detail pages (balance history, transaction detail) are scanned in `transactions.spec.ts` only, in the default size and mode. The other rows keep the results of the run described above.
+The accounts and transactions rows were added with the accounts and transactions screens (ADR-0083): `make e2e` exited 0 with 105 tests passed on that branch, including these two screens in all eight modes of `accessibility.spec.ts` (real binary, simulated bank) and `web/e2e/transactions.spec.ts` (stubbed API: states, redaction, keyboard-only journey, reflow at 320 px, 640 px and 320 px with 200% text). The detail pages (balance history, transaction detail) are scanned in `transactions.spec.ts` only, in the default size and mode. The other rows keep the results of the run described above.
 
 ## Limits of these results
 
