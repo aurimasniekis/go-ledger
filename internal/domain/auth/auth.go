@@ -194,6 +194,11 @@ type Store interface {
 	// MarkAuthenticated records a fresh authentication of the session at at,
 	// by method ([SessionMethodPassword] or [SessionMethodOIDC]).
 	MarkAuthenticated(ctx context.Context, id string, at time.Time, method string, events ...audit.Event) error
+	// LatestAuthentication returns when the user's most recent authentication
+	// by method (a session's authenticated_at where authenticated_method is
+	// method) happened, over every session of the user, and false when there
+	// is none.
+	LatestAuthentication(ctx context.Context, userID, method string) (time.Time, bool, error)
 	// ListSessions returns the user's sessions, newest first.
 	ListSessions(ctx context.Context, userID string) ([]Session, error)
 	// DeleteSession deletes session id of userID: resource.ErrNotFound when the

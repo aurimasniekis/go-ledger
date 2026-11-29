@@ -705,6 +705,17 @@ func (s *Service) Exclusive(fn func(snap *Snapshot) error) error {
 	return fn(s.Snapshot())
 }
 
+// CredentialStamp returns when the group's client credentials last changed
+// through the API and which ones (the zero value when they never did): the
+// usable-OIDC check asks for a sign-in after it. A store that keeps no stamps
+// reports none.
+func (s *Service) CredentialStamp(ctx context.Context, group string) (reg.CredentialStamp, error) {
+	if st, ok := s.store.(reg.StampStore); ok {
+		return st.CredentialStamp(ctx, group)
+	}
+	return reg.CredentialStamp{}, nil
+}
+
 func (s *Service) guardsOf(group string) []*guardEntry {
 	s.subMu.Lock()
 	defer s.subMu.Unlock()
@@ -832,6 +843,11 @@ func (s *Service) prepare(g reg.Group, before *Snapshot, cur reg.Stored, actor a
 	for _, name := range sortedNames(changes) {
 		m, _ := g.Member(name)
 		keys = append(keys, m.Key)
+	}
+	for _, k := range keys {
+		if m, ok := g.MemberByKey(k); ok && m.Credential {
+			ch.CredentialKeys = append(ch.CredentialKeys, k)
+		}
 	}
 	return prepared{change: ch, result: result, secrets: secrets, touched: len(changes) > 0, keys: keys}, nil
 }

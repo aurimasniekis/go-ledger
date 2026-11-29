@@ -4027,8 +4027,14 @@ paths:
         limits, require_2fa, the provider's name) and turning passwords back
         on are not checked. While password sign-in is off, a change of
         client_id, client_secret, redirect_url or scopes is 409
-        passwords_required_for_credential_change unless the same request sets
-        password.enabled to true: discovery cannot check client credentials.
+        passwords_required_for_credential_change: enable password sign-in first
+        (a separate write to the auth group), because discovery cannot check
+        client credentials. Once the credentials changed through the API,
+        turning password sign-in off (or a guarded oidc change while it is off)
+        also needs a single-sign-on sign-in or re-authentication by the
+        caller (a token's owner) later than the change; otherwise 400
+        validation_failed naming auth.password.enabled and the changed
+        credential. The change time is internal and never shown.
         A write the group's configuration cannot apply because one of its
         stored secrets does not open with the configured key is 409
         secret_unreadable: write the secret again (or run ledger settings

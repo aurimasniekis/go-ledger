@@ -141,6 +141,7 @@ This ADR decides which settings move into the database and the API, how they com
     - the acting person has an OIDC identity linked for the effective issuer (a token acts as its owning user). Provisioning does **not** count (amended 2026-11-28, control decision C-S5-19a-provisioning, from review R200 F1): it gives an unknown identity a new read-only account, so an administrator who moved single sign-on to an issuer they are not linked for would keep no administration rights;
     - discovery against the effective issuer succeeds, inside the request, before the commit;
     - and from a session, the recent authentication behind the write is an OIDC sign-in, not a password check. The password that is about to be disabled cannot authorise its own removal when nothing else would be left. Today `sessions.method` records only how a session started. Two routes re-authenticate: `POST /auth/reauthenticate` (a password check) and `POST /auth/oidc/reauthenticate` (ADR-0033; `Service.ReauthenticateOIDC` calls `store.MarkAuthenticated`, which records the method only in the audit detail, not on the session). S5 stores the method in `MarkAuthenticated` for sign-in, password re-authentication and OIDC re-authentication, so the lock-out check accepts a recent `oidc` sign-in or an OIDC re-authentication, and nothing else.
+    - **Proof after a credential change** (amended 2026-11-29, control decision C-S5-rotation-proof, from review R200b F-A): a write through the API that changes a credential member stamps the `oidc` group with the time and the keys (`settings` table, key `credentials_changed:oidc`, written in the write's transaction; internal, in no representation). A later write that turns password sign-in off, or changes the effective single sign-on while it is off, needs an OIDC authentication by the caller later than that stamp: a session's own authentication time (it must already be an OIDC one), or for a token the latest OIDC-authenticated session of its owner (`sessions.authenticated_method = 'oidc'`). Otherwise 400 naming `auth.password.enabled` and the changed keys. The rotation's step "sign in with the new credentials" is therefore enforced, not advice; it is checked again inside the write transaction. Credentials changed outside the API carry no stamp.
     - A write that fails any of these is 400 `validation_failed` naming the fields involved. The environment break-glass (point 7) and `ledger auth recovery-sign-in` stay the way back.
     - Writes that cannot change who can sign in (timeouts, limits, `require_2fa`, the provider's display name, the clock skew) are not checked, so an outage of the provider does not block them, and turning password sign-in back on is never checked (C-S5-guard-scope).
     - **Client credentials** (amended 2026-11-28, control decision C-S5-credentials, from review R200 F2): discovery cannot tell whether the provider accepts `client_id`, `client_secret`, `redirect_url` or `scopes`, so while password sign-in is off a write that changes any of them is refused with 409 `passwords_required_for_credential_change` (naming the keys). Only a write that leaves password sign-in on escapes it; `password.enabled` is in the `auth` group and the credentials in `oidc`, so in practice the rotation is: turn password sign-in on, change the credentials, sign in or re-authenticate with single sign-on to check them, then turn password sign-in off (which runs this check). This is the known limit of the check: it proves the provider answers, not that it accepts the client.
@@ -326,6 +327,16 @@ Choices of the S5 implementation (the `auth` and `oidc` groups live, point 19a) 
   either changes (C-S5-guard-scope); the sign-in start limit is always kept.
 - **Host commands warn** (review R200 F5): `backup`, `restore`, `auth set-password`, `reset-2fa`,
   `recovery-sign-in` and `unlink-oidc` print the runtime settings the configuration alone leaves invalid (key and
-  the loader's message, never a value) as a warning on stderr; the stored layer must complete them.
-- **Open question (for the operator).** A token write is judged by its owner's link only; there is no "recent OIDC"
-  for a token (the root token is required anyway, point 19).
+  the loader's message, never a value) as a warning on stderr, only when the effective configuration, the stored layer
+  included, still fails (R200b F-C): a stored layer that completes them silences it.
+- **Proof after a credential change (R200b F-A).** A write that changes a credential member (`Member.Credential`:
+  `client_id`, `client_secret`, `redirect_url`, `scopes`) sets `Change.CredentialKeys`; the store writes
+  `credentials_changed:oidc` (changed keys, time) into the `settings` table in the write's transaction
+  (`settings.StampStore`, `Service.CredentialStamp`). The guard compares it with the session's `AuthTime` (already an
+  `oidc` authentication) or, for a token, `auth.Service.LatestOIDCAuthentication` of its owner
+  (`Store.LatestAuthentication`, over `sessions.authenticated_method`), strictly later; the read is repeated in the
+  commit-time re-check. Limit 1 of the check (a sign-in made with the old credentials still counted) is thereby
+  enforced, not advice. Remaining limit: credentials set through the environment or file carry no stamp, and a token's
+  owner who authenticated after the change on any session counts, not necessarily this very request's operator.
+- **Open question (for the operator).** None remains for tokens: they are judged by the owner's link and latest OIDC
+  authentication.

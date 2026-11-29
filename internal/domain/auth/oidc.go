@@ -348,6 +348,14 @@ func (s *Service) OIDCLinkOf(ctx context.Context, userID string) (OIDCLink, erro
 	return s.store.OIDCLinkByUser(ctx, userID)
 }
 
+// LatestOIDCAuthentication returns when the user last authenticated with
+// single sign-on (an OIDC sign-in or re-authentication, on any session that
+// still exists), and false when never. An API token acts as its owner, so the
+// usable-OIDC check judges a token by this (ADR-0066 point 19a).
+func (s *Service) LatestOIDCAuthentication(ctx context.Context, userID string) (time.Time, bool, error) {
+	return s.store.LatestAuthentication(ctx, userID, SessionMethodOIDC)
+}
+
 // HasPasswordSignIn reports whether userID can sign in with a password:
 // password sign-in is enabled and the account has a password.
 func (s *Service) HasPasswordSignIn(ctx context.Context, userID string) (bool, error) {

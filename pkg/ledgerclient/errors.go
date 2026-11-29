@@ -31,8 +31,8 @@ const (
 	CodeSecretUnreadable         = "secret_unreadable"
 	CodeReclassificationRequired = "reclassification_required"
 	// CodePasswordsRequiredForCredentialChange: a change of the single sign-on
-	// client credentials while password sign-in is disabled; turn passwords
-	// on in the same request.
+	// client credentials while password sign-in is disabled; enable password
+	// sign-in first.
 	CodePasswordsRequiredForCredentialChange = "passwords_required_for_credential_change"
 )
 

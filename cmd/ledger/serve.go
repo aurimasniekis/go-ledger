@@ -287,7 +287,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// leaves password sign-in disabled must leave a usable single sign-on
 	// (point 19a).
 	defer bindAuth(settingsSvc, parts.auth, oidcLive, discoverOIDC, nil, log)()
-	defer settingsSvc.Guard(signInGuard(parts.auth, discoverOIDC, log), "auth", "oidc")()
+	defer settingsSvc.Guard(signInGuard(parts.auth, func(ctx context.Context) (domsettings.CredentialStamp, error) { return settingsSvc.CredentialStamp(ctx, "oidc") }, discoverOIDC, log), "auth", "oidc")()
 	parts.auth.SetPolicyLock(policyLock(settingsSvc))
 	defer parts.auth.SetPolicyLock(nil)
 	if oidcLive.Current() != nil {

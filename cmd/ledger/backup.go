@@ -66,7 +66,15 @@ func loadDBResult(fs *flag.FlagSet, fl *config.Flags, args []string, stderr io.W
 		say(stderr, "ledger: "+err.Error())
 		return nil, 1
 	}
-	warnDeferred(stderr, res.Deferred)
+	// Only a configuration that still fails with the stored layer included
+	// is worth a warning (it is then what ledger serve would refuse).
+	if len(res.Deferred) > 0 {
+		// No stored layer (rows nil: no database, not readable, no table)
+		// or an invalid one resolves nothing.
+		if stored, _, err := readStoredLayer(res); err != nil || stored.rows == nil {
+			warnDeferred(stderr, res.Deferred)
+		}
+	}
 	return res, -1
 }
 

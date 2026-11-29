@@ -216,6 +216,9 @@ func signInChanged(w settings.WriteContext) bool {
 //     sign-on (an OIDC sign-in or an OIDC re-authentication), not a password
 //     or a recovery link: the password about to be disabled cannot authorise
 //     its own removal;
+//   - when the credentials were changed through the API, the person (a token's
+//     owner) has authenticated with single sign-on after the last change
+//     (C-S5-rotation-proof): the proof step of the rotation;
 //   - discovery against the effective issuer succeeds, inside the request,
 //     before the commit (checked last, only when everything else holds).
 //
@@ -227,7 +230,7 @@ func signInChanged(w settings.WriteContext) bool {
 // other fields involved. The environment (for example
 // LEDGER_AUTH_PASSWORD_ENABLED=true and a restart) and "ledger auth
 // recovery-sign-in" stay the way back; host commands are not guarded.
-func signInGuard(a *auth.Service, discover func(context.Context, config.AuthOIDC) error, log *slog.Logger) settings.Guard {
+func signInGuard(a *auth.Service, stamp func(context.Context) (domsettings.CredentialStamp, error), discover func(context.Context, config.AuthOIDC) error, log *slog.Logger) settings.Guard {
 	return func(ctx context.Context, w settings.WriteContext) error {
 		after := w.After.Auth
 		if after.Password.Enabled {
@@ -279,6 +282,33 @@ func signInGuard(a *auth.Service, discover func(context.Context, config.AuthOIDC
 		}
 		if p.SessionID != "" && (p.AuthMethod != auth.SessionMethodOIDC || !a.Recent(p)) {
 			bad(keyPasswordEnabled, "from a session, the recent authentication must be a single sign-on: sign in with it, or re-authenticate with it (POST /api/v1/auth/oidc/reauthenticate), then repeat the write")
+		}
+		// The rotation's proof step (C-S5-rotation-proof): the credentials
+		// were changed through the API at some point, and discovery cannot
+		// check them, so the person writing must have authenticated with
+		// single sign-on after the last such change. That shows the stored
+		// client_id, secret, redirect URL and scopes work.
+		if p.UserID != "" && len(fes) == 1 {
+			st, err := stamp(ctx)
+			if err != nil {
+				return err
+			}
+			if !st.At.IsZero() {
+				var at time.Time
+				if p.SessionID != "" {
+					at = p.AuthTime // the session checks above made it an OIDC authentication
+				} else if t, ok, err := a.LatestOIDCAuthentication(ctx, p.UserID); err != nil {
+					return err
+				} else if ok {
+					at = t
+				}
+				if !at.After(st.At) {
+					for _, k := range st.Keys {
+						bad(k, "changed after your last single sign-on authentication")
+					}
+					bad(keyPasswordEnabled, "sign in with single sign-on after the credential change first (sign in again, or re-authenticate with POST /api/v1/auth/oidc/reauthenticate), to show the changed client credentials work, then repeat the write")
+				}
+			}
 		}
 		if len(fes) > 1 {
 			return refuse()

@@ -53,6 +53,9 @@ type Member struct {
 	// Reclassifies marks the reporting zone: a write that changes its
 	// effective value needs an explicit reclassification (point 6a).
 	Reclassifies bool
+	// Credential marks a client credential of an integration: a write that
+	// changes it stamps the group ([Change.CredentialKeys]).
+	Credential bool
 }
 
 // Group is a set of runtime settings consumed by one component.
@@ -162,6 +165,19 @@ var registry = func() []Group {
 		// written; by its point 1 they are runtime settings. channels is
 		// sensitive because it lets alert events leave the machine (point 19).
 		group("alerts", Singleton, GrantSettings, "alerts", sensitive("channels"), plain("consent_horizon_days", "interval")),
+	}
+	// The single sign-on client credentials: a change stamps the group, so the
+	// usable-OIDC check can ask for a sign-in after it (point 19a).
+	for gi := range gs {
+		if gs[gi].Name != "oidc" {
+			continue
+		}
+		for mi := range gs[gi].Members {
+			switch gs[gi].Members[mi].Name {
+			case "client_id", "client_secret", "redirect_url", "scopes":
+				gs[gi].Members[mi].Credential = true
+			}
+		}
 	}
 	for _, p := range decisionProviders {
 		specs := [][]memberSpec{{secret("api_key")}}

@@ -63,6 +63,9 @@ func newAuthSettingsEnv(t *testing.T, env map[string]string, seed func(db *store
 			seed(e.db, e.al)
 		}
 		opts.Redact = out.red.Add
+		// The stored layer stamps writes with the test clock, which the
+		// sessions' authentication times follow.
+		opts.Now = e.clock.now
 		svc, _ := newSettingsRigOpts(t, e.db, e.al, env, opts)
 		out.svc = svc
 		e.parts.settings = svc
@@ -80,7 +83,7 @@ func newAuthSettingsEnv(t *testing.T, env map[string]string, seed func(db *store
 		out.live = httpapi.NewLiveOIDC(d)
 		e.parts.oidc = out.live
 		t.Cleanup(bindAuth(svc, e.parts.auth, out.live, discoverOIDC, e.clock.now, log))
-		t.Cleanup(svc.Guard(signInGuard(e.parts.auth, out.discoverer(), log), "auth", "oidc"))
+		t.Cleanup(svc.Guard(signInGuard(e.parts.auth, func(ctx context.Context) (domsettings.CredentialStamp, error) { return svc.CredentialStamp(ctx, "oidc") }, out.discoverer(), log), "auth", "oidc"))
 		e.parts.auth.SetPolicyLock(policyLock(svc))
 		t.Cleanup(func() { e.parts.auth.SetPolicyLock(nil) })
 	})
@@ -428,6 +431,9 @@ func TestOIDCComesBackLiveWhenAnUnreadableSecretIsRewritten(t *testing.T) {
 // reauthOIDC re-authenticates b's session with the provider.
 func (e *authSettingsEnv) reauthOIDC(b *browser) {
 	e.t.Helper()
+	// A re-authentication proves the credentials only when it is later than
+	// the last change to them, which the test clock must show.
+	e.clock.advance(time.Second)
 	u, c := e.start("/api/v1/auth/oidc/reauthenticate", b)
 	if w, _ := e.callback(u, c); location(w) != "/?oidc=reauthenticated" {
 		e.t.Fatalf("OIDC re-authentication: %s", location(w))
@@ -762,6 +768,7 @@ func TestCredentialChangesNeedPasswordSignIn(t *testing.T) {
 	if code, _, raw := e.write("oidc", `{"client_secret":"`+oidctest.ClientSecret+`","scopes":["openid","email"]}`, nil, tok); code != 200 {
 		t.Fatalf("credentials with passwords on: %d %s", code, raw)
 	}
+	e.clock.advance(time.Second)
 	e.reauthOIDC(alice)
 	if code, _, raw := e.write("auth", `{"password.enabled":false}`, alice, nil); code != 200 {
 		t.Fatalf("passwords off after the rotation: %d %s", code, raw)
@@ -775,6 +782,104 @@ func TestCredentialChangesNeedPasswordSignIn(t *testing.T) {
 		if strings.Contains(s, settingsSecret) || strings.Contains(s, oidctest.ClientSecret) {
 			t.Errorf("a secret is in output %d", i)
 		}
+	}
+}
+
+// The rotation's proof step (C-S5-rotation-proof, review finding F-A): after
+// the credentials changed through the API, turning passwords off needs a
+// single-sign-on authentication by the caller (a token's owner) later than the
+// change. The reviewer's probe: passwords on, a wrong client secret, passwords
+// off, from the root token and from a session inside the re-authentication
+// window, which signed in with the provider before the change. Both are
+// refused naming auth.password.enabled and the changed credential; a sign-in
+// after the change opens it; the stamp stays out of every representation.
+func TestPasswordsOffNeedsASignInAfterTheCredentialChange(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, tok := e.passwordsOffWithOIDC()
+	off := `{"password.enabled":false}`
+	if code, _, raw := e.write("auth", `{"password.enabled":true}`, nil, tok); code != 200 {
+		t.Fatalf("passwords on: %d %s", code, raw)
+	}
+	e.clock.advance(time.Second)
+	if code, _, raw := e.write("oidc", `{"client_secret":"`+settingsSecret+`"}`, nil, tok); code != 200 {
+		t.Fatalf("a wrong secret with passwords on: %d %s", code, raw)
+	}
+	e.clock.advance(time.Second)
+	refused := func(name string, b *browser, hdr map[string]string) {
+		t.Helper()
+		code, body, raw := e.write("auth", off, b, hdr)
+		if code != 400 || body["code"] != "validation_failed" || !hasField(body, "auth.password.enabled") || !hasField(body, "auth.oidc.client_secret") ||
+			!strings.Contains(raw, "single sign-on after the credential change") {
+			t.Fatalf("%s: %d %s", name, code, raw)
+		}
+		if strings.Contains(raw, settingsSecret) || strings.Contains(raw, oidctest.ClientSecret) {
+			t.Fatalf("%s: a secret is in the answer", name)
+		}
+		if !e.methods().Password.Enabled {
+			t.Fatalf("%s: the refused write turned passwords off", name)
+		}
+	}
+	refused("root token", nil, tok)
+	// alice's session is OIDC-authenticated and recent, but before the change.
+	refused("session inside the window", alice, nil)
+	// The fixed credentials, then a sign-in with them: accepted for the
+	// session; for the token only once its owner has authenticated after the
+	// last change too.
+	e.clock.advance(time.Second)
+	if code, _, raw := e.write("oidc", `{"client_secret":"`+oidctest.ClientSecret+`"}`, nil, tok); code != 200 {
+		t.Fatalf("the right secret: %d %s", code, raw)
+	}
+	e.clock.advance(time.Second)
+	refused("root token before signing in again", nil, tok)
+	refused("session before signing in again", alice, nil)
+	e.reauthOIDC(alice)
+	if code, _, raw := e.write("auth", off, nil, tok); code != 200 {
+		t.Fatalf("root token after the owner signed in with single sign-on: %d %s", code, raw)
+	}
+	// The stamp is internal: no group representation carries it.
+	for _, g := range []string{"auth", "oidc"} {
+		w := e.req("GET", "/api/v1/settings/"+g, "", nil, tok)
+		if strings.Contains(w.Body.String(), "changed_at") || strings.Contains(w.Body.String(), "credentials_changed") {
+			t.Errorf("group %s shows the stamp: %s", g, w.Body.String())
+		}
+	}
+}
+
+// The proof is checked again inside the write transaction: a credential change
+// committed through the store between the first check and the commit refuses
+// the write.
+func TestCredentialChangeDuringDiscoveryRefusesPasswordsOff(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, tok := e.passwordsOffWithOIDC()
+	if code, _, raw := e.write("auth", `{"password.enabled":true}`, nil, tok); code != 200 {
+		t.Fatalf("passwords on: %d %s", code, raw)
+	}
+	e.reauthOIDC(alice)
+	e.clock.advance(time.Second)
+	done := false
+	fn := func() {
+		if done {
+			return
+		}
+		done = true
+		// Stands in for a host-side change of the credentials while discovery
+		// runs (no settings write can: writes are serialised).
+		err := e.db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, "INSERT INTO settings (key, value, updated_at) VALUES ('credentials_changed:oidc', 'auth.oidc.client_id', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+				store.Timestamp{Time: e.clock.now().Add(time.Second)})
+			return err
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	e.onDiscover.Store(&fn)
+	code, body, raw := e.write("auth", `{"password.enabled":false}`, nil, tok)
+	if code != 400 || !hasField(body, "auth.password.enabled") || !hasField(body, "auth.oidc.client_id") {
+		t.Fatalf("a credential change during discovery: %d %s", code, raw)
+	}
+	if !e.methods().Password.Enabled {
+		t.Fatal("the write was committed")
 	}
 }
 

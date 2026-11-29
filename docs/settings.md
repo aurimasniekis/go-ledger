@@ -113,7 +113,14 @@ only while single sign-on is usable by the person writing it:
    re-authentication (`POST /api/v1/auth/oidc/reauthenticate`). A password check or a recovery sign-in does not count:
    the password about to be disabled cannot authorise its own removal. Each session records how it last authenticated
    (sign-in, password re-authentication or OIDC re-authentication) for this check;
-4. the provider's discovery succeeds, inside the request, before anything is stored (checked last).
+4. if the client credentials (`client_id`, `client_secret`, `redirect_url`, `scopes`) were ever changed through the API,
+   the caller (for a token, its owner) has authenticated with single sign-on **after the last such change**: a session's
+   own latest authentication must be an OIDC one later than the change, a token's owner needs an OIDC-authenticated
+   session later than it. This is the proof step of the rotation below: a wrong secret cannot be followed by turning
+   passwords off, from any token or session, until a sign-in with the stored credentials worked. The change time is
+   kept internally (the `settings` table) and no representation shows it. Credentials set only by the environment or
+   the configuration file have no such time (they need a restart, which is the operator's act);
+5. the provider's discovery succeeds, inside the request, before anything is stored (checked last).
 
 Otherwise the write is 400 `validation_failed`, naming `auth.password.enabled` and the other fields involved, and
 nothing is stored. The check is made again just before the write is stored, so a link removed meanwhile still refuses it,
@@ -130,7 +137,8 @@ logged or echoed). To rotate the client secret or change the client:
 2. change the credentials: `PATCH /api/v1/settings/oidc`;
 3. sign in, or re-authenticate (`POST /api/v1/auth/oidc/reauthenticate`), with single sign-on: this is what proves the
    new credentials work;
-4. turn password sign-in off again, from that session: the check above runs. The way back without the API stays: set
+4. turn password sign-in off again, from that session (or a token whose owner signed in): the check above runs, and
+   refuses with 400 until step 3 happened after step 2. The way back without the API stays: set
 `LEDGER_AUTH_PASSWORD_ENABLED=true` and restart (the key is then pinned, and the API cannot turn it off while the variable
 is set), or issue a one-time sign-in with `ledger auth recovery-sign-in` (host commands read the stored layer, so it works
 when single sign-on is configured only through the API).
@@ -221,10 +229,11 @@ The environment is still the break-glass path for any single setting: a key set 
   document inside the request, for at most 10 seconds each: a slow provider slows those writes down, and other settings
   writes and a user's own single-sign-on unlink wait for them.
 - The usable single sign-on check cannot verify client credentials: discovery does not use them. That is why they cannot
-  change while password sign-in is off (see the rotation procedure above). A recent OIDC re-authentication made with the
-  old credentials still counts for step 4 within the re-authentication window, so re-authenticate after the change.
+  change while password sign-in is off (see the rotation procedure above). A sign-in made before the last credential
+  change does not count (point 4 of the check): sign in or re-authenticate after the change. Credentials changed outside
+  the API (environment, file) carry no such proof.
 - Host commands print the runtime settings the configuration alone leaves invalid as a warning (key names and messages,
-  never values), even when the stored settings complete them.
+  never values) only when the stored settings do not complete them (the effective configuration still fails).
 - Host commands use the configuration alone when the stored layer is invalid (they are the way back and do not depend on
   it); `ledger settings show` and `reset --host` say why it is invalid.
 

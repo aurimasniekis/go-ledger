@@ -194,6 +194,31 @@ func (s *Store) MarkAuthenticated(ctx context.Context, id string, at time.Time, 
 	return s.updateSession(ctx, "authenticated_at = ?, authenticated_method = ?", id, events, store.Timestamp{Time: at}, method)
 }
 
+// LatestAuthentication returns the latest authenticated_at among the user's
+// sessions whose last authentication was by method.
+func (s *Store) LatestAuthentication(ctx context.Context, userID, method string) (time.Time, bool, error) {
+	var at time.Time
+	var found bool
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT authenticated_at FROM sessions WHERE user_id = ? AND authenticated_method = ?", userID, method)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var t store.Timestamp
+			if err := rows.Scan(&t); err != nil {
+				return err
+			}
+			if !found || t.Time.After(at) {
+				at, found = t.Time, true
+			}
+		}
+		return rows.Err()
+	})
+	return at, found, err
+}
+
 // ListSessions returns the user's sessions, newest first.
 func (s *Store) ListSessions(ctx context.Context, userID string) ([]auth.Session, error) {
 	var out []auth.Session
