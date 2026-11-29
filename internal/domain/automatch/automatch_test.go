@@ -408,7 +408,9 @@ func TestAutomationNeverTouchesPersonsMatches(t *testing.T) {
 	tx := booked("t1", "-800.00", "2026-10-02", "")
 	corrected := Existing{ID: "m1", TransactionID: "t1", OccurrenceID: "o1", State: matches.StateSuggested, Origin: matches.OriginAutoRule, BySystem: true, ByPerson: true}
 	model := Existing{ID: "m2", TransactionID: "t1", OccurrenceID: "o1", State: matches.StateSuggested, Origin: matches.OriginModel, BySystem: true}
-	for name, m := range map[string]Existing{"corrected by a person": corrected, "model suggestion": model} {
+	modelTouched := model
+	modelTouched.ByPerson = true
+	for name, m := range map[string]Existing{"corrected by a person": corrected, "model suggestion a person touched": modelTouched} {
 		// Would pass every safeguard, but the engine leaves it to a person.
 		if plan := Plan(Snapshot{Transactions: []Transaction{tx}, Occurrences: []Occurrence{o}, Matches: []Existing{m}}); len(plan) != 0 {
 			t.Errorf("%s, still a candidate: %q", name, kinds(plan))
@@ -417,6 +419,14 @@ func TestAutomationNeverTouchesPersonsMatches(t *testing.T) {
 		if plan := Plan(Snapshot{Transactions: []Transaction{tx}, Matches: []Existing{m}}); len(plan) != 0 {
 			t.Errorf("%s, stale: %q", name, kinds(plan))
 		}
+	}
+	// An untouched model suggestion of the system is left alone while the pair
+	// is a candidate (never confirmed) and dropped once it is not (C-X3d).
+	if plan := Plan(Snapshot{Transactions: []Transaction{tx}, Occurrences: []Occurrence{o}, Matches: []Existing{model}}); len(plan) != 0 {
+		t.Errorf("model suggestion, still a candidate: %q", kinds(plan))
+	}
+	if got := kinds(Plan(Snapshot{Transactions: []Transaction{tx}, Matches: []Existing{model}})); got != "drop:t1>o1#m2" {
+		t.Errorf("model suggestion, stale: %q", got)
 	}
 	// The engine's own suggestion that went stale is dropped.
 	own := Existing{ID: "m3", TransactionID: "t1", OccurrenceID: "o1", State: matches.StateSuggested, Origin: matches.OriginAutoRule, BySystem: true, Version: 4}

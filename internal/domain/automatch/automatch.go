@@ -577,7 +577,7 @@ func planWithDeadline(ctx context.Context, s Snapshot, deadline time.Duration) p
 	var drops []Action
 	dropped := map[string]bool{}
 	for _, m := range ms {
-		if !(m.own() || m.ownModel()) || isCand[pair{m.TransactionID, m.OccurrenceID}] || (m.ViaRule && (notFull[m.RuleID] || (s.RulesIncomplete && ruleByID[m.RuleID] == nil))) {
+		if (!m.own() && !m.ownModel()) || isCand[pair{m.TransactionID, m.OccurrenceID}] || (m.ViaRule && (notFull[m.RuleID] || (s.RulesIncomplete && ruleByID[m.RuleID] == nil))) {
 			continue
 		}
 		dropped[m.ID] = true
