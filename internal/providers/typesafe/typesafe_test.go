@@ -210,6 +210,7 @@ func TestOutputMapping(t *testing.T) {
 		{"yes", "systemone_choice_yes.json", `{"choice":"c1","confidence":0.91}`, choiceRequest},
 		{"none of the candidates", "systemone_choice_none.json", `{"choice":null,"confidence":0.88}`, choiceRequest},
 		{"ambiguous is no suggestion", "systemone_choice_ambiguous.json", `{"choice":null,"confidence":0.45}`, choiceRequest},
+		{"near tie is no suggestion", "systemone_choice_neartie.json", `{"choice":null,"confidence":0.49}`, choiceRequest},
 		{"members, limited and ordered", "systemone_members.json", `{"choices":["c1","c3"],"confidence":0.85}`, labelsRequest},
 	}
 	for _, tc := range cases {
@@ -322,8 +323,8 @@ func TestErrorMapping(t *testing.T) {
 		{"413", reply{413, "{}", nil}, decisions.KindRejected, 0},
 		{"415", reply{415, "{}", nil}, decisions.KindRejected, 0},
 		{"422", reply{422, fixture(t, "error_422.json"), nil}, decisions.KindRejected, 0},
-		{"500 is not retried", reply{500, "{}", nil}, decisions.KindUnavailable, 0},
-		{"504", reply{504, "{}", nil}, decisions.KindUnavailable, 0},
+		{"500 after its retry", reply{500, "{}", nil}, decisions.KindUnavailable, 0},
+		{"504 after its retry", reply{504, "{}", nil}, decisions.KindUnavailable, 0},
 		{"undocumented 418", reply{418, "{}", nil}, decisions.KindUnavailable, 0},
 	}
 	for _, tc := range cases {
@@ -391,6 +392,85 @@ func TestRedirectNotFollowed(t *testing.T) {
 	}
 	if pe := asProviderError(t, err); pe.Kind != decisions.KindUnavailable {
 		t.Errorf("kind = %s", pe.Kind)
+	}
+}
+
+func TestServerErrorRetriedOnce(t *testing.T) {
+	for _, st := range []int{500, 504} {
+		f := newFake(t, reply{st, "{}", nil}, reply{200, fixture(t, "systemone_choice_yes.json"), nil})
+		resp, err := client(t, f, nil).Call(context.Background(), choiceRequest())
+		if err != nil || string(resp.Output) != `{"choice":"c1","confidence":0.91}` || len(f.requests()) != 2 {
+			t.Errorf("%d: %s %v after %d requests", st, resp.Output, err, len(f.requests()))
+		}
+		f = newFake(t, reply{st, "{}", nil}, reply{st, "{}", nil}, reply{200, fixture(t, "systemone_choice_yes.json"), nil})
+		_, err = client(t, f, nil).Call(context.Background(), choiceRequest())
+		if pe := asProviderError(t, err); pe.Kind != decisions.KindUnavailable || len(f.requests()) != 2 {
+			t.Errorf("%d: kind %s after %d requests, want unavailable after 2", st, pe.Kind, len(f.requests()))
+		}
+	}
+	// Other statuses are not retried by the adapter.
+	f := newFake(t, reply{503, "{}", nil}, reply{200, fixture(t, "systemone_choice_yes.json"), nil})
+	_, _ = client(t, f, nil).Call(context.Background(), choiceRequest())
+	if n := len(f.requests()); n != 1 {
+		t.Errorf("503 made %d requests", n)
+	}
+	// A cancelled context cuts the pause short and makes no second request.
+	ctx, cancel := context.WithCancel(context.Background())
+	f = newFake(t, reply{500, "{}", nil}, reply{200, fixture(t, "systemone_choice_yes.json"), nil})
+	c, err := typesafe.New(typesafe.Options{Key: typesafe.StaticKey(testKey), BaseURL: f.srv.URL, RetryDelay: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { time.Sleep(50 * time.Millisecond); cancel() }()
+	if _, err := c.Call(ctx, choiceRequest()); err == nil || len(f.requests()) != 1 {
+		t.Errorf("cancelled: %v after %d requests", err, len(f.requests()))
+	}
+}
+
+func TestStatusBeforeBody(t *testing.T) {
+	for _, st := range []int{429, 529} {
+		f := newFake(t, reply{st, strings.Repeat("x", 2<<20), map[string]string{"Retry-After": "3"}})
+		_, err := client(t, f, nil).Call(context.Background(), choiceRequest())
+		if pe := asProviderError(t, err); pe.Kind != decisions.KindRetryable {
+			t.Errorf("%d oversized: kind = %s", st, pe.Kind)
+		}
+	}
+	// A body that fails mid-read: declare more than is sent.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(429)
+		_, _ = io.WriteString(w, "short")
+	}))
+	defer srv.Close()
+	c, err := typesafe.New(typesafe.Options{Key: typesafe.StaticKey(testKey), BaseURL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Call(context.Background(), choiceRequest())
+	if pe := asProviderError(t, err); pe.Kind != decisions.KindRetryable {
+		t.Errorf("failing body: kind = %s", pe.Kind)
+	}
+}
+
+func TestExcludedFieldsRefused(t *testing.T) {
+	for _, fld := range append(decisions.Excluded(), decisions.Field("unlisted_field")) {
+		f := newFake(t)
+		r := choiceRequest()
+		r.Fields = append(r.Fields, decisions.FieldValue{Field: fld, Value: "SENTINEL-EXCLUDED"})
+		_, err := client(t, f, nil).Call(context.Background(), r)
+		if pe := asProviderError(t, err); pe.Kind != decisions.KindRejected || len(f.requests()) != 0 {
+			t.Errorf("%s: kind %s, %d requests", fld, pe.Kind, len(f.requests()))
+		}
+	}
+}
+
+func TestRetryLogged(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	f := newFake(t, reply{500, "{}", nil}, reply{200, fixture(t, "systemone_choice_yes.json"), nil})
+	_, _ = client(t, f, log).Call(context.Background(), choiceRequest())
+	if out := buf.String(); !strings.Contains(out, "status=200") || !strings.Contains(out, "retried=true") {
+		t.Errorf("log = %s", out)
 	}
 }
 
@@ -508,9 +588,9 @@ func TestThroughDecisionService(t *testing.T) {
 			t.Errorf("result = %+v", res)
 		}
 	})
-	t.Run("500 is not retried", func(t *testing.T) {
-		res, f, _, store := run(t, reply{500, "{}", nil})
-		if res.Suggestion != nil || res.Reason != decisions.ReasonUnavailable || len(f.requests()) != 1 || store.Len() != 0 {
+	t.Run("500 is retried once by the adapter, then unavailable", func(t *testing.T) {
+		res, f, _, store := run(t, reply{500, "{}", nil}, reply{500, "{}", nil})
+		if res.Suggestion != nil || res.Reason != decisions.ReasonUnavailable || len(f.requests()) != 2 || store.Len() != 0 {
 			t.Errorf("result = %+v", res)
 		}
 	})

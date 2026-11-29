@@ -76,5 +76,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0074: TypeSafe System One decision-provider adapter](0074-typesafe-adapter.md)
 - [ADR-0075: MCP coverage audit](0075-mcp-coverage-audit.md)
 - [ADR-0076: MCP merchant write tools](0076-mcp-merchant-writes.md)
+- [ADR-0077: TypeSafe adapter: near-tie threshold, status-first errors and one 500/504 retry](0077-typesafe-adapter-amendments.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.
