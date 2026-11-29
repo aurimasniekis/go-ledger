@@ -23,6 +23,7 @@ const (
 	roToken    = "ldgr_test_readonly_token_value"
 	scopedTok  = "ldgr_test_commitments_read_token"
 	orgTok     = "ldgr_test_organisation_token"
+	rulesTok   = "ldgr_test_rules_token_value"
 )
 
 type cliFixture struct {
@@ -47,6 +48,9 @@ func newCLIFixture(t *testing.T) *cliFixture {
 		case "Bearer " + scopedTok:
 			r.Header.Set("X-Test-User", f.ids["alice"])
 			r.Header.Set("X-Test-Token-Grants", "commitments:read")
+		case "Bearer " + rulesTok:
+			r.Header.Set("X-Test-User", f.ids["alice"])
+			r.Header.Set("X-Test-Token-Grants", "rules:read,rules:write")
 		case "Bearer " + orgTok:
 			r.Header.Set("X-Test-User", f.ids["alice"])
 			r.Header.Set("X-Test-Token-Grants", "organisation:read,organisation:write")
