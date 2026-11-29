@@ -132,6 +132,10 @@ type Runtime struct {
 	// the same adoption check as a created or renamed one once the slot is
 	// gone.
 	Refused bool
+	// Connections is how many bank connections record the name. With the
+	// name free of a configured slot, an application that is built takes
+	// them over, which the rebuild logs (C-S7d).
+	Connections int
 }
 
 // Options configure a Service.
@@ -333,6 +337,9 @@ func (s *Service) Runtime(ctx context.Context) ([]Runtime, error) {
 			return nil, err
 		}
 		rt.Refused = n > 0
+		if rt.Connections, err = s.store.ConnectionsRecording(ctx, r.Name); err != nil {
+			return nil, err
+		}
 		out = append(out, rt)
 	}
 	return out, nil
@@ -371,6 +378,10 @@ func checkKey(pem string) (string, *reg.FieldError) {
 func checkName(name string) *reg.FieldError {
 	if !namePattern.MatchString(name) {
 		return &reg.FieldError{Field: "name", Message: "must be 1 to 64 lower-case letters, digits, '-' or '_'"}
+	}
+	if resource.ValidID(name) {
+		// Get, patch and delete read this form as an identifier (C-S7d).
+		return &reg.FieldError{Field: "name", Message: "must not look like an identifier (26 digits starting 0 to 7)"}
 	}
 	return nil
 }
@@ -665,7 +676,10 @@ var ErrChangedMeanwhile = errors.New("bankapps: the application changed while it
 // Delete removes the application named name, which must still have version
 // expected and be recorded by no connection. A stored application shadowed by
 // a configured slot is deleted by its identifier (C-S7c-shadow); the
-// connections of its name belong to the slot, so they do not block it.
+// connections of its name belong to the slot, so they do not block it, except
+// those recording the row's mode and environment and not the slot's (the
+// row's own: ErrInUse). When both share mode and environment, ownership is
+// ambiguous and the delete is allowed (C-S7d).
 func (s *Service) Delete(ctx context.Context, by audit.Actor, name string, expected int64) error {
 	events := func(cur dom.Stored) []audit.Event {
 		return []audit.Event{
@@ -680,13 +694,17 @@ func (s *Service) Delete(ctx context.Context, by audit.Actor, name string, expec
 		if gerr != nil {
 			return gerr
 		}
-		if _, shadowed := s.configuredNamed(st.Name); shadowed {
-			err = s.store.DeleteByID(ctx, st.ID, expected, func(cur dom.Stored) ([]audit.Event, error) {
+		if slot, shadowed := s.configuredNamed(st.Name); shadowed {
+			err = s.store.DeleteByID(ctx, st.ID, expected, slot.Mode, slot.Environment, func(cur dom.Stored) ([]audit.Event, error) {
 				if _, ok := s.configuredNamed(cur.Name); !ok {
 					return nil, ErrChangedMeanwhile
 				}
 				return events(cur), nil
 			})
+			if errors.Is(err, dom.ErrInUse) {
+				// Connections record the row's mode and environment and not the slot's: they are the row's own.
+				err = fmt.Errorf("%w: %v", dom.ErrNameInUse, err)
+			}
 		} else {
 			err = s.store.Delete(ctx, st.Name, expected, func(cur dom.Stored) ([]audit.Event, error) { return events(cur), nil })
 		}

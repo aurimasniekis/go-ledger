@@ -211,6 +211,10 @@ func (b *bankingLive) rebuildLocked(ctx context.Context, eb config.EnableBanking
 				code = bankapps.CodeRebuildFailed
 			} else {
 				m[rt.Name] = p
+				if rt.Connections > 0 {
+					// A removed slot's connections now belong to this stored application (adoption check passed).
+					log.Info("a stored bank application took over the connections of its name", "application", rt.Name, "connections", rt.Connections)
+				}
 			}
 		}
 		if code != "" {

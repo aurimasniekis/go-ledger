@@ -156,7 +156,7 @@ without a restart: see [Bank applications](settings.md#bank-applications). The p
 sealed in the database; the answer shows a fingerprint of its public key, never the key. Keys given in the configuration (or
 in a file it names) stay in the configuration. An application defined in the configuration cannot be changed through the API.
 A stored application with the same name as a configured one is not used; disable or delete it by its id (shown by
-`ledger bank applications` and the Bank applications page) before the configuration drops the other one. When the name is
+`ledger bank applications` and the Bank applications page) before the configuration drops the other one. Deleting it is refused (409 `bank_application_name_in_use`) while connections record the name with the stored row's mode and environment and not the configured one's (they are the row's own); when both share mode and environment, ownership cannot be told apart and the delete is allowed. Names that look like an identifier (26 digits) are refused when an application is created or renamed. When the name is
 free again, a stored application is built only if its mode and environment equal those of the connections that record the
 name; otherwise it stays failed with `adoption_refused` and does not take them.
 
