@@ -282,6 +282,16 @@ exists for the API (version 1 until first written), follows the rules above (mer
   for any secret; it is sealed with the key-encryption key, audited as `integration_secret.set` or
   `integration_secret.cleared` (owner type `decision_provider`, the provider, the secret name), and pinned by
   `LEDGER_DECISIONS_PROVIDERS_<NAME>_API_KEY` or its `*_FILE` key. The `*_file` keys stay deployment settings.
+- **`effective_fields`** and **`effective_fields_by_route`** (tasks only) are read-only and report exactly what the runner
+  would send, computed by the same function (`decisions.SentFields`): the configured `fields` or the provider's defaults
+  for the task (TypeSafe sends only `description`, `merchant_name` and `candidate_names`), without duplicates, in the order
+  description, amount, currency, booking_date, merchant_name, candidate_names, and without `candidate_names` for a generate
+  task such as `alerts` even when listed. `effective_fields` is the **main route's** list. `effective_fields_by_route` is
+  a list of `{route: "<provider>:<model>", fields: [...]}`, the main route first and then each fallback in order (a fallback
+  sends its provider's defaults). With no provider chosen both are empty (explicit `fields` still show in
+  `effective_fields`). The server computes them on every read and never stores them; a patch naming either is 400
+  `validation_failed` (read-only). `ledger decision-tasks get` shows `(computed)` as their source. A write whose
+  `provider` or a `fields` entry has leading or trailing whitespace is 400 `validation_failed` for that member.
 - **Audit.** A patch is audited as `decision_provider.updated` or `decision_task.updated` (`group`, `fields`: member names,
   never values); a reset is `settings.reset`.
 - **Live.** After a write commits the decision service is rebuilt from the new settings: the next question uses the new route,

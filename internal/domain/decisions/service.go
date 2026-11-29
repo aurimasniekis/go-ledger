@@ -360,7 +360,7 @@ func clip(s string) string {
 // purpose are copied into the request; excluded fields never are, whatever
 // the allowlist says.
 func (s *Service) build(t Task, tc TaskConfig, r Route, primary bool, in Input) (Request, map[string]string, []Field) {
-	allowed := fieldsFor(t.Name, tc, r, primary)
+	allowed := SentFields(t.Name, tc, r, primary)
 	req := Request{Task: t.Name, Capability: t.Capability, Output: t.Output, Model: r.Model, Schema: Schema(t),
 		MaxChoices: t.MaxChoices, MaxText: t.MaxText}
 	if d, _ := KnownProvider(r.Provider); d.Routing {

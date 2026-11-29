@@ -68,6 +68,27 @@ func DefaultFields(provider string, task TaskName) []Field {
 	return out
 }
 
+// SentFields is the exact allowlist a route of a task sends: the route's
+// configured or default fields (primary is the task's main route; a fallback
+// always uses its provider's defaults), without candidate_names for a generate
+// task (it offers none), de-duplicated and in [Permitted] order. The runner
+// builds requests from it and the settings API reports it as effective_fields,
+// so the two cannot differ.
+func SentFields(task TaskName, tc TaskConfig, r Route, primary bool) []Field {
+	base := fieldsFor(task, tc, r, primary)
+	t, _ := LookupTask(task)
+	out := []Field{}
+	for _, f := range Permitted() {
+		if f == FieldCandidateNames && t.Capability == Generate {
+			continue
+		}
+		if slices.Contains(base, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // ParseFields checks configured field names: every one must be permitted, and
 // an excluded field is refused by name. It returns the fields in the order of
 // [Permitted], without duplicates.

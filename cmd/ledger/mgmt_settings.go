@@ -91,7 +91,11 @@ func settingsText(w io.Writer, name string, g *ledgerclient.SettingsGroup) {
 	}
 	tw := table(w, "MEMBER", "VALUE", "SOURCE", "PINNED")
 	for _, k := range names {
-		row(tw, k, string(g.Values[k]), g.Sources[k], pinned[k])
+		src := g.Sources[k]
+		if src == "" && (k == "effective_fields" || k == "effective_fields_by_route") {
+			src = "(computed)" // read-only, worked out by the server on every read
+		}
+		row(tw, k, string(g.Values[k]), src, pinned[k])
 	}
 	_ = tw.Flush()
 }

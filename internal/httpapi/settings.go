@@ -12,6 +12,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	reg "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
@@ -133,6 +134,51 @@ type settingsListItemJSON struct {
 // besides its settings. A patch naming one is a 400.
 var readOnlySettingMembers = []string{"version", "updated_at", "sources", "pinned", "apply_state"}
 
+// effectiveFieldsMember is a decision task's read-only member: the exact fields
+// that would be sent for its current provider and settings (S8f, R210). It is
+// computed on every read and never stored; effective_fields_by_route adds the
+// fallback routes.
+const (
+	effectiveFieldsMember        = "effective_fields"
+	effectiveFieldsByRouteMember = "effective_fields_by_route"
+	decisionTaskPrefix           = "decision_tasks."
+)
+
+// routeFieldsJSON is one route's entry of effective_fields_by_route.
+type routeFieldsJSON struct {
+	Route  string   `json:"route"`
+	Fields []string `json:"fields"`
+}
+
+// effectiveFields computes a decision task's effective_fields (the main
+// route's list) and effective_fields_by_route (the main route, then each
+// fallback) from the effective configuration with decisions.SentFields, the
+// function the runner builds its requests with. With no provider there is no
+// route: nothing would be sent, except that explicit fields are still shown.
+func effectiveFields(cfg decisions.Config, name string) ([]string, []routeFieldsJSON) {
+	task := decisions.TaskName(strings.TrimPrefix(name, decisionTaskPrefix))
+	tc := cfg.Tasks[task]
+	strs := func(fs []decisions.Field) []string {
+		out := make([]string, len(fs))
+		for i, f := range fs {
+			out[i] = string(f)
+		}
+		return out
+	}
+	main := []string{}
+	routes := []routeFieldsJSON{}
+	if tc.Provider != "" {
+		main = strs(decisions.SentFields(task, tc, tc.Route, true))
+		routes = append(routes, routeFieldsJSON{Route: tc.String(), Fields: main})
+		for _, r := range tc.Fallback {
+			routes = append(routes, routeFieldsJSON{Route: r.String(), Fields: strs(decisions.SentFields(task, tc, r, false))})
+		}
+	} else if tc.Fields != nil {
+		main = strs(decisions.SentFields(task, tc, tc.Route, true))
+	}
+	return main, routes
+}
+
 // deploymentReadOnly answers a write to /settings/deployment: the view is
 // read-only (ADR-0066 point 2), so the method is not allowed, and the Allow
 // header says what is.
@@ -185,6 +231,10 @@ func groupJSON(snap *settings.Snapshot, g reg.Group, v settings.View) map[string
 	pinned := v.Pinned
 	if pinned == nil {
 		pinned = []string{}
+	}
+	if strings.HasPrefix(g.Name, decisionTaskPrefix) {
+		dc, _ := snap.Config().Decisions.Domain()
+		out[effectiveFieldsMember], out[effectiveFieldsByRouteMember] = effectiveFields(dc, g.Name)
 	}
 	out["version"] = v.Version
 	out["updated_at"] = timePtr(v.UpdatedAt)
@@ -420,6 +470,9 @@ func registerSettings(s *Server, svc SettingsService) {
 				return
 			}
 			known := append([]string{}, readOnlySettingMembers...)
+			if strings.HasPrefix(g.Name, decisionTaskPrefix) {
+				known = append(known, effectiveFieldsMember, effectiveFieldsByRouteMember)
+			}
 			if reclassifies(g) {
 				known = append(known, reclassifyMember)
 			}
