@@ -808,8 +808,15 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"list_bank_institutions": func() (string, string, string) {
 			return "GET", "/bank-applications/fake-app/institutions?country=FI", ""
 		},
-		"list_bank_connections":   func() (string, string, string) { return "GET", "/bank-connections", "" },
-		"get_bank_connection":     func() (string, string, string) { return "GET", "/bank-connections/" + fakeID, "" },
+		"list_bank_connections": func() (string, string, string) { return "GET", "/bank-connections", "" },
+		"get_bank_connection":   func() (string, string, string) { return "GET", "/bank-connections/" + fakeID, "" },
+		"list_bank_accounts":    func() (string, string, string) { return "GET", "/bank-accounts", "" },
+		"get_bank_account":      func() (string, string, string) { return "GET", "/bank-accounts/" + fakeID, "" },
+		"list_bank_account_balances": func() (string, string, string) {
+			return "GET", "/bank-accounts/" + fakeID + "/balances", ""
+		},
+		"list_bank_transactions":  func() (string, string, string) { return "GET", "/transactions", "" },
+		"get_bank_transaction":    func() (string, string, string) { return "GET", "/transactions/" + fakeID, "" },
 		"refresh_bank_connection": func() (string, string, string) { return "POST", "/bank-connections/" + fakeID + "/refresh", "{}" },
 
 		"list_exchange_rates":      func() (string, string, string) { return "GET", "/rates", "" },
@@ -978,11 +985,16 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"delete_rule":               {"id": fakeID, "version": 1},
 		"evaluate_rule":             {"expression": "true"},
 
-		"list_bank_applications":  nil,
-		"list_bank_institutions":  {"application": "fake-app", "country": "FI"},
-		"list_bank_connections":   nil,
-		"get_bank_connection":     {"id": fakeID},
-		"refresh_bank_connection": {"id": fakeID},
+		"list_bank_applications":     nil,
+		"list_bank_institutions":     {"application": "fake-app", "country": "FI"},
+		"list_bank_connections":      nil,
+		"get_bank_connection":        {"id": fakeID},
+		"list_bank_accounts":         nil,
+		"get_bank_account":           {"id": fakeID},
+		"list_bank_account_balances": {"id": fakeID},
+		"list_bank_transactions":     nil,
+		"get_bank_transaction":       {"id": fakeID},
+		"refresh_bank_connection":    {"id": fakeID},
 
 		"list_exchange_rates":      nil,
 		"get_exchange_rate_status": nil,
