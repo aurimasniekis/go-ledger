@@ -30,7 +30,9 @@ model must never delay a confirmation the rules already decided.
    `model_suggestion`, state `suggested`. The two writes wait for the engine lock, which a run holds only while it writes. Before
    asking, and again under the engine lock before the rejection, the pass re-reads the transaction's matches and skips it
    when it has a confirmed match or any group suggestion is no longer pending at the version written (so the description
-   of a resolved transaction is not sent, and a pick never lands next to a person's confirmation of a sibling). If a person
+   of a resolved transaction is not sent; a person's confirmation does not take the engine lock, so a pick can still land in
+   the few milliseconds between that check and the write, and the next run then drops it under item 8's rule for untouched
+   model suggestions). If a person
    touched the picked suggestion meanwhile the store refuses on its version and nothing changes; if the second write fails the rule
    suggestion is restored, and if that fails too the next run suggests the pair again (an engine rejection never blocks a
    pair). The store refuses automatic confirmation of the origin (`ErrAutoModel`).
