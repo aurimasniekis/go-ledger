@@ -3371,6 +3371,243 @@ paths:
                       $ref: "#/components/schemas/MerchantSource"
         default:
           $ref: "#/components/responses/Error"
+  /bank-accounts:
+    get:
+      operationId: listBankAccounts
+      x-ledger-access: connections:read
+      summary: List imported bank accounts with balances and freshness
+      description: |
+        Every account the bank connections imported, in ID order (ADR-0081),
+        each with where it comes from (connection, provider, institution), its
+        freshness (when Ledger last imported it successfully and when it last
+        tried, and whether that is stale) and the latest balance of each type the
+        bank reported with when Ledger obtained it. A balance is absent, never
+        zero, when the bank reported none. A stale, failed or disconnected account
+        keeps its last stored data and says so in freshness.state. Filters:
+        connection_id, provider, currency and no_longer_reported (repeat connection_id,
+        provider or currency for any of several values). Only the last four
+        characters of an account number are returned (identifier_hint); provider
+        handles, session references and full account numbers never are.
+      tags: [bank-data]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: connection_id
+          in: query
+          schema:
+            $ref: "#/components/schemas/ID"
+        - name: provider
+          in: query
+          schema:
+            type: string
+        - name: currency
+          in: query
+          schema:
+            $ref: "#/components/schemas/Currency"
+        - name: no_longer_reported
+          in: query
+          description: true for accounts the provider stopped returning, false for the others.
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: One page of accounts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BankAccountEntry"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-accounts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getBankAccount
+      x-ledger-access: connections:read
+      summary: Get an imported bank account
+      tags: [bank-data]
+      responses:
+        "200":
+          description: The account with its latest balances and freshness.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankAccountEntry"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-accounts/{id}/balances:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: listBankAccountBalances
+      x-ledger-access: connections:read
+      summary: List an account's balance snapshots
+      description: |
+        Every balance observation Ledger stored for the account (ADR-0081),
+        newest first unless order=oldest. Snapshots are append-only: each import adds
+        one per balance type, stamped with obtained_at (when Ledger fetched the
+        figure) and the bank's own reference_date. Amounts are signed and exact, in the
+        account's currency; nothing is converted. Filter by type and by obtained_at
+        (obtained_at[gte] inclusive, obtained_at[lt] exclusive, RFC 3339). Paging is by
+        keyset on the snapshot ID, which is creation order, so a walk neither
+        skips nor repeats a snapshot that existed when it began. 404 for an unknown account.
+      tags: [bank-data]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [newest, oldest]
+            default: newest
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [booked, available, expected, other]
+        - name: obtained_at[gte]
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: obtained_at[lt]
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: One page of snapshots.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BalanceSnapshot"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /transactions:
+    get:
+      operationId: listTransactions
+      x-ledger-access: connections:read
+      summary: List imported bank transactions
+      description: |
+        Bank transactions exactly as the providers reported them (ADR-0081),
+        newest first by date (the booking date, else the value date, else the
+        transaction date; ties break by ID) unless order=oldest. Each shows its
+        source amount and currency (signed, never converted), the provider's
+        identifiers and status, its provenance (provider, connection, account,
+        import time), its freshness (the account's freshness, when an import last
+        saw it, and whether it is still reported), the payment matches that refer
+        to it and links to them and to its merchant annotation. Nothing the person
+        decided is merged into the bank fact: match_state and matches only point at
+        the payment-match resource. Filters: account_id (repeat for any of several),
+        date[gte] and date[lte] (inclusive, on the date above), status
+        (booked, pending, cancelled, other; repeat for any), reported (false lists
+        what the provider stopped returning), match_state (confirmed, suggested or
+        unmatched; repeat for any). The bank's own text (description, counterparty) is
+        null unless the caller holds banking:read (bank_text_redacted says so), as in
+        payment matches. Paging is by keyset on (date, ID), so a walk neither skips nor
+        repeats a transaction that existed when it began; a cursor is valid only with
+        the same order and filters.
+      tags: [bank-data]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [newest, oldest]
+            default: newest
+        - name: account_id
+          in: query
+          schema:
+            $ref: "#/components/schemas/ID"
+        - name: date[gte]
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: date[lte]
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/BookingStatus"
+        - name: reported
+          in: query
+          description: true for transactions still reported by the provider, false for those it stopped returning.
+          schema:
+            type: boolean
+        - name: match_state
+          in: query
+          schema:
+            $ref: "#/components/schemas/TransactionMatchState"
+      responses:
+        "200":
+          description: One page of transactions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Transaction"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /transactions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getTransaction
+      x-ledger-access: connections:read
+      summary: Get an imported bank transaction
+      tags: [bank-data]
+      responses:
+        "200":
+          description: The transaction.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        default:
+          $ref: "#/components/responses/Error"
   /transactions/{id}/merchant:
     parameters:
       - name: id
@@ -7005,6 +7242,8 @@ tags:
     description: Dated occurrences generated from commitment definitions, their payment state, manual payments and status overrides.
   - name: bank-connections
     description: Connecting banks, consent, reconnecting, refreshing on request, and each account's freshness.
+  - name: bank-data
+    description: Imported bank accounts, their balance snapshots and freshness, and bank transactions, read-only, with the bank text behind banking:read.
   - name: merchants
     description: Merchant identity of bank transactions, the enrichment, and confirming, correcting or rejecting it (administrators).
   - name: organisation
@@ -10594,6 +10833,124 @@ components:
         resulting:
           type: string
           description: The zone the write would put in force.
+    BookingStatus:
+      type: string
+      enum: [booked, pending, cancelled, other]
+      description: The normalized booking status. A booked transaction never goes back to pending.
+    TransactionMatchState:
+      type: string
+      enum: [confirmed, suggested, unmatched]
+      description: Derived from the transaction's payment matches. confirmed when any is confirmed, else suggested when any is suggested, else unmatched (rejected and reversed matches do not count).
+    BankAccountEntry:
+      description: An imported account with where it comes from, its freshness and its latest balances.
+      allOf:
+        - $ref: "#/components/schemas/BankAccount"
+        - type: object
+          required: [connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
+          properties:
+            connection_id: {$ref: "#/components/schemas/ID"}
+            provider: {type: string}
+            connection_status: {type: string, enum: [pending, active, reconnect_required, failed, disconnected]}
+            institution:
+              type: object
+              required: [id, name, country]
+              properties:
+                id: {type: string}
+                name: {type: string}
+                country: {type: string}
+            first_seen_at: {type: string, format: date-time}
+            last_seen_at: {type: string, format: date-time}
+            as_of: {type: string, format: date-time, description: When freshness was judged.}
+    BalanceSnapshot:
+      type: object
+      description: One balance observation of an account (append-only).
+      required: [id, account_id, type, provider_type, amount, reference_date, obtained_at]
+      properties:
+        id: {$ref: "#/components/schemas/ID"}
+        account_id: {$ref: "#/components/schemas/ID"}
+        type: {type: string, enum: [booked, available, expected, other]}
+        provider_type: {type: string, description: The bank's own balance code.}
+        amount: {$ref: "#/components/schemas/SignedMoney"}
+        reference_date: {type: [string, "null"], format: date, description: The date the bank says the figure applies to.}
+        obtained_at: {type: string, format: date-time, description: When Ledger fetched the figure; its freshness.}
+    Transaction:
+      type: object
+      description: |
+        A bank transaction as the provider reported it (ADR-0081), apart from
+        everything the person decided about it. Raw provider payloads, the dedupe
+        key and session references are never returned.
+      required: [source, id, account_id, connection_id, booking_status, provider_status, amount, instructed_amount, date, booking_date, value_date, transaction_date, description, counterparty, bank_text_redacted, countable, superseded_by, provenance, freshness, match_state, matches, links]
+      properties:
+        source: {type: string, enum: [bank]}
+        id: {$ref: "#/components/schemas/ID"}
+        account_id: {$ref: "#/components/schemas/ID"}
+        connection_id: {$ref: "#/components/schemas/ID"}
+        booking_status: {$ref: "#/components/schemas/BookingStatus"}
+        provider_status: {type: string, description: The provider's own status code.}
+        amount:
+          description: The source amount as the bank reported it, in the bank's currency, signed (negative is money out). Never converted.
+          $ref: "#/components/schemas/SignedMoney"
+        instructed_amount:
+          description: The original amount in another currency, when the bank reported one.
+          oneOf:
+            - $ref: "#/components/schemas/SignedMoney"
+            - type: "null"
+        date: {type: string, format: date, description: "The date that places the transaction: booking date, else value date, else transaction date."}
+        booking_date: {type: [string, "null"], format: date}
+        value_date: {type: [string, "null"], format: date}
+        transaction_date: {type: [string, "null"], format: date}
+        description: {type: [string, "null"], description: The bank's raw description; null without banking:read.}
+        counterparty: {type: [string, "null"], description: The counterparty name as reported; null without banking:read.}
+        bank_text_redacted: {type: boolean, description: True when the caller lacks banking:read, so description and counterparty are null.}
+        countable: {type: boolean, description: "True when booked, still reported and not superseded, so it may count as money moved."}
+        superseded_by:
+          description: The booked transaction a pending one became.
+          oneOf:
+            - $ref: "#/components/schemas/ID"
+            - type: "null"
+        provenance:
+          type: object
+          required: [provider, connection_id, account_id, key_kind, entry_reference, provider_transaction_id, imported_at]
+          properties:
+            provider: {type: string}
+            connection_id: {$ref: "#/components/schemas/ID"}
+            account_id: {$ref: "#/components/schemas/ID"}
+            key_kind: {type: string, enum: [entry_reference, fallback], description: How the import recognises the transaction again.}
+            entry_reference: {type: [string, "null"], description: The provider's stable reference within the account.}
+            provider_transaction_id: {type: [string, "null"], description: A provider detail-lookup id; provenance only.}
+            imported_at: {type: string, format: date-time, description: When Ledger first stored it; never changes.}
+        freshness:
+          type: object
+          required: [state, stale, account_last_success_at, last_seen_at, reported, no_longer_reported_at]
+          properties:
+            state:
+              type: string
+              enum: [fresh, stale, failed, reconnect_required, disconnected, never_refreshed]
+              description: The account's freshness now; empty when the account is unknown.
+            stale: {type: boolean}
+            account_last_success_at: {type: [string, "null"], format: date-time}
+            last_seen_at: {type: string, format: date-time, description: The latest import that reported this transaction.}
+            reported: {type: boolean, description: False once an import covering its date stopped returning it. It is kept as a fact.}
+            no_longer_reported_at: {type: [string, "null"], format: date-time}
+        match_state: {$ref: "#/components/schemas/TransactionMatchState"}
+        matches:
+          type: array
+          description: The payment matches that refer to this transaction, oldest first, every state. The decision itself is the payment match resource.
+          items:
+            type: object
+            required: [id, occurrence_id, state, amount]
+            properties:
+              id: {$ref: "#/components/schemas/ID"}
+              occurrence_id: {$ref: "#/components/schemas/ID"}
+              state: {$ref: "#/components/schemas/MatchState"}
+              amount: {$ref: "#/components/schemas/PositiveMoney"}
+        links:
+          type: object
+          required: [self, payment_matches, merchant]
+          properties:
+            self: {type: string}
+            payment_matches: {type: string, description: The payment-matches list filtered to this transaction.}
+            merchant: {type: string, description: "The merchant annotation (needs merchants:read)."}
   responses:
     Error:
       description: An error. 405 responses carry Allow; 409 conflicts carry ETag and reconciliation.

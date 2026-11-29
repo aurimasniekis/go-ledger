@@ -595,6 +595,11 @@ func (s *Store) Balances(ctx context.Context, id banking.AccountID) ([]banking.S
 const transactionColumns = "id, account_id, provider, dedupe_key, key_kind, entry_reference, provider_transaction_id, booking_status, provider_status, source_amount, source_currency, instructed_amount, instructed_currency, booking_date, value_date, transaction_date, raw_description, counterparty_name, imported_at, last_seen_at, no_longer_reported_at, superseded_by"
 
 func scanTransaction(r rowScanner) (banking.StoredTransaction, error) {
+	return scanTransactionInto(r)
+}
+
+// scanTransactionInto scans a transaction row, then any extra columns.
+func scanTransactionInto(r rowScanner, extra ...any) (banking.StoredTransaction, error) {
 	var t banking.StoredTransaction
 	var ref, ptid, superseded sql.Null[string]
 	var amt sqlvalue.Amount
@@ -604,8 +609,9 @@ func scanTransaction(r rowScanner) (banking.StoredTransaction, error) {
 	var bd, vd, td sql.Null[sqlvalue.Date]
 	var imported, last store.Timestamp
 	var gone sql.Null[store.Timestamp]
-	err := r.Scan(&t.ID, &t.AccountID, &t.Provider, &t.Key, &t.KeyKind, &ref, &ptid, &t.Status, &t.ProviderStatus,
-		&amt, &cur, &iamt, &icur, &bd, &vd, &td, &t.Description, &t.Counterparty, &imported, &last, &gone, &superseded)
+	dest := append([]any{&t.ID, &t.AccountID, &t.Provider, &t.Key, &t.KeyKind, &ref, &ptid, &t.Status, &t.ProviderStatus,
+		&amt, &cur, &iamt, &icur, &bd, &vd, &td, &t.Description, &t.Counterparty, &imported, &last, &gone, &superseded}, extra...)
+	err := r.Scan(dest...)
 	if err != nil {
 		return banking.StoredTransaction{}, err
 	}

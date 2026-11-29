@@ -1,0 +1,469 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/bankconnect"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/money"
+	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
+)
+
+// Read endpoints for imported bank data (ADR-0081): accounts with their latest
+// balances and freshness, balance snapshots, and transactions. They only read
+// bank facts. User decisions about a transaction (payment matches, merchant
+// review) stay their own resources and are linked, never merged in.
+
+// BankAccountsPath is the collection of imported bank accounts; transactions
+// live under [TransactionsPath].
+const BankAccountsPath = APIPrefix + "/bank-accounts"
+
+// bankAccountInstitutionJSON is the bank an account is with.
+type bankAccountInstitutionJSON struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Country string `json:"country"`
+}
+
+// bankAccountEntryJSON is an account on its own: the account card of a bank
+// connection (identifier_hint is only the last four characters) plus where it
+// comes from. Freshness is how current its data is; a stale or failed account
+// still shows its last stored balances, with obtained_at saying how old they
+// are.
+type bankAccountEntryJSON struct {
+	bankAccountJSON
+	ConnectionID     banking.ConnectionID       `json:"connection_id"`
+	Provider         string                     `json:"provider"`
+	ConnectionStatus banking.ConnectionStatus   `json:"connection_status"`
+	Institution      bankAccountInstitutionJSON `json:"institution"`
+	FirstSeenAt      time.Time                  `json:"first_seen_at"`
+	LastSeenAt       time.Time                  `json:"last_seen_at"`
+	// AsOf is when the freshness was judged.
+	AsOf time.Time `json:"as_of"`
+}
+
+func toBankAccountEntries(v bankconnect.View) []bankAccountEntryJSON {
+	card := toBankConnectionJSON(v)
+	out := make([]bankAccountEntryJSON, len(v.Accounts))
+	for i, a := range v.Accounts {
+		out[i] = bankAccountEntryJSON{bankAccountJSON: card.Accounts[i], ConnectionID: a.Account.ConnectionID, Provider: a.Account.Provider,
+			ConnectionStatus: v.Connection.Status,
+			Institution:      bankAccountInstitutionJSON{ID: card.Institution.ID, Name: card.Institution.Name, Country: card.Institution.Country},
+			FirstSeenAt:      a.Account.FirstSeenAt.UTC(), LastSeenAt: a.Account.LastSeenAt.UTC(), AsOf: v.AsOf}
+	}
+	return out
+}
+
+type balanceSnapshotJSON struct {
+	ID        string              `json:"id"`
+	AccountID banking.AccountID   `json:"account_id"`
+	Type      banking.BalanceType `json:"type"`
+	// ProviderType is the bank's own balance code (for example CLBD).
+	ProviderType  string      `json:"provider_type"`
+	Amount        money.Money `json:"amount"`
+	ReferenceDate *string     `json:"reference_date"`
+	// ObtainedAt is when Ledger fetched the figure, its freshness.
+	ObtainedAt time.Time `json:"obtained_at"`
+}
+
+type transactionProvenanceJSON struct {
+	Provider     string               `json:"provider"`
+	ConnectionID banking.ConnectionID `json:"connection_id"`
+	AccountID    banking.AccountID    `json:"account_id"`
+	// KeyKind is how the import recognises the transaction again:
+	// entry_reference (the provider's own reference) or fallback (derived).
+	KeyKind               string    `json:"key_kind"`
+	EntryReference        *string   `json:"entry_reference"`
+	ProviderTransactionID *string   `json:"provider_transaction_id"`
+	ImportedAt            time.Time `json:"imported_at"`
+}
+
+type transactionFreshnessJSON struct {
+	// State and Stale are the account's freshness now; a transaction is only as
+	// current as its account's last successful import.
+	State banking.FreshnessState `json:"state"`
+	Stale bool                   `json:"stale"`
+	// AccountLastSuccessAt is the account's last successful import.
+	AccountLastSuccessAt *time.Time `json:"account_last_success_at"`
+	// LastSeenAt is the latest import that reported this transaction.
+	LastSeenAt time.Time `json:"last_seen_at"`
+	// Reported is false once an import covering its date stopped returning it;
+	// no_longer_reported_at says when. It is kept as a fact, never deleted.
+	Reported           bool       `json:"reported"`
+	NoLongerReportedAt *time.Time `json:"no_longer_reported_at"`
+}
+
+type transactionMatchLinkJSON struct {
+	ID           string      `json:"id"`
+	OccurrenceID string      `json:"occurrence_id"`
+	State        string      `json:"state"`
+	Amount       money.Money `json:"amount"`
+}
+
+type transactionLinksJSON struct {
+	Self string `json:"self"`
+	// PaymentMatches lists the matches of this transaction; Merchant is its
+	// merchant annotation (a read of it needs merchants:read).
+	PaymentMatches string `json:"payment_matches"`
+	Merchant       string `json:"merchant"`
+}
+
+// transactionJSON is a bank transaction as the provider reported it, kept apart
+// from everything the user decided about it. amount is the source amount in
+// the bank's currency, signed (negative is money out), never converted.
+type transactionJSON struct {
+	// BankTextRedacted is true when the caller lacks banking:read and the
+	// description and counterparty are null.
+	BankTextRedacted bool                  `json:"bank_text_redacted"`
+	Source           string                `json:"source"`
+	ID               banking.TransactionID `json:"id"`
+	AccountID        banking.AccountID     `json:"account_id"`
+	ConnectionID     banking.ConnectionID  `json:"connection_id"`
+	BookingStatus    banking.BookingStatus `json:"booking_status"`
+	ProviderStatus   string                `json:"provider_status"`
+	Amount           money.Money           `json:"amount"`
+	// InstructedAmount is the original foreign amount, when the bank gave one.
+	InstructedAmount *money.Money   `json:"instructed_amount"`
+	Date             calendar.Date  `json:"date"`
+	BookingDate      *calendar.Date `json:"booking_date"`
+	ValueDate        *calendar.Date `json:"value_date"`
+	TransactionDate  *calendar.Date `json:"transaction_date"`
+	Description      *string        `json:"description"`
+	Counterparty     *string        `json:"counterparty"`
+	// Countable: booked, still reported and not superseded, so it may count as
+	// money moved (ADR-0035).
+	Countable bool `json:"countable"`
+	// SupersededBy is the booked transaction a pending one became.
+	SupersededBy *banking.TransactionID    `json:"superseded_by"`
+	Provenance   transactionProvenanceJSON `json:"provenance"`
+	Freshness    transactionFreshnessJSON  `json:"freshness"`
+	// MatchState is derived from the payment matches: confirmed, suggested or
+	// unmatched.
+	MatchState banking.TransactionMatchState `json:"match_state"`
+	Matches    []transactionMatchLinkJSON    `json:"matches"`
+	Links      transactionLinksJSON          `json:"links"`
+}
+
+func toTransactionJSON(rec banking.TransactionRecord, accounts map[banking.AccountID]bankconnect.AccountView, bankText bool) transactionJSON {
+	t := rec.StoredTransaction
+	out := transactionJSON{BankTextRedacted: !bankText, Source: "bank", ID: t.ID, AccountID: t.AccountID, ConnectionID: rec.ConnectionID,
+		BookingStatus: t.Status, ProviderStatus: t.ProviderStatus, Amount: t.Amount, Date: t.Date(),
+		BookingDate: datePtr(t.BookingDate), ValueDate: datePtr(t.ValueDate), TransactionDate: datePtr(t.TransactionDate),
+		Countable: t.Countable(), MatchState: rec.MatchState, Matches: make([]transactionMatchLinkJSON, len(rec.Matches)),
+		Provenance: transactionProvenanceJSON{Provider: t.Provider, ConnectionID: rec.ConnectionID, AccountID: t.AccountID, KeyKind: string(t.KeyKind),
+			EntryReference: strPtr(t.EntryReference), ProviderTransactionID: strPtr(t.ProviderTransactionID), ImportedAt: t.ImportedAt.UTC()},
+		Freshness: transactionFreshnessJSON{LastSeenAt: t.LastSeenAt.UTC(), Reported: t.NoLongerReportedAt.IsZero(), NoLongerReportedAt: timePtr(t.NoLongerReportedAt)},
+		Links: transactionLinksJSON{Self: TransactionsPath + "/" + string(t.ID), PaymentMatches: PaymentMatchesPath + "?transaction_id=" + string(t.ID),
+			Merchant: TransactionsPath + "/" + string(t.ID) + "/merchant"}}
+	if t.InstructedAmount.IsValid() {
+		m := t.InstructedAmount
+		out.InstructedAmount = &m
+	}
+	if bankText {
+		out.Description, out.Counterparty = &t.Description, &t.Counterparty
+	}
+	if t.SupersededBy != "" {
+		s := t.SupersededBy
+		out.SupersededBy = &s
+	}
+	if a, ok := accounts[t.AccountID]; ok {
+		out.Freshness.State, out.Freshness.Stale, out.Freshness.AccountLastSuccessAt = a.Freshness.State, a.Freshness.Stale, timePtr(a.Freshness.LastSuccessAt)
+	}
+	for i, l := range rec.Matches {
+		out.Matches[i] = transactionMatchLinkJSON{ID: l.MatchID, OccurrenceID: l.OccurrenceID, State: l.State, Amount: l.Amount}
+	}
+	return out
+}
+
+// transactionCursorKey is the cursor key of a transaction: its placing date and
+// ID ("<date>~<id>"), the pair the list pages by.
+func transactionCursorKey(t transactionJSON) string { return t.Date.String() + "~" + string(t.ID) }
+
+func splitTransactionCursorKey(key string) (calendar.Date, banking.TransactionID, bool) {
+	ds, id, ok := strings.Cut(key, "~")
+	if !ok || !resource.ValidID(id) {
+		return calendar.Date{}, "", false
+	}
+	d, err := calendar.ParseDate(ds)
+	return d, banking.TransactionID(id), err == nil
+}
+
+func checkDate(v string) error {
+	if _, err := calendar.ParseDate(v); err != nil {
+		return errors.New("must be a date, YYYY-MM-DD")
+	}
+	return nil
+}
+
+func checkInstant(v string) error {
+	if _, err := time.Parse(time.RFC3339, v); err != nil {
+		return errors.New("must be an RFC 3339 time")
+	}
+	return nil
+}
+
+var (
+	bankAccountsListSpec = ListSpec{Filters: map[string]FilterSpec{
+		"connection_id":      {Ops: []FilterOp{OpEq}, Check: checkID("connection_id must be a bank connection identifier")},
+		"provider":           {Ops: []FilterOp{OpEq}},
+		"currency":           {Ops: []FilterOp{OpEq}, Check: func(v string) error { _, err := money.ParseCurrency(v); return err }},
+		"no_longer_reported": {Ops: []FilterOp{OpEq}, Check: checkBool("no_longer_reported")},
+	}}
+	balancesListSpec = ListSpec{
+		Orders: []string{"newest", "oldest"},
+		Filters: map[string]FilterSpec{
+			"type": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+				if !slices.Contains([]string{"booked", "available", "expected", "other"}, v) {
+					return errors.New("type must be booked, available, expected or other")
+				}
+				return nil
+			}},
+			"obtained_at": {Ops: []FilterOp{OpGte, OpLt}, Check: checkInstant},
+		}}
+	transactionsListSpec = ListSpec{
+		Orders:    []string{string(banking.NewestFirst), string(banking.OldestFirst)},
+		CursorKey: func(key string) bool { _, _, ok := splitTransactionCursorKey(key); return ok },
+		Filters: map[string]FilterSpec{
+			"account_id": {Ops: []FilterOp{OpEq}, Check: checkID("account_id must be a bank account identifier")},
+			"date":       {Ops: []FilterOp{OpGte, OpLte}, Check: checkDate},
+			"status": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+				if !banking.BookingStatus(v).Valid() {
+					return errors.New("status must be booked, pending, cancelled or other")
+				}
+				return nil
+			}},
+			"reported": {Ops: []FilterOp{OpEq}, Check: checkBool("reported")},
+			"match_state": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+				if !banking.TransactionMatchState(v).Valid() {
+					return errors.New("match_state must be confirmed, suggested or unmatched")
+				}
+				return nil
+			}},
+		}}
+)
+
+// boolFilter reads a bool filter: nil when absent, and an error when repeated
+// with both values (which could only mean "everything").
+func boolFilter(q ListQuery, field string) (*bool, error) {
+	vals := q.Filter(field, OpEq)
+	switch len(vals) {
+	case 0:
+		return nil, nil
+	case 1:
+		b := vals[0] == "true"
+		return &b, nil
+	}
+	return nil, Validation(field, field+" must be given once")
+}
+
+func parseInstant(vals []string) time.Time {
+	if len(vals) == 0 {
+		return time.Time{}
+	}
+	t, _ := time.Parse(time.RFC3339, vals[0]) // checked by the list spec
+	return t.UTC()
+}
+
+func parseDateFilter(vals []string) calendar.Date {
+	if len(vals) == 0 {
+		return calendar.Date{}
+	}
+	d, _ := calendar.ParseDate(vals[0]) // checked by the list spec
+	return d
+}
+
+// registerBankData registers the bank-data read routes (ADR-0081). They need
+// connections:read, like the connection cards they extend; banking:read adds
+// the bank's own text, as in the match responses (ADR-0043).
+func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader) {
+	bankText := func(r *http.Request) bool {
+		p, _ := authz.FromContext(r.Context())
+		return p.Allows(grantBankingRead)
+	}
+	// accounts is every account with its freshness, in ID order.
+	accounts := func(ctx context.Context) ([]bankAccountEntryJSON, map[banking.AccountID]bankconnect.AccountView, error) {
+		views, err := svc.List(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		var out []bankAccountEntryJSON
+		byID := map[banking.AccountID]bankconnect.AccountView{}
+		for _, v := range views {
+			out = append(out, toBankAccountEntries(v)...)
+			for _, a := range v.Accounts {
+				byID[a.Account.ID] = a
+			}
+		}
+		slices.SortFunc(out, func(a, b bankAccountEntryJSON) int { return strings.Compare(string(a.ID), string(b.ID)) })
+		return out, byID, nil
+	}
+	notFound := func(what string) error { return NotFound("no such " + what) }
+	factsError := func(what string, err error) error {
+		if errors.Is(err, banking.ErrNotFound) {
+			return notFound(what)
+		}
+		return err
+	}
+
+	s.HandleAPI("GET "+BankAccountsPath, Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q, err := ParseList(r, bankAccountsListSpec)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		gone, err := boolFilter(q, "no_longer_reported")
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		all, _, err := accounts(r.Context())
+		if err != nil {
+			WriteError(w, r, bankError(w, err))
+			return
+		}
+		conns, provs, curs := q.Filter("connection_id", OpEq), q.Filter("provider", OpEq), q.Filter("currency", OpEq)
+		out := []bankAccountEntryJSON{}
+		for _, a := range all {
+			switch {
+			case q.After != "" && string(a.ID) <= q.After,
+				len(conns) > 0 && !slices.Contains(conns, string(a.ConnectionID)),
+				len(provs) > 0 && !slices.Contains(provs, a.Provider),
+				len(curs) > 0 && !slices.Contains(curs, a.Currency),
+				gone != nil && a.NoLongerReported != *gone:
+				continue
+			}
+			out = append(out, a)
+			if len(out) > q.Limit {
+				break
+			}
+		}
+		WriteJSON(w, http.StatusOK, NewPage(out, q, func(a bankAccountEntryJSON) string { return string(a.ID) }))
+	}))
+
+	s.HandleAPI("GET "+BankAccountsPath+"/{id}", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		all, _, err := accounts(r.Context())
+		if err != nil {
+			WriteError(w, r, bankError(w, err))
+			return
+		}
+		for _, a := range all {
+			if string(a.ID) == id {
+				WriteJSON(w, http.StatusOK, a)
+				return
+			}
+		}
+		WriteError(w, r, notFound("bank account"))
+	}))
+
+	s.HandleAPI("GET "+BankAccountsPath+"/{id}/balances", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q, err := ParseList(r, balancesListSpec)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		bq := banking.BalanceQuery{AccountID: banking.AccountID(r.PathValue("id")), After: q.After, Limit: q.Limit + 1, Oldest: q.Order == "oldest",
+			From: parseInstant(q.Filter("obtained_at", OpGte)), To: parseInstant(q.Filter("obtained_at", OpLt))}
+		for _, v := range q.Filter("type", OpEq) {
+			bq.Types = append(bq.Types, banking.BalanceType(v))
+		}
+		if !resource.ValidID(string(bq.AccountID)) {
+			WriteError(w, r, notFound("bank account"))
+			return
+		}
+		snaps, err := facts.ListBalanceSnapshots(r.Context(), bq)
+		if err != nil {
+			WriteError(w, r, factsError("bank account", err))
+			return
+		}
+		out := make([]balanceSnapshotJSON, len(snaps))
+		for i, b := range snaps {
+			out[i] = balanceSnapshotJSON{ID: b.ID, AccountID: b.AccountID, Type: b.Type, ProviderType: b.ProviderType, Amount: b.Amount, ObtainedAt: b.ObtainedAt.UTC()}
+			if !b.ReferenceDate.IsZero() {
+				d := b.ReferenceDate.String()
+				out[i].ReferenceDate = &d
+			}
+		}
+		WriteJSON(w, http.StatusOK, NewPage(out, q, func(b balanceSnapshotJSON) string { return b.ID }))
+	}))
+
+	s.HandleAPI("GET "+TransactionsPath, Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q, err := ParseList(r, transactionsListSpec)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		reported, err := boolFilter(q, "reported")
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		tq := banking.TransactionListQuery{From: parseDateFilter(q.Filter("date", OpGte)), To: parseDateFilter(q.Filter("date", OpLte)),
+			Order: banking.TransactionOrder(q.Order), Limit: q.Limit + 1}
+		if !tq.From.IsZero() && !tq.To.IsZero() && tq.To.Before(tq.From) {
+			WriteError(w, r, Validation("date[lte]", "date[lte] must not be before date[gte]"))
+			return
+		}
+		if tq.Order == "" {
+			tq.Order = banking.NewestFirst
+		}
+		if reported != nil {
+			gone := !*reported
+			tq.NoLongerReported = &gone
+		}
+		if q.After != "" {
+			tq.AfterDate, tq.AfterID, _ = splitTransactionCursorKey(q.After) // the key was checked by the list spec
+		}
+		for _, v := range q.Filter("account_id", OpEq) {
+			tq.AccountIDs = append(tq.AccountIDs, banking.AccountID(v))
+		}
+		for _, v := range q.Filter("status", OpEq) {
+			tq.Statuses = append(tq.Statuses, banking.BookingStatus(v))
+		}
+		for _, v := range q.Filter("match_state", OpEq) {
+			tq.MatchStates = append(tq.MatchStates, banking.TransactionMatchState(v))
+		}
+		recs, err := facts.ListTransactions(r.Context(), tq)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		_, byID, err := accounts(r.Context())
+		if err != nil {
+			WriteError(w, r, bankError(w, err))
+			return
+		}
+		text := bankText(r)
+		out := make([]transactionJSON, len(recs))
+		for i, rec := range recs {
+			out[i] = toTransactionJSON(rec, byID, text)
+		}
+		WriteJSON(w, http.StatusOK, NewPage(out, q, transactionCursorKey))
+	}))
+
+	s.HandleAPI("GET "+TransactionsPath+"/{id}", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !resource.ValidID(id) {
+			WriteError(w, r, notFound("transaction"))
+			return
+		}
+		rec, err := facts.TransactionRecord(r.Context(), banking.TransactionID(id))
+		if err != nil {
+			WriteError(w, r, factsError("transaction", err))
+			return
+		}
+		_, byID, err := accounts(r.Context())
+		if err != nil {
+			WriteError(w, r, bankError(w, err))
+			return
+		}
+		WriteJSON(w, http.StatusOK, toTransactionJSON(rec, byID, bankText(r)))
+	}))
+}

@@ -742,6 +742,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		Alerts:              parts.alerts,
 		Deferrals:           deferralsDep(parts.deferrals),
 		Banking:             parts.banking,
+		BankFacts:           banks,
 		Matching:            matching,
 		Audit:               al,
 		Auth:                parts.auth,
