@@ -1,0 +1,75 @@
+# Documentation site (ADR-0086): the VitePress project in site/ published to GitHub Pages.
+# Every action is pinned by commit SHA; the version in the trailing comment is the release it names.
+# Pull requests and pushes to work only build the site. Only the deploy job publishes, only from main, and it is the
+# only job with a write scope (pages and id-token). scripts/check-workflow-permissions.sh enforces that (ADR-0086).
+# The repository owner must set Pages "Source" to "GitHub Actions" once; until then the deploy job fails and the build
+# still reports whether the site builds.
+name: pages
+
+on:
+  push:
+    branches: [main, work]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The same toolchain versions as ci.yml (ADR-0008); PNPM_VERSION must equal "packageManager" in site/package.json.
+  NODE_VERSION: 24.19.0 # site/package.json requires Node 24 or newer
+  PNPM_VERSION: 12.21.0
+
+jobs:
+  build:
+    name: build the site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
+      - name: Install dependencies (frozen lockfile)
+        run: make docs-install
+      - name: Build the site (dead links fail the build)
+        run: make docs-build
+      # Only main uploads an artifact; a pull request or a push to work only proves the site builds.
+      - name: Upload the Pages artifact
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/.vitepress/dist
+
+  deploy:
+    name: deploy to GitHub Pages
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

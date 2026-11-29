@@ -1,0 +1,20 @@
+{
+  "name": "ledger-site",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "node scripts/check-shots.mjs && vitepress build",
+    "preview": "vitepress preview",
+    "screenshots": "node scripts/screenshots.mjs"
+  },
+  "devDependencies": {
+    "sharp": "0.35.5",
+    "vitepress": "1.6.4"
+  }
+}

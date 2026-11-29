@@ -1,0 +1,222 @@
+// Regenerates the documentation screenshots (site/public/screenshots) from the real ledger binary.
+//
+// It reuses the offline end-to-end harness (web/e2e/journey-server.mjs): the real binary with its embedded UI, a throwaway
+// database, and a simulated Enable Banking API on loopback. Every figure, name and identifier is invented; no real bank,
+// credential or personal data is involved, and nothing leaves the machine.
+//
+// Usage (from the repository root, after `make build-full` and `cd web && pnpm exec playwright install chromium`):
+//   node site/scripts/screenshots.mjs [path to the ledger binary]      or: make docs-screenshots
+//
+// Output: <name>-light.webp and <name>-dark.webp for each desktop screen (1100 px wide at 2x, clipped to the content height), and month-mobile and sign-in-mobile in light and dark (390 px wide at 2x).
+import { spawn } from 'node:child_process'
+import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const root = resolve(here, '../..')
+// Captured into a staging directory and swapped in only when every screen succeeded, so a failed run keeps the old images.
+const final = join(root, 'site/public/screenshots')
+const out = final + '.new'
+const bin = resolve(process.argv[2] ?? join(root, 'bin/ledger'))
+// Playwright and its browser come from web/ (the one toolchain the repository pins); sharp comes from site/.
+const webRequire = createRequire(join(root, 'web/package.json'))
+// @playwright/test is CommonJS: its exports arrive on the default of the namespace.
+const playwright = await import(pathToFileURL(webRequire.resolve('@playwright/test')).href)
+const { chromium, expect } = playwright.default ?? playwright
+const { default: sharp } = await import('sharp')
+const axeModule = await import(pathToFileURL(webRequire.resolve('@axe-core/playwright')).href)
+const AxeBuilder = axeModule.default?.default ?? axeModule.default ?? axeModule.AxeBuilder
+// The same WCAG tags the accessibility checks enforce (web/e2e/accessibility.spec.ts).
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
+const violations = []
+const { JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } = await import(pathToFileURL(join(root, 'web/e2e/journey-data.mjs')).href)
+
+// Its own ports, clear of every port playwright.config.ts uses (18080-18111). The management listener is the ledger port + 10.
+const LEDGER_PORT = 18121
+const BANK_PORT = 18122
+const base = 'http://127.0.0.1:' + LEDGER_PORT
+const d = journeyDates()
+
+const server = spawn('node', [join(root, 'web/e2e/journey-server.mjs'), bin], {
+  env: { ...process.env, JOURNEY_LEDGER_PORT: String(LEDGER_PORT), JOURNEY_BANK_PORT: String(BANK_PORT) },
+  stdio: 'inherit',
+})
+let stopping = false
+const stop = () => {
+  stopping = true
+  server.kill('SIGTERM')
+}
+process.on('SIGINT', stop)
+process.on('SIGTERM', stop)
+server.on('exit', (code) => {
+  if (!stopping) {
+    console.error('the journey server exited early with code', code)
+    process.exit(1)
+  }
+})
+
+async function waitFor(url) {
+  for (let i = 0; i < 150; i++) {
+    try {
+      if ((await fetch(url)).ok) return
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 200))
+  }
+  throw new Error('timed out waiting for ' + url)
+}
+
+// Each screen names something only loaded data shows, so a skeleton or an error screen is never captured.
+// main: the locator that must be visible; wait: 'networkidle' lets the queries settle first.
+const screens = [
+  { name: 'sign-in', path: '/sign-in', signedOut: true, ready: (p) => p.getByRole('button', { name: 'Sign in' }) },
+  // The month and the outlook look at the next month: its occurrences are upcoming whatever day the script runs, and one is paid (see seed()).
+  // clipTo: the capture ends above this element (a clean boundary for the phone image).
+  { name: 'month', path: '/month?month=' + d.nextMonth, ready: (p) => p.getByRole('main').getByText('Streaming service').first(), clipTo: (p) => p.getByRole('heading', { name: 'Occurrences' }), clipOnlyMobile: true },
+  { name: 'month-past', path: '/month?month=' + d.prevMonth, ready: (p) => p.getByRole('main').getByText('Rent').first() },
+  { name: 'outlook', path: '/outlook?through=' + d.nextMonth, ready: (p) => p.getByRole('main').getByTestId(/^account-/).first() },
+  { name: 'matches', path: '/matches', ready: (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first() },
+  { name: 'commitments', path: '/commitments', ready: (p) => p.getByRole('main').getByText('Rent').first() },
+  { name: 'commitment-new', path: '/commitments/new', ready: (p) => p.getByLabel('Name', { exact: true }) },
+  { name: 'accounts', path: '/accounts', ready: (p) => p.getByRole('main').getByRole('article').first() },
+  { name: 'transactions', path: '/transactions', ready: (p) => p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1) },
+  { name: 'connections', path: '/connections', ready: (p) => p.getByRole('article', { name: 'Example Bank' }) },
+  { name: 'merchants', path: '/merchants', ready: (p) => p.getByRole('main').getByRole('heading').first() },
+  { name: 'organisation', path: '/organisation', ready: (p) => p.getByRole('main').getByRole('heading').first() },
+  { name: 'rates', path: '/rates', ready: (p) => p.getByRole('main').getByRole('heading').first() },
+  { name: 'settings', path: '/admin/settings', ready: (p) => p.getByRole('list', { name: 'Settings groups' }).getByRole('link').first() },
+  { name: 'suggestions', path: '/suggestions', ready: (p) => p.getByRole('heading', { name: 'Suggestions and alerts' }) },
+  { name: 'rules', path: '/admin/rules', ready: (p) => p.getByRole('main').getByRole('heading').first() },
+  { name: 'security', path: '/account/security', ready: (p) => p.getByRole('main').getByRole('heading').first() },
+]
+const desktop = { width: 1100, height: 800 }
+const mobile = { width: 390, height: 844 }
+
+// Seeds the same data the accessibility checks use: connect the simulated bank, fetch its account, record two
+// commitments and run matching. The rent is confirmed automatically; the two identical hosting payments stay ambiguous.
+async function seed(page) {
+  await page.goto(base + '/')
+  await page.getByLabel('Username').fill(JOURNEY_USER)
+  await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/\/month/)
+  await page.goto(base + '/connections')
+  await page.getByRole('button', { name: 'Connect a bank' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Connect a bank' })
+  await dialog.getByLabel('Country of the bank').fill('FI')
+  await page.keyboard.press('Enter')
+  await dialog.getByLabel('Bank', { exact: true }).selectOption('Example Bank')
+  await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Example Bank is connected' })).toBeVisible()
+  await page.getByRole('button', { name: 'Fetch accounts now' }).click()
+  await expect(page.getByText('Fetched 1 account(s).')).toBeVisible()
+  const session = await (await page.request.get(base + '/api/v1/auth/session')).json()
+  const headers = { 'X-CSRF-Token': session.csrf_token }
+  const make = async (data) => {
+    const res = await page.request.post(base + '/api/v1/commitments', { headers, data })
+    if (res.status() !== 201) throw new Error('commitment not created: ' + res.status() + ' ' + (await res.text()))
+    return res.json()
+  }
+  await make({ name: 'Rent', kind: 'service', amount: { amount: '800.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 2 }, start_date: d.day(1), end_date: d.day(28) })
+  await make({ name: 'Server hosting', kind: 'server', amount: { amount: '20.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 12 }, start_date: d.day(1), end_date: d.day(28) })
+  // Commitments for the next month, so the month and the outlook show upcoming amounts and one paid occurrence on any day.
+  // (An occurrence that falls due before its commitment is recorded is "not recorded", so overdue rows cannot be seeded.)
+  const next = d.nextMonth
+  const nextDay = (n) => next + '-' + String(n).padStart(2, '0')
+  const sched = (day) => ({ version: 1, frequency: 'monthly', interval: 1, day })
+  const domainCommitment = await make({ name: 'Domain renewal', kind: 'domain', amount: { amount: '15.00', currency: 'EUR' }, schedule: sched(5), start_date: nextDay(1), end_date: nextDay(28) })
+  await make({ name: 'Streaming service', kind: 'subscription', amount: { amount: '12.99', currency: 'EUR' }, schedule: sched(20), start_date: nextDay(1), end_date: nextDay(28) })
+  await make({ name: 'Backup storage', kind: 'service', amount: { amount: '9.50', currency: 'EUR' }, schedule: sched(24), start_date: nextDay(1), end_date: nextDay(28) })
+  const occ = await (await page.request.get(base + '/api/v1/occurrences?month=' + next + '&limit=200')).json()
+  const domain = occ.items.find((o) => o.commitment_id === domainCommitment.id)
+  if (!domain) throw new Error('the Domain renewal occurrence was not found for ' + next)
+  const paid = await page.request.post(base + '/api/v1/occurrences/' + domain.id + '/manual-payments', {
+    headers,
+    data: { amount: { amount: '15.00', currency: 'EUR' }, paid_on: new Date().toISOString().slice(0, 10), note: 'Paid by card, recorded by hand' },
+  })
+  if (paid.status() !== 201) throw new Error('manual payment not recorded: ' + paid.status() + ' ' + (await paid.text()))
+  const run = await page.request.post(base + '/api/v1/payment-matching/runs', { headers })
+  if (run.status() !== 200) throw new Error('matching run failed: ' + run.status())
+}
+
+async function optimise(png, file) {
+  // Lossy WebP at this quality keeps UI text crisp and is roughly a tenth of the PNG size.
+  await sharp(png).webp({ quality: 82, effort: 6 }).toFile(file)
+}
+
+// Chromium's --single-process mode (PLAYWRIGHT_SINGLE_PROCESS=1, which the shared build host sets, see web/e2e/fixtures.ts)
+// dies when its first browser context closes, so every context gets a browser of its own.
+const launch = () => chromium.launch({ args: process.env.PLAYWRIGHT_SINGLE_PROCESS === '1' ? ['--single-process'] : [] })
+
+async function capture(theme, viewport, suffix, list) {
+  const browser = await launch()
+  // reducedMotion and a fixed locale and zone keep animations and date formatting identical between runs.
+  const context = await browser.newContext({ viewport, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 2 })
+  await context.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+  const page = await context.newPage()
+  let signedIn = false
+  for (const s of list) {
+    if (!s.signedOut && !signedIn) {
+      await page.goto(base + '/')
+      await page.getByLabel('Username').fill(JOURNEY_USER)
+      await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+      await page.getByRole('button', { name: 'Sign in' }).click()
+      await expect(page).toHaveURL(/\/month/)
+      signedIn = true
+    }
+    if (s.signedOut && signedIn) {
+      await context.clearCookies()
+      signedIn = false
+    }
+    await page.goto(base + s.path)
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await page.waitForLoadState('networkidle')
+    await expect(s.ready(page), s.name + ' holds its data').toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    // Audit what is about to be published: a screenshot of a screen with an accessibility violation is not captured silently.
+    const audit = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
+    for (const v of audit.violations) violations.push(s.name + suffix + ' (' + theme + '): ' + v.id + ' (' + v.impact + '): ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | '))
+    // Clip to the content: the page's last element, or the top of s.clipTo (phone image of the month), so no blank margin is published.
+    let bottom = await page.evaluate(() => Math.max(...[...document.querySelectorAll('main > *, main')].map((e) => e.getBoundingClientRect().bottom)) + scrollY)
+    if (s.clipTo && (!s.clipOnlyMobile || viewport.width < 600)) bottom = (await s.clipTo(page).boundingBox()).y - 32
+    const height = Math.round(Math.min(Math.max(bottom + 24, 320), 1400))
+    const png = await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', fullPage: true, clip: { x: 0, y: 0, width: viewport.width, height } })
+    await optimise(png, join(out, s.name + suffix + '-' + theme + '.webp'))
+    console.log('captured', s.name + suffix, theme)
+  }
+  await context.close()
+  await browser.close().catch(() => {})
+}
+
+let code = 0
+try {
+  await waitFor(base + '/')
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  const seedBrowser = await launch()
+  await seed(await (await seedBrowser.newContext({ viewport: desktop })).newPage())
+  await seedBrowser.close().catch(() => {})
+  for (const theme of ['light', 'dark']) {
+    await capture(theme, desktop, '', screens)
+    await capture(theme, mobile, '-mobile', screens.filter((s) => s.name === 'month' || s.name === 'sign-in'))
+  }
+  if (violations.length) throw new Error('axe violations on the captured screens:\n  ' + violations.join('\n  '))
+  rmSync(final, { recursive: true, force: true })
+  renameSync(out, final)
+  const files = readdirSync(final)
+  const bytes = files.reduce((n, f) => n + statSync(join(final, f)).size, 0)
+  console.log(files.length + ' images, ' + Math.round(bytes / 1024) + ' KiB in total')
+} catch (e) {
+  console.error(e)
+  code = 1
+} finally {
+  rmSync(out, { recursive: true, force: true })
+  // Let the journey server stop its ledger process and the simulated bank before this script ends.
+  const exited = new Promise((resolve) => server.once('exit', resolve))
+  stop()
+  await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))])
+}
+process.exit(code)

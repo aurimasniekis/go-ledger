@@ -44,6 +44,10 @@ time. GoReleaser sets it from the tag without the leading `v` (tag `v0.1.0` repo
 - `make release-dry-run`: snapshot build without publishing (needs `syft` on PATH and, for images, a Docker daemon).
 - `make workflow-policy`: the workflow permission policy (part of `make check`).
 
+## The documentation site
+
+The site in `site/` is built by `.github/workflows/pages.yml` on every pull request and push to `work` or `main`, and deployed to GitHub Pages from `main` only ([ADR-0086](decisions/0086-documentation-site.md)). The repository owner must set Pages "Source" to "GitHub Actions" once. `make docs-build` builds it locally; `make docs-screenshots` regenerates its images.
+
 ## Not covered here
 
 The Terraform provider is released from its own repository with its own workflow and signing key.
