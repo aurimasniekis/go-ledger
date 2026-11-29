@@ -49,6 +49,11 @@ const (
 	// may be a URL with a token in it.
 	SettingsUpdated Action = "settings.updated"
 	SettingsReset   Action = "settings.reset"
+	// DecisionProviderUpdated and DecisionTaskUpdated are SettingsUpdated for
+	// the keyed decision objects (ADR-0066 points 8 and 20, task S8): the same
+	// details (group, fields), never a value. A reset is SettingsReset.
+	DecisionProviderUpdated Action = "decision_provider.updated"
+	DecisionTaskUpdated     Action = "decision_task.updated"
 	// SettingsShown is "ledger settings show" on the host: the stored layer
 	// was read. The target is the group, or "*" for every group. Details:
 	// group. Never a value.
@@ -295,6 +300,8 @@ var Definitions = map[Action][]Field{
 	ReportingTimezoneChanged:  {f("from"), f("to")},
 	SettingsUpdated:           {f("group"), f("fields")},
 	SettingsReset:             {f("group"), f("fields")},
+	DecisionProviderUpdated:   {f("group"), f("fields")},
+	DecisionTaskUpdated:       {f("group"), f("fields")},
 	SettingsShown:             {f("group")},
 	IntegrationSecretSet:      {f("owner_type", "setting_group", "decision_provider", "bank_application"), f("owner"), f("secret")},
 	IntegrationSecretCleared:  {f("owner_type", "setting_group", "decision_provider", "bank_application"), f("owner"), f("secret")},

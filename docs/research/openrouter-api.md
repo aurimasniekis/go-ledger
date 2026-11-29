@@ -54,6 +54,7 @@ Each fact is marked **V** (stated by the cited page) or **U** (not stated: the a
 | V. `Retry-After` is sent on 429, on 503 and on 402 when `metadata.limit_source` is `openrouter_in_flight_budget`. A 402 without it is not a wait-and-retry case. Example: `Retry-After: 60`. | https://openrouter.ai/docs/api-reference/errors |
 | V. A 429 may come from OpenRouter (free-model, burst or DDoS limits) or from the upstream provider (`metadata.provider_code`); `Retry-After` is sent only when every attempted provider returned a hint. Retry with exponential backoff. | https://openrouter.ai/docs/api-reference/limits |
 | V. OpenRouter-generated 429s carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`; successful inference responses carry no `X-RateLimit-*` headers. The adapter uses `Retry-After` only. | https://openrouter.ai/docs/api-reference/limits |
+| V. By default a bring-your-own-key (BYOK) key follows the same ZDR rules as OpenRouter credits. An operator may declare ZDR on a key whose provider agreement includes it, and ZDR enforcement then lets requests through that key even where the shared endpoint retains prompts. A private endpoint with no declaration is treated as retaining data, so it is not eligible for ZDR-required requests. OpenRouter routes on the declaration but does not verify the upstream's contract, an explicit OpenRouter data-policy override takes precedence over it, and ZDR covers inference routing only (not plugins or tools such as web search). The page does not mention `data_collection` for BYOK, so for that field the behaviour is still unconfirmed. | https://openrouter.ai/docs/features/zdr |
 | V. Paid models have no platform request cap; `:free` model variants are limited (20 per minute, 50 or 1000 per day). | same |
 
 ## Policy fields Ledger sends (decision D13)
@@ -72,6 +73,5 @@ Only what the decision layer's request holds: the task's fixed instruction, the 
 4. Maximum request or response sizes: the adapter caps the response body at 1 MiB and the output at the layer's 16 KiB.
 5. Whether strict `pattern`, `minimum`, `maximum`, `uniqueItems` and `maxItems` in a JSON schema are honoured by every endpoint: unknown. `require_parameters` routes only to endpoints supporting `response_format`, and the answer is validated again regardless.
 6. How the `only` slugs relate to the provider names a person sees in the account's privacy settings.
-7. Whether ZDR/`data_collection` hold for a bring-your-own-key setup: not covered.
-8. The `message.content` of a structured answer may be wrapped in a code fence by some endpoints: not documented; the adapter does not repair it, the layer rejects it.
-9. Whether a key limit or credit exhaustion (402 without `Retry-After`) clears by itself: treated as `rejected`.
+7. The `message.content` of a structured answer may be wrapped in a code fence by some endpoints: not documented; the adapter does not repair it, the layer rejects it.
+8. Whether a key limit or credit exhaustion (402 without `Retry-After`) clears by itself: treated as `rejected`.
