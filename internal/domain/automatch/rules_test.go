@@ -1,6 +1,8 @@
 package automatch
 
 import (
+	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -114,8 +116,10 @@ func TestRuleSuggestionsConfirmOnlyThroughAConfirmingRule(t *testing.T) {
 	if plan := Plan(snap("plain", rule(t, "plain", netflixRule, false, 1))); len(plan) != 0 {
 		t.Errorf("non-confirming rule: %q", kinds(plan))
 	}
-	if plan := Plan(snap("", rule(t, "other", netflixRule, true, 1))); len(plan) != 0 {
-		t.Errorf("the rule that made it is gone: %q", kinds(plan))
+	// A deleted rule leaves no rule id: the suggestion is unattributed and
+	// the built-in rule applies to it (see TestSuggestionOfADeletedRuleIsUnattributed).
+	if a := only(t, Plan(snap("", rule(t, "other", netflixRule, true, 1)))); a.Kind != ActionConfirm {
+		t.Errorf("unattributed suggestion: %+v", a)
 	}
 	if plan := Plan(snap("sure")); len(plan) != 0 {
 		t.Errorf("its rule is no longer active: %q", kinds(plan))
@@ -150,7 +154,7 @@ func TestRuleSuggestionsDropWhenStale(t *testing.T) {
 
 	// An evaluation error also keeps them.
 	snap.Rules = []rules.Compiled{rule(t, "r1", "decimal_cmp(tx.description, '1') == 0", false, 1)}
-	r := planFull(snap)
+	r := planFull(context.Background(), snap)
 	if r.ruleErrors == 0 || len(r.actions) != 0 {
 		t.Fatalf("evaluation error: %+v", r)
 	}
@@ -162,7 +166,7 @@ func TestRuleCandidatesCountAsAmbiguity(t *testing.T) {
 	tx := described(booked("t1", "-12.99", "2026-10-01", ""), "NETFLIX", "Netflix")
 	snap := Snapshot{
 		Transactions: []Transaction{tx},
-		Occurrences:  []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01"), occ("o2", "Streaming extra", "30.00", "2026-10-15")},
+		Occurrences:  []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01"), occ("o2", "Streaming extra", "30.00", "2026-10-13")},
 	}
 	if a := only(t, Plan(snap)); a.Kind != ActionConfirm || a.OccurrenceID != "o1" {
 		t.Fatalf("without the rule: %+v", a)
@@ -230,8 +234,123 @@ func TestRuleEligibility(t *testing.T) {
 			t.Errorf("%s: %q", name, kinds(plan))
 		}
 	}
-	edge := booked("t4", "-14.00", "2026-10-15", "") // 14 days
+	// The window is strict: 13 days is asked about, 14 days is not.
+	edge := booked("t4", "-14.00", "2026-10-14", "") // 13 days
 	if a := only(t, Plan(Snapshot{Transactions: []Transaction{edge}, Occurrences: []Occurrence{o}, Rules: r})); a.Kind != ActionSuggest {
-		t.Errorf("at the window edge: %+v", a)
+		t.Errorf("13 days from the due date: %+v", a)
+	}
+	past := booked("t5", "-14.00", "2026-10-15", "") // 14 days
+	if plan := Plan(Snapshot{Transactions: []Transaction{past}, Occurrences: []Occurrence{o}, Rules: r}); len(plan) != 0 {
+		t.Errorf("14 days from the due date is outside RuleWindowDays: %q", kinds(plan))
+	}
+	early := booked("t6", "-14.00", "2026-09-18", "") // 13 days before
+	if a := only(t, Plan(Snapshot{Transactions: []Transaction{early}, Occurrences: []Occurrence{o}, Rules: r})); a.Kind != ActionSuggest {
+		t.Errorf("13 days before the due date: %+v", a)
+	}
+}
+
+// The budget is a real bound: with more pairs than RuleBudget the run stops
+// evaluating, so exactly RuleBudget evaluations decide candidates, and the
+// rest are left alone.
+func TestRuleBudgetStopsTheRun(t *testing.T) {
+	const side = 320 // 320 * 320 pairs is more than RuleBudget
+	snap := Snapshot{Rules: []rules.Compiled{rule(t, "r1", "true", false, 1)}}
+	for i := range side {
+		snap.Transactions = append(snap.Transactions, booked(fmt.Sprintf("t%04d", i), "-50.00", "2026-10-01", ""))
+		snap.Occurrences = append(snap.Occurrences, occ(fmt.Sprintf("o%04d", i), "Streaming", "12.99", "2026-10-01"))
+	}
+	r := planFull(context.Background(), snap)
+	if !r.ruleBudget || r.candidates != RuleBudget {
+		t.Fatalf("budget reached %v, candidates %d, want %d", r.ruleBudget, r.candidates, RuleBudget)
+	}
+}
+
+// A run whose context ended stops evaluating rules between evaluations and
+// treats it like the budget.
+func TestRuleRunStopsWhenTheContextEnds(t *testing.T) {
+	tx := described(booked("t1", "-19.90", "2026-10-13", ""), "NETFLIX", "Netflix")
+	snap := Snapshot{Transactions: []Transaction{tx}, Occurrences: []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01")},
+		Rules: []rules.Compiled{rule(t, "r1", netflixRule, false, 1)}}
+	if r := planFull(context.Background(), snap); r.ruleBudget || r.candidates != 1 {
+		t.Fatalf("live context: %+v", r)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r := planFull(ctx, snap)
+	if !r.ruleBudget || r.candidates != 0 || len(r.actions) != 0 {
+		t.Fatalf("cancelled context: %+v", r)
+	}
+}
+
+// A pair a rule could not judge is only suggested, never confirmed, with the
+// code rules_incomplete: the rule might have made it ambiguous.
+func TestIncompleteRulesOnlySuggest(t *testing.T) {
+	tx := booked("t1", "-12.99", "2026-10-01", "")
+	snap := Snapshot{Transactions: []Transaction{tx}, Occurrences: []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01")}}
+	if a := only(t, Plan(snap)); a.Kind != ActionConfirm {
+		t.Fatalf("without rules: %+v", a)
+	}
+	failing := rule(t, "r1", "decimal_cmp(tx.description, '1') == 0", false, 1)
+	cases := map[string]Snapshot{
+		"evaluation error": {Rules: []rules.Compiled{failing}},
+		"skipped rule":     {RulesIncomplete: true},
+	}
+	for name, extra := range cases {
+		s := snap
+		s.Rules, s.RulesIncomplete = extra.Rules, extra.RulesIncomplete
+		a := only(t, Plan(s))
+		if a.Kind != ActionSuggest || !strings.Contains(a.Reason, "rules_incomplete") {
+			t.Errorf("%s: %+v", name, a)
+		}
+	}
+	// A stopped run does the same for the pairs it did not reach.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s := snap
+	s.Rules = []rules.Compiled{rule(t, "r2", "true", false, 1)}
+	if a := only(t, planFull(ctx, s).actions); a.Kind != ActionSuggest || !strings.Contains(a.Reason, "rules_incomplete") {
+		t.Errorf("stopped run: %+v", a)
+	}
+	// A pair outside the rule window is unaffected by a failing rule.
+	far := booked("t2", "-12.99", "2026-10-01", "")
+	s = Snapshot{Transactions: []Transaction{far}, Occurrences: []Occurrence{occ("o2", "Gym", "12.99", "2026-10-01")}, Rules: []rules.Compiled{failing}}
+	s.Transactions[0].Date = tx.Date
+	if a := only(t, Plan(s)); a.Kind != ActionSuggest {
+		t.Errorf("failing rule on an eligible pair: %+v", a)
+	}
+}
+
+// One rule that always fails keeps only its own suggestions: another rule's
+// stale suggestion is still dropped.
+func TestFailingRuleDoesNotKeepOtherRulesSuggestions(t *testing.T) {
+	tx := described(booked("t1", "-19.90", "2026-10-13", ""), "NETFLIX", "Netflix")
+	own := func(id, ruleID string) Existing {
+		return Existing{ID: id, TransactionID: "t1", OccurrenceID: "o1", State: matches.StateSuggested, Origin: matches.OriginAutoRule, Version: 3, BySystem: true, ViaRule: true, RuleID: ruleID}
+	}
+	snap := Snapshot{Transactions: []Transaction{tx}, Occurrences: []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01")},
+		Rules: []rules.Compiled{rule(t, "r1", "tx.currency != occ.currency", false, 1), rule(t, "r2", "decimal_cmp(tx.description, '1') == 0", false, 2)}}
+	snap.Matches = []Existing{own("m1", "r1")}
+	if a := only(t, Plan(snap)); a.Kind != ActionDrop || a.MatchID != "m1" {
+		t.Fatalf("r1 no longer matches and r1 evaluated fine: %+v", a)
+	}
+	snap.Matches = []Existing{own("m2", "r2")}
+	if plan := Plan(snap); len(plan) != 0 {
+		t.Fatalf("r2 failed: its suggestion is kept: %q", kinds(plan))
+	}
+}
+
+// A suggestion whose rule was deleted (no rule id) is unattributed: the
+// built-in rule applies, so it can be confirmed, or dropped when stale.
+func TestSuggestionOfADeletedRuleIsUnattributed(t *testing.T) {
+	gone := Existing{ID: "m1", TransactionID: "t1", OccurrenceID: "o1", State: matches.StateSuggested, Origin: matches.OriginAutoRule, Version: 2, BySystem: true, ViaRule: true}
+	snap := Snapshot{Transactions: []Transaction{booked("t1", "-12.99", "2026-10-01", "")}, Occurrences: []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01")},
+		Matches: []Existing{gone}}
+	if a := only(t, Plan(snap)); a.Kind != ActionConfirm || a.MatchID != "m1" {
+		t.Fatalf("built-in rule passes: %+v", a)
+	}
+	snap.Transactions = []Transaction{booked("t1", "-12.99", "2026-11-20", "")}
+	snap.RulesIncomplete = true // would keep a loaded rule's suggestion
+	if a := only(t, Plan(snap)); a.Kind != ActionDrop || a.MatchID != "m1" {
+		t.Fatalf("stale: %+v", a)
 	}
 }

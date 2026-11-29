@@ -137,10 +137,10 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 		}
 		snap.RulesIncomplete = skipped > 0
 	}
-	pr := planFull(snap)
+	pr := planFull(ctx, snap)
 	if pr.ruleErrors > 0 || pr.ruleBudget || snap.RulesIncomplete {
-		e.log.Warn("matching rules were not all evaluated; suggestions made by rules are kept", "rules", len(snap.Rules), "skipped_rules", snap.RulesIncomplete,
-			"evaluation_errors", pr.ruleErrors, "budget_reached", pr.ruleBudget)
+		e.log.Warn("matching rules were not all evaluated; nothing is confirmed for the pairs they could not judge", "rules", len(snap.Rules), "skipped_rules", snap.RulesIncomplete,
+			"evaluation_errors", pr.ruleErrors, "stopped_early", pr.ruleBudget)
 	}
 	actions := pr.actions
 	res := Result{Candidates: pr.candidates}
@@ -228,7 +228,7 @@ func refusalCode(err error) string {
 		{matches.ErrNotCountable, "not_countable"}, {matches.ErrNotDebit, "not_debit"}, {matches.ErrCurrency, "currency"},
 		{matches.ErrOverAllocated, "over_allocated"}, {matches.ErrOverpaid, "overpaid"}, {matches.ErrScale, "scale"},
 		{matches.ErrAutoNotOneToOne, "not_one_to_one"}, {matches.ErrAutoAmount, "amount_outside_tolerance"}, {matches.ErrAutoDate, "date_outside_window"},
-		{matches.ErrAutoModel, "model_suggestion"}, {matches.ErrDuplicate, "duplicate"}, {matches.ErrActorOrigin, "actor_origin"},
+		{matches.ErrAutoModel, "model_suggestion"}, {matches.ErrAutoRule, "rule_not_confirming"}, {matches.ErrDuplicate, "duplicate"}, {matches.ErrActorOrigin, "actor_origin"},
 		{matches.ErrActorOverpayment, "actor_overpayment"}, {matches.ErrActorCorrect, "actor_correct"}, {matches.ErrActorUndo, "actor_undo"},
 		{matches.ErrTransition, "transition"}, {matches.ErrTransactionNotFound, "transaction_not_found"}, {matches.ErrOccurrenceNotFound, "occurrence_not_found"},
 	}
@@ -250,7 +250,7 @@ func refused(err error) bool {
 	}
 	for _, rule := range []error{matches.ErrNotCountable, matches.ErrNotDebit, matches.ErrCurrency, matches.ErrOverAllocated, matches.ErrOverpaid,
 		matches.ErrScale, matches.ErrAutoNotOneToOne, matches.ErrAutoAmount, matches.ErrAutoDate, matches.ErrActorOrigin, matches.ErrActorOverpayment, matches.ErrActorCorrect,
-		matches.ErrActorUndo, matches.ErrAutoModel, matches.ErrDuplicate, matches.ErrTransition, matches.ErrTransactionNotFound, matches.ErrOccurrenceNotFound} {
+		matches.ErrActorUndo, matches.ErrAutoModel, matches.ErrAutoRule, matches.ErrDuplicate, matches.ErrTransition, matches.ErrTransactionNotFound, matches.ErrOccurrenceNotFound} {
 		if errors.Is(err, rule) {
 			return true
 		}

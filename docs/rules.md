@@ -12,7 +12,7 @@ those same checks. A description is never proof of a payment. Ambiguous matches 
 ## Writing a rule
 
 An expression is true or false for one *pair*: a transaction `tx` and an open commitment occurrence `occ`. Ledger asks
-about every pair of an outgoing transaction and an open occurrence in the same currency whose dates are within 14 days of
+about every pair of an outgoing transaction and an open occurrence in the same currency whose dates are fewer than 14 days (at most 13) from
 each other, so a rule should usually say something about the occurrence too.
 
 | Variable | Members |
@@ -26,7 +26,8 @@ Floating-point numbers are refused.
 Allowed: `and`, `or`, `not`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `%`, `contains`, `startsWith`, `endsWith`, `in [...]`,
 `matches '<pattern>'` (a literal RE2 pattern of at most 200 bytes), `a ? b : c`, and the functions `lowercase(s)`,
 `decimal_cmp(a, b)` and `days_between(from, to)`. Nothing else: no other functions, no loops, no I/O. An expression is at most
-1000 bytes and 200 syntax nodes. A rule is checked when you save it; the error names the line and column.
+1000 bytes and 200 syntax nodes. A `matches` pattern may not repeat more than 50 times (`{n}`, `{n,m}`) and must stay under
+1000 compiled instructions once repeats are expanded. A rule is checked when you save it; the error names the line and column.
 
 Examples:
 
@@ -46,8 +47,12 @@ Try an expression without saving it: `POST /api/v1/rules/evaluate` with the expr
   safeguard passes (for example when a pending transaction books).
 - A match a rule offers also counts as a candidate for ambiguity: if a payment could belong to two occurrences, neither is
   confirmed automatically.
-- Disabling, archiving or deleting the rule drops the suggestions it made at the next matching run. A suggestion you
-  touched is never dropped.
+- Disabling or archiving the rule drops the suggestions it made at the next matching run. Deleting it leaves them
+  unattributed: the built-in checks then decide, so one can be confirmed when every safeguard passes and is dropped when
+  it is no longer a candidate. A suggestion you touched is never dropped.
+- A run spends at most 100 000 rule evaluations and 10 seconds on rules. When a rule fails on a pair, is skipped (it no
+  longer compiles) or the run stops before reaching a pair, that pair is only suggested (failed safeguard
+  `rules_incomplete`), never confirmed, and the suggestions of that rule are kept.
 - Rules run in ascending `priority` (default 100), then by ID.
 
 ## Managing rules

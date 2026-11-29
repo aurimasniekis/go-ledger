@@ -606,6 +606,11 @@ func (s *Store) Create(ctx context.Context, actor audit.Actor, n matches.New) (m
 			if err := matches.CheckAutoPlanned(t, others, n.Amount, o, tol, planned); err != nil {
 				return err
 			}
+			if n.RuleID != "" {
+				if err := checkRuleConfirming(ctx, tx, n.RuleID); err != nil {
+					return err
+				}
+			}
 		}
 		if n.State == matches.StateConfirmed {
 			if err := s.checkConfirm(ctx, tx, t, o, n.Amount, "", n.AllowOverpayment); err != nil {
@@ -640,7 +645,7 @@ func (s *Store) Create(ctx context.Context, actor audit.Actor, n matches.New) (m
 		if n.RuleID != "" {
 			// Record which rule made the match. A rule deleted since the
 			// snapshot leaves no link: the match is then an ordinary
-			// suggestion that the engine drops as stale.
+			// suggestion that the built-in rule decides.
 			if _, err := tx.ExecContext(ctx, "INSERT INTO payment_match_rules (match_id, rule_id) SELECT ?, id FROM matching_rules WHERE id = ?", id, n.RuleID); err != nil {
 				return fmt.Errorf("matches: create: link rule: %w", err)
 			}
@@ -762,6 +767,23 @@ func refuseUndo(ctx context.Context, tx *sql.Tx, m matches.Match) error {
 // amount.
 func (s *Store) Confirm(ctx context.Context, actor audit.Actor, id string, expected int64, allow bool, reason *string) (matches.Change, error) {
 	return s.confirm(ctx, actor, id, expected, allow, reason)
+}
+
+// checkRuleConfirming refuses an automatic confirmation for a rule that is
+// gone, archived, disabled or not marked as confirming right now.
+func checkRuleConfirming(ctx context.Context, tx *sql.Tx, ruleID string) error {
+	var confirming, enabled, archived int
+	err := tx.QueryRowContext(ctx, "SELECT confirming, enabled, archived_at IS NOT NULL FROM matching_rules WHERE id = ?", ruleID).Scan(&confirming, &enabled, &archived)
+	if errors.Is(err, sql.ErrNoRows) {
+		return matches.ErrAutoRule
+	}
+	if err != nil {
+		return err
+	}
+	if confirming == 0 || enabled == 0 || archived != 0 {
+		return matches.ErrAutoRule
+	}
+	return nil
 }
 
 // ConfirmAuto confirms one of the matching engine's suggestions as the
@@ -905,6 +927,18 @@ func (s *Store) confirmWith(ctx context.Context, actor audit.Actor, id string, e
 			}
 			if err := matches.CheckAutoPlanned(m.Transaction, others, m.Amount, o, tolerance, planned); err != nil {
 				return err
+			}
+			// A suggestion a rule made is confirmed only while that rule is
+			// still active and confirming, as this transaction reads it
+			// (ADR-0072 point 4), not as the run's snapshot did.
+			var ruleID sql.NullString
+			if err := tx.QueryRowContext(ctx, "SELECT rule_id FROM payment_match_rules WHERE match_id = ?", m.ID).Scan(&ruleID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if ruleID.Valid {
+				if err := checkRuleConfirming(ctx, tx, ruleID.String); err != nil {
+					return err
+				}
 			}
 		}
 		if err := s.checkConfirm(ctx, tx, m.Transaction, o, m.Amount, m.ID, allow); err != nil {

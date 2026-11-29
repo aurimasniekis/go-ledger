@@ -4814,7 +4814,8 @@ paths:
         or breaks the sandbox policy: a boolean over the variables tx and occ (members amount,
         currency, date, status, description, counterparty; commitment, amount, currency, due_date,
         planned_date), the operators and, or, not, comparisons, +, -, %, contains, startsWith, endsWith,
-        matches (a literal pattern of at most 200 bytes) and in, and only the functions lowercase,
+        matches (a literal pattern of at most 200 bytes, with repeat counts of at most 50 and at most
+        1000 compiled instructions) and in, and only the functions lowercase,
         decimal_cmp(a, b) (exact decimal comparison, -1, 0 or 1) and days_between(from, to). Amounts are
         strings: there are no floating-point numbers. No other functions, no loops, no I/O. An expression is
         at most 1000 bytes and 200 syntax nodes.

@@ -143,3 +143,69 @@ func TestFieldsValidate(t *testing.T) {
 		t.Error("NameKey")
 	}
 }
+
+// A pattern's cost is bounded when it is written: Go's regexp is linear in the
+// text, but large nested repeats still cost milliseconds per evaluation. The
+// reviewer's pattern shape (a short pattern that expands to a huge program) is
+// refused with a structured error, and ordinary patterns still compile.
+func TestCompileRefusesCostlyPatterns(t *testing.T) {
+	refused := map[string]string{
+		"nested repeats":      "tx.description matches '((a{50}){50}){50}'",
+		"large repeat":        "tx.description matches 'a{0,100}'",
+		"large minimum":       "tx.description matches '[a-z]{51}'",
+		"large repeat nested": "tx.description matches '(x{1,1000}){1,1000}'",
+		"program too big":     "tx.description matches '(.{50}){30}'",
+		"alternated repeats":  "tx.description matches '(abcdefghijklmnopqrstuvwxyz){50}'",
+	}
+	for name, src := range refused {
+		t.Run(name, func(t *testing.T) {
+			_, err := Compile(src)
+			var ce *CompileError
+			if !errors.As(err, &ce) || ce.Line != 1 {
+				t.Fatalf("Compile(%q) = %v, want a structured CompileError", src, err)
+			}
+			if strings.Contains(ce.Message, "aaa") {
+				t.Errorf("the message echoes the pattern: %q", ce.Message)
+			}
+		})
+	}
+	for _, src := range []string{
+		"tx.description matches '^[A-Z]{3}[0-9]{1,20}$'",
+		"tx.description matches 'a{50}'",
+		"lowercase(tx.description) matches '(netflix|spotify)[.]com'",
+	} {
+		if _, err := Compile(src); err != nil {
+			t.Errorf("Compile(%q): %v", src, err)
+		}
+	}
+}
+
+// Whatever an evaluation fails on, its error is one of a few fixed messages:
+// bank text never comes back in it.
+func TestEvaluationErrorsDoNotEchoInput(t *testing.T) {
+	const secret = "SECRET-IBAN-LT123"
+	for _, src := range []string{
+		"decimal_cmp(tx.description, tx.amount) == 0",
+		"decimal_cmp(tx.amount, tx.counterparty) == 0",
+		"days_between(tx.description, tx.date) == 0",
+		"days_between(tx.date, tx.counterparty) == 0",
+	} {
+		p, err := Compile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := sample()
+		in.Tx.Description, in.Tx.Counterparty = secret, secret
+		_, err = p.Match(in)
+		if err == nil {
+			t.Fatalf("%s: want an evaluation error", src)
+		}
+		if strings.Contains(err.Error(), "SECRET") || strings.Contains(err.Error(), "LT123") {
+			t.Errorf("%s: the evaluation error echoes bank text: %v", src, err)
+		}
+	}
+	// sanitise gives a fixed text for an error it does not know.
+	if got := sanitise(errors.New("boom " + secret)); got != "an expression error" {
+		t.Errorf("sanitise = %q", got)
+	}
+}

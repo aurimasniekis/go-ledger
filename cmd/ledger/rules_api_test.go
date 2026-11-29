@@ -382,3 +382,65 @@ func TestRulesSuggestThroughTheEngineAPI(t *testing.T) {
 		t.Errorf("the dropped suggestion is still open")
 	}
 }
+
+// Unarchiving needs the current version like every other write: a stale
+// If-Match is a version conflict, not a silent unarchive.
+func TestRulesAPIUnarchiveVersionConflict(t *testing.T) {
+	f := newAPIFixture(t)
+	admin := f.admin()
+	code, body := f.ruleCall(t, "POST", "/api/v1/rules", `{"name":"Plain","expression":"true"}`, 0, admin)
+	r := decodeRule(t, code, body, 201)
+	code, body = f.ruleCall(t, "POST", "/api/v1/rules/"+r.ID+"/archive", "", r.Version, admin)
+	archived := decodeRule(t, code, body, 200)
+	if code, body := f.ruleCall(t, "POST", "/api/v1/rules/"+r.ID+"/unarchive", "", archived.Version-1, admin); code != 409 || errCodeOf(body) != "version_conflict" {
+		t.Fatalf("stale unarchive: %d %s", code, body)
+	}
+	if code, body := f.ruleCall(t, "POST", "/api/v1/rules/"+r.ID+"/unarchive", "", archived.Version, admin); code != 200 {
+		t.Fatalf("unarchive: %d %s", code, body)
+	}
+}
+
+// A session whose re-authentication window has passed gets
+// reauthentication_required on a sensitive rule write; an ordinary write of
+// the same routes still works, and re-authenticating opens the gate again.
+func TestRulesAPIReauthenticationRequired(t *testing.T) {
+	e := newSignInEnv(t, nil)
+	alice, _ := e.signIn("alice")
+	call := func(method, path, body string, version string) (int, string) {
+		hdr := map[string]string{}
+		if version != "" {
+			hdr = ifMatch(version)
+		}
+		w := e.req(method, path, body, alice, hdr)
+		return w.Code, w.Body.String()
+	}
+	const sure = `{"name":"Sure","expression":"tx.currency == occ.currency","confirming":true}`
+	if code, body := call("POST", "/api/v1/rules", sure, ""); code != 201 {
+		t.Fatalf("recent session: %d %s", code, body)
+	}
+	code, body := call("POST", "/api/v1/rules", `{"name":"Plain","expression":"true"}`, "")
+	if code != 201 {
+		t.Fatalf("plain: %d %s", code, body)
+	}
+	var plain ruleResp
+	if err := json.Unmarshal([]byte(body), &plain); err != nil {
+		t.Fatal(err)
+	}
+
+	e.clock.advance(11 * time.Minute)
+	if code, body := call("POST", "/api/v1/rules", strings.Replace(sure, "Sure", "Sure two", 1), ""); code != 403 || errCodeOf([]byte(body)) != "reauthentication_required" {
+		t.Errorf("stale session, confirming create: %d %s", code, body)
+	}
+	if code, body := call("PATCH", "/api/v1/rules/"+plain.ID, `{"confirming":true}`, "1"); code != 403 || errCodeOf([]byte(body)) != "reauthentication_required" {
+		t.Errorf("stale session, confirming patch: %d %s", code, body)
+	}
+	if code, body := call("PATCH", "/api/v1/rules/"+plain.ID, `{"name":"Renamed"}`, "1"); code != 200 {
+		t.Errorf("stale session, ordinary write: %d %s", code, body)
+	}
+	if w := e.req("POST", "/api/v1/auth/reauthenticate", `{"password":"`+testPassword+`"}`, alice, nil); w.Code != 200 {
+		t.Fatalf("reauthenticate: %d %s", w.Code, w.Body.String())
+	}
+	if code, body := call("POST", "/api/v1/rules", strings.Replace(sure, "Sure", "Sure three", 1), ""); code != 201 {
+		t.Errorf("re-authenticated: %d %s", code, body)
+	}
+}

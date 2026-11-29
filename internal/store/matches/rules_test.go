@@ -3,9 +3,11 @@ package matches_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/automatch"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
@@ -154,5 +156,97 @@ func TestRuleIDBelongsToAutoRuleMatches(t *testing.T) {
 	n := matches.New{TransactionID: f.tx("STREAMING SERVICE").ID, OccurrenceID: o.ID, Amount: money.MustParse("12.99", "EUR"), Origin: matches.OriginUser, State: matches.StateConfirmed, RuleID: rule.ID}
 	if _, err := f.ms.Create(f.ctx, alice, n); err == nil {
 		t.Fatal("a user match with a rule id was accepted")
+	}
+}
+
+// The rule's confirming flag and state are read again in the write
+// transaction of an automatic confirmation, not taken from the run's
+// snapshot: a rule switched to non-confirming (or disabled, archived or
+// deleted) after the snapshot cannot confirm a match.
+func TestAutomaticConfirmationRechecksTheRule(t *testing.T) {
+	f := newFixture(t)
+	rs := rulestore.New(f.db, f.rec, f.clock.Now, nil)
+	o := f.occurrence(f.named("Streaming", "12.99", 5, "").ID, "2026-10")
+	txn := f.tx("STREAMING SERVICE")
+	rule := f.newRule(rs, "Streaming", "true", true)
+	amount := money.MustParse("12.99", "EUR")
+	suggest := func() matches.Change {
+		t.Helper()
+		ch, err := f.ms.Create(f.ctx, audit.System, matches.New{TransactionID: txn.ID, OccurrenceID: o.ID, Amount: amount, Origin: matches.OriginAutoRule, State: matches.StateSuggested, RuleID: rule.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ch
+	}
+
+	// Confirming a suggestion: the rule stops being confirming first.
+	ch := suggest()
+	notConfirming := rule.Fields
+	notConfirming.Confirming = false
+	updated, err := rs.Update(f.ctx, alice, rule.ID, rule.Version, notConfirming)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ms.ConfirmAuto(f.ctx, ch.Match.ID, ch.Match.Version, nil); !errors.Is(err, matches.ErrAutoRule) {
+		t.Fatalf("non-confirming rule: %v", err)
+	}
+	// A disabled rule too, and an archived one.
+	on := updated.Fields
+	on.Confirming, on.Enabled = true, false
+	updated, err = rs.Update(f.ctx, alice, rule.ID, updated.Version, on)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ms.ConfirmAuto(f.ctx, ch.Match.ID, ch.Match.Version, nil); !errors.Is(err, matches.ErrAutoRule) {
+		t.Fatalf("disabled rule: %v", err)
+	}
+	on.Enabled = true
+	if updated, err = rs.Update(f.ctx, alice, rule.ID, updated.Version, on); err != nil {
+		t.Fatal(err)
+	}
+	if updated, err = rs.SetArchived(f.ctx, alice, rule.ID, updated.Version, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ms.ConfirmAuto(f.ctx, ch.Match.ID, ch.Match.Version, nil); !errors.Is(err, matches.ErrAutoRule) {
+		t.Fatalf("archived rule: %v", err)
+	}
+	if st := f.state(o); st.BankEvidenceCount != 0 {
+		t.Fatalf("a refused confirmation paid the occurrence: %+v", st)
+	}
+
+	// Active and confirming again: the same confirmation goes through.
+	if updated, err = rs.SetArchived(f.ctx, alice, rule.ID, updated.Version, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ms.ConfirmAuto(f.ctx, ch.Match.ID, ch.Match.Version, nil); err != nil {
+		t.Fatalf("confirming rule: %v", err)
+	}
+	if st := f.state(o); st.BankEvidenceCount != 1 {
+		t.Fatalf("after confirmation: %+v", st)
+	}
+}
+
+// Creating a confirmed match for a rule that is not confirming (or gone) is
+// refused by the store, whatever the plan said.
+func TestCreateConfirmedNeedsAConfirmingRule(t *testing.T) {
+	f := newFixture(t)
+	rs := rulestore.New(f.db, f.rec, f.clock.Now, nil)
+	o := f.occurrence(f.named("Streaming", "12.99", 5, "").ID, "2026-10")
+	txn := f.tx("STREAMING SERVICE")
+	plain := f.newRule(rs, "Plain", "true", false)
+	n := matches.New{TransactionID: txn.ID, OccurrenceID: o.ID, Amount: money.MustParse("12.99", "EUR"), Origin: matches.OriginAutoRule, State: matches.StateConfirmed, RuleID: plain.ID}
+	if _, err := f.ms.Create(f.ctx, audit.System, n); !errors.Is(err, matches.ErrAutoRule) {
+		t.Fatalf("non-confirming rule: %v", err)
+	}
+	if err := rs.Delete(f.ctx, alice, plain.ID, plain.Version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ms.Create(f.ctx, audit.System, n); !errors.Is(err, matches.ErrAutoRule) {
+		t.Fatalf("deleted rule: %v", err)
+	}
+	sure := f.newRule(rs, "Sure", "true", true)
+	n.RuleID = sure.ID
+	if _, err := f.ms.Create(f.ctx, audit.System, n); err != nil {
+		t.Fatalf("confirming rule: %v", err)
 	}
 }

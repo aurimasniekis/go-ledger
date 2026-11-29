@@ -412,6 +412,10 @@ func registerRules(s *Server, st rules.Store) {
 					WriteError(w, r, ruleError(err))
 					return
 				}
+				if cur.Version != expected {
+					WriteError(w, r, VersionConflict(cur.Version, toRuleJSON(cur)))
+					return
+				}
 				if cur.Confirming && cur.Archived() {
 					if err := s.SensitiveWrite(r, "unarchiving a confirming rule"); err != nil {
 						WriteError(w, r, err)

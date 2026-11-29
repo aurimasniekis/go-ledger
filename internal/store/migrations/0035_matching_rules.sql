@@ -32,9 +32,10 @@ CREATE INDEX matching_rules_evaluated ON matching_rules (priority, id) WHERE ena
 
 -- Which rule created a payment match (a suggestion the engine made because a
 -- rule matched). The row exists for every match a rule created; rule_id is
--- NULL once the rule is deleted, which the engine reads as "created by a rule
--- that is gone": such a suggestion is dropped like any stale one and is never
--- confirmed automatically. Deleting a match removes its link.
+-- NULL once the rule is deleted, which the engine reads as unattributed: the
+-- built-in rule applies to such a suggestion, so it can be confirmed when every
+-- safeguard passes and is dropped when it is no longer a candidate. Deleting a
+-- match removes its link.
 CREATE TABLE payment_match_rules (
     match_id TEXT PRIMARY KEY REFERENCES payment_matches (id) ON DELETE CASCADE,
     rule_id  TEXT REFERENCES matching_rules (id) ON DELETE SET NULL

@@ -346,6 +346,10 @@ var (
 	// model output is only ever a suggestion, which a person confirms
 	// (decision D9).
 	ErrAutoModel = errors.New("automation cannot confirm a model suggestion; only a user or a token can")
+	// ErrAutoRule refuses an automatic confirmation made on behalf of a
+	// matching rule that, as the write transaction reads it, is no longer
+	// enabled, active and marked as confirming (ADR-0072).
+	ErrAutoRule = errors.New("an automatic confirmation by a matching rule needs the rule to be active and marked as confirming")
 	// ErrUndoNotDecider refuses an unconfirm by anyone but the person who
 	// confirmed the match (a token acts as its owner, decision D42 3a), and
 	// any unconfirm of a confirmation automation made.

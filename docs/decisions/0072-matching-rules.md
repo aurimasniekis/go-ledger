@@ -53,13 +53,17 @@ administrator-only and the audit log must never hold an expression. A descriptio
    environment, so an unknown member or a non-boolean result is a compile error. There is no I/O: the environment holds
    strings only and the functions are pure. Evaluation is **bounded**: an expression is at most 1000 bytes and 200 syntax nodes,
    the VM has a memory budget of 10 000, `description`, `counterparty` and the commitment name are cut to 512 bytes, and without
-   loops the work is proportional to the node count. A whole run makes at most 100 000 rule evaluations (a rule is asked once
-   per pair of an open occurrence and an outgoing transaction in the window); the run stops evaluating when it reaches the
-   budget. An evaluation error (`decimal_cmp` on text that is not a decimal) is "no match" and counts as an error; its message is
+   loops the work is proportional to the node count. A `matches` pattern is a literal of at most 200 bytes that is also parsed,
+   simplified (which expands repeats) and compiled when the rule is written, and refused with the same structured error when
+   its program has more than 1000 instructions or any repeat count (`{n}`, `{n,m}`) exceeds 50: RE2 is linear in the text, but
+   a 200-byte pattern of nested large repeats cost about 35 ms per evaluation, which the node and memory limits do not
+   bound. A whole run makes at most 100 000 rule evaluations (a rule is asked once per pair of an open occurrence and an
+   outgoing transaction in the window) and spends at most 10 seconds evaluating (`RuleRunDeadline`); it also stops between
+   two evaluations when its context ends. Reaching any of these stops evaluating and is treated like the budget (see point 5). An evaluation error (`decimal_cmp` on text that is not a decimal) is "no match" and counts as an error; its message is
    one of the functions' fixed texts and never quotes a value.
 4. **What a rule does.** The engine asks the rules about a pair (transaction, open occurrence) that is eligible: an outgoing,
-   booked or pending, not-yet-assigned transaction in the occurrence's currency, dated within **14 days** of the due date or
-   an active plan's planned date (half the shortest month, so that a monthly commitment's neighbouring occurrences do not
+   booked or pending, not-yet-assigned transaction in the occurrence's currency, dated **fewer than 14 days** (at most 13)
+   from the due date or an active plan's planned date (half the shortest month, so that a monthly commitment's neighbouring occurrences do not
    both become candidates for one payment), and not a pair a person closed (D33). A rule that matches makes the pair a
    **candidate**, even outside the built-in 7-day window and 10% band. Then the unchanged safeguards of ADR-0039 point 4 apply to
    every candidate, whichever rule found it, so a rule-only pair (outside the window or band) fails them by construction and
@@ -75,16 +79,25 @@ administrator-only and the audit log must never hold an expression. A descriptio
    - a suggestion a rule made is confirmed later (a pending transaction booked in place, ADR-0039 point 5) **only** when
      the rule is still active and confirming; otherwise it stays in the review queue for a person, even when every safeguard
      now passes;
-   - a suggestion whose rule was deleted, disabled or archived is dropped like any stale suggestion of the engine's own
-     (and is never confirmed). When the rules could not all be loaded or evaluated in a run (a stored expression that no longer
-     compiles, an evaluation error, the budget), a run keeps the suggestions rules made instead of dropping them.
+   - the store reads the rule again in the write transaction that confirms (a suggestion, or a new confirmed match made on
+     behalf of a rule): a rule that is not enabled, is archived, deleted or no longer confirming at that moment refuses the
+     confirmation (`ErrAutoRule`), whatever the run's snapshot said; the engine then leaves a suggestion;
+   - a suggestion whose rule was disabled or archived is dropped like any stale suggestion of the engine's own (and is never
+     confirmed). A suggestion whose rule was **deleted** has no rule any more (`rule_id` is NULL): it is unattributed, so the
+     built-in rule applies to it as to any suggestion of the engine's own: it can be confirmed when every safeguard passes
+     and is dropped when it is no longer a candidate;
+   - a pair a rule could not judge (an evaluation error, a stored expression that no longer compiles, or a run stopped by
+     the budget, the deadline or its context before it reached the pair) may be ambiguous in a way the rule would have shown.
+     Its transaction and occurrence are marked, and a marked pair is **only suggested**, with the failed safeguard
+     `rules_incomplete`, never confirmed. Suggestions are kept (not dropped) only for the rule that failed, was skipped or was
+     not reached, so one rule that always fails does not stop the drops of every other stale suggestion.
    Model suggestions are untouched (D9); the store's guards of ADR-0035 still hold every automatic write.
 6. **Priority.** Rules are evaluated in ascending `priority` (0 to 1000, default 100), then ID. For a rule-only pair the first
    matching rule is named in the reason and the link.
 7. **Storage.** `matching_rules` (ULID, `name` unique ignoring case with archived ones included, `expression` at most 1000
    bytes, `purpose` (`matching` only), `confirming`, `priority`, `enabled`, `archived_at`, `version`, timestamps) and
    `payment_match_rules` (the rule that made a match; `rule_id` becomes NULL when the rule is deleted, which the engine reads as
-   "created by a rule that is gone"). `payment_matches` is not altered. Fixture `0034_integration_secrets` accompanies it.
+   "unattributed": point 5). `payment_matches` is not altered. Fixture `0034_integration_secrets` accompanies it.
 8. **API.** `/api/v1/rules` (list with `archived`, `enabled`, `confirming`, `purpose` and `name[prefix]` filters and cursor
    paging; create), `/rules/{id}` (get, merge-patch, delete with `If-Match`), `/rules/{id}/archive` and `/unarchive`, and the dry run
    `POST /rules/evaluate` (an expression and a sample `transaction` and `occurrence`; compile errors are 400, an evaluation error
@@ -115,18 +128,19 @@ administrator-only and the audit log must never hold an expression. A descriptio
 ## Consequences
 
 - **For the operator (proposed, not decided):** the language and its allowlist (point 2), the limits (1000 bytes, 200 nodes,
-  512-byte texts, 100 000 evaluations per run), the 14-day rule window, that rule candidates count toward ambiguity, the
+  512-byte texts, 1000 instructions and repeat counts of 50 per pattern, 100 000 evaluations and 10 seconds per run),
+  the rule window (fewer than 14 days), that rule candidates count toward ambiguity, the
   reading of "confirming" in point 5, the sensitive-write list (ADR-0066's, applied as written), `purpose` limited to
   `matching`, and names (not expressions) in match reasons.
 - **Writing a rule:** a rule should compare occurrence fields (`occ.commitment`, `occ.amount`) as well as the transaction, since it
   is asked about every pair in the window: `lowercase(tx.description) contains 'netflix'` alone is a candidate for each open
-  occurrence within 14 days. See docs/rules.md.
+  occurrence within 13 days. See docs/rules.md.
 - **Open:**
   - categorisation rules (no engine consumes them);
   - a CLI (`ledger rules ...`), MCP read tools for non-confirming rules and the Terraform resource: the Go client has every
     operation, and the OpenAPI document is complete;
-  - the evaluation is bounded by size and memory but has no wall-clock timeout: expr-lang's VM cannot be interrupted, and the
-    allowlist leaves no loop for one to matter;
+  - a single evaluation cannot be interrupted (expr-lang's VM has no hook for it): the bound on a run is the pattern limits of
+    point 3, which keep one evaluation to microseconds, and the run's deadline and cancellation between evaluations;
   - a rule's UI and the review queue's display of the rule (the reason text names it);
   - a standing suggestion's reason is not refreshed when its rule is edited.
 - **Checks that keep this true:** `internal/domain/rules` tests (the allowlist, positions, no echo of values, bounds),

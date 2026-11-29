@@ -31,9 +31,11 @@
 package automatch
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
@@ -58,15 +60,20 @@ const (
 	NearPercent = 10
 	// RuleWindowDays is how many days before or after the due date (or an
 	// active plan's planned date) a transaction may be dated for a matching
-	// rule to be asked about it (ADR-0072). It bounds the pairs a rule
+	// rule to be asked about it (ADR-0072): strictly fewer days than this, so
+	// the farthest date asked about is 13 days away. It bounds the pairs a rule
 	// evaluates and is half of the shortest month, so that a monthly
 	// commitment's neighbouring occurrences (28 days or more apart) do not both
 	// become candidates for the same payment; the amount is the rule's to judge.
 	RuleWindowDays = 14
 	// RuleBudget is the most rule evaluations one run makes. A run that
-	// reaches it stops evaluating, so rules see a prefix of the pairs, and
-	// then drops nothing on a rule's behalf.
+	// reaches it stops evaluating, so rules see a prefix of the pairs.
 	RuleBudget = 100000
+	// RuleRunDeadline is the longest a run spends evaluating rules. The
+	// budget alone is not a time bound (the compile-time limits on a pattern
+	// keep one evaluation to microseconds, but not to nothing), so the run
+	// also stops when this time passes or its context ends.
+	RuleRunDeadline = 10 * time.Second
 )
 
 // Transaction is a bank transaction the engine may match: outgoing (a
@@ -147,8 +154,9 @@ type Snapshot struct {
 	Occurrences  []Occurrence
 	Matches      []Existing
 	// Rules are the active matching rules (ADR-0072). RulesIncomplete is
-	// true when some active rule could not be loaded: the run then drops no
-	// suggestion that a rule created.
+	// true when some active rule could not be loaded: the run then confirms
+	// nothing for pairs such a rule could have judged, and keeps the
+	// suggestions of rules that are not loaded.
 	Rules           []rules.Compiled
 	RulesIncomplete bool
 }
@@ -226,6 +234,11 @@ type Checks struct {
 	// Occurrences the transaction's candidate occurrences.
 	Transactions int
 	Occurrences  int
+	// RulesIncomplete is true when a matching rule could not be evaluated for
+	// this transaction or occurrence (an evaluation error, a rule that was
+	// skipped, or a run stopped early): a rule might have made the pair
+	// ambiguous, so it is only suggested.
+	RulesIncomplete bool
 	// OtherOpen counts the transaction's open matches with other
 	// occurrences that this run does not drop.
 	OtherOpen int
@@ -255,6 +268,9 @@ func (c Checks) Failed() []string {
 	}
 	if c.OtherOpen != 0 {
 		out = append(out, "transaction_has_open_match")
+	}
+	if c.RulesIncomplete {
+		out = append(out, "rules_incomplete")
 	}
 	return out
 }
@@ -293,6 +309,8 @@ func (c Checks) reason() string {
 			parts = append(parts, code+" ("+strconv.Itoa(c.Occurrences)+" candidate occurrences for this transaction)")
 		case "transaction_has_open_match":
 			parts = append(parts, code+" ("+strconv.Itoa(c.OtherOpen)+" other open match)")
+		case "rules_incomplete":
+			parts = append(parts, code+" (a matching rule could not be evaluated for this transaction or occurrence)")
 		default:
 			parts = append(parts, code)
 		}
@@ -317,11 +335,11 @@ type pair struct {
 	occ string
 }
 
-// Plan decides the actions for s. It is deterministic: drops first (by match
+// Plan decides the actions for s, evaluating rules without a deadline. It is deterministic: drops first (by match
 // ID), then confirmations, then suggestions, each by due date, occurrence ID
 // and transaction ID.
 func Plan(s Snapshot) []Action {
-	actions, _ := plan(s)
+	actions, _ := plan(context.Background(), s)
 	return actions
 }
 
@@ -330,15 +348,16 @@ type planResult struct {
 	actions    []Action
 	candidates int
 	// ruleErrors counts rule evaluations that failed; ruleBudget is true
-	// when the run stopped evaluating at [RuleBudget].
+	// when the run stopped evaluating at [RuleBudget], at [RuleRunDeadline]
+	// or because its context ended.
 	ruleErrors int
 	ruleBudget bool
 }
 
 // plan is [Plan] that also counts the candidate pairs, including those
 // already in the review queue.
-func plan(s Snapshot) ([]Action, int) {
-	r := planFull(s)
+func plan(ctx context.Context, s Snapshot) ([]Action, int) {
+	r := planFull(ctx, s)
 	return r.actions, r.candidates
 }
 
@@ -356,7 +375,7 @@ func inputOf(t Transaction, o Occurrence) rules.Input {
 
 // ruleEligible reports whether a rule may be asked about the pair: an
 // outgoing booked or pending transaction in the occurrence's currency, dated
-// within [RuleWindowDays] of the due date or the active plan's planned date.
+// fewer than [RuleWindowDays] days from the due date or the active plan's planned date.
 func ruleEligible(t Transaction, o Occurrence) bool {
 	if t.Amount.Sign() >= 0 || t.Amount.Currency() != o.Amount.Currency() {
 		return false
@@ -364,7 +383,7 @@ func ruleEligible(t Transaction, o Occurrence) bool {
 	if t.Status != banking.StatusBooked && t.Status != banking.StatusPending {
 		return false
 	}
-	return days(t.Date, o.DueDate) <= RuleWindowDays || (o.PlannedDate != nil && days(t.Date, *o.PlannedDate) <= RuleWindowDays)
+	return days(t.Date, o.DueDate) < RuleWindowDays || (o.PlannedDate != nil && days(t.Date, *o.PlannedDate) < RuleWindowDays)
 }
 
 // ruleReason puts the rule that made a match in front of the checks' reason.
@@ -378,7 +397,9 @@ func ruleReason(r *rules.Compiled, reason string) string {
 	return out
 }
 
-func planFull(s Snapshot) planResult {
+func planFull(ctx context.Context, s Snapshot) planResult {
+	ctx, cancel := context.WithTimeout(ctx, RuleRunDeadline)
+	defer cancel()
 	txs := slices.Clone(s.Transactions)
 	slices.SortFunc(txs, func(a, b Transaction) int { return strings.Compare(string(a.ID), string(b.ID)) })
 	occs := slices.Clone(s.Occurrences)
@@ -389,6 +410,13 @@ func planFull(s Snapshot) planResult {
 		return strings.Compare(a.ID, b.ID)
 	})
 	ms := slices.Clone(s.Matches)
+	for i := range ms {
+		// A suggestion whose rule was deleted has no rule (the link's rule_id
+		// is NULL): it is unattributed and the built-in rule applies to it.
+		if ms[i].RuleID == "" {
+			ms[i].ViaRule = false
+		}
+	}
 	slices.SortFunc(ms, func(a, b Existing) int { return strings.Compare(a.ID, b.ID) })
 	rs := slices.Clone(s.Rules)
 	slices.SortFunc(rs, func(a, b rules.Compiled) int {
@@ -440,6 +468,18 @@ func planFull(s Snapshot) planResult {
 	perOcc := map[string]int{}
 	res := planResult{}
 	evals := 0
+	stopped := false
+	// A pair a rule could not judge (an evaluation error, a rule skipped or
+	// a run stopped before reaching it) may be ambiguous: the transaction and
+	// the occurrence are marked, and a marked pair is only suggested.
+	// notFull names the rules that failed, were skipped or were not reached,
+	// whose suggestions are therefore kept.
+	incTx := map[banking.TransactionID]bool{}
+	incOcc := map[string]bool{}
+	notFull := map[string]bool{}
+	incomplete := func(t Transaction, o Occurrence) {
+		incTx[t.ID], incOcc[o.ID] = true, true
+	}
 	for _, o := range occs {
 		for _, t := range txs {
 			p := pair{t.ID, o.ID}
@@ -448,16 +488,25 @@ func planFull(s Snapshot) planResult {
 			}
 			builtin := candidate(t, o)
 			var matched []*rules.Compiled
-			if len(rs) > 0 && ruleEligible(t, o) {
+			if (len(rs) > 0 || s.RulesIncomplete) && ruleEligible(t, o) {
+				if s.RulesIncomplete {
+					incomplete(t, o)
+				}
 				for i := range rs {
-					if evals >= RuleBudget {
-						res.ruleBudget = true
-						break
+					if !stopped && (evals >= RuleBudget || ctx.Err() != nil) {
+						stopped, res.ruleBudget = true, true
+					}
+					if stopped {
+						incomplete(t, o)
+						notFull[rs[i].ID] = true
+						continue
 					}
 					evals++
 					ok, err := rs[i].Program.Match(inputOf(t, o))
 					if err != nil {
 						res.ruleErrors++
+						incomplete(t, o)
+						notFull[rs[i].ID] = true
 						continue
 					}
 					if ok {
@@ -485,15 +534,15 @@ func planFull(s Snapshot) planResult {
 			perOcc[o.ID]++
 		}
 	}
-	rulesPartial := s.RulesIncomplete || res.ruleErrors > 0 || res.ruleBudget
 
 	// The engine's own suggestions that are no longer candidates are dropped.
-	// A suggestion a rule created is kept when the rules could not all be
-	// evaluated: it may still match.
+	// A suggestion a rule created is kept when that rule failed, was skipped
+	// or was not reached: it may still match. Other rules' suggestions are
+	// dropped as usual, so one failing rule does not keep every stale one.
 	var drops []Action
 	dropped := map[string]bool{}
 	for _, m := range ms {
-		if !m.own() || isCand[pair{m.TransactionID, m.OccurrenceID}] || (m.ViaRule && rulesPartial) {
+		if !m.own() || isCand[pair{m.TransactionID, m.OccurrenceID}] || (m.ViaRule && (notFull[m.RuleID] || (s.RulesIncomplete && ruleByID[m.RuleID] == nil))) {
 			continue
 		}
 		dropped[m.ID] = true
@@ -512,6 +561,7 @@ func planFull(s Snapshot) planResult {
 		p := pair{c.t.ID, c.o.ID}
 		ch := evaluate(c.t, c.o)
 		ch.Transactions, ch.Occurrences = perOcc[c.o.ID], perTx[c.t.ID]
+		ch.RulesIncomplete = incTx[c.t.ID] || incOcc[c.o.ID]
 		for _, m := range otherOpen[c.t.ID] {
 			if m.OccurrenceID != c.o.ID {
 				ch.OtherOpen++

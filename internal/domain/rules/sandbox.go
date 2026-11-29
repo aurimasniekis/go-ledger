@@ -3,6 +3,7 @@ package rules
 import (
 	"errors"
 	"fmt"
+	"regexp/syntax"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -196,6 +197,10 @@ func checkTree(src string, root ast.Node) *CompileError {
 					first = fail(loc, "matches needs a literal pattern of at most %d bytes", MaxPattern)
 					return
 				}
+				if msg := checkPattern(s.Value); msg != "" {
+					first = fail(loc, "%s", msg)
+					return
+				}
 			}
 			walk(x.Left, false)
 			walk(x.Right, false)
@@ -234,6 +239,38 @@ func checkTree(src string, root ast.Node) *CompileError {
 	}
 	walk(root, false)
 	return first
+}
+
+// checkPattern refuses a regular expression whose cost is not small: it is
+// parsed, simplified (which expands repeats) and compiled, and refused when
+// the program has more than [MaxPatternProgram] instructions or any repeat
+// count exceeds [MaxPatternRepeat]. It returns a message, empty when the
+// pattern is acceptable.
+func checkPattern(pattern string) string {
+	re, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return "the matches pattern is not a valid regular expression"
+	}
+	if repeatTooLarge(re) {
+		return fmt.Sprintf("a matches pattern may not repeat more than %d times", MaxPatternRepeat)
+	}
+	prog, err := syntax.Compile(re.Simplify())
+	if err != nil || len(prog.Inst) > MaxPatternProgram {
+		return fmt.Sprintf("the matches pattern is too complex (at most %d instructions once repeats are expanded)", MaxPatternProgram)
+	}
+	return ""
+}
+
+func repeatTooLarge(re *syntax.Regexp) bool {
+	if re.Op == syntax.OpRepeat && (re.Min > MaxPatternRepeat || re.Max > MaxPatternRepeat) {
+		return true
+	}
+	for _, sub := range re.Sub {
+		if repeatTooLarge(sub) {
+			return true
+		}
+	}
+	return false
 }
 
 // Match runs the program on in and reports whether the rule matches. An

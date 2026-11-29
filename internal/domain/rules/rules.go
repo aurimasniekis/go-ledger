@@ -38,6 +38,14 @@ const (
 	MaxNodes = 200
 	// MaxPattern is the longest regular expression of a matches operator.
 	MaxPattern = 200
+	// MaxPatternProgram is the most instructions the compiled, simplified
+	// form of a matches pattern may have. Go's regexp is linear in the text
+	// but a pattern with large nested repeats still costs milliseconds per
+	// evaluation, so it is refused when written.
+	MaxPatternProgram = 1000
+	// MaxPatternRepeat is the largest repeat count (x{n}, x{n,m}) a matches
+	// pattern may use.
+	MaxPatternRepeat = 50
 	// MaxPriority is the highest priority value; 0 is the lowest number and
 	// the first evaluated.
 	MaxPriority = 1000
