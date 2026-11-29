@@ -86,6 +86,19 @@ read-only owner. Rules a client must keep:
   access to bank data, so they are done with `ledger bank connect|reconnect|disconnect` or the web UI. No tool returns or
   accepts a consent code, a provider session or bank credentials.
 
+### Imported accounts, balances and transactions
+
+`list_bank_accounts`, `get_bank_account`, `list_bank_account_balances`, `list_bank_transactions` and `get_bank_transaction` read what the
+connections imported ([ADR-0081](decisions/0081-bank-data-read-api.md)). They are read-only, need `connections:read`, and are typed calls of
+the API routes, so filters and cursors behave as in the API. Rules a client must keep:
+
+- Amounts are exact strings with their currency, signed for transactions (negative is money out), and are never converted or
+  summed by a tool. A balance is what the bank reported and when Ledger obtained it, never money that is safe to spend.
+- A transaction is the bank's fact. `match_state` and `matches` only point at payment matches; a similar amount or text proves
+  nothing. Only `countable` transactions (booked, still reported, not superseded) can pay a commitment.
+- Check `freshness` on accounts and transactions: a stale or failed account keeps its stored data and says so.
+- The bank's `description` and `counterparty` are `null` (`bank_text_redacted`) unless the token also holds `banking:read`.
+
 ## Settings and rules tools
 
 Task S10 ([ADR-0066](decisions/0066-runtime-settings-api.md) point 25, [ADR-0072](decisions/0072-matching-rules.md)). Each tool is a typed call of
@@ -2422,6 +2435,283 @@ Fetch the connection's accounts, balances and transactions from the bank now, on
   "properties": {
     "id": {
       "description": "The bank connection identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_bank_accounts`
+
+List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint.
+
+- Kind: read
+- Operation: `GET /api/v1/bank-accounts`
+- Grant: `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "connection_id": {
+      "description": "Only accounts of these connections.",
+      "items": {
+        "description": "The bank connection identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "currency": {
+      "description": "Only accounts in these currencies (XXX: reported in several).",
+      "items": {
+        "pattern": "^[A-Z]{3}$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "no_longer_reported": {
+      "description": "true lists only accounts the provider stopped returning, false only the others.",
+      "type": "boolean"
+    },
+    "provider": {
+      "description": "Only accounts of these providers.",
+      "items": {
+        "description": "A provider name.",
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_bank_account`
+
+Get one imported account with its connection, freshness and latest balances.
+
+- Kind: read
+- Operation: `GET /api/v1/bank-accounts/{id}`
+- Grant: `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The bank account identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_bank_account_balances`
+
+List the stored balance observations of one account, newest first unless order is oldest, one page at a time. Each snapshot has its type, exact signed amount and currency, the date the bank says it applies to (reference_date) and when Ledger fetched it (obtained_at). Snapshots are append-only history: nothing is converted or summed.
+
+- Kind: read
+- Operation: `GET /api/v1/bank-accounts/{id}/balances`
+- Grant: `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "id": {
+      "description": "The bank account identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "obtained_at[gte]": {
+      "description": "Only snapshots obtained at or after this time (RFC 3339).",
+      "format": "date-time",
+      "type": "string"
+    },
+    "obtained_at[lt]": {
+      "description": "Only snapshots obtained before this time (RFC 3339).",
+      "format": "date-time",
+      "type": "string"
+    },
+    "order": {
+      "description": "newest (default) or oldest first. A cursor is valid only with the same order.",
+      "enum": [
+        "newest",
+        "oldest"
+      ],
+      "type": "string"
+    },
+    "type": {
+      "description": "Only these balance types.",
+      "items": {
+        "enum": [
+          "booked",
+          "available",
+          "expected",
+          "other"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_bank_transactions`
+
+List imported bank transactions, newest first by date (booking date, else value date, else transaction date) unless order is oldest, one page at a time. Each shows the exact source amount and currency as the bank reported it (signed, negative is money out, never converted), the provider's identifiers and status, its provenance (provider, connection, account, import time), its freshness (the account's, when an import last saw it, and whether it is still reported), and the payment matches that refer to it (match_state: confirmed, suggested or unmatched). A match only links; whether a transaction paid a commitment is the match's decision, never inferred from similar text or amounts. Pending, cancelled, superseded and no-longer-reported transactions are kept as facts but are not countable. The bank's description and counterparty are null (bank_text_redacted) unless the token holds banking:read.
+
+- Kind: read
+- Operation: `GET /api/v1/transactions`
+- Grant: `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "account_id": {
+      "description": "Only transactions of these accounts.",
+      "items": {
+        "description": "The bank account identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "date[gte]": {
+      "description": "Only transactions placed on or after this date (YYYY-MM-DD).",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "date[lte]": {
+      "description": "Only transactions placed on or before this date (YYYY-MM-DD).",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "match_state": {
+      "description": "Only transactions with this match state.",
+      "items": {
+        "enum": [
+          "confirmed",
+          "suggested",
+          "unmatched"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "order": {
+      "description": "newest (default) or oldest first. A cursor is valid only with the same order and filters.",
+      "enum": [
+        "newest",
+        "oldest"
+      ],
+      "type": "string"
+    },
+    "reported": {
+      "description": "true lists transactions the provider still reports, false those it stopped returning.",
+      "type": "boolean"
+    },
+    "status": {
+      "description": "Only these booking statuses.",
+      "items": {
+        "enum": [
+          "booked",
+          "pending",
+          "cancelled",
+          "other"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_bank_transaction`
+
+Get one imported bank transaction with its provenance, freshness, payment matches and links to its matches and merchant. The bank's description and counterparty are null unless the token holds banking:read.
+
+- Kind: read
+- Operation: `GET /api/v1/transactions/{id}`
+- Grant: `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The bank transaction identifier (26 upper-case characters).",
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "type": "string"
     }
