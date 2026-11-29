@@ -4921,6 +4921,403 @@ paths:
                 $ref: "#/components/schemas/DeferralPlan"
         default:
           $ref: "#/components/responses/Error"
+  /rules:
+    get:
+      operationId: listRules
+      x-ledger-access: rules:read
+      summary: List matching rules
+      description: |
+        The optional expr-lang matching rules (decision D9, ADR-0072). A rule says whether a
+        bank transaction could pay a commitment occurrence. It only ever creates a suggestion; a
+        rule the person marked confirming can also take part in an automatic confirmation, and
+        then every safeguard of the matching engine still has to pass. Administrators only:
+        expressions may hold bank-text fragments. Archived rules are included unless archived=false.
+        Items come in ID order (creation order).
+      tags: [rules]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: archived
+          in: query
+          schema:
+            type: boolean
+        - name: enabled
+          in: query
+          schema:
+            type: boolean
+        - name: confirming
+          in: query
+          schema:
+            type: boolean
+        - name: purpose
+          in: query
+          schema:
+            type: string
+            enum: [matching]
+        - name: name[prefix]
+          in: query
+          description: Only names starting with this text, ignoring case.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of rules.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MatchingRule"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createRule
+      x-ledger-access: rules:write
+      x-ledger-root-token: members
+      x-ledger-sensitive-members: [confirming, expression, purpose, priority, enabled]
+      summary: Create a matching rule
+      description: |
+        Creates a rule at version 1. The expression is compiled when it is written and refused with
+        400 validation_failed on `expression`, naming the line and column, when it does not compile
+        or breaks the sandbox policy: a boolean over the variables tx and occ (members amount,
+        currency, date, status, description, counterparty; commitment, amount, currency, due_date,
+        planned_date), the operators and, or, not, comparisons, +, -, %, contains, startsWith, endsWith,
+        matches (a literal pattern of at most 200 bytes, with repeat counts of at most 50 and at most
+        1000 compiled instructions) and in, and only the functions lowercase,
+        decimal_cmp(a, b) (exact decimal comparison, -1, 0 or 1) and days_between(from, to). Amounts are
+        strings: there are no floating-point numbers. No other functions, no loops, no I/O. An expression is
+        at most 1000 bytes and 200 syntax nodes.
+        Names are unique ignoring case, archived rules included (409 duplicate_name). Defaults: purpose
+        matching, confirming false, priority 100 (lower numbers are evaluated first), enabled true.
+        Creating a confirming rule is a sensitive write (ADR-0066 point 19): from a session it needs recent
+        authentication, from an API token the root token of the root account, and it is not available
+        through MCP. Audited (rule.created with confirming and via, never the expression).
+      tags: [rules]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, expression]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                expression:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+                purpose:
+                  type: string
+                  enum: [matching]
+                confirming:
+                  type: boolean
+                priority:
+                  type: integer
+                  minimum: 0
+                  maximum: 1000
+                enabled:
+                  type: boolean
+      responses:
+        "201":
+          description: The created rule.
+          headers:
+            Location:
+              schema:
+                type: string
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchingRule"
+        "403":
+          description: root_token_required or reauthentication_required for a confirming rule, besides the usual refusals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: duplicate_name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /rules/evaluate:
+    post:
+      operationId: evaluateRule
+      x-ledger-access: rules:write
+      summary: Dry-run an expression
+      description: |
+        Evaluates an expression on a sample transaction and occurrence, in the same sandbox the engine uses,
+        and stores nothing. A compile problem is 400 validation_failed on `expression`. An evaluation problem
+        (decimal_cmp on text that is not a decimal, say) is a 200 with matched false and its message. The
+        expression and the sample are never logged or audited.
+      tags: [rules]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expression]
+              properties:
+                expression:
+                  type: string
+                transaction:
+                  type: object
+                  additionalProperties: false
+                  description: The transaction as an expression sees it as tx; the amount is the magnitude as a decimal string.
+                  properties:
+                    amount:
+                      type: string
+                    currency:
+                      type: string
+                    date:
+                      type: string
+                    status:
+                      type: string
+                    description:
+                      type: string
+                    counterparty:
+                      type: string
+                occurrence:
+                  type: object
+                  additionalProperties: false
+                  description: The occurrence as an expression sees it as occ.
+                  properties:
+                    commitment:
+                      type: string
+                    amount:
+                      type: string
+                    currency:
+                      type: string
+                    due_date:
+                      type: string
+                    planned_date:
+                      type: string
+      responses:
+        "200":
+          description: The outcome.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [matched, error]
+                properties:
+                  matched:
+                    type: boolean
+                  error:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /rules/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getRule
+      x-ledger-access: rules:read
+      summary: Get a matching rule
+      tags: [rules]
+      responses:
+        "200":
+          description: The rule.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchingRule"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateRule
+      x-ledger-access: rules:write
+      x-ledger-root-token: members
+      x-ledger-sensitive-members: [confirming, expression, purpose, priority, enabled]
+      summary: Change a matching rule
+      description: |
+        A JSON Merge Patch (RFC 7396) of name, expression, purpose, confirming, priority and enabled. The
+        merged result is validated as a whole, with the same compile errors as creating. An archived rule
+        may be renamed (that frees its name). Requires the version in If-Match or the body; a stale version
+        is a 409 version_conflict with reconciliation. A patch that changes nothing is a no-op.
+        A write is sensitive (ADR-0066 point 19) when it makes the rule confirming, or changes the
+        expression, purpose or priority of a confirming rule, or enables one; turning confirming off and
+        editing a rule that is not confirming are ordinary writes. Audited (rule.updated with the names of
+        the changed members, never their values).
+      tags: [rules]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                version:
+                  $ref: "#/components/schemas/Version"
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                expression:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+                purpose:
+                  type: string
+                  enum: [matching]
+                confirming:
+                  type: boolean
+                priority:
+                  type: integer
+                  minimum: 0
+                  maximum: 1000
+                enabled:
+                  type: boolean
+      responses:
+        "200":
+          description: The changed rule.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchingRule"
+        "403":
+          description: root_token_required or reauthentication_required for a sensitive write, besides the usual refusals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: version_conflict or duplicate_name.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteRule
+      x-ledger-access: rules:write
+      summary: Delete a matching rule
+      description: |
+        Archive first to keep the rule; delete to remove it. The suggestions it created stay, and the
+        engine drops them as stale on its next run (they are never confirmed automatically). Requires
+        If-Match; a stale version is a 409 version_conflict. Audited (rule.deleted).
+      tags: [rules]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Deleted.
+        "409":
+          description: version_conflict.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /rules/{id}/archive:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: archiveRule
+      x-ledger-access: rules:write
+      summary: Archive a matching rule
+      description: |
+        Keeps the rule and stops its evaluation. Archiving an archived rule changes nothing. Requires
+        If-Match. Audited (rule.archived).
+      tags: [rules]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The archived rule.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchingRule"
+        "409":
+          description: version_conflict.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /rules/{id}/unarchive:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: unarchiveRule
+      x-ledger-access: rules:write
+      x-ledger-root-token: members
+      x-ledger-sensitive-members: [confirming, expression, purpose, priority, enabled]
+      summary: Unarchive a matching rule
+      description: |
+        Makes the rule evaluated again when it is enabled. Unarchiving a confirming rule is a sensitive write
+        (ADR-0066 point 19). Requires If-Match. Audited (rule.unarchived).
+      tags: [rules]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The unarchived rule.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchingRule"
+        "403":
+          description: root_token_required or reauthentication_required for a confirming rule, besides the usual refusals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: version_conflict.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
   /categories:
     get:
       operationId: listCategories
@@ -6565,6 +6962,8 @@ tags:
     description: Merchant identity of bank transactions, the enrichment, and confirming, correcting or rejecting it (administrators).
   - name: organisation
     description: Categories (two levels, single-valued), labels (flat, many-valued) and buckets (groupings of commitments and accounts), and assigning them to transactions, commitments, accounts and merchants, with the origin of every assignment.
+  - name: rules
+    description: Optional user-defined expr-lang matching rules that create suggestions (administrators), with a dry run.
   - name: outlook
     description: The outlook against recorded commitments, compared with bank balances; never money that is safe to spend.
   - name: payment-matches
@@ -9373,6 +9772,46 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ID"
             - type: "null"
+        archived:
+          type: boolean
+        archived_at:
+          type: [string, "null"]
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    MatchingRule:
+      type: object
+      description: |
+        An optional user-defined matching rule (decision D9, ADR-0072). It only creates suggestions; confirming
+        marks a rule whose matches may take part in an automatic confirmation, which still needs every
+        safeguard of the matching engine. The expression may hold bank-text fragments, so rules are for
+        administrators only and the audit log never holds it.
+      required: [id, name, expression, purpose, confirming, priority, enabled, archived, archived_at, version, created_at, updated_at]
+      properties:
+        id:
+          $ref: "#/components/schemas/ID"
+        name:
+          type: string
+        expression:
+          type: string
+        purpose:
+          type: string
+          enum: [matching]
+        confirming:
+          type: boolean
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: Lower numbers are evaluated first.
+        enabled:
+          type: boolean
         archived:
           type: boolean
         archived_at:

@@ -140,6 +140,17 @@ const (
 	OrganisationAssignmentChanged    Action = "organisation.assignment_changed"
 	OrganisationAutomaticApplied     Action = "organisation.automatic_applied"
 
+	// Matching rules (X2b, ADR-0072). The target is the rule (target type
+	// "rule"). Details: via, confirming (whether the rule may confirm
+	// automatically) and, for an update, fields (the members changed, never
+	// their values: the expression may hold bank-text fragments). The audit
+	// log never holds an expression, a transaction or a description.
+	RuleCreated    Action = "rule.created"
+	RuleUpdated    Action = "rule.updated"
+	RuleArchived   Action = "rule.archived"
+	RuleUnarchived Action = "rule.unarchived"
+	RuleDeleted    Action = "rule.deleted"
+
 	// Bank connections (B4, ADR-0040). The target is the connection. Details:
 	// provider and application (names only: never a session, code, account or
 	// institution), reconnect (true when the consent renewed an existing
@@ -239,6 +250,10 @@ func matchFields() []Field {
 
 func definitionFields(extra ...Field) []Field {
 	return append([]Field{f("kind", "category", "label", "bucket"), f("via", matchVias...)}, extra...)
+}
+
+func ruleFields(extra ...Field) []Field {
+	return append([]Field{f("confirming", "true", "false"), f("via", matchVias...)}, extra...)
 }
 
 func merchantFields() []Field {
@@ -353,6 +368,11 @@ var Definitions = map[Action][]Field{
 	OrganisationAssignmentChanged: {f("kind", "category", "label", "bucket"), f("change", "set", "none", "reset", "added", "removed"),
 		f("origin", "user", "rule", "model"), f("from", "none", "user", "rule", "model"), f("via", matchVias...)},
 	OrganisationAutomaticApplied: {f("origin", "rule", "model"), f("category", "true", "false"), f("labels"), f("via", matchVias...)},
+	RuleCreated:                  ruleFields(),
+	RuleUpdated:                  ruleFields(f("fields")),
+	RuleArchived:                 ruleFields(),
+	RuleUnarchived:               ruleFields(),
+	RuleDeleted:                  ruleFields(),
 	DeferralPlanCreated:          deferralFields(),
 	DeferralPlanRevised:          deferralFields(f("fields")),
 	DeferralPlanUndone:           deferralFields(),

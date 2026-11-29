@@ -14,6 +14,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/occurrences"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
+	"github.com/aurimasniekis/go-ledger/internal/domain/rules"
 )
 
 // Store is what a run needs. internal/store/matches implements it.
@@ -29,6 +30,12 @@ type Store interface {
 	ConfirmAuto(ctx context.Context, id string, expected int64, reason *string) (matches.Change, error)
 	// Reject rejects a suggestion.
 	Reject(ctx context.Context, actor audit.Actor, id string, expected int64, reason *string) (matches.Change, error)
+}
+
+// RuleSource supplies the active matching rules of a run (ADR-0072).
+// internal/store/rules implements it.
+type RuleSource interface {
+	Active(ctx context.Context) (compiled []rules.Compiled, skipped int, err error)
 }
 
 // Recorder records an audit event on its own (a run requested through the
@@ -64,6 +71,9 @@ type Options struct {
 	Recorder Recorder
 	// Now stamps that audit event; nil means time.Now.
 	Now func() time.Time
+	// Rules supplies the optional matching rules (ADR-0072); nil runs the
+	// built-in rule alone.
+	Rules RuleSource
 }
 
 // Engine runs the matching. One run happens at a time; a run started while
@@ -120,8 +130,20 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("automatch: snapshot: %w", err)
 	}
-	actions, candidates := plan(snap)
-	res := Result{Candidates: candidates}
+	if e.o.Rules != nil {
+		var skipped int
+		if snap.Rules, skipped, err = e.o.Rules.Active(ctx); err != nil {
+			return Result{}, fmt.Errorf("automatch: rules: %w", err)
+		}
+		snap.RulesIncomplete = skipped > 0
+	}
+	pr := planFull(ctx, snap)
+	if pr.ruleErrors > 0 || pr.ruleBudget || snap.RulesIncomplete {
+		e.log.Warn("matching rules were not all evaluated; nothing is confirmed for the pairs they could not judge", "rules", len(snap.Rules), "skipped_rules", snap.RulesIncomplete,
+			"evaluation_errors", pr.ruleErrors, "stopped_early", pr.ruleBudget)
+	}
+	actions := pr.actions
+	res := Result{Candidates: pr.candidates}
 	for _, a := range actions {
 		reason := a.Reason
 		var werr error
@@ -132,7 +154,7 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 			if a.MatchID != "" {
 				_, werr = e.st.ConfirmAuto(ctx, a.MatchID, a.Version, &reason)
 			} else {
-				_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, Amount: a.Amount,
+				_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, RuleID: a.RuleID, Amount: a.Amount,
 					Origin: matches.OriginAutoRule, State: matches.StateConfirmed, Reason: &reason})
 				if werr != nil && refused(werr) {
 					// The store's guards outrank the plan: leave a suggestion
@@ -143,12 +165,12 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 						reason = reason[:matches.MaxReason]
 					}
 					a.Kind = ActionSuggest
-					_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, Amount: a.Amount,
+					_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, RuleID: a.RuleID, Amount: a.Amount,
 						Origin: matches.OriginAutoRule, State: matches.StateSuggested, Reason: &reason})
 				}
 			}
 		case ActionSuggest:
-			_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, Amount: a.Amount,
+			_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, RuleID: a.RuleID, Amount: a.Amount,
 				Origin: matches.OriginAutoRule, State: matches.StateSuggested, Reason: &reason})
 		}
 		switch {
@@ -206,7 +228,7 @@ func refusalCode(err error) string {
 		{matches.ErrNotCountable, "not_countable"}, {matches.ErrNotDebit, "not_debit"}, {matches.ErrCurrency, "currency"},
 		{matches.ErrOverAllocated, "over_allocated"}, {matches.ErrOverpaid, "overpaid"}, {matches.ErrScale, "scale"},
 		{matches.ErrAutoNotOneToOne, "not_one_to_one"}, {matches.ErrAutoAmount, "amount_outside_tolerance"}, {matches.ErrAutoDate, "date_outside_window"},
-		{matches.ErrAutoModel, "model_suggestion"}, {matches.ErrDuplicate, "duplicate"}, {matches.ErrActorOrigin, "actor_origin"},
+		{matches.ErrAutoModel, "model_suggestion"}, {matches.ErrAutoRule, "rule_not_confirming"}, {matches.ErrDuplicate, "duplicate"}, {matches.ErrActorOrigin, "actor_origin"},
 		{matches.ErrActorOverpayment, "actor_overpayment"}, {matches.ErrActorCorrect, "actor_correct"}, {matches.ErrActorUndo, "actor_undo"},
 		{matches.ErrTransition, "transition"}, {matches.ErrTransactionNotFound, "transaction_not_found"}, {matches.ErrOccurrenceNotFound, "occurrence_not_found"},
 	}
@@ -228,7 +250,7 @@ func refused(err error) bool {
 	}
 	for _, rule := range []error{matches.ErrNotCountable, matches.ErrNotDebit, matches.ErrCurrency, matches.ErrOverAllocated, matches.ErrOverpaid,
 		matches.ErrScale, matches.ErrAutoNotOneToOne, matches.ErrAutoAmount, matches.ErrAutoDate, matches.ErrActorOrigin, matches.ErrActorOverpayment, matches.ErrActorCorrect,
-		matches.ErrActorUndo, matches.ErrAutoModel, matches.ErrDuplicate, matches.ErrTransition, matches.ErrTransactionNotFound, matches.ErrOccurrenceNotFound} {
+		matches.ErrActorUndo, matches.ErrAutoModel, matches.ErrAutoRule, matches.ErrDuplicate, matches.ErrTransition, matches.ErrTransactionNotFound, matches.ErrOccurrenceNotFound} {
 		if errors.Is(err, rule) {
 			return true
 		}

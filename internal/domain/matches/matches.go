@@ -40,6 +40,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/occurrences"
 	"github.com/aurimasniekis/go-ledger/internal/domain/payments"
+	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 )
 
 // Origin says who proposed a match.
@@ -235,6 +236,9 @@ type New struct {
 	// past its amount; the excess shows as overpaid_amount.
 	AllowOverpayment bool
 	Reason           *string
+	// RuleID is the matching rule that made an automatic match (ADR-0072),
+	// recorded with it; empty when none did. Only origin auto_rule has one.
+	RuleID string
 }
 
 // Validate checks n on its own (not against stored data).
@@ -256,6 +260,9 @@ func (n New) Validate() []commitments.FieldError {
 		errs = append(errs, commitments.FieldError{Field: "state", Message: "a model suggestion is only ever a suggestion; a user confirms it"})
 	case n.Origin == OriginUser && n.State != StateConfirmed:
 		errs = append(errs, commitments.FieldError{Field: "state", Message: "a match made by a user is confirmed"})
+	}
+	if n.RuleID != "" && (n.Origin != OriginAutoRule || !resource.ValidID(n.RuleID)) {
+		errs = append(errs, commitments.FieldError{Field: "rule_id", Message: "rule_id is a rule identifier and belongs to an auto_rule match only"})
 	}
 	errs = append(errs, ValidateReason(n.Reason)...)
 	return errs
@@ -339,6 +346,10 @@ var (
 	// model output is only ever a suggestion, which a person confirms
 	// (decision D9).
 	ErrAutoModel = errors.New("automation cannot confirm a model suggestion; only a user or a token can")
+	// ErrAutoRule refuses an automatic confirmation made on behalf of a
+	// matching rule that, as the write transaction reads it, is no longer
+	// enabled, active and marked as confirming (ADR-0072).
+	ErrAutoRule = errors.New("an automatic confirmation by a matching rule needs the rule to be active and marked as confirming")
 	// ErrUndoNotDecider refuses an unconfirm by anyone but the person who
 	// confirmed the match (a token acts as its owner, decision D42 3a), and
 	// any unconfirm of a confirmation automation made.
