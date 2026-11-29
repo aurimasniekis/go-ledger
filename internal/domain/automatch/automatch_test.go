@@ -496,6 +496,7 @@ type fakeStore struct {
 	snap    Snapshot
 	calls   []string
 	refuse  map[string]error // by "kind:tx>occ"
+	origins map[string]matches.Origin
 	through calendar.YearMonth
 }
 
@@ -514,9 +515,16 @@ func (f *fakeStore) record(kind string, actor audit.Actor, tx banking.Transactio
 }
 
 func (f *fakeStore) Create(_ context.Context, actor audit.Actor, n matches.New) (matches.Change, error) {
-	if n.Origin != matches.OriginAutoRule {
+	if n.Origin != matches.OriginAutoRule && n.Origin != matches.OriginModel {
 		return matches.Change{}, errors.New("origin")
 	}
+	if n.Origin == matches.OriginModel && n.State != matches.StateSuggested {
+		return matches.Change{}, errors.New("a model suggestion is never confirmed")
+	}
+	if f.origins == nil {
+		f.origins = map[string]matches.Origin{}
+	}
+	f.origins[string(n.TransactionID)+">"+n.OccurrenceID] = n.Origin
 	return matches.Change{}, f.record("create-"+string(n.State), actor, n.TransactionID, n.OccurrenceID)
 }
 

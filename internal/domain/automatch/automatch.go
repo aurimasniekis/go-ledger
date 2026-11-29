@@ -204,6 +204,9 @@ type Action struct {
 	// Reason is kept on the match and in its history. It never holds bank
 	// text.
 	Reason string
+	// Origin is set only by the optional assist (X3): a suggestion with
+	// origin model_suggestion. Empty means auto_rule.
+	Origin matches.Origin
 }
 
 // AmountResult is how the amounts compare.

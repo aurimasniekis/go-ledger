@@ -119,6 +119,8 @@ type Options struct {
 	// Rules supplies the optional matching rules (ADR-0072); nil runs the
 	// built-in rule alone.
 	Rules RuleSource
+	// Assist is the optional matcher assist (X3, ADR-0075); nil asks nothing.
+	Assist Assist
 }
 
 // Engine runs the matching. One run happens at a time; a run started while
@@ -191,6 +193,7 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 			"evaluation_errors", pr.ruleErrors, "stopped_early", pr.ruleBudget)
 	}
 	actions := pr.actions
+	e.assist(ctx, snap, actions)
 	res := Result{Candidates: pr.candidates, RulesIncompleteReasons: []string{}}
 	if pr.ruleStop != "" {
 		res.RulesIncompleteReasons = append(res.RulesIncompleteReasons, pr.ruleStop)
@@ -229,8 +232,12 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 				}
 			}
 		case ActionSuggest:
+			origin := matches.OriginAutoRule
+			if a.Origin != "" {
+				origin = a.Origin
+			}
 			_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, RuleID: a.RuleID, Amount: a.Amount,
-				Origin: matches.OriginAutoRule, State: matches.StateSuggested, Reason: &reason})
+				Origin: origin, State: matches.StateSuggested, Reason: &reason})
 		}
 		switch {
 		case werr == nil:

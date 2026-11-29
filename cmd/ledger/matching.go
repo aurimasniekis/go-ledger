@@ -54,8 +54,8 @@ func matcherToday(zone calendar.ZoneFunc, now func() time.Time) func(context.Con
 // pins one zone for a whole run with [calendar.WithZone]. Today is the current
 // date in the reporting zone; rs supplies the optional matching rules (X2b,
 // ADR-0072; nil runs the built-in rule alone); a run requested through the API is audited
-// through al. now defaults to time.Now.
-func newMatcher(db *store.DB, al store.AuditWriter, ms *matchstore.Store, rs *rulestore.Store, zone calendar.ZoneFunc, now func() time.Time, log *slog.Logger) *automatch.Engine {
+// through al. assist is the optional matcher assist (X3, ADR-0075; nil asks nothing). now defaults to time.Now.
+func newMatcher(db *store.DB, al store.AuditWriter, ms *matchstore.Store, rs *rulestore.Store, zone calendar.ZoneFunc, now func() time.Time, log *slog.Logger, assist automatch.Assist) *automatch.Engine {
 	if now == nil {
 		now = time.Now
 	}
@@ -67,6 +67,9 @@ func newMatcher(db *store.DB, al store.AuditWriter, ms *matchstore.Store, rs *ru
 	}
 	if rs != nil { // a typed nil pointer must not become a non-nil interface
 		o.Rules = rs
+	}
+	if assist != nil {
+		o.Assist = assist
 	}
 	return automatch.New(ms.WithZoneFunc(zone), o)
 }

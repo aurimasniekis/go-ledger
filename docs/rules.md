@@ -4,7 +4,7 @@ Optional rules (decision D9, ADR-0072) let you tell Ledger which bank transactio
 what the built-in matching sees. They are for administrators only (an expression can hold bank-text fragments such as a
 payee name).
 
-A rule **only suggests**. It never relaxes a safeguard: an automatic confirmation still needs the same currency, the exact
+A rule **only suggests**. (An optional TypeSafe assist can also name one of several candidates as a model suggestion: [docs/typesafe.md](typesafe.md).) It never relaxes a safeguard: an automatic confirmation still needs the same currency, the exact
 amount (or your tolerance, short only), a booked transaction, a date within 3 days, exactly one candidate on each side
 and nothing already assigned. A rule marked *confirming* only lets Ledger confirm the matches that rule made, through
 those same checks. A description is never proof of a payment. Ambiguous matches stay visible in the review queue.
