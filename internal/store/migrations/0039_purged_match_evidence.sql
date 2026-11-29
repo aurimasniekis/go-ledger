@@ -98,7 +98,6 @@ CREATE TRIGGER commitment_occurrences_drop_open_suggestions
 BEFORE DELETE ON commitment_occurrences
 BEGIN
     DELETE FROM payment_matches WHERE occurrence_id = OLD.id AND state IN ('suggested', 'rejected');
-
 END;
 
 CREATE TRIGGER payment_match_events_currency
@@ -106,7 +105,6 @@ BEFORE INSERT ON payment_match_events
 WHEN NEW.currency IS NOT (SELECT currency FROM payment_matches WHERE id = NEW.match_id)
 BEGIN
     SELECT RAISE(ABORT, 'a payment match history entry must be in the currency of its match');
-
 END;
 
 CREATE TRIGGER payment_match_events_history_kept
@@ -114,7 +112,6 @@ BEFORE DELETE ON payment_match_events
 WHEN (SELECT state FROM payment_matches WHERE id = OLD.match_id) IN ('confirmed', 'reversed')
 BEGIN
     SELECT RAISE(ABORT, 'the history of a confirmed or reversed payment match is never deleted');
-
 END;
 
 CREATE TRIGGER manual_payment_replacements_target
@@ -124,7 +121,6 @@ WHEN (SELECT occurrence_id FROM manual_payments WHERE id = NEW.manual_payment_id
   OR (SELECT deleted_at FROM manual_payments WHERE id = NEW.manual_payment_id) IS NOT NULL
 BEGIN
     SELECT RAISE(ABORT, 'a manual payment is replaced only by a match of its occurrence, in its currency, while it is not deleted');
-
 END;
 
 CREATE TRIGGER manual_payment_replacements_open_match
@@ -132,8 +128,7 @@ BEFORE INSERT ON manual_payment_replacements
 WHEN (SELECT state FROM payment_matches WHERE id = NEW.match_id) NOT IN ('suggested', 'confirmed')
 BEGIN
     SELECT RAISE(ABORT, 'a manual payment is replaced only by an open payment match');
-
-END;;
+END;
 
 CREATE INDEX payment_matches_transaction ON payment_matches (transaction_id, id);
 CREATE INDEX payment_matches_occurrence ON payment_matches (occurrence_id, id);
@@ -152,7 +147,8 @@ END;
 -- from a purged transaction, recording the evidence snapshot in the same update.
 CREATE TRIGGER payment_matches_transaction_detach_only
 BEFORE UPDATE OF transaction_id ON payment_matches
-WHEN NOT (OLD.transaction_id IS NOT NULL AND NEW.transaction_id IS NULL AND OLD.evidence_purged_at IS NULL AND NEW.evidence_purged_at IS NOT NULL)
+WHEN NOT (OLD.transaction_id IS NOT NULL AND NEW.transaction_id IS NULL AND OLD.evidence_purged_at IS NULL AND NEW.evidence_purged_at IS NOT NULL
+    AND OLD.state <> 'suggested')
 BEGIN
     SELECT RAISE(ABORT, 'a payment match cannot change what it links, its currency or its origin');
 END;

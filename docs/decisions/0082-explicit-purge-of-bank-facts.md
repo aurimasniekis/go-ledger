@@ -74,7 +74,7 @@ each payment match and purge.
      - `evidence_purged_at`: the purge time; shown as "bank evidence purged on <UTC date>".
 
      Descriptions, counterparties, provider identifiers and any other bank text are **not** kept. Match history entries
-     stay as they were. The match's version increases, and so does the version of each of its occurrences (their
+     stay as they were. What the person typed stays too, as the person's own data: free-text reasons on kept matches and their history (up to 500 characters), and the merchant entities and aliases that a merchant decision on a purged transaction created (named from an enrichment or typed by the person, so possibly copied from bank text). A purge does not delete them; a person can delete or rename a merchant themselves before or after purging. The match's version increases, and so does the version of each of its occurrences (their
      representation changes, their payment state does not).
 5. **A detached match is final.** Migration 0039 rebuilds `payment_matches` (SQLite cannot make a column nullable in
    place; ADR-0003 rules: forward-only, foreign keys off for the rebuild, `foreign_key_check` clean, fixture 0038 and a
@@ -84,7 +84,10 @@ each payment match and purge.
      the same update that records the snapshot;
    - the purge's update may change nothing else (state, amount, decision, reason, tolerance);
    - `transitions` lets that update through on a rejected or reversed match, whose state is otherwise final;
+   - only a match that is not a suggestion can be detached (the purge closes suggestions first; raw SQL cannot freeze one);
    - any later update of a detached match is refused, and a new match always has a transaction and no snapshot.
+
+   "Final" means its state, amount, decision and snapshot never change. It does not make the match undeletable: a detached rejected match is still removed with its history when its occurrence is regenerated, as every rejected match is (migration 0039 keeps that trigger as it was); confirmed and reversed matches are never removed.
 
    The store refuses every action on a detached match with `matches.ErrEvidencePurged` (API: 409 `match_state`).
 6. **The person's other decisions on purged facts are removed and counted**: merchant decisions (`merchant_reviews`),

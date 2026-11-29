@@ -30,7 +30,9 @@ const purgeUsage = `usage: ledger purge connection [flags] <connection-id>
   state. Suggestions you had acted on are closed as rejected. Your merchant
   decisions, categories, labels and bucket memberships on the purged
   transactions and accounts are removed with them (the audit entry counts
-  them).
+  them). Merchant entities and aliases, and the reasons you typed on kept
+  matches, are your data and stay; you can delete or rename a merchant
+  yourself before or after purging.
   Without --confirm it is a dry run: it reports what would be removed,
   snapshotted and changed, and changes nothing. With --confirm <connection-id>
   (the same id again) it first writes a verified backup next to the database
