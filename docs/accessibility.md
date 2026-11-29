@@ -24,7 +24,8 @@ Results: see [accessibility-verification.md](accessibility-verification.md).
 
 ### What axe cannot tell
 
-axe finds a minority of WCAG problems. It does not judge reading order, focus order, meaningful link and button names in context, error-message clarity, whether live regions announce at the right time, or colour contrast over images and gradients. Contrast of design tokens is separately unit-tested (`web/src/lib/contrast.test.ts`). Only Chromium runs; Firefox and Safari are not covered. 
+axe finds a minority of WCAG problems. It does not judge reading order, focus order, meaningful link and button names in context, error-message clarity, whether live regions announce at the right time, or colour contrast over images and gradients. Contrast of design tokens is separately unit-tested (`web/src/lib/contrast.test.ts`). Only Chromium runs; Firefox and Safari are not covered.
+
 Not scanned at all (named gaps): the connect-a-bank dialog and dialogs generally; error, offline, stale and empty states; the account, TOTP and API token pages; other admin pages (the rules internals, beyond the list); the suggestions page; and the focus-visible styling of the focusable scroll regions (`tabIndex=0` adds a tab stop at every width: confirm a visible focus ring by eye, axe does not judge it).
 
 ## Manual checks

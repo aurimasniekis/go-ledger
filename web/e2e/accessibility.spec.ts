@@ -24,10 +24,10 @@ const screens: [string, string, (page: Page) => Locator][] = [
   ['outlook', '/outlook', (p) => p.getByRole('main').getByTestId(/^account-/).first()],
   ['payment matches', '/matches', (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first()],
   ['commitments', '/commitments', (p) => p.getByRole('main').getByText('Rent').first()],
-  ['new commitment', '/commitments/new', (p) => p.getByRole('main').getByRole('button').first()],
+  ['new commitment', '/commitments/new', (p) => p.getByRole('main').getByRole('heading', { name: 'New commitment', exact: true })],
   ['bank connections', '/connections', (p) => p.getByRole('article', { name: 'Example Bank' })],
-  ['settings', '/admin/settings', (p) => p.getByRole('main').getByRole('link').first()],
-  ['deployment settings', '/admin/settings/deployment', (p) => p.getByRole('main').getByRole('table').first()],
+  ['settings', '/admin/settings', (p) => p.getByRole('main').getByRole('heading', { name: 'Settings', exact: true })],
+  ['deployment settings', '/admin/settings/deployment', (p) => p.getByRole('main').getByRole('heading', { name: 'Deployment settings', exact: true })],
   ['rules', '/admin/rules', (p) => p.getByRole('heading', { name: 'No rules yet' })],
 ]
 
