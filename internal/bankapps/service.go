@@ -703,7 +703,7 @@ func (s *Service) Delete(ctx context.Context, by audit.Actor, name string, expec
 			})
 			if errors.Is(err, dom.ErrInUse) {
 				// Connections record the row's mode and environment and not the slot's: they are the row's own.
-				err = fmt.Errorf("%w: %v", dom.ErrNameInUse, err)
+				err = fmt.Errorf("%w: %w", dom.ErrNameInUse, err)
 			}
 		} else {
 			err = s.store.Delete(ctx, st.Name, expected, func(cur dom.Stored) ([]audit.Event, error) { return events(cur), nil })
