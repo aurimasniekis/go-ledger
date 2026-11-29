@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -101,6 +102,79 @@ func TestMCPSettingsGroupNeedsItsOwnGrant(t *testing.T) {
 	}
 }
 
+// The settings read tools accept settings:read or integrations:read like the
+// route; the group's own grant decides, and a refusal names it.
+func TestMCPSettingsReadsAcceptEitherGrant(t *testing.T) {
+	f := newMCPFixture(t, mcpOpts{})
+	integ, _ := f.token(t, f.admin, "integrations:read")
+	cs := f.connect(t, integ)
+	if r := call(t, cs, "list_settings_groups", nil); r.IsError {
+		t.Fatalf("list with integrations:read: %s", resultText(r))
+	}
+	for _, g := range mcpserver.SettingsGroups {
+		r := call(t, cs, "get_settings_group", map[string]any{"group": g})
+		integration := slices.Contains(mcpserver.IntegrationGroups, g)
+		if integration == r.IsError {
+			t.Errorf("%s with integrations:read only: isError=%v %s", g, r.IsError, resultText(r))
+		}
+		if !integration && (!strings.Contains(resultText(r), "permission denied") || !strings.Contains(resultText(r), "settings:read")) {
+			t.Errorf("%s refusal must name settings:read: %s", g, resultText(r))
+		}
+	}
+	none, _ := f.token(t, f.admin, "commitments:read")
+	r := call(t, f.connect(t, none), "list_settings_groups", nil)
+	if !r.IsError || !strings.Contains(resultText(r), "settings:read or integrations:read") {
+		t.Errorf("a token with neither grant: %s", resultText(r))
+	}
+	if r := call(t, f.connect(t, integ), "get_deployment_settings", nil); !r.IsError || !strings.Contains(resultText(r), "settings:read") {
+		t.Errorf("deployment settings stay settings:read: %s", resultText(r))
+	}
+}
+
+// evaluate_rule dry-runs an expression: nothing is stored and a compile
+// problem is a validation error.
+func TestMCPEvaluateRule(t *testing.T) {
+	f := newMCPFixture(t, mcpOpts{})
+	reader, _ := f.token(t, f.admin, "rules:read")
+	writer, _ := f.token(t, f.admin, "rules:write")
+	if r := call(t, f.connect(t, reader), "evaluate_rule", map[string]any{"expression": "true"}); !r.IsError || !strings.Contains(resultText(r), "rules:write") {
+		t.Fatalf("a read grant must not evaluate: %s", resultText(r))
+	}
+	wc := f.connect(t, writer)
+	args := map[string]any{
+		"expression":  `tx.currency == occ.currency`,
+		"transaction": map[string]any{"currency": "EUR", "description": "SENTINEL-BANK-TEXT"},
+		"occurrence":  map[string]any{"currency": "EUR"},
+	}
+	r := call(t, wc, "evaluate_rule", args)
+	if r.IsError || !strings.Contains(resultText(r), `"matched":true`) {
+		t.Fatalf("evaluate: %s", resultText(r))
+	}
+	args["occurrence"] = map[string]any{"currency": "USD"}
+	if r := call(t, wc, "evaluate_rule", args); r.IsError || !strings.Contains(resultText(r), `"matched":false`) {
+		t.Fatalf("evaluate (no match): %s", resultText(r))
+	}
+	if r := call(t, wc, "evaluate_rule", map[string]any{"expression": "("}); !r.IsError || !strings.Contains(resultText(r), "validation") {
+		t.Fatalf("compile problem: %s", resultText(r))
+	}
+	if r := call(t, wc, "evaluate_rule", map[string]any{"expression": "true", "extra": 1}); !r.IsError || !strings.Contains(resultText(r), "invalid arguments") {
+		t.Fatalf("unknown member: %s", resultText(r))
+	}
+	rs, err := f.parts.rules.List(context.Background(), rules.ListFilter{Limit: 10})
+	if err != nil || len(rs) != 0 {
+		t.Fatalf("a dry run stored a rule: %+v %v", rs, err)
+	}
+	for _, e := range f.auditEntries(t, audit.MCPToolCalled) {
+		b, _ := json.Marshal(e)
+		if strings.Contains(string(b), "SENTINEL-BANK-TEXT") {
+			t.Errorf("the sample reached the audit log: %s", b)
+		}
+	}
+	if n := len(f.auditEntries(t, audit.MCPToolCalled)); n < 4 {
+		t.Errorf("evaluate_rule calls are audited as writes, got %d entries", n)
+	}
+}
+
 // update_logging_settings changes the log level with the group's version,
 // audits field names (never values), and refuses a stale version, a grant that
 // is missing and a value the schema does not allow.
@@ -150,6 +224,24 @@ func TestMCPReportingZoneNeedsReclassify(t *testing.T) {
 	}
 	if entries := f.auditEntries(t, audit.ReportingTimezoneChanged); len(entries) != 0 {
 		t.Errorf("a refused change was audited as done: %+v", entries)
+	}
+}
+
+// A zone change confirmed with reclassify:true goes through; the flag is never
+// stored or shown.
+func TestMCPReportingZoneWithReclassify(t *testing.T) {
+	f := newMCPFixture(t, mcpOpts{})
+	writer, _ := f.token(t, f.admin, "settings:write")
+	wc := f.connect(t, writer)
+	r := call(t, wc, "update_reporting_settings", map[string]any{"version": 1, "timezone": "Pacific/Auckland", "reclassify": true})
+	if r.IsError || !strings.Contains(resultText(r), "Pacific/Auckland") {
+		t.Fatalf("a confirmed zone change: %s", resultText(r))
+	}
+	if strings.Contains(resultText(r), "reclassify") {
+		t.Errorf("the write-only flag is shown: %s", resultText(r))
+	}
+	if entries := f.auditEntries(t, audit.ReportingTimezoneChanged); len(entries) != 1 {
+		t.Errorf("reporting.timezone_changed entries = %d, want 1", len(entries))
 	}
 }
 

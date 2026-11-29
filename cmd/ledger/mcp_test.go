@@ -539,19 +539,6 @@ func TestMCPMissingGrantAndWriteAudit(t *testing.T) {
 	}
 }
 
-func holdsGrant(t *testing.T, grants []string, want authz.Grant) bool {
-	t.Helper()
-	var gs authz.Grants
-	for _, s := range grants {
-		g, err := authz.ParseGrant(s)
-		if err != nil {
-			t.Fatal(err)
-		}
-		gs = append(gs, g)
-	}
-	return gs.Allows(want)
-}
-
 // routeOfTool finds the route a tool maps to: the same method and path, or a
 // route whose placeholder stands for the tool's fixed segment (PATCH
 // /settings/reporting is served by PATCH /settings/{group}).
@@ -599,6 +586,24 @@ func mustJSON(v any) []byte {
 	return b
 }
 
+func containsAny(s string, subs []string) bool {
+	for _, x := range subs {
+		if strings.Contains(s, x) {
+			return true
+		}
+	}
+	return false
+}
+
+func sortedGrants(gs []authz.Grant) []string {
+	out := make([]string, len(gs))
+	for i, g := range gs {
+		out[i] = g.String()
+	}
+	slices.Sort(out)
+	return out
+}
+
 func TestMCPHTTPGrantParity(t *testing.T) {
 	f := newMCPFixture(t, mcpOpts{})
 	routes := map[string]httpapi.Route{}
@@ -614,8 +619,11 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		// A route that accepts either of two grants (the settings group routes) is
 		// matched by the tool's grant being one of them; the group's own grant is
 		// the tool's ObjectGrants and is compared with the HTTP outcome below.
-		if !slices.Contains(r.Access.Grants(), tl.Grant) {
-			t.Errorf("tool %s declares grant %s, its route requires %s", tl.Name, tl.Grant, r.Access)
+		// A tool with AnyGrants mirrors the route's list exactly; a single-grant tool
+		// (the settings writes, which are settings:write only) names one of them.
+		if len(tl.AnyGrants) > 0 && !slices.Equal(sortedGrants(tl.AnyGrants), sortedGrants(r.Access.Grants())) ||
+			len(tl.AnyGrants) == 0 && !slices.Contains(r.Access.Grants(), tl.Grant) {
+			t.Errorf("tool %s declares grants %v, its route requires %s", tl.Name, tl.Grants(), r.Access)
 		}
 	}
 
@@ -750,6 +758,9 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"archive_rule":            func() (string, string, string) { return "POST", "/rules/" + fakeID + "/archive", "" },
 		"unarchive_rule":          func() (string, string, string) { return "POST", "/rules/" + fakeID + "/unarchive", "" },
 		"delete_rule":             func() (string, string, string) { return "DELETE", "/rules/" + fakeID, "" },
+		"evaluate_rule": func() (string, string, string) {
+			return "POST", "/rules/evaluate", `{"expression":"true"}`
+		},
 
 		"list_bank_applications": func() (string, string, string) { return "GET", "/bank-applications", "" },
 		"list_bank_institutions": func() (string, string, string) {
@@ -903,6 +914,7 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"archive_rule":              {"id": fakeID, "version": 1},
 		"unarchive_rule":            {"id": fakeID, "version": 1},
 		"delete_rule":               {"id": fakeID, "version": 1},
+		"evaluate_rule":             {"expression": "true"},
 
 		"list_bank_applications":  nil,
 		"list_bank_institutions":  {"application": "fake-app", "country": "FI"},
@@ -995,15 +1007,8 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 			httpDenied := resp.StatusCode == 403
-			// A route that accepts either of two grants lets a token through that
-			// holds only the other one, while the tool names one grant and asks for
-			// it: there is no parity to compare for such a token.
-			if rt, ok := routeOfTool(routes, tl); ok && len(rt.Access.Grants()) > 1 && !httpDenied && !holdsGrant(t, sub.grants, tl.Grant) {
-				continue
-			}
-
 			res := call(t, cs, tl.Name, mcpArgs[tl.Name])
-			mcpDenied := res.IsError && strings.Contains(resultText(res), "permission denied") && strings.Contains(resultText(res), tl.Grant.String())
+			mcpDenied := res.IsError && strings.Contains(resultText(res), "permission denied") && containsAny(resultText(res), sortedGrants(tl.Grants()))
 			if httpDenied != mcpDenied {
 				t.Errorf("%s / %s: HTTP status %d but MCP result isError=%v %q", sub.name, tl.Name, resp.StatusCode, res.IsError, resultText(res))
 			}

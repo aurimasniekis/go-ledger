@@ -35,8 +35,13 @@ func TestRegistryIsConsistent(t *testing.T) {
 		if tl.Title == "" || len(tl.Description) < 40 {
 			t.Errorf("%s needs a title and a real description", tl.Name)
 		}
-		if !tl.Grant.Valid() {
-			t.Errorf("%s declares unknown grant %s", tl.Name, tl.Grant)
+		for _, g := range tl.Grants() {
+			if !g.Valid() {
+				t.Errorf("%s declares unknown grant %s", tl.Name, g)
+			}
+		}
+		if len(tl.AnyGrants) > 0 && (tl.Grant != authz.Grant{} || len(tl.AnyGrants) < 2) {
+			t.Errorf("%s declares AnyGrants beside Grant or with fewer than two grants", tl.Name)
 		}
 		switch {
 		case tl.Kind == KindRead && tl.Method != http.MethodGet:
@@ -45,8 +50,8 @@ func TestRegistryIsConsistent(t *testing.T) {
 			t.Errorf("%s is a %s tool on GET", tl.Name, tl.Kind)
 		case tl.Method == http.MethodDelete && tl.Kind != KindDestructive:
 			t.Errorf("%s deletes but is not marked destructive", tl.Name)
-		case tl.Kind != KindRead && tl.Grant.Action != authz.ActionWrite:
-			t.Errorf("%s changes state but needs %s", tl.Name, tl.Grant)
+		case tl.Kind != KindRead && tl.Grants()[0].Action != authz.ActionWrite:
+			t.Errorf("%s changes state but needs %v", tl.Name, tl.Grants())
 		}
 		raw, _ := json.Marshal(tl.Schema)
 		var sc jsonschema.Schema

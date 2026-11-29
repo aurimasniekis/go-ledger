@@ -1,6 +1,8 @@
 package mcpserver
 
 import (
+	"slices"
+
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
 )
 
@@ -11,6 +13,22 @@ var (
 	grantRulesRead        = authz.G(authz.ResourceRules, authz.ActionRead)
 	grantRulesWrite       = authz.G(authz.ResourceRules, authz.ActionWrite)
 )
+
+var settingsReadAny = []authz.Grant{grantSettingsRead, grantIntegrationsRead}
+
+// settingsGroupGrants is the grant each group needs to be read (the route's
+// own per-group check): integrations:read for IntegrationGroups, settings:read
+// for the rest.
+func settingsGroupGrants() map[string]authz.Grant {
+	m := map[string]authz.Grant{}
+	for _, g := range SettingsGroups {
+		m[g] = grantSettingsRead
+		if slices.Contains(IntegrationGroups, g) {
+			m[g] = grantIntegrationsRead
+		}
+	}
+	return m
+}
 
 // SettingsGroups are the singleton runtime-settings groups a read tool can
 // name (ADR-0066 point 8), and IntegrationGroups are those of them that need
@@ -51,15 +69,15 @@ func settingsTools() []Tool {
 	return []Tool{
 		{
 			Name: "list_settings_groups", Title: "List the runtime settings groups", Method: "GET", Path: "/settings",
-			Grant: grantSettingsRead, Kind: KindRead,
-			Description: "List the runtime settings groups the token may read (reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts), each with its version, whether any member is pinned by configuration, and when it was last changed. Groups of the integrations grant (merchant_enrichment, pulse) are listed only to a token that also holds integrations:read." + secretNote,
+			AnyGrants: settingsReadAny, Kind: KindRead,
+			Description: "List the runtime settings groups the token may read (reporting, banking, rates, merchant_enrichment, auth, oidc, pulse, mcp, logging, alerts), each with its version, whether any member is pinned by configuration, and when it was last changed. Needs settings:read or integrations:read: a token lists only the groups its grants allow (settings:read the groups of settings, integrations:read merchant_enrichment and pulse)." + secretNote,
 			Schema:      object(map[string]any{}),
 		},
 		{
 			Name: "get_settings_group", Title: "Get a runtime settings group", Method: "GET", Path: "/settings/{group}",
-			Grant: grantSettingsRead, Kind: KindRead,
-			ObjectGrantArg: "group", ObjectGrants: map[string]authz.Grant{"merchant_enrichment": grantIntegrationsRead, "pulse": grantIntegrationsRead},
-			Description: "Get one settings group: every member's effective value, where each value comes from (default, stored through the API, captured, or a configuration layer), which members are pinned by configuration (and so cannot be changed through the API), the version (needed to change it) and apply_state (whether the running process uses the values: applied, restart_required or failed with a code). The reporting zone's source captured is the zone taken at first start. The merchant_enrichment and pulse groups also need integrations:read." + secretNote,
+			AnyGrants: settingsReadAny, Kind: KindRead,
+			ObjectGrantArg: "group", ObjectGrants: settingsGroupGrants(),
+			Description: "Get one settings group: every member's effective value, where each value comes from (default, stored through the API, captured, or a configuration layer), which members are pinned by configuration (and so cannot be changed through the API), the version (needed to change it) and apply_state (whether the running process uses the values: applied, restart_required or failed with a code). The reporting zone's source captured is the zone taken at first start. The merchant_enrichment and pulse groups need integrations:read, the others settings:read; a refusal names the group's grant." + secretNote,
 			Schema:      object(map[string]any{"group": enumStrings("The settings group.", SettingsGroups)}, "group"),
 		},
 		{
@@ -170,6 +188,29 @@ func settingsTools() []Tool {
 				"purpose":      enumStrings("Only rules of this purpose.", []string{"matching"}),
 				"name[prefix]": str("Only names starting with this text, ignoring case."),
 			})),
+		},
+		{
+			Name: "evaluate_rule", Title: "Try a rule expression on a sample", Method: "POST", Path: "/rules/evaluate",
+			Grant: grantRulesWrite, Kind: KindWrite,
+			Description: "Dry-run an expression on a sample transaction and occurrence and see whether it matches. Nothing is stored: no rule, suggestion or match is created or changed, and the expression and the sample are not logged or audited (only the call and its outcome are). A compile problem is a validation error on expression; an evaluation problem is a normal answer with matched false and the message. All sample members are strings (amounts as decimal text, dates as YYYY-MM-DD); omitted members are empty. It needs rules:write, as the route does.",
+			Schema: object(map[string]any{
+				"expression": map[string]any{"type": "string", "minLength": 1, "description": "The expr-lang expression to try."},
+				"transaction": withDescription(object(map[string]any{
+					"amount":       str("The transaction amount as decimal text."),
+					"currency":     str("The transaction currency, ISO 4217."),
+					"date":         str("The booking date, YYYY-MM-DD."),
+					"status":       str("The transaction status."),
+					"description":  str("The bank description text."),
+					"counterparty": str("The counterparty name."),
+				}), "The sample bank transaction; omitted members are empty."),
+				"occurrence": withDescription(object(map[string]any{
+					"commitment":   str("The commitment name."),
+					"amount":       str("The occurrence amount as decimal text."),
+					"currency":     str("The occurrence currency, ISO 4217."),
+					"due_date":     str("The due date, YYYY-MM-DD."),
+					"planned_date": str("The planned date, YYYY-MM-DD."),
+				}), "The sample commitment occurrence; omitted members are empty."),
+			}, "expression"),
 		},
 		{
 			Name: "get_rule", Title: "Get a matching rule", Method: "GET", Path: "/rules/{id}",
