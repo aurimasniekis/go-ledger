@@ -104,6 +104,9 @@ type apiParts struct {
 	mcp http.Handler
 	// banking is the bank connection service, set by ledger serve.
 	banking *bankconnect.Service
+	// bankApps serves the bank-application routes (task S7); nil in tests
+	// that do not build it.
+	bankApps httpapi.BankApplicationsService
 	// facts is the bank-facts store (with audit) that ledger serve shares
 	// with the connection service and the outlook; nil makes registerAPI
 	// open a read-only one. bankStaleAfter is banking.stale_after.

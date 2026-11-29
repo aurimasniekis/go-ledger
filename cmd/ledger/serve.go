@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aurimasniekis/go-ledger/internal/bankapps"
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/auth"
@@ -38,6 +39,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/reporting"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	bankappsstore "github.com/aurimasniekis/go-ledger/internal/store/bankapps"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 	deferralstore "github.com/aurimasniekis/go-ledger/internal/store/deferrals"
 	"github.com/aurimasniekis/go-ledger/internal/store/fxrates"
@@ -418,6 +420,19 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// The scheduler always exists: banking.refresh.enabled is a runtime
 	// setting, so a switch through the API starts or stops its passes live.
 	bankLive := newBankingLive(cfg.Banking, providerMap(bankProviders))
+	// Stored bank applications (task S7, ADR-0066 point 8) join the ones the
+	// configuration defines: their adapters are built here and rebuilt live
+	// after every write. A stored application that cannot be built (its key
+	// does not open, say) is shown failed; it never stops the server.
+	bankApps := bankapps.New(bankapps.Options{Store: bankappsstore.New(db, auditLog, nil), KEK: cfg.KEK.Value,
+		Configured: configuredBankApps(cfg.Banking.EnableBanking, bankProviders, settingsSvc.Snapshot()), Redact: redact.Default().Add})
+	bankLive.log = log
+	bankLive.SetApps(bankApps.Runtime)
+	bankApps.SetApplier(bankLive)
+	if err := bankLive.Reload(ctx); err != nil {
+		log.Warn("the bank applications could not be built at start", "code", "adapter_rebuild_failed")
+	}
+	parts.bankApps = bankApps
 	sched := bankimport.NewScheduler(facts, engine, bankLive.Providers(), bankimport.SchedulerOptions{
 		Log: log, Meter: app, Interval: cfg.Banking.Refresh.Interval, MaxBackoff: cfg.Banking.Refresh.MaxBackoff, StaleAfter: cfg.Banking.StaleAfter,
 	})
@@ -718,6 +733,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		Rates:              parts.rates,
 		RateCache:          parts.rateCache,
 		Settings:           parts.settings,
+		BankApplications:   parts.bankApps,
 		Consents:           consentsDep(parts.consents),
 		ConvertTimeout:     parts.convertTimeout,
 		Banks:              banks,

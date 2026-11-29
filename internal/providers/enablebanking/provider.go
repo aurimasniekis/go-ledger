@@ -2,7 +2,9 @@ package enablebanking
 
 import (
 	"context"
+	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"net/http"
@@ -57,29 +59,9 @@ func New(cfg Config) (*Provider, error) {
 		cfg.MaxResponseBytes = defaultMaxResponseBytes
 	}
 	p := &Provider{
-		cfg: cfg,
-		now: cfg.Now,
-		caps: banking.Capabilities{
-			Provider:    ProviderName,
-			Application: cfg.Application,
-			Mode:        cfg.Mode,
-			Environment: cfg.Environment,
-			BalanceTypes: []banking.BalanceType{
-				banking.BalanceBooked, banking.BalanceAvailable, banking.BalanceExpected, banking.BalanceOther,
-			},
-			PendingTransactions: true,
-			// entry_reference is documented as unique and immutable per
-			// account identification hash (R1 section 6); ADR-0013 keys
-			// tolerate banks that omit or repeat it.
-			StableEntryReferences: true,
-			// Consent and history limits are per bank (Institution);
-			// Enable Banking documents no provider-wide value.
-			MaxConsentValidity: 0,
-			MaxHistoryDays:     0,
-			// Approximate and per bank; Enable Banking documents "about four"
-			// [U: not a provider-wide or exact limit].
-			BackgroundFetchesPerDay: 4,
-		},
+		cfg:     cfg,
+		now:     cfg.Now,
+		caps:    CapabilitiesFor(cfg.Application, cfg.Mode, cfg.Environment),
 		details: map[string]banking.Account{},
 	}
 	p.client = client{
@@ -90,6 +72,52 @@ func New(cfg Config) (*Provider, error) {
 	}
 	return p, nil
 }
+
+// CapabilitiesFor returns the capabilities of an application. They do not
+// depend on the key or the address, so a stored application that is disabled
+// or failed to build still shows them (task S7).
+func CapabilitiesFor(application string, mode banking.Mode, environment banking.Environment) banking.Capabilities {
+	return banking.Capabilities{
+
+		Provider:    ProviderName,
+		Application: application,
+		Mode:        mode,
+		Environment: environment,
+		BalanceTypes: []banking.BalanceType{
+			banking.BalanceBooked, banking.BalanceAvailable, banking.BalanceExpected, banking.BalanceOther,
+		},
+		PendingTransactions: true,
+		// entry_reference is documented as unique and immutable per
+		// account identification hash (R1 section 6); ADR-0013 keys
+		// tolerate banks that omit or repeat it.
+		StableEntryReferences: true,
+		// Consent and history limits are per bank (Institution);
+		// Enable Banking documents no provider-wide value.
+		MaxConsentValidity: 0,
+		MaxHistoryDays:     0,
+		// Approximate and per bank; Enable Banking documents "about four"
+		// [U: not a provider-wide or exact limit].
+		BackgroundFetchesPerDay: 4,
+	}
+}
+
+// PublicKeySHA256 returns the SHA-256 of the application's public key, as
+// lower-case hex of the DER-encoded SubjectPublicKeyInfo: the same value as
+// "openssl pkey -pubout -outform DER | sha256sum" on the private key. It lets
+// a person tell which key an application holds without the key leaving. It is
+// not known what, if anything, the Enable Banking Control Panel shows to
+// compare it with.
+func PublicKeySHA256(key *rsa.PrivateKey) string {
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(der)
+	return hex.EncodeToString(sum[:])
+}
+
+// PublicKeySHA256 returns [PublicKeySHA256] of this application's key.
+func (p *Provider) PublicKeySHA256() string { return PublicKeySHA256(p.cfg.PrivateKey) }
 
 var errBaseURL = errors.New("enablebanking: base URL must be an absolute http or https URL")
 
