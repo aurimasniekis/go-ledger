@@ -11,6 +11,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	matchstore "github.com/aurimasniekis/go-ledger/internal/store/matches"
+	rulestore "github.com/aurimasniekis/go-ledger/internal/store/rules"
 	"github.com/aurimasniekis/go-ledger/pkg/ledgerclient"
 )
 
@@ -46,16 +47,21 @@ func matcherToday(zone calendar.ZoneFunc, now func() time.Time) func(context.Con
 // ms is left as it was. The zone can change while the server runs (ADR-0066
 // point 6a), so the store and Today ask zone for it per operation; a caller
 // pins one zone for a whole run with [calendar.WithZone]. Today is the current
-// date in the reporting zone; a run requested through the API is audited
+// date in the reporting zone; rs supplies the optional matching rules (X2b,
+// ADR-0072; nil runs the built-in rule alone); a run requested through the API is audited
 // through al. now defaults to time.Now.
-func newMatcher(db *store.DB, al store.AuditWriter, ms *matchstore.Store, zone calendar.ZoneFunc, now func() time.Time, log *slog.Logger) *automatch.Engine {
+func newMatcher(db *store.DB, al store.AuditWriter, ms *matchstore.Store, rs *rulestore.Store, zone calendar.ZoneFunc, now func() time.Time, log *slog.Logger) *automatch.Engine {
 	if now == nil {
 		now = time.Now
 	}
-	return automatch.New(ms.WithZoneFunc(zone), automatch.Options{
+	o := automatch.Options{
 		Today:    matcherToday(zone, now),
 		Now:      now,
 		Log:      log,
 		Recorder: recorder{db: db, w: al},
-	})
+	}
+	if rs != nil { // a typed nil pointer must not become a non-nil interface
+		o.Rules = rs
+	}
+	return automatch.New(ms.WithZoneFunc(zone), o)
 }

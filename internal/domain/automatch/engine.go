@@ -14,6 +14,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/occurrences"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
+	"github.com/aurimasniekis/go-ledger/internal/domain/rules"
 )
 
 // Store is what a run needs. internal/store/matches implements it.
@@ -29,6 +30,12 @@ type Store interface {
 	ConfirmAuto(ctx context.Context, id string, expected int64, reason *string) (matches.Change, error)
 	// Reject rejects a suggestion.
 	Reject(ctx context.Context, actor audit.Actor, id string, expected int64, reason *string) (matches.Change, error)
+}
+
+// RuleSource supplies the active matching rules of a run (ADR-0072).
+// internal/store/rules implements it.
+type RuleSource interface {
+	Active(ctx context.Context) (compiled []rules.Compiled, skipped int, err error)
 }
 
 // Recorder records an audit event on its own (a run requested through the
@@ -64,6 +71,9 @@ type Options struct {
 	Recorder Recorder
 	// Now stamps that audit event; nil means time.Now.
 	Now func() time.Time
+	// Rules supplies the optional matching rules (ADR-0072); nil runs the
+	// built-in rule alone.
+	Rules RuleSource
 }
 
 // Engine runs the matching. One run happens at a time; a run started while
@@ -120,8 +130,20 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("automatch: snapshot: %w", err)
 	}
-	actions, candidates := plan(snap)
-	res := Result{Candidates: candidates}
+	if e.o.Rules != nil {
+		var skipped int
+		if snap.Rules, skipped, err = e.o.Rules.Active(ctx); err != nil {
+			return Result{}, fmt.Errorf("automatch: rules: %w", err)
+		}
+		snap.RulesIncomplete = skipped > 0
+	}
+	pr := planFull(snap)
+	if pr.ruleErrors > 0 || pr.ruleBudget || snap.RulesIncomplete {
+		e.log.Warn("matching rules were not all evaluated; suggestions made by rules are kept", "rules", len(snap.Rules), "skipped_rules", snap.RulesIncomplete,
+			"evaluation_errors", pr.ruleErrors, "budget_reached", pr.ruleBudget)
+	}
+	actions := pr.actions
+	res := Result{Candidates: pr.candidates}
 	for _, a := range actions {
 		reason := a.Reason
 		var werr error
@@ -132,7 +154,7 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 			if a.MatchID != "" {
 				_, werr = e.st.ConfirmAuto(ctx, a.MatchID, a.Version, &reason)
 			} else {
-				_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, Amount: a.Amount,
+				_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, RuleID: a.RuleID, Amount: a.Amount,
 					Origin: matches.OriginAutoRule, State: matches.StateConfirmed, Reason: &reason})
 				if werr != nil && refused(werr) {
 					// The store's guards outrank the plan: leave a suggestion
@@ -143,12 +165,12 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 						reason = reason[:matches.MaxReason]
 					}
 					a.Kind = ActionSuggest
-					_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, Amount: a.Amount,
+					_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, RuleID: a.RuleID, Amount: a.Amount,
 						Origin: matches.OriginAutoRule, State: matches.StateSuggested, Reason: &reason})
 				}
 			}
 		case ActionSuggest:
-			_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, Amount: a.Amount,
+			_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, RuleID: a.RuleID, Amount: a.Amount,
 				Origin: matches.OriginAutoRule, State: matches.StateSuggested, Reason: &reason})
 		}
 		switch {

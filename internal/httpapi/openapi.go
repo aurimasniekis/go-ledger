@@ -28,6 +28,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/outlook"
 	"github.com/aurimasniekis/go-ledger/internal/domain/payments"
+	"github.com/aurimasniekis/go-ledger/internal/domain/rules"
 	"github.com/aurimasniekis/go-ledger/internal/domain/tokens"
 	"github.com/aurimasniekis/go-ledger/internal/domain/users"
 )
@@ -107,6 +108,8 @@ type Deps struct {
 	Banking *bankconnect.Service
 	// Matching runs the automatic payment matching (ADR-0039).
 	Matching MatchingRunner
+	// Rules stores the optional matching rules (ADR-0072).
+	Rules rules.Store
 	// Audit reads the audit log.
 	Audit audit.Reader
 	// Auth is sign-in, sessions and passwords.
@@ -199,6 +202,7 @@ func RegisterAPI(s *Server, d Deps) {
 	}
 	registerMerchantSources(s, sources)
 	registerOrganisation(s, d.Organisation)
+	registerRules(s, d.Rules)
 	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerBankConnections(s, d.Banking)

@@ -79,6 +79,14 @@ var (
 	opRefreshRates = operation{ID: "refreshRates", Method: http.MethodPost, Path: "/rates/refreshes"}
 
 	// Organisation (tasks O1 and O2, ADR-0053).
+	opListRules           = operation{ID: "listRules", Method: http.MethodGet, Path: "/rules", Query: []string{"limit", "cursor", "archived", "enabled", "confirming", "purpose", "name[prefix]"}}
+	opCreateRule          = operation{ID: "createRule", Method: http.MethodPost, Path: "/rules"}
+	opEvaluateRule        = operation{ID: "evaluateRule", Method: http.MethodPost, Path: "/rules/evaluate"}
+	opGetRule             = operation{ID: "getRule", Method: http.MethodGet, Path: "/rules/{id}"}
+	opUpdateRule          = operation{ID: "updateRule", Method: http.MethodPatch, Path: "/rules/{id}"}
+	opDeleteRule          = operation{ID: "deleteRule", Method: http.MethodDelete, Path: "/rules/{id}"}
+	opArchiveRule         = operation{ID: "archiveRule", Method: http.MethodPost, Path: "/rules/{id}/archive"}
+	opUnarchiveRule       = operation{ID: "unarchiveRule", Method: http.MethodPost, Path: "/rules/{id}/unarchive"}
 	opListCategories      = operation{ID: "listCategories", Method: http.MethodGet, Path: "/categories", Query: []string{"limit", "cursor", "archived", "parent_id", "name[prefix]"}}
 	opCreateCategory      = operation{ID: "createCategory", Method: http.MethodPost, Path: "/categories"}
 	opGetCategory         = operation{ID: "getCategory", Method: http.MethodGet, Path: "/categories/{id}"}
@@ -163,6 +171,7 @@ var operations = []operation{
 	opListRates, opRatesStatus, opRefreshRates,
 	opListSettings, opGetDeploymentSetting, opGetSettingsGroup, opUpdateSettingsGroup, opResetSettingsGroup,
 	opListTokens, opGetToken, opRevokeToken, opCreateMyToken,
+	opListRules, opCreateRule, opEvaluateRule, opGetRule, opUpdateRule, opDeleteRule, opArchiveRule, opUnarchiveRule,
 	opListCategories, opCreateCategory, opGetCategory, opUpdateCategory, opArchiveCategory, opUnarchiveCategory, opDeleteCategory, opListLabels, opCreateLabel, opGetLabel, opUpdateLabel, opArchiveLabel, opUnarchiveLabel, opDeleteLabel, opListBuckets, opCreateBucket, opGetBucket, opUpdateBucket, opArchiveBucket, opUnarchiveBucket, opDeleteBucket, opListBucketMembers, opAddBucketMember, opRemoveBucketMember, opGetObjectOrg, opSetObjectCategory, opResetObjectCategory, opAddObjectLabel, opRemoveObjectLabel,
 	opListMerchants, opCreateMerchant, opGetMerchant, opUpdateMerchant, opDeleteMerchant, opArchiveMerchant, opUnarchiveMerchant, opAddMerchantAlias, opRemoveMerchantAlias, opMergeMerchants, opListMerchantSources,
 	opGetTransactionMerchant, opReviewTransactionMerchant, opClearTransactionMerchantReview,

@@ -637,6 +637,14 @@ func (s *Store) Create(ctx context.Context, actor audit.Actor, n matches.New) (m
 			}
 			return fmt.Errorf("matches: create: %w", err)
 		}
+		if n.RuleID != "" {
+			// Record which rule made the match. A rule deleted since the
+			// snapshot leaves no link: the match is then an ordinary
+			// suggestion that the engine drops as stale.
+			if _, err := tx.ExecContext(ctx, "INSERT INTO payment_match_rules (match_id, rule_id) SELECT ?, id FROM matching_rules WHERE id = ?", id, n.RuleID); err != nil {
+				return fmt.Errorf("matches: create: link rule: %w", err)
+			}
+		}
 		ch, err = s.finish(ctx, tx, entry{action, n.State, n.Amount, n.Reason, ""}, actor, id, o.ID, "", now)
 		return err
 	})

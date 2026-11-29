@@ -40,6 +40,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/occurrences"
 	"github.com/aurimasniekis/go-ledger/internal/domain/payments"
+	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 )
 
 // Origin says who proposed a match.
@@ -235,6 +236,9 @@ type New struct {
 	// past its amount; the excess shows as overpaid_amount.
 	AllowOverpayment bool
 	Reason           *string
+	// RuleID is the matching rule that made an automatic match (ADR-0072),
+	// recorded with it; empty when none did. Only origin auto_rule has one.
+	RuleID string
 }
 
 // Validate checks n on its own (not against stored data).
@@ -256,6 +260,9 @@ func (n New) Validate() []commitments.FieldError {
 		errs = append(errs, commitments.FieldError{Field: "state", Message: "a model suggestion is only ever a suggestion; a user confirms it"})
 	case n.Origin == OriginUser && n.State != StateConfirmed:
 		errs = append(errs, commitments.FieldError{Field: "state", Message: "a match made by a user is confirmed"})
+	}
+	if n.RuleID != "" && (n.Origin != OriginAutoRule || !resource.ValidID(n.RuleID)) {
+		errs = append(errs, commitments.FieldError{Field: "rule_id", Message: "rule_id is a rule identifier and belongs to an auto_rule match only"})
 	}
 	errs = append(errs, ValidateReason(n.Reason)...)
 	return errs

@@ -40,6 +40,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
+	"github.com/aurimasniekis/go-ledger/internal/domain/rules"
 )
 
 // Policy values. ConfirmDays is decision D9; the candidate window and band
@@ -55,6 +56,15 @@ const (
 	// amount differs from the occurrence's by at most this percentage (or by
 	// at most the commitment's tolerance, if larger) is a candidate.
 	NearPercent = 10
+	// RuleWindowDays is how many days before or after the due date (or an
+	// active plan's planned date) a transaction may be dated for a matching
+	// rule to be asked about it (ADR-0072). It bounds the pairs a rule
+	// evaluates; the amount is the rule's to judge.
+	RuleWindowDays = 31
+	// RuleBudget is the most rule evaluations one run makes. A run that
+	// reaches it stops evaluating, so rules see a prefix of the pairs, and
+	// then drops nothing on a rule's behalf.
+	RuleBudget = 100000
 )
 
 // Transaction is a bank transaction the engine may match: outgoing (a
@@ -70,6 +80,10 @@ type Transaction struct {
 	// Text is the description and counterparty, used only for the hint
 	// score. It is never logged, stored in a reason or sent anywhere.
 	Text string
+	// Description and Counterparty are the same texts apart, shown to
+	// matching rules only (ADR-0072). Like Text they never leave the run.
+	Description  string
+	Counterparty string
 }
 
 // Magnitude is the transaction amount without its sign.
@@ -105,6 +119,10 @@ type Existing struct {
 	ByPerson bool
 	// BySystem is true when the system created it (the engine's own match).
 	BySystem bool
+	// ViaRule is true when a matching rule created it (ADR-0072). RuleID is
+	// that rule, empty once the rule was deleted.
+	ViaRule bool
+	RuleID  string
 }
 
 // own reports whether the engine may act on the match: its own auto_rule
@@ -126,6 +144,11 @@ type Snapshot struct {
 	Transactions []Transaction
 	Occurrences  []Occurrence
 	Matches      []Existing
+	// Rules are the active matching rules (ADR-0072). RulesIncomplete is
+	// true when some active rule could not be loaded: the run then drops no
+	// suggestion that a rule created.
+	Rules           []rules.Compiled
+	RulesIncomplete bool
 }
 
 // ActionKind is what an action does.
@@ -154,6 +177,9 @@ type Action struct {
 
 	TransactionID banking.TransactionID
 	OccurrenceID  string
+	// RuleID is the matching rule that made this suggestion or confirmation
+	// (ADR-0072); empty for the built-in candidate rules.
+	RuleID string
 	// Amount is the allocation: the transaction's whole magnitude (automatic
 	// matching is 1:1 only, decision D8).
 	Amount money.Money
@@ -297,9 +323,60 @@ func Plan(s Snapshot) []Action {
 	return actions
 }
 
+// planResult is what [planFull] decides.
+type planResult struct {
+	actions    []Action
+	candidates int
+	// ruleErrors counts rule evaluations that failed; ruleBudget is true
+	// when the run stopped evaluating at [RuleBudget].
+	ruleErrors int
+	ruleBudget bool
+}
+
 // plan is [Plan] that also counts the candidate pairs, including those
 // already in the review queue.
 func plan(s Snapshot) ([]Action, int) {
+	r := planFull(s)
+	return r.actions, r.candidates
+}
+
+func inputOf(t Transaction, o Occurrence) rules.Input {
+	in := rules.Input{
+		Tx: rules.TransactionInput{Amount: t.Magnitude().Amount().String(), Currency: t.Amount.Currency().String(), Date: t.Date.String(), Status: string(t.Status),
+			Description: t.Description, Counterparty: t.Counterparty},
+		Occ: rules.OccurrenceInput{Commitment: o.Name, Amount: o.Amount.Amount().String(), Currency: o.Amount.Currency().String(), DueDate: o.DueDate.String()},
+	}
+	if o.PlannedDate != nil {
+		in.Occ.PlannedDate = o.PlannedDate.String()
+	}
+	return in
+}
+
+// ruleEligible reports whether a rule may be asked about the pair: an
+// outgoing booked or pending transaction in the occurrence's currency, dated
+// within [RuleWindowDays] of the due date or the active plan's planned date.
+func ruleEligible(t Transaction, o Occurrence) bool {
+	if t.Amount.Sign() >= 0 || t.Amount.Currency() != o.Amount.Currency() {
+		return false
+	}
+	if t.Status != banking.StatusBooked && t.Status != banking.StatusPending {
+		return false
+	}
+	return days(t.Date, o.DueDate) <= RuleWindowDays || (o.PlannedDate != nil && days(t.Date, *o.PlannedDate) <= RuleWindowDays)
+}
+
+// ruleReason puts the rule that made a match in front of the checks' reason.
+// The rule's name is the person's own label; the expression and the
+// transaction's text never appear.
+func ruleReason(r *rules.Compiled, reason string) string {
+	out := "rule " + strconv.Quote(r.Name) + " matched; " + reason
+	if len([]rune(out)) > matches.MaxReason {
+		out = string([]rune(out)[:matches.MaxReason])
+	}
+	return out
+}
+
+func planFull(s Snapshot) planResult {
 	txs := slices.Clone(s.Transactions)
 	slices.SortFunc(txs, func(a, b Transaction) int { return strings.Compare(string(a.ID), string(b.ID)) })
 	occs := slices.Clone(s.Occurrences)
@@ -311,6 +388,17 @@ func plan(s Snapshot) ([]Action, int) {
 	})
 	ms := slices.Clone(s.Matches)
 	slices.SortFunc(ms, func(a, b Existing) int { return strings.Compare(a.ID, b.ID) })
+	rs := slices.Clone(s.Rules)
+	slices.SortFunc(rs, func(a, b rules.Compiled) int {
+		if c := a.Priority - b.Priority; c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	ruleByID := map[string]*rules.Compiled{}
+	for i := range rs {
+		ruleByID[rs[i].ID] = &rs[i]
+	}
 
 	// Transactions already assigned (any confirmed match) are not candidates;
 	// pairs a person closed never come back; open matches are remembered per
@@ -331,32 +419,79 @@ func plan(s Snapshot) ([]Action, int) {
 		}
 	}
 
-	// Candidate pairs.
+	// Candidate pairs: the built-in rule (same currency, window, band), and
+	// the pairs a matching rule says could be a payment (ADR-0072). A rule
+	// widens what is suggested and what counts as ambiguous. It relaxes no
+	// safeguard: the checks below are the same for both kinds.
 	type cand struct {
 		t Transaction
 		o Occurrence
+		// by is the rule behind the pair, if any: for a built-in
+		// candidate the first confirming rule that matched (a rule that
+		// is not confirming changes nothing there), for a pair only a
+		// rule found the first rule that matched.
+		by *rules.Compiled
 	}
 	var cands []cand
 	isCand := map[pair]bool{}
 	perTx := map[banking.TransactionID]int{}
 	perOcc := map[string]int{}
+	res := planResult{}
+	evals := 0
 	for _, o := range occs {
 		for _, t := range txs {
-			if assigned[t.ID] || blocked[pair{t.ID, o.ID}] || !candidate(t, o) {
+			p := pair{t.ID, o.ID}
+			if assigned[t.ID] || blocked[p] {
 				continue
 			}
-			cands = append(cands, cand{t, o})
-			isCand[pair{t.ID, o.ID}] = true
+			builtin := candidate(t, o)
+			var matched []*rules.Compiled
+			if len(rs) > 0 && ruleEligible(t, o) {
+				for i := range rs {
+					if evals >= RuleBudget {
+						res.ruleBudget = true
+						break
+					}
+					evals++
+					ok, err := rs[i].Program.Match(inputOf(t, o))
+					if err != nil {
+						res.ruleErrors++
+						continue
+					}
+					if ok {
+						matched = append(matched, &rs[i])
+					}
+				}
+			}
+			if !builtin && len(matched) == 0 {
+				continue
+			}
+			var by *rules.Compiled
+			if builtin {
+				for _, r := range matched {
+					if r.Confirming {
+						by = r
+						break
+					}
+				}
+			} else {
+				by = matched[0]
+			}
+			cands = append(cands, cand{t, o, by})
+			isCand[p] = true
 			perTx[t.ID]++
 			perOcc[o.ID]++
 		}
 	}
+	rulesPartial := s.RulesIncomplete || res.ruleErrors > 0 || res.ruleBudget
 
 	// The engine's own suggestions that are no longer candidates are dropped.
+	// A suggestion a rule created is kept when the rules could not all be
+	// evaluated: it may still match.
 	var drops []Action
 	dropped := map[string]bool{}
 	for _, m := range ms {
-		if !m.own() || isCand[pair{m.TransactionID, m.OccurrenceID}] {
+		if !m.own() || isCand[pair{m.TransactionID, m.OccurrenceID}] || (m.ViaRule && rulesPartial) {
 			continue
 		}
 		dropped[m.ID] = true
@@ -385,19 +520,30 @@ func plan(s Snapshot) ([]Action, int) {
 			tol = *c.o.Tolerance
 		}
 		a := Action{TransactionID: c.t.ID, OccurrenceID: c.o.ID, Amount: c.t.Magnitude(), Tolerance: tol, Checks: ch, Reason: ch.reason()}
+		if c.by != nil {
+			a.RuleID, a.Reason = c.by.ID, ruleReason(c.by, a.Reason)
+		}
 		existing, has := open[p]
+		// Only a confirming rule's suggestions are confirmed automatically
+		// (decision D9); a pair no rule is behind follows the built-in
+		// rule alone.
+		confirmable := c.by == nil || c.by.Confirming
+		if has && existing.ViaRule {
+			r := ruleByID[existing.RuleID]
+			confirmable = r != nil && r.Confirming
+		}
 		switch {
 		case has && !existing.own():
 			// A person's match, a model suggestion or a confirmation: never
 			// touched.
 			continue
-		case has && ch.Pass():
+		case has && ch.Pass() && confirmable:
 			a.Kind, a.MatchID, a.Version = ActionConfirm, existing.ID, existing.Version
 			confirms = append(confirms, a)
 		case has:
 			// Still only a suggestion: already in the review queue.
 			continue
-		case ch.Pass():
+		case ch.Pass() && confirmable:
 			a.Kind = ActionConfirm
 			confirms = append(confirms, a)
 		default:
@@ -405,7 +551,8 @@ func plan(s Snapshot) ([]Action, int) {
 			suggests = append(suggests, a)
 		}
 	}
-	return append(append(drops, confirms...), suggests...), len(cands)
+	res.actions, res.candidates = append(append(drops, confirms...), suggests...), len(cands)
+	return res
 }
 
 // candidate reports whether t could pay o: the same currency, dated within

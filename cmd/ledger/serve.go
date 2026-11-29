@@ -293,7 +293,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		httpapi.WithAuthenticators(httpapi.NewTokenAuth(parts.tokens), httpapi.NewSessionAuth(parts.auth)), httpapi.WithRecentAuth(parts.auth.Recent))
 	// Automatic payment matching (X2, ADR-0039): after every bank refresh that
 	// stored something, and on request through the API.
-	parts.matching = newMatcher(db, auditLog, parts.matches, zone.ZoneFunc(), nil, log)
+	parts.matching = newMatcher(db, auditLog, parts.matches, parts.rules, zone.ZoneFunc(), nil, log)
 	// The MCP tools run through the API's own routes, so they share its
 	// validation, grants and token-write audit (ADR-0038). The endpoint is
 	// always built: the mcp settings group switches it and changes its limits
@@ -621,7 +621,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 	parts.deferrals = parts.deferrals.WithZoneFunc(zone)
 	matching := parts.matching
 	if matching == nil {
-		matching = newMatcher(parts.db, al, parts.matches, zone, now, nil)
+		matching = newMatcher(parts.db, al, parts.matches, parts.rules, zone, now, nil)
 	}
 	banks := parts.facts
 	if banks == nil {
@@ -638,6 +638,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		MerchantSources:     parts.merchantSources,
 		MerchantSourcesFunc: parts.merchantSourcesFunc,
 		Organisation:        parts.organisation,
+		Rules:               parts.rules,
 		Suggestions:         parts.suggestions,
 		SuggestionActions:   parts.suggestionTasks,
 		Alerts:              parts.alerts,
