@@ -67,13 +67,17 @@ holds it. Each one is audited as done by the host.
 
 Things to know:
 
-- The printed link starts with the origin of `auth.oidc.redirect_url`. If that is unset, the output contains the placeholder
+- The printed link starts with the origin of the effective `auth.oidc.redirect_url` (configured, or set through the settings API). If that is unset, the output contains the placeholder
   `<Ledger's address>` in place of the origin: replace it with the address your users open before using the link.
 - The recovery link carries its secret in the URL. Treat it like a password: anyone holding it can sign in as that user
   until it is used or expires. Ledger keeps only its hash. A reverse proxy that logs query strings would keep the link in
   its logs, which is why it is short-lived and single-use.
-- To bring password sign-in back, set `auth.password.enabled: true` in configuration and restart `ledger serve`. Give
-  accounts that have no password one with `set-password` first.
+- To bring password sign-in back, set `auth.password.enabled: true` in configuration (for example
+  `LEDGER_AUTH_PASSWORD_ENABLED=true`) and restart `ledger serve`: a configured value wins over one set through the settings
+  API. Signed in, `PATCH /api/v1/settings/auth` with `password.enabled: true` does it without a restart. Give accounts that
+  have no password one with `set-password` first.
+- The host commands read the settings stored through the API (with the same configuration as `ledger serve`): the
+  recovery link uses the effective `auth.oidc.redirect_url`, and `set-password` applies the effective minimum length.
 - Changing the key-encryption key (`kek.value` or `kek.file`) makes enrolled authenticators unreadable. The fix is `reset-2fa`, or a recovery
   sign-in and enrolment again (ADR-0030).
 - Host commands do not revoke API tokens. See [Revoking](#revoking-and-disabling).

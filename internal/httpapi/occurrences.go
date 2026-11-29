@@ -244,7 +244,7 @@ func toMonthSummaryJSON(s monthview.Summary, now time.Time, bank monthBankJSON) 
 
 // Occurrences are derived from commitment definitions, so reading them needs
 // the commitments read grant; there is no separate occurrence grant.
-func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reader, pay payments.Store, cs commitments.Store, plans deferrals.Reader, todayFn today, grace payments.GraceFunc, now func() time.Time, banks outlook.Banks, bankStaleAfter time.Duration) {
+func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reader, pay payments.Store, cs commitments.Store, plans deferrals.Reader, todayFn today, grace payments.GraceFunc, now func() time.Time, banks outlook.Banks, bankStaleAfter func() time.Duration) {
 	if now == nil {
 		now = time.Now
 	}
@@ -370,7 +370,7 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		res := toMonthSummaryJSON(sum, now(), monthBank(r.Context(), banks, now(), bankStaleAfter))
+		res := toMonthSummaryJSON(sum, now(), monthBank(r.Context(), banks, now(), bankStaleAfter()))
 		res.Filter = orgFilterEcho(categories, labels, "occurrences of commitments")
 		WriteJSON(w, http.StatusOK, res)
 	}))

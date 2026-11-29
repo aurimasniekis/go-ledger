@@ -131,9 +131,9 @@ func upgradeFixture(t *testing.T, fx fixture, known []Migration) *DB {
 // fixtureChecks holds data assertions for fixtures of the real schema, by
 // fixture file name. Add one whenever a migration moves or reshapes data.
 var fixtureChecks = map[string]func(t *testing.T, db *DB){
-	// Migration 0035 adds consent attestations: consents granted before it
+	// Migration 0036 adds consent attestations: consents granted before it
 	// attested nothing, and the list order (granted_at, rowid) is unchanged.
-	"0034_integration_secrets.sql": checkConsentAttestationsUpgrade,
+	"0035_session_auth_method.sql": checkConsentAttestationsUpgrade,
 	// Migration 0027 adds commitment leeway: existing commitments have
 	// recorded none, which is not the same as "unknown" or "none".
 	"0026_merchants.sql": func(t *testing.T, db *DB) {

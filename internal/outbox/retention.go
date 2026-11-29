@@ -40,9 +40,13 @@ type RetentionConfig struct {
 	// so enabling later never replays them (docs/events.md); when true, pending
 	// rows are failed after MaxAge, which the publisher also does on every pass.
 	Publishing bool
-	MaxAge     time.Duration // retry window; default [MaxRetryAge]
-	Every      time.Duration // pass interval; default 1h
-	Now        func() time.Time
+	// PublishingFunc, when set, is asked at the start of every pass instead of
+	// Publishing: the pulse settings group is live, so publishing can be
+	// switched on or off while Ledger runs.
+	PublishingFunc func() bool
+	MaxAge         time.Duration // retry window; default [MaxRetryAge]
+	Every          time.Duration // pass interval; default 1h
+	Now            func() time.Time
 }
 
 // Retention applies the outbox retention rules whether or not publishing is
@@ -97,7 +101,11 @@ func (r *Retention) Pass(ctx context.Context) {
 	now := r.cfg.Now().UTC()
 	ok := true
 	maxAge, reason := r.cfg.MaxAge, "not delivered within the retry window"
-	if !r.cfg.Publishing {
+	publishing := r.cfg.Publishing
+	if r.cfg.PublishingFunc != nil {
+		publishing = r.cfg.PublishingFunc()
+	}
+	if !publishing {
 		maxAge, reason = 0, "publishing disabled"
 	}
 	n, err := expirePending(ctx, r.cfg.DB, now, maxAge, reason)

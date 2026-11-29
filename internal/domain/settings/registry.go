@@ -53,6 +53,9 @@ type Member struct {
 	// Reclassifies marks the reporting zone: a write that changes its
 	// effective value needs an explicit reclassification (point 6a).
 	Reclassifies bool
+	// Credential marks a client credential of an integration: a write that
+	// changes it stamps the group ([Change.CredentialKeys]).
+	Credential bool
 }
 
 // Group is a set of runtime settings consumed by one component.
@@ -131,8 +134,8 @@ var (
 // registry is every runtime-setting group of ADR-0066 point 8, in a stable
 // order. Bank applications, consents and rules are collections with tables of
 // their own (tasks S7, S9, X2b) and are not groups. Members that later tasks
-// add to the configuration (merchants.enrichment.remote.api_key,
-// events.pulse.creds and ca_pem) join their groups in those tasks.
+// add to the configuration (merchants.enrichment.remote.api_key, events.pulse.creds
+// and ca_pem) joined their groups in those tasks.
 var registry = func() []Group {
 	reporting := group("reporting", Singleton, GrantSettings, "reporting", plain("timezone", "currency"))
 	reporting.Members[0].Reclassifies = true
@@ -145,7 +148,8 @@ var registry = func() []Group {
 		group("rates", Singleton, GrantSettings, "rates",
 			plain("enabled"), sensitive("base_url"), plain("source", "refresh_interval", "stale_after", "timeout")),
 		group("merchant_enrichment", Singleton, GrantIntegrations, "merchants.enrichment.remote",
-			sensitive("enabled", "url", "country", "timeout", "attribution", "store_logo_ref", "retention")),
+			sensitive("enabled", "url"), []memberSpec{secret("api_key")},
+			sensitive("country", "timeout", "attribution", "store_logo_ref", "retention")),
 		group("auth", Singleton, GrantSettings, "auth",
 			sensitive("password.enabled", "password.min_length",
 				"session.idle_timeout", "session.absolute_timeout", "session.reauth_window",
@@ -154,13 +158,26 @@ var registry = func() []Group {
 		group("oidc", Singleton, GrantSettings, "auth.oidc",
 			sensitive("enabled", "name", "issuer", "client_id"), []memberSpec{secret("client_secret")},
 			sensitive("redirect_url", "scopes", "require_2fa", "clock_skew", "provisioning.enabled", "provisioning.role")),
-		group("pulse", Singleton, GrantIntegrations, "events.pulse", sensitive("enabled", "url", "source", "name")),
+		group("pulse", Singleton, GrantIntegrations, "events.pulse", sensitive("enabled", "url", "source", "name"), []memberSpec{secret("creds")}, sensitive("ca_pem")),
 		group("mcp", Singleton, GrantSettings, "mcp", plain("enabled", "requests_per_minute", "burst", "max_request_bytes")),
 		group("logging", Singleton, GrantSettings, "log", plain("level")),
 		// The alert keys (task L6, ADR-0065) arrived after ADR-0066 was
 		// written; by its point 1 they are runtime settings. channels is
 		// sensitive because it lets alert events leave the machine (point 19).
 		group("alerts", Singleton, GrantSettings, "alerts", sensitive("channels"), plain("consent_horizon_days", "interval")),
+	}
+	// The single sign-on client credentials: a change stamps the group, so the
+	// usable-OIDC check can ask for a sign-in after it (point 19a).
+	for gi := range gs {
+		if gs[gi].Name != "oidc" {
+			continue
+		}
+		for mi := range gs[gi].Members {
+			switch gs[gi].Members[mi].Name {
+			case "client_id", "client_secret", "redirect_url", "scopes":
+				gs[gi].Members[mi].Credential = true
+			}
+		}
 	}
 	for _, p := range decisionProviders {
 		specs := [][]memberSpec{{secret("api_key")}}

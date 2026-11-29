@@ -264,3 +264,38 @@ func TestStoredSecrets(t *testing.T) {
 		t.Errorf("non-secret names: %v", err)
 	}
 }
+
+// Options.Defer keeps the validation problems of the named keys out of Load's
+// error, for the stored layer to resolve: OIDC enabled in the environment
+// with its client secret stored through the API (the S2 known limit, task
+// S5). A value that does not parse, and a problem of a key Defer does not
+// name, still fail Load; WithStoredLayer validates the whole again.
+func TestDeferredValidation(t *testing.T) {
+	const key = "auth.oidc.client_secret"
+	e := okEnv(env{"LEDGER_AUTH_OIDC_ENABLED": "true", "LEDGER_AUTH_OIDC_ISSUER": "https://id.example.com", "LEDGER_AUTH_OIDC_CLIENT_ID": "ledger",
+		"LEDGER_AUTH_OIDC_REDIRECT_URL": "https://ledger.example.com/api/v1/auth/oidc/callback"})
+	if _, err := load(t, e, nil, nil, ""); err == nil || !strings.Contains(err.Error(), key) {
+		t.Fatalf("without Defer: %v", err)
+	}
+	runtime := func(k string) bool { return strings.HasPrefix(k, "auth.") }
+	res, err := Load(Options{LookupEnv: e.lookup, ReadFile: files{}.read, Defer: runtime})
+	if err != nil {
+		t.Fatalf("with Defer: %v", err)
+	}
+	if len(res.Deferred) != 1 || res.Deferred[0].Key != key {
+		t.Fatalf("deferred %+v", res.Deferred)
+	}
+	got, err := res.WithStoredLayer(nil, StoredSecrets{Values: map[string]string{key: "stored-secret"}})
+	if err != nil || got.Config.Auth.OIDC.ClientSecret != "stored-secret" || len(got.Deferred) != 0 {
+		t.Fatalf("with the stored secret: %v", err)
+	}
+	if _, err := res.WithStoredLayer(nil, StoredSecrets{}); err == nil || !strings.Contains(err.Error(), key) {
+		t.Fatalf("still missing after the stored layer: %v", err)
+	}
+	// Parse errors and keys Defer does not name still fail.
+	bad := okEnv(env{"LEDGER_AUTH_OIDC_ENABLED": "maybe", "LEDGER_HTTP_LISTEN": "nonsense"})
+	_, err = Load(Options{LookupEnv: bad.lookup, ReadFile: files{}.read, Defer: runtime})
+	if err == nil || !strings.Contains(err.Error(), "auth.oidc.enabled") || !strings.Contains(err.Error(), "http.listen") {
+		t.Fatalf("parse and deployment problems: %v", err)
+	}
+}

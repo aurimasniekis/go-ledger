@@ -59,6 +59,14 @@ func yamlToJSON(doc []byte) ([]byte, error) {
 	return out, nil
 }
 
+// staleAfterNow is the bank-data staleness threshold in force now.
+func (d Deps) staleAfterNow() time.Duration {
+	if d.BankStaleAfterFunc != nil {
+		return d.BankStaleAfterFunc()
+	}
+	return d.BankStaleAfter
+}
+
 // Deps are what the API handlers call. Every field must be set to serve
 // requests; TestOpenAPIContract registers the routes with zero Deps and never
 // calls them.
@@ -79,6 +87,9 @@ type Deps struct {
 	Merchants merchants.Store
 	// MerchantSources describes the merchant-identification sources (ADR-0054).
 	MerchantSources []MerchantSourceInfo
+	// MerchantSourcesFunc, when set, replaces MerchantSources and is read per
+	// request: the remote source is live (ADR-0066 point 16).
+	MerchantSourcesFunc func() []MerchantSourceInfo
 	// Organisation stores categories, labels, buckets and their assignments
 	// (ADR-0053).
 	Organisation organisation.Store
@@ -102,8 +113,10 @@ type Deps struct {
 	Auth *auth.Service
 	// Tokens is API tokens.
 	Tokens *tokens.Service
-	// OIDC is single sign-on (ADR-0033); nil when it is not configured.
-	OIDC *OIDCDeps
+	// OIDC is single sign-on (ADR-0033), read for each request (a
+	// [LiveOIDC] changes with the oidc settings group); nil when it is not
+	// configured.
+	OIDC OIDCSource
 	// MCP serves POST /mcp (internal/mcpserver); nil means MCP is turned off.
 	MCP http.Handler
 	// Banks reads stored bank facts for the outlook (ADR-0044); nil means no
@@ -129,6 +142,9 @@ type Deps struct {
 	ConvertTimeout    time.Duration
 	ReportingCurrency func() money.Currency
 	BankStaleAfter    time.Duration
+	// BankStaleAfterFunc, when set, is read per request and overrides
+	// BankStaleAfter (the banking.stale_after runtime setting, ADR-0066).
+	BankStaleAfterFunc func() time.Duration
 	// Zone returns the reporting time zone (D5) in force: it decides "today"
 	// for default effective dates and the materialisation horizon. The zone
 	// can change while the server runs (ADR-0066 point 6a), so each request
@@ -176,12 +192,17 @@ func RegisterAPI(s *Server, d Deps) {
 	if d.Deferrals != nil {
 		plans = d.Deferrals
 	}
-	registerOccurrences(s, d.Organisation, d.Occurrences, d.Payments, d.Commitments, plans, todayFn, d.Grace, d.Now, d.Banks, d.BankStaleAfter)
+	registerOccurrences(s, d.Organisation, d.Occurrences, d.Payments, d.Commitments, plans, todayFn, d.Grace, d.Now, d.Banks, d.staleAfterNow)
 	registerPayments(s, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerMatches(s, d.Matches, d.Organisation)
 	registerMerchants(s, d.Merchants)
 	registerMerchantRecords(s, d.Merchants)
-	registerMerchantSources(s, d.MerchantSources)
+	sources := d.MerchantSourcesFunc
+	if sources == nil {
+		static := d.MerchantSources
+		sources = func() []MerchantSourceInfo { return static }
+	}
+	registerMerchantSources(s, sources)
 	registerOrganisation(s, d.Organisation)
 	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts)
 	registerDecisionConsents(s, d.Consents)
@@ -195,7 +216,7 @@ func RegisterAPI(s *Server, d Deps) {
 	// is set. Without a zone function it is the only source of today.
 	registerOutlook(s, outlook.Service{
 		Months:      monthview.Service{Occurrences: d.Occurrences, Payments: d.Payments, Grace: d.Grace, Deferrals: plans},
-		Commitments: d.Commitments, Banks: d.Banks, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: func() (calendar.Date, error) { return todayFn(context.Background()) }, Now: d.Now, BankStaleAfter: d.BankStaleAfter,
+		Commitments: d.Commitments, Banks: d.Banks, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: func() (calendar.Date, error) { return todayFn(context.Background()) }, Now: d.Now, BankStaleAfter: d.BankStaleAfter, BankStaleAfterFunc: d.BankStaleAfterFunc,
 	}, d.Zone, d.ReportingCurrency, d.Now)
 	registerMCP(s, d.MCP)
 }

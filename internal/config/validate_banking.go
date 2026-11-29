@@ -25,13 +25,11 @@ func (a EnableBankingApp) AppName(mode string) string {
 // parsed by the adapter at startup; here only presence is checked, and no
 // message contains the app id or the key.
 func (e EnableBanking) validate(bad func(key, msg string)) {
-	enabled := false
 	names := map[string]string{}
 	for _, s := range e.Slots() {
 		if !s.App.Enabled {
 			continue
 		}
-		enabled = true
 		p := "banking.enable_banking." + s.Mode
 		if !uuidPattern.MatchString(s.App.AppID) {
 			bad(p+".app_id", "required when "+p+".enabled is true: the application id (a UUID) from the Enable Banking Control Panel")
@@ -47,13 +45,13 @@ func (e EnableBanking) validate(bad func(key, msg string)) {
 		}
 		names[name] = s.Mode
 	}
-	if !enabled {
-		return
-	}
+	// The shared address is checked whether or not an application is
+	// enabled, like rates.base_url, so a runtime write cannot store a value
+	// that only fails later.
 	u, err := url.Parse(e.BaseURL)
-	secure := err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http" && isLoopbackHost(u.Hostname()))
-	if !secure {
-		bad("banking.enable_banking.base_url", "must be an https URL (plain http only for a loopback test server)")
+	if secure := err == nil && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" &&
+		(u.Scheme == "https" || u.Scheme == "http" && isLoopbackHost(u.Hostname())); !secure {
+		bad("banking.enable_banking.base_url", "must be an https URL without credentials, query or fragment (plain http only for a loopback test server)")
 	}
 }
 

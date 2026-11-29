@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
@@ -49,8 +48,9 @@ type RefreshJob struct {
 	// ([RefreshJob.Request]); defaults to [DefaultManualGap].
 	ManualGap time.Duration
 
-	runMu sync.Mutex // one run at a time, scheduled or manual
-	st    runState
+	st runState // st.sem: one run at a time, scheduled or manual
+	// deferFirst: Inherit saw a success, so the first cycle waits out the rest of Interval.
+	deferFirst bool // guarded by st.mu
 }
 
 // FirstBackoff is the wait after the first failed cycle; it doubles per
@@ -85,6 +85,14 @@ func (j *RefreshJob) Run(ctx context.Context) error {
 	}
 	failures := 0
 	idle := false
+	if wait := j.firstWait(); wait > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-after(wait):
+		case <-j.retargetCh():
+		}
+	}
 	for {
 		if j.CurrentTarget().IsZero() {
 			// Nothing to convert to: fetch nothing, and say so once per idle
@@ -103,7 +111,14 @@ func (j *RefreshJob) Run(ctx context.Context) error {
 			continue
 		}
 		idle = false
-		j.runMu.Lock()
+		// Wait for a manual run only as long as ctx lives, so cancelling
+		// the job (a rebuild) never waits behind a manual refresh.
+		sem := j.runSem()
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 		out, _ := j.run(ctx, failures, TriggerScheduled)
 		// A wake token left by a manual success before this run finished
 		// says nothing about the run's own failure: drop it, or it would
@@ -112,7 +127,7 @@ func (j *RefreshJob) Run(ctx context.Context) error {
 		case <-j.wakeCh():
 		default:
 		}
-		j.runMu.Unlock()
+		<-sem
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

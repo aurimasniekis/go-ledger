@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-// Migration 0035 (task S9, ADR-0066 point 23) adds attestations to
+// Migration 0036 (task S9, ADR-0066 point 23) adds attestations to
 // decision_consents and creates the revoke-only trigger again so they are
-// frozen. The 0034 fixture holds consents of every shape: active, revoked, and
+// frozen. The 0035 fixture holds consents of every shape: active, revoked, and
 // two granted at one instant in the opposite order of their identifiers.
 
 // consentOrder is the order the consent list reads: granted_at, then rowid.
@@ -66,6 +66,9 @@ func checkConsentAttestationsUpgrade(t *testing.T, db *DB) {
 		"fields edit":                            "UPDATE decision_consents SET fields = '[\"amount\"]' WHERE id = '" + active + "'",
 		"edit of a revoked consent":              "UPDATE decision_consents SET revoked_at = NULL, revoked_by_kind = NULL, revoked_by_user = NULL WHERE id = '01JD3Y4C8V9M2Q7W5R6T0XZC0C'",
 		"attestations edit on a revoked consent": "UPDATE decision_consents SET attestations = '[\"zdr_only\"]' WHERE id = '01JD3Y4C8V9M2Q7W5R6T0XZC0C'",
+		"update that revokes nothing":            "UPDATE decision_consents SET version = version + 1 WHERE id = '" + active + "'",
+		"revocation without a revoking kind":     "UPDATE decision_consents SET revoked_at = '2026-02-07T03:04:05.000000000Z' WHERE id = '" + active + "'",
+		"revocation without a revocation time":   "UPDATE decision_consents SET revoked_by_kind = 'user', revoked_by_user = '01JD3Y4C8V9M2Q7W5R6T0XZBNA' WHERE id = '" + active + "'",
 		"delete":                                 "DELETE FROM decision_consents WHERE id = '" + active + "'",
 		"attestations that are not an array":     "INSERT INTO decision_consents (id, provider, purpose, terms, fields, attestations, granted_by_kind, granted_at) VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0F', 'openai', 'alerts', 't', '[\"description\"]', '{}', 'user', '2026-02-06T03:04:05.000000000Z')",
 		"attestations that are not JSON":         "INSERT INTO decision_consents (id, provider, purpose, terms, fields, attestations, granted_by_kind, granted_at) VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0F', 'openai', 'alerts', 't', '[\"description\"]', 'zdr', 'user', '2026-02-06T03:04:05.000000000Z')",

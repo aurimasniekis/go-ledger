@@ -402,6 +402,47 @@ func TestSubjectKeyFollowsDeclaredShape(t *testing.T) {
 	}
 }
 
+func TestConfigureSwitchesRecordingAndSourceLive(t *testing.T) {
+	db, _ := setup(t)
+	ctx := context.Background()
+	o, err := New(Config{Enabled: false, Registry: testRegistry(t), Source: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	enqueue := func() Enqueued {
+		var got Enqueued
+		if err := db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) (err error) {
+			got, err = o.Enqueue(ctx, tx, Event{Entity: "widget", Action: "created", Payload: map[string]any{"widget_id": "a"}})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if enqueue().Recorded || countRows(t, db) != 0 {
+		t.Fatal("recorded while disabled")
+	}
+	if err := o.Configure(true, " two "); err != nil {
+		t.Fatal(err)
+	}
+	if !enqueue().Recorded || countRows(t, db) != 1 {
+		t.Fatal("not recorded after Configure(true)")
+	}
+	var src string
+	_ = db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT source FROM outbox").Scan(&src)
+	})
+	if src != "two" {
+		t.Errorf("source %q, want two", src)
+	}
+	if err := o.Configure(true, "bad\nsource"); err == nil {
+		t.Error("an invalid source was accepted")
+	}
+	if err := o.Configure(false, "two"); err != nil || enqueue().Recorded || countRows(t, db) != 1 {
+		t.Error("recorded after Configure(false), or it failed")
+	}
+}
+
 func TestDisabledOutboxRecordsNothing(t *testing.T) {
 	db, _ := setup(t)
 	ctx := context.Background()

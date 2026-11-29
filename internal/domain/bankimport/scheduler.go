@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
@@ -146,9 +147,14 @@ type ConnectionStatus struct {
 type Scheduler struct {
 	store ScheduleStore
 	eng   Refresher
-	provs map[string]banking.Provider
 	o     SchedulerOptions
 	log   *slog.Logger
+
+	// live holds what the banking settings group changes at runtime
+	// (ADR-0066 point 16); a pass reads it once when it starts.
+	live    atomic.Pointer[Live]
+	provs   atomic.Pointer[map[string]banking.Provider]
+	enabled atomic.Bool
 
 	mu     sync.Mutex
 	next   map[banking.ConnectionID]time.Time // in-memory floor for the next attempt
@@ -192,14 +198,73 @@ func NewScheduler(store ScheduleStore, eng Refresher, providers map[string]banki
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Scheduler{store: store, eng: eng, provs: providers, o: o, log: log,
+	sc := &Scheduler{store: store, eng: eng, o: o, log: log,
 		next: map[banking.ConnectionID]time.Time{}, jit: map[banking.ConnectionID]jittered{}, last: map[banking.ConnectionID]banking.FreshnessState{}}
+	sc.live.Store(&Live{Interval: o.Interval, MaxBackoff: o.MaxBackoff, StaleAfter: o.StaleAfter})
+	sc.provs.Store(&providers)
+	sc.enabled.Store(true)
+	return sc
 }
+
+// Live is what the banking settings group changes while the scheduler runs.
+// Zero values keep the defaults.
+type Live struct {
+	// Interval is the time between successful refreshes of a connection.
+	Interval time.Duration
+	// MaxBackoff caps the failure backoff.
+	MaxBackoff time.Duration
+	// StaleAfter is the staleness threshold of the freshness gauge.
+	StaleAfter time.Duration
+}
+
+// Configure replaces the live values. The next pass uses them; a pass in
+// progress finishes with the values it started with.
+func (s *Scheduler) Configure(l Live) {
+	if l.Interval <= 0 {
+		l.Interval = DefaultInterval
+	}
+	if l.MaxBackoff <= 0 {
+		l.MaxBackoff = DefaultMaxBackoff
+	}
+	if l.StaleAfter <= 0 {
+		l.StaleAfter = banking.DefaultStaleAfter
+	}
+	s.live.Store(&l)
+}
+
+// SetProviders replaces the adapters connections are refreshed through.
+func (s *Scheduler) SetProviders(p map[string]banking.Provider) { s.provs.Store(&p) }
+
+// SetEnabled turns background refreshing on or off. While off, Run makes no
+// pass and Status is empty; nothing else changes. A switch takes effect at
+// the next poll (at most PollEvery).
+func (s *Scheduler) SetEnabled(on bool) {
+	if !on {
+		s.enabled.Store(false)
+		s.mu.Lock()
+		s.status = nil
+		s.mu.Unlock()
+		return
+	}
+	s.enabled.Store(true)
+}
+
+// Live returns the live values in force now.
+func (s *Scheduler) Live() Live { return *s.live.Load() }
+
+// Enabled reports whether background refreshing is on.
+func (s *Scheduler) Enabled() bool { return s.enabled.Load() }
 
 // Run passes until ctx ends, then returns. An in-flight refresh gets the
 // cancelled context; the engine records it as interrupted.
 func (s *Scheduler) Run(ctx context.Context) {
 	for ctx.Err() == nil {
+		if !s.enabled.Load() {
+			if s.o.Wait(ctx, s.o.PollEvery) != nil {
+				return
+			}
+			continue
+		}
 		wait := s.Pass(ctx)
 		if s.o.Wait(ctx, wait) != nil {
 			return
@@ -245,7 +310,7 @@ func (s *Scheduler) derive(runs []banking.RefreshRun, now time.Time) plan {
 	if last != nil {
 		switch last.Outcome {
 		case banking.RefreshSucceeded:
-			p.state, p.at = ScheduleWaiting, last.FinishedAt.Add(s.o.Interval)
+			p.state, p.at = ScheduleWaiting, last.FinishedAt.Add(s.live.Load().Interval)
 		case banking.RefreshInterrupted:
 			// Cancelled by a shutdown: resume at once; committed windows stay.
 		default:
@@ -275,10 +340,11 @@ func (s *Scheduler) derive(runs []banking.RefreshRun, now time.Time) plan {
 // doubling, capped at MaxBackoff.
 func (s *Scheduler) backoff(n int) time.Duration {
 	d := s.o.FailureBackoff
-	for i := 1; i < n && d < s.o.MaxBackoff; i++ {
+	maxBackoff := s.live.Load().MaxBackoff
+	for i := 1; i < n && d < maxBackoff; i++ {
 		d *= 2
 	}
-	return min(d, s.o.MaxBackoff)
+	return min(d, maxBackoff)
 }
 
 // budgetAt is when the provider's daily background-fetch budget allows
@@ -316,6 +382,7 @@ func (s *Scheduler) Pass(ctx context.Context) time.Duration {
 		}
 		return s.o.PollEvery
 	}
+	provs := *s.provs.Load()
 	wake := now.Add(s.o.PollEvery)
 	var statuses []ConnectionStatus
 	freshCounts := map[string]int{}
@@ -325,7 +392,7 @@ func (s *Scheduler) Pass(ctx context.Context) time.Duration {
 			return 0
 		}
 		cs := ConnectionStatus{ConnectionID: c.ID, Application: c.Application}
-		prov := s.provs[c.Application]
+		prov := provs[c.Application]
 		runs, rerr := s.store.RefreshRuns(ctx, c.ID, runHistory)
 		switch {
 		case rerr != nil:
@@ -362,8 +429,13 @@ func (s *Scheduler) Pass(ctx context.Context) time.Duration {
 		s.noteFreshness(jl, c.ID, cs.Freshness)
 		statuses = append(statuses, cs)
 	}
+	// Refreshing may have been switched off while the pass ran: a schedule
+	// stored now would outlive the switch, so it is dropped (SetEnabled
+	// clears the status after storing false, under the same lock).
 	s.mu.Lock()
-	s.status = statuses
+	if s.enabled.Load() {
+		s.status = statuses
+	}
 	s.mu.Unlock()
 	if m := s.o.Meter; m != nil {
 		for _, st := range freshnessStates {
@@ -509,7 +581,7 @@ func (s *Scheduler) freshness(ctx context.Context, c banking.Connection, counts 
 				err = serr
 				break
 			}
-			fs = append(fs, banking.AccountFreshness(c.Status, sync, now, s.o.StaleAfter))
+			fs = append(fs, banking.AccountFreshness(c.Status, sync, now, s.live.Load().StaleAfter))
 		}
 	}
 	if err != nil {
@@ -519,7 +591,7 @@ func (s *Scheduler) freshness(ctx context.Context, c banking.Connection, counts 
 		return banking.FreshnessFailed, true
 	}
 	if len(fs) == 0 {
-		fs = append(fs, banking.AccountFreshness(c.Status, banking.AccountSync{}, now, s.o.StaleAfter))
+		fs = append(fs, banking.AccountFreshness(c.Status, banking.AccountSync{}, now, s.live.Load().StaleAfter))
 	}
 	worst := fs[0]
 	for _, f := range fs {

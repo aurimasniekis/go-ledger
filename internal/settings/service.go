@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -24,6 +25,8 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/auth"
+	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	reg "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 )
 
@@ -186,6 +189,7 @@ type Service struct {
 	now    func() time.Time
 	kek    string
 	redact func(...string)
+	check  func(group string, cfg config.Config) []config.Problem
 
 	sealMu  sync.Mutex
 	sealers map[string]auth.Sealer // by owner type
@@ -198,6 +202,8 @@ type Service struct {
 	subMu sync.Mutex
 	subs  map[string][]*subscription
 	apply map[string]ApplyState
+	// guards check writes before they commit, by group ([Service.Guard]).
+	guards map[string][]*guardEntry
 }
 
 type subscription struct{ fn Applier }
@@ -220,6 +226,12 @@ type Options struct {
 	// whose effective configuration value is empty shows it, with source
 	// "captured", and a write is judged against it.
 	Captured map[string]json.RawMessage
+	// CheckWrite is an extra check of the would-be configuration of a write,
+	// for what only the host knows (the decision adapters built into this
+	// binary). It runs for writes only, never for the stored layer at Open: a
+	// stored row an older or different build accepted must not stop startup.
+	// Its problems are 400 validation_failed errors, one per configuration key.
+	CheckWrite func(group string, cfg config.Config) []config.Problem
 }
 
 // WriteOptions are the write-only members of a write request: never stored.
@@ -228,12 +240,18 @@ type WriteOptions struct {
 	// member that reclassifies (the reporting zone, ADR-0066 point 6a).
 	// Without it such a write is a *reg.ReclassificationError.
 	Reclassify bool
+	// Principal is who asks for the write, for the guards ([Service.Guard]):
+	// the API passes the request's principal. Nil names nobody.
+	Principal *authz.Principal
 }
 
 func writeOptions(opts []WriteOptions) WriteOptions {
 	var o WriteOptions
 	for _, x := range opts {
 		o.Reclassify = o.Reclassify || x.Reclassify
+		if x.Principal != nil {
+			o.Principal = x.Principal
+		}
 	}
 	return o
 }
@@ -298,7 +316,7 @@ func Open(ctx context.Context, base *config.Result, st reg.Store, opts Options) 
 	if opts.Redact == nil {
 		opts.Redact = func(...string) {}
 	}
-	s := &Service{base: base, store: st, now: opts.Now, kek: opts.KEK, redact: opts.Redact, sealers: map[string]auth.Sealer{},
+	s := &Service{base: base, store: st, now: opts.Now, kek: opts.KEK, redact: opts.Redact, check: opts.CheckWrite, sealers: map[string]auth.Sealer{},
 		subs: map[string][]*subscription{}, apply: map[string]ApplyState{}}
 	groups := map[string]GroupState{}
 	secrets := map[string]secretState{}
@@ -455,6 +473,15 @@ func (s *Service) ApplyState(group string) ApplyState {
 	return ApplyState{State: Applied}
 }
 
+// MarkFailed records that a component could not be built from a group at
+// startup (the group's stored value is kept), so its apply state reads failed
+// with code until the next write to the group. It carries no value.
+func (s *Service) MarkFailed(group, code string) {
+	s.subMu.Lock()
+	defer s.subMu.Unlock()
+	s.apply[group] = ApplyState{State: Failed, Code: code, At: s.now().UTC()}
+}
+
 // Update applies a merge patch to a group: each member is set to its value, or
 // removed from the stored layer with JSON null (falling back to the
 // configuration or the default). expected is the version the caller read
@@ -510,7 +537,7 @@ func (s *Service) Update(ctx context.Context, actor audit.Actor, group string, e
 	if len(pinned) > 0 {
 		return nil, &reg.PinnedError{Keys: pinned}
 	}
-	return s.write(ctx, actor, g, expected, reg.ActionUpdated, writeOptions(opts), func(cur reg.Stored) (map[string]json.RawMessage, map[string]*string, error) {
+	return s.write(ctx, actor, g, expected, updateAction(g), writeOptions(opts), func(cur reg.Stored) (map[string]json.RawMessage, map[string]*string, error) {
 		next := cloneValues(cur.Values)
 		for name, v := range normal {
 			if v == nil {
@@ -618,104 +645,297 @@ func changedMembers(a, b map[string]json.RawMessage) []string {
 // values, and the secrets to set (a value) or clear (nil).
 type plan func(cur reg.Stored) (map[string]json.RawMessage, map[string]*string, error)
 
+// WriteContext is what a write guard sees ([Service.Guard]): the group, who
+// asked, and the effective configuration before and after the write. The
+// configurations hold secret values: a guard must never log, return or echo
+// them.
+type WriteContext struct {
+	Group string
+	Actor audit.Actor
+	// Principal is who asked for the write ([WriteOptions.Principal]); the
+	// zero principal when the caller named none.
+	Principal authz.Principal
+	// Before is the configuration in force, After the one the write would put
+	// in force.
+	Before, After *config.Config
+	// Unreadable lists the secret keys whose stored value does not open:
+	// After has no value for them.
+	Unreadable []string
+	// Changed lists the configuration keys of the members the write changes in
+	// the stored layer, secrets included (setting a secret is always a
+	// change). A pinned member can be in it without changing After.
+	Changed []string
+	// InTx is false for the first call, before the write transaction opens,
+	// and true for the second, inside it, just before the commit: a guard
+	// re-checks there whatever another writer could have changed in between
+	// (it must not wait on the network then: SQLite's single writer waits
+	// with it). Both calls see the same configurations.
+	InTx bool
+}
+
+// Guard is a check a write must pass before it commits, beyond validation:
+// for example that a write leaving password sign-in disabled leaves a usable
+// single sign-on (ADR-0066 point 19a). It runs only for a write that changes
+// something, with the service's writes held: once before the write
+// transaction opens (it may take a network round trip), and once more inside
+// it (WriteContext.InTx). An error refuses the write with nothing stored; a
+// *settings.ValidationError is a 400, a *settings.RefusalError a 409 with its
+// own code.
+type Guard func(ctx context.Context, w WriteContext) error
+
+type guardEntry struct{ fn Guard }
+
+// Guard registers fn for writes to the named groups. It returns a function
+// that removes it.
+func (s *Service) Guard(fn Guard, groups ...string) (cancel func()) {
+	e := &guardEntry{fn: fn}
+	s.subMu.Lock()
+	defer s.subMu.Unlock()
+	if s.guards == nil {
+		s.guards = map[string][]*guardEntry{}
+	}
+	for _, g := range groups {
+		if _, ok := reg.Lookup(g); !ok {
+			panic("settings: Guard for unknown group " + g)
+		}
+		s.guards[g] = append(s.guards[g], e)
+	}
+	return func() {
+		s.subMu.Lock()
+		defer s.subMu.Unlock()
+		for _, g := range groups {
+			s.guards[g] = slices.DeleteFunc(s.guards[g], func(x *guardEntry) bool { return x == e })
+		}
+	}
+}
+
+// Exclusive runs fn with the service's writes held and the snapshot in
+// force, so no settings write (its guards, commit and appliers included)
+// runs at the same time. Something that must agree with a setting at the
+// moment it commits (unlinking a single-sign-on identity while password
+// sign-in may be turned off, ADR-0066 point 19a) runs inside it. fn must not
+// write settings itself.
+func (s *Service) Exclusive(fn func(snap *Snapshot) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return fn(s.Snapshot())
+}
+
+// CredentialStamp returns when the group's client credentials last changed
+// through the API and which ones (the zero value when they never did): the
+// usable-OIDC check asks for a sign-in after it. A store that keeps no stamps
+// reports none.
+func (s *Service) CredentialStamp(ctx context.Context, group string) (reg.CredentialStamp, error) {
+	if st, ok := s.store.(reg.StampStore); ok {
+		return st.CredentialStamp(ctx, group)
+	}
+	return reg.CredentialStamp{}, nil
+}
+
+func (s *Service) guardsOf(group string) []*guardEntry {
+	s.subMu.Lock()
+	defer s.subMu.Unlock()
+	return slices.Clone(s.guards[group])
+}
+
+// storedRow is the group's stored row as the snapshot knows it, for a dry run
+// of a write: its values and which secrets are stored (not their sealed
+// form, which a write never reads).
+func (s *Snapshot) storedRow(g reg.Group) reg.Stored {
+	st := s.Group(g.Name)
+	row := reg.Stored{Name: g.Name, Exists: st.Exists, Version: st.Version, UpdatedAt: st.UpdatedAt, Values: st.Values, Secrets: map[string]reg.SealedSecret{}}
+	for _, m := range g.Members {
+		if ss, ok := s.secrets[m.Key]; ok && m.Secret {
+			row.Secrets[m.Name] = reg.SealedSecret{SetAt: ss.setAt}
+		}
+	}
+	return row
+}
+
+// prepared is a write decided from a group's stored state: the change for
+// the store and, when anything changes, the resulting configuration and the
+// stored secrets after it. result is nil when nothing changes.
+type prepared struct {
+	change  reg.Change
+	result  *config.Result
+	secrets map[string]secretState
+	touched bool     // a secret was set or cleared
+	keys    []string // configuration keys of the changed members and secrets
+}
+
+// prepare decides a write from the group's current stored state cur: it
+// builds the would-be configuration, validates it, and seals the secrets the
+// write sets.
+func (s *Service) prepare(g reg.Group, before *Snapshot, cur reg.Stored, actor audit.Actor, action audit.Action, opts WriteOptions, decide plan) (prepared, error) {
+	values, wanted, err := decide(cur)
+	if err != nil {
+		return prepared{}, err
+	}
+	changed := changedMembers(cur.Values, values)
+	// A secret is never compared: setting one is always a change;
+	// clearing one is a change only when one is stored.
+	changes := map[string]*string{}
+	for name, v := range wanted {
+		if _, stored := cur.Secrets[name]; v != nil || stored {
+			changes[name] = v
+		}
+	}
+	if len(changed) == 0 && len(changes) == 0 {
+		return prepared{change: reg.Change{Values: cur.Values}}, nil
+	}
+	groups := make(map[string]GroupState, len(before.groups)+1)
+	for k, v := range before.groups {
+		groups[k] = v
+	}
+	groups[g.Name] = GroupState{Values: values}
+	secrets := make(map[string]secretState, len(before.secrets)+len(changes))
+	for k, v := range before.secrets {
+		secrets[k] = v
+	}
+	for name, v := range changes {
+		m, _ := g.Member(name)
+		if v == nil {
+			delete(secrets, m.Key)
+		} else {
+			secrets[m.Key] = secretState{value: *v}
+		}
+	}
+	var result *config.Result
+	flat, err := flatten(groups)
+	if err == nil {
+		result, err = s.base.WithStoredLayer(flat, secretLayer(secrets))
+	}
+	if err != nil {
+		return prepared{}, validationFrom(err)
+	}
+	if s.check != nil {
+		if ps := s.check(g.Name, result.Config); len(ps) > 0 {
+			return prepared{}, validationFrom(&config.Error{Problems: ps})
+		}
+	}
+	// A write to a group whose effective configuration needs one of its
+	// stored secrets that does not open cannot be applied (point 12).
+	for _, p := range result.Unreadable {
+		if _, ok := g.MemberByKey(p.Key); ok {
+			return prepared{}, &reg.SecretUnreadableError{Key: p.Key}
+		}
+	}
+	ch := reg.Change{Values: values}
+	if len(changed) > 0 {
+		ch.Events = append(ch.Events, audit.Event{Action: action, Actor: actor,
+			Details: map[string]string{"group": g.Name, "fields": strings.Join(changed, ",")}})
+	}
+	if len(changes) > 0 {
+		ch.Secrets = map[string]*string{}
+	}
+	for _, name := range sortedNames(changes) {
+		m, _ := g.Member(name)
+		ref := g.SecretRef(name)
+		ev := audit.Event{Action: reg.ActionSecretCleared, Actor: actor,
+			Details: map[string]string{"owner_type": ref.OwnerType, "owner": ref.OwnerKey, "secret": name}}
+		if v := changes[name]; v != nil {
+			sl, err := s.sealer(ref.OwnerType)
+			if err != nil {
+				return prepared{}, &reg.ValidationError{Fields: []reg.FieldError{{Field: m.Key,
+					Message: "cannot be stored: no key-encryption key is configured (kek.value or kek.file)"}}}
+			}
+			sealed, err := sl.Seal([]byte(*v), ref.AAD())
+			if err != nil {
+				return prepared{}, err
+			}
+			ch.Secrets[name] = &sealed
+			ev.Action = reg.ActionSecretSet
+		} else {
+			ch.Secrets[name] = nil
+		}
+		ch.Events = append(ch.Events, ev)
+	}
+	zoneEvents, err := s.reclassifications(g, &before.config, &result.Config, actor, opts)
+	if err != nil {
+		return prepared{}, err
+	}
+	ch.Events = append(ch.Events, zoneEvents...)
+	var keys []string
+	for _, name := range changed {
+		if m, ok := g.Member(name); ok {
+			keys = append(keys, m.Key)
+		}
+	}
+	for _, name := range sortedNames(changes) {
+		m, _ := g.Member(name)
+		keys = append(keys, m.Key)
+	}
+	for _, k := range keys {
+		if m, ok := g.MemberByKey(k); ok && m.Credential {
+			ch.CredentialKeys = append(ch.CredentialKeys, k)
+		}
+	}
+	return prepared{change: ch, result: result, secrets: secrets, touched: len(changes) > 0, keys: keys}, nil
+}
+
 func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, expected int64, action audit.Action, opts WriteOptions, decide plan) (*Snapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	before := s.Snapshot()
-	var (
-		result  *config.Result
-		secrets map[string]secretState
-		touched bool // a secret was set or cleared
-	)
-	row, err := s.store.Write(ctx, g.Name, expected, func(cur reg.Stored) (reg.Change, error) {
-		values, wanted, err := decide(cur)
+	// Guards run on a dry run from the snapshot, before the write transaction
+	// opens: a guard may wait on the network, and the single writer must not
+	// wait with it. Writes are serialised here, so the stored state the
+	// transaction sees is the snapshot's; the transaction still checks that
+	// it decides the same configuration and refuses the write otherwise.
+	var checked *config.Config
+	var wc WriteContext
+	guards := s.guardsOf(g.Name)
+	if len(guards) > 0 {
+		row := before.storedRow(g)
+		if row.Version != expected {
+			return nil, &resource.VersionConflictError{Expected: expected, Current: row.Version}
+		}
+		dry, err := s.prepare(g, before, row, actor, action, opts, decide)
 		if err != nil {
+			return nil, err
+		}
+		if dry.result != nil {
+			wc = WriteContext{Group: g.Name, Actor: actor, Before: &before.config, After: &dry.result.Config, Changed: dry.keys}
+			if opts.Principal != nil {
+				wc.Principal = *opts.Principal
+			}
+			for _, p := range dry.result.Unreadable {
+				wc.Unreadable = append(wc.Unreadable, p.Key)
+			}
+			for _, e := range guards {
+				if err := e.fn(ctx, wc); err != nil {
+					return nil, err
+				}
+			}
+			checked = &dry.result.Config
+		}
+	}
+	var p prepared
+	row, err := s.store.Write(ctx, g.Name, expected, func(cur reg.Stored) (reg.Change, error) {
+		var err error
+		if p, err = s.prepare(g, before, cur, actor, action, opts, decide); err != nil {
 			return reg.Change{}, err
 		}
-		changed := changedMembers(cur.Values, values)
-		// A secret is never compared: setting one is always a change;
-		// clearing one is a change only when one is stored.
-		changes := map[string]*string{}
-		for name, v := range wanted {
-			if _, stored := cur.Secrets[name]; v != nil || stored {
-				changes[name] = v
-			}
+		if checked != nil && (p.result == nil || !reflect.DeepEqual(*checked, p.result.Config)) {
+			return reg.Change{}, &resource.VersionConflictError{Expected: expected, Current: cur.Version}
 		}
-		if len(changed) == 0 && len(changes) == 0 {
-			return reg.Change{Values: cur.Values}, nil
-		}
-		groups := make(map[string]GroupState, len(before.groups)+1)
-		for k, v := range before.groups {
-			groups[k] = v
-		}
-		groups[g.Name] = GroupState{Values: values}
-		secrets = make(map[string]secretState, len(before.secrets)+len(changes))
-		for k, v := range before.secrets {
-			secrets[k] = v
-		}
-		for name, v := range changes {
-			m, _ := g.Member(name)
-			if v == nil {
-				delete(secrets, m.Key)
-			} else {
-				secrets[m.Key] = secretState{value: *v}
-			}
-		}
-		flat, err := flatten(groups)
-		if err == nil {
-			result, err = s.base.WithStoredLayer(flat, secretLayer(secrets))
-		}
-		if err != nil {
-			return reg.Change{}, validationFrom(err)
-		}
-		// A write to a group whose effective configuration needs one of its
-		// stored secrets that does not open cannot be applied (point 12).
-		for _, p := range result.Unreadable {
-			if _, ok := g.MemberByKey(p.Key); ok {
-				return reg.Change{}, &reg.SecretUnreadableError{Key: p.Key}
-			}
-		}
-		ch := reg.Change{Values: values}
-		if len(changed) > 0 {
-			ch.Events = append(ch.Events, audit.Event{Action: action, Actor: actor,
-				Details: map[string]string{"group": g.Name, "fields": strings.Join(changed, ",")}})
-		}
-		if len(changes) > 0 {
-			ch.Secrets = map[string]*string{}
-		}
-		for _, name := range sortedNames(changes) {
-			m, _ := g.Member(name)
-			ref := g.SecretRef(name)
-			ev := audit.Event{Action: reg.ActionSecretCleared, Actor: actor,
-				Details: map[string]string{"owner_type": ref.OwnerType, "owner": ref.OwnerKey, "secret": name}}
-			if v := changes[name]; v != nil {
-				sl, err := s.sealer(ref.OwnerType)
-				if err != nil {
-					return reg.Change{}, &reg.ValidationError{Fields: []reg.FieldError{{Field: m.Key,
-						Message: "cannot be stored: no key-encryption key is configured (kek.value or kek.file)"}}}
-				}
-				sealed, err := sl.Seal([]byte(*v), ref.AAD())
-				if err != nil {
+		if checked != nil {
+			// Again inside the transaction: what the guards read outside it
+			// (for example a single-sign-on link) may have changed while
+			// they waited on the network.
+			wc.InTx = true
+			for _, e := range guards {
+				if err := e.fn(ctx, wc); err != nil {
 					return reg.Change{}, err
 				}
-				ch.Secrets[name] = &sealed
-				ev.Action = reg.ActionSecretSet
-			} else {
-				ch.Secrets[name] = nil
 			}
-			ch.Events = append(ch.Events, ev)
 		}
-		touched = len(changes) > 0
-		zoneEvents, err := s.reclassifications(g, &before.config, &result.Config, actor, opts)
-		if err != nil {
-			return reg.Change{}, err
-		}
-		ch.Events = append(ch.Events, zoneEvents...)
-		return ch, nil
+		return p.change, nil
 	})
 	if err != nil {
 		return nil, err
 	}
+	result, secrets := p.result, p.secrets
 	if result == nil { // nothing changed
 		return before, nil
 	}
@@ -735,7 +955,7 @@ func (s *Service) write(ctx context.Context, actor audit.Actor, g reg.Group, exp
 	after := &Snapshot{config: result.Config, sources: result.Sources, groups: groups, secrets: secrets}
 	s.snap.Store(after)
 	forced := map[string]bool{}
-	if touched {
+	if p.touched {
 		forced[g.Name] = true
 	}
 	s.notify(context.WithoutCancel(ctx), before, after, forced)
@@ -805,6 +1025,18 @@ func validationFrom(err error) error {
 		fes[i] = reg.FieldError{Field: p.Key, Message: p.Msg}
 	}
 	return &reg.ValidationError{Fields: fes}
+}
+
+// updateAction is the audit action of a patch of g: the keyed decision
+// objects have actions of their own (ADR-0066 point 20).
+func updateAction(g reg.Group) audit.Action {
+	switch {
+	case strings.HasPrefix(g.Name, "decision_providers."):
+		return audit.DecisionProviderUpdated
+	case strings.HasPrefix(g.Name, "decision_tasks."):
+		return audit.DecisionTaskUpdated
+	}
+	return reg.ActionUpdated
 }
 
 // notify runs the appliers of every group whose effective values or sources

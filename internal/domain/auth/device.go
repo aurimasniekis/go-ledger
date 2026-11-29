@@ -86,7 +86,7 @@ func (s *Service) knownDevice(ctx context.Context, token string, userID string, 
 // rotation is one transaction), so the browser is only as known as before.
 func (s *Service) issueDevice(ctx context.Context, iss *Issued, userID, replace string, now time.Time) {
 	tok := newSecret()
-	d := DeviceCookie{ID: s.newID(), UserID: userID, TokenHash: hashSecret(tok), CreatedAt: now, ExpiresAt: now.Add(s.cfg.DeviceCookieTTL)}
+	d := DeviceCookie{ID: s.newID(), UserID: userID, TokenHash: hashSecret(tok), CreatedAt: now, ExpiresAt: now.Add(s.conf().DeviceCookieTTL)}
 	if err := s.store.IssueDeviceCookie(ctx, d, replace, MaxDeviceCookies); err != nil {
 		// The token is never logged: it is the credential. The error is the
 		// store's, and the browser stays as known as before.

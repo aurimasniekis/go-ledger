@@ -1,11 +1,8 @@
--- Fixture: a database at schema version 34 (the version 33 contents plus the
--- empty integration_secrets table of migration 0034), holding every row of the
--- version 33 fixture plus three more decision consents: one revoked, and two
--- active ones granted at the same instant, written in the opposite order of
--- their identifiers (the consent list orders by granted_at, then rowid).
--- Upgrading it must apply migration 0035 (decision consent attestations, and
--- the revoke-only trigger created again) and leave every existing row as it is:
--- each consent has attested nothing. All identifiers and hashes are synthetic.
+-- Fixture: a database at schema version 33 (the version 32 contents plus the
+-- empty setting_groups table of migration 0033), holding every row of the
+-- version 32 fixture plus one stored settings group. Upgrading it must apply
+-- migration 0034 (integration_secrets, the sealed integration secrets) and
+-- leave every existing row as it is. All identifiers and hashes are synthetic.
 CREATE TABLE schema_migrations (
     version    INTEGER PRIMARY KEY CHECK (version > 0),
     name       TEXT NOT NULL CHECK (name <> ''),
@@ -2192,7 +2189,5 @@ CREATE TABLE integration_secrets (
     CHECK ((set_by_kind = 'token') = (set_by_token IS NOT NULL))
 ) STRICT;
 
-INSERT INTO decision_consents (id, provider, purpose, terms, fields, granted_by_kind, granted_by_user, granted_at, revoked_by_kind, revoked_by_user, revoked_at, version) VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0C', 'typesafe', 'payment_matching', 'typesafe-matching-v1', '["description","candidate_names"]', 'user', '01JD3Y4C8V9M2Q7W5R6T0XZBNA', '2026-02-04T03:04:05.000000000Z', 'user', '01JD3Y4C8V9M2Q7W5R6T0XZBNA', '2026-02-05T01:00:00.000000000Z', 2);
-INSERT INTO decision_consents (id, provider, purpose, terms, fields, granted_by_kind, granted_by_user, granted_at, revoked_by_kind, revoked_by_user, revoked_at, version) VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0E', 'anthropic', 'alerts', 'terms-v1', '["description"]', 'user', '01JD3Y4C8V9M2Q7W5R6T0XZBNA', '2026-02-05T03:04:05.000000000Z', NULL, NULL, NULL, 1);
-INSERT INTO decision_consents (id, provider, purpose, terms, fields, granted_by_kind, granted_by_user, granted_at, revoked_by_kind, revoked_by_user, revoked_at, version) VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0D', 'openrouter', 'label_suggestion', 'terms-v1', '["description","merchant_name"]', 'user', '01JD3Y4C8V9M2Q7W5R6T0XZBNA', '2026-02-05T03:04:05.000000000Z', NULL, NULL, NULL, 1);
+INSERT INTO sessions (id, user_id, token_hash, created_at, last_seen_at, authenticated_at, expires_at, user_agent, address, method) VALUES ('01JZ0000000000000000000101', '01JZ0000000000000000000030', '0000000000000000000000000000000000000000000000000000000000000002', '2026-01-14T05:00:00.000000000Z', '2026-01-14T05:10:00.000000000Z', '2026-01-14T05:00:00.000000000Z', '2026-01-14T17:00:00.000000000Z', 'fixture', '192.0.2.11', 'oidc');
 INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (34, 'integration_secrets', '480667ba9d65e4b8a7fc6c0f55640cf8c2ce8d0b6bb473fa408ea3c25b15fd0d', '2026-02-05T03:04:05.000000000Z');

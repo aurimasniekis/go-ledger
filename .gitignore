@@ -1,5 +1,7 @@
 # Build output
 /bin/
+# go build ./cmd/ledger at the repository root
+/ledger
 /dist/
 *.test
 *.out

@@ -21,6 +21,7 @@ WHEN OLD.revoked_at IS NOT NULL
   OR NEW.id IS NOT OLD.id OR NEW.provider IS NOT OLD.provider OR NEW.purpose IS NOT OLD.purpose OR NEW.terms IS NOT OLD.terms OR NEW.fields IS NOT OLD.fields
   OR NEW.attestations IS NOT OLD.attestations
   OR NEW.granted_by_kind IS NOT OLD.granted_by_kind OR NEW.granted_by_user IS NOT OLD.granted_by_user OR NEW.granted_at IS NOT OLD.granted_at
+  OR NEW.revoked_at IS NULL OR NEW.revoked_by_kind IS NULL
 BEGIN
     SELECT RAISE(ABORT, 'a decision consent can only be revoked, once');
 END;

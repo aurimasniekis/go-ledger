@@ -87,15 +87,19 @@ type apiParts struct {
 	// description (E2, ADR-0054); nil/empty in tests that do not build them.
 	enricher        *enrichment.Service
 	merchantSources []httpapi.MerchantSourceInfo
-	deferrals       *deferralstore.Store
+	// merchantSourcesFunc replaces merchantSources when set: the remote
+	// source is rebuilt live (ADR-0066).
+	merchantSourcesFunc func() []httpapi.MerchantSourceInfo
+	deferrals           *deferralstore.Store
 	// matching is the automatic payment matching (ADR-0039); registerAPI
 	// builds one when ledger serve has not.
 	matching *automatch.Engine
 	db       *store.DB
 	auth     *auth.Service
 	tokens   *tokens.Service
-	// oidc is single sign-on, set by ledger serve when it is configured.
-	oidc *httpapi.OIDCDeps
+	// oidc is single sign-on, set by ledger serve (a live source that the
+	// oidc settings group changes) or by a test.
+	oidc httpapi.OIDCSource
 	// mcp serves the MCP endpoint, set by ledger serve when mcp.enabled.
 	mcp http.Handler
 	// banking is the bank connection service, set by ledger serve.
@@ -105,6 +109,9 @@ type apiParts struct {
 	// open a read-only one. bankStaleAfter is banking.stale_after.
 	facts          *bankfacts.Store
 	bankStaleAfter time.Duration
+	// bankStaleAfterFn reads banking.stale_after per request (a runtime
+	// setting); when set it overrides bankStaleAfter.
+	bankStaleAfterFn func() time.Duration
 	// convertTimeout bounds the outlook's rate conversion on a request,
 	// below http.write_timeout (see refreshTimeout); zero is unbounded.
 	convertTimeout time.Duration
@@ -199,10 +206,11 @@ func runAuth(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	fl := config.RegisterFlags(fs)
 	create := fs.String("create", "", "create the user with this role (administrator or read-only) when it does not exist")
-	cfg, code := loadDBConfig(fs, fl, args[1:], stderr, env)
-	if cfg == nil {
+	res, code := loadDBResult(fs, fl, args[1:], stderr, env)
+	if res == nil {
 		return code
 	}
+	cfg := &res.Config
 	if fs.NArg() != 1 {
 		say(stderr, setPasswordUsage)
 		return 2
@@ -227,10 +235,6 @@ func runAuth(args []string, stdout, stderr io.Writer, env opsEnv) int {
 		say(stderr, "ledger auth: no password on standard input")
 		return 1
 	}
-	if err := authConfig(cfg.Auth).Policy.Check(password); err != nil {
-		say(stderr, "ledger auth: "+err.Error())
-		return 1
-	}
 	if err := ensureDir(cfg.Database.Path); err != nil {
 		say(stderr, "ledger auth: "+err.Error())
 		return 1
@@ -249,7 +253,14 @@ func runAuth(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	defer func() { _ = db.Close() }()
 	al := store.NewAuditLog(db)
-	parts, err := buildAPI(db, al, cfg.Auth, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
+	// The password policy in force includes a minimum length set through the
+	// settings API.
+	authCfg := hostAuth(ctx, db, res)
+	if err := authConfig(authCfg).Policy.Check(password); err != nil {
+		say(stderr, "ledger auth: "+err.Error())
+		return 1
+	}
+	parts, err := buildAPI(db, al, authCfg, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
 	if err != nil {
 		say(stderr, "ledger auth: "+err.Error())
 		return 1
@@ -290,10 +301,11 @@ func runReset2FA(args []string, stdout, stderr io.Writer, env opsEnv) int {
 		fs.PrintDefaults()
 	}
 	fl := config.RegisterFlags(fs)
-	cfg, code := loadDBConfig(fs, fl, args, stderr, env)
-	if cfg == nil {
+	res, code := loadDBResult(fs, fl, args, stderr, env)
+	if res == nil {
 		return code
 	}
+	cfg := &res.Config
 	if fs.NArg() != 1 {
 		say(stderr, reset2FAUsage)
 		return 2
@@ -317,7 +329,7 @@ func runReset2FA(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	defer func() { _ = db.Close() }()
 	al := store.NewAuditLog(db)
-	parts, err := buildAPI(db, al, cfg.Auth, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
+	parts, err := buildAPI(db, al, hostAuth(ctx, db, res), cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
 	if err != nil {
 		say(stderr, "ledger auth: "+err.Error())
 		return 1
