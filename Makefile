@@ -26,9 +26,10 @@ lint: ## golangci-lint with .golangci.yml
 
 # cmd/ledger opens hundreds of databases; under -race on a loaded machine it ran
 # near go test's default 10m timeout before the migrated-database seed
-# (cmd/ledger/testmain_test.go). The explicit limit keeps a loaded run from
-# being killed at 10m, and stays under the 15-minute CI job limit.
-TEST_TIMEOUT ?= 14m
+# (cmd/ledger/testmain_test.go). A full -race run on the hosted runner takes about
+# 14 minutes (see the go test (race) job in .github/workflows/ci.yml), so the limit
+# is 25m, and the job's timeout-minutes (30) must stay above it.
+TEST_TIMEOUT ?= 25m
 
 test: ## offline unit tests with the race detector
 	$(GO) test -race -timeout $(TEST_TIMEOUT) ./...
