@@ -12,8 +12,18 @@ const consent = (state: string) => ({
   revoked_by: state === 'revoked' ? { kind: 'user', user_id: 'u1', via: 'session' } : null, revoked_at: state === 'revoked' ? now : null, version: 1,
 })
 
+const body = (json: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(json) })
+
+// The decision-task settings the stub serves for every task; a test overrides some members.
+const taskSettings = (over: Record<string, unknown> = {}) => ({
+  version: 1, updated_at: null, sources: { enabled: 'api', provider: 'yaml' }, pinned: ['provider'], apply_state: applied, enabled: true,
+  provider: 'openrouter', model: 'm-1', capability: '', timeout: '30s', monthly_requests: 500, retries: 1, auto_apply: false,
+  fields: ['description', 'amount', 'merchant_name'], fallback: [],
+  effective_fields: ['description', 'amount', 'merchant_name'], effective_fields_by_route: [{ route: 'openrouter:m-1', fields: ['description', 'amount', 'merchant_name'] }],
+  ...over,
+})
+
 async function stub(page: Page) {
-  const body = (json: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(json) })
   let revoked = false
   await page.route('**/api/v1/auth/session', (r) =>
     r.fulfill(body({ user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
@@ -25,10 +35,7 @@ async function stub(page: Page) {
     return r.fulfill(body({ version: 2, updated_at: now, sources: { api_key: 'api' }, pinned: name === 'openai' ? ['api_key'] : [], apply_state: failed ? { state: 'failed', code: 'secret_unreadable', at: now } : applied,
       api_key_set: true, api_key_set_at: now, api_key_source: 'api', api_key_state: failed ? 'unreadable' : 'ok', ...(name === 'openrouter' ? { allowed_upstreams: ['openai'] } : {}) }))
   })
-  await page.route('**/api/v1/decision-tasks/*', (r) =>
-    r.fulfill(body({ version: 1, updated_at: null, sources: { enabled: 'api', provider: 'yaml' }, pinned: ['provider'], apply_state: applied, enabled: true, provider: 'openrouter', model: 'm-1', capability: '',
-      timeout: '30s', monthly_requests: 500, retries: 1, auto_apply: false, fields: ['description', 'amount', 'merchant_name'], fallback: [],
-      effective_fields: ['description', 'amount', 'merchant_name'], effective_fields_by_route: [{ route: 'openrouter:m-1', fields: ['description', 'amount', 'merchant_name'] }] })))
+  await page.route('**/api/v1/decision-tasks/*', (r) => r.fulfill(body(taskSettings())))
   await page.route('**/api/v1/decision-consents', (r) => r.fulfill(body({ items: [consent(revoked ? 'revoked' : 'active')], next_cursor: null })))
   await page.route('**/api/v1/decision-consents/*/revoke', (r) => {
     revoked = true
@@ -76,4 +83,43 @@ test('at 390 px nothing scrolls sideways', async ({ page }) => {
   const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
   expect(scroll, 'no horizontal scrolling').toBeLessThanOrEqual(client)
   await shot(page, 'decisions-mobile')
+})
+
+test('fallback routes are listed with the fields each sends and whether a consent covers it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page)
+  await page.route('**/api/v1/decision-tasks/categorisation', (r) =>
+    r.fulfill(
+      body(
+        taskSettings({
+          fallback: ['openai:gpt-x'],
+          effective_fields_by_route: [
+            { route: 'openrouter:m-1', fields: ['description', 'amount'] },
+            { route: 'openai:gpt-x', fields: ['description', 'amount', 'merchant_name'] },
+          ],
+        }),
+      ),
+    ),
+  )
+  await page.goto('/settings/decisions')
+  const cat = page.getByRole('region', { name: 'categorisation' })
+  const fallbacks = cat.getByTestId('fallback-check')
+  await expect(fallbacks).toContainText('openai:gpt-x sends description, amount, merchant_name')
+  // The consent covers the main route's fields for openrouter only, so the fallback's provider has none.
+  await expect(fallbacks).toContainText('no active consent, so nothing is sent')
+  await expect(cat.getByTestId('effective-fields')).toContainText('description, amount')
+})
+
+test('an unknown state is announced when the server reports no effective fields', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page)
+  await page.route('**/api/v1/decision-tasks/categorisation', (r) =>
+    r.fulfill(body(taskSettings({ effective_fields: undefined, effective_fields_by_route: undefined }))),
+  )
+  await page.goto('/settings/decisions')
+  const cat = page.getByRole('region', { name: 'categorisation' })
+  const summary = cat.getByTestId('send-summary')
+  await expect(summary).toContainText('Fields sent: unknown')
+  await expect(summary).toHaveAttribute('role', 'status')
+  await expect(cat.getByTestId('effective-fields')).toHaveCount(0)
 })

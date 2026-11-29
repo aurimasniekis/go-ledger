@@ -45,9 +45,9 @@ func (e EnableBanking) validate(bad func(key, msg string)) {
 		}
 		names[name] = s.Mode
 	}
-	// The shared address is checked whether or not an application is
-	// enabled, like rates.base_url, so a runtime write cannot store a value
-	// that only fails later.
+	// The shared address follows the same URL rule as rates.base_url, but
+	// unconditionally: it is checked whether or not an application is
+	// enabled, so a runtime write cannot store a value that only fails later.
 	if !ValidEnableBankingBaseURL(e.BaseURL) {
 		bad("banking.enable_banking.base_url", EnableBankingBaseURLRule)
 	}

@@ -291,7 +291,9 @@ exists for the API (version 1 until first written), follows the rules above (mer
   sends its provider's defaults). With no provider chosen both are empty (explicit `fields` still show in
   `effective_fields`). The server computes them on every read and never stores them; a patch naming either is 400
   `validation_failed` (read-only). `ledger decision-tasks get` shows `(computed)` as their source. A write whose
-  `provider` or a `fields` entry has leading or trailing whitespace is 400 `validation_failed` for that member.
+  `provider` or a `fields` entry has leading or trailing whitespace is 400 `validation_failed` for that member. The configuration file and
+  environment refuse the same values at startup. `model`, `fallback` and `capability` are trimmed instead, never refused: the route that runs
+  and is reported is the trimmed one.
 - **Audit.** A patch is audited as `decision_provider.updated` or `decision_task.updated` (`group`, `fields`: member names,
   never values); a reset is `settings.reset`.
 - **Live.** After a write commits the decision service is rebuilt from the new settings: the next question uses the new route,

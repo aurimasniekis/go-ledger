@@ -160,6 +160,9 @@ func effectiveCases() []effectiveCase {
 			want: str("description", "candidate_names"),
 			routes: []routeFieldsJSON{{"openai:m", str("description", "candidate_names")},
 				{"typesafe:s1", str("description", "merchant_name", "candidate_names")}, {"anthropic:m2", all}}},
+		{name: "fallback on the same provider", task: cat, provider: "openai", fields: str("description", "candidate_names"), fallback: str("openai:m2"),
+			want:   str("description", "candidate_names"),
+			routes: []routeFieldsJSON{{"openai:m", str("description", "candidate_names")}, {"openai:m2", all}}},
 	}
 }
 
@@ -226,18 +229,24 @@ func TestEffectiveFieldsMatchWhatIsSent(t *testing.T) {
 			if _, err := svc.Run(context.Background(), c.task, in); err != nil {
 				t.Fatal(err)
 			}
+			// Routes are asked in order, so the requests a provider receives
+			// line up with its routes in that order, one per route.
+			next := map[string]int{}
 			for i, r := range routes {
-				calls := providers[strings.SplitN(r.Route, ":", 2)[0]].Sent()
-				if len(calls) == 0 {
-					t.Fatalf("route %s received nothing", r.Route)
+				name := strings.SplitN(r.Route, ":", 2)[0]
+				calls := providers[name].Sent()
+				if next[name] >= len(calls) {
+					t.Fatalf("route %s received no request", r.Route)
 				}
+				raw := calls[next[name]]
+				next[name]++
 				var req struct {
 					Fields []struct {
 						Field string `json:"field"`
 					} `json:"fields"`
 					Options []json.RawMessage `json:"options"`
 				}
-				if err := json.Unmarshal(calls[0], &req); err != nil {
+				if err := json.Unmarshal(raw, &req); err != nil {
 					t.Fatal(err)
 				}
 				got := []string{}

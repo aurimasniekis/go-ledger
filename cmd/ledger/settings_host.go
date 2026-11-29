@@ -415,8 +415,8 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 	}
 	sort.Strings(secretNames)
 	if len(removed) == 0 && len(secretNames) == 0 {
-		// Only secrets that a configuration layer pins are stored: nothing a host reset may remove.
-		say(stdout, "nothing is stored for group "+printable(group)+" that a host reset can remove (a configuration layer overrides its stored secrets); nothing changed")
+		// Only secrets that a configuration layer pins are stored: nothing a host reset may remove (the key-level message above says why).
+		say(stdout, "nothing is stored for group "+printable(group)+" that a host reset can remove; nothing changed")
 		return 0
 	}
 	zoneEvent, err := hostReclassification(ctx, h, g, cur.Values, remove)

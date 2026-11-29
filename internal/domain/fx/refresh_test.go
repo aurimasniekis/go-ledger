@@ -420,10 +420,20 @@ func TestRunStopsPromptlyWhenCancelledBehindAManualRefresh(t *testing.T) {
 	for len(e.prov.Calls()) == 0 {
 		time.Sleep(time.Millisecond)
 	}
+	// The job asks TargetFunc at the start of every cycle, before it waits
+	// for the manual run's slot, so its first call says the cycle has begun.
+	started := make(chan struct{}, 1)
+	e.job.TargetFunc = func() money.Currency {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		return money.MustParseCurrency("EUR")
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- e.job.Run(ctx) }() // its first cycle is due now and finds the manual run in flight
-	time.Sleep(20 * time.Millisecond)
+	<-started
 	cancel()
 	select {
 	case err := <-done:

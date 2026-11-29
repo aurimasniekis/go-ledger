@@ -36,6 +36,8 @@ connection; that display **arrives with B4**.
 
 Changing an application's Ledger name (`name`) orphans the connections recorded under the old name.
 
+A stored application can share its name with a configured one (stored before the configuration defined that name). While the configured one is in place, the connections under that name use it. If the configuration is later changed to remove it, the stored application takes those connections without the check that applies to a create or rename, whatever its mode and environment. Rename or delete the stored application before removing the configured one (ADR-0066, bank applications).
+
 ## Set up the Enable Banking side (a person does this)
 
 These steps happen in the Enable Banking Control Panel and at the banks. Ledger cannot do them, and no credentials

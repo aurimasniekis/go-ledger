@@ -51,7 +51,7 @@ export function SendSummary({ task, s, consents }: { task: TaskName; s: Decision
   const main = routes?.[0]
   if (!routes || !main) {
     return (
-      <p data-testid="send-summary" className="font-medium">
+      <p data-testid="send-summary" role="status" className="font-medium">
         Fields sent: unknown. This server did not report what this task would send, so this screen cannot say what leaves the process or whether a consent covers it. Treat it as not checked.
       </p>
     )

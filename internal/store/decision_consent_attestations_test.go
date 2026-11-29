@@ -60,21 +60,27 @@ func checkConsentAttestationsUpgrade(t *testing.T, db *DB) {
 		})
 	}
 	const active = "01JD3Y4C8V9M2Q7W5R6T0XZC01"
-	for name, q := range map[string]string{
-		"attestations edit on an active consent": "UPDATE decision_consents SET attestations = '[\"zdr_only\"]' WHERE id = '" + active + "'",
-		"terms edit":                             "UPDATE decision_consents SET terms = 'other' WHERE id = '" + active + "'",
-		"fields edit":                            "UPDATE decision_consents SET fields = '[\"amount\"]' WHERE id = '" + active + "'",
-		"edit of a revoked consent":              "UPDATE decision_consents SET revoked_at = NULL, revoked_by_kind = NULL, revoked_by_user = NULL WHERE id = '01JD3Y4C8V9M2Q7W5R6T0XZC0C'",
-		"attestations edit on a revoked consent": "UPDATE decision_consents SET attestations = '[\"zdr_only\"]' WHERE id = '01JD3Y4C8V9M2Q7W5R6T0XZC0C'",
-		"update that revokes nothing":            "UPDATE decision_consents SET version = version + 1 WHERE id = '" + active + "'",
-		"revocation without a revoking kind":     "UPDATE decision_consents SET revoked_at = '2026-02-07T03:04:05.000000000Z' WHERE id = '" + active + "'",
-		"revocation without a revocation time":   "UPDATE decision_consents SET revoked_by_kind = 'user', revoked_by_user = '01JD3Y4C8V9M2Q7W5R6T0XZBNA' WHERE id = '" + active + "'",
-		"delete":                                 "DELETE FROM decision_consents WHERE id = '" + active + "'",
-		"attestations that are not an array":     "INSERT INTO decision_consents (id, provider, purpose, terms, fields, attestations, granted_by_kind, granted_at) VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0F', 'openai', 'alerts', 't', '[\"description\"]', '{}', 'user', '2026-02-06T03:04:05.000000000Z')",
-		"attestations that are not JSON":         "INSERT INTO decision_consents (id, provider, purpose, terms, fields, attestations, granted_by_kind, granted_at) VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0F', 'openai', 'alerts', 't', '[\"description\"]', 'zdr', 'user', '2026-02-06T03:04:05.000000000Z')",
+	const (
+		onlyOnce    = "a decision consent can only be revoked, once"
+		noDelete    = "decision consents are revoked, never deleted"
+		checkFailed = "CHECK constraint failed"
+	)
+	for _, c := range []struct{ name, q, want string }{
+		{"attestations edit on an active consent", "UPDATE decision_consents SET attestations = '[\"zdr_only\"]' WHERE id = '" + active + "'", onlyOnce},
+		{"terms edit", "UPDATE decision_consents SET terms = 'other' WHERE id = '" + active + "'", onlyOnce},
+		{"fields edit", "UPDATE decision_consents SET fields = '[\"amount\"]' WHERE id = '" + active + "'", onlyOnce},
+		{"edit of a revoked consent", "UPDATE decision_consents SET revoked_at = NULL, revoked_by_kind = NULL, revoked_by_user = NULL WHERE id = '01JD3Y4C8V9M2Q7W5R6T0XZC0C'", onlyOnce},
+		{"attestations edit on a revoked consent", "UPDATE decision_consents SET attestations = '[\"zdr_only\"]' WHERE id = '01JD3Y4C8V9M2Q7W5R6T0XZC0C'", onlyOnce},
+		{"update that revokes nothing", "UPDATE decision_consents SET version = version + 1 WHERE id = '" + active + "'", onlyOnce},
+		{"revocation without a revoking kind", "UPDATE decision_consents SET revoked_at = '2026-02-07T03:04:05.000000000Z' WHERE id = '" + active + "'", onlyOnce},
+		{"revocation without a revocation time", "UPDATE decision_consents SET revoked_by_kind = 'user', revoked_by_user = '01JD3Y4C8V9M2Q7W5R6T0XZBNA' WHERE id = '" + active + "'", onlyOnce},
+		{"delete", "DELETE FROM decision_consents WHERE id = '" + active + "'", noDelete},
+		{"attestations that are not an array", "INSERT INTO decision_consents (id, provider, purpose, terms, fields, attestations, granted_by_kind, granted_at) VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0F', 'openai', 'alerts', 't', '[\"description\"]', '{}', 'user', '2026-02-06T03:04:05.000000000Z')", checkFailed},
+		{"attestations that are not JSON", "INSERT INTO decision_consents (id, provider, purpose, terms, fields, attestations, granted_by_kind, granted_at) VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0F', 'openai', 'alerts', 't', '[\"description\"]', 'zdr', 'user', '2026-02-06T03:04:05.000000000Z')", checkFailed},
 	} {
-		if err := exec(q); err == nil {
-			t.Errorf("%s: accepted", name)
+		err := exec(c.q)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want the error %q", c.name, err, c.want)
 		}
 	}
 	if err := exec("UPDATE decision_consents SET revoked_by_kind = 'user', revoked_by_user = '01JD3Y4C8V9M2Q7W5R6T0XZBNA', revoked_at = '2026-02-07T03:04:05.000000000Z', version = version + 1 WHERE id = '" + active + "'"); err != nil {
