@@ -26,6 +26,7 @@ make build    # build bin/ledger
 - [CONTRIBUTING.md](CONTRIBUTING.md): workflow and Conventional Commits.
 - [docs/decisions/](docs/decisions/README.md): architecture decision records.
 - [docs/auth.md](docs/auth.md): sign-in, OIDC linking, break-glass recovery, API tokens, grants and root tokens.
+- [docs/verification-report.md](docs/verification-report.md): the final verification report and decision log (what is implemented, what was run and with what result, what was not run, limitations, decisions).
 
 ## Metrics and health
 
