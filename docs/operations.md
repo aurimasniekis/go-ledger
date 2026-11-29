@@ -138,6 +138,10 @@ On a signal `ledger serve` stops both listeners (`http.shutdown_timeout`, `15s`)
 
 After a restore, freshness is that of the backup, and the scheduler refreshes as soon as it is due (backup-restore.md).
 
+Bank facts are kept until you purge them: a disconnected connection stays visible with its last data and freshness. To
+delete one connection's facts for good, follow "Purge a bank connection's facts" in [backup-restore.md](backup-restore.md)
+(backup first, serve stopped, dry run, then `--confirm`; ADR-0081).
+
 ## Known limitations
 
 - The UI build uses pnpm 12.21.0 (`web/package.json`, `packageManager`).
