@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -312,7 +313,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	}
 	// Bearer API tokens are tried before the session cookie (ADR-0029); every
 	// state-changing token request is audited through the recorder.
-	srv := httpapi.New(cfg.HTTP, log, httpapi.WithMetrics(app), httpapi.WithUI(web.Handler(ui)), httpapi.WithAuditRecorder(auditLog, nil),
+	srv := httpapi.New(cfg.HTTP, log, httpapi.WithMetrics(app), httpapi.WithUI(opsPathsGuard(cfg.HTTP.ManagementListen != "", web.Handler(ui))), httpapi.WithAuditRecorder(auditLog, nil),
 		httpapi.WithAuthenticators(httpapi.NewTokenAuth(parts.tokens), httpapi.NewSessionAuth(parts.auth)), httpapi.WithRecentAuth(parts.auth.Recent))
 	// Automatic payment matching (X2, ADR-0039): after every bank refresh that
 	// stored something, and on request through the API.
@@ -793,4 +794,26 @@ func registerOps(s *httpapi.Server, app *metrics.App, ready *health.Readiness) {
 func isLoopback(a net.Addr) bool {
 	t, ok := a.(*net.TCPAddr)
 	return ok && t.IP.IsLoopback()
+}
+
+// opsPathsGuard answers GET and HEAD for the operational paths with a plain
+// 404 instead of the UI shell when a management listener carries them. The
+// shell answers 200 for any extension-less path, so a probe or scraper aimed
+// at the main port would otherwise pass while the database is down
+// (ADR-0080). With the management listener off the operational routes are
+// registered on the main listener and this guard is not used.
+func opsPathsGuard(managementOn bool, ui http.Handler) http.Handler {
+	if !managementOn {
+		return ui
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			switch r.URL.Path {
+			case "/healthz", "/readyz", "/metrics":
+				httpapi.WriteError(w, r, httpapi.NotFound("no such resource"))
+				return
+			}
+		}
+		ui.ServeHTTP(w, r)
+	})
 }
