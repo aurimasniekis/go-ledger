@@ -732,4 +732,9 @@ func withoutBuiltIn(t *testing.T, names ...string) {
 	old := builtInDecisionProviders
 	t.Cleanup(func() { builtInDecisionProviders = old })
 	builtInDecisionProviders = slices.DeleteFunc(slices.Clone(old), func(p string) bool { return slices.Contains(names, p) })
+	oldAdapters := decisionAdapters
+	t.Cleanup(func() { decisionAdapters = oldAdapters })
+	decisionAdapters = func(cfg config.Decisions) []decisions.Provider {
+		return slices.DeleteFunc(oldAdapters(cfg), func(p decisions.Provider) bool { return slices.Contains(names, p.Descriptor().Name) })
+	}
 }
