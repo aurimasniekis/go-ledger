@@ -67,7 +67,7 @@ describe('shell while signed in', () => {
     await open(ALL_GRANTS)
     await screen.findByRole('link', { name: 'Merchants' }) // the grants load after the shell
     const links = within(screen.getByRole('navigation', { name: 'Primary' })).getAllByRole('link')
-    expect(links.map((l) => l.textContent)).toEqual(['Monthly view', 'Outlook', 'Payment matches', 'Commitments', 'Organisation', 'Merchants', 'Bank connections'])
+    expect(links.map((l) => l.textContent)).toEqual(['Monthly view', 'Outlook', 'Payment matches', 'Accounts', 'Transactions', 'Commitments', 'Organisation', 'Merchants', 'Bank connections'])
     for (const l of links) expect(l).not.toHaveAttribute('aria-label') // WCAG 2.5.3: the visible text is the name
   })
 

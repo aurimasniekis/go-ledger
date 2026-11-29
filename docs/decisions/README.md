@@ -81,5 +81,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0079: Auto-apply minimum confidence floor](0079-auto-apply-confidence-floor.md)
 - [ADR-0080: Operational paths answer 404 on the main listener](0080-ops-paths-404-on-main-listener.md)
 - [ADR-0081: Read API for imported accounts, balance snapshots and transactions](0081-bank-data-read-api.md)
+- [ADR-0083: Accounts and transactions screens](0083-accounts-and-transactions-screens.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

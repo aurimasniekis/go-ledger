@@ -129,7 +129,7 @@ test.describe('390 CSS px wide, an administrator who can read everything', () =>
     await menu.focus()
     await page.keyboard.press('Enter')
     await expect(menu).toHaveAttribute('aria-expanded', 'true')
-    for (const name of ['Monthly view', 'Outlook', 'Payment matches', 'Commitments', 'Organisation', 'Merchants', 'Bank connections']) {
+    for (const name of ['Monthly view', 'Outlook', 'Payment matches', 'Accounts', 'Transactions', 'Commitments', 'Organisation', 'Merchants', 'Bank connections']) {
       const link = nav.getByRole('link', { name, exact: true })
       await expect(link).toBeVisible()
       expect((await link.boundingBox())!.height, name + ' is at least 44 px tall').toBeGreaterThanOrEqual(44)
