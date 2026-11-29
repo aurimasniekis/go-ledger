@@ -235,7 +235,7 @@ The environment is still the break-glass path for any single setting: a key set 
 
 - **`rates`** (grant `settings`; `base_url` is sensitive) rebuilds the rate service and the refresh job when it changes: turning
   the provider on or off, the Frankfurter source, the base URL, the refresh interval, the staleness limit and the timeout all
-  apply from the next request or refresh cycle. The old job is stopped and the new one starts at once; a conversion already in
+  apply from the next request or refresh cycle. The old job is stopped and the new one starts at once, keeping the old job's run history while the provider, source and base URL are unchanged (`last_run` and `last_success_at` stay, the one-minute manual-refresh gap still holds, and after a successful run the first cycle waits out the rest of the refresh interval; so a write that only tunes the timeout does not fetch from the provider); a conversion already in
   flight finishes with the service it started with. Cached rates stay readable, with their age, while the provider is off. A
   rebuild that fails leaves the service in force running and shows the group as `failed`. The refresh limits of ADR-0066 point
   3 stay constants in code.
