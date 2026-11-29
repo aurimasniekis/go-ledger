@@ -13,8 +13,8 @@ export function useSettingsList() {
   })
 }
 
-export function useSettingsGroup(group: string) {
-  return useQuery({ queryKey: groupKey(group), queryFn: ({ signal }) => apiFetch<SettingsGroup>(api('/settings/' + group), { signal }) })
+export function useSettingsGroup(group: string, enabled = true) {
+  return useQuery({ enabled, queryKey: groupKey(group), queryFn: ({ signal }) => apiFetch<SettingsGroup>(api('/settings/' + group), { signal }) })
 }
 
 export function useDeploymentSettings() {

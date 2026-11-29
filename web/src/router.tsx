@@ -31,6 +31,7 @@ import { UsersPage } from '@/features/admin/users'
 import { RolesPage } from '@/features/admin/roles'
 import { SettingsIndexPage, DeploymentSettingsPage } from '@/features/settings/settings-pages'
 import { SettingsGroupPage } from '@/features/settings/group-page'
+import { BankApplicationsPage } from '@/features/bank-applications/bank-applications-page'
 import { ConnectionsPage } from '@/features/banking/connections-page'
 import { ConsentCallbackPage } from '@/features/banking/callback-page'
 
@@ -184,6 +185,7 @@ const routeTree = rootRoute.addChildren([
     child('/admin/tokens', AdminTokensPage),
     child('/admin/settings', SettingsIndexPage),
     child('/admin/settings/deployment', DeploymentSettingsPage),
+    child('/admin/bank-applications', BankApplicationsPage),
     settingsGroupRoute,
   ]),
 ])

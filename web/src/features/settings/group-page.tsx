@@ -17,13 +17,14 @@ import { QueryState } from '@/components/query-state'
 import { StatusBadge } from '@/components/status-badge'
 import { Mono } from '@/components/mono'
 import { groupKey, patchGroup, resetGroup, settingsKey, useSettingsGroup, type PatchVars } from './api'
+import { GuardHelp, PasswordGuardNote, RotationSteps } from './signin-guide'
 import { groupDef, type GroupDef, type MemberDef } from './registry'
 import { ApplyBadge, isLayer, SOURCE_LABEL } from './shared'
 import type { SettingsGroup, SettingsSource } from './types'
 
 type Draft = Record<string, string | boolean>
 const isSecret = (m: MemberDef) => m.kind === 'secret' || m.kind === 'secret-multiline'
-const asText = (v: unknown): string | boolean => (typeof v === 'boolean' ? v : v === null || v === undefined ? '' : String(v))
+const asText = (v: unknown): string | boolean => (typeof v === 'boolean' ? v : v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v))
 const secretInfo = (g: SettingsGroup, m: MemberDef) => ({
   set: g[m.name + '_set'] === true,
   source: g[m.name + '_source'] as SettingsSource | undefined,
@@ -48,6 +49,8 @@ function buildPatch(def: GroupDef, g: SettingsGroup, draft: Draft) {
       // Clearing removes the stored value; a value that is not stored here has nothing to remove.
       if (g.sources[m.name] === 'api') patch[m.name] = null
       else errors[m.name] = `This value comes from ${g.sources[m.name] ? SOURCE_LABEL[g.sources[m.name]!] : 'configuration or the default'}; set a value instead.`
+    } else if (m.kind === 'list') {
+      patch[m.name] = text.split(/[\s,]+/).filter(Boolean)
     } else if (m.kind === 'int') {
       if (/^\d+$/.test(text)) patch[m.name] = Number(text)
       else errors[m.name] = 'Enter a whole number.'
@@ -98,6 +101,13 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   /** The members the last save cleared, to say where each one now comes from. */
   const [cleared, setCleared] = useState<string[]>([])
   const zoneConfirmed = useRef(false)
+  /** A save that turns password sign-in off, waiting for the person to confirm it. */
+  const [askingOff, setAskingOff] = useState<PatchVars | null>(null)
+  const offConfirmed = useRef(false)
+  // Single sign-on credentials cannot change while password sign-in is off (ADR-0066 point 19a); the oidc page reads that from the auth group.
+  const authQ = useSettingsGroup('auth', def.name === 'oidc')
+  const passwordOn = def.name === 'auth' ? g['password.enabled'] === true : authQ.data ? authQ.data['password.enabled'] === true : undefined
+  const locked = (m: MemberDef) => def.name === 'oidc' && m.credential === true && passwordOn === false
   /** Set once a Clear or Reset succeeded: only then did the action take away what opened its dialog. */
   const clearedSecret = useRef<string | null>(null)
   const resetDone = useRef(false)
@@ -156,6 +166,10 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
       setAsking({ vars, from: String(g.timezone ?? ''), to: patch.timezone === null ? 'the zone captured at the first start' : String(patch.timezone) })
       return
     }
+    if (def.name === 'auth' && patch['password.enabled'] === false) {
+      setAskingOff(vars)
+      return
+    }
     save.save(vars)
   }
   const confirmZone = (vars: PatchVars) => {
@@ -184,8 +198,15 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
       {g.apply_state.state === 'restart_required' && <Notice>The stored values are valid but take effect only at the next start of Ledger.</Notice>}
       {def.caution && <Notice>{def.caution}</Notice>}
       {def.members.some((m) => m.sensitive) && (
-        <p className="text-xs text-muted-foreground">Settings marked Sensitive send data out or affect sign-in: saving one asks you to confirm your password again if you have not done so recently.</p>
+        <p className="text-xs text-muted-foreground">Settings marked Sensitive send data out or affect sign-in: saving one asks you to confirm it is you again if you have not signed in recently.</p>
       )}
+      {def.name === 'auth' && <PasswordGuardNote />}
+      {def.name === 'oidc' && passwordOn === false && (
+        <Notice role="alert">
+          Password sign-in is off, so the client ID, client secret, redirect URL and scopes cannot be changed here. Follow the steps below: turn password sign-in on first.
+        </Notice>
+      )}
+      {def.name === 'oidc' && <RotationSteps passwordOn={passwordOn} ssoOn={g.enabled === true && canWrite} />}
       {!canWrite && <p className="text-sm text-muted-foreground">You can read these settings but not change them.</p>}
 
       <form
@@ -198,16 +219,17 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
         }}
       >
         <FormError message={formMessage} />
+        <GuardHelp error={err} />
         {def.members.map((m) =>
           isSecret(m) ? (
-            <SecretRow key={m.name} m={m} g={g} canWrite={canWrite} alert={g.apply_state.state !== 'failed' && m.name === firstUnreadable} onSet={() => setSecretFor(m)} onClear={() => setClearing(m)} />
+            <SecretRow key={m.name} m={m} g={g} canWrite={canWrite && !locked(m)} alert={g.apply_state.state !== 'failed' && m.name === firstUnreadable} onSet={() => setSecretFor(m)} onClear={() => setClearing(m)} />
           ) : (
             <MemberField
               key={m.name}
               m={m}
               g={g}
               value={draft[m.name] ?? asText(g[m.name])}
-              disabled={!canWrite || g.pinned.includes(m.name)}
+              disabled={!canWrite || g.pinned.includes(m.name) || locked(m)}
               error={fieldError(m)}
               onChange={(v) => {
                 setDraft((d) => ({ ...d, [m.name]: v }))
@@ -268,6 +290,38 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
           if (vars) confirmZone(vars)
         }}
       />
+      <AlertDialog open={askingOff !== null} onOpenChange={(o) => !o && setAskingOff(null)}>
+        <AlertDialogContent
+          title="Turn off password sign-in?"
+          onCloseAutoFocus={(e) => {
+            if (!offConfirmed.current) return // cancelled: focus goes back to where it was
+            offConfirmed.current = false
+            focusAfter(e, () => statusRef.current)
+          }}
+          description={
+            <>
+              Nobody will be able to sign in with a password. Ledger checks first that single sign-on works for you and refuses the change when it does not, so you cannot lock yourself out.
+              If something goes wrong later, set <Mono>LEDGER_AUTH_PASSWORD_ENABLED=true</Mono> in the environment and restart, or run <Mono>ledger auth recovery-sign-in</Mono> on the host.
+            </>
+          }
+        >
+          <div className="flex flex-wrap justify-end gap-2">
+            <AlertDialogCancel asChild>
+              <Button variant="outline">Keep password sign-in</Button>
+            </AlertDialogCancel>
+            <Button
+              onClick={() => {
+                const vars = askingOff
+                setAskingOff(null)
+                offConfirmed.current = true
+                if (vars) save.save(vars)
+              }}
+            >
+              Turn off password sign-in
+            </Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
       {secretFor && <SecretDialog def={def} m={secretFor} g={g} onClose={() => setSecretFor(null)} />}
       <ConfirmDialog
         open={clearing !== null}
@@ -522,6 +576,7 @@ function SecretDialog({ def, m, g, onClose }: { def: GroupDef; m: MemberDef; g: 
           }}
         >
           <FormError message={message} />
+          <GuardHelp error={mut.error} />
           <Field label={m.label} name={m.name} error={local ?? fields[m.name] ?? fields[def.prefix + m.name]}>
             {(p) =>
               m.kind === 'secret-multiline' ? (

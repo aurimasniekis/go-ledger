@@ -48,6 +48,7 @@ test('provider status, pins, what is sent, and a confirmed revoke', async ({ pag
   await stub(page)
   await page.goto('/month')
   await page.getByRole('button', { name: 'Account' }).click()
+  await page.getByRole('link', { name: 'Settings' }).click()
   await page.getByRole('link', { name: 'Decision settings' }).click()
   await expect(page).toHaveURL(/\/settings\/decisions$/)
   const anthropic = page.getByRole('region', { name: 'anthropic' })
