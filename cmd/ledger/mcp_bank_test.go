@@ -29,7 +29,8 @@ func TestMCPBankConnectionTools(t *testing.T) {
 	tools := map[string]mcpserver.Tool{}
 	for _, tl := range mcpserver.Tools() {
 		// update_banking_settings belongs to the settings tools (S10).
-		if strings.Contains(tl.Name, "bank") && !strings.HasSuffix(tl.Name, "_settings") {
+		// The bank data reads (ADR-0081) are tested in mcp_bankdata_test.go.
+		if strings.Contains(tl.Name, "bank") && !strings.HasSuffix(tl.Name, "_settings") && !strings.Contains(tl.Name, "bank_account") && !strings.Contains(tl.Name, "bank_transaction") {
 			tools[tl.Name] = tl
 		}
 	}

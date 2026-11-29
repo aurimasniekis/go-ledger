@@ -15,9 +15,10 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 )
 
-// TransactionsPath is the collection of bank transactions' sub-resources (E1,
-// ADR-0051). Bank transactions themselves are not editable and have no
-// routes of their own here: only their merchant identity does.
+// TransactionsPath is the collection of bank transactions (E1, ADR-0051; the
+// read routes are ADR-0081). Bank transactions are not editable: the
+// collection and an item are read-only and the merchant identity is a
+// sub-resource.
 const TransactionsPath = APIPrefix + "/transactions"
 
 var (

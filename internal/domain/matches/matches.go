@@ -180,6 +180,23 @@ type Event struct {
 	Restored []string
 }
 
+// PurgedEvidence is the minimal, immutable snapshot a match keeps when its
+// bank transaction is purged (decision D8, ADR-0082): the transaction's signed
+// source amount and currency, its booking date (else value date, else
+// transaction date), the provider that reported it, whether it counted as
+// money moved at the purge, and when the purge happened. No description,
+// counterparty or provider identifier is kept.
+type PurgedEvidence struct {
+	Amount      money.Money
+	BookingDate calendar.Date
+	Provider    string
+	// Counted is true when the transaction was booked, still reported and not
+	// superseded at the purge: a confirmed match keeps counting as evidence
+	// exactly when it did before.
+	Counted  bool
+	PurgedAt time.Time
+}
+
 // Match is a payment match with the bank fact it refers to and its history.
 type Match struct {
 	ID            string
@@ -194,13 +211,16 @@ type Match struct {
 	// DecidedBy and DecidedAt are the latest decision (confirmation,
 	// rejection, unmatch or reversal); nil while suggested. Reason is the
 	// reason given with the latest change, if any.
-	DecidedBy   *Decider
-	DecidedAt   *time.Time
-	Reason      *string
-	Version     int64
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	DecidedBy *Decider
+	DecidedAt *time.Time
+	Reason    *string
+	Version   int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	// Transaction is the bank fact; zero when it was purged, and Purged
+	// holds the evidence snapshot instead (TransactionID is then empty).
 	Transaction Transaction
+	Purged      *PurgedEvidence
 	History     []Event
 }
 
@@ -208,7 +228,13 @@ type Match struct {
 // confirmed, on a countable transaction. A confirmed match on a transaction
 // the provider no longer reports stays confirmed and visible, but does not
 // count until the transaction is reported again.
-func (m Match) CountsAsEvidence() bool { return m.State == StateConfirmed && m.Transaction.Countable() }
+// A match whose transaction was purged counts as its snapshot says.
+func (m Match) CountsAsEvidence() bool {
+	if m.Purged != nil {
+		return m.State == StateConfirmed && m.Purged.Counted
+	}
+	return m.State == StateConfirmed && m.Transaction.Countable()
+}
 
 // NeedsReview reports whether an open match (suggested or confirmed) is on a
 // transaction that can no longer back it: the provider stopped reporting it,
@@ -217,7 +243,7 @@ func (m Match) CountsAsEvidence() bool { return m.State == StateConfirmed && m.T
 // normal).
 func (m Match) NeedsReview() bool {
 	t := m.Transaction
-	if !m.State.Open() {
+	if !m.State.Open() || m.Purged != nil {
 		return false
 	}
 	return !t.NoLongerReportedAt.IsZero() || t.SupersededBy != "" || (!t.Countable() && t.Status != banking.StatusPending)
@@ -383,6 +409,10 @@ var (
 	// ErrTransition refuses a state change the match's state does not
 	// allow.
 	ErrTransition = errors.New("this change is not allowed in the match's current state")
+	// ErrEvidencePurged refuses any change of a match whose bank evidence
+	// was purged (ADR-0082): it is kept, with its evidence snapshot, as
+	// history that never changes.
+	ErrEvidencePurged = fmt.Errorf("%w: the bank evidence of this match was purged; it is kept as history and never changes", ErrTransition)
 	// ErrTransactionNotFound and ErrOccurrenceNotFound name a missing link
 	// target in a create request.
 	ErrTransactionNotFound = errors.New("no bank transaction has this identifier")

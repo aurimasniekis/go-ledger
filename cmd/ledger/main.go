@@ -48,7 +48,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runAuth(args[1:], stdout, stderr, opsEnv{Stdin: os.Stdin})
 	case "settings":
 		return runSettings(args[1:], stdout, stderr, opsEnv{Stdin: os.Stdin}, mgmtEnv{})
-	case "me", "grants", "users", "commitments", "occurrences", "matching", "bank", "rates", "tokens", "audit", "categories", "labels", "buckets", "organisation", "suggestions", "alerts", "decision-providers", "decision-tasks", "rules":
+	case "me", "grants", "users", "commitments", "occurrences", "matching", "bank", "rates", "tokens", "audit", "categories", "labels", "buckets", "organisation", "suggestions", "alerts", "decision-providers", "decision-tasks", "rules", "transactions":
 		return runMgmt(args, stdout, stderr, mgmtEnv{})
 	case "mcp":
 		ctx, stop := mcpContext()
@@ -56,6 +56,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runMCP(ctx, args[1:], stdout, stderr, mcpEnv{})
 	case "token":
 		return runToken(args[1:], stdout, stderr, opsEnv{})
+	case "purge":
+		return runPurge(args[1:], stdout, stderr, opsEnv{})
 	case "help", "-h", "--help":
 		usage(stdout)
 		return 0
@@ -77,7 +79,8 @@ func usage(w io.Writer) {
 	say(w, "  auth      set a user's password from standard input (auth set-password), remove their two-factor authentication (auth reset-2fa) or single-sign-on link (auth unlink-oidc), or issue a one-time recovery sign-in link (auth recovery-sign-in); stop serve first")
 	say(w, "  settings  read and change runtime settings through the API (settings list, get, set, reset, deployment; ledger settings help), or on the host with serve stopped: settings show, settings reset --host, settings reseal --old-kek-file after a key-encryption key change")
 	say(w, "  token     create an API token without the web UI, for example the first one (token create; stop serve first)")
-	say(w, "  me, grants, users, commitments, occurrences, matching, bank, rates, tokens, audit, categories, labels, buckets, organisation, suggestions, alerts, decision-providers, decision-tasks, rules")
+	say(w, "  purge     report (dry run) or delete a disconnected bank connection's bank facts for good, after a backup (purge connection; stop serve first)")
+	say(w, "  me, grants, users, commitments, occurrences, matching, bank, rates, tokens, audit, categories, labels, buckets, organisation, suggestions, alerts, decision-providers, decision-tasks, rules, transactions")
 	say(w, "            manage a running server through its API with a token (ledger <command> help)")
 	say(w, "  mcp       serve the Model Context Protocol on standard input and output for a local agent (mcp stdio); the HTTP endpoint is POST /api/v1/mcp")
 	say(w, "  version   print the build version")

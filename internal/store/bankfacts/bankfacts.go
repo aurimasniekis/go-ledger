@@ -25,8 +25,6 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	"github.com/aurimasniekis/go-ledger/internal/store/sqlvalue"
-	sqlite "modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // Store implements [banking.FactStore] on a [store.DB].
@@ -595,6 +593,11 @@ func (s *Store) Balances(ctx context.Context, id banking.AccountID) ([]banking.S
 const transactionColumns = "id, account_id, provider, dedupe_key, key_kind, entry_reference, provider_transaction_id, booking_status, provider_status, source_amount, source_currency, instructed_amount, instructed_currency, booking_date, value_date, transaction_date, raw_description, counterparty_name, imported_at, last_seen_at, no_longer_reported_at, superseded_by"
 
 func scanTransaction(r rowScanner) (banking.StoredTransaction, error) {
+	return scanTransactionInto(r)
+}
+
+// scanTransactionInto scans a transaction row, then any extra columns.
+func scanTransactionInto(r rowScanner, extra ...any) (banking.StoredTransaction, error) {
 	var t banking.StoredTransaction
 	var ref, ptid, superseded sql.Null[string]
 	var amt sqlvalue.Amount
@@ -604,8 +607,9 @@ func scanTransaction(r rowScanner) (banking.StoredTransaction, error) {
 	var bd, vd, td sql.Null[sqlvalue.Date]
 	var imported, last store.Timestamp
 	var gone sql.Null[store.Timestamp]
-	err := r.Scan(&t.ID, &t.AccountID, &t.Provider, &t.Key, &t.KeyKind, &ref, &ptid, &t.Status, &t.ProviderStatus,
-		&amt, &cur, &iamt, &icur, &bd, &vd, &td, &t.Description, &t.Counterparty, &imported, &last, &gone, &superseded)
+	dest := append([]any{&t.ID, &t.AccountID, &t.Provider, &t.Key, &t.KeyKind, &ref, &ptid, &t.Status, &t.ProviderStatus,
+		&amt, &cur, &iamt, &icur, &bd, &vd, &td, &t.Description, &t.Counterparty, &imported, &last, &gone, &superseded}, extra...)
+	err := r.Scan(dest...)
 	if err != nil {
 		return banking.StoredTransaction{}, err
 	}
@@ -767,90 +771,4 @@ func (s *Store) Transactions(ctx context.Context, id banking.AccountID) ([]banki
 		return rows.Err()
 	})
 	return out, err
-}
-
-// ---- purge ----
-
-// PurgeConnection implements [banking.FactStore]. It deletes the
-// connection's transactions, balance snapshots, accounts and the connection
-// itself in one transaction, the connection through [store.DeleteVersioned]
-// at version expected. Every table that refers to bank facts does so with ON
-// DELETE RESTRICT, so while user data (a payment match, a correction) refers
-// to any of them the purge fails with [banking.ErrPurgeBlocked] and nothing
-// is deleted. The connection's refresh runs and account refresh state
-// (ADR-0020) go with it. superseded_by links between the purged transactions are
-// cleared first: SQLite checks that self-reference per row, so the delete
-// order would otherwise decide whether the purge fails. Ending the provider
-// session is the caller's job and should happen first.
-func (s *Store) PurgeConnection(ctx context.Context, id banking.ConnectionID, expected int64) (banking.PurgeResult, error) {
-	var res banking.PurgeResult
-	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		c, err := connectionTx(ctx, tx, "id = ?", id)
-		if err != nil {
-			return err
-		}
-		if c.Version != expected {
-			return fmt.Errorf("bankfacts: connection %s: %w", id, &resource.VersionConflictError{Expected: expected, Current: c.Version})
-		}
-		accounts := "SELECT id FROM bank_accounts WHERE connection_id = ?"
-		steps := []struct {
-			query string
-			count *int
-		}{
-			{"UPDATE bank_transactions SET superseded_by = NULL WHERE superseded_by IS NOT NULL AND account_id IN (" + accounts + ")", nil},
-			{"DELETE FROM bank_account_sync WHERE account_id IN (" + accounts + ")", nil},
-			{"DELETE FROM bank_refresh_runs WHERE connection_id = ?", nil},
-			// Merchant enrichment is derived, re-fetchable data (ADR-0051); a
-			// merchant decision is user data and blocks the purge like a match.
-			{"DELETE FROM merchant_enrichments WHERE transaction_id IN (SELECT id FROM bank_transactions WHERE account_id IN (" + accounts + "))", nil},
-			// Categories and labels a rule or a model assigned are derived and can
-			// be assigned again; what the person decided (origin user, including
-			// a cleared category or a removed label) and bucket membership is user
-			// data and blocks the purge like a match (ADR-0053).
-			{"DELETE FROM category_assignments WHERE origin <> 'user' AND (transaction_id IN (SELECT t.id FROM bank_transactions t WHERE t.account_id IN (SELECT a.id FROM bank_accounts a WHERE a.connection_id = ?1)) OR account_id IN (SELECT a.id FROM bank_accounts a WHERE a.connection_id = ?1))", nil},
-			{"DELETE FROM label_assignments WHERE origin <> 'user' AND (transaction_id IN (SELECT t.id FROM bank_transactions t WHERE t.account_id IN (SELECT a.id FROM bank_accounts a WHERE a.connection_id = ?1)) OR account_id IN (SELECT a.id FROM bank_accounts a WHERE a.connection_id = ?1))", nil},
-			{"DELETE FROM bank_transactions WHERE account_id IN (" + accounts + ")", &res.Transactions},
-			{"DELETE FROM bank_balance_snapshots WHERE account_id IN (" + accounts + ")", &res.Balances},
-			{"DELETE FROM bank_accounts WHERE connection_id = ?", &res.Accounts},
-		}
-		for _, st := range steps {
-			r, err := tx.ExecContext(ctx, st.query, id)
-			if err != nil {
-				return purgeError(id, err)
-			}
-			if st.count != nil {
-				n, err := r.RowsAffected()
-				if err != nil {
-					return err
-				}
-				*st.count = int(n)
-			}
-		}
-		if err := store.DeleteVersioned(ctx, tx, "bank_connections", string(id), expected); err != nil {
-			return purgeError(id, err)
-		}
-		return nil
-	})
-	if err != nil {
-		return banking.PurgeResult{}, err
-	}
-	return res, nil
-}
-
-// purgeError reports a foreign-key violation, by SQLite's extended result
-// code, as [banking.ErrPurgeBlocked]. SQLite reports a violated ON DELETE
-// RESTRICT action with the trigger-class code, an unresolved plain foreign
-// key with the foreign-key one; neither can come from anything else in the
-// purge, whose statements fire no triggers that raise.
-//
-// SQLITE_CONSTRAINT_TRIGGER is also the code of any RAISE(ABORT, ...) in a
-// trigger, not only of an ON DELETE RESTRICT violation. A future BEFORE DELETE
-// trigger on a bank table, or on a table the purge deletes from, that raises
-// would therefore be reported as ErrPurgeBlocked too. Whoever adds such a
-// trigger must revisit this mapping and the purge's statements (B1 re-review N1).
-func purgeError(id banking.ConnectionID, err error) error {
-	if serr, ok := errors.AsType[*sqlite.Error](err); ok && (serr.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY || serr.Code() == sqlite3.SQLITE_CONSTRAINT_TRIGGER) {
-		return fmt.Errorf("bankfacts: purge connection %s: %w", id, banking.ErrPurgeBlocked)
-	}
-	return fmt.Errorf("bankfacts: purge connection %s: %w", id, err)
 }

@@ -80,7 +80,7 @@ function DoneNotice({ done, onDone }: { done: Done; onDone: () => void }) {
         <>
           <p>
             <StatusBadge status="paid" label="Saved" /> {describeAction(action)} for {where}: <Amount amount={saved.amount.amount} currency={saved.amount.currency} /> of the bank transaction of{' '}
-            <Amount amount={saved.transaction.amount.amount} currency={saved.transaction.amount.currency} />.
+            {saved.transaction ? <Amount amount={saved.transaction.amount.amount} currency={saved.transaction.amount.currency} /> : 'a purged bank transaction'}.
             {action === 'confirm' && saved.counts_as_evidence && ' It now counts as payment for the occurrence.'}
             {(action === 'reject' || action === 'unmatch' || action === 'reverse') && ' This decision is final; the pair will not be suggested again.'}
           </p>

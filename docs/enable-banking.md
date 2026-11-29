@@ -134,6 +134,7 @@ Check the configuration without starting the server (it makes no network call):
 ```sh
 ledger config check --config /etc/ledger/config.yaml
 ledger config env   # every key with its variable, default and secrecy
+ledger config schema   # JSON Schema of the YAML file (config.schema.json)
 ```
 
 At `ledger serve` startup Ledger parses each enabled key. A bad key stops startup, with an error that names the

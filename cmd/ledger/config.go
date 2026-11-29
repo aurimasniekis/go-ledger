@@ -17,12 +17,12 @@ import (
 	settingsstore "github.com/aurimasniekis/go-ledger/internal/store/settings"
 )
 
-// runConfig implements "ledger config <check|env>". base supplies the
+// runConfig implements "ledger config <check|env|schema>". base supplies the
 // environment and file system so tests can replace them; its other fields are
 // filled from the command line.
 func runConfig(args []string, stdout, stderr io.Writer, base config.Options) int {
 	if len(args) == 0 {
-		say(stderr, "usage: ledger config <check|env>")
+		say(stderr, "usage: ledger config <check|env|schema>")
 		return 2
 	}
 	switch args[0] {
@@ -33,10 +33,17 @@ func runConfig(args []string, stdout, stderr io.Writer, base config.Options) int
 		}
 		_, _ = io.WriteString(stdout, config.ExampleEnv())
 		return 0
+	case "schema":
+		if len(args) > 1 {
+			say(stderr, "ledger config schema: takes no arguments")
+			return 2
+		}
+		_, _ = io.WriteString(stdout, config.ExampleSchema())
+		return 0
 	case "check":
 		return configCheck(args[1:], stdout, stderr, base)
 	default:
-		say(stderr, fmt.Sprintf("ledger config: unknown subcommand %q (want check or env)", args[0]))
+		say(stderr, fmt.Sprintf("ledger config: unknown subcommand %q (want check, env or schema)", args[0]))
 		return 2
 	}
 }

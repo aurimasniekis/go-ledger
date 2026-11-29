@@ -41,8 +41,8 @@ build: ## build every package and bin/ledger with the version from git, pure Go 
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/ledger
 	@$(GO) version -m $(BINARY) | grep -q 'CGO_ENABLED=0' || { echo "$(BINARY) was not built with CGO_ENABLED=0"; exit 1; }
 
-config-examples: ## regenerate config.example.yaml and .env.example from the config definition
-	$(GO) test ./internal/config -run TestExamplesInSync -update
+config-examples: ## regenerate config.example.yaml, .env.example and config.schema.json from the config definition
+	$(GO) test ./internal/config -run 'TestExamplesInSync|TestSchemaInSync' -update
 
 licences: ## regenerate docs/licences.md, NOTICE and THIRD_PARTY_LICENSES.md (needs web/node_modules; TF_DIR and TF_SOURCE refresh the provider inventory, otherwise the committed one is kept)
 	node scripts/licences/generate.mjs $(if $(TF_DIR),--tf-dir "$(TF_DIR)" --tf-source "$(TF_SOURCE)")
