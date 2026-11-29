@@ -87,6 +87,17 @@ func (t Tool) Grants() []authz.Grant {
 	return []authz.Grant{t.Grant}
 }
 
+// objectGrantLead opens a per-object grant line: a tool with a single grant
+// needs the object's grant in addition ("Also needs"); a tool that accepts
+// any of several grants needs the object's grant instead of choosing among
+// them ("Needs").
+func (t Tool) objectGrantLead() string {
+	if len(t.AnyGrants) > 0 {
+		return "Needs"
+	}
+	return "Also needs"
+}
+
 // grantsText names the grants as "a" or "a or b".
 func (t Tool) grantsText() string {
 	var parts []string
@@ -342,7 +353,13 @@ func matchTools() []Tool {
 		{
 			Name: "run_payment_matching", Title: "Run automatic payment matching", Method: "POST", Path: "/payment-matching/runs",
 			Grant: grantCommitmentsWrite, Kind: KindWrite,
-			Description: "Run the matching engine now (it also runs after every bank refresh). It confirms a booked payment automatically only when every safeguard passes (exact amount or within the commitment's match_tolerance, close to the due date, no ambiguity); everything else becomes a suggestion for a person. It never rejects, unmatches or reverses a decision a person made. Returns the counts; re-running with unchanged data changes nothing. Its automatic confirmations count as payment and can be undone with unmatch_payment_match.",
+			Description: "Run the matching engine now (it also runs after every bank refresh). It confirms a booked payment automatically only when every safeguard passes (exact amount or within the commitment's match_tolerance, close to the due date, no ambiguity); everything else becomes a suggestion for a person. It never rejects, unmatches or reverses a decision a person made. Returns the counts and whether every matching rule was evaluated: rules_incomplete is true when some were not (a rule failed on a pair, a rule could not be loaded, or the run hit its evaluation or time limit or was cancelled) and rules_incomplete_reasons says why (evaluation_budget, time_limit, cancelled, evaluation_errors, rules_skipped). Then nothing was confirmed automatically for the pairs those rules could not judge: they are only suggestions (reason rules_incomplete). Re-running with unchanged data changes nothing. Its automatic confirmations count as payment and can be undone with unmatch_payment_match.",
+			Schema:      object(map[string]any{}),
+		},
+		{
+			Name: "get_latest_payment_matching_run", Title: "Get the latest payment matching run", Method: "GET", Path: "/payment-matching/runs/latest",
+			Grant: grantCommitmentsRead, Kind: KindRead,
+			Description: "Read the outcome of the latest finished matching run since the server started, so you can tell whether every matching rule was evaluated. ran is false before the first run since the server started: the state is then unknown, never complete. failed is true when the latest run ended with an error (at is when it failed and run is null: its rule state is not known). Otherwise run holds the counts, rules_incomplete and rules_incomplete_reasons (evaluation_budget, time_limit, cancelled, evaluation_errors, rules_skipped); when rules_incomplete is true, nothing was confirmed automatically for the pairs the rules could not judge. The state is kept in memory and forgotten at a restart. Counts only, no bank text.",
 			Schema:      object(map[string]any{}),
 		},
 		{
@@ -653,7 +670,7 @@ func Doc() string {
 	for _, t := range registry() {
 		fmt.Fprintf(&b, "### `%s`\n\n%s\n\n- Kind: %s\n- Operation: `%s /api/v1%s`\n- Grant: `%s`\n", t.Name, t.Description, t.Kind, t.Method, t.Path, strings.ReplaceAll(t.grantsText(), " or ", "` or `"))
 		for _, ot := range slices.Sorted(maps.Keys(t.ObjectGrants)) {
-			fmt.Fprintf(&b, "- Also needs `%s` when %s is `%s`\n", t.ObjectGrants[ot], t.objectGrantArg(), ot)
+			fmt.Fprintf(&b, "- %s `%s` when %s is `%s`\n", t.objectGrantLead(), t.ObjectGrants[ot], t.objectGrantArg(), ot)
 		}
 		schema, _ := json.MarshalIndent(t.Schema, "", "  ")
 		fmt.Fprintf(&b, "\n<details><summary>Input schema</summary>\n\n```json\n%s\n```\n\n</details>\n\n", schema)

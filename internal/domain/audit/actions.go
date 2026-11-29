@@ -173,7 +173,7 @@ const (
 	// is. Details: provider, application, kind (the failure's), status (the
 	// status it would have set).
 	BankStatusUpdateSkipped Action = "bank_connection.status_update_skipped"
-	PaymentMatchingRun      Action = "payment_matching.run" // Details: confirmed, suggested, dropped, skipped
+	PaymentMatchingRun      Action = "payment_matching.run" // Details: confirmed, suggested, dropped, skipped, rules_incomplete (true/false; counts only, no bank text)
 	// A person asked for an exchange-rate refresh through the API (FX2c,
 	// ADR-0048). The target is the refresh (target type "rates", ID "refresh").
 	// Details: the outcome, the number of currencies refreshed and, on failure,
@@ -388,7 +388,7 @@ var Definitions = map[Action][]Field{
 	BankRefreshRequested:           {f("provider"), f("application"), f("outcome", refreshOutcomes...)},
 	BankSessionEndFailed:           {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled")},
 	BankStatusUpdateSkipped:        {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled"), f("status", "reconnect_required", "failed")},
-	PaymentMatchingRun:             {f("confirmed"), f("suggested"), f("dropped"), f("skipped")},
+	PaymentMatchingRun:             {f("confirmed"), f("suggested"), f("dropped"), f("skipped"), f("rules_incomplete", "true", "false")},
 	DecisionConsentGranted:         {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
 	DecisionConsentRevoked:         {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
 	DecisionSuggestionAccepted:     suggestionFields(),

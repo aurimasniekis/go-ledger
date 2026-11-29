@@ -279,6 +279,36 @@ func TestRulesAPISensitiveWrites(t *testing.T) {
 	}
 }
 
+// The dry run trims the expression like create and PATCH do, so a dry run and a
+// save agree at the 1000-byte cap.
+func TestRulesAPIDryRunTrimsLikeSave(t *testing.T) {
+	f := newAPIFixture(t)
+	admin := f.admin()
+	eval := func(body string) (int, map[string]any, []byte) {
+		t.Helper()
+		code, raw := f.ruleCall(t, "POST", "/api/v1/rules/evaluate", body, 0, admin)
+		var out map[string]any
+		_ = json.Unmarshal(raw, &out)
+		return code, out, raw
+	}
+	// The dry run trims the expression like create does: padding past the
+	// 1000-byte cap is fine on both, a longer expression fails on both.
+	padded := strings.Repeat(" ", 600) + "true" + strings.Repeat(" ", 600)
+	if code, out, raw := eval(`{"expression":"` + padded + `"}`); code != 200 || out["matched"] != true {
+		t.Errorf("padded expression: %d %s", code, raw)
+	}
+	if code, raw := f.ruleCall(t, "POST", "/api/v1/rules", `{"name":"padded","expression":"`+padded+`","enabled":false}`, 0, admin); code != 201 {
+		t.Errorf("save the padded expression: %d %s", code, raw)
+	}
+	long := "true" + strings.Repeat(" or true", 125) // 1004 bytes
+	if code, _, raw := eval(`{"expression":"` + long + `"}`); code != 400 || !strings.Contains(errFields(t, raw), "expression") {
+		t.Errorf("over the cap: %d %s", code, raw)
+	}
+	if code, _ := f.ruleCall(t, "POST", "/api/v1/rules", `{"name":"long","expression":"`+long+`"}`, 0, admin); code != 400 {
+		t.Errorf("save over the cap: %d", code)
+	}
+}
+
 func TestRulesAPIDryRun(t *testing.T) {
 	f := newAPIFixture(t)
 	admin := f.admin()

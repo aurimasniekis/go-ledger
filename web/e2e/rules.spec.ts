@@ -128,15 +128,17 @@ test('a change made elsewhere keeps the edits and offers the current version', a
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Renamed elsewhere')
 })
 
-test('at 390 px nothing scrolls sideways', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
+for (const width of [390, 320]) {
+test(`at ${width} px nothing scrolls sideways`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 })
   await stub(page)
-  for (const path of ['/admin/rules', '/admin/rules/01JD3Y4C8V9M2Q7W5R6T0XZR01']) {
+  for (const path of ['/admin/rules', '/admin/rules/new', '/admin/rules/01JD3Y4C8V9M2Q7W5R6T0XZR01']) {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(page.getByTestId('rules-run-state').or(page.getByLabel('Expression'))).toBeVisible()
     const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
     expect(scroll, 'no horizontal scrolling on ' + path).toBeLessThanOrEqual(client)
-    await shot(page, 'rules-mobile-' + (path.length > 12 ? 'edit' : 'list'))
+    await shot(page, `rules-mobile-${width}-` + (path.endsWith('/new') ? 'new' : path.length > 12 ? 'edit' : 'list'))
   }
 })
+}

@@ -7409,15 +7409,18 @@ components:
       type: object
       description: The latest finished payment-matching run since the server started (X2d).
       additionalProperties: false
-      required: [ran, at, run]
+      required: [ran, failed, at, run]
       properties:
         ran:
           type: boolean
           description: False before the first run since the server started; the state is then unknown.
+        failed:
+          type: boolean
+          description: True when the latest run ended with an error (reading data, loading rules or applying the plan). Then at is when it failed and run is null, because its rule state is not known; a later successful run clears it.
         at:
           type: [string, "null"]
           format: date-time
-          description: When the run finished (UTC); null when ran is false.
+          description: When the run finished or failed (UTC); null when ran is false.
         run:
           oneOf:
             - $ref: "#/components/schemas/PaymentMatchingRun"

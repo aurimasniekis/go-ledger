@@ -60,6 +60,9 @@ and the engine of [ADR-0039](decisions/0039-automatic-payment-matching.md). The 
 - An overpayment is refused (`occurrence_overpaid`) unless the person has said the payment really is larger and the call
   sets `allow_overpayment`.
 - `run_payment_matching` runs the engine now. Automation never rejects, unmatches or reverses what a person decided.
+  Its answer says whether every matching rule was evaluated (`rules_incomplete`, `rules_incomplete_reasons`);
+  `get_latest_payment_matching_run` (`commitments:read`) reads the latest run's state, including `ran: false` (unknown
+  since the server started, never "complete") and `failed: true` (the run ended with an error).
 - The bank's description and counterparty are `null` (`bank_text_redacted`) unless the token holds `banking:read`.
 - `create_commitment` takes an optional `match_tolerance` (how far short of the amount a booked payment may fall and
   still be confirmed automatically; never above the amount).
@@ -1235,11 +1238,31 @@ Record that a confirmed match was right but the payment was reversed (bounced, r
 
 ### `run_payment_matching`
 
-Run the matching engine now (it also runs after every bank refresh). It confirms a booked payment automatically only when every safeguard passes (exact amount or within the commitment's match_tolerance, close to the due date, no ambiguity); everything else becomes a suggestion for a person. It never rejects, unmatches or reverses a decision a person made. Returns the counts; re-running with unchanged data changes nothing. Its automatic confirmations count as payment and can be undone with unmatch_payment_match.
+Run the matching engine now (it also runs after every bank refresh). It confirms a booked payment automatically only when every safeguard passes (exact amount or within the commitment's match_tolerance, close to the due date, no ambiguity); everything else becomes a suggestion for a person. It never rejects, unmatches or reverses a decision a person made. Returns the counts and whether every matching rule was evaluated: rules_incomplete is true when some were not (a rule failed on a pair, a rule could not be loaded, or the run hit its evaluation or time limit or was cancelled) and rules_incomplete_reasons says why (evaluation_budget, time_limit, cancelled, evaluation_errors, rules_skipped). Then nothing was confirmed automatically for the pairs those rules could not judge: they are only suggestions (reason rules_incomplete). Re-running with unchanged data changes nothing. Its automatic confirmations count as payment and can be undone with unmatch_payment_match.
 
 - Kind: write
 - Operation: `POST /api/v1/payment-matching/runs`
 - Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_latest_payment_matching_run`
+
+Read the outcome of the latest finished matching run since the server started, so you can tell whether every matching rule was evaluated. ran is false before the first run since the server started: the state is then unknown, never complete. failed is true when the latest run ended with an error (at is when it failed and run is null: its rule state is not known). Otherwise run holds the counts, rules_incomplete and rules_incomplete_reasons (evaluation_budget, time_limit, cancelled, evaluation_errors, rules_skipped); when rules_incomplete is true, nothing was confirmed automatically for the pairs the rules could not judge. The state is kept in memory and forgotten at a restart. Counts only, no bank text.
+
+- Kind: read
+- Operation: `GET /api/v1/payment-matching/runs/latest`
+- Grant: `commitments:read`
 
 <details><summary>Input schema</summary>
 
@@ -3576,16 +3599,16 @@ Get one settings group: every member's effective value, where each value comes f
 - Kind: read
 - Operation: `GET /api/v1/settings/{group}`
 - Grant: `settings:read` or `integrations:read`
-- Also needs `settings:read` when group is `alerts`
-- Also needs `settings:read` when group is `auth`
-- Also needs `settings:read` when group is `banking`
-- Also needs `settings:read` when group is `logging`
-- Also needs `settings:read` when group is `mcp`
-- Also needs `integrations:read` when group is `merchant_enrichment`
-- Also needs `settings:read` when group is `oidc`
-- Also needs `integrations:read` when group is `pulse`
-- Also needs `settings:read` when group is `rates`
-- Also needs `settings:read` when group is `reporting`
+- Needs `settings:read` when group is `alerts`
+- Needs `settings:read` when group is `auth`
+- Needs `settings:read` when group is `banking`
+- Needs `settings:read` when group is `logging`
+- Needs `settings:read` when group is `mcp`
+- Needs `integrations:read` when group is `merchant_enrichment`
+- Needs `settings:read` when group is `oidc`
+- Needs `integrations:read` when group is `pulse`
+- Needs `settings:read` when group is `rates`
+- Needs `settings:read` when group is `reporting`
 
 <details><summary>Input schema</summary>
 

@@ -87,6 +87,17 @@ func TestMCPPaymentMatchJourney(t *testing.T) {
 		t.Errorf("a second run changed something: %+v", again)
 	}
 
+	// The latest run's state is readable over MCP with the read grant: it ran, did not fail, and every rule was evaluated.
+	latest := decodeJSONText[struct {
+		Ran    bool
+		Failed bool
+		At     *string
+		Run    *matchingRunJSON
+	}](t, call(t, c, "get_latest_payment_matching_run", nil))
+	if !latest.Ran || latest.Failed || latest.At == nil || latest.Run == nil || latest.Run.RulesIncomplete {
+		t.Errorf("latest run over MCP: %+v", latest)
+	}
+
 	// D33 over MCP: what the engine confirmed names the system as the decider, never the token that started the run.
 	auto := decodeJSONText[struct{ Items []mcpMatch }](t, call(t, c, "list_payment_matches", map[string]any{"state": []string{"confirmed"}}))
 	if len(auto.Items) != run.Confirmed {
@@ -178,8 +189,8 @@ func TestMCPPaymentMatchJourney(t *testing.T) {
 			seen++
 		}
 	}
-	if seen != 13 {
-		t.Errorf("expected 13 matching and manual payment tools, listed %d", seen)
+	if seen != 14 {
+		t.Errorf("expected 14 matching and manual payment tools, listed %d", seen)
 	}
 
 	// A read-only owner: the queue is readable with the bank text redacted, writes name the missing grant.

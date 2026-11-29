@@ -120,8 +120,7 @@ function undoErrorText(e: Error, action: MatchAction): string {
 }
 
 /** Asks the engine to run now. Its automatic confirmations follow the safeguards of ADR-0039; each can be corrected or unmatched from the Confirmed list. */
-function RunMatching({ offline }: { offline?: boolean }) {
-  const [result, setResult] = useState<MatchingRunResult | null>(null)
+function RunMatching({ offline, result, setResult }: { offline?: boolean; result: MatchingRunResult | null; setResult: (r: MatchingRunResult | null) => void }) {
   const save = useOptimisticSave<void, MatchingRunResult>({
     queryKey: matchesKey,
     mutationFn: () => runMatching(),
@@ -159,6 +158,8 @@ export function MatchesPage() {
   const orgFilters = useOrgFilters('matches whose transaction is')
   const q = usePagedList<PaymentMatch>(matchesKey, '/api/v1/payment-matches', { state: state === 'closed' ? undefined : state, ...orgFilters.params }, { enabled: state !== 'closed' })
   const [done, setDone] = useState<Done | null>(null)
+  // The result of a run requested here carries its own rule-state note, so the stored latest-run state (which is that same run) is not shown beside it.
+  const [runResult, setRunResult] = useState<MatchingRunResult | null>(null)
   // Cards whose last save failed stay listed even when a refetch no longer has them (changed elsewhere), in the view they failed in.
   const [held, setHeld] = useState<Record<string, { match: PaymentMatch; view: View }>>({})
   const viewRef = useRef<View>(state)
@@ -193,9 +194,9 @@ export function MatchesPage() {
             </Button>
           ))}
         </div>
-        {state !== 'closed' && <RunMatching offline={offline} />}
+        {state !== 'closed' && <RunMatching offline={offline} result={runResult} setResult={setRunResult} />}
       </div>
-      {state === 'suggested' && <RulesRunState />}
+      {state === 'suggested' && !runResult && <RulesRunState showUnknown />}
       {state !== 'closed' && orgFilters.control}
       {state !== 'closed' && orgFilters.active && (
         <p role="status" data-testid="matches-filter-note" className="text-sm text-muted-foreground">
