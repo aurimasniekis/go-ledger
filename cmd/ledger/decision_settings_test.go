@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,8 +17,12 @@ import (
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	"github.com/aurimasniekis/go-ledger/internal/domain/auth"
+	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	domsettings "github.com/aurimasniekis/go-ledger/internal/domain/settings"
+	"github.com/aurimasniekis/go-ledger/internal/domain/tokens"
+	"github.com/aurimasniekis/go-ledger/internal/domain/users"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 )
@@ -576,6 +581,7 @@ func TestServeAppliesStoredDecisionSettings(t *testing.T) {
 func TestServeToleratesStoredTaskWithoutAdapter(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "ledger.db")
 	startServe(t, dbPath, nil, hostIs("UTC")).stop(t)
+	var tokenSecret string
 	withDB(t, dbPath, func(db *store.DB) {
 		// No write hook: this is the stored row the write path would refuse.
 		svc, _ := newSettingsRigOpts(t, db, store.NewAuditLog(db), map[string]string{"LEDGER_KEK_VALUE": cmdSentinel},
@@ -601,16 +607,91 @@ func TestServeToleratesStoredTaskWithoutAdapter(t *testing.T) {
 		if groups, stored := storedUnavailableTasks(snap); !stored || len(groups) != 1 || groups[0] != "decision_tasks.categorisation" {
 			t.Errorf("stored unavailable tasks: %v %v", groups, stored)
 		}
-		strict.MarkFailed("decision_tasks.categorisation", "provider_unavailable")
-		if st := strict.ApplyState("decision_tasks.categorisation"); st.State != settings.Failed || st.Code != "provider_unavailable" {
-			t.Errorf("apply state: %+v", st)
+		// An API token for the served process to read the task with.
+		al := store.NewAuditLog(db)
+		parts, err := buildAPI(db, al, testAuthConfig(), cmdSentinel, auth.NewArgon2id(cheapParams, 4), nil, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
+		u, err := parts.users.Create(ctx, audit.System, users.New{Username: "alice", Role: authz.RoleAdministrator})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := authz.ParseGrant("integrations:read")
+		if err != nil {
+			t.Fatal(err)
+		}
+		iss, err := parts.tokens.Create(ctx, audit.System, authz.UserPrincipal(u.ID, u.Role), tokens.New{Name: "read", Grants: authz.Grants{g}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tokenSecret = iss.Secret
 	})
 	s := startServe(t, dbPath, nil, hostIs("UTC"))
+	// The startup loop in serve.go marked the task failed: the served API says so.
+	req, err := http.NewRequest("GET", "http://"+s.addr.String()+"/api/v1/decision-tasks/categorisation", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tokenSecret)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	var got struct {
+		ApplyState struct {
+			State string `json:"state"`
+			Code  string `json:"code"`
+		} `json:"apply_state"`
+	}
+	if err := json.Unmarshal(body, &got); err != nil || resp.StatusCode != 200 || got.ApplyState.State != "failed" || got.ApplyState.Code != "provider_unavailable" {
+		t.Errorf("served task: %d %s", resp.StatusCode, body)
+	}
+	if strings.Contains(string(body), decisionKey) {
+		t.Error("the served task shows the key")
+	}
 	s.stop(t)
 	logs := s.logs.String()
 	if !strings.Contains(logs, "decision tasks are off") || !strings.Contains(logs, "no adapter in this build") || !strings.Contains(logs, "decision_tasks.categorisation") ||
 		strings.Contains(logs, "invalid decision-provider settings") || strings.Contains(logs, decisionKey) {
 		t.Errorf("a stored task without an adapter was not tolerated cleanly:\n%s", logs)
+	}
+}
+
+// storedUnavailableTasks looks only at the source of the field that is
+// unavailable: a built-in provider pinned by the environment does not make an
+// unavailable fallback written through the API a deployment choice, and an
+// unavailable provider from the environment still does.
+func TestStoredUnavailableTasksChecksTheUnavailableField(t *testing.T) {
+	ctx := context.Background()
+	open := func(env map[string]string) *settings.Snapshot {
+		db, err := store.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"), store.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		env["LEDGER_DECISIONS_PROVIDERS_OPENROUTER_API_KEY"] = decisionKey
+		env["LEDGER_DECISIONS_PROVIDERS_OPENROUTER_ALLOWED_UPSTREAMS"] = "azure"
+		env["LEDGER_DECISIONS_PROVIDERS_TYPESAFE_API_KEY"] = decisionKey
+		svc, _ := newSettingsRigOpts(t, db, store.NewAuditLog(db), env, settings.Options{CheckWrite: func(string, config.Config) []config.Problem { return nil }})
+		if _, err := svc.Update(ctx, audit.System, "decision_tasks.categorisation", 1, map[string]json.RawMessage{
+			"enabled": json.RawMessage("true"), "fallback": json.RawMessage(`["typesafe:other"]`)}); err != nil {
+			t.Fatal(err)
+		}
+		return svc.Snapshot()
+	}
+	// Provider (built in) from the environment; unavailable fallback stored.
+	groups, stored := storedUnavailableTasks(open(map[string]string{
+		"LEDGER_DECISIONS_TASKS_CATEGORISATION_PROVIDER": "openrouter", "LEDGER_DECISIONS_TASKS_CATEGORISATION_MODEL": "m"}))
+	if len(groups) != 1 || !stored {
+		t.Errorf("stored fallback with a pinned built-in provider: %v %v", groups, stored)
+	}
+	// Unavailable provider from the environment: a deployment choice.
+	groups, stored = storedUnavailableTasks(open(map[string]string{
+		"LEDGER_DECISIONS_TASKS_CATEGORISATION_PROVIDER": "typesafe", "LEDGER_DECISIONS_TASKS_CATEGORISATION_MODEL": "m"}))
+	if len(groups) != 1 || stored {
+		t.Errorf("provider from the environment: %v %v", groups, stored)
 	}
 }

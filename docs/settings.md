@@ -64,7 +64,7 @@ Everything in `banking` applies without a restart; work in flight finishes with 
 - `enable_banking.base_url` must be https (http only on loopback) without credentials, query or fragment; it is checked on every
   write and at load, whether or not an application is enabled. It rebuilds the Enable Banking adapters for the configured applications. If that fails the previous
   adapters are not kept: `apply_state` is `failed` with code `adapter_rebuild_failed`, and connections show no provider. The failure is sticky: any
-  later write to the banking group retries the rebuild, and the next one that succeeds reports `applied` (ADR-0066 point 17). Nothing logs or audits the address: both audit and log name the field only.
+  later write that changes a banking member retries the rebuild, and the next one that succeeds reports `applied` (ADR-0066 point 17). Nothing logs or audits the address: both audit and log name the field only.
 - `redirect_url` and `enable_banking.base_url` are sensitive writes (root token, or a recent sign-in from a session); the other
   members need only `settings:write`. The Enable Banking applications themselves and their keys stay configuration-only
   until the bank-applications API (S7).

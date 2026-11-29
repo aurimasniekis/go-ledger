@@ -244,17 +244,26 @@ func TestBankingBaseURLRebuildsTheAdapters(t *testing.T) {
 // and a later unrelated write retries the rebuild until it works.
 func TestBankingFailedRebuildIsSticky(t *testing.T) {
 	const sentinel = "SENTINEL-bad-address-9876543210"
-	r := newBankingRig(t, nil, nil)
+	pem := testPEM(t)
+	r := newBankingRig(t, map[string]string{
+		"LEDGER_BANKING_ENABLE_BANKING_APP_ENABLED":     "true",
+		"LEDGER_BANKING_ENABLE_BANKING_APP_APP_ID":      testEBAppID,
+		"LEDGER_BANKING_ENABLE_BANKING_APP_PRIVATE_KEY": pem,
+	}, nil)
 	if len(r.live.Providers()) == 0 {
 		t.Fatal("fixture has no providers")
 	}
-	var fail = true
-	var good = r.live.Providers()
+	good, err := bankingProviders(r.settings.Snapshot().Config().Banking.EnableBanking)
+	if err != nil || len(good) != 1 {
+		t.Fatalf("providers: %v %v", good, err)
+	}
+	origURL := r.live.builtURL
+	fail := true
 	r.live.build = func(c config.EnableBanking) ([]*enablebanking.Provider, error) {
 		if fail {
 			return nil, errors.New("dial " + c.BaseURL + ": refused")
 		}
-		return nil, nil
+		return good, nil
 	}
 	states := ""
 	patch := func(body, version string) (map[string]any, string) {
@@ -280,17 +289,21 @@ func TestBankingFailedRebuildIsSticky(t *testing.T) {
 	if st["state"] != "failed" || len(r.live.Providers()) != 0 {
 		t.Fatalf("unrelated write after a failure: %v", st)
 	}
-	// Reverting to the old address also rebuilds (the failed flag, not the URL, decides).
+	// Reverting to the address the adapters were last built for still retries (the
+	// failed flag, not the URL, decides) and fails while the builder fails.
+	st, _ = patch(`{"enable_banking.base_url":"`+origURL+`"}`, "3")
+	if st["state"] != "failed" || st["code"] != "adapter_rebuild_failed" || len(r.live.Providers()) != 0 {
+		t.Fatalf("revert to the built address while the builder fails: %v", st)
+	}
+	// Once the builder works, the next write that changes a banking member recovers.
 	fail = false
-	r.live.build = func(config.EnableBanking) ([]*enablebanking.Provider, error) { return nil, nil }
-	st, _ = patch(`{"consent_ttl":"2h"}`, "3")
+	st, _ = patch(`{"consent_ttl":"2h"}`, "4")
 	if st["state"] != "applied" {
 		t.Fatalf("no recovery on the next good write: %v", st)
 	}
-	if b, _ := json.Marshal(r.live.Providers()); len(r.live.Providers()) != 0 {
-		t.Errorf("builder returned none, providers: %s", b)
+	if got := r.live.Providers(); len(got) != 1 || got[good[0].Capabilities().Application] == nil {
+		t.Errorf("providers not restored: %d", len(got))
 	}
-	_ = good
 	all := r.log.String() + states
 	if strings.Contains(all, sentinel) {
 		i := strings.Index(all, sentinel)

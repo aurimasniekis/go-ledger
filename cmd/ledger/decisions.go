@@ -66,14 +66,15 @@ func openAIAdapter(cfg config.Decisions) decisions.Provider {
 // openRouterKey is the one place the OpenRouter key is looked up, like
 // openAIKey.
 func openRouterKey(cfg config.Decisions) openrouter.KeyFunc {
-	return openrouter.StaticKey(cfg.APIKey("openrouter"))
+	return func(context.Context) (string, error) { return cfg.APIKey("openrouter"), nil }
 }
 
 func openRouterAdapter(cfg config.Decisions) decisions.Provider {
-	if cfg.APIKey("openrouter") == "" {
+	key := openRouterKey(cfg)
+	if k, err := key(context.Background()); err != nil || k == "" {
 		return nil
 	}
-	p, err := openrouter.New(openrouter.Options{Key: openRouterKey(cfg)})
+	p, err := openrouter.New(openrouter.Options{Key: key})
 	if err != nil {
 		return nil
 	}
@@ -164,9 +165,12 @@ func storedUnavailableTasks(snap *settings.Snapshot) (groups []string, allStored
 			continue
 		}
 		groups = append(groups, group)
-		// A provider or fallback from a configuration layer is a deployment choice.
-		if snap.Source("decisions.tasks."+n+".provider") != config.LayerAPI || (len(dc.Tasks[decisions.TaskName(n)].Fallback) > 0 && snap.Source("decisions.tasks."+n+".fallback") != config.LayerAPI) {
-			allStored = false
+		// A provider or fallback from a configuration layer is a deployment
+		// choice: look only at the source of the field that is unavailable.
+		for _, p := range checkDecisionWrite(group, cfg) {
+			if snap.Source(p.Key) != config.LayerAPI {
+				allStored = false
+			}
 		}
 	}
 	return groups, allStored && len(groups) > 0

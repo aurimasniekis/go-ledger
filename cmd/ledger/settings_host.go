@@ -388,6 +388,12 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 			}
 		}
 		if name == "" && !isSecret {
+			for stored := range cur.Secrets {
+				if m, ok := g.Member(stored); stored == k || ok && m.Key == k {
+					say(stderr, fmt.Sprintf("ledger settings reset: %q in group %s has a stored secret, but a configuration layer pins it (a configuration layer overrides its stored secrets), so a host reset does not remove it; nothing changed", printable(k), printable(group)))
+					return 1
+				}
+			}
 			say(stderr, fmt.Sprintf("ledger settings reset: nothing is stored under %q in group %s; nothing changed", printable(k), printable(group)))
 			return 1
 		}
@@ -407,7 +413,7 @@ func settingsHostReset(args []string, stdout, stderr io.Writer, env opsEnv) int 
 	sort.Strings(secretNames)
 	if len(removed) == 0 && len(secretNames) == 0 {
 		// Only secrets that a configuration layer pins are stored: nothing a host reset may remove.
-		say(stdout, "nothing is stored for group "+printable(group)+" that a host reset can remove (its stored secrets are set by the configuration); nothing changed")
+		say(stdout, "nothing is stored for group "+printable(group)+" that a host reset can remove (a configuration layer overrides its stored secrets); nothing changed")
 		return 0
 	}
 	zoneEvent, err := hostReclassification(ctx, h, g, cur.Values, remove)
