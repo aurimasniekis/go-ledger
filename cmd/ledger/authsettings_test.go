@@ -847,6 +847,97 @@ func TestPasswordsOffNeedsASignInAfterTheCredentialChange(t *testing.T) {
 	}
 }
 
+// Equal timestamps are not "later": a credential write and an authentication
+// at the same instant leave the proof missing, for a session and for a token.
+func TestSameInstantAuthenticationIsNoProofAfterACredentialChange(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, tok := e.passwordsOffWithOIDC()
+	if code, _, raw := e.write("auth", `{"password.enabled":true}`, nil, tok); code != 200 {
+		t.Fatalf("passwords on: %d %s", code, raw)
+	}
+	e.clock.advance(time.Second)
+	if code, _, raw := e.write("oidc", `{"scopes":["openid","email"]}`, nil, tok); code != 200 {
+		t.Fatalf("credential write: %d %s", code, raw)
+	}
+	// Re-authenticate without advancing the clock: same instant as the stamp.
+	u, c := e.start("/api/v1/auth/oidc/reauthenticate", alice)
+	if w, _ := e.callback(u, c); location(w) != "/?oidc=reauthenticated" {
+		t.Fatalf("OIDC re-authentication: %s", location(w))
+	}
+	off := `{"password.enabled":false}`
+	for name, who := range map[string]struct {
+		b   *browser
+		hdr map[string]string
+	}{"session": {alice, nil}, "token": {nil, tok}} {
+		code, body, raw := e.write("auth", off, who.b, who.hdr)
+		if code != 400 || !hasField(body, "auth.password.enabled") || !hasField(body, "auth.oidc.scopes") {
+			t.Fatalf("%s at the same instant: %d %s", name, code, raw)
+		}
+	}
+	e.reauthOIDC(alice) // a later one opens it
+	if code, _, raw := e.write("auth", off, nil, tok); code != 200 {
+		t.Fatalf("after a later authentication: %d %s", code, raw)
+	}
+}
+
+// A re-authentication that began before a credential write and finished after
+// it ran on the old client: it is recorded at its start and is no proof
+// (review R200c).
+func TestReauthenticationStartedBeforeACredentialChangeIsNoProof(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, tok := e.passwordsOffWithOIDC()
+	if code, _, raw := e.write("auth", `{"password.enabled":true}`, nil, tok); code != 200 {
+		t.Fatalf("passwords on: %d %s", code, raw)
+	}
+	e.clock.advance(time.Second)
+	u, c := e.start("/api/v1/auth/oidc/reauthenticate", alice) // begins on the old credentials
+	e.clock.advance(time.Second)
+	if code, _, raw := e.write("oidc", `{"scopes":["openid","email"]}`, nil, tok); code != 200 {
+		t.Fatalf("credential write: %d %s", code, raw)
+	}
+	e.clock.advance(time.Second)
+	if w, _ := e.callback(u, c); location(w) != "/?oidc=reauthenticated" {
+		t.Fatalf("OIDC re-authentication: %s", location(w))
+	}
+	off := `{"password.enabled":false}`
+	if code, body, raw := e.write("auth", off, alice, nil); code != 400 || !hasField(body, "auth.oidc.scopes") {
+		t.Fatalf("session after a flow that straddled the change: %d %s", code, raw)
+	}
+	if code, body, raw := e.write("auth", off, nil, tok); code != 400 || !hasField(body, "auth.oidc.scopes") {
+		t.Fatalf("token after a flow that straddled the change: %d %s", code, raw)
+	}
+	e.reauthOIDC(alice)
+	if code, _, raw := e.write("auth", off, alice, nil); code != 200 {
+		t.Fatalf("after a flow started later: %d %s", code, raw)
+	}
+}
+
+// DELETE /settings/oidc resets the credentials, so it moves the stamp too.
+func TestResettingOIDCMovesTheCredentialStamp(t *testing.T) {
+	e := newAuthSettingsEnv(t, nil, nil, settings.Options{})
+	alice, tok := e.passwordsOffWithOIDC()
+	if code, _, raw := e.write("auth", `{"password.enabled":true}`, nil, tok); code != 200 {
+		t.Fatalf("passwords on: %d %s", code, raw)
+	}
+	ctx := context.Background()
+	before, err := e.svc.CredentialStamp(ctx, "oidc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.clock.advance(time.Minute)
+	v := fmt.Sprint(e.svc.Snapshot().Group("oidc").Version)
+	if w := e.req("DELETE", "/api/v1/settings/oidc", "", alice, ifMatch(v)); w.Code != 200 && w.Code != 204 {
+		t.Fatalf("reset oidc: %d %s", w.Code, w.Body.String())
+	}
+	after, err := e.svc.CredentialStamp(ctx, "oidc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.At.After(before.At) || !after.At.Equal(e.clock.now()) || len(after.Keys) == 0 {
+		t.Fatalf("stamp before %v, after %+v: want it moved to now with keys", before, after)
+	}
+}
+
 // The proof is checked again inside the write transaction: a credential change
 // committed through the store between the first check and the commit refuses
 // the write.

@@ -252,7 +252,19 @@ func signInGuard(a *auth.Service, stamp func(context.Context) (domsettings.Crede
 		o := after.OIDC
 		fes := []domsettings.FieldError{{Field: keyPasswordEnabled,
 			Message: "can only be false while single sign-on is usable by you: otherwise this write could lock everyone out (ADR-0066 point 19a)"}}
-		bad := func(key, msg string) { fes = append(fes, domsettings.FieldError{Field: key, Message: msg}) }
+		// One entry per field: a second problem with the same field (the
+		// password switch is named by several checks) extends its message.
+		problems := 0
+		bad := func(key, msg string) {
+			problems++
+			for i := range fes {
+				if fes[i].Field == key {
+					fes[i].Message += "; " + msg
+					return
+				}
+			}
+			fes = append(fes, domsettings.FieldError{Field: key, Message: msg})
+		}
 		refuse := func() error { return &domsettings.ValidationError{Fields: fes} }
 		if !o.Enabled {
 			bad("auth.oidc.enabled", "must be true while password sign-in is disabled")
@@ -288,7 +300,7 @@ func signInGuard(a *auth.Service, stamp func(context.Context) (domsettings.Crede
 		// check them, so the person writing must have authenticated with
 		// single sign-on after the last such change. That shows the stored
 		// client_id, secret, redirect URL and scopes work.
-		if p.UserID != "" && len(fes) == 1 {
+		if p.UserID != "" && problems == 0 {
 			st, err := stamp(ctx)
 			if err != nil {
 				return err
@@ -310,7 +322,7 @@ func signInGuard(a *auth.Service, stamp func(context.Context) (domsettings.Crede
 				}
 			}
 		}
-		if len(fes) > 1 {
+		if problems > 0 {
 			return refuse()
 		}
 		if w.InTx {
