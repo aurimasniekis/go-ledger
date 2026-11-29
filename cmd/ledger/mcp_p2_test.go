@@ -59,6 +59,11 @@ func TestMCPCommitmentEditPaymentRecordsAndMerchantReads(t *testing.T) {
 		t.Fatalf("annual to monthly: %s", resultText(back))
 	}
 	bd := decodeJSONText[struct{ Version int64 }](t, back)
+	// Switching a monthly schedule to annual without interval:null is refused, not guessed.
+	if r := call(t, c, "update_commitment", map[string]any{"id": cm.ID, "version": bd.Version,
+		"schedule": map[string]any{"frequency": "annual", "month": 3}}); !r.IsError {
+		t.Errorf("annual with month but without interval:null must be refused: %q", resultText(r))
+	}
 	day := call(t, c, "update_commitment", map[string]any{"id": cm.ID, "version": bd.Version, "schedule": map[string]any{"day": 20}})
 	if day.IsError {
 		t.Fatalf("schedule day only: %s", resultText(day))

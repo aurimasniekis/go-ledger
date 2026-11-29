@@ -138,7 +138,7 @@ test, `TestMCPHTTPGrantParity`, requires every tool to map to a registered route
 | Categories, labels, buckets, assignments | covered | the organisation tools |
 | Model suggestions and alerts | covered | the suggestion and alert tools |
 | Runtime settings, decision objects, consents, rules | reads covered; safe writes covered; sensitive writes refused by design | see "Settings and rules tools" |
-| Merchants: records, sources, a transaction's merchant | reads covered | `list_merchants`, `get_merchant`, `list_merchant_sources`, `get_transaction_merchant` (administrator-only `merchants:read`). **Not yet tools:** creating, renaming, archiving, merging and deleting merchants, aliases, and the decision about a transaction's merchant; assigning a merchant to an object is `set_object_category` and its siblings with `object_type: merchant` |
+| Merchants: records, aliases, merge, a transaction's merchant and the decision about it | covered | reads `list_merchants`, `get_merchant`, `list_merchant_sources`, `get_transaction_merchant` (`merchants:read`); writes `create_merchant`, `update_merchant`, `archive_merchant`, `unarchive_merchant`, `delete_merchant`, `add_merchant_alias`, `remove_merchant_alias`, `merge_merchants`, `set_transaction_merchant_decision`, `clear_transaction_merchant_decision` (`merchants:write`; both administrator-only; merge, delete, alias removal and clearing a decision are destructive and on the person's instruction only; ADR-0076). Assigning a merchant to an object is `set_object_category` and its siblings with `object_type: merchant` |
 | Audit log (`GET /audit`) | not a tool | administrator-only and it names actors and tokens; read it with the CLI or web UI |
 | Users, sessions, sign-in, second factor, recovery, OIDC linking, API tokens | not tools, by design | identity and access changes must not be one call away from a model-driven client; they need a signed-in session with a recent sign-in. `ledger://me` shows the token's own owner and grants |
 | `GET /openapi.json`, `/openapi.yaml`, `/grants`, `/me` | resources | `ledger://openapi`, `ledger://grants`, `ledger://me` |
@@ -709,7 +709,7 @@ Create a recurring commitment. Its occurrences are generated from the schedule. 
 
 ### `update_commitment`
 
-Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member, so schedule {day:15} changes only the day; to switch frequency send frequency with the new members and null for the member that no longer applies: monthly to annual is {frequency: 'annual', month: 3, day: 15, interval: null}, annual to monthly is {frequency: 'monthly', interval: 1, month: null}; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.
+Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member, so schedule {day:15} changes only the day; to switch frequency send frequency with the new members and null for the member that no longer applies: monthly to annual is {frequency: 'annual', month: 3, day: 15, interval: null}, annual to monthly is {frequency: 'monthly', interval: 1, month: null}; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A currency change should normally come with the amount (a currency-only patch keeps the number and only relabels it). A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.
 
 - Kind: write
 - Operation: `PATCH /api/v1/commitments/{id}`
@@ -2582,6 +2582,373 @@ Get the merchant Ledger derived for one bank transaction, which source named it 
 - Kind: read
 - Operation: `GET /api/v1/transactions/{id}/merchant`
 - Grant: `merchants:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The bank transaction identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `create_merchant`
+
+Create a merchant record with a display name and optional alias names that transactions are matched by. An alias already used by another merchant is refused (merchant_alias_taken). Not idempotent: calling it twice with the same name may create two records or be refused on the aliases. Use it only on the person's instruction.
+
+- Kind: write
+- Operation: `POST /api/v1/merchants`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "aliases": {
+      "description": "Optional alias names.",
+      "items": {
+        "description": "An alias name; matching ignores case, accents and spacing.",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "display_name": {
+      "description": "The name to show, 1 to 200 characters.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "display_name"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `update_merchant`
+
+Change the display name of a merchant record (the only writable member; a JSON Merge Patch). A stale version is refused with version_conflict naming the current one. Use it only on the person's instruction.
+
+- Kind: write
+- Operation: `PATCH /api/v1/merchants/{id}`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "display_name": {
+      "description": "The new display name, 1 to 200 characters. It cannot be cleared.",
+      "type": "string"
+    },
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the merchant record this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `archive_merchant`
+
+Archive a merchant record: nothing new is attached to it and it leaves the default list; existing assignments stay. Reversible with unarchive_merchant. Use it only on the person's instruction.
+
+- Kind: write
+- Operation: `POST /api/v1/merchants/{id}/archive`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the merchant record this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `unarchive_merchant`
+
+Make an archived merchant record active again. A merged-away record cannot be unarchived. Use it only on the person's instruction.
+
+- Kind: write
+- Operation: `POST /api/v1/merchants/{id}/unarchive`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the merchant record this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `delete_merchant`
+
+Delete a merchant record. Refused (merchant_in_use) while decisions or assignments refer to it: archive_merchant or merge_merchants keeps them. Destructive and not undoable: confirm with the person first.
+
+- Kind: destructive
+- Operation: `DELETE /api/v1/merchants/{id}`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the merchant record this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `add_merchant_alias`
+
+Add an alias name that transactions are matched to this merchant by. An alias another merchant already has is refused (merchant_alias_taken); an archived or merged merchant takes none (merchant_archived). Idempotent for an alias the merchant already has. Use it only on the person's instruction.
+
+- Kind: write
+- Operation: `POST /api/v1/merchants/{id}/aliases`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "name": {
+      "description": "The alias name, 1 to 200 characters.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `remove_merchant_alias`
+
+Remove an alias from a merchant record: transactions are no longer matched to the merchant by that name. Add it again with add_merchant_alias. Confirm with the person first.
+
+- Kind: destructive
+- Operation: `DELETE /api/v1/merchants/{id}/aliases/{alias_id}`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "alias_id": {
+      "description": "The alias identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "alias_id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `merge_merchants`
+
+Merge the merchant record named by merchant_id into the record id (the one that stays): its aliases, decisions and assignments move to id and it becomes a merged-away record that cannot be reused. version is the version of id, the record that stays. Merging cannot be undone: confirm with the person first, naming both records.
+
+- Kind: destructive
+- Operation: `POST /api/v1/merchants/{id}/merge`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The merchant record identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "merchant_id": {
+      "description": "The merchant record to merge into this one (it goes away) identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the merchant record this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "merchant_id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `set_transaction_merchant_decision`
+
+Record the person's decision about the merchant of one bank transaction: confirmed (the derived name is right), corrected (name, or merchant_id of an active record, is the merchant) or rejected (the transaction has no known merchant). Last write wins; the audit log keeps the history. The bank's text is never changed and the decision moves no amount or payment state. Never decide on the person's behalf from a similarity score. Use it only on the person's instruction.
+
+- Kind: write
+- Operation: `PUT /api/v1/transactions/{id}/merchant/review`
+- Grant: `merchants:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "decision": {
+      "description": "What the person decided.",
+      "enum": [
+        "confirmed",
+        "corrected",
+        "rejected"
+      ],
+      "type": "string"
+    },
+    "id": {
+      "description": "The bank transaction identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "merchant_id": {
+      "description": "The merchant record the person chose; for corrected identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "name": {
+      "description": "The merchant name the person gave; for corrected.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "decision"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `clear_transaction_merchant_decision`
+
+Remove the person's decision about the merchant of a bank transaction, handing it back to automatic naming. The decision cannot be restored except by deciding again: confirm with the person first.
+
+- Kind: destructive
+- Operation: `DELETE /api/v1/transactions/{id}/merchant/review`
+- Grant: `merchants:write`
 
 <details><summary>Input schema</summary>
 
