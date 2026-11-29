@@ -60,10 +60,10 @@ Final verification report for Ledger's initial build, with the decision log. It 
 | Runtime settings through the API (deployment settings stay configuration-only) | [ADR-0066](decisions/0066-runtime-settings-api.md), [docs/settings.md](settings.md); `internal/settings` | `settings_api_test.go`, `settings_host_test.go`, `settings_secrets_test.go`, `internal/settings` tests; e2e `settings.spec.ts` |
 | MCP server (read and write tools, grants, audited writes) | [ADR-0038](decisions/0038-mcp-server-core.md), [0043](decisions/0043-matching-ui-and-mcp-match-tools.md), [0057](decisions/0057-organisation-ui-and-mcp.md), [0062](decisions/0062-merchant-organisation-ui-and-mcp.md), [0075](decisions/0075-mcp-coverage-audit.md), [0076](decisions/0076-mcp-merchant-writes.md), [docs/mcp.md](mcp.md); `internal/mcpserver` | `internal/mcpserver` tests, `mcp_test.go` and the other `mcp_*_test.go` files (authenticate, list tools, call a read tool, missing-grant error, audited write) |
 | Optional Pulse event publishing from a transactional outbox, stable retry IDs, event catalog | [ADR-0012](decisions/0012-transactional-outbox.md), [0016](decisions/0016-pulse-publisher.md), [docs/events.md](events.md); `internal/outbox`, `internal/pulsebus` | `internal/outbox`, `internal/pulsebus` tests, `settings_pulse_test.go`. A disabled Pulse does not block startup |
-| Configuration: YAML, environment and `.env`; `config check`; `config env`; synchronised `config.example.yaml` and `.env.example` | [ADR-0004](decisions/0004-configuration.md); `internal/config` | `internal/config` tests, `config_test.go`; `make config-examples` regenerates the examples |
+| Configuration: YAML, environment and `.env`; `config check`; `config env`; `config schema`; synchronised `config.example.yaml`, `.env.example` and `config.schema.json` | [ADR-0004](decisions/0004-configuration.md), [0084](decisions/0084-configuration-json-schema.md); `internal/config` | `internal/config` tests, `config_test.go`; `make config-examples` regenerates the examples and `config.schema.json` |
 | Observability: structured logs, Prometheus metrics, health and readiness on a separate management listener | [ADR-0009](decisions/0009-metrics-and-health.md), [0080](decisions/0080-ops-paths-404-on-main-listener.md), [docs/operations.md](operations.md) | `internal/metrics`, `internal/health` tests, `ops_test.go` |
 | Responsive UI, design system (Night Owl-inspired tokens, light and dark), navigation, shared loading, empty, failed, stale and disconnected states | [ADR-0014](decisions/0014-design-tokens-and-theme-system.md), [0037](decisions/0037-app-shell-and-state-primitives.md), [0064](decisions/0064-primary-navigation.md), [docs/design-system.md](design-system.md); `web/src` | Vitest and Testing Library tests under `web/src` (see section 2 for the count); e2e `shell.spec.ts`, `shell-responsive.spec.ts` |
-| Accessibility (WCAG 2.2 AA target) | [docs/accessibility.md](accessibility.md), [docs/accessibility-verification.md](accessibility-verification.md) | e2e `accessibility.spec.ts` (axe-core, 10 screens, light, dark, reduced motion, 320 px, 640 px). **The manual keyboard and screen-reader pass is not done** |
+| Accessibility (WCAG 2.2 AA target) | [docs/accessibility.md](accessibility.md), [docs/accessibility-verification.md](accessibility-verification.md) | e2e `accessibility.spec.ts` (axe-core, 11 screens: 10 core screens plus the rules page, light, dark, reduced motion, 320 px, 640 px). **The manual keyboard and screen-reader pass is not done** |
 | Offline main journey (import, commitment, match, correct, monthly view, outlook, reload) | [ADR-0047](decisions/0047-offline-main-journey.md) | e2e `journey.spec.ts` against the real binary and a simulated bank |
 
 ### 1.3 Delivery
@@ -95,15 +95,16 @@ All commands were run by the report's author on the build machine, one at a time
 | terraform-provider-ledger | `9a0c2f0` | `make acceptance` (against go-ledger `92a9c06`, the pinned commit) | 0 | Acceptance tests (`TF_ACC=1`; the acceptance package took 103 s) plus the port-collision recovery test. Loopback only, a synthetic key, a temporary database |
 | terraform-provider-ledger | `9a0c2f0` | `make inventory-check` (against go-ledger `92a9c06`) | 0 | The coverage inventory against that checkout's OpenAPI document, including the bank read endpoints and the purge evidence fields |
 
-Run through the shared heavy-job gate, one command at a time, output kept in a file, the exit code printed by the shell itself, never through a pipe. The provider commands ran in a detached worktree of its `work` branch, removed afterwards.
+Run one at a time on the build machine, output kept in a file, the exit code printed by the shell itself, never through a pipe. The provider commands ran in a detached worktree of its `work` branch, removed afterwards.
 
-An earlier run on go-ledger `2140423` and provider `b408329` also exited 0 and additionally covered `make release-check` (both repositories), `make licences-test`, `make release-snapshot` and `make release-targets-check` (provider). Those were **not repeated** on the later commits.
+An earlier run on go-ledger `2140423` and provider `b408329` also exited 0 and additionally covered `make release-check` (both repositories), `make release-snapshot` and `make release-targets-check` (provider). Those were **not repeated** on the later commits. `make licences-test` is part of `make check`, which was run on the later commit.
 
 Notes on the table:
 
 - The go-ledger commands ran on a checkout of `597f35e`, before this report's own edits (documentation only); the pull request's CI runs on the final head.
 - The provider's acceptance tests ran against go-ledger `92a9c06`, the commit the provider pins, not at `597f35e`. The OpenAPI document (`internal/httpapi/openapi.yaml`) is byte-identical between the two (checked with `git diff`; `597f35e` adds only UI), so the API the provider was tested against is the API at the tip.
 - The provider's `make check` regenerates the docs with a pinned Terraform CLI; it passed on this machine without a change to the committed docs.
+- After the configuration-schema change and these report edits were merged in, `make check` was run again on go-ledger (exit code 0; 52 Vitest files, 1056 tests).
 - Real exit codes only: each command ran alone, with output written to a file, not piped.
 
 ### Repository-defined targets not run
@@ -175,6 +176,8 @@ From the ADRs and documentation; nothing here is hidden behind a claim of comple
 - Whether Ledger should stay single-person in practice (it has multiple users and roles, with the interface built for one owner).
 - Retention beyond "keep indefinitely, explicit purge" (a purge is per connection and only for a disconnected one) and the treatment of split transactions beyond one-to-one automatic matching.
 - The detailed requirements behind the named presets (see section 1).
+- Three open operator questions inside [ADR-0066](decisions/0066-runtime-settings-api.md), so far unanswered: whether replacing the provider application's key or application id should also require the connections to be reconnected; whether revoking a decision consent, which is gated like granting, should have that gate relaxed (ending a consent is the safe direction); and whether a consent should be required to carry attestations (today none is required and the decision service does not read them at run time). A further question there, whether a failed apply of the rates group should fall back to cache-only instead of keeping the previous service, is also not decided.
+- Draft-derived Terraform coverage: the broader coverage taken from the early draft was confirmed by decision D18 (option B, [ADR-0066](decisions/0066-runtime-settings-api.md)); nothing tentative remains.
 
 ## 5. Decision log
 
@@ -210,6 +213,7 @@ Decisions were taken by the operator, in most cases by accepting a written recom
 | Match data in the transaction API | Maintainers' decision: match data in the transaction API needs `commitments:read` | [ADR-0081](decisions/0081-bank-data-read-api.md) |
 | Terraform review actions | Maintainers' decision: the provider keeps review actions (confirming matches, merchant merges) as documented exceptions | provider repository ADR-0005 |
 | Terraform coverage | Blanket coverage of settings and objects, with explicit exceptions for bank facts, consent, sessions, credentials, two-factor and interactive flows; API token values are write-once; the provider checks the supported API major version | provider repository ADR-0005, 0008, 0015, 0016 |
+| Configuration schema | A JSON Schema (draft 2020-12) generated from the typed configuration beside the examples; secrets marked write-only and invalid in the file; limits stated | [ADR-0084](decisions/0084-configuration-json-schema.md) |
 | Releases | Registry for container images is Docker Hub, with the Terraform provider signed by a GPG key; both need operator-side setup. Binaries for linux amd64 and arm64 and darwin arm64, checksums and SBOMs | [ADR-0018](decisions/0018-release-workflow.md), [docs/release.md](release.md) |
 | Secrets | Never in files, commits, prompts, logs or reports; live integration checks need an operator-approved secret source | [docs/settings.md](settings.md), [ADR-0004](decisions/0004-configuration.md) |
 | Presets | Titles only; the build follows the brief's explicit statements | section 1 |
@@ -248,7 +252,7 @@ Status words: **verified offline** (an automated check ran, section 2), **docume
 | Terraform provider source | Delivered | terraform-provider-ledger |
 | Forward-only SQLite migrations | Delivered, 39 | `internal/store`, [ADR-0003](decisions/0003-sqlite-driver-and-migrations.md) |
 | Versioned, served OpenAPI | Delivered | `internal/httpapi/openapi.yaml` |
-| Configuration schema, `config check`, `config env`, synchronised examples | Delivered | [ADR-0004](decisions/0004-configuration.md); `make config-examples` was not re-run, drift is part of `make check` |
+| Configuration schema, `config check`, `config env`, synchronised examples | Delivered | [ADR-0004](decisions/0004-configuration.md), [ADR-0084](decisions/0084-configuration-json-schema.md): `ledger config schema` and the committed `config.schema.json` (regenerated by `make config-examples`); `internal/config/schema_test.go` (`TestSchemaInSync` drift, `TestSchemaAcceptsWhatTheLoaderAccepts`, `TestSchemaRejectsWhatTheLoaderRejects`). Stated limits: no numeric or duration ranges, no cross-key rules, a few cases the schema accepts and the loader rejects. Drift is part of `make check` |
 | Enable Banking setup for both modes | Documented | [docs/enable-banking.md](enable-banking.md) |
 | Authentication, OIDC, break-glass, token bootstrap, rotation, least privilege | Documented | [docs/auth.md](auth.md), [docs/oidc.md](oidc.md) |
 | Terraform inventory, exceptions, import, examples, compatibility, prerequisites, state-secret guidance | Delivered in the provider repository | Its ADR-0005 and generated docs |
