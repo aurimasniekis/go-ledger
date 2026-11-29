@@ -254,6 +254,29 @@ exists for the API (version 1 until first written), follows the rules above (mer
   `--api-key-stdin`; `--clear-api-key` removes it). A command-line value for `api_key` is refused.
 - **MCP.** The routes refuse every write that arrives through MCP. The read tools are task S10's (ADR-0066 point 25); there will be no write tools for these objects.
 
+### The decision settings screens (L7b)
+
+`/settings/decisions` (Account menu, Administration: "Decision settings"; `integrations:read`, writes need `integrations:write`) is the web
+front end of the objects above and of `/api/v1/decision-consents`; it adds no API of its own.
+
+- **Providers.** Per provider: whether a key exists, where it comes from and when it was written (never the key; the field is
+  write-only and empties after a save), `allowed_upstreams` for OpenRouter, and the apply state. A failed apply (for example
+  `secret_unreadable`, `provider_unavailable`) is shown as "Not in force" with the code and a plain note that no task runs until it is fixed.
+- **Tasks.** Every member shows its value and its source (default, stored here, file, environment, flag); a pinned member is disabled and says
+  so. Each task states exactly what would be sent (fields, provider, model, fallback routes) against the active consent for that provider and
+  purpose, and says when no consent exists or the consent does not cover a field. `capability` is shown but not editable here (the task's own
+  capability is the only valid value).
+- **Consent.** Active and revoked consents with exact fields, the person's recorded attestations (labelled as unverified statements),
+  who granted or revoked and when. Granting shows the exact statement built from the chosen provider, purpose, fields and attestations
+  and needs an explicit acceptance; it records the fixed `terms` name `ledger-ui-consent-statement-1`. Revoking is a confirmed action that says it
+  cannot be reinstated.
+- **Reversibility and re-authentication.** Resetting a provider or task and clearing a key are confirmed actions. All writes are sensitive: the
+  API client's re-authentication prompt appears when the API asks for it, and the change is made only after it. Nothing is shown as saved before the
+  server confirmed it; a version conflict reloads the latest values and says so.
+
+Open product questions: the wording and versioning of the consent statement (`terms`), and whether the screen should list a provider's default fields
+(the API reports an empty `fields` as "the provider's default" without naming them).
+
 ## The command line
 
 Through a running server's API, with a token (the common flags of the other management commands apply):
