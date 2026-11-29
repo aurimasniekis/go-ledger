@@ -34,7 +34,8 @@ export function InstantText({ value, className, wrap = false }: { value: string;
   // digits and hyphens never break, so the date and the time of day each stay whole.
   return (
     <time dateTime={value} className={(wrap ? '' : 'whitespace-nowrap ') + (className ?? '')}>
-      {formatInstantUtc(value)}
+      {/* a no-break space keeps "UTC" with the time of day when the text wraps */}
+      {formatInstantUtc(value).replace(/ UTC$/, '\xa0UTC')}
     </time>
   )
 }

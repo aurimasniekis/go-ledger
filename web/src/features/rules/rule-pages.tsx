@@ -229,7 +229,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
               {base.confirming && <Badge>Confirming</Badge>}
             </h1>
             <p className="text-xs text-muted-foreground">
-              Identifier <Mono>{base.id}</Mono> · created <InstantText value={base.created_at} /> · changed <InstantText value={base.updated_at} /> · version {base.version}
+              Identifier <Mono>{base.id}</Mono> · created <InstantText value={base.created_at} wrap /> · changed <InstantText value={base.updated_at} wrap /> · version {base.version}
             </p>
           </>
         ) : null}
