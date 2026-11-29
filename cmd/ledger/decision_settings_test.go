@@ -148,6 +148,7 @@ func TestDecisionSettingsOverTheAPI(t *testing.T) {
 		{`{"fields":["iban"]}`, "decisions.tasks.categorisation.fields"},
 		{`{"fields":["counterparty_name"]}`, "decisions.tasks.categorisation.fields"},
 		{`{"retries":3}`, "decisions.tasks.categorisation.retries"},
+		{`{"auto_apply_min_confidence":""}`, "decisions.tasks.categorisation.auto_apply_min_confidence"},
 		{`{"auto_apply_min_confidence":"0"}`, "decisions.tasks.categorisation.auto_apply_min_confidence"},
 		{`{"auto_apply_min_confidence":"1.01"}`, "decisions.tasks.categorisation.auto_apply_min_confidence"},
 		{`{"auto_apply_min_confidence":"-0.5"}`, "decisions.tasks.categorisation.auto_apply_min_confidence"},

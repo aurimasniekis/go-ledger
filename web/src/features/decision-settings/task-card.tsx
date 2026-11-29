@@ -99,7 +99,7 @@ type Reset = ReturnType<typeof useResetDecisionObject>
 function TaskForm({ task, s, canWrite, patch, reset }: { task: TaskName; s: DecisionTaskSettings; canWrite: boolean; patch: Patch; reset: Reset }) {
   const [v, setV] = useState({
     enabled: s.enabled, provider: s.provider, model: s.model, timeout: s.timeout, monthly: String(s.monthly_requests), retries: String(s.retries),
-    autoApply: s.auto_apply, floor: s.auto_apply_min_confidence ?? '0.90', fields: s.fields, fallback: s.fallback.join('\n'),
+    autoApply: s.auto_apply, floor: s.auto_apply_min_confidence || '0.90', fields: s.fields, fallback: s.fallback.join('\n'),
   })
   const [confirm, setConfirm] = useState(false)
   const { fields: errs, form } = memberErrors(patch.error)
@@ -117,7 +117,7 @@ function TaskForm({ task, s, canWrite, patch, reset }: { task: TaskName; s: Deci
   put('monthly_requests', v.monthly !== String(s.monthly_requests), Number(v.monthly))
   put('retries', v.retries !== String(s.retries), Number(v.retries))
   put('auto_apply', v.autoApply !== s.auto_apply, v.autoApply)
-  put('auto_apply_min_confidence', v.floor.trim() !== (s.auto_apply_min_confidence ?? '0.90'), v.floor.trim())
+  put('auto_apply_min_confidence', v.floor.trim() !== (s.auto_apply_min_confidence || '0.90'), v.floor.trim())
   put('fields', !sameSet(v.fields, s.fields), v.fields)
   put('fallback', !sameList(lines(v.fallback), s.fallback), lines(v.fallback))
   const dirty = Object.keys(body).length > 0
@@ -266,6 +266,7 @@ export function TaskCard({ task, canWrite, consents }: { task: TaskName; canWrit
                 <dt className="font-mono text-xs">{m}</dt>
                 <dd className="text-xs">{(() => {
                   const x = s[m]
+                  if (m === 'auto_apply_min_confidence' && (x === '' || x == null)) return '0.90 (default)'
                   return Array.isArray(x) ? (x.length ? x.join(', ') : 'none') : x === '' ? 'not set' : x === undefined ? '0.90 (default)' : String(x)
                 })()}</dd>
                 <dd>

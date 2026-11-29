@@ -74,37 +74,47 @@ func TestMCPMerchantWrites(t *testing.T) {
 		t.Errorf("unarchive_merchant: %+v", un)
 	}
 
-	// The person's decision about a transaction's merchant, then its withdrawal.
-	dec := call(t, c, "set_transaction_merchant_decision", map[string]any{"id": tx, "decision": "corrected", "name": "Corner Kiosk Ltd"})
+	// The person's decision names the duplicate, so the merge below has a decision to move.
+	dec := call(t, c, "set_transaction_merchant_decision", map[string]any{"id": tx, "decision": "corrected", "merchant_id": gone.ID})
 	if dec.IsError || !strings.Contains(resultText(dec), "corrected") {
 		t.Fatalf("set_transaction_merchant_decision: %s", resultText(dec))
 	}
 	if r := call(t, c, "set_transaction_merchant_decision", map[string]any{"id": tx, "decision": "maybe"}); !r.IsError {
 		t.Errorf("an unknown decision must be refused: %q", resultText(r))
 	}
-	if r := call(t, c, "get_transaction_merchant", map[string]any{"id": tx}); r.IsError || !strings.Contains(resultText(r), "Corner Kiosk Ltd") {
-		t.Errorf("get_transaction_merchant: %s", resultText(r))
-	}
-	if r := call(t, c, "clear_transaction_merchant_decision", map[string]any{"id": tx}); r.IsError {
-		t.Errorf("clear_transaction_merchant_decision: %s", resultText(r))
-	}
-	if r := call(t, c, "clear_transaction_merchant_decision", map[string]any{"id": tx}); !r.IsError || !strings.Contains(resultText(r), "not_found") {
-		t.Errorf("nothing left to clear: %q", resultText(r))
+	if r := call(t, c, "get_transaction_merchant", map[string]any{"id": tx}); r.IsError || !strings.Contains(resultText(r), "Kiosk Duplicate") {
+		t.Errorf("get_transaction_merchant before the merge: %s", resultText(r))
 	}
 
 	// Merge: stale version refused, then the duplicate goes into the kept record.
 	if r := call(t, c, "merge_merchants", map[string]any{"id": keep.ID, "version": keep.Version, "merchant_id": gone.ID}); !r.IsError || !strings.Contains(resultText(r), "version_conflict") {
 		t.Errorf("a stale version on merge must be a version_conflict: %q", resultText(r))
 	}
-	if r := call(t, c, "merge_merchants", map[string]any{"id": keep.ID, "version": keep.Version + 100, "merchant_id": keep.ID}); !r.IsError {
-		t.Errorf("merging a merchant into itself must be refused: %q", resultText(r))
-	}
+	// The current version, so only the self check can refuse it.
 	cur := decodeJSONText[rec](t, call(t, c, "get_merchant", map[string]any{"id": keep.ID}))
+	if r := call(t, c, "merge_merchants", map[string]any{"id": keep.ID, "version": cur.Version, "merchant_id": keep.ID}); !r.IsError || !strings.Contains(resultText(r), "validation_failed") || !strings.Contains(resultText(r), "into itself") {
+		t.Errorf("merging a merchant into itself must be refused as validation_failed: %q", resultText(r))
+	}
 	if r := call(t, c, "merge_merchants", map[string]any{"id": keep.ID, "version": cur.Version, "merchant_id": gone.ID}); r.IsError {
 		t.Fatalf("merge_merchants: %s", resultText(r))
 	}
 	if g := decodeJSONText[rec](t, call(t, c, "get_merchant", map[string]any{"id": gone.ID})); g.MergedInto == nil || *g.MergedInto != keep.ID {
 		t.Errorf("the merged record must point at the kept one: %+v", g)
+	}
+	// The merge moved the decision: it now names the kept record, and it is still the person's.
+	moved := decodeJSONText[struct {
+		MerchantID     *string `json:"merchant_id"`
+		Name           *string `json:"name"`
+		IdentitySource *string `json:"identity_source"`
+	}](t, call(t, c, "get_transaction_merchant", map[string]any{"id": tx}))
+	if moved.MerchantID == nil || *moved.MerchantID != keep.ID || moved.IdentitySource == nil || *moved.IdentitySource != "user" || moved.Name == nil || *moved.Name != "Corner Kiosk Ltd" {
+		t.Errorf("the decision must move to the kept merchant with identity_source user: %+v", moved)
+	}
+	if r := call(t, c, "clear_transaction_merchant_decision", map[string]any{"id": tx}); r.IsError {
+		t.Errorf("clear_transaction_merchant_decision: %s", resultText(r))
+	}
+	if r := call(t, c, "clear_transaction_merchant_decision", map[string]any{"id": tx}); !r.IsError || !strings.Contains(resultText(r), "not_found") {
+		t.Errorf("nothing left to clear: %q", resultText(r))
 	}
 
 	// Delete: an unused record goes; the audit log has each change once.
@@ -120,8 +130,8 @@ func TestMCPMerchantWrites(t *testing.T) {
 		audit.MerchantArchived: 1, audit.MerchantUnarchived: 1, audit.MerchantMerged: 1, audit.MerchantDeleted: 1,
 		audit.MerchantCorrected: 1, audit.MerchantReviewCleared: 1,
 	} {
-		if n := len(f.auditEntries(t, action)); n < want {
-			t.Errorf("%s audit entries = %d, want at least %d", action, n, want)
+		if n := len(f.auditEntries(t, action)); n != want {
+			t.Errorf("%s audit entries = %d, want %d", action, n, want)
 		}
 	}
 

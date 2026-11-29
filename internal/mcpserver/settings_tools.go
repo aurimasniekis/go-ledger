@@ -149,7 +149,7 @@ func settingsTools() []Tool {
 		{
 			Name: "list_decision_tasks", Title: "List the decision tasks", Method: "GET", Path: "/decision-tasks",
 			Grant: grantIntegrationsRead, Kind: KindRead,
-			Description: "List the decision tasks (categorisation, label_suggestion, alerts, payment_matching): whether each is enabled, its provider, model, capability, timeout, monthly request budget, retries, auto-apply, the fields it may send and its fallback. A task decides what leaves the process, so its settings can be changed only with a signed-in session or the root token, never through MCP.",
+			Description: "List the decision tasks (categorisation, label_suggestion, alerts, payment_matching): whether each is enabled, its provider, model, capability, timeout, monthly request budget, retries, auto-apply and its minimum-confidence floor (auto_apply_min_confidence, default 0.90: a suggestion below it stays pending for review), the fields it may send and its fallback. A task decides what leaves the process, so its settings can be changed only with a signed-in session or the root token, never through MCP.",
 			Schema:      object(map[string]any{}),
 		},
 		{

@@ -81,6 +81,22 @@ func TestAutoApplyFloorDefaultsAndOverrides(t *testing.T) {
 	}
 }
 
+// TestAutoApplyFloorEmptyIsRefused: an empty floor is not "unset" (that is
+// null on the API and the 0.90 default at load): the resolved settings refuse it.
+func TestAutoApplyFloorEmptyIsRefused(t *testing.T) {
+	var d Decisions
+	d.Tasks.Categorisation.Timeout, d.Tasks.Categorisation.MonthlyRequests = 30*time.Second, 500
+	d.Tasks.Categorisation.AutoApplyMinConfidence = ""
+	_, ps := d.Domain()
+	wantProblem(t, func() []string {
+		var out []string
+		for _, p := range ps {
+			out = append(out, p.Key)
+		}
+		return out
+	}(), "decisions.tasks.categorisation.auto_apply_min_confidence")
+}
+
 func TestDecisionValidation(t *testing.T) {
 	for name, tt := range map[string]struct {
 		env  env
