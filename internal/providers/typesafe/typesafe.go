@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +36,16 @@ const (
 	// counts as yes. It is a starting value TypeSafe suggests for tuning,
 	// not an API limit; below it Ledger offers no suggestion.
 	YesThreshold = 0.7
+	// MinTopProbability is the lowest probability the chosen candidate may
+	// have; below it the answer is a near tie and Ledger offers no suggestion
+	// (choice null). Like YesThreshold it is a conservative starting value for
+	// the reviewer to tune, not an API limit.
+	MinTopProbability = 0.6
+	// MinChoiceMargin is the least gap between the chosen candidate and the
+	// runner-up; a smaller gap is ambiguous and yields no suggestion.
+	MinChoiceMargin = 0.2
+	// DefaultRetryDelay is the pause before the single retry of a 500 or 504.
+	DefaultRetryDelay = 250 * time.Millisecond
 
 	maxCriteria   = 255
 	maxBody       = 1 << 20
@@ -46,7 +57,7 @@ const (
 )
 
 // KeyFunc returns the API key. It is the one place the key is looked up and is
-// called for every request; its result is never kept.
+// called for every request; its result is not stored by the adapter.
 type KeyFunc func(ctx context.Context) (string, error)
 
 // StaticKey returns a KeyFunc for a key held in configuration.
@@ -63,6 +74,9 @@ type Options struct {
 	// HTTPClient defaults to a client with a timeout. Redirects are never
 	// followed, so the key cannot be forwarded to another host.
 	HTTPClient *http.Client
+	// RetryDelay is the pause before the one retry of a 500 or 504; defaults
+	// to [DefaultRetryDelay].
+	RetryDelay time.Duration
 	// Now resolves a Retry-After given as a date; defaults to time.Now.
 	Now func() time.Time
 	// Logger receives one line per call with the status, the error kind and
@@ -77,6 +91,7 @@ type Client struct {
 	hc       *http.Client
 	now      func() time.Time
 	log      *slog.Logger
+	delay    time.Duration
 }
 
 var _ decisions.Provider = (*Client)(nil)
@@ -102,7 +117,10 @@ func New(o Options) (*Client, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Client{endpoint: strings.TrimRight(u.String(), "/") + "/v1/systemone", key: o.Key, hc: &c, now: o.Now, log: o.Logger}, nil
+	if o.RetryDelay <= 0 {
+		o.RetryDelay = DefaultRetryDelay
+	}
+	return &Client{endpoint: strings.TrimRight(u.String(), "/") + "/v1/systemone", key: o.Key, hc: &c, now: o.Now, log: o.Logger, delay: o.RetryDelay}, nil
 }
 
 // Descriptor implements [decisions.Provider].
@@ -154,6 +172,11 @@ func buildRequest(req decisions.Request) (systemOneRequest, *decisions.ProviderE
 	}
 	state := map[string]any{}
 	for _, f := range req.Fields {
+		// Defence in depth: the decision layer already filters, but this
+		// adapter never puts an excluded field on the wire.
+		if slices.Contains(decisions.Excluded(), f.Field) {
+			return systemOneRequest{}, rejected("field not permitted")
+		}
 		state[string(f.Field)] = f.Value
 	}
 	cands := make(map[string]string, len(req.Options))
@@ -192,10 +215,21 @@ type wireResponse struct {
 	Answers map[string]wireAnswer `json:"answers"`
 }
 
-// Call implements [decisions.Provider]: one attempt, no retries.
+// Call implements [decisions.Provider]: one attempt, plus a single bounded
+// retry after a 500 or 504 (decide is stateless, so repeating it is safe).
+// Other retryable statuses are left to the decision layer.
 func (c *Client) Call(ctx context.Context, req decisions.Request) (decisions.Response, error) {
 	start := time.Now()
 	resp, status, err := c.call(ctx, req)
+	if status == http.StatusInternalServerError || status == http.StatusGatewayTimeout {
+		t := time.NewTimer(c.delay)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+		case <-t.C:
+			resp, status, err = c.call(ctx, req)
+		}
+	}
 	if c.log != nil {
 		kind := ""
 		var pe *decisions.ProviderError
@@ -239,12 +273,14 @@ func (c *Client) call(ctx context.Context, req decisions.Request) (decisions.Res
 		return decisions.Response{}, 0, unavailable("network")
 	}
 	defer func() { _ = hresp.Body.Close() }()
+	// Classify by status first: a non-200 body is never used, so an oversized
+	// or failing one must not turn a 429 or 529 into a non-retryable error.
+	if hresp.StatusCode != http.StatusOK {
+		return decisions.Response{}, hresp.StatusCode, c.statusError(hresp)
+	}
 	body, err := io.ReadAll(io.LimitReader(hresp.Body, maxBody+1))
 	if err != nil || len(body) > maxBody {
 		return decisions.Response{}, hresp.StatusCode, unavailable("response unreadable or too large")
-	}
-	if hresp.StatusCode != http.StatusOK {
-		return decisions.Response{}, hresp.StatusCode, c.statusError(hresp)
 	}
 	out, err := parseSuccess(req, body)
 	return out, hresp.StatusCode, err
@@ -255,7 +291,8 @@ func (c *Client) call(ctx context.Context, req decisions.Request) (decisions.Res
 // kept. 429 and 529 are the documented retryable codes; 408 and 502/503 are
 // retryable like the sibling adapters (a refusal before any processing). A 500,
 // a 504 or any status the documentation does not list may have been processed,
-// so it is an outage and is not retried.
+// so it is an outage; Call retries 500 and 504 once (stateless decide), the
+// error here is what remains if that retry fails too.
 func (c *Client) statusError(resp *http.Response) error {
 	label := "http " + strconv.Itoa(resp.StatusCode)
 	switch resp.StatusCode {
@@ -349,7 +386,16 @@ func parseSuccess(req decisions.Request, body []byte) (decisions.Response, error
 		if !ok {
 			return decisions.Response{}, unavailable("missing or malformed answer")
 		}
-		if anyP >= YesThreshold {
+		second := 0.0
+		for k, p := range pick.Probabilities {
+			if k != *pick.Choice {
+				second = math.Max(second, p)
+			}
+		}
+		if anyP >= YesThreshold && (top < MinTopProbability || top-second < MinChoiceMargin) {
+			// Near tie: some candidate applies but none clearly.
+			out, err = json.Marshal(map[string]any{"choice": nil, "confidence": json.Number(confidence(1 - top))})
+		} else if anyP >= YesThreshold {
 			// The confidence is the weaker of "some candidate applies" and
 			// the chosen one's probability.
 			out, err = json.Marshal(map[string]any{"choice": *pick.Choice, "confidence": json.Number(confidence(math.Min(anyP, top)))})
