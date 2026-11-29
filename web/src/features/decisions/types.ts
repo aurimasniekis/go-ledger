@@ -22,6 +22,10 @@ export interface Suggestion {
   response_id: string | null
   decision: { choice: string | null; choices: string[]; confidence: string | null }
   auto_apply: boolean
+  /** The task's auto-apply minimum confidence when this was made (exact decimal text); null when auto-apply was off. Absent from an older server. */
+  auto_apply_floor?: string | null
+  /** Auto-apply was on and the model's choice was below the floor: an ordinary pending suggestion. Absent from an older server. */
+  auto_apply_blocked?: boolean
   reversal: { by: { kind: 'user' | 'token' | 'system'; user_id: string | null }; at: string } | null
   created_at: string
   decided_at: string | null

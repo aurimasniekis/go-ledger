@@ -102,7 +102,7 @@ func (te *taskEnv) category() *org.CategoryAssignment {
 
 func (te *taskEnv) actions() []string { return te.auditActions() }
 
-const pickFirst = `{"choice":"c1","confidence":0.8}`
+const pickFirst = `{"choice":"c1","confidence":0.95}`
 
 func TestCategorisationIsReviewedByDefault(t *testing.T) {
 	f := newFixture(t, true)
@@ -351,6 +351,25 @@ func TestTransferMerchantNamesAreNotSent(t *testing.T) {
 	}
 	if b := te.provider.Sent()[0]; bytes.Contains(b, []byte("Jane Q Person")) {
 		t.Fatalf("a transfer's merchant name was sent: %s", b)
+	}
+}
+
+// TestBelowFloorIsAnOrdinaryPendingSuggestion: decision C-AA. A choice under
+// the floor is not applied, stays pending for review, and the floor and the
+// block are stored with it.
+func TestBelowFloorIsAnOrdinaryPendingSuggestion(t *testing.T) {
+	f := newFixture(t, true)
+	te, svc := f.newTasks(t, true, decisionstest.Reply{Output: `{"choice":"c1","confidence":0.8999}`})
+	out, err := svc.SuggestCategory(f.ctx, te.facts())
+	if err != nil || out.Applied || out.Result.Suggestion == nil {
+		t.Fatalf("%+v %v", out, err)
+	}
+	got, err := f.ds.Suggestion(f.ctx, out.Result.Suggestion.ID)
+	if err != nil || got.AutoApply || !got.AutoApplyBlocked || got.AutoApplyFloor != "0.90" || got.State != decisions.StatePending || got.Decision.Confidence != "0.8999" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if a, _ := te.os.Get(f.ctx, te.obj); a.Category != nil {
+		t.Fatalf("a below-floor suggestion assigned a category: %+v", a.Category)
 	}
 }
 

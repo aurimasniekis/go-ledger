@@ -188,7 +188,7 @@ var registry = func() []Group {
 	}
 	for _, t := range decisionTasks {
 		gs = append(gs, group("decision_tasks."+t, Keyed, GrantIntegrations, "decisions.tasks."+t,
-			sensitive("enabled", "provider", "model", "capability", "timeout", "monthly_requests", "retries", "auto_apply", "fields", "fallback")))
+			sensitive("enabled", "provider", "model", "capability", "timeout", "monthly_requests", "retries", "auto_apply", "auto_apply_min_confidence", "fields", "fallback")))
 	}
 	return gs
 }()

@@ -3,7 +3,6 @@ package decisions
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -26,7 +25,7 @@ func scanSuggestion(row interface{ Scan(...any) error }) (decisions.Suggestion, 
 	if err := row.Scan(&sg.ID, &task, &sg.Provider, &sg.Model, &response, &sg.Object.Type, &sg.Object.ID, &doc, &sg.AutoApply, &state, &created, &decided, &sg.Version); err != nil {
 		return decisions.Suggestion{}, err
 	}
-	if err := json.Unmarshal([]byte(doc), &sg.Decision); err != nil {
+	if err := unmarshalDecisionDoc(doc, &sg); err != nil {
 		return decisions.Suggestion{}, err
 	}
 	sg.Task, sg.State, sg.ResponseID, sg.CreatedAt = decisions.TaskName(task), decisions.SuggestionState(state), response.V, created.Time
@@ -78,7 +77,7 @@ func scanView(row interface{ Scan(...any) error }) (decisions.SuggestionView, er
 	if err := row.Scan(&sg.ID, &task, &sg.Provider, &sg.Model, &response, &sg.Object.Type, &sg.Object.ID, &doc, &sg.AutoApply, &state, &created, &decided, &sg.Version, &kind, &user, &revertedAt); err != nil {
 		return decisions.SuggestionView{}, err
 	}
-	if err := json.Unmarshal([]byte(doc), &sg.Decision); err != nil {
+	if err := unmarshalDecisionDoc(doc, &sg); err != nil {
 		return decisions.SuggestionView{}, err
 	}
 	sg.Task, sg.State, sg.ResponseID, sg.CreatedAt = decisions.TaskName(task), decisions.SuggestionState(state), response.V, created.Time

@@ -276,7 +276,7 @@ exists for the API (version 1 until first written), follows the rules above (mer
 | --- | --- |
 | `GET /api/v1/decision-providers`, `GET /api/v1/decision-tasks` | The four providers (`openrouter`, `openai`, `anthropic`, `typesafe`) or four tasks (`categorisation`, `label_suggestion`, `alerts`, `payment_matching`) with version, last write, pinned and apply state. |
 | `GET`, `PATCH`, `DELETE /api/v1/decision-providers/{provider}` | `api_key` (write-only secret) and, for `openrouter`, `allowed_upstreams`. |
-| `GET`, `PATCH`, `DELETE /api/v1/decision-tasks/{task}` | `enabled`, `provider`, `model`, `capability`, `timeout`, `monthly_requests`, `retries`, `auto_apply`, `fields`, `fallback`. |
+| `GET`, `PATCH`, `DELETE /api/v1/decision-tasks/{task}` | `enabled`, `provider`, `model`, `capability`, `timeout`, `monthly_requests`, `retries`, `auto_apply`, `auto_apply_min_confidence`, `fields`, `fallback`. |
 
 - **Grants.** `integrations:read` reads, `integrations:write` writes; both are administrator-only. Every member is sensitive
   (a provider's key and upstreams and a task's switch, provider, model and fields decide what leaves the process), so **every
@@ -284,10 +284,11 @@ exists for the API (version 1 until first written), follows the rules above (mer
   token of the root account (403 `root_token_required`), and MCP is refused.
 - **Validation** is the ADR-0060 validation of `ledger config check` and startup, so the API accepts exactly what the
   configuration accepts: an enabled task needs a provider, a model and the provider's key; `timeout` is 1s to 2m, `retries`
-  0 to 2, `monthly_requests` 1 to 1000000; a capability other than the task's, `auto_apply` outside categorisation, a field
+  0 to 2, `monthly_requests` 1 to 1000000, `auto_apply_min_confidence` an exact decimal above 0 and at most 1 with up to 6 decimals (default `0.90`); a capability other than the task's, `auto_apply` outside categorisation, a field
   that is never sent (`iban`, `account_number`, `counterparty_name`, `balance`) and an OpenRouter route without
   `allowed_upstreams` are 400 `validation_failed` naming the configuration key. Write the provider's key before enabling a
   task that uses it, and disable the task before clearing the key.
+- **Auto-apply floor** ([ADR-0079](decisions/0079-auto-apply-confidence-floor.md)). With `auto_apply` on (categorisation), a suggestion is applied automatically only when it has a choice and the model's confidence is at least `auto_apply_min_confidence`, compared exactly and the same for every route; otherwise it waits for review as an ordinary suggestion. Each suggestion records the floor used and whether it was blocked (`auto_apply_floor`, `auto_apply_blocked`). The confidence is the model's own estimate, not proof.
 - **The API key** is never returned. `api_key_set`, `api_key_set_at`, `api_key_source` and `api_key_state` describe it as
   for any secret; it is sealed with the key-encryption key, audited as `integration_secret.set` or
   `integration_secret.cleared` (owner type `decision_provider`, the provider, the secret name), and pinned by

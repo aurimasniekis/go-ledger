@@ -128,7 +128,7 @@ func TestDecisionSettingsOverTheAPI(t *testing.T) {
 		t.Errorf("openrouter: %d %v", code, p)
 	}
 	code, task := call("GET", "/api/v1/decision-tasks/categorisation", "", "")
-	if code != 200 || task["enabled"] != false || task["timeout"] != "30s" || task["monthly_requests"] != float64(500) || task["retries"] != float64(2) {
+	if code != 200 || task["enabled"] != false || task["timeout"] != "30s" || task["monthly_requests"] != float64(500) || task["retries"] != float64(2) || task["auto_apply_min_confidence"] != "0.90" {
 		t.Fatalf("task: %d %v", code, task)
 	}
 	for _, path := range []string{"/api/v1/decision-providers/nope", "/api/v1/decision-tasks/nope", "/api/v1/decision-tasks/categorisation.x",
@@ -148,6 +148,12 @@ func TestDecisionSettingsOverTheAPI(t *testing.T) {
 		{`{"fields":["iban"]}`, "decisions.tasks.categorisation.fields"},
 		{`{"fields":["counterparty_name"]}`, "decisions.tasks.categorisation.fields"},
 		{`{"retries":3}`, "decisions.tasks.categorisation.retries"},
+		{`{"auto_apply_min_confidence":"0"}`, "decisions.tasks.categorisation.auto_apply_min_confidence"},
+		{`{"auto_apply_min_confidence":"1.01"}`, "decisions.tasks.categorisation.auto_apply_min_confidence"},
+		{`{"auto_apply_min_confidence":"-0.5"}`, "decisions.tasks.categorisation.auto_apply_min_confidence"},
+		{`{"auto_apply_min_confidence":"high"}`, "decisions.tasks.categorisation.auto_apply_min_confidence"},
+		{`{"auto_apply_min_confidence":"9e-1"}`, "decisions.tasks.categorisation.auto_apply_min_confidence"},
+		{`{"auto_apply_min_confidence":" 0.9"}`, "decisions.tasks.categorisation.auto_apply_min_confidence"},
 		{`{"timeout":"3m"}`, "decisions.tasks.categorisation.timeout"},
 		{`{"monthly_requests":0}`, "decisions.tasks.categorisation.monthly_requests"},
 		{`{"enabled":true,"provider":"nope","model":"m"}`, "decisions.tasks.categorisation"},

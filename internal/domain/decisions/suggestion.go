@@ -59,8 +59,19 @@ type NewSuggestion struct {
 	// AutoApply is true when the task's configuration opted into
 	// auto-apply (categorisation only, decision D13). Applying stays the
 	// caller's job, and is reversible.
+	//
+	// Decision C-AA: it is also false when the answer had no choice or its
+	// confidence was below the floor.
 	AutoApply bool
-	CreatedAt time.Time
+	// AutoApplyFloor is the task's auto-apply minimum confidence at the time
+	// of the answer, an exact decimal text; empty when the task's auto-apply
+	// was off.
+	AutoApplyFloor string
+	// AutoApplyBlocked is true when the task's auto-apply was on and the
+	// answer chose a candidate but its confidence was below AutoApplyFloor, so
+	// the suggestion stays an ordinary pending one.
+	AutoApplyBlocked bool
+	CreatedAt        time.Time
 }
 
 // Suggestion is a stored model suggestion. It is never a bank fact, a match,

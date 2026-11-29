@@ -99,7 +99,7 @@ type Reset = ReturnType<typeof useResetDecisionObject>
 function TaskForm({ task, s, canWrite, patch, reset }: { task: TaskName; s: DecisionTaskSettings; canWrite: boolean; patch: Patch; reset: Reset }) {
   const [v, setV] = useState({
     enabled: s.enabled, provider: s.provider, model: s.model, timeout: s.timeout, monthly: String(s.monthly_requests), retries: String(s.retries),
-    autoApply: s.auto_apply, fields: s.fields, fallback: s.fallback.join('\n'),
+    autoApply: s.auto_apply, floor: s.auto_apply_min_confidence ?? '0.90', fields: s.fields, fallback: s.fallback.join('\n'),
   })
   const [confirm, setConfirm] = useState(false)
   const { fields: errs, form } = memberErrors(patch.error)
@@ -117,6 +117,7 @@ function TaskForm({ task, s, canWrite, patch, reset }: { task: TaskName; s: Deci
   put('monthly_requests', v.monthly !== String(s.monthly_requests), Number(v.monthly))
   put('retries', v.retries !== String(s.retries), Number(v.retries))
   put('auto_apply', v.autoApply !== s.auto_apply, v.autoApply)
+  put('auto_apply_min_confidence', v.floor.trim() !== (s.auto_apply_min_confidence ?? '0.90'), v.floor.trim())
   put('fields', !sameSet(v.fields, s.fields), v.fields)
   put('fallback', !sameList(lines(v.fallback), s.fallback), lines(v.fallback))
   const dirty = Object.keys(body).length > 0
@@ -172,6 +173,11 @@ function TaskForm({ task, s, canWrite, patch, reset }: { task: TaskName; s: Deci
                 Apply suggestions automatically
               </label>
             )}
+          </Field>
+        )}
+        {task === 'categorisation' && (
+          <Field label="Auto-apply minimum confidence" name="auto_apply_min_confidence" error={errs.auto_apply_min_confidence} hint={pinHint('auto_apply_min_confidence', 'A decimal above 0 and at most 1, such as 0.90. Only a suggestion with a choice and a confidence at or above this is applied automatically; the rest wait for review. It is the model\'s own estimate, not proof.')}>
+            {(p) => <Input {...p} inputMode="decimal" disabled={off('auto_apply_min_confidence')} value={v.floor} onChange={(e) => setV({ ...v, floor: e.target.value })} />}
           </Field>
         )}
       </div>
@@ -255,12 +261,12 @@ export function TaskCard({ task, canWrite, consents }: { task: TaskName; canWrit
           </p>
           <ApplyNote state={s.apply_state} />
           <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[max-content_1fr_auto]">
-            {(['enabled', 'provider', 'model', 'timeout', 'monthly_requests', 'retries', 'auto_apply', 'fields', 'fallback', 'capability'] as const).map((m) => (
+            {(['enabled', 'provider', 'model', 'timeout', 'monthly_requests', 'retries', 'auto_apply', ...(task === 'categorisation' ? (['auto_apply_min_confidence'] as const) : []), 'fields', 'fallback', 'capability'] as const).map((m) => (
               <div key={m} className="contents">
                 <dt className="font-mono text-xs">{m}</dt>
                 <dd className="text-xs">{(() => {
                   const x = s[m]
-                  return Array.isArray(x) ? (x.length ? x.join(', ') : 'none') : x === '' ? 'not set' : String(x)
+                  return Array.isArray(x) ? (x.length ? x.join(', ') : 'none') : x === '' ? 'not set' : x === undefined ? '0.90 (default)' : String(x)
                 })()}</dd>
                 <dd>
                   <Source meta={s} member={m} />

@@ -254,7 +254,7 @@ func TestSuggestionIsStoredApartFromFacts(t *testing.T) {
 	before := f.dump("decision_usage", "decision_suggestions")
 	tc := cfg("openai")
 	tc.AutoApply = true
-	p := decisionstest.NewProvider("openai", decisionstest.Reply{Output: `{"choice":"c2","confidence":0.8}`, Model: "m-2026", ResponseID: "r1"},
+	p := decisionstest.NewProvider("openai", decisionstest.Reply{Output: `{"choice":"c2","confidence":0.95}`, Model: "m-2026", ResponseID: "r1"},
 		decisionstest.Reply{Output: `{"choice":"c1","confidence":0.6}`})
 	s := f.service(p, decisions.TaskCategorisation, tc)
 	res, err := s.Run(f.ctx, decisions.TaskCategorisation, f.input())
@@ -285,7 +285,7 @@ func TestSuggestionIsStoredApartFromFacts(t *testing.T) {
 		t.Fatalf("states %+v / %+v", newer, older)
 	}
 	if older.Model != "m-2026" || older.ResponseID != "r1" || !older.AutoApply || older.Decision.Choice == nil ||
-		*older.Decision.Choice != "01JD3Y4C8V9M2Q7W5R6T0XZBN2" || older.Decision.Confidence != "0.8" {
+		*older.Decision.Choice != "01JD3Y4C8V9M2Q7W5R6T0XZBN2" || older.Decision.Confidence != "0.95" || older.AutoApplyFloor != "0.90" || older.AutoApplyBlocked {
 		t.Fatalf("stored %+v", older)
 	}
 	if pending, _ := f.ds.Suggestions(f.ctx, decstore.SuggestionFilter{Task: decisions.TaskCategorisation, State: decisions.StatePending}); len(pending) != 1 {

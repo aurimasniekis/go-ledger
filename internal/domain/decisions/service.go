@@ -47,6 +47,11 @@ type TaskConfig struct {
 	// AutoApply marks suggestions for automatic application
 	// (categorisation only).
 	AutoApply bool
+	// AutoApplyMinConfidence is the floor, an exact decimal in (0, 1], that
+	// an answer's confidence must reach for auto-apply (decision C-AA); empty
+	// means [DefaultAutoApplyFloor]. Below it, or without a choice, the
+	// suggestion is an ordinary pending one.
+	AutoApplyMinConfidence string
 	// Fields is the allowlist for the primary route; nil means
 	// [DefaultFields] for its provider. Fallback routes always use their
 	// provider's defaults.
@@ -127,6 +132,9 @@ func ValidateConfig(c Config, descriptors []Descriptor) []string {
 		}
 		if tc.AutoApply && !t.AutoApplyAllowed {
 			bad("auto-apply is allowed for categorisation only (decision D13)")
+		}
+		if _, err := ParseFloor(EffectiveFloor(tc.AutoApplyMinConfidence)); err != nil {
+			bad("%s", err)
 		}
 		for _, f := range tc.Fields {
 			if !IsPermitted(f) {
@@ -314,9 +322,19 @@ func (s *Service) Run(ctx context.Context, name TaskName, in Input) (Result, err
 			if model == "" {
 				model = r.Model
 			}
-			sg, err := s.deps.Suggestions.Record(ctx, NewSuggestion{Task: name, Provider: r.Provider, Model: model,
-				ResponseID: resp.ResponseID, Object: in.Object, Decision: d, AutoApply: tc.AutoApply && t.AutoApplyAllowed,
-				CreatedAt: s.deps.Now().UTC()})
+			ns := NewSuggestion{Task: name, Provider: r.Provider, Model: model,
+				ResponseID: resp.ResponseID, Object: in.Object, Decision: d, CreatedAt: s.deps.Now().UTC()}
+			if tc.AutoApply && t.AutoApplyAllowed {
+				// Decision C-AA: auto-apply only for a real choice whose
+				// confidence reaches the floor; whichever route answered.
+				ns.AutoApplyFloor = EffectiveFloor(tc.AutoApplyMinConfidence)
+				if d.Choice != nil && confidenceMeets(d.Confidence, ns.AutoApplyFloor) {
+					ns.AutoApply = true
+				} else if d.Choice != nil {
+					ns.AutoApplyBlocked = true
+				}
+			}
+			sg, err := s.deps.Suggestions.Record(ctx, ns)
 			if err != nil {
 				return Result{}, fmt.Errorf("decisions: recording the suggestion: %w", err)
 			}

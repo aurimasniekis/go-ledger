@@ -251,7 +251,7 @@ func TestValidOutputIsStoredAsASuggestion(t *testing.T) {
 	cfg := decisions.Config{Tasks: map[decisions.TaskName]decisions.TaskConfig{
 		decisions.TaskCategorisation: tc, decisions.TaskLabelSuggestion: taskCfg("openai", "alias"), decisions.TaskAlerts: taskCfg("openai", "alias")}}
 	p := decisionstest.NewProvider("openai",
-		decisionstest.Reply{Output: `{"choice":"c2","confidence":0.75}`, Model: "model-2026-11-01", ResponseID: "resp_1"},
+		decisionstest.Reply{Output: `{"choice":"c2","confidence":0.95}`, Model: "model-2026-11-01", ResponseID: "resp_1"},
 		decisionstest.Reply{Output: `{"choice":null,"confidence":0.2}`},
 		decisionstest.Reply{Output: `{"choices":["c2","c1"],"confidence":1.0}`},
 		decisionstest.Reply{Output: `{"text":" Rent was not matched by its due date. "}`})
@@ -262,7 +262,7 @@ func TestValidOutputIsStoredAsASuggestion(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	sg := res.Suggestion
-	if sg.Decision.Choice == nil || *sg.Decision.Choice != catRent || sg.Decision.Confidence != "0.75" || sg.Model != "model-2026-11-01" ||
+	if sg.Decision.Choice == nil || *sg.Decision.Choice != catRent || sg.Decision.Confidence != "0.95" || sg.Model != "model-2026-11-01" ||
 		sg.ResponseID != "resp_1" || !sg.AutoApply || sg.State != decisions.StatePending || !sg.CreatedAt.Equal(t0) {
 		t.Fatalf("suggestion %+v", sg)
 	}
