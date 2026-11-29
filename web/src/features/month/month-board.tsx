@@ -175,7 +175,7 @@ function Freshness(p: MonthBoardProps & { data: MonthSummary }) {
         {data.freshness.occurrences_changed_at ? (
           <>
             Occurrences last changed{' '}
-            <time dateTime={data.freshness.occurrences_changed_at} className="whitespace-nowrap">
+            <time dateTime={data.freshness.occurrences_changed_at}>
               {utcStamp(data.freshness.occurrences_changed_at)}
             </time>
             .{' '}
@@ -215,7 +215,7 @@ function BankLine({ bank, matched, canViewConnections }: { bank: MonthSummary['f
       {bank.last_success_at ? (
         <>
           {' '}(last successful fetch{' '}
-          <time dateTime={bank.last_success_at} className="whitespace-nowrap">{utcStamp(bank.last_success_at)}</time>)
+          <time dateTime={bank.last_success_at}>{utcStamp(bank.last_success_at)}</time>)
         </>
       ) : null}
       . {matched === 0 ? 'No bank transactions matched this month’s commitments.' : `${matched} ${matched === 1 ? 'commitment has' : 'commitments have'} a matched bank payment this month.`}{' '}

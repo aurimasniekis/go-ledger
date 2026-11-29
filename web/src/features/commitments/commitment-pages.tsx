@@ -25,7 +25,7 @@ const NO_WRITE = 'Your role can read commitments but not change them (it lacks c
 
 function Heading({ children, id }: { children: string; id: string }) {
   return (
-    <h1 id={id} className="text-2xl font-semibold">
+    <h1 id={id} className="max-w-full text-2xl font-semibold [overflow-wrap:anywhere]">
       {children}
     </h1>
   )
