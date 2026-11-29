@@ -327,3 +327,52 @@ func TestStoredNameWinsOverAdoption(t *testing.T) {
 		t.Errorf("adopted events: %s", n)
 	}
 }
+
+// GetByID reads a row by identifier, ConnectionsDiffering counts connections
+// that record the name with another mode or environment, and DeleteByID
+// removes a row without the connection check (C-S7c-shadow).
+func TestByIDReadDifferingAndDelete(t *testing.T) {
+	ctx := context.Background()
+	st, db := newStore(t)
+	a := app(idA, "alpha", "app", "production")
+	if _, err := st.Create(ctx, a, sealed1, created(a)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetByID(ctx, idA)
+	if err != nil || got.Name != "alpha" || got.SealedKey != sealed1 {
+		t.Fatalf("GetByID: %+v %v", got, err)
+	}
+	if _, err := st.GetByID(ctx, idB); !errors.Is(err, resource.ErrNotFound) {
+		t.Errorf("GetByID of an unknown id: %v", err)
+	}
+	connection(t, db, "01JD3Y4C8V9M2Q7W5R6T0XZC01", "alpha", "app", "production")
+	if n, err := st.ConnectionsDiffering(ctx, a); err != nil || n != 0 {
+		t.Errorf("matching connections differ: %d %v", n, err)
+	}
+	connection(t, db, "01JD3Y4C8V9M2Q7W5R6T0XZC02", "alpha", "developer", "production")
+	connection(t, db, "01JD3Y4C8V9M2Q7W5R6T0XZC03", "alpha", "app", "sandbox")
+	connection(t, db, "01JD3Y4C8V9M2Q7W5R6T0XZC04", "other", "developer", "sandbox")
+	if n, err := st.ConnectionsDiffering(ctx, a); err != nil || n != 2 {
+		t.Errorf("differing connections: %d %v", n, err)
+	}
+	del := func(cur dom.Stored) ([]audit.Event, error) {
+		return []audit.Event{{Action: dom.ActionDeleted, Actor: audit.System, Details: map[string]string{"name": cur.Name, "mode": string(cur.Mode)}}}, nil
+	}
+	var vc *resource.VersionConflictError
+	if err := st.DeleteByID(ctx, idA, 4, del); !errors.As(err, &vc) {
+		t.Errorf("stale version: %v", err)
+	}
+	if err := st.DeleteByID(ctx, idB, 1, del); !errors.Is(err, resource.ErrNotFound) {
+		t.Errorf("unknown id: %v", err)
+	}
+	// Connections record the name, and the delete by id still goes through.
+	if err := st.DeleteByID(ctx, idA, 1, del); err != nil {
+		t.Fatalf("DeleteByID: %v", err)
+	}
+	if n := scalar(t, db, "SELECT count(*) FROM integration_secrets WHERE owner_key = ?", idA); n != "0" {
+		t.Errorf("sealed key left: %s", n)
+	}
+	if n := scalar(t, db, "SELECT count(*) FROM bank_connections"); n != "4" {
+		t.Errorf("connections changed: %s", n)
+	}
+}

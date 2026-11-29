@@ -113,10 +113,10 @@ var mgmtVerbs = map[string]map[string]verb{
 	},
 	"bank": {
 		"applications":       {"applications   (configured provider applications; needs connections:read)", bankApplications},
-		"application":        {"application <name>   (one bank application: its key state, fingerprint and apply state; needs connections:read)", bankApplication},
+		"application":        {"application <name|id>   (one bank application, by name or by the id the list shows: its key state, fingerprint and apply state; needs connections:read)", bankApplication},
 		"application-add":    {"application-add --name N --mode app|developer --app-id UUID --private-key-file PEM [--environment production|sandbox] [--base-url URL] [--enabled true|false]   (a sensitive write: integrations:write and the root token; the key is read from the file and never printed)", bankApplicationAdd},
-		"application-set":    {"application-set <name> [--rename N] [--mode M] [--environment E] [--app-id UUID] [--base-url URL | --clear-base-url] [--enabled true|false] [--private-key-file PEM] [--version N]   (a sensitive write; refused for a configured application)", bankApplicationSet},
-		"application-delete": {"application-delete <name> [--version N]   (refused while a connection records the application: disable it instead)", bankApplicationDelete},
+		"application-set":    {"application-set <name|id> [--rename N] [--mode M] [--environment E] [--app-id UUID] [--base-url URL | --clear-base-url] [--enabled true|false] [--private-key-file PEM] [--version N]   (a sensitive write; refused for a configured application; a stored one that shares its name with a configured one is reached by its id and can only be disabled: --enabled false)", bankApplicationSet},
+		"application-delete": {"application-delete <name|id> [--version N]   (refused while a connection records the application: disable it instead; a stored one that shares its name with a configured one is deleted by its id)", bankApplicationDelete},
 		"institutions":       {"institutions <application> --country DE   (banks an application offers)", bankInstitutions},
 		"list":               {"list [--limit N] [--cursor C] [--all]   (connections with account freshness)", bankList},
 		"get":                {"get <id>", bankGet},

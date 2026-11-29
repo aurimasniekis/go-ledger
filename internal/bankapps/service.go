@@ -48,6 +48,10 @@ const (
 	CodeRebuildFailed    = "adapter_rebuild_failed"
 	CodeSecretUnreadable = "secret_unreadable"
 	CodeNameConflict     = "name_conflict"
+	// CodeAdoptionRefused: the application's name is recorded by bank
+	// connections made with another mode or environment, so it is not built
+	// and does not take them (C-S7c-shadow).
+	CodeAdoptionRefused = "adoption_refused"
 )
 
 // maxKeyBytes bounds a private key written through the API: a PEM RSA key is
@@ -121,6 +125,13 @@ type Runtime struct {
 	dom.Application
 	PrivateKey string
 	Code       string
+	// Refused is set when bank connections record the name with another mode
+	// or environment: the registry must not build the application, which
+	// would silently take them over (C-S7c-shadow). It is checked on every
+	// rebuild, so an application that was shadowed by a configured slot gets
+	// the same adoption check as a created or renamed one once the slot is
+	// gone.
+	Refused bool
 }
 
 // Options configure a Service.
@@ -240,7 +251,10 @@ func (s *Service) configuredNamed(name string) (Configured, bool) {
 func (s *Service) viewOfConfigured(c Configured) View {
 	return View{Source: SourceConfig, Name: c.Name, Provider: dom.ProviderEnableBanking, Mode: c.Mode, Environment: c.Environment, Enabled: true,
 		PublicKeySHA256: c.PublicKeySHA256, KeySet: true, KeyState: KeyOK,
-		Capabilities: enablebanking.CapabilitiesFor(c.Name, c.Mode, c.Environment), Apply: s.apply(c.Name)}
+		Capabilities: enablebanking.CapabilitiesFor(c.Name, c.Mode, c.Environment),
+		// The registry's status is keyed by name and describes a stored
+		// application; a shadowed one must not make its slot look failed.
+		Apply: ApplyState{State: StateApplied}}
 }
 
 func (s *Service) viewOf(st dom.Stored) View {
@@ -274,8 +288,17 @@ func (s *Service) List(ctx context.Context) ([]View, error) {
 	return out, nil
 }
 
-// Get returns the application named name, or [resource.ErrNotFound].
+// Get returns the application named name, or the stored one with the
+// identifier name (the only way to reach a stored row whose name a configured
+// slot holds), or [resource.ErrNotFound].
 func (s *Service) Get(ctx context.Context, name string) (View, error) {
+	if resource.ValidID(name) {
+		st, err := s.store.GetByID(ctx, name)
+		if err != nil {
+			return View{}, err
+		}
+		return s.viewOf(st), nil
+	}
 	if c, ok := s.configuredNamed(name); ok {
 		return s.viewOfConfigured(c), nil
 	}
@@ -305,6 +328,11 @@ func (s *Service) Runtime(ctx context.Context) ([]Runtime, error) {
 		} else {
 			rt.Code = CodeSecretUnreadable
 		}
+		n, err := s.store.ConnectionsDiffering(ctx, r.Application)
+		if err != nil {
+			return nil, err
+		}
+		rt.Refused = n > 0
 		out = append(out, rt)
 	}
 	return out, nil
@@ -477,7 +505,16 @@ func inUse(field string) error {
 // Update changes the application named name, which must still have version
 // expected.
 func (s *Service) Update(ctx context.Context, by audit.Actor, name string, expected int64, p Patch) (View, error) {
-	if c, ok := s.configuredNamed(name); ok {
+	if resource.ValidID(name) {
+		st, err := s.store.GetByID(ctx, name)
+		if err != nil {
+			return View{}, err
+		}
+		if c, ok := s.configuredNamed(st.Name); ok {
+			return s.disableShadowed(ctx, by, st, c, expected, p)
+		}
+		name = st.Name
+	} else if c, ok := s.configuredNamed(name); ok {
 		return View{}, pinned(c)
 	}
 	var fs []*reg.FieldError
@@ -589,18 +626,76 @@ func (s *Service) Update(ctx context.Context, by audit.Actor, name string, expec
 	return s.viewOf(st), nil
 }
 
-// Delete removes the application named name, which must still have version
-// expected and be recorded by no connection.
-func (s *Service) Delete(ctx context.Context, by audit.Actor, name string, expected int64) error {
-	if c, ok := s.configuredNamed(name); ok {
-		return pinned(c)
+// disableShadowed is the only change a stored application whose name a
+// configured slot holds accepts (C-S7c-shadow): disabling it, addressed by its
+// identifier, so it cannot be built when the slot goes. It is audited like any
+// update (the field name "enabled"). Everything else stays pinned.
+func (s *Service) disableShadowed(ctx context.Context, by audit.Actor, st dom.Stored, c Configured, expected int64, p Patch) (View, error) {
+	only := p.Enabled != nil && !*p.Enabled && p.Name == nil && p.Mode == nil && p.Environment == nil && p.AppID == nil &&
+		p.BaseURL == nil && !p.ClearBaseURL && p.PrivateKey == nil
+	if !only {
+		return View{}, pinned(c)
 	}
-	err := s.store.Delete(ctx, name, expected, func(cur dom.Stored) ([]audit.Event, error) {
+	out, err := s.store.Update(ctx, st.Name, expected, func(cur dom.Stored, _ int) (dom.Change, error) {
+		if cur.ID != st.ID {
+			return dom.Change{}, resource.ErrNotFound
+		}
+		if _, ok := s.configuredNamed(cur.Name); !ok {
+			return dom.Change{}, ErrChangedMeanwhile
+		}
+		if !cur.Enabled {
+			return dom.Change{}, nil
+		}
+		next := cur.Application
+		next.Enabled = false
+		return dom.Change{Application: next, Events: []audit.Event{{Action: dom.ActionUpdated, Actor: by, TargetType: dom.TargetType, TargetID: cur.ID,
+			Details: map[string]string{"name": cur.Name, "mode": string(cur.Mode), "fields": "enabled"}}}}, nil
+	})
+	if err != nil {
+		return View{}, err
+	}
+	s.reload(ctx)
+	return s.viewOf(out), nil
+}
+
+// ErrChangedMeanwhile: the row was renamed between the lookup and the write,
+// so it is no longer shadowed; the caller reads it again (409 conflict).
+var ErrChangedMeanwhile = errors.New("bankapps: the application changed while it was being written; read it again")
+
+// Delete removes the application named name, which must still have version
+// expected and be recorded by no connection. A stored application shadowed by
+// a configured slot is deleted by its identifier (C-S7c-shadow); the
+// connections of its name belong to the slot, so they do not block it.
+func (s *Service) Delete(ctx context.Context, by audit.Actor, name string, expected int64) error {
+	events := func(cur dom.Stored) []audit.Event {
 		return []audit.Event{
 			{Action: dom.ActionDeleted, Actor: by, TargetType: dom.TargetType, TargetID: cur.ID, Details: map[string]string{"name": cur.Name, "mode": string(cur.Mode)}},
 			secretEvent(audit.IntegrationSecretCleared, by, cur.Name),
-		}, nil
-	})
+		}
+	}
+	var err error
+	switch {
+	case resource.ValidID(name):
+		st, gerr := s.store.GetByID(ctx, name)
+		if gerr != nil {
+			return gerr
+		}
+		if _, shadowed := s.configuredNamed(st.Name); shadowed {
+			err = s.store.DeleteByID(ctx, st.ID, expected, func(cur dom.Stored) ([]audit.Event, error) {
+				if _, ok := s.configuredNamed(cur.Name); !ok {
+					return nil, ErrChangedMeanwhile
+				}
+				return events(cur), nil
+			})
+		} else {
+			err = s.store.Delete(ctx, st.Name, expected, func(cur dom.Stored) ([]audit.Event, error) { return events(cur), nil })
+		}
+	default:
+		if c, ok := s.configuredNamed(name); ok {
+			return pinned(c)
+		}
+		err = s.store.Delete(ctx, name, expected, func(cur dom.Stored) ([]audit.Event, error) { return events(cur), nil })
+	}
 	if err != nil {
 		return err
 	}

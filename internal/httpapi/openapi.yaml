@@ -2752,7 +2752,11 @@ paths:
       - name: application
         in: path
         required: true
-        description: The application's name (not its id).
+        description: |
+          The application's name. A stored application whose name a configured
+          application holds (it shows apply_state `name_conflict`) is reached
+          only by its id (a ULID), in the get, patch and delete operations; the
+          name then means the configured one.
         schema:
           type: string
     get:
@@ -2797,7 +2801,10 @@ paths:
         also as bank_application.adopted; else 409
         `bank_application_name_in_use`). Audited: bank_application.updated
         (field names, the former name on a rename) and integration_secret.set
-        when the key was replaced.
+        when the key was replaced. A stored application shadowed by a configured
+        one, addressed by its id, accepts only `{"enabled": false}` (any other
+        change is 409 `setting_pinned`), so it can be disabled before the
+        configuration drops the other application.
       tags: [bank-connections]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -2830,7 +2837,9 @@ paths:
         any bank connection records it (disable it instead); a configured
         application is 409 `setting_pinned`. Needs the version in If-Match. A
         sensitive write. Audited: bank_application.deleted and
-        integration_secret.cleared.
+        integration_secret.cleared. A stored application shadowed by a
+        configured one is deleted by its id even while connections record the
+        name: those connections belong to the configured application.
       tags: [bank-connections]
       parameters:
         - $ref: "#/components/parameters/IfMatch"

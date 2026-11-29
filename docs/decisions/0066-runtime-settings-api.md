@@ -235,6 +235,12 @@ Choices of the S7 implementation (bank applications) where the text above left r
   whole check), and it also writes `bank_application.adopted` with the connection count; otherwise it is refused with 409
   `bank_application_name_in_use` and nothing is written. Without the rule a new application could silently take over connections made
   through another kind of application (a sandbox or restricted one standing in for a production one).
+- **Shadowed stored applications (C-S7c-shadow).** A stored row whose name a configured slot holds (`name_conflict`) is reached by its id
+  (a ULID; names are lower-case so the two never collide) in get, patch and delete. Only `enabled: false` is accepted by patch, and delete
+  ignores the connection count because those connections belong to the slot; both are sensitive writes and audited as usual. The configured
+  view no longer inherits the stored row's apply state. On every registry rebuild each enabled stored application also gets the adoption
+  check (connections recording its name with another mode or environment): refused ones are left out and shown `failed` /
+  `adoption_refused`, so a removed slot never hands its connections to a stored application of another kind. No migration.
 - **Audit details.** Application events carry the `name`, `previous_name` (on a rename), `mode` and `environment` (and `connections` on
   adoption): identifiers and enums only. They never carry the key, the address (`base_url`) or the `app_id`: the key and the address
   are credentials or egress values, and the application id identifies the person's account at the bank provider; the log is read by

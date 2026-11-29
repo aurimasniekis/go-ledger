@@ -114,6 +114,17 @@ type Store interface {
 	// service and the store), its sealed key and the events in one
 	// transaction. ErrNameTaken when the name exists.
 	Create(ctx context.Context, app Application, sealedKey string, events []audit.Event) (Stored, error)
+	// GetByID returns the row with the identifier id, or [resource.ErrNotFound].
+	GetByID(ctx context.Context, id string) (Stored, error)
+	// ConnectionsDiffering counts the bank connections that record the
+	// application's name with another mode or environment than the
+	// application's (the adoption check of C-S7-name-adoption).
+	ConnectionsDiffering(ctx context.Context, app Application) (int, error)
+	// DeleteByID is Delete addressed by identifier and without the
+	// connection check, for a row whose name a configured slot holds: the
+	// connections of that name belong to the slot, not to the row. decide
+	// must confirm that.
+	DeleteByID(ctx context.Context, id string, expected int64, decide func(cur Stored) ([]audit.Event, error)) error
 	// Update runs decide with the current row inside one write transaction,
 	// after checking that its version is expected (a
 	// *resource.VersionConflictError otherwise). connections is how many bank

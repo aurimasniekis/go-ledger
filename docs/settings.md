@@ -109,6 +109,16 @@ records. The ULID `id` is a read-only member. CLI: `ledger bank applications`, `
   (for example after an application left the configuration) adopts those connections only when the application's mode and
   environment equal what they recorded (connections record no application id); the commit also writes `bank_application.adopted`
   with the number of connections. Otherwise it is 409 `bank_application_name_in_use` and nothing is written.
+- **Shadowed applications.** A stored application whose name a configured slot holds is not built (`name_conflict`) and, by name, every
+  route reaches the configured one. The stored row is reached by its **id** (shown by the list, the CLI and the UI): `PATCH {"enabled": false}`
+  disables it and `DELETE` removes it, with the same sensitive-write gates and audit events as any other write; other changes stay
+  `setting_pinned`. Connections that record the name belong to the slot and do not block the delete. The CLI takes the id in place of
+  the name (`ledger bank application-set <id> --enabled false`, `ledger bank application-delete <id>`).
+- **When the slot goes.** Every rebuild runs the adoption check for each enabled stored application, not only a create or a rename: when
+  connections record its name with another mode or environment it is not built, stays `failed` with code `adoption_refused` and never
+  takes the connections, so a scheduled refresh cannot use it. Disable or delete it (by name once the slot is gone), or choose another
+  name. A matching application is built as before. The check is not audited as `bank_application.adopted` (nothing is written by a rebuild);
+  the failure shows as its apply state and in the log.
 - **Audit.** `bank_application.created`, `.updated` (the field names, and the former name on a rename), `.adopted` and `.deleted`, with
   `integration_secret.set` and `.cleared` for the key. Details carry names, never values.
 

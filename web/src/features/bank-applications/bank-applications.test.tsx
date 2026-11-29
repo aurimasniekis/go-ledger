@@ -306,6 +306,52 @@ describe('bank applications', () => {
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Bank applications' })).toHaveFocus())
   })
 
+  it('lets a stored application shadowed by a configured slot be disabled and deleted by its id, not changed', async () => {
+    const user = userEvent.setup()
+    const shadow = stored({ id: '01JD3Y4C8V9M2Q7W5R6T0XZSH1', name: 'developer', apply_state: { state: 'failed', code: 'name_conflict' } })
+    let items = [configured(), shadow]
+    const calls = installApi(
+      withApps(
+        [],
+        {
+          'GET /api/v1/bank-applications': () => ok({ items }),
+          'PATCH /api/v1/bank-applications/01JD3Y4C8V9M2Q7W5R6T0XZSH1': () => {
+            items = [configured(), { ...shadow, enabled: false, version: 3 }]
+            return ok(items[1])
+          },
+          'DELETE /api/v1/bank-applications/01JD3Y4C8V9M2Q7W5R6T0XZSH1': () => {
+            items = [configured()]
+            return none()
+          },
+        },
+        conns('developer'),
+      ),
+    )
+    renderApp('/admin/bank-applications')
+    const cards = await screen.findAllByRole('listitem', { name: 'developer' })
+    expect(cards).toHaveLength(2)
+    const card = cards.find((c) => c.hasAttribute('data-shadowed'))!
+    expect(card).toHaveTextContent('name_conflict')
+    expect(card).toHaveTextContent('before the configuration drops that')
+    expect(within(card).queryByRole('button', { name: 'Change developer' })).not.toBeInTheDocument()
+    // A connection records the name, but it belongs to the slot: delete stays available.
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Delete developer' })).toBeEnabled())
+    await user.click(within(card).getByRole('button', { name: 'Disable developer' }))
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Disable developer?' })).getByRole('button', { name: 'Disable application' }))
+    await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1))
+    expect(sent(calls, 'PATCH')[0]!.body).toEqual({ enabled: false })
+    await user.click(within(card).getByRole('button', { name: 'Delete developer' }))
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Delete developer?' })).getByRole('button', { name: 'Delete application' }))
+    await waitFor(() => expect(sent(calls, 'DELETE')).toHaveLength(1))
+    expect(sent(calls, 'DELETE')[0]!.path).toContain('01JD3Y4C8V9M2Q7W5R6T0XZSH1')
+  })
+
+  it('explains an application refused its name by the adoption check', async () => {
+    installApi(withApps([stored({ apply_state: { state: 'failed', code: 'adoption_refused' } })]))
+    renderApp('/admin/bank-applications')
+    expect(await screen.findByRole('alert')).toHaveTextContent('does not take them over')
+  })
+
   it('keeps the connect flow to enabled applications', async () => {
     installApi({
       ...withApps([stored(), stored({ id: '01JD3Y4C8V9M2Q7W5R6T0XZAP2', name: 'old', enabled: false })]),

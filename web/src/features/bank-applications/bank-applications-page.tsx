@@ -19,6 +19,14 @@ import { ApplicationDialog } from './application-dialog'
 import { deleteApplication, managedKey, updateApplication, useManagedApplications } from './api'
 import type { ManagedApplication } from './types'
 
+/** The list key of an application: stored ones have an id, and a stored one can share its name with a configured slot. */
+const keyOf = (a: ManagedApplication) => a.id ?? a.name
+/** A stored application whose name a configured slot holds (C-S7c-shadow): it is not in force, and only its id reaches it. */
+const isShadowed = (list: ManagedApplication[] | undefined, a: ManagedApplication) =>
+  a.source === 'api' && !!list?.some((x) => x.source === 'config' && x.name === a.name)
+/** What a write addresses: the id of a shadowed row, otherwise the name. */
+const refOf = (list: ManagedApplication[] | undefined, a: ManagedApplication) => (isShadowed(list, a) ? a.id! : a.name)
+
 /**
  * The Enable Banking applications (ADR-0066 point 8, task S7): the two defined by the configuration, read-only with the layer
  * that sets them, and the ones stored here, which an administrator adds, changes, disables and deletes. The private key is
@@ -70,14 +78,14 @@ export function BankApplicationsPage() {
     throw e
   }
   const toggle = useMutation({
-    mutationFn: (a: ManagedApplication) => updateApplication(a.name, a.version!, { enabled: !a.enabled }),
+    mutationFn: (a: ManagedApplication) => updateApplication(refOf(q.data, a), a.version!, { enabled: !a.enabled }),
     onSuccess: (s) => {
       setProblem(undefined)
       refresh()
       announce(`${s.name} ${s.enabled ? 'enabled' : 'disabled'}.`)
     },
     onError: (e, a) => {
-      setProblem({ name: a.name, message: isVersionConflict(e) ? 'This application was changed elsewhere. The latest values have been loaded; try again.' : e.message })
+      setProblem({ name: keyOf(a), message: isVersionConflict(e) ? 'This application was changed elsewhere. The latest values have been loaded; try again.' : e.message })
       if (isVersionConflict(e)) void qc.invalidateQueries({ queryKey: managedKey })
     },
   })
@@ -123,9 +131,10 @@ export function BankApplicationsPage() {
               {items.map((a) => {
                 const n = known(a.name)
                 const stored = a.source === 'api'
-                const titleId = `app-${a.name}-title`
+                const shadowed = isShadowed(items, a)
+                const titleId = `app-${keyOf(a)}-title`
                 return (
-                  <li key={a.name} data-application={a.name} aria-labelledby={titleId} className="space-y-3 rounded-md border border-border bg-surface p-3">
+                  <li key={keyOf(a)} data-application={a.name} data-shadowed={shadowed || undefined} aria-labelledby={titleId} className="space-y-3 rounded-md border border-border bg-surface p-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 id={titleId} tabIndex={-1} className="text-lg font-semibold break-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{a.name}</h2>
                       <StatusBadge status={a.enabled ? 'fresh' : 'never_fetched'} label={a.enabled ? 'Enabled' : 'Disabled'} />
@@ -139,10 +148,18 @@ export function BankApplicationsPage() {
                         Defined by the {layer(a)} (<Mono>banking.enable_banking.{a.mode}</Mono>). It cannot be changed or deleted here; change it there and restart Ledger.
                       </p>
                     )}
-                    {problem?.name === a.name && <FormError message={problem.message} />}
-                    {stored && a.apply_state.state === 'failed' && (
+                    {shadowed && (
                       <p role="alert" className="rounded-md border border-status-error bg-status-error-bg p-2 text-sm text-status-error">
-                        The change is stored but this application is not in force{a.apply_state.code ? <> (<Mono>{a.apply_state.code}</Mono>)</> : null}. Check the values or write the private key again.
+                        This stored application has the same name as the one the configuration defines, so it is not in use (<Mono>name_conflict</Mono>). Disable or delete it here before the configuration drops that
+                        application: when the name is free, a stored application is built only if its mode and environment match the connections that record the name (otherwise <Mono>adoption_refused</Mono>).
+                      </p>
+                    )}
+                    {problem?.name === keyOf(a) && <FormError message={problem.message} />}
+                    {stored && !shadowed && a.apply_state.state === 'failed' && (
+                      <p role="alert" className="rounded-md border border-status-error bg-status-error-bg p-2 text-sm text-status-error">
+                        {a.apply_state.code === 'adoption_refused'
+                          ? <>Bank connections record this name with another mode or environment, so this application does not take them over (<Mono>adoption_refused</Mono>). Disable or delete it, or use a different name.</>
+                          : <>The change is stored but this application is not in force{a.apply_state.code ? <> (<Mono>{a.apply_state.code}</Mono>)</> : null}. Check the values or write the private key again.</>}
                       </p>
                     )}
                     <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
@@ -179,7 +196,7 @@ export function BankApplicationsPage() {
                       <dd>
                         {complete ? (
                           <>
-                            {n} {n === 1 ? 'connection uses' : 'connections use'} it
+                            {n} {n === 1 ? 'connection uses' : 'connections use'} {shadowed ? 'this name (served by the configured application)' : 'it'}
                           </>
                         ) : conns.isError ? (
                           conns.data ? (
@@ -201,10 +218,10 @@ export function BankApplicationsPage() {
                     )}
                     {canWrite && stored && (
                       <div className="flex flex-wrap gap-2">
-                        <Button variant="outline" size="sm" aria-label={`Change ${a.name}`} onClick={() => setDialog({ edit: a.name })}>Change</Button>
+                        {!shadowed && <Button variant="outline" size="sm" aria-label={`Change ${a.name}`} onClick={() => setDialog({ edit: a.name })}>Change</Button>}
                         {a.enabled ? (
-                          <Button variant="outline" size="sm" aria-label={`Disable ${a.name}`} disabled={toggle.isPending} onClick={() => setDisabling(a.name)}>Disable</Button>
-                        ) : (
+                          <Button variant="outline" size="sm" aria-label={`Disable ${a.name}`} disabled={toggle.isPending} onClick={() => setDisabling(keyOf(a))}>Disable</Button>
+                        ) : shadowed ? null : (
                           <Button variant="outline" size="sm" aria-label={`Enable ${a.name}`} disabled={toggle.isPending} onClick={() => { setProblem(undefined); toggle.mutate(a) }}>
                             {toggle.isPending && toggle.variables?.name === a.name ? 'Enabling…' : 'Enable'}
                           </Button>
@@ -213,13 +230,13 @@ export function BankApplicationsPage() {
                           variant="outline"
                           size="sm"
                           aria-label={`Delete ${a.name}`}
-                          aria-describedby={n > 0 ? `${titleId}-del` : undefined}
-                          disabled={n > 0 || !complete}
-                          onClick={() => setDeleting(a.name)}
+                          aria-describedby={n > 0 && !shadowed ? `${titleId}-del` : undefined}
+                          disabled={(n > 0 && !shadowed) || !complete}
+                          onClick={() => setDeleting(keyOf(a))}
                         >
                           Delete
                         </Button>
-                        {n > 0 && (
+                        {n > 0 && !shadowed && (
                           <span id={`${titleId}-del`} className="self-center text-xs text-muted-foreground">
                             Connections use this application: disable it instead of deleting it.
                           </span>
@@ -249,16 +266,16 @@ export function BankApplicationsPage() {
       <ConfirmDialog
         open={disabling !== null}
         onOpenChange={(o) => !o && setDisabling(null)}
-        title={`Disable ${disabling ?? 'the application'}?`}
+        title={`Disable ${q.data?.find((x) => keyOf(x) === disabling)?.name ?? 'the application'}?`}
         description="It stays listed, but cannot start a connection or list banks. Its existing connections keep their data and show as disconnected until it is enabled again."
         confirmLabel="Disable application"
         onCloseAutoFocus={focusDisabled}
         onConfirm={async () => {
-          const a = q.data?.find((x) => x.name === disabling)
+          const a = q.data?.find((x) => keyOf(x) === disabling)
           if (!a) throw new Error('This application is no longer listed.')
           try {
-            const s = await updateApplication(a.name, a.version!, { enabled: false })
-            disabled.current = a.name
+            const s = await updateApplication(refOf(q.data, a), a.version!, { enabled: false })
+            disabled.current = keyOf(a)
             refresh()
             announce(`${s.name} disabled.`)
           } catch (e) {
@@ -269,15 +286,15 @@ export function BankApplicationsPage() {
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(o) => !o && setDeleting(null)}
-        title={`Delete ${deleting ?? 'the application'}?`}
+        title={`Delete ${q.data?.find((x) => keyOf(x) === deleting)?.name ?? 'the application'}?`}
         description="The application and its sealed private key are removed. This cannot be undone; you would need the key again to add it back."
         confirmLabel="Delete application"
         onCloseAutoFocus={focusTitle}
         onConfirm={async () => {
-          const a = q.data?.find((x) => x.name === deleting)
+          const a = q.data?.find((x) => keyOf(x) === deleting)
           if (!a) throw new Error('This application is no longer listed.')
           try {
-            await deleteApplication(a.name, a.version!)
+            await deleteApplication(refOf(q.data, a), a.version!)
           } catch (e) {
             return stale(e)
           }

@@ -200,6 +200,11 @@ func (b *bankingLive) rebuildLocked(ctx context.Context, eb config.EnableBanking
 		if _, taken := m[rt.Name]; code == "" && taken {
 			code = bankapps.CodeNameConflict
 		}
+		if code == "" && rt.Refused {
+			// Connections record this name with another mode or environment:
+			// the application must not take them over (C-S7c-shadow).
+			code = bankapps.CodeAdoptionRefused
+		}
 		if code == "" {
 			p, err := storedProvider(rt, eb.BaseURL)
 			if err != nil {
