@@ -44,6 +44,10 @@ export interface DecisionTaskSettings extends SettingsMeta {
   auto_apply: boolean
   fields: string[]
   fallback: string[]
+  /** Read-only, computed by the server (S8f): what the runner sends on the main route. Absent from an older server. */
+  effective_fields?: string[]
+  /** Read-only: the main route first, then each fallback. Absent from an older server. */
+  effective_fields_by_route?: { route: string; fields: string[] }[]
 }
 
 export interface ObjectSummary {

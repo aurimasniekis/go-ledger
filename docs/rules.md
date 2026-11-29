@@ -63,4 +63,22 @@ priority or purpose, enabling it and unarchiving it are *sensitive writes*: they
 authenticated session, and are not available through MCP. Everything is audited by name only (`rule.created`,
 `rule.updated` with the member names, ...); the audit log never holds an expression.
 
+### Command line
+
+`ledger rules` manages rules through a running server with an API token (grants `rules:read` and `rules:write`, like the API):
+`list` (filters `--archived`, `--enabled`, `--confirming`, `--purpose`, `--name-prefix`; paging `--limit`, `--cursor`, `--all`), `get <id>`,
+`create --name N (--expression E | --expression-file PATH)` with optional `--confirming`, `--priority` and `--enabled`, `update <id>`,
+`archive <id>`, `unarchive <id>`, `delete <id>` and `evaluate` (the dry run on a sample pair, from `--expression`,
+`--expression-file` or a stored rule with `--rule <id>`; the `--tx-*` and `--occ-*` flags give the sample). `--expression-file -` reads standard input, so
+an expression need not appear in a shell history. Changes take `--version N` or use the current version and say so. `--output json` prints the API's JSON. Only
+`get` prints an expression; errors name the line and column, never the expression.
+
+### Screens
+
+Administrators (grant `rules:read`) find **Matching rules** in the Account menu, at `/admin/rules`: the rules in evaluation order with their state (archived,
+disabled, confirming), a form to create or edit one with the expression compile error shown at its line and column, enabling, priority, confirming (which asks first and
+explains the sensitive write), archive, unarchive and delete, and a dry run of the expression as written (saved or not) on a sample pair. A change made elsewhere is
+never merged silently: your edits stay and you choose to load the current version. The screen says that a matching run is bounded and that `rules_incomplete` appears on
+payment matches; the API does not yet report whether the last run reached its limit, so the screen cannot show that.
+
 Only the `matching` purpose exists; categorisation rules are not supported yet.

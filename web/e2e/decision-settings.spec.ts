@@ -27,7 +27,8 @@ async function stub(page: Page) {
   })
   await page.route('**/api/v1/decision-tasks/*', (r) =>
     r.fulfill(body({ version: 1, updated_at: null, sources: { enabled: 'api', provider: 'yaml' }, pinned: ['provider'], apply_state: applied, enabled: true, provider: 'openrouter', model: 'm-1', capability: '',
-      timeout: '30s', monthly_requests: 500, retries: 1, auto_apply: false, fields: ['description', 'amount', 'merchant_name'], fallback: [] })))
+      timeout: '30s', monthly_requests: 500, retries: 1, auto_apply: false, fields: ['description', 'amount', 'merchant_name'], fallback: [],
+      effective_fields: ['description', 'amount', 'merchant_name'], effective_fields_by_route: [{ route: 'openrouter:m-1', fields: ['description', 'amount', 'merchant_name'] }] })))
   await page.route('**/api/v1/decision-consents', (r) => r.fulfill(body({ items: [consent(revoked ? 'revoked' : 'active')], next_cursor: null })))
   await page.route('**/api/v1/decision-consents/*/revoke', (r) => {
     revoked = true
@@ -47,6 +48,7 @@ test('provider status, pins, what is sent, and a confirmed revoke', async ({ pag
   await stub(page)
   await page.goto('/month')
   await page.getByRole('button', { name: 'Account' }).click()
+  await page.getByRole('link', { name: 'Settings' }).click()
   await page.getByRole('link', { name: 'Decision settings' }).click()
   await expect(page).toHaveURL(/\/settings\/decisions$/)
   const anthropic = page.getByRole('region', { name: 'anthropic' })

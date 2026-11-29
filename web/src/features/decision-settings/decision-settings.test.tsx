@@ -123,16 +123,16 @@ describe('decision settings page', () => {
     installApi(
       routes({
         'GET /api/v1/decision-tasks/categorisation': ok(
-          task({ enabled: true, provider: 'openrouter', model: 'm-1', fields: ['description', 'amount', 'merchant_name'], sources: { enabled: 'api', provider: 'yaml', model: 'api', fields: 'api' }, pinned: ['provider'] }),
+          task({ enabled: true, provider: 'openrouter', model: 'm-1', fields: ['description', 'amount', 'merchant_name'], effective_fields: ['description', 'amount', 'merchant_name'], effective_fields_by_route: [{ route: 'openrouter:m-1', fields: ['description', 'amount', 'merchant_name'] }], sources: { enabled: 'api', provider: 'yaml', model: 'api', fields: 'api' }, pinned: ['provider'] }),
         ),
-        'GET /api/v1/decision-tasks/alerts': ok(task({ enabled: true, provider: 'openai', model: 'm-2', fields: ['description'] })),
+        'GET /api/v1/decision-tasks/alerts': ok(task({ enabled: true, provider: 'openai', model: 'm-2', fields: ['description'], effective_fields: ['description'], effective_fields_by_route: [{ route: 'openai:m-2', fields: ['description'] }] })),
         'GET /api/v1/decision-consents': ok({ items: [consent()], next_cursor: null }),
       }),
     )
     renderApp('/settings/decisions')
     const cat = await card('categorisation')
     expect(await cat.findByText(/does not cover merchant_name/)).toBeInTheDocument()
-    expect(cat.getByTestId('send-summary')).toHaveTextContent('sends description, amount, merchant_name to openrouter (model m-1)')
+    expect(cat.getByTestId('send-summary')).toHaveTextContent('sends description, amount, merchant_name to openrouter:m-1')
     expect(cat.getByTestId('source-provider')).toHaveTextContent('configuration file · pinned')
     expect(cat.getByLabelText('Provider')).toBeDisabled()
     expect(cat.getByLabelText('Model')).toBeEnabled()
@@ -258,36 +258,46 @@ describe('decision settings page', () => {
     expect(await screen.findByTestId('consent-01JD3Y4C8V9M2Q7W5R6T0XZC01')).toHaveTextContent('Consent statement version 1.')
   })
 
-  it('never says a consent covers the provider default fields, and warns when a task is on with none ticked', async () => {
+  it('shows an unknown state, not a guess, when the server reports no effective fields', async () => {
     installApi(
       routes({
-        'GET /api/v1/decision-tasks/categorisation': ok(task({ enabled: true, provider: 'openrouter', model: 'm-1', fallback: ['openai:gpt-x', 'anthropic:c-1'] })),
-        'GET /api/v1/decision-consents': ok({ items: [consent(), consent({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC03', provider: 'openai', fields: ['description'] })], next_cursor: null }),
+        'GET /api/v1/decision-tasks/categorisation': ok(task({ enabled: true, provider: 'openrouter', model: 'm-1', fallback: ['openai:gpt-x'] })),
+        'GET /api/v1/decision-consents': ok({ items: [consent()], next_cursor: null }),
       }),
     )
     renderApp('/settings/decisions')
     const cat = await card('categorisation')
-    const summary = await cat.findByText(/cannot be checked here. Tick the fields explicitly/)
-    expect(summary).toBeInTheDocument()
-    expect(cat.getByTestId('send-summary')).not.toHaveTextContent(/active consent covers/)
-    expect(cat.getByTestId('no-fields-warning')).toHaveTextContent('on with no fields ticked')
-    const fb = cat.getByTestId('fallback-check')
-    expect(fb).toHaveTextContent('openai:gpt-x: an active consent exists; coverage of the provider\'s default fields cannot be checked here')
-    expect(fb).toHaveTextContent('anthropic:c-1: no active consent, so nothing is sent')
+    const summary = await cat.findByTestId('send-summary')
+    expect(summary).toHaveTextContent('Fields sent: unknown')
+    expect(summary).not.toHaveTextContent(/active consent covers/)
+    expect(cat.queryByTestId('effective-fields')).toBeNull()
+    expect(cat.queryByTestId('fallback-check')).toBeNull()
   })
 
-  it('checks each fallback route against its own consent for the fields ticked', async () => {
+  it('shows the API-reported fields for the main route and each fallback, checked against each consent', async () => {
     installApi(
       routes({
-        'GET /api/v1/decision-tasks/categorisation': ok(task({ enabled: true, provider: 'openrouter', model: 'm-1', fields: ['description', 'amount'], fallback: ['openai:gpt-x'] })),
-        'GET /api/v1/decision-consents': ok({ items: [consent(), consent({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC03', provider: 'openai', fields: ['description'] })], next_cursor: null }),
+        'GET /api/v1/decision-tasks/categorisation': ok(
+          task({
+            enabled: true, provider: 'openrouter', model: 'm-1', fields: [], fallback: ['openai:gpt-x', 'anthropic:c-1'],
+            effective_fields: ['description', 'amount'],
+            effective_fields_by_route: [
+              { route: 'openrouter:m-1', fields: ['description', 'amount'] },
+              { route: 'openai:gpt-x', fields: ['description', 'amount', 'merchant_name'] },
+              { route: 'anthropic:c-1', fields: ['description'] },
+            ],
+          }),
+        ),
+        'GET /api/v1/decision-consents': ok({ items: [consent(), consent({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC03', provider: 'openai', fields: ['description', 'amount'] })], next_cursor: null }),
       }),
     )
     renderApp('/settings/decisions')
     const cat = await card('categorisation')
-    expect(await cat.findByTestId('fallback-check')).toHaveTextContent('openai:gpt-x: the active consent does not cover amount')
+    const fb = await cat.findByTestId('fallback-check')
+    expect(cat.getByTestId('effective-fields')).toHaveTextContent('description, amount')
     expect(cat.getByTestId('send-summary')).toHaveTextContent('The active consent covers description, amount.')
-    expect(cat.queryByTestId('no-fields-warning')).toBeNull()
+    expect(fb).toHaveTextContent('openai:gpt-x sends description, amount, merchant_name: the active consent does not cover merchant_name')
+    expect(fb).toHaveTextContent('anthropic:c-1 sends description: no active consent, so nothing is sent')
   })
 
   it('shows a stored provider that is not one of the four, and keeps it unless changed', async () => {
@@ -351,11 +361,13 @@ describe('decision settings page', () => {
     expect(await screen.findByTestId('consents-empty')).toHaveTextContent('nothing is sent to any provider')
   })
 
-  it('is reachable from the Account menu for administrators', async () => {
+  it('is reachable from the Settings screen, under the Account menu, for administrators', async () => {
     installApi(routes({ 'GET /api/v1/occurrences/summary': ok({ month: '2026-11', as_of: '2026-11-21', items: [], totals: [], freshness: { computed_at: '2026-11-21T10:00:00Z', occurrences_changed_at: null, bank: { available: false, note: '' } } }) }))
     renderApp('/month')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Account' }))
+    expect(screen.queryByRole('link', { name: 'Decision settings' })).toBeNull() // one place for it: under Settings
+    await user.click(await screen.findByRole('link', { name: 'Settings' }))
     await user.click(await screen.findByRole('link', { name: 'Decision settings' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Decision settings' })).toBeInTheDocument()
   })

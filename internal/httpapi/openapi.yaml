@@ -8900,6 +8900,27 @@ components:
               items:
                 type: string
               description: "Explicit fallback routes, provider:model entries tried in order only after an outage. Empty means no fallback; each needs its own consent and key. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "effective_fields":
+              type: array
+              readOnly: true
+              items:
+                type: string
+              description: "Read-only. The exact fields that would be sent on the task's main route, which is what the runner sends: the explicit fields or the provider's defaults for the task (TypeSafe is narrower), without duplicates, in the order description, amount, currency, booking_date, merchant_name, candidate_names; a generate task such as alerts never sends candidate_names, even when listed. See effective_fields_by_route for the fallbacks. Computed on every read and never stored; empty when no fields are set and no provider is chosen. A write that names it is refused as read-only (400)."
+            "effective_fields_by_route":
+              type: array
+              readOnly: true
+              items:
+                type: object
+                required: [route, fields]
+                properties:
+                  route:
+                    type: string
+                    description: "The route as provider:model."
+                  fields:
+                    type: array
+                    items:
+                      type: string
+              description: "Read-only. The fields each route would send: the main route first, then each fallback in order (a fallback sends its provider's defaults for the task). Computed with the same function the runner builds its requests with, on every read, never stored. effective_fields is the main route's list. Empty when no provider is chosen. A write that names it is refused as read-only (400)."
     DecisionProviderPatch:
       type: object
       description: "A merge patch of one decision provider: api_key (write-only), allowed_upstreams (openrouter only), null to remove a stored value, and optionally version. Read-only members are refused."

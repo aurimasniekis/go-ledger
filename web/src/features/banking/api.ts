@@ -16,7 +16,8 @@ export function useApplications(enabled = true) {
   return useQuery({
     queryKey: ['bank-applications'],
     enabled,
-    queryFn: () => apiFetch<{ items: BankApplication[] }>('/api/v1/bank-applications').then((r) => r.items),
+    // A disabled application is listed too, but cannot start a connection or list institutions: the connect flow offers enabled ones only.
+    queryFn: () => apiFetch<{ items: BankApplication[] }>('/api/v1/bank-applications').then((r) => r.items.filter((a) => a.enabled !== false)),
   })
 }
 

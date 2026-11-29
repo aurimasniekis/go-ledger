@@ -1,7 +1,7 @@
 // What the UI knows about each general settings group: titles, the members and how to edit them. The server owns the
 // values, sources, validation and access; this table only says how to present them (internal/httpapi/openapi.yaml lists
 // the same members, and the sensitive ones in x-ledger-sensitive-members).
-export type Kind = 'bool' | 'text' | 'url' | 'duration' | 'int' | 'enum' | 'zone' | 'pem' | 'secret' | 'secret-multiline'
+export type Kind = 'bool' | 'text' | 'url' | 'duration' | 'int' | 'enum' | 'zone' | 'pem' | 'list' | 'secret' | 'secret-multiline'
 
 export interface MemberDef {
   /** The member's name in the representation and in a merge patch (dotted names are flat). */
@@ -12,6 +12,8 @@ export interface MemberDef {
   /** A sensitive write: it asks for a recent sign-in (ADR-0066 point 19). */
   sensitive?: boolean
   options?: string[]
+  /** A single sign-on client credential: while password sign-in is off the server refuses a change (409 passwords_required_for_credential_change, ADR-0066 point 19a). */
+  credential?: boolean
 }
 
 export interface GroupDef {
@@ -25,6 +27,8 @@ export interface GroupDef {
   /** A caution shown above the form. */
   caution?: string
   members: MemberDef[]
+  /** The group takes part in the sign-in lock-out guard (ADR-0066 point 19a) and shows its guidance. */
+  signIn?: boolean
 }
 
 const DURATION = 'A duration with a unit, such as 30s, 15m or 6h.'
@@ -135,5 +139,70 @@ export const GROUPS: GroupDef[] = [
     members: [{ name: 'level', label: 'Log level', kind: 'enum', options: ['debug', 'info', 'warn', 'error'] }],
   },
 ]
+
+const COUNT = 'A whole number.'
+
+GROUPS.push(
+  {
+    name: 'auth',
+    prefix: 'auth.',
+    title: 'Sign-in and sessions',
+    grant: 'settings',
+    signIn: true,
+    summary: 'Password rules, session lifetimes, sign-in limits and required two-factor authentication.',
+    members: [
+      { name: 'password.enabled', label: 'Password sign-in', kind: 'bool', sensitive: true, hint: 'Turning it off is checked: single sign-on must be usable by you, or the save is refused so nobody is locked out.' },
+      { name: 'password.min_length', label: 'Shortest password', kind: 'int', sensitive: true, hint: COUNT },
+      { name: 'session.idle_timeout', label: 'Sign out after idle for', kind: 'duration', sensitive: true, hint: DURATION },
+      { name: 'session.absolute_timeout', label: 'Longest session', kind: 'duration', sensitive: true, hint: DURATION },
+      { name: 'session.reauth_window', label: 'How long a sign-in counts as recent', kind: 'duration', sensitive: true, hint: DURATION },
+      { name: 'sign_in.account_max_failures', label: 'Failed sign-ins per account', kind: 'int', sensitive: true, hint: COUNT },
+      { name: 'sign_in.address_max_failures', label: 'Failed sign-ins per address', kind: 'int', sensitive: true, hint: COUNT },
+      { name: 'sign_in.window', label: 'Window for counting failures', kind: 'duration', sensitive: true, hint: DURATION },
+      { name: 'sign_in.device_cookie_ttl', label: 'Remember a device for', kind: 'duration', sensitive: true, hint: DURATION },
+      { name: 'require_2fa', label: 'Require two-factor authentication', kind: 'bool', sensitive: true },
+    ],
+  },
+  {
+    name: 'oidc',
+    prefix: 'auth.oidc.',
+    title: 'Single sign-on (OIDC)',
+    grant: 'settings',
+    signIn: true,
+    summary: 'An optional OpenID Connect identity provider. The client secret is write-only.',
+    caution: 'These settings decide who can sign in. Changing them is checked and recorded; read the rotation steps below before changing the client credentials.',
+    members: [
+      { name: 'enabled', label: 'Single sign-on enabled', kind: 'bool', sensitive: true },
+      { name: 'name', label: 'Provider name shown on the sign-in page', kind: 'text', sensitive: true },
+      { name: 'issuer', label: 'Issuer address', kind: 'url', sensitive: true },
+      { name: 'client_id', label: 'Client ID', kind: 'text', sensitive: true, credential: true },
+      { name: 'client_secret', label: 'Client secret', kind: 'secret', sensitive: true, credential: true },
+      { name: 'redirect_url', label: 'Redirect URL', kind: 'url', sensitive: true, credential: true },
+      { name: 'scopes', label: 'Scopes', kind: 'list', sensitive: true, credential: true, hint: 'Separated by commas or spaces.' },
+      { name: 'require_2fa', label: 'Require two-factor authentication after single sign-on', kind: 'bool', sensitive: true },
+      { name: 'clock_skew', label: 'Allowed clock difference', kind: 'duration', sensitive: true, hint: DURATION },
+      { name: 'provisioning.enabled', label: 'Create an account for an unknown identity', kind: 'bool', sensitive: true, hint: 'A new identity gets a new read-only account. It does not give an existing administrator a way in.' },
+      { name: 'provisioning.role', label: 'Role of a new account', kind: 'text', sensitive: true },
+    ],
+  },
+  {
+    name: 'alerts',
+    prefix: 'alerts.',
+    title: 'Alerts',
+    grant: 'settings',
+    summary: 'When Ledger raises alerts for expiring consents and overdue commitments, and where a new alert is also sent.',
+    members: [
+      {
+        name: 'channels',
+        label: 'Also send new alerts to',
+        kind: 'list',
+        sensitive: true,
+        hint: 'Empty keeps alerts in the app: nothing leaves this machine. The only channel is pulse, which needs Pulse publishing; it sends the kind and the object, never the message or an amount.',
+      },
+      { name: 'consent_horizon_days', label: 'Warn about a consent ending within (days)', kind: 'int', hint: 'A whole number from 1 to 365.' },
+      { name: 'interval', label: 'Check for alerts every', kind: 'duration', hint: DURATION + ' From 1m to 24h.' },
+    ],
+  },
+)
 
 export const groupDef = (name: string) => GROUPS.find((g) => g.name === name)

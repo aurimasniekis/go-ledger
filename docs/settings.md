@@ -282,6 +282,16 @@ exists for the API (version 1 until first written), follows the rules above (mer
   for any secret; it is sealed with the key-encryption key, audited as `integration_secret.set` or
   `integration_secret.cleared` (owner type `decision_provider`, the provider, the secret name), and pinned by
   `LEDGER_DECISIONS_PROVIDERS_<NAME>_API_KEY` or its `*_FILE` key. The `*_file` keys stay deployment settings.
+- **`effective_fields`** and **`effective_fields_by_route`** (tasks only) are read-only and report exactly what the runner
+  would send, computed by the same function (`decisions.SentFields`): the configured `fields` or the provider's defaults
+  for the task (TypeSafe sends only `description`, `merchant_name` and `candidate_names`), without duplicates, in the order
+  description, amount, currency, booking_date, merchant_name, candidate_names, and without `candidate_names` for a generate
+  task such as `alerts` even when listed. `effective_fields` is the **main route's** list. `effective_fields_by_route` is
+  a list of `{route: "<provider>:<model>", fields: [...]}`, the main route first and then each fallback in order (a fallback
+  sends its provider's defaults). With no provider chosen both are empty (explicit `fields` still show in
+  `effective_fields`). The server computes them on every read and never stores them; a patch naming either is 400
+  `validation_failed` (read-only). `ledger decision-tasks get` shows `(computed)` as their source. A write whose
+  `provider` or a `fields` entry has leading or trailing whitespace is 400 `validation_failed` for that member.
 - **Audit.** A patch is audited as `decision_provider.updated` or `decision_task.updated` (`group`, `fields`: member names,
   never values); a reset is `settings.reset`.
 - **Live.** After a write commits the decision service is rebuilt from the new settings: the next question uses the new route,
@@ -307,7 +317,7 @@ front end of the objects above and of `/api/v1/decision-consents`; it adds no AP
   `secret_unreadable`, `provider_unavailable`) is shown as "Not in force" with the code and a plain note that no task runs until it is fixed.
 - **Tasks.** Every member shows its value and its source (default, stored here, file, environment, flag); a pinned member is disabled and says
   so. Each task states exactly what would be sent (fields, provider, model, fallback routes) against the active consent for that provider and
-  purpose, and says when no consent exists or the consent does not cover a field. With no fields ticked the provider's own default fields apply and the screen cannot list them, so it never says a consent "covers" them: it says that coverage cannot be checked here, asks for fields to be ticked, and warns when a task is on with none ticked. Fallback routes are each checked against the active consent for their own provider and the task (their keys are not checked). A stored provider outside the four is shown as "unavailable: <value>". The badge says "Settings applied" (not "In force": whether a task actually runs also depends on consent and key). `capability` is shown but not editable here (the task's own
+  purpose, and says when no consent exists or the consent does not cover a field. The fields shown come only from the server's read-only `effective_fields_by_route` (the main route first, then each fallback, each with the fields it sends), never from a list in the client; the screen does not guess provider defaults. When the server does not report them (an older server) the summary says "Fields sent: unknown" and that coverage was not checked. Each route is checked against the active consent for its own provider and the task (their keys are not checked). A stored provider outside the four is shown as "unavailable: <value>". The badge says "Settings applied" (not "In force": whether a task actually runs also depends on consent and key). `capability` is shown but not editable here (the task's own
   capability is the only valid value).
 - **Consent.** Active and revoked consents with exact fields, the person's recorded attestations (labelled as unverified statements),
   who granted or revoked and when. Granting shows the exact statement built from the chosen provider, purpose, fields and attestations

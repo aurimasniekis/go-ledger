@@ -69,7 +69,7 @@ describe('settings index', () => {
     renderApp('/admin/settings')
     const list = await screen.findByRole('list', { name: 'Settings groups' })
     const items = within(list).getAllByRole('listitem')
-    expect(items).toHaveLength(3) // auth is not part of this screen
+    expect(items).toHaveLength(4) // auth is part of it now (S12)
     expect(within(items[1]!).getByText('Not applied')).toBeInTheDocument()
     expect(within(items[1]!).getByText('adapter_rebuild_failed')).toBeInTheDocument()
     expect(within(items[1]!).getByText('Some values pinned')).toBeInTheDocument()

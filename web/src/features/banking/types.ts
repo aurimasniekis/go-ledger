@@ -79,6 +79,8 @@ export interface BankConnection {
 export interface BankApplication {
   provider: string
   name: string
+  /** The list also holds disabled applications (ADR-0066 point 8): they cannot start a connection. Absent in older fixtures: enabled. */
+  enabled?: boolean
   mode: 'app' | 'developer'
   environment: 'production' | 'sandbox'
   account_access: 'all' | 'linked_only'

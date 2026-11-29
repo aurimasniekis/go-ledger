@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { Notice } from '@/components/notice'
 import { LoadingState } from '@/components/state-panels'
 import { holds, useMe } from '@/lib/auth'
@@ -32,6 +33,9 @@ function Content({ canWrite }: { canWrite: boolean }) {
   return (
     <section className="space-y-6" aria-labelledby="decision-settings-title">
       <div className="space-y-2">
+        <nav aria-label="Breadcrumb" className="text-sm">
+          <Link to="/admin/settings" className="underline">Settings</Link>
+        </nav>
         <h1 id="decision-settings-title" className="text-xl font-semibold">
           Decision settings
         </h1>

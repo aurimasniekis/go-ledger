@@ -18,7 +18,7 @@ export function SettingsIndexPage() {
       <h1 id="settings-title" className="text-2xl font-semibold">Settings</h1>
       <p className="text-sm text-muted-foreground">
         Runtime settings are stored in Ledger and apply without a restart. A value set by a flag, the environment, a .env file or the YAML file is
-        <em> pinned</em>: it wins over a stored value and cannot be changed here. Authentication, single sign-on and alert settings are not part of this screen.
+        <em> pinned</em>: it wins over a stored value and cannot be changed here.
       </p>
       <QueryState query={q} label="settings">
         {(items) => {
@@ -50,6 +50,24 @@ export function SettingsIndexPage() {
           )
         }}
       </QueryState>
+      <ul className="grid gap-3 sm:grid-cols-2" aria-label="More settings screens">
+        {holds(me.data?.grants, 'connections:read') && (
+          <li className="space-y-1 rounded-md border border-border bg-surface p-3">
+            <h2 className="text-lg font-semibold">
+              <Link to="/admin/bank-applications" className="underline">Bank applications</Link>
+            </h2>
+            <p className="text-sm text-muted-foreground">The Enable Banking applications and their write-only private keys.</p>
+          </li>
+        )}
+        {holds(me.data?.grants, 'integrations:read') && (
+          <li className="space-y-1 rounded-md border border-border bg-surface p-3">
+            <h2 className="text-lg font-semibold">
+              <Link to="/settings/decisions" className="underline">Decision settings</Link>
+            </h2>
+            <p className="text-sm text-muted-foreground">Providers, tasks and consents for optional model suggestions.</p>
+          </li>
+        )}
+      </ul>
       {canDeployment && (
         <p className="text-sm">
           <Link to="/admin/settings/deployment" className="underline">Deployment settings</Link> (read-only): the database path, listeners and other keys that only the configuration can change.

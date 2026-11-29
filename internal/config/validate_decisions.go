@@ -98,6 +98,14 @@ func (d Decisions) validate(bad func(key, msg string)) {
 		if c.Retries < 0 || c.Retries > decisions.MaxRetries {
 			bad(key+".retries", "must be from 0 to 2 (decision D13)")
 		}
+		if c.Provider != strings.TrimSpace(c.Provider) {
+			bad(key+".provider", "must not have leading or trailing whitespace")
+		}
+		for _, f := range c.Fields {
+			if f != strings.TrimSpace(f) {
+				bad(key+".fields", fmt.Sprintf("entry %q must not have leading or trailing whitespace", f))
+			}
+		}
 		if c.Enabled && strings.TrimSpace(c.Provider) == "" {
 			bad(key+".provider", "is required when the task is enabled: openrouter, openai, anthropic or typesafe")
 		}

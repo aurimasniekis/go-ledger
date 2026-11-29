@@ -127,7 +127,7 @@ export function AccountMenu() {
     holds(grants, 'users:read') && { to: '/admin/roles', label: 'Roles' },
     holds(grants, 'tokens:read') && { to: '/admin/tokens', label: 'All API tokens' },
     (holds(grants, 'settings:read') || holds(grants, 'integrations:read')) && { to: '/admin/settings', label: 'Settings' },
-    holds(grants, 'integrations:read') && { to: '/settings/decisions', label: 'Decision settings' },
+    holds(grants, 'rules:read') && { to: '/admin/rules', label: 'Matching rules' },
   ].filter((x): x is { to: string; label: string } => !!x)
 
   return (
@@ -181,6 +181,11 @@ export function AccountMenu() {
             {holds(grants, 'rates:read') && (
               <Group label="Reference">
                 <li><Link to="/rates" className={link}>Exchange rates</Link></li>
+              </Group>
+            )}
+            {holds(grants, 'connections:read') && (
+              <Group label="Banking">
+                <li><Link to="/admin/bank-applications" className={link}>Bank applications</Link></li>
               </Group>
             )}
             {admin.length > 0 && (
