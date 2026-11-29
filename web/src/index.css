@@ -199,6 +199,12 @@ body {
   font-family: var(--font-sans);
 }
 
+/* A fieldset's default min-width is its content's, so a long label inside one pushes the page wider than a 320 px
+   screen at 200% text. Let it shrink to its container; the text inside wraps (ADR-0085). */
+fieldset {
+  min-width: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

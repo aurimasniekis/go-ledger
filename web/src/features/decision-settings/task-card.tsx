@@ -61,7 +61,7 @@ export function SendSummary({ task, s, consents }: { task: TaskName; s: Decision
   const active = consents && activeConsent(consents, provider, task)
   const missing = active ? main.fields.filter((f) => !active.fields.includes(f)) : []
   return (
-    <div data-testid="send-summary" className="space-y-1">
+    <div data-testid="send-summary" className="space-y-1 [overflow-wrap:anywhere]">
       <p>
         When on, each request for this task sends <span className="font-medium" data-testid="effective-fields">{fieldList(main.fields)}</span> to{' '}
         <span className="font-medium font-mono">{main.route}</span>, as reported by the server. Never sent: account numbers, counterparty names, balances.
@@ -139,7 +139,7 @@ function TaskForm({ task, s, canWrite, patch, reset }: { task: TaskName; s: Deci
           </label>
         )}
       </Field>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
         <Field label="Provider" name="provider" error={errs.provider} hint={pinHint('provider', '')}>
           {(p) => (
             <Select {...p} disabled={off('provider')} value={v.provider} onChange={(e) => setV({ ...v, provider: e.target.value })}>
@@ -195,7 +195,7 @@ function TaskForm({ task, s, canWrite, patch, reset }: { task: TaskName; s: Deci
               checked={v.fields.includes(f.name)}
               onChange={(e) => setV({ ...v, fields: e.target.checked ? [...v.fields, f.name] : v.fields.filter((x) => x !== f.name) })}
             />
-            <span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
               <span className="font-mono">{f.name}</span>: {f.what}
             </span>
           </label>
@@ -263,8 +263,8 @@ export function TaskCard({ task, canWrite, consents }: { task: TaskName; canWrit
           <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[max-content_1fr_auto]">
             {(['enabled', 'provider', 'model', 'timeout', 'monthly_requests', 'retries', 'auto_apply', ...(task === 'categorisation' ? (['auto_apply_min_confidence'] as const) : []), 'fields', 'fallback', 'capability'] as const).map((m) => (
               <div key={m} className="contents">
-                <dt className="font-mono text-xs">{m}</dt>
-                <dd className="text-xs">{(() => {
+                <dt className="font-mono text-xs [overflow-wrap:anywhere]">{m}</dt>
+                <dd className="text-xs [overflow-wrap:anywhere]">{(() => {
                   const x = s[m]
                   if (m === 'auto_apply_min_confidence' && (x === '' || x == null)) return '0.90 (default)'
                   return Array.isArray(x) ? (x.length ? x.join(', ') : 'none') : x === '' ? 'not set' : x === undefined ? '0.90 (default)' : String(x)

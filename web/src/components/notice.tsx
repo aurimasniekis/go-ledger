@@ -26,7 +26,7 @@ export function Notice({
       className={cn('flex items-start gap-2 rounded-md border-2 border-warning bg-warning-bg p-3 text-sm text-warning', className)}
     >
       <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-      <span>{children}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
     </p>
   )
 }

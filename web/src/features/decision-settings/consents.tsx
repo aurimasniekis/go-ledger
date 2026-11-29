@@ -107,7 +107,7 @@ function GrantForm({ onClose, onPending }: { onClose: () => void; onPending: (p:
         {SENDABLE_FIELDS.map((f) => (
           <label key={f.name} className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-0.5 size-4" checked={fields.includes(f.name)} onChange={(e) => setFields(e.target.checked ? [...fields, f.name] : fields.filter((x) => x !== f.name))} />
-            <span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
               <span className="font-mono">{f.name}</span>: {f.what}
             </span>
           </label>

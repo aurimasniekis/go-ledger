@@ -62,7 +62,7 @@ export function MerchantsPage() {
       </header>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-3">
-          <Field label="Find a merchant by name or alias" name="merchant-find" className="min-w-48 grow sm:max-w-xs">
+          <Field label="Find a merchant by name or alias" name="merchant-find" className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
             {(p) => <Input {...p} type="search" value={find} onChange={(e) => setFind(e.target.value)} />}
           </Field>
           <label className="flex items-center gap-2 pb-2 text-sm">

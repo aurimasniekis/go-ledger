@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 
 // The merchant screens (E3) in a real browser against the embedded UI, with the API stubbed in the browser: the list, one
 // record with its aliases, the merge preview that says a merge cannot be undone in place, and no sideways scrolling at 390 px.
@@ -70,5 +71,25 @@ for (const path of ['/merchants', '/merchants/m1']) {
     await expect(page.getByText('Lidl').first()).toBeVisible()
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow).toBeLessThanOrEqual(0)
+  })
+}
+
+// 320 px with 200% text, both themes: the merchant list and record, and the merge form with its Merge button.
+for (const theme of reflowThemes) {
+  test('at 320 px with 200% text nothing scrolls sideways, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    await page.goto('/merchants')
+    await expect(page.getByText('Lidl').first()).toBeVisible()
+    await expectNoSideways(page, 'merchants')
+    await page.goto('/merchants/m1')
+    await expect(page.getByRole('list', { name: 'aliases' })).toContainText('Lidl Vilnius supermarket')
+    await expectNoSideways(page, 'merchant')
+    await page.getByRole('button', { name: 'Merge another merchant into this one' }).click()
+    const dlg = page.getByRole('dialog')
+    await dlg.getByLabel('Merchant to merge into this one').selectOption('m2')
+    await dlg.getByLabel('I understand this merge cannot be undone in place.').check()
+    await expect(dlg.getByRole('button', { name: 'Merge', exact: true })).toBeEnabled()
+    await expectNoSideways(page, 'merge form')
   })
 }

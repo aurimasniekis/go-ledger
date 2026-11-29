@@ -116,7 +116,7 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
   const slice = q.data?.slice ?? null
   const bucketChoice =
     canReadOrganisation && (buckets.items.length > 0 || bucket) && (
-      <Field label="Show only one bucket (a slice of the outlook)" name="outlook-bucket" className="min-w-48 max-w-xs">
+      <Field label="Show only one bucket (a slice of the outlook)" name="outlook-bucket" className="min-w-[min(12rem,100%)] max-w-xs">
         {(p) => (
           <Select {...p} value={bucket ?? ''} onChange={(e) => void navigate({ to: '/outlook', search: search({ bucket: e.target.value || undefined }) })}>
             <option value="">Everything (no slice)</option>
