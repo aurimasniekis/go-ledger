@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 import { A11Y_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
@@ -13,20 +13,22 @@ test.use({ baseURL: `http://127.0.0.1:${A11Y_LEDGER_PORT}`, timezoneId: 'UTC' })
 test.describe.configure({ mode: 'default' })
 
 const d = journeyDates()
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
+// WCAG tags plus axe's best-practice rules (landmark-one-main, region, page-has-heading-one, ...): both are enforced.
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
 
 // The signed-in screens of the core journey: monthly view, outlook, payment matches, commitments, bank connections,
 // settings (and the rules page, only scanned here).
-const screens: [string, string][] = [
-  ['monthly view', '/month?month=' + d.prevMonth],
-  ['outlook', '/outlook'],
-  ['payment matches', '/matches'],
-  ['commitments', '/commitments'],
-  ['new commitment', '/commitments/new'],
-  ['bank connections', '/connections'],
-  ['settings', '/admin/settings'],
-  ['deployment settings', '/admin/settings/deployment'],
-  ['rules', '/admin/rules'],
+// Each screen also names something only loaded data shows, so a skeleton, an error or an empty screen fails instead of passing axe.
+const screens: [string, string, (page: Page) => Locator][] = [
+  ['monthly view', '/month?month=' + d.prevMonth, (p) => p.getByRole('main').getByText('Rent').first()],
+  ['outlook', '/outlook', (p) => p.getByRole('main').getByTestId(/^account-/).first()],
+  ['payment matches', '/matches', (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first()],
+  ['commitments', '/commitments', (p) => p.getByRole('main').getByText('Rent').first()],
+  ['new commitment', '/commitments/new', (p) => p.getByRole('main').getByRole('button').first()],
+  ['bank connections', '/connections', (p) => p.getByRole('article', { name: 'Example Bank' })],
+  ['settings', '/admin/settings', (p) => p.getByRole('main').getByRole('link').first()],
+  ['deployment settings', '/admin/settings/deployment', (p) => p.getByRole('main').getByRole('table').first()],
+  ['rules', '/admin/rules', (p) => p.getByRole('heading', { name: 'No rules yet' })],
 ]
 
 const modes: { name: string; theme: 'light' | 'dark'; reducedMotion?: boolean; viewport: { width: number; height: number } }[] = [
@@ -59,6 +61,17 @@ async function noHorizontalScroll(page: Page, label: string) {
 
 async function setUp(page: Page, theme: 'light' | 'dark') {
   await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+}
+
+// Reduced motion is Playwright's emulation of the OS setting: check the media query matches and nothing animates.
+// (Whether the app honours it everywhere stays a manual check; axe has no motion rule.)
+async function checkMotion(page: Page, reduced: boolean, label: string) {
+  const state = await page.evaluate(() => ({
+    reduce: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    running: document.getAnimations().filter((a) => a.playState === 'running' && (a.effect?.getComputedTiming().iterations ?? 1) === Infinity).length,
+  }))
+  expect.soft(state.reduce, label + ': prefers-reduced-motion matches').toBe(reduced)
+  if (reduced) expect.soft(state.running, label + ': infinite animations still running').toBe(0)
 }
 
 test.describe('setup', () => {
@@ -105,6 +118,7 @@ for (const mode of modes) {
       await page.goto('/sign-in')
       await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
       await expect(page.locator('html')).toHaveAttribute('data-theme', mode.theme)
+      await checkMotion(page, !!mode.reducedMotion, 'sign-in, ' + mode.name)
       await audit(page, 'sign-in, ' + mode.name)
       if (mode.viewport.width <= 640) await noHorizontalScroll(page, 'sign-in, ' + mode.name)
     })
@@ -117,7 +131,7 @@ for (const mode of modes) {
       await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
       await page.getByRole('button', { name: 'Sign in' }).click()
       await expect(page).toHaveURL(/\/month/)
-      for (const [name, path] of screens) {
+      for (const [name, path, data] of screens) {
         await test.step(name, async () => {
           await page.goto(path)
           await expect(page.getByRole('main')).toBeVisible()
@@ -125,6 +139,8 @@ for (const mode of modes) {
           await expect(page.locator('html')).toHaveAttribute('data-theme', mode.theme)
           // Let the page's queries settle: a skeleton or a loading line is not the screen to audit.
           await page.waitForLoadState('networkidle')
+          await expect(data(page), name + ': the screen holds its data').toBeVisible()
+          await checkMotion(page, !!mode.reducedMotion, name + ', ' + mode.name)
           await audit(page, name + ', ' + mode.name)
           if (mode.viewport.width <= 640) await noHorizontalScroll(page, name + ', ' + mode.name)
         })

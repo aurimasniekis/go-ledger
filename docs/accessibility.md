@@ -4,13 +4,16 @@ Target: WCAG 2.2 level AA for the core journey. This page records what is checke
 
 ## Automated checks (run in CI)
 
-`web/e2e/accessibility.spec.ts` runs axe-core (`@axe-core/playwright`, tags wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa) in Chromium against the real binary with its embedded UI and a simulated bank (nothing is stubbed, nothing reaches a live bank). It runs with `make e2e`, which the `e2e` job in `.github/workflows/ci.yml` already runs. There is no allow-list: any violation fails the test.
+`web/e2e/accessibility.spec.ts` runs axe-core (`@axe-core/playwright`; tags wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa **and** best-practice, so landmark, region and heading rules run too) in Chromium against the real binary with its embedded UI and a simulated bank (nothing is stubbed, nothing reaches a live bank). It runs with `make e2e`, which the `e2e` job in `.github/workflows/ci.yml` already runs. There is no allow-list: any violation fails the test.
 
-Screens: sign-in; monthly view; outlook; payment matches; commitments; new commitment; bank connections; settings index; deployment settings; rules list (axe only, its internals belong to X2e). Before the scans the spec connects the simulated bank, imports, records two commitments and runs matching, so the screens hold data.
+Screens: sign-in; monthly view; outlook; payment matches; commitments; new commitment; bank connections; settings index; deployment settings; rules list (axe only, its internals belong to X2e). Before the scans the spec connects the simulated bank, imports, records two commitments and runs matching. Each screen is then required to show something only loaded data shows (for example the Rent commitment, an account on the outlook, a match card for Server hosting, the Example Bank connection) before it is audited, so a skeleton, error or empty screen fails instead of passing axe.
 
-Modes (each screen in each): light; dark; reduced motion (light and dark); 320 CSS px (light and dark); 200% zoom, run as a 640 CSS px viewport, the width of a 1280 px window at 200% (light and dark). At 320 and 640 px the spec also fails on horizontal page scroll (WCAG 1.4.10).
+Modes (each screen in each): light; dark; reduced motion (light and dark); 320 CSS px (light and dark); "200% zoom" (light and dark). At 320 and 640 px the spec also fails on horizontal page scroll (WCAG 1.4.10), measured on the document only: content inside its own scrolling region (a wide table) is not checked for reachability, which 1.4.10 allows for tables.
 
-Last run (local, 2026-11-29): 17 tests, 17 passed: 9 screens x 8 modes plus the sign-in screen in 8 modes, zero axe violations.
+- **Reduced motion is emulation only.** Playwright sets the media query; the spec asserts it matches and that no infinite animation runs, but axe has no motion rule, so these runs add no axe detection over light and dark. Checklist item 4 stays manual.
+- **"200% zoom" is not a real zoom.** It is a 640 CSS px viewport (the width of a 1280 px window at 200%), with no device-pixel-ratio change and no text scaling. 200% text-only resize and 400% zoom (320 px) are covered only by the 320 px runs.
+
+Results: see [accessibility-verification.md](accessibility-verification.md).
 
 ### Found and fixed while writing the checks
 
@@ -21,7 +24,8 @@ Last run (local, 2026-11-29): 17 tests, 17 passed: 9 screens x 8 modes plus the 
 
 ### What axe cannot tell
 
-axe finds a minority of WCAG problems. It does not judge reading order, focus order, meaningful link and button names in context, error-message clarity, whether live regions announce at the right time, or colour contrast over images and gradients. Contrast of design tokens is separately unit-tested (`web/src/lib/contrast.test.ts`). Only Chromium runs; Firefox and Safari are not covered. Screens reached only in other states (error, offline, empty, dialogs, the account and admin pages not listed above) are not scanned.
+axe finds a minority of WCAG problems. It does not judge reading order, focus order, meaningful link and button names in context, error-message clarity, whether live regions announce at the right time, or colour contrast over images and gradients. Contrast of design tokens is separately unit-tested (`web/src/lib/contrast.test.ts`). Only Chromium runs; Firefox and Safari are not covered. 
+Not scanned at all (named gaps): the connect-a-bank dialog and dialogs generally; error, offline, stale and empty states; the account, TOTP and API token pages; other admin pages (the rules internals, beyond the list); the suggestions page; and the focus-visible styling of the focusable scroll regions (`tabIndex=0` adds a tab stop at every width: confirm a visible focus ring by eye, axe does not judge it).
 
 ## Manual checks
 
