@@ -571,7 +571,7 @@ func routeOfTool(routes map[string]httpapi.Route, tl mcpserver.Tool) (httpapi.Ro
 		}
 		match := true
 		for i := range have {
-			if have[i] != want[i] && !(strings.HasPrefix(have[i], "{") && !strings.HasPrefix(want[i], "{")) {
+			if have[i] != want[i] && (!strings.HasPrefix(have[i], "{") || strings.HasPrefix(want[i], "{")) {
 				match = false
 			}
 		}
