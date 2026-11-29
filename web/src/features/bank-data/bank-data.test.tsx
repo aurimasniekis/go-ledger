@@ -58,6 +58,19 @@ describe('accounts', () => {
     expect(one).toHaveTextContent(/1 124\.19/)
   })
 
+  it('shows an alert with a retry when a later page of accounts fails, and does not claim all are fresh', async () => {
+    const user = userEvent.setup()
+    let fail2 = true
+    start('/accounts', {
+      'GET /api/v1/bank-accounts': (r) => (r.query.get('cursor') === 'c1' ? (fail2 ? fail(500, 'internal', 'down') : ok({ items: [account(ACC2)], next_cursor: null })) : ok({ items: [account(ACC1)], next_cursor: 'c1' })),
+    })
+    expect(await screen.findByRole('alert', {}, T)).toHaveTextContent(/Could not load the rest of the accounts/)
+    expect(screen.queryByText(/Loading more accounts/)).toBeNull()
+    fail2 = false
+    await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2))
+  })
+
   it('says so when nothing is imported', async () => {
     start('/accounts', { 'GET /api/v1/bank-accounts': ok({ items: [], next_cursor: null }) })
     expect(await screen.findByRole('heading', { name: 'No accounts imported yet' }, T)).toBeInTheDocument()
@@ -142,6 +155,19 @@ describe('transactions', () => {
     await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(4))
     expect(screen.getByText(/3 transactions loaded; that is all of them/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Load more transactions' })).toBeNull()
+    // Focus lands on the first new row's link, not on the page body.
+    expect(document.activeElement?.closest('tr')).toBe(within(table).getAllByRole('row')[3])
+  })
+
+  it('names an account filter that has not loaded instead of showing "All accounts"', async () => {
+    start('/transactions?account=ACCX', {
+      'GET /api/v1/bank-accounts': fail(500, 'internal', 'down'),
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+    })
+    await screen.findByRole('table', { name: /Bank transactions/ }, T)
+    const select = screen.getByRole('combobox', { name: 'Account' }) as HTMLSelectElement
+    expect(select.selectedOptions[0]).toHaveTextContent('Account ACCX (not loaded)')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('one account (not loaded)')
   })
 
   it('is operable from the keyboard: a filter changes with the arrow keys and the detail link opens with Enter', async () => {
@@ -197,7 +223,7 @@ describe('transaction detail', () => {
     expect(prov).toHaveTextContent('2026-11-21 10:00 UTC')
     expect(screen.getByRole('region', { name: 'How current it is' })).toHaveTextContent('Yes')
     const match = screen.getByRole('region', { name: 'Matching and merchant' })
-    expect(within(match).getByRole('list', { name: /Payment matches of this transaction/ })).toHaveTextContent('confirmed')
+    expect(within(match).getByRole('list', { name: /Payment matches of this transaction/ })).toHaveTextContent('Confirmed')
     expect(within(match).getByRole('link', { name: 'Review payment matches' })).toHaveAttribute('href', '/matches')
     expect(within(match).getByRole('button', { name: /Merchant of Landlord Ltd/ })).toBeInTheDocument()
   })
@@ -219,5 +245,11 @@ describe('navigation', () => {
     start('/accounts')
     expect(await screen.findByRole('link', { name: 'Accounts' }, T)).toHaveAttribute('href', '/accounts')
     expect(await screen.findByRole('link', { name: 'All transactions' })).toHaveAttribute('href', '/transactions')
+  })
+
+  it('keeps Accounts the current primary link on the transactions screens', async () => {
+    start('/transactions', { 'GET /api/v1/transactions': txRoute([tx('t1')]) })
+    const primary = await screen.findByRole('navigation', { name: 'Primary' }, T)
+    expect(await within(primary).findByRole('link', { name: 'Accounts' }, T)).toHaveAttribute('aria-current', 'page')
   })
 })

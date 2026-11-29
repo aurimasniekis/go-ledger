@@ -7,7 +7,7 @@ import { MerchantDisclosure } from '@/features/merchants/transaction-merchant'
 import { useBankAccounts, useTransaction } from './api'
 import { accountTitle } from './accounts-page'
 import { FreshnessBadge, freshnessNote } from './freshness'
-import { BankText, MATCH_HIDDEN, MatchCell, TEXT_HIDDEN, TransactionBadges } from './transactions-page'
+import { BankText, bookingLabel, MATCH_HIDDEN, MatchCell, matchStateLabel, TEXT_HIDDEN, TransactionBadges } from './transactions-page'
 
 function Item({ term, children }: { term: string; children: ReactNode }) {
   return (
@@ -44,7 +44,7 @@ export function TransactionDetailPage({ id }: { id: string }) {
                   <Item term="Booking date">{t.booking_date ? <DateText value={t.booking_date} /> : '—'}</Item>
                   <Item term="Value date">{t.value_date ? <DateText value={t.value_date} /> : '—'}</Item>
                   <Item term="Transaction date">{t.transaction_date ? <DateText value={t.transaction_date} /> : '—'}</Item>
-                  <Item term="Bank's status">{t.booking_status} (<Mono>{t.provider_status || 'none'}</Mono>)</Item>
+                  <Item term="Bank's status">{bookingLabel(t)} (<Mono>{t.provider_status || 'none'}</Mono>)</Item>
                   <Item term="Counts for payment matching">{t.countable ? 'Yes' : 'No: only a booked, still reported, not replaced transaction can be confirmed as a payment.'}</Item>
                   {t.superseded_by && <Item term="Replaced by"><Link to="/transactions/$id" params={{ id: t.superseded_by }} className="underline underline-offset-4">the booked entry</Link></Item>}
                 </dl>
@@ -94,7 +94,7 @@ export function TransactionDetailPage({ id }: { id: string }) {
                   <ul aria-label="Payment matches of this transaction" className="space-y-1 text-sm">
                     {t.matches.map((m) => (
                       <li key={m.id} className="flex flex-wrap items-baseline gap-x-2">
-                        <span>{m.state}</span>
+                        <span>{matchStateLabel(m.state)}</span>
                         <Amount amount={m.amount.amount} currency={m.amount.currency} className="tabular-nums" />
                         <span className="text-xs text-muted-foreground">occurrence <Mono>{m.occurrence_id}</Mono></span>
                       </li>

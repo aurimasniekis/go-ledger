@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Amount, DateText, InstantText } from '@/components/formatted'
@@ -12,6 +13,15 @@ import { AccountCard, accountTitle, NOT_SPENDABLE } from './accounts-page'
 export function AccountDetailPage({ id }: { id: string }) {
   const account = useBankAccount(id)
   const history = useBalanceHistory(id)
+  // Load more keeps focus: the button stays focusable (aria-disabled) while loading, and focus moves to the count line once new rows are in.
+  const status = useRef<HTMLParagraphElement>(null)
+  const focusFrom = useRef<number | null>(null)
+  const loaded = history.data?.length ?? 0
+  useEffect(() => {
+    if (focusFrom.current === null || loaded <= focusFrom.current) return
+    focusFrom.current = null
+    status.current?.focus()
+  }, [loaded])
   return (
     <section className="space-y-4">
       <p className="text-sm"><Link to="/accounts" className="underline underline-offset-4">← All accounts</Link></p>
@@ -52,8 +62,20 @@ export function AccountDetailPage({ id }: { id: string }) {
                   </tbody>
                 </table>
               </div>
+              <p ref={status} tabIndex={-1} role="status" className="text-xs text-muted-foreground">
+                {items.length} snapshot{items.length === 1 ? '' : 's'} loaded{history.hasNextPage ? '; more are available' : '; that is all of them'}.
+              </p>
               {history.hasNextPage && (
-                <Button variant="outline" className="h-auto min-h-9 whitespace-normal" disabled={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()}>
+                <Button
+                  variant="outline"
+                  className="h-auto min-h-9 whitespace-normal"
+                  aria-disabled={history.isFetchingNextPage}
+                  onClick={() => {
+                    if (history.isFetchingNextPage) return
+                    focusFrom.current = items.length
+                    void history.fetchNextPage()
+                  }}
+                >
                   {history.isFetchingNextPage ? 'Loading…' : 'Load more snapshots'}
                 </Button>
               )}

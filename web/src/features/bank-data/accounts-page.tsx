@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { Link } from '@tanstack/react-router'
+import { Button } from '@/components/ui/button'
 import { Amount, DateText, InstantText } from '@/components/formatted'
 import { EmptyState } from '@/components/state-panels'
 import { QueryState } from '@/components/query-state'
@@ -122,7 +123,13 @@ export function AccountsPage() {
                   <li key={a.id}><AccountCard a={a} /></li>
                 ))}
               </ul>
-              {list.hasNextPage && <p role="status" className="text-sm text-muted-foreground">Loading more accounts…</p>}
+              {list.hasNextPage && !list.isFetchNextPageError && <p role="status" className="text-sm text-muted-foreground">Loading more accounts…</p>}
+              {list.isFetchNextPageError && (
+                <div role="alert" className="space-y-2 text-sm">
+                  <p>Could not load the rest of the accounts. The ones above are unchanged, but others may exist.</p>
+                  <Button variant="outline" size="sm" onClick={() => void list.fetchNextPage()}>Try again</Button>
+                </div>
+              )}
             </>
           )
         }

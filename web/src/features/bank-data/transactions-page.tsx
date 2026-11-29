@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Ban, CircleCheck, CircleHelp, Clock, EyeOff, Link2, Replace } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,17 @@ import type { BankAccountEntry, BankTransaction, TxMatchState, TxSearch } from '
 export const TEXT_HIDDEN = 'Hidden: needs banking:read'
 export const MATCH_HIDDEN = 'Hidden: needs commitments:read'
 
+/** The words for a booking status, the same in the list badges and on the detail page. */
+export function bookingLabel(t: Pick<BankTransaction, 'booking_status' | 'provider_status'>): string {
+  return t.booking_status === 'pending' ? 'Pending' : t.booking_status === 'booked' ? 'Booked' : t.booking_status === 'cancelled' ? 'Cancelled' : `Status: ${t.provider_status || 'other'}`
+}
+
+/** The words for a payment match's state ("confirmed" becomes "Confirmed"); an unknown state keeps the server's word, spaced. */
+export function matchStateLabel(state: string): string {
+  const s = state.replace(/_/g, ' ')
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
 export function Tag({ icon: Icon, children, className }: { icon: typeof Clock; children: ReactNode; className?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-1 rounded-sm border border-border-control px-1.5 py-0.5 text-xs font-medium', className)}>
@@ -41,13 +52,13 @@ export function TransactionBadges({ t }: { t: BankTransaction }) {
   return (
     <span className="flex flex-wrap gap-1">
       {t.booking_status === 'pending' ? (
-        <Tag icon={Clock}>Pending</Tag>
+        <Tag icon={Clock}>{bookingLabel(t)}</Tag>
       ) : t.booking_status === 'booked' ? (
-        <Tag icon={CircleCheck}>Booked</Tag>
+        <Tag icon={CircleCheck}>{bookingLabel(t)}</Tag>
       ) : t.booking_status === 'cancelled' ? (
-        <Tag icon={Ban}>Cancelled</Tag>
+        <Tag icon={Ban}>{bookingLabel(t)}</Tag>
       ) : (
-        <Tag icon={CircleHelp}>Status: {t.provider_status || 'other'}</Tag>
+        <Tag icon={CircleHelp}>{bookingLabel(t)}</Tag>
       )}
       {!t.freshness.reported && <Tag icon={EyeOff}>No longer reported</Tag>}
       {t.superseded_by && <Tag icon={Replace}>Replaced by a booked entry</Tag>}
@@ -103,6 +114,8 @@ function SearchFilters({ s, accounts, canMatch, set, count }: { s: TxSearch; acc
         {(p) => (
           <Select {...p} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
             <option value="">All accounts</option>
+            {/* A filter the list applies must show: an account not (yet) loaded, or unknown, still names itself. */}
+            {s.account && !accounts.some((a) => a.id === s.account) && <option value={s.account}>Account {s.account} (not loaded)</option>}
             {accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
           </Select>
         )}
@@ -162,7 +175,7 @@ function Row({ t, account }: { t: BankTransaction; account?: BankAccountEntry })
   const label = t.bank_text_redacted ? `Transaction of ${t.date}` : t.counterparty || t.description || `Transaction of ${t.date}`
   const stale = t.freshness.state !== 'fresh'
   return (
-    <tr role="row" data-transaction-id={t.id} data-booking-status={t.booking_status} className="border-t border-border max-md:block max-md:rounded-md max-md:border max-md:p-3">
+    <tr role="row" aria-label={`${label}, ${t.date}`} data-transaction-id={t.id} data-booking-status={t.booking_status} className="border-t border-border max-md:block max-md:rounded-md max-md:border max-md:p-3">
       <th role="rowheader" scope="row" data-label="Date" className={cn(cell, 'font-normal')}><DateText value={t.date} /></th>
       <td role="cell" data-label="Bank text" className={cell}>
         <span className="block space-y-1">
@@ -191,16 +204,19 @@ function Row({ t, account }: { t: BankTransaction; account?: BankAccountEntry })
 }
 
 /** Accounts in scope that are not fresh, so a stale list is never mistaken for a current one. */
-function FreshnessSummary({ accounts, scope }: { accounts: BankAccountEntry[]; scope?: string }) {
+function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccountEntry[]; scope?: string; complete: boolean }) {
   const inScope = scope ? accounts.filter((a) => a.id === scope) : accounts
   const notFresh = inScope.filter((a) => a.freshness.state !== 'fresh' || a.no_longer_reported)
   if (inScope.length === 0) return null
   if (notFresh.length === 0) {
-    return <p role="status" className="text-xs text-muted-foreground">{inScope.length === 1 ? 'This account is' : `All ${inScope.length} accounts are`} fresh: the transactions are as of the last successful import of each.</p>
+    // "All fresh" is only claimed for a complete set of accounts: an unloaded or failed page may hold a stale one.
+    if (!complete && !scope) return <p className="text-xs text-muted-foreground">The {inScope.length} accounts loaded so far are fresh; more accounts have not loaded, so this is not yet a statement about all of them.</p>
+    return <p className="text-xs text-muted-foreground">{inScope.length === 1 ? 'This account is' : `All ${inScope.length} accounts are`} fresh: the transactions are as of the last successful import of each.</p>
   }
   return (
-    <div role="status" data-testid="freshness-summary" className="space-y-1 rounded-md border border-border-control bg-surface p-3 text-sm">
+    <div role="region" aria-label="Data freshness" data-testid="freshness-summary" className="space-y-1 rounded-md border border-border-control bg-surface p-3 text-sm">
       <p className="font-medium">Some of this data may be out of date. Transactions are only as current as their account's last successful import.</p>
+      {!complete && !scope && <p className="text-xs text-muted-foreground">More accounts have not loaded yet; others may be out of date too.</p>}
       <ul className="space-y-1">
         {notFresh.map((a) => (
           <li key={a.id} className="flex flex-wrap items-center gap-2">
@@ -225,17 +241,27 @@ export function TransactionsPage({ search }: { search: TxSearch }) {
   const byId = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a])), [accounts.data])
   const filtersActive = Object.values(search).filter(Boolean).length
   const set = (n: TxSearch) => void navigate({ to: '/transactions', search: n, replace: true })
+  // Load more keeps focus: the button stays focusable (aria-disabled) while loading, and focus moves to the first new row's link.
+  const tbody = useRef<HTMLTableSectionElement>(null)
+  const focusFrom = useRef<number | null>(null)
+  const loaded = list.data?.length ?? 0
+  useEffect(() => {
+    const from = focusFrom.current
+    if (from === null || loaded <= from) return
+    focusFrom.current = null
+    tbody.current?.querySelectorAll('tr')[from]?.querySelector('a')?.focus()
+  }, [loaded])
   const selected = search.account ? byId.get(search.account) : undefined
   return (
     <section className="space-y-4">
-      <h1 className="text-2xl font-semibold break-words">Transactions{selected ? `: ${accountTitle(selected)}` : ''}</h1>
+      <h1 className="text-2xl font-semibold break-words">Transactions{selected ? `: ${accountTitle(selected)}` : search.account ? ': one account (not loaded)' : ''}</h1>
       <p className="text-sm text-muted-foreground">
         Bank transactions exactly as the bank reported them: the source amount in the bank's own currency, never converted or added together. Matching to commitments is shown but never changed here.
       </p>
       <p className="text-sm"><Link to="/accounts" className="underline underline-offset-4">Accounts and balances</Link></p>
       <SearchFilters s={search} accounts={accounts.data ?? []} canMatch={canMatch} set={set} count={filtersActive} />
-      {accounts.isError && <p role="alert" className="text-sm">Could not load the accounts, so account names and freshness are missing below.</p>}
-      {accounts.data && <FreshnessSummary accounts={accounts.data} scope={search.account} />}
+      {accounts.isError && <p role="alert" className="text-sm">Could not load {accounts.data ? 'every one of the' : 'the'} accounts, so {accounts.data ? 'some' : ''} account names and freshness may be missing below.</p>}
+      {accounts.data && <FreshnessSummary accounts={accounts.data} scope={search.account} complete={!accounts.hasNextPage} />}
       <QueryState query={list} label="transactions">
         {(items) =>
           items.length === 0 ? (
@@ -261,13 +287,17 @@ export function TransactionsPage({ search }: { search: TxSearch }) {
                       <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Merchant</th>
                     </tr>
                   </thead>
-                  <tbody role="rowgroup" className="max-md:block max-md:space-y-2">
+                  <tbody ref={tbody} role="rowgroup" className="max-md:block max-md:space-y-2">
                     {items.map((t) => <Row key={t.id} t={t} account={byId.get(t.account_id)} />)}
                   </tbody>
                 </table>
               </div>
               {list.hasNextPage && (
-                <Button variant="outline" className="h-auto min-h-9 whitespace-normal" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                <Button variant="outline" className="h-auto min-h-9 whitespace-normal" aria-disabled={list.isFetchingNextPage} onClick={() => {
+                  if (list.isFetchingNextPage) return
+                  focusFrom.current = items.length
+                  void list.fetchNextPage()
+                }}>
                   {list.isFetchingNextPage ? 'Loading…' : 'Load more transactions'}
                 </Button>
               )}

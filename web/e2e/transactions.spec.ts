@@ -116,11 +116,14 @@ test('transactions: keyboard-only journey through the filters, load more and a d
   await expect(more).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(table).toContainText('SECOND PAGE')
+  // Focus is not lost: it lands on the first new row's link (the button is gone with the last page).
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('tr')?.getAttribute('data-transaction-id'))).toBe('t4')
   await axe(page, 'transactions, second page')
   // The detail link is a real link: Enter opens it.
   await page.getByRole('link', { name: /Details of Hosting Provider Ltd/ }).first().focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { level: 1, name: 'Transaction of 2026-11-18' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('region', { name: 'Where it came from' })).toContainText('enable_banking')
   await axe(page, 'transaction detail')
 })

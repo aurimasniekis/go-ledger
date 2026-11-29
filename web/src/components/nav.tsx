@@ -38,6 +38,8 @@ export function PrimaryNav() {
   }, [open])
   if (!session.data || session.data.two_factor.enrollment_required) return null
   const grants = me.data?.grants
+  // The transactions screens are reached through Accounts (ADR-0083): it is the current place for both.
+  const accountsActive = /^\/(accounts|transactions)(\/|$)/.test(pathname)
   return (
     <div
       ref={wrap}
@@ -62,7 +64,11 @@ export function PrimaryNav() {
         <Link to="/month" className={navLink}>Monthly view</Link>
         <Link to="/outlook" className={navLink}>Outlook</Link>
         <Link to="/matches" className={navLink}>Payment matches</Link>
-        {holds(grants, 'connections:read') && <Link to="/accounts" className={navLink}>Accounts</Link>}
+        {holds(grants, 'connections:read') && (
+          <Link to="/accounts" className={`${navLink}${accountsActive ? ' active' : ''}`} aria-current={accountsActive ? 'page' : undefined}>
+            Accounts
+          </Link>
+        )}
         {holds(grants, 'decisions:read') && <Link to="/suggestions" className={navLink}>Suggestions</Link>}
         {holds(grants, 'commitments:read') && <Link to="/commitments" className={navLink}>Commitments</Link>}
         {holds(grants, 'organisation:read') && <Link to="/organisation" className={navLink}>Organisation</Link>}
