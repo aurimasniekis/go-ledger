@@ -8,7 +8,8 @@ import (
 // Record is an event as stored: the event plus its identifier and position.
 type Record struct {
 	// ID is the entry's ULID; lists are in ID order, which is creation order
-	// to the millisecond.
+	// within one process (monotonic ULIDs) and to the millisecond across
+	// processes.
 	ID string
 	Event
 }

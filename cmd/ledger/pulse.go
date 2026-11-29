@@ -73,7 +73,11 @@ type pulseUnreadable struct{ error }
 
 func (pulseUnreadable) ApplyCode() string { return settings.CodeSecretUnreadable }
 
-// Apply is the subscriber of the pulse group.
+// Apply is the subscriber of the pulse group. It stops the old publisher
+// under p.mu, inside the settings write that triggered it, so a settings write
+// can stall for about 2 s (the NATS connect timeout) while the old connection
+// closes. That is bounded and intentional: the new publisher must not start
+// until the old one has stopped.
 func (p *pulseLive) Apply(_ context.Context, snap *settings.Snapshot) error {
 	c := snap.Config().Events.Pulse
 	creds, credsErr := snap.Secret(pulseCredsKey)

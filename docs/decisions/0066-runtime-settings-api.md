@@ -259,10 +259,11 @@ One worker each, in go-ledger unless marked. "Sensitive" means point 19 applies.
   per operation. The applier (`cmd/ledger/bankinglive.go`) is the only subscriber of the `banking` group.
 - **Adapter rebuild.** Only a change of `banking.enable_banking.base_url` rebuilds the adapters (the configured applications
   and keys are deployment settings until S7). A failed rebuild empties the adapter set (point 17: the previous instance is not
-  kept) and reports `apply_state: failed`; the log names the key, never the address.
-- **Open (not decided here):** the loader validates `banking.enable_banking.base_url` only when an application is enabled, and
-  does not refuse credentials or a query in it (rates does). Tightening that changes startup validation of existing
-  configurations, so it is left to the operator.
+  kept) and reports `apply_state: failed` with code `adapter_rebuild_failed`; the log names the key, never the address. The
+  failure is sticky: any later write that changes a banking member retries the rebuild (even one that does not touch
+  `base_url`), and the next that succeeds reports `applied` with the providers restored.
+- **Decision C-S3b-baseurl.** `banking.enable_banking.base_url` is validated on every write and at load, whether or not an
+  application is enabled: https (http only on loopback), no credentials, query or fragment, as for rates (S3 notes below).
 
 ## Implementation notes (S3)
 

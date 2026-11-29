@@ -60,10 +60,6 @@ type serveEnv struct {
 	ManagementListening func(net.Addr)
 	// PulseDial replaces the Pulse connection in tests.
 	PulseDial outbox.Dialer
-	// PulseDialFor, in tests, builds the Pulse connection from the settings
-	// it would use, so a test can see what a live change reconnects with.
-	// PulseDial wins when both are set.
-	PulseDialFor func(pulsebus.Config) outbox.Dialer
 }
 
 // runServe implements "ledger serve": load the configuration, set up logging,
@@ -248,7 +244,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// The pulse group is live (ADR-0066 point 16): the outbox switch and the
 	// publisher follow the settings, reconnecting when a connection setting
 	// or the credentials change.
-	pulseDial := env.PulseDialFor
+	var pulseDial func(pulsebus.Config) outbox.Dialer
 	if env.PulseDial != nil {
 		pulseDial = func(pulsebus.Config) outbox.Dialer { return env.PulseDial }
 	}
