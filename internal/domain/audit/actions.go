@@ -173,7 +173,13 @@ const (
 	// is. Details: provider, application, kind (the failure's), status (the
 	// status it would have set).
 	BankStatusUpdateSkipped Action = "bank_connection.status_update_skipped"
-	PaymentMatchingRun      Action = "payment_matching.run" // Details: confirmed, suggested, dropped, skipped, rules_incomplete (true/false; counts only, no bank text)
+	// The host purged a disconnected connection's bank facts (decision D8,
+	// ADR-0081, "ledger purge connection"). The target is the connection,
+	// which no longer exists afterwards; this entry is the lasting record.
+	// Details: provider, application, by (host) and the counts the purge
+	// removed or changed: never an account, a description or an amount.
+	BankConnectionPurged Action = "bank_connection.purged"
+	PaymentMatchingRun   Action = "payment_matching.run" // Details: confirmed, suggested, dropped, skipped, rules_incomplete (true/false; counts only, no bank text)
 	// A person asked for an exchange-rate refresh through the API (FX2c,
 	// ADR-0048). The target is the refresh (target type "rates", ID "refresh").
 	// Details: the outcome, the number of currencies refreshed and, on failure,
@@ -388,18 +394,20 @@ var Definitions = map[Action][]Field{
 	BankRefreshRequested:           {f("provider"), f("application"), f("outcome", refreshOutcomes...)},
 	BankSessionEndFailed:           {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled")},
 	BankStatusUpdateSkipped:        {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled"), f("status", "reconnect_required", "failed")},
-	PaymentMatchingRun:             {f("confirmed"), f("suggested"), f("dropped"), f("skipped"), f("rules_incomplete", "true", "false")},
-	DecisionConsentGranted:         {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
-	DecisionConsentRevoked:         {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
-	DecisionSuggestionAccepted:     suggestionFields(),
-	DecisionSuggestionRejected:     suggestionFields(),
-	DecisionSuggestionCorrected:    suggestionFields(),
-	DecisionSuggestionAutoApplied:  suggestionFields(),
-	DecisionSuggestionReverted:     suggestionFields(),
-	DecisionSuggestionDismissed:    suggestionFields(),
-	AlertRaised:                    {f("kind", alertKinds...), f("via", matchVias...)},
-	AlertClosed:                    {f("kind", alertKinds...), f("how", "dismissed", "resolved"), f("via", matchVias...)},
-	RatesRefreshRequested:          {f("outcome", "succeeded", "partial", "failed", "cancelled"), f("refreshed"), f("error_kind", "unavailable", "rate_limited", "permanent", "internal"), f("error_code")},
+	BankConnectionPurged: {f("provider"), f("application"), f("by", "host"), f("accounts"), f("balances"), f("transactions"), f("refresh_runs"),
+		f("enrichments"), f("derived_assignments"), f("derived_matches"), f("suggestions_superseded"), f("alerts_resolved")},
+	PaymentMatchingRun:            {f("confirmed"), f("suggested"), f("dropped"), f("skipped"), f("rules_incomplete", "true", "false")},
+	DecisionConsentGranted:        {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
+	DecisionConsentRevoked:        {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
+	DecisionSuggestionAccepted:    suggestionFields(),
+	DecisionSuggestionRejected:    suggestionFields(),
+	DecisionSuggestionCorrected:   suggestionFields(),
+	DecisionSuggestionAutoApplied: suggestionFields(),
+	DecisionSuggestionReverted:    suggestionFields(),
+	DecisionSuggestionDismissed:   suggestionFields(),
+	AlertRaised:                   {f("kind", alertKinds...), f("via", matchVias...)},
+	AlertClosed:                   {f("kind", alertKinds...), f("how", "dismissed", "resolved"), f("via", matchVias...)},
+	RatesRefreshRequested:         {f("outcome", "succeeded", "partial", "failed", "cancelled"), f("refreshed"), f("error_kind", "unavailable", "rate_limited", "permanent", "internal"), f("error_code")},
 }
 
 // SignIn returns a sign-in event. An actor of kind anonymous means no account

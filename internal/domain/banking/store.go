@@ -3,7 +3,10 @@ package banking
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
+
+	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 )
 
 // ErrNotFound is returned when a connection or account does not exist.
@@ -16,6 +19,11 @@ var ErrRefreshInProgress = errors.New("banking: a refresh of this connection is 
 // ErrPurgeBlocked is returned when bank facts cannot be purged because user
 // data (a payment match, a correction) still refers to them.
 var ErrPurgeBlocked = errors.New("banking: bank facts are still referenced by user data")
+
+// ErrPurgeConnected is returned by a purge of a connection that is not
+// disconnected: access to the bank is ended first, then the facts are
+// purged (ADR-0081).
+var ErrPurgeConnected = errors.New("banking: disconnect the connection before purging its bank facts")
 
 // IDs are ULIDs assigned by the store; they are Ledger's stable identifiers,
 // independent of provider identifiers.
@@ -144,9 +152,99 @@ type TransactionUpsert struct {
 	Outcome Outcome
 }
 
-// PurgeResult counts what a purge removed.
-type PurgeResult struct {
-	Accounts, Balances, Transactions int
+// PurgePlan is what purging one connection's bank facts removes, changes and
+// is blocked by (decision D8, ADR-0081). [FactStore.PlanPurge] reads it
+// without writing anything; [FactStore.PurgeConnection] returns the plan it
+// carried out, every count being what it removed or changed.
+type PurgePlan struct {
+	// Connection is the connection as it was read, with the version a
+	// purge must name.
+	Connection Connection
+	// Bank facts and the refresh bookkeeping under them (deleted).
+	Accounts, Balances, Transactions, RefreshRuns int
+	// Derived rows that automation or a source can make again (deleted):
+	// merchant enrichments, categories and labels a rule or a model assigned
+	// (ADR-0053), and payment-match suggestions only automation ever touched.
+	Enrichments, DerivedAssignments, DerivedMatches int
+	// Pending decision suggestions about a purged transaction or account
+	// (moved to superseded, kept as history) and open alerts about the
+	// connection (resolved).
+	SupersededSuggestions, ResolvedAlerts int
+	// Blockers is the user data that refers to the facts. Any of it refuses
+	// the purge; nothing is ever deleted or detached to make way.
+	Blockers PurgeBlockers
+	// RefreshRunning is true while a refresh run of the connection younger
+	// than the lease is running.
+	RefreshRunning bool
+}
+
+// PurgeBlockers counts the user data that refers to a connection's bank
+// facts with ON DELETE RESTRICT (ADR-0013 point 8, ADR-0081).
+type PurgeBlockers struct {
+	// PaidEvidence: confirmed or reversed payment matches, the evidence and
+	// the record of paid history (never deleted, ADR-0035).
+	PaidEvidence int
+	// MatchDecisions: the other payment matches a person made, decided or
+	// acted on (a rejection, an unconfirmed match, a user's suggestion).
+	MatchDecisions int
+	// MerchantDecisions: merchant confirmations, corrections and rejections
+	// of a transaction (ADR-0051).
+	MerchantDecisions int
+	// Assignments: categories and labels a person set, cleared or removed on
+	// a transaction or an account (ADR-0053).
+	Assignments int
+	// BucketMembers: accounts a person put in a bucket (ADR-0053).
+	BucketMembers int
+}
+
+// Total is the number of blocking rows.
+func (b PurgeBlockers) Total() int {
+	return b.PaidEvidence + b.MatchDecisions + b.MerchantDecisions + b.Assignments + b.BucketMembers
+}
+
+// Refusal is why the plan cannot be carried out, or nil: the connection is
+// not disconnected ([ErrPurgeConnected]), a refresh is running
+// ([ErrRefreshInProgress]) or user data refers to the facts
+// ([ErrPurgeBlocked]). A dry run reports every reason; this names the first.
+func (p PurgePlan) Refusal() error {
+	switch {
+	case p.Connection.Status != ConnectionDisconnected:
+		return ErrPurgeConnected
+	case p.RefreshRunning:
+		return ErrRefreshInProgress
+	case p.Blockers.Total() > 0:
+		return ErrPurgeBlocked
+	}
+	return nil
+}
+
+// PurgeAudit is the audit entry of a purge carried out as plan: action
+// bank_connection.purged on the connection, the provider and application
+// names, who ran it (by) and the counts. It names no account, description or
+// amount.
+func PurgeAudit(plan PurgePlan, actor audit.Actor, by string, at time.Time) audit.Event {
+	n := strconv.Itoa
+	return audit.Event{Action: audit.BankConnectionPurged, Actor: actor, TargetType: "bank_connection", TargetID: string(plan.Connection.ID), At: at,
+		Details: map[string]string{
+			"provider": plan.Connection.Provider, "application": plan.Connection.Application, "by": by,
+			"accounts": n(plan.Accounts), "balances": n(plan.Balances), "transactions": n(plan.Transactions), "refresh_runs": n(plan.RefreshRuns),
+			"enrichments": n(plan.Enrichments), "derived_assignments": n(plan.DerivedAssignments), "derived_matches": n(plan.DerivedMatches),
+			"suggestions_superseded": n(plan.SupersededSuggestions), "alerts_resolved": n(plan.ResolvedAlerts),
+		}}
+}
+
+// PurgeRequest asks for one connection's bank facts to be purged.
+type PurgeRequest struct {
+	Connection ConnectionID
+	// Expected is the connection version the person saw in the dry run.
+	Expected int64
+	// At is when the purge happens (UTC); Lease is how long a running
+	// refresh run blocks it (<= 0 means [DefaultRunLease]).
+	At    time.Time
+	Lease time.Duration
+	// Audit builds the purge's audit entry from the plan carried out; it is
+	// written in the purge's transaction and is required.
+	Audit func(PurgePlan) audit.Event
 }
 
 // FactStore persists bank facts. internal/store/bankfacts implements it.
@@ -236,9 +334,15 @@ type FactStore interface {
 	// TransactionsThrough to w.To. Nothing is written if any step fails.
 	ImportTransactionWindow(ctx context.Context, id AccountID, w TransactionWindow, seenAt time.Time) (WindowResult, error)
 
-	// PurgeConnection deletes a connection and every bank fact under it. It
-	// is the only path that deletes bank facts (decision D8: explicit purge),
-	// applies only at version expected like [FactStore.DisconnectConnection],
-	// and fails with [ErrPurgeBlocked] while user data refers to them.
-	PurgeConnection(ctx context.Context, id ConnectionID, expected int64) (PurgeResult, error)
+	// PlanPurge reports what [FactStore.PurgeConnection] would remove,
+	// change and be blocked by at time at, writing nothing (the dry run).
+	PlanPurge(ctx context.Context, id ConnectionID, at time.Time, lease time.Duration) (PurgePlan, error)
+
+	// PurgeConnection deletes a connection and every bank fact under it in
+	// one transaction with its audit entry. It is the only path that deletes
+	// bank facts (decision D8: explicit purge), applies only at version
+	// r.Expected like [FactStore.DisconnectConnection], and refuses with the
+	// plan's [PurgePlan.Refusal] (nothing written) while the connection is
+	// not disconnected, a refresh runs or user data refers to the facts.
+	PurgeConnection(ctx context.Context, r PurgeRequest) (PurgePlan, error)
 }
