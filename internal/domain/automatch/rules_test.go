@@ -31,7 +31,7 @@ const netflixRule = "lowercase(tx.description) contains 'netflix' and tx.currenc
 // varies by far more than 10%, paid 20 days late). It never confirms it: the
 // safeguards fail, whatever the rule says.
 func TestRuleSuggestsOutsideTheBuiltInBand(t *testing.T) {
-	tx := described(booked("t1", "-19.90", "2026-10-21", ""), "NETFLIX.COM 4412", "Netflix")
+	tx := described(booked("t1", "-19.90", "2026-10-13", ""), "NETFLIX.COM 4412", "Netflix")
 	snap := func(rs ...rules.Compiled) Snapshot {
 		return Snapshot{Transactions: []Transaction{tx}, Occurrences: []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01")}, Rules: rs}
 	}
@@ -130,7 +130,7 @@ func TestRuleSuggestionsConfirmOnlyThroughAConfirmingRule(t *testing.T) {
 // matching (disabled, archived, deleted), and kept when the rules could not
 // all be evaluated.
 func TestRuleSuggestionsDropWhenStale(t *testing.T) {
-	tx := described(booked("t1", "-19.90", "2026-10-21", ""), "NETFLIX", "Netflix")
+	tx := described(booked("t1", "-19.90", "2026-10-13", ""), "NETFLIX", "Netflix")
 	m := []Existing{{ID: "m1", TransactionID: "t1", OccurrenceID: "o1", State: matches.StateSuggested, Origin: matches.OriginAutoRule, Version: 3, BySystem: true, ViaRule: true, RuleID: "r1"}}
 	snap := Snapshot{Transactions: []Transaction{tx}, Occurrences: []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01")}, Matches: m}
 
@@ -180,7 +180,7 @@ func TestRuleCandidatesCountAsAmbiguity(t *testing.T) {
 // Pairs a person closed and assigned transactions are never suggested by a
 // rule either.
 func TestRulesRespectClosedPairsAndAssignedTransactions(t *testing.T) {
-	tx := described(booked("t1", "-19.90", "2026-10-21", ""), "NETFLIX", "Netflix")
+	tx := described(booked("t1", "-19.90", "2026-10-13", ""), "NETFLIX", "Netflix")
 	r := []rules.Compiled{rule(t, "r1", netflixRule, true, 1)}
 	base := Snapshot{Transactions: []Transaction{tx}, Occurrences: []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01")}, Rules: r}
 	rejected := Existing{ID: "m1", TransactionID: "t1", OccurrenceID: "o1", State: matches.StateRejected, Origin: matches.OriginUser, ByPerson: true, Version: 2}
@@ -198,7 +198,7 @@ func TestRulesRespectClosedPairsAndAssignedTransactions(t *testing.T) {
 // Rules are evaluated in priority order whatever the snapshot's order, and the
 // first match is named. The plan is deterministic.
 func TestRulePriorityAndDeterminism(t *testing.T) {
-	tx := described(booked("t1", "-19.90", "2026-10-21", ""), "NETFLIX", "Netflix")
+	tx := described(booked("t1", "-19.90", "2026-10-13", ""), "NETFLIX", "Netflix")
 	a, b := rule(t, "a", netflixRule, false, 50), rule(t, "b", netflixRule, false, 5)
 	base := Snapshot{Transactions: []Transaction{tx}, Occurrences: []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01")}}
 	base.Rules = []rules.Compiled{a, b}
@@ -230,7 +230,7 @@ func TestRuleEligibility(t *testing.T) {
 			t.Errorf("%s: %q", name, kinds(plan))
 		}
 	}
-	edge := booked("t4", "-14.00", "2026-11-01", "") // 31 days
+	edge := booked("t4", "-14.00", "2026-10-15", "") // 14 days
 	if a := only(t, Plan(Snapshot{Transactions: []Transaction{edge}, Occurrences: []Occurrence{o}, Rules: r})); a.Kind != ActionSuggest {
 		t.Errorf("at the window edge: %+v", a)
 	}

@@ -59,8 +59,10 @@ const (
 	// RuleWindowDays is how many days before or after the due date (or an
 	// active plan's planned date) a transaction may be dated for a matching
 	// rule to be asked about it (ADR-0072). It bounds the pairs a rule
-	// evaluates; the amount is the rule's to judge.
-	RuleWindowDays = 31
+	// evaluates and is half of the shortest month, so that a monthly
+	// commitment's neighbouring occurrences (28 days or more apart) do not both
+	// become candidates for the same payment; the amount is the rule's to judge.
+	RuleWindowDays = 14
 	// RuleBudget is the most rule evaluations one run makes. A run that
 	// reaches it stops evaluating, so rules see a prefix of the pairs, and
 	// then drops nothing on a rule's behalf.
