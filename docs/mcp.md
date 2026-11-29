@@ -2629,7 +2629,7 @@ Get the merchant Ledger derived for one bank transaction, which source named it 
 
 ### `create_merchant`
 
-Create a merchant record with a display name and optional alias names that transactions are matched by. An alias already used by another merchant is refused (merchant_alias_taken). Not idempotent: calling it twice with the same name may create two records or be refused on the aliases. Use it only on the person's instruction.
+Create a merchant record with a display name and optional alias names that transactions are matched by. An alias already used by another merchant is refused (merchant_alias_taken). Not idempotent: calling it again with the same display name is refused with merchant_alias_taken, which means the first call worked: read list_merchants instead of retrying. Use it only on the person's instruction.
 
 - Kind: write
 - Operation: `POST /api/v1/merchants`
@@ -2665,7 +2665,7 @@ Create a merchant record with a display name and optional alias names that trans
 
 ### `update_merchant`
 
-Change the display name of a merchant record (the only writable member; a JSON Merge Patch). A stale version is refused with version_conflict naming the current one. Use it only on the person's instruction.
+Change the display name of a merchant record (the only writable member; a JSON Merge Patch). The new name is also added as an alias, so transactions match it; a name another merchant has is refused with merchant_alias_taken. A stale version is refused with version_conflict naming the current one. Use it only on the person's instruction.
 
 - Kind: write
 - Operation: `PATCH /api/v1/merchants/{id}`
@@ -2774,7 +2774,7 @@ Make an archived merchant record active again. A merged-away record cannot be un
 
 ### `delete_merchant`
 
-Delete a merchant record. Refused (merchant_in_use) while decisions or assignments refer to it: archive_merchant or merge_merchants keeps them. Destructive and not undoable: confirm with the person first.
+Delete a merchant record. Refused (merchant_in_use) while decisions or assignments refer to it: archive_merchant or merge_merchants keeps them. Destructive and not undoable: confirm with the person first. Use it only on the person's instruction.
 
 - Kind: destructive
 - Operation: `DELETE /api/v1/merchants/{id}`
@@ -2843,7 +2843,7 @@ Add an alias name that transactions are matched to this merchant by. An alias an
 
 ### `remove_merchant_alias`
 
-Remove an alias from a merchant record: transactions are no longer matched to the merchant by that name. Add it again with add_merchant_alias. Confirm with the person first.
+Remove an alias from a merchant record: transactions are no longer matched to the merchant by that name. Add it again with add_merchant_alias. Confirm with the person first. Use it only on the person's instruction.
 
 - Kind: destructive
 - Operation: `DELETE /api/v1/merchants/{id}/aliases/{alias_id}`
@@ -2878,7 +2878,7 @@ Remove an alias from a merchant record: transactions are no longer matched to th
 
 ### `merge_merchants`
 
-Merge the merchant record named by merchant_id into the record id (the one that stays): its aliases, decisions and assignments move to id and it becomes a merged-away record that cannot be reused. version is the version of id, the record that stays. Merging cannot be undone: confirm with the person first, naming both records.
+Merge the merchant record named by merchant_id into the record id (the one that stays): its aliases, decisions and assignments move to id and it becomes a merged-away record that cannot be reused. Where both have a category, or both have a label of the same kind, the kept record's stays unless only the merged-away record's is the person's own; the assignments dropped are counted in the response (kept and replaced). version is the version of id, the record that stays. Merging cannot be undone: confirm with the person first, naming both records. Use it only on the person's instruction.
 
 - Kind: destructive
 - Operation: `POST /api/v1/merchants/{id}/merge`
@@ -2967,7 +2967,7 @@ Record the person's decision about the merchant of one bank transaction: confirm
 
 ### `clear_transaction_merchant_decision`
 
-Remove the person's decision about the merchant of a bank transaction, handing it back to automatic naming. The decision cannot be restored except by deciding again: confirm with the person first.
+Remove the person's decision about the merchant of a bank transaction, handing it back to automatic naming. The decision cannot be restored except by deciding again. It is refused with review_inherited when the decision is inherited from the pending transaction this booking superseded: tell the person and do not clear that other transaction's decision on your own. Confirm with the person first. Use it only on the person's instruction.
 
 - Kind: destructive
 - Operation: `DELETE /api/v1/transactions/{id}/merchant/review`
