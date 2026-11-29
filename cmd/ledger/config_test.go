@@ -42,6 +42,23 @@ func TestConfigEnvPrintsEveryVariableWithoutSecrets(t *testing.T) {
 	}
 }
 
+func TestConfigSchemaPrintsTheSchemaWithoutSecrets(t *testing.T) {
+	var out, errOut bytes.Buffer
+	opts := testOpts(map[string]string{"LEDGER_KEK_VALUE": cmdSentinel}, nil)
+	if code := runConfig([]string{"schema"}, &out, &errOut, opts); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if out.String() != config.ExampleSchema() {
+		t.Error("config schema must print exactly the generated schema (the committed config.schema.json)")
+	}
+	if strings.Contains(out.String(), cmdSentinel) {
+		t.Fatal("config schema leaked the secret")
+	}
+	if !strings.Contains(out.String(), "json-schema.org/draft/2020-12/schema") {
+		t.Error("not a draft 2020-12 schema")
+	}
+}
+
 func TestConfigCheck(t *testing.T) {
 	env := map[string]string{"LEDGER_KEK_VALUE": cmdSentinel, "LEDGER_LOG_LEVEL": "debug"}
 	files := map[string]string{".env": "LEDGER_HTTP_LISTEN=:9\n", "c.yaml": "log:\n  format: json\n"}
@@ -94,7 +111,7 @@ func TestConfigCheckMalformedEnvFile(t *testing.T) {
 }
 
 func TestConfigUsageErrors(t *testing.T) {
-	for _, args := range [][]string{nil, {"bogus"}, {"env", "x"}, {"check", "extra"}, {"check", "--nope"}} {
+	for _, args := range [][]string{nil, {"bogus"}, {"env", "x"}, {"schema", "x"}, {"check", "extra"}, {"check", "--nope"}} {
 		var out, errOut bytes.Buffer
 		if code := runConfig(args, &out, &errOut, testOpts(nil, nil)); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)

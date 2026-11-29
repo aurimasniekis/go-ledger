@@ -404,7 +404,7 @@ func repoFile(t *testing.T, name string) string {
 	return filepath.Join("..", "..", name)
 }
 
-var update = flag.Bool("update", false, "rewrite config.example.yaml and .env.example from the definition")
+var update = flag.Bool("update", false, "rewrite config.example.yaml, .env.example and config.schema.json from the definition")
 
 func TestExamplesInSync(t *testing.T) {
 	want := map[string]string{"config.example.yaml": ExampleYAML(), ".env.example": ExampleEnv()}
