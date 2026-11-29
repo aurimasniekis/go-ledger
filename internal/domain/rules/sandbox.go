@@ -157,6 +157,7 @@ func asCompileError(err error) *CompileError {
 // the callee position of a call.
 func checkTree(src string, root ast.Node) *CompileError {
 	var first *CompileError
+	total := 0
 	fail := func(loc file.Location, format string, args ...any) *CompileError {
 		line, col := position(src, loc.From)
 		return &CompileError{Line: line, Column: col, Message: fmt.Sprintf(format, args...)}
@@ -197,8 +198,13 @@ func checkTree(src string, root ast.Node) *CompileError {
 					first = fail(loc, "matches needs a literal pattern of at most %d bytes", MaxPattern)
 					return
 				}
-				if msg := checkPattern(s.Value); msg != "" {
+				n, msg := checkPattern(s.Value)
+				if msg != "" {
 					first = fail(loc, "%s", msg)
+					return
+				}
+				if total += n; total > MaxPatternProgramTotal {
+					first = fail(loc, "the matches patterns together are too complex (at most %d instructions in one expression)", MaxPatternProgramTotal)
 					return
 				}
 			}
@@ -244,21 +250,21 @@ func checkTree(src string, root ast.Node) *CompileError {
 // checkPattern refuses a regular expression whose cost is not small: it is
 // parsed, simplified (which expands repeats) and compiled, and refused when
 // the program has more than [MaxPatternProgram] instructions or any repeat
-// count exceeds [MaxPatternRepeat]. It returns a message, empty when the
-// pattern is acceptable.
-func checkPattern(pattern string) string {
+// count exceeds [MaxPatternRepeat]. It returns the program's size and a
+// message, empty when the pattern is acceptable.
+func checkPattern(pattern string) (int, string) {
 	re, err := syntax.Parse(pattern, syntax.Perl)
 	if err != nil {
-		return "the matches pattern is not a valid regular expression"
+		return 0, "the matches pattern is not a valid regular expression"
 	}
 	if repeatTooLarge(re) {
-		return fmt.Sprintf("a matches pattern may not repeat more than %d times", MaxPatternRepeat)
+		return 0, fmt.Sprintf("a matches pattern may not repeat more than %d times", MaxPatternRepeat)
 	}
 	prog, err := syntax.Compile(re.Simplify())
 	if err != nil || len(prog.Inst) > MaxPatternProgram {
-		return fmt.Sprintf("the matches pattern is too complex (at most %d instructions once repeats are expanded)", MaxPatternProgram)
+		return 0, fmt.Sprintf("the matches pattern is too complex (at most %d instructions once repeats are expanded)", MaxPatternProgram)
 	}
-	return ""
+	return len(prog.Inst), ""
 }
 
 func repeatTooLarge(re *syntax.Regexp) bool {

@@ -153,6 +153,8 @@ func TestCompileRefusesCostlyPatterns(t *testing.T) {
 		"nested repeats":      "tx.description matches '((a{50}){50}){50}'",
 		"large repeat":        "tx.description matches 'a{0,100}'",
 		"large minimum":       "tx.description matches '[a-z]{51}'",
+		"unbounded minimum":   "tx.description matches 'a{51,}'",
+		"patterns together":   "tx.description matches 'a{50}'" + strings.Repeat(" or tx.description matches 'a{50}'", 24),
 		"large repeat nested": "tx.description matches '(x{1,1000}){1,1000}'",
 		"program too big":     "tx.description matches '(.{50}){30}'",
 		"alternated repeats":  "tx.description matches '(abcdefghijklmnopqrstuvwxyz){50}'",
@@ -172,6 +174,7 @@ func TestCompileRefusesCostlyPatterns(t *testing.T) {
 	for _, src := range []string{
 		"tx.description matches '^[A-Z]{3}[0-9]{1,20}$'",
 		"tx.description matches 'a{50}'",
+		"tx.description matches 'a{50}'" + strings.Repeat(" or tx.description matches 'a{50}'", 11),
 		"lowercase(tx.description) matches '(netflix|spotify)[.]com'",
 	} {
 		if _, err := Compile(src); err != nil {

@@ -128,7 +128,7 @@ administrator-only and the audit log must never hold an expression. A descriptio
 ## Consequences
 
 - **For the operator (proposed, not decided):** the language and its allowlist (point 2), the limits (1000 bytes, 200 nodes,
-  512-byte texts, 1000 instructions and repeat counts of 50 per pattern, 100 000 evaluations and 10 seconds per run),
+  512-byte texts, 1000 instructions per pattern and 1000 per expression and repeat counts of 50, 100 000 evaluations and 10 seconds per run),
   the rule window (fewer than 14 days), that rule candidates count toward ambiguity, the
   reading of "confirming" in point 5, the sensitive-write list (ADR-0066's, applied as written), `purpose` limited to
   `matching`, and names (not expressions) in match reasons.
@@ -140,7 +140,7 @@ administrator-only and the audit log must never hold an expression. A descriptio
   - a CLI (`ledger rules ...`), MCP read tools for non-confirming rules and the Terraform resource: the Go client has every
     operation, and the OpenAPI document is complete;
   - a single evaluation cannot be interrupted (expr-lang's VM has no hook for it): the bound on a run is the pattern limits of
-    point 3, which keep one evaluation to microseconds, and the run's deadline and cancellation between evaluations;
+    point 3 (each pattern, and all patterns of one expression together, at most 1000 instructions), which keep one evaluation to milliseconds (an expression of many capped patterns still costs tens of them), and the run's deadline and cancellation between evaluations: the deadline is the bound. The consequence: a costly rule can use up the run's time, after which the run stops evaluating and auto-confirmation stops for the pairs not reached. That shows only as `rules_incomplete` reasons on suggestions and a warning;
   - a rule's UI and the review queue's display of the rule (the reason text names it);
   - a standing suggestion's reason is not refreshed when its rule is edited.
 - **Checks that keep this true:** `internal/domain/rules` tests (the allowlist, positions, no echo of values, bounds),

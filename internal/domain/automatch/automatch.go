@@ -70,9 +70,11 @@ const (
 	// reaches it stops evaluating, so rules see a prefix of the pairs.
 	RuleBudget = 100000
 	// RuleRunDeadline is the longest a run spends evaluating rules. The
-	// budget alone is not a time bound (the compile-time limits on a pattern
-	// keep one evaluation to microseconds, but not to nothing), so the run
-	// also stops when this time passes or its context ends.
+	// budget alone is not a time bound: the compile-time limits on patterns
+	// keep one evaluation to milliseconds (an expression of many capped
+	// patterns still costs tens of them), not to nothing. The run's deadline
+	// is the bound, so the run also stops when this time passes or its context
+	// ends.
 	RuleRunDeadline = 10 * time.Second
 )
 
@@ -398,7 +400,13 @@ func ruleReason(r *rules.Compiled, reason string) string {
 }
 
 func planFull(ctx context.Context, s Snapshot) planResult {
-	ctx, cancel := context.WithTimeout(ctx, RuleRunDeadline)
+	return planWithDeadline(ctx, s, RuleRunDeadline)
+}
+
+// planWithDeadline is [planFull] with the run's deadline given, so a test can
+// reach it without waiting.
+func planWithDeadline(ctx context.Context, s Snapshot, deadline time.Duration) planResult {
+	ctx, cancel := context.WithTimeout(ctx, deadline)
 	defer cancel()
 	txs := slices.Clone(s.Transactions)
 	slices.SortFunc(txs, func(a, b Transaction) int { return strings.Compare(string(a.ID), string(b.ID)) })

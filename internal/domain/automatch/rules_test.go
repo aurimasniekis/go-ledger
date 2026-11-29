@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
@@ -311,7 +312,8 @@ func TestIncompleteRulesOnlySuggest(t *testing.T) {
 	if a := only(t, planFull(ctx, s).actions); a.Kind != ActionSuggest || !strings.Contains(a.Reason, "rules_incomplete") {
 		t.Errorf("stopped run: %+v", a)
 	}
-	// A pair outside the rule window is unaffected by a failing rule.
+	// A pair outside the rule window is unaffected by a failing rule: the
+	// failing rule still makes this eligible pair only a suggestion.
 	far := booked("t2", "-12.99", "2026-10-01", "")
 	s = Snapshot{Transactions: []Transaction{far}, Occurrences: []Occurrence{occ("o2", "Gym", "12.99", "2026-10-01")}, Rules: []rules.Compiled{failing}}
 	s.Transactions[0].Date = tx.Date
@@ -352,5 +354,85 @@ func TestSuggestionOfADeletedRuleIsUnattributed(t *testing.T) {
 	snap.RulesIncomplete = true // would keep a loaded rule's suggestion
 	if a := only(t, Plan(snap)); a.Kind != ActionDrop || a.MatchID != "m1" {
 		t.Fatalf("stale: %+v", a)
+	}
+}
+
+// A stopped run keeps a rule's stale suggestion for a pair it did not reach:
+// the rule may still match it. A live run drops it.
+func TestStoppedRunKeepsAnUnreachedRulesSuggestion(t *testing.T) {
+	tx := described(booked("t1", "-19.90", "2026-10-13", ""), "NETFLIX", "Netflix")
+	m := []Existing{{ID: "m1", TransactionID: "t1", OccurrenceID: "o1", State: matches.StateSuggested, Origin: matches.OriginAutoRule, Version: 3, BySystem: true, ViaRule: true, RuleID: "r1"}}
+	snap := Snapshot{Transactions: []Transaction{tx}, Occurrences: []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01")}, Matches: m,
+		Rules: []rules.Compiled{rule(t, "r1", "tx.currency != occ.currency", false, 1)}}
+	if a := only(t, planFull(context.Background(), snap).actions); a.Kind != ActionDrop || a.MatchID != "m1" {
+		t.Fatalf("live run: %+v", a)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if r := planFull(ctx, snap); len(r.actions) != 0 || !r.ruleBudget {
+		t.Fatalf("stopped run keeps it: %+v", r)
+	}
+}
+
+// A rule that fails on a pair 12 days away leaves an exact pair only a
+// suggestion, whether the failing pair shares its occurrence or its transaction.
+func TestIncompleteOnOneSideOnly(t *testing.T) {
+	check := func(t *testing.T, s Snapshot) {
+		t.Helper()
+		a := only(t, Plan(s))
+		if a.Kind != ActionSuggest || a.TransactionID != "t1" || a.OccurrenceID != "o1" || !strings.Contains(a.Reason, "rules_incomplete") {
+			t.Fatalf("%+v", a)
+		}
+	}
+	t.Run("occurrence side", func(t *testing.T) {
+		// t2 is 12 days from o1 and the rule fails on its description.
+		t1 := described(booked("t1", "-12.99", "2026-10-01", ""), "1", "")
+		t2 := described(booked("t2", "-30.00", "2026-10-13", ""), "x", "")
+		s := Snapshot{Transactions: []Transaction{t1, t2}, Occurrences: []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01")},
+			Rules: []rules.Compiled{rule(t, "r1", "decimal_cmp(tx.description, '2') == 0", false, 1)}}
+		check(t, s)
+		s.Transactions = s.Transactions[:1]
+		if a := only(t, Plan(s)); a.Kind != ActionConfirm {
+			t.Fatalf("without the failing pair: %+v", a)
+		}
+	})
+	t.Run("transaction side", func(t *testing.T) {
+		// o2 is 12 days from t1 and the rule fails on its commitment name.
+		s := Snapshot{Transactions: []Transaction{booked("t1", "-12.99", "2026-10-01", "")},
+			Occurrences: []Occurrence{occ("o1", "1", "12.99", "2026-10-01"), occ("o2", "x", "30.00", "2026-10-13")},
+			Rules:       []rules.Compiled{rule(t, "r1", "decimal_cmp(occ.commitment, '2') == 0", false, 1)}}
+		check(t, s)
+		s.Occurrences = s.Occurrences[:1]
+		if a := only(t, Plan(s)); a.Kind != ActionConfirm {
+			t.Fatalf("without the failing pair: %+v", a)
+		}
+	})
+}
+
+// The window also follows an active plan's planned date: 13 days from it is
+// asked about, 14 is not, however far the due date is.
+func TestRuleWindowFollowsThePlannedDate(t *testing.T) {
+	o := occ("o1", "Streaming", "12.99", "2026-09-01")
+	d := date("2026-10-01")
+	o.PlannedDate = &d
+	r := []rules.Compiled{rule(t, "r1", "true", false, 1)}
+	if a := only(t, Plan(Snapshot{Transactions: []Transaction{booked("t1", "-50.00", "2026-10-14", "")}, Occurrences: []Occurrence{o}, Rules: r})); a.Kind != ActionSuggest {
+		t.Errorf("13 days from the planned date: %+v", a)
+	}
+	if plan := Plan(Snapshot{Transactions: []Transaction{booked("t2", "-50.00", "2026-10-15", "")}, Occurrences: []Occurrence{o}, Rules: r}); len(plan) != 0 {
+		t.Errorf("14 days from the planned date: %q", kinds(plan))
+	}
+}
+
+// The run's deadline stops evaluation like the budget does.
+func TestRuleRunDeadlineStopsTheRun(t *testing.T) {
+	tx := described(booked("t1", "-19.90", "2026-10-13", ""), "NETFLIX", "Netflix")
+	snap := Snapshot{Transactions: []Transaction{tx}, Occurrences: []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01")},
+		Rules: []rules.Compiled{rule(t, "r1", netflixRule, false, 1)}}
+	if r := planWithDeadline(context.Background(), snap, time.Minute); r.ruleBudget || r.candidates != 1 {
+		t.Fatalf("time left: %+v", r)
+	}
+	if r := planWithDeadline(context.Background(), snap, -time.Second); !r.ruleBudget || r.candidates != 0 {
+		t.Fatalf("deadline passed: %+v", r)
 	}
 }

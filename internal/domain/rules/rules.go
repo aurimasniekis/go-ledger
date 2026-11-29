@@ -43,6 +43,11 @@ const (
 	// but a pattern with large nested repeats still costs milliseconds per
 	// evaluation, so it is refused when written.
 	MaxPatternProgram = 1000
+	// MaxPatternProgramTotal is the most instructions all the matches
+	// patterns of one expression may have together. The per-pattern caps do
+	// not bound a whole expression: a dozen capped patterns joined with or
+	// still cost tens of milliseconds per evaluation.
+	MaxPatternProgramTotal = 1000
 	// MaxPatternRepeat is the largest repeat count (x{n}, x{n,m}) a matches
 	// pattern may use.
 	MaxPatternRepeat = 50
