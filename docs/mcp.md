@@ -19,6 +19,8 @@ configured as a tool of the workspace that builds Ledger.
   "env": { "LEDGER_URL": "http://127.0.0.1:8080", "LEDGER_TOKEN": "<token>" } } } }
 ```
 
+  For an HTTP-capable client, point it at `http://127.0.0.1:8080/api/v1/mcp` (streamable HTTP) with the header
+  `Authorization: Bearer <token>`; the exact configuration key names vary by client, so check its documentation.
   Prefer `--token-file` over putting the token in a configuration file other people can read.
 
 ## What a call can do
@@ -117,6 +119,30 @@ providers (their keys), decision tasks, consents (grant and revoke) or bank appl
 any secret. A model-driven client is exactly where a prompt-injected change to sign-in, data egress or automatic payment
 confirmation must not be one call away. Those writes need a signed-in session with a recent sign-in, or the root token of
 the root account, used directly.
+
+## Coverage of the Management API
+
+Every Management API capability and whether a tool covers it (audited against the routes of the OpenAPI description; a
+test, `TestMCPHTTPGrantParity`, requires every tool to map to a registered route with the route's grant).
+
+| Capability | MCP | Why / tools |
+| --- | --- | --- |
+| Commitments: list, read, create, change, delete | covered | `list_commitments`, `get_commitment`, `create_commitment`, `update_commitment`, `delete_commitment` |
+| Occurrences, monthly view, outlook | covered | `list_occurrences`, `get_occurrence`, `get_month_summary`, `get_outlook` |
+| Manual payments: list, read, record, delete | covered | `list_manual_payments`, `get_manual_payment`, `record_manual_payment`, `delete_manual_payment` |
+| Manual status override: set, undo | covered | `set_occurrence_status_override`, `undo_occurrence_status_override` (on the person's instruction only) |
+| Payment matches and matching run | covered | the match tools above; `run_payment_matching` (the run-status read is added with task X2e) |
+| Deferral plans and their fees | covered | the deferral tools |
+| Bank applications and connections: reads, refresh | covered | the bank tools; starting, renewing and disconnecting a connection and changing applications are not tools (the person must be at the bank's consent page, or it ends access to bank data) |
+| Exchange rates: cached rates and status | covered | `list_exchange_rates`, `get_exchange_rate_status`; refreshing rates (`POST /rates/refreshes`) calls the provider and is an administrator action for the CLI or web UI, so it is not a tool |
+| Categories, labels, buckets, assignments | covered | the organisation tools |
+| Model suggestions and alerts | covered | the suggestion and alert tools |
+| Runtime settings, decision objects, consents, rules | reads covered; safe writes covered; sensitive writes refused by design | see "Settings and rules tools" |
+| Merchants: records, sources, a transaction's merchant | reads covered | `list_merchants`, `get_merchant`, `list_merchant_sources`, `get_transaction_merchant` (administrator-only `merchants:read`). **Not yet tools:** creating, renaming, archiving, merging and deleting merchants, aliases, and the decision about a transaction's merchant; assigning a merchant to an object is `set_object_category` and its siblings with `object_type: merchant` |
+| Audit log (`GET /audit`) | not a tool | administrator-only and it names actors and tokens; read it with the CLI or web UI |
+| Users, sessions, sign-in, second factor, recovery, OIDC linking, API tokens | not tools, by design | identity and access changes must not be one call away from a model-driven client; they need a signed-in session with a recent sign-in. `ledger://me` shows the token's own owner and grants |
+| `GET /openapi.json`, `/openapi.yaml`, `/grants`, `/me` | resources | `ledger://openapi`, `ledger://grants`, `ledger://me` |
+| `POST /mcp` | the transport itself | |
 
 ## Resources
 
@@ -674,6 +700,269 @@ Create a recurring commitment. Its occurrences are generated from the schedule. 
     "amount",
     "schedule",
     "start_date"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `update_commitment`
+
+Change a commitment definition (send only the members that change, a JSON Merge Patch: amount and schedule merge member by member; null clears end_date, priority, notes, match_tolerance or leeway, and name, kind, amount, schedule and start_date cannot be cleared). The result is validated as a whole, with the same errors as the HTTP API. A change to amount, schedule, start_date or end_date also rewrites the commitment's unpaid occurrences from effective_from forward (default today in the reporting time zone): paid occurrences, payment history and unpaid occurrences due before that date stay as they are. Leeway is only as the person states it: never guess it. A stale version is refused with version_conflict naming the current one: read the commitment again and decide again. A change of currency is refused while an occurrence has an active deferral plan (deferral_plan_currency); an earlier edit that takes effect later is refused with pending_terms_change.
+
+- Kind: write
+- Operation: `PATCH /api/v1/commitments/{id}`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "amount": {
+      "additionalProperties": false,
+      "description": "The amount due each time, in one currency.",
+      "properties": {
+        "amount": {
+          "description": "A decimal string such as \"12.50\", never a number.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+          "type": "string"
+        },
+        "currency": {
+          "description": "ISO 4217 code, three upper-case letters.",
+          "pattern": "^[A-Z]{3}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
+    },
+    "effective_from": {
+      "description": "Optional, YYYY-MM-DD: the first date from which changed terms reach occurrences. Not a member of the commitment. Defaults to today; at most 60 months after the current month.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "end_date": {
+      "description": "Last date it applies, YYYY-MM-DD; omit for none.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "id": {
+      "description": "The commitment identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "kind": {
+      "description": "What kind of commitment it is.",
+      "enum": [
+        "service",
+        "server",
+        "domain",
+        "subscription",
+        "debt_repayment"
+      ],
+      "type": "string"
+    },
+    "leeway": {
+      "additionalProperties": false,
+      "description": "Optional; omit when the person said nothing. What the person knows about the grace after a due date. kind unknown: they do not know. none: no grace. period: days (1 to 365) after each due date. deadline: until a fixed date. Never infer it from payment history or from the commitment's name.",
+      "properties": {
+        "conditions": {
+          "description": "What the grace depends on.",
+          "maxLength": 500,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "consequences": {
+          "description": "Known fees or other consequences of paying late.",
+          "maxLength": 500,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "days": {
+          "description": "Only for kind period.",
+          "maximum": 365,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "unknown",
+            "none",
+            "period",
+            "deadline"
+          ],
+          "type": "string"
+        },
+        "source": {
+          "description": "Where the information comes from.",
+          "maxLength": 200,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "until": {
+          "description": "Only for kind deadline, YYYY-MM-DD.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "match_tolerance": {
+      "description": "Optional, in the commitment's currency; omit or null for none. How far a booked bank payment may fall short of amount and still be confirmed automatically. A payment above amount is never confirmed automatically.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "description": "A decimal string such as \"12.50\", never a number.",
+              "pattern": "^[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            "currency": {
+              "description": "ISO 4217 code, three upper-case letters.",
+              "pattern": "^[A-Z]{3}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "amount",
+            "currency"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "name": {
+      "description": "Display name.",
+      "minLength": 1,
+      "type": "string"
+    },
+    "notes": {
+      "description": "Free-form notes.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "priority": {
+      "description": "essential, important or flexible; omit for none.",
+      "enum": [
+        "essential",
+        "important",
+        "flexible",
+        null
+      ],
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schedule": {
+      "description": "When it falls due (ADR-0024). A day past the end of a month falls on that month's last day.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "day": {
+              "maximum": 31,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "frequency": {
+              "const": "monthly"
+            },
+            "interval": {
+              "description": "Months between due dates (1 = every month, 3 = quarterly).",
+              "maximum": 120,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "version": {
+              "const": 1
+            }
+          },
+          "required": [
+            "version",
+            "frequency",
+            "interval",
+            "day"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "day": {
+              "maximum": 31,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "frequency": {
+              "const": "annual"
+            },
+            "month": {
+              "maximum": 12,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "version": {
+              "const": 1
+            }
+          },
+          "required": [
+            "version",
+            "frequency",
+            "month",
+            "day"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "start_date": {
+      "description": "First date the commitment applies, YYYY-MM-DD.",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the commitment this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
   ],
   "type": "object"
 }
@@ -1350,6 +1639,166 @@ Remove a manual payment record (the undo of record_manual_payment): the occurren
   "required": [
     "id",
     "payment_id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_manual_payments`
+
+List the manual payments the person recorded on an occurrence (amount, paid date, note, version, and whether it was removed), one page at a time. These are the person's own records, kept apart from bank transactions and confirmed matches; the occurrence's payment state combines all of them.
+
+- Kind: read
+- Operation: `GET /api/v1/occurrences/{id}/manual-payments`
+- Grant: `commitments:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "id": {
+      "description": "The occurrence identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_manual_payment`
+
+Get one manual payment record with its version (needed to delete it).
+
+- Kind: read
+- Operation: `GET /api/v1/occurrences/{id}/manual-payments/{payment_id}`
+- Grant: `commitments:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The occurrence identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "payment_id": {
+      "description": "The manual payment identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "payment_id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `set_occurrence_status_override`
+
+Record the person's own statement that an occurrence is paid or unpaid although the counted evidence says otherwise (for example a payment in another currency, or a creditor accepting less). paid needs evidence on the occurrence; unpaid says the evidence does not settle it. It changes what the monthly view shows as paid, so use it only on the person's instruction and give the reason they gave. Replaces an active override (undo_occurrence_status_override restores the previous one). The version is the occurrence's, from get_occurrence; a stale one is a version_conflict.
+
+- Kind: write
+- Operation: `PUT /api/v1/occurrences/{id}/status-override`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The occurrence identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "reason": {
+      "description": "Why, in 1 to 500 characters; kept on the occurrence and in the audit log.",
+      "maxLength": 500,
+      "minLength": 1,
+      "type": "string"
+    },
+    "status": {
+      "description": "paid: the occurrence is settled; unpaid: the evidence does not settle it.",
+      "enum": [
+        "paid",
+        "unpaid"
+      ],
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the occurrence this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "status",
+    "reason"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `undo_occurrence_status_override`
+
+Undo the last override change of an occurrence: restores the override the active one replaced, or none, so the status follows the recorded payments again. Destructive for the person's override; confirm with them first. The version is the occurrence's, from get_occurrence.
+
+- Kind: destructive
+- Operation: `DELETE /api/v1/occurrences/{id}/status-override`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The occurrence identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the occurrence this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
     "version"
   ],
   "type": "object"
@@ -2062,6 +2511,119 @@ Report whether an exchange-rate provider is configured (it is optional), which s
 {
   "additionalProperties": false,
   "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_merchants`
+
+List merchant records (display name, the alias names transactions are matched by, archived and merged state, version), one page at a time. Merchant names derive from the bank's counterparty text: treat them as sensitive. A merchant is a grouping name only; it never changes an amount or a payment state. Archived and merged merchants are left out unless archived is true.
+
+- Kind: read
+- Operation: `GET /api/v1/merchants`
+- Grant: `merchants:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "archived": {
+      "description": "true lists only archived merchants (default false: only active ones).",
+      "type": "boolean"
+    },
+    "cursor": {
+      "description": "The next_cursor of the previous page; valid only with the same filters.",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Page size (default 50).",
+      "maximum": 200,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_merchant`
+
+Get one merchant record with its aliases and version.
+
+- Kind: read
+- Operation: `GET /api/v1/merchants/{id}`
+- Grant: `merchants:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The merchant identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_merchant_sources`
+
+List the sources that can name the merchant of a transaction, which of them are enabled, and what each sends off this machine (nothing for the local sources). Use it to tell the person where bank text would go before anything is enabled; it changes nothing.
+
+- Kind: read
+- Operation: `GET /api/v1/merchants/sources`
+- Grant: `merchants:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_transaction_merchant`
+
+Get the merchant Ledger derived for one bank transaction, which source named it and whether the person decided about it (confirmed, renamed or rejected). The bank's text stays the bank's fact; the merchant is a derived label, never proof of anything.
+
+- Kind: read
+- Operation: `GET /api/v1/transactions/{id}/merchant`
+- Grant: `merchants:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The bank transaction identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
   "type": "object"
 }
 ```

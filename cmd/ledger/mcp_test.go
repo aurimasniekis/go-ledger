@@ -709,6 +709,23 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"delete_manual_payment": func() (string, string, string) {
 			return "DELETE", "/occurrences/" + fakeID + "/manual-payments/" + fakeID, ""
 		},
+		"list_manual_payments": func() (string, string, string) { return "GET", "/occurrences/" + fakeID + "/manual-payments", "" },
+		"get_manual_payment": func() (string, string, string) {
+			return "GET", "/occurrences/" + fakeID + "/manual-payments/" + fakeID, ""
+		},
+		"set_occurrence_status_override": func() (string, string, string) {
+			return "PUT", "/occurrences/" + fakeID + "/status-override", `{"version":1,"status":"unpaid","reason":"Parity"}`
+		},
+		"undo_occurrence_status_override": func() (string, string, string) {
+			return "DELETE", "/occurrences/" + fakeID + "/status-override", ""
+		},
+		"update_commitment": func() (string, string, string) {
+			return "PATCH", "/commitments/" + fakeID, `{"version":1,"notes":"Parity"}`
+		},
+		"list_merchants":           func() (string, string, string) { return "GET", "/merchants", "" },
+		"get_merchant":             func() (string, string, string) { return "GET", "/merchants/" + fakeID, "" },
+		"list_merchant_sources":    func() (string, string, string) { return "GET", "/merchants/sources", "" },
+		"get_transaction_merchant": func() (string, string, string) { return "GET", "/transactions/" + fakeID + "/merchant", "" },
 
 		"list_deferral_plans":        func() (string, string, string) { return "GET", "/deferral-plans", "" },
 		"get_deferral_plan":          func() (string, string, string) { return "GET", "/deferral-plans/" + fakeID, "" },
@@ -880,6 +897,15 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"run_payment_matching":            nil,
 		"record_manual_payment":           {"id": fakeID, "amount": map[string]any{"amount": "1.00", "currency": "EUR"}, "paid_on": "2026-11-01"},
 		"delete_manual_payment":           {"id": fakeID, "payment_id": fakeID, "version": 1},
+		"list_manual_payments":            {"id": fakeID},
+		"get_manual_payment":              {"id": fakeID, "payment_id": fakeID},
+		"set_occurrence_status_override":  {"id": fakeID, "version": 1, "status": "unpaid", "reason": "Parity"},
+		"undo_occurrence_status_override": {"id": fakeID, "version": 1},
+		"update_commitment":               {"id": fakeID, "version": 1, "notes": "Parity"},
+		"list_merchants":                  nil,
+		"get_merchant":                    {"id": fakeID},
+		"list_merchant_sources":           nil,
+		"get_transaction_merchant":        {"id": fakeID},
 
 		"list_deferral_plans":        nil,
 		"get_deferral_plan":          {"id": fakeID},
@@ -985,6 +1011,8 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		{"integrations:write", f.admin, []string{"integrations:write"}},
 		{"rules:read", f.admin, []string{"rules:read"}},
 		{"rules:write", f.admin, []string{"rules:write"}},
+		{"merchants:read", f.admin, []string{"merchants:read"}},
+		{"merchants:write", f.admin, []string{"merchants:write"}},
 		{"read grant of a read-only owner", f.ro, []string{"commitments:read"}},
 	}
 	for _, sub := range subjects {
