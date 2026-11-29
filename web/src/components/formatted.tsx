@@ -29,9 +29,11 @@ export function DateText({ value, className }: { value: string; className?: stri
 }
 
 /** A moment (RFC 3339 from the server), shown as ISO date and UTC time without seconds ("2026-11-22 15:10 UTC"); the full value stays in the <time> element. */
-export function InstantText({ value, className }: { value: string; className?: string }) {
+export function InstantText({ value, className, wrap = false }: { value: string; className?: string; wrap?: boolean }) {
+  // `wrap` lets the date and the time part company at their space, for narrow containers (a 320 px screen at 200% text size);
+  // digits and hyphens never break, so the date and the time of day each stay whole.
   return (
-    <time dateTime={value} className={'whitespace-nowrap ' + (className ?? '')}>
+    <time dateTime={value} className={(wrap ? '' : 'whitespace-nowrap ') + (className ?? '')}>
       {formatInstantUtc(value)}
     </time>
   )

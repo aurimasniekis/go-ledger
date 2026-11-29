@@ -65,7 +65,7 @@ export function TransactionDetailPage({ id }: { id: string }) {
                   <Item term="Entry reference">{t.provenance.entry_reference ? <Mono>{t.provenance.entry_reference}</Mono> : '—'}</Item>
                   <Item term="Provider transaction ID">{t.provenance.provider_transaction_id ? <Mono>{t.provenance.provider_transaction_id}</Mono> : '—'}</Item>
                   <Item term="Ledger's transaction ID"><Mono>{t.id}</Mono></Item>
-                  <Item term="First imported"><InstantText value={t.provenance.imported_at} /></Item>
+                  <Item term="First imported"><InstantText value={t.provenance.imported_at} wrap /></Item>
                 </dl>
               </section>
 
@@ -74,10 +74,10 @@ export function TransactionDetailPage({ id }: { id: string }) {
                 <p className="flex flex-wrap items-center gap-2"><FreshnessBadge state={t.freshness.state} />{t.freshness.stale && <span className="text-sm">The account's data is past the freshness threshold.</span>}</p>
                 {note && <p className="text-sm">{note}</p>}
                 <dl className={grid}>
-                  <Item term="Account's last successful import">{t.freshness.account_last_success_at ? <InstantText value={t.freshness.account_last_success_at} /> : 'never'}</Item>
-                  <Item term="Last import that reported this transaction"><InstantText value={t.freshness.last_seen_at} /></Item>
+                  <Item term="Account's last successful import">{t.freshness.account_last_success_at ? <InstantText value={t.freshness.account_last_success_at} wrap /> : 'never'}</Item>
+                  <Item term="Last import that reported this transaction"><InstantText value={t.freshness.last_seen_at} wrap /></Item>
                   <Item term="Still reported by the bank">
-                    {t.freshness.reported ? 'Yes' : <>No: an import covering its date stopped returning it{t.freshness.no_longer_reported_at && <> (<InstantText value={t.freshness.no_longer_reported_at} />)</>}. Ledger keeps it as a fact and never deletes it.</>}
+                    {t.freshness.reported ? 'Yes' : <>No: an import covering its date stopped returning it{t.freshness.no_longer_reported_at && <> (<InstantText value={t.freshness.no_longer_reported_at} wrap />)</>}. Ledger keeps it as a fact and never deletes it.</>}
                   </Item>
                 </dl>
               </section>

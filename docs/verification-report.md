@@ -106,6 +106,7 @@ Notes on the table:
 - The provider's `make check` regenerates the docs with a pinned Terraform CLI; it passed on this machine without a change to the committed docs.
 - After the configuration-schema change and these report edits were merged in, `make check` was run again on go-ledger (exit code 0; 52 Vitest files, 1056 tests).
 - Real exit codes only: each command ran alone, with output written to a file, not piped.
+- GitHub CI's end-to-end job failed on `work` from 2026-11-28 until the fix in ADR-0085 (responsive layout under the runner's wider fallback font: three header rows at 1024 px, sideways scroll at 320 px); the local runs above had passed because the build machine resolves the system font to a narrower face.
 
 ### Repository-defined targets not run
 

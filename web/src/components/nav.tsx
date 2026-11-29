@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 const link = 'block rounded-md px-2 py-1.5 hover:bg-muted [&.active]:font-semibold [&.active]:underline'
 
 /** A navigation link: at least 44 px tall below lg (WCAG 2.5.8 and the touch-target size the app aims for), compact in the header row from lg up. */
-const navLink = `${link} flex min-h-11 items-center lg:min-h-0`
+const navLink = `${link} flex min-h-11 items-center lg:min-h-0 lg:px-1.5`
 
 /**
  * The finance pages, always in the header while signed in, never while signed out or confined to enrolment (ADR-0064).
@@ -60,7 +60,7 @@ export function PrimaryNav() {
         Menu
         <ChevronDown aria-hidden className={`size-4 ${open ? 'rotate-180' : ''}`} />
       </Button>
-      <nav id={panelId} aria-label="Primary" className={`${open ? 'mt-2 flex' : 'hidden lg:flex'} flex-col text-base lg:mt-0 lg:flex-row lg:flex-wrap lg:gap-x-1 lg:text-sm`}>
+      <nav id={panelId} aria-label="Primary" className={`${open ? 'mt-2 flex' : 'hidden lg:flex'} flex-col text-base lg:mt-0 lg:flex-row lg:flex-wrap lg:gap-x-0 lg:text-sm`}>
         <Link to="/month" className={navLink}>Monthly view</Link>
         <Link to="/outlook" className={navLink}>Outlook</Link>
         <Link to="/matches" className={navLink}>Payment matches</Link>

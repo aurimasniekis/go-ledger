@@ -86,5 +86,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0082: Explicit purge of a connection's bank facts: evidence snapshot, then purge](0082-explicit-purge-of-bank-facts.md)
 - [ADR-0083: Accounts and transactions screens](0083-accounts-and-transactions-screens.md)
 - [ADR-0084: Configuration JSON Schema](0084-configuration-json-schema.md)
+- [ADR-0085: Layout holds under wider system fonts](0085-layout-under-wider-fonts.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

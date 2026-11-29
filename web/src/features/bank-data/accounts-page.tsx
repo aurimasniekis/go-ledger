@@ -62,7 +62,7 @@ export function AccountCard({ a, headingLevel = 2 }: { a: BankAccountEntry; head
               <span className="text-muted-foreground">{BALANCE_LABEL[b.type] ?? b.type}</span>
               <Amount amount={b.amount.amount} currency={b.amount.currency} className="font-medium tabular-nums" />
               <span className="text-xs text-muted-foreground">
-                as obtained <InstantText value={b.obtained_at} />
+                as obtained <InstantText value={b.obtained_at} wrap />
                 {b.reference_date && <> (bank date <DateText value={b.reference_date} />)</>}
               </span>
             </li>
@@ -72,11 +72,11 @@ export function AccountCard({ a, headingLevel = 2 }: { a: BankAccountEntry; head
       <dl className="grid gap-x-4 gap-y-0.5 text-xs text-muted-foreground sm:grid-cols-2">
         <div>
           <dt className="inline">Last successful refresh: </dt>
-          <dd className="inline text-foreground">{f.last_success_at ? <InstantText value={f.last_success_at} /> : 'never'}</dd>
+          <dd className="inline text-foreground">{f.last_success_at ? <InstantText value={f.last_success_at} wrap /> : 'never'}</dd>
         </div>
         <div>
           <dt className="inline">Last attempt: </dt>
-          <dd className="inline text-foreground">{f.last_attempt_at ? <InstantText value={f.last_attempt_at} /> : 'none yet'}</dd>
+          <dd className="inline text-foreground">{f.last_attempt_at ? <InstantText value={f.last_attempt_at} wrap /> : 'none yet'}</dd>
         </div>
         {a.transactions_through && (
           <div>
