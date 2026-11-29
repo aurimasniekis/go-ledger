@@ -23,7 +23,7 @@ function KeyStatus({ s }: { s: DecisionProviderSettings }) {
             set{s.api_key_source ? ' (' + (API_KEY_SOURCE[s.api_key_source] ?? s.api_key_source) + ')' : ''}
             {s.api_key_set_at && (
               <>
-                , written <InstantText value={s.api_key_set_at} />
+                , written <InstantText value={s.api_key_set_at} wrap />
               </>
             )}
             . The key itself is never shown.

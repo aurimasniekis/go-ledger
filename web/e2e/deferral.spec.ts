@@ -89,7 +89,7 @@ test('defer within a month, carry to the next, undo, re-import and match', async
   })
 
   await test.step('carry it to the next month: still owed here, planned there, listed apart', async () => {
-    await row().getByRole('button', { name: /Manage the plan for Gym/ }).click()
+    await row().getByRole('button', { name: /Manage plan for Gym/ }).click()
     await page.getByRole('button', { name: 'Change plan' }).click()
     const form = page.getByRole('form', { name: 'Change the plan' })
     await plan(form, d.carried)
@@ -123,7 +123,7 @@ test('defer within a month, carry to the next, undo, re-import and match', async
 
   await test.step('undo the plan from the carried-in row: the occurrence is planned in its own month again', async () => {
     await monthView(d.laterMonth)
-    await carried().getByRole('button', { name: /Manage the plan for Gym/ }).click()
+    await carried().getByRole('button', { name: /Manage plan for Gym/ }).click()
     await page.getByRole('button', { name: 'Undo plan' }).click()
     const confirm = page.getByRole('group', { name: 'Undo this plan' })
     await expect(confirm).toContainText('Nothing is marked paid and the history of the plan is kept')
@@ -156,7 +156,7 @@ test('defer within a month, carry to the next, undo, re-import and match', async
     await expect(value('Outstanding')).toContainText('0.00 EUR')
     // The plan stays as history on the paid occurrence; it was never what paid it.
     await expect(row()).toContainText('Planned for ' + d.carried)
-    await expect(row().getByRole('button', { name: /Manage the plan for Gym/ })).toBeVisible()
+    await expect(row().getByRole('button', { name: /Manage plan for Gym/ })).toBeVisible()
     await page.goto('/matches')
     await page.getByRole('button', { name: 'Confirmed', exact: true }).click()
     await expect(page.getByRole('article').filter({ hasText: 'Gym' }).getByTestId('decision')).toContainText('Confirmed automatically by the matching engine')
@@ -165,7 +165,7 @@ test('defer within a month, carry to the next, undo, re-import and match', async
   await test.step('at 390 px the plan, its fees and the carried-in list reflow without sideways scrolling', async () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await monthView(d.month)
-    await row().getByRole('button', { name: /Manage the plan for Gym/ }).click()
+    await row().getByRole('button', { name: /Manage plan for Gym/ }).click()
     await page.getByRole('button', { name: 'Record a fee or interest' }).click()
     await expect(page.getByRole('group', { name: 'Record a fee or interest' })).toBeVisible()
     const fit = async () => {

@@ -46,7 +46,7 @@ func merchantWriteTools() []Tool {
 		{
 			Name: "delete_merchant", Title: "Delete a merchant record", Method: "DELETE", Path: "/merchants/{id}",
 			Grant: grantMerchantsWrite, IfMatchArg: "version", Kind: KindDestructive,
-			Description: "Delete a merchant record. Refused (merchant_in_use) while decisions or assignments refer to it: archive_merchant or merge_merchants keeps them. Destructive and not undoable: confirm with the person first." + person,
+			Description: "Delete a merchant record. Refused (merchant_in_use) while decisions or active assignments (including an explicit 'no category') refer to it; stored label removals do not block and go with it: archive_merchant or merge_merchants keeps them. Destructive and not undoable: confirm with the person first." + person,
 			Schema:      object(rec(true), "id", "version"),
 		},
 		{

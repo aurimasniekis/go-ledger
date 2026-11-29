@@ -120,3 +120,32 @@ func TestMerchantRecordsAPI(t *testing.T) {
 		}
 	}
 }
+
+// A person's stored label removal does not block deleting a merchant over the
+// API: the delete succeeds, and the audit counts the removals.
+func TestMerchantDeleteIgnoresLabelRemovalsAPI(t *testing.T) {
+	f := newAPIFixture(t)
+	admin := bankCall{t: t, f: f, hdr: f.signIn(t, "alice")}
+	mer := admin.create(t, "/api/v1/merchants", `{"display_name":"Corner Shop"}`)
+	mid := mer["id"].(string)
+	label := admin.create(t, "/api/v1/labels", `{"name":"Daily"}`)
+	lp := "/api/v1/organisation/merchant/" + mid + "/labels/" + label["id"].(string)
+	if code, m, _ := admin.do("PUT", lp, ""); code != 200 {
+		t.Fatalf("add label: %d %v", code, m)
+	}
+	if code, m, _ := admin.do("DELETE", "/api/v1/merchants/"+mid, "", "If-Match", `"1"`); code != 409 || m["code"] != "merchant_in_use" {
+		t.Fatalf("delete with an active label: %d %v", code, m)
+	}
+	if code, m, _ := admin.do("DELETE", lp, ""); code != 200 || len(asList(t, m["removed_labels"])) != 1 {
+		t.Fatalf("remove label: %d %v", code, m)
+	}
+	if code, m, _ := admin.do("DELETE", "/api/v1/merchants/"+mid, "", "If-Match", `"1"`); code != 204 {
+		t.Fatalf("delete with a stored removal: %d %v", code, m)
+	}
+	if code, _, _ := admin.do("GET", "/api/v1/merchants/"+mid, ""); code != 404 {
+		t.Errorf("deleted merchant: %d", code)
+	}
+	if e := f.auditAction(t, "merchant.deleted"); e["label_removals"] != "1" {
+		t.Errorf("delete audit: %v", e)
+	}
+}

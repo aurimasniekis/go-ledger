@@ -7,7 +7,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -X main.version=$(VERSION)
 GORELEASER_VERSION ?= v2.20.3
 
-.PHONY: help web-install web-lint web-typecheck web-test web-build web-check build-full e2e fmt fmt-check vet lint test test-nocgo build config-examples workflow-policy licences licences-test release-check release-dry-run check clean
+.PHONY: help docs-install docs-build docs-screenshots web-install web-lint web-typecheck web-test web-build web-check build-full e2e fmt fmt-check vet lint test test-nocgo build config-examples workflow-policy licences licences-test release-check release-dry-run check clean
 
 help: ## list the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -26,9 +26,10 @@ lint: ## golangci-lint with .golangci.yml
 
 # cmd/ledger opens hundreds of databases; under -race on a loaded machine it ran
 # near go test's default 10m timeout before the migrated-database seed
-# (cmd/ledger/testmain_test.go). The explicit limit keeps a loaded run from
-# being killed at 10m, and stays under the 15-minute CI job limit.
-TEST_TIMEOUT ?= 14m
+# (cmd/ledger/testmain_test.go). A full -race run on the hosted runner takes about
+# 14 minutes (see the go test (race) job in .github/workflows/ci.yml), so the limit
+# is 25m, and the job's timeout-minutes (30) must stay above it.
+TEST_TIMEOUT ?= 25m
 
 test: ## offline unit tests with the race detector
 	$(GO) test -race -timeout $(TEST_TIMEOUT) ./...
@@ -78,6 +79,15 @@ web-build: ## build the frontend into internal/web/dist (embedded by the Go bina
 web-check: web-lint web-typecheck web-test web-build ## every frontend check, then the production build
 
 build-full: web-build build ## build the frontend, then bin/ledger with it embedded
+
+docs-install: ## install the documentation site's dependencies from its lockfile (pnpm)
+	cd site && pnpm install --frozen-lockfile
+
+docs-build: ## build the VitePress documentation site into site/.vitepress/dist (ADR-0086)
+	cd site && pnpm build
+
+docs-screenshots: build-full ## regenerate the site's screenshots from the offline harness (needs web-install, docs-install and: cd web && pnpm exec playwright install chromium)
+	cd site && pnpm screenshots ../$(BINARY)
 
 e2e: build-full ## Playwright against the built binary (needs: pnpm exec playwright install chromium)
 	cd web && E2E_LEDGER_BIN=../$(BINARY) pnpm test:e2e

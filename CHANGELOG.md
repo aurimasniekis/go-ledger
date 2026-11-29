@@ -1,0 +1,50 @@
+# Changelog
+
+All notable changes to Ledger are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Ledger records commitments and balances. Its outlook is never a statement of money that is safe to spend.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-29
+
+First release: the initial build. Design decisions are in [docs/decisions](docs/decisions/README.md); what was and was not verified is in [docs/verification-report.md](docs/verification-report.md). The Terraform provider is released from its own repository.
+
+### Added
+
+- **Application:** one Go binary serving the HTTP API and the embedded web UI; SQLite storage (pure-Go driver, forward-only migrations, WAL, foreign keys); exact decimal money with currency and UTC time, with a configured reporting timezone; graceful shutdown, request limits and timeouts.
+- **Bank data:** a pluggable banking-provider boundary with Enable Banking implemented first (app mode and developer mode per connection, as defined in [docs/enable-banking.md](docs/enable-banking.md)); idempotent import that keeps bank facts separate from user corrections; accounts, balance history, freshness and a filterable transaction list; background refresh with a cooldown and visible stale, disconnected and failed states; explicit purge of a connection's bank facts (`ledger purge connection`).
+- **Commitments and payments:** recurring commitments (service, server, domain, subscription, debt repayment) with occurrences; payment state derived and never stored; manual payments, status overrides, "not recorded" and tolerance-paid; delayed-payment plans that keep the original obligation and overdue history; leeway and priority.
+- **Matching:** safeguarded automatic confirmation, suggestions, manual matches, corrections, reversal, unconfirm with provenance, replacing a manual payment; optional expr-lang matching rules that only suggest; an optional decision-provider layer (OpenAI, OpenRouter, Anthropic, TypeSafe System One), off by default, with consent, field allow-lists, budgets and review by default.
+- **Views:** monthly view of paid, upcoming and overdue commitments with per-currency totals; outlook of recorded commitments still due against bank balances; currency conversion through a local SQLite rate cache (Frankfurter) with provenance and freshness, excluding items without an acceptable rate.
+- **Organisation:** categories, labels, buckets, merchants with aliases, merging and optional enrichment.
+- **Access and security:** users with administrator and read-only roles; password sign-in with sessions, CSRF protection and lockout; TOTP and recovery codes; optional OIDC; API tokens (shown once, hashed, grant-limited); audit log without secret values.
+- **Interfaces:** Management API with a versioned, served OpenAPI document, structured errors, pagination, filtering and optimistic concurrency; Go client and CLI management commands; MCP server; runtime settings API; optional Pulse event publishing from a transactional outbox.
+- **Operations:** YAML, environment and `.env` configuration with `config check`, `config env` and a JSON Schema; structured logs, Prometheus metrics, health and readiness on a separate management listener; `ledger backup` and `ledger restore`; instance lock.
+- **UI:** responsive React interface with a Night Owl-inspired light and dark design system, and shared loading, empty, failed, stale and disconnected states; automated accessibility checks (WCAG 2.2 AA target).
+- **Delivery:** GitHub Actions validation and release workflows; release binaries (linux amd64 and arm64, darwin arm64), checksums, SBOMs and a multi-arch container image; a documentation site with screenshots on GitHub Pages; Apache-2.0 licence with NOTICE and a third-party licence report.
+
+### Known limitations
+
+- **Matching safeguards are safeguards, not proof.** Automatic confirmation requires the same currency, an exact amount (or the person's tolerance, short only), a booked transaction, a date within three days, exactly one candidate on each side and nothing already assigned; with an active deferral plan, a date within three days of the planned date also passes ([ADR-0039](docs/decisions/0039-automatic-payment-matching.md)). A description similarity never proves a payment; pending transactions only suggest. Ambiguous matches stay in the review queue.
+- Rules and model output only suggest; a model's answer is never a confirmation. Quality of model suggestions on real bank descriptions is unmeasured.
+- Duplicate payments (one bill paid twice) are not detected beyond the ambiguity and overpayment checks. Reversal and split transactions have no model beyond the one-to-one rules; they remain an open product decision.
+- The outlook compares balances with the commitments Ledger knows about. It is **not** a statement of money that is safe to spend: balances can be stale, transactions can be pending or missing, and an unrecorded commitment is not counted.
+- Enable Banking's terms of use (the "Restriction of Use" section) have not been read, so the limits on developer-mode use are unconfirmed.
+- The design presets named in the brief (such as the Night Owl-inspired look) were titles only; their texts were never available, so conformance to them is unknown ([verification report](docs/verification-report.md) §1).
+- Enable Banking behaviour follows its public documentation and was never checked against a live account. Rate limits of Enable Banking, the decision providers and Frankfurter are unknown; Ledger's own caps (decision-task monthly cap, refresh cooldown, manual rate-refresh limit) and the freshness thresholds are proposals, not measured numbers.
+- TypeSafe System One (off by default): used for decide tasks only; quality, rate limits and retention are not verified.
+- Failed sign-ins lock a username for everyone not known by a device cookie; restarting the server clears the counts.
+- OIDC: one provider, no provider logout, no claim-to-role mapping, tested only against a fake provider.
+- Token rotation is manual; the host command cannot list or revoke tokens yet; there is no administrator route to reset another user's two-factor set-up (use `ledger auth reset-2fa`).
+- The management listener (`/metrics`, `/healthz`, `/readyz`) is unauthenticated by design; readiness gates on the database only.
+- One Ledger process per database. In-memory state (last rate-run status, matching-assist queue, in-memory rate limits) is lost on restart; stored data and bank refresh history are not.
+- Accessibility: automated results only; the manual keyboard and screen-reader pass is pending a person.
+- A dedicated "needs review" visual state for ambiguous matches is reserved but not built.
+- Anyone who can push a `v*` tag starts the release workflow; there is no approval gate ([ADR-0018](docs/decisions/0018-release-workflow.md)).
+- The Terraform provider stores a generated API token in state (protect and encrypt state) and cannot manage bank connections, matches, merchant merges, sessions or two-factor set-up.
+
+Not verified for this release: live Enable Banking, live decision providers, a real identity provider, a manual accessibility pass, real container-registry publication, and a deployment behind real proxies. Verification was offline, with fixtures, test doubles and an end-to-end suite against the real binary and a simulated bank. See [docs/verification-report.md](docs/verification-report.md) §3–4 for the full list of what was not verified (including load, soak and large-database behaviour, real devices beyond Chromium, backup and restore on network file systems, and release signing).
+
+[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/aurimasniekis/go-ledger/releases/tag/v0.1.0

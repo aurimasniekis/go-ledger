@@ -5,9 +5,9 @@ This page covers what you need to set up for each of the two access modes, what 
 steps only a person can do. For the rest of Ledger's auth and configuration, see [auth.md](auth.md) and
 [ADR-0004](decisions/0004-configuration.md).
 
-Status on this branch: the adapter, the configuration slots and the background refresh are built and tested offline
-against synthetic fixtures. The connection flow (starting consent, the redirect back to Ledger and the connection
-screens) **arrives with B4**. Nothing here has been run against a live bank (decision D20).
+Status: the adapter, the configuration slots, the background refresh and the connection flow (starting consent, the
+redirect back to Ledger at `/connections/callback`, and the Connections screen) are built and tested offline against
+synthetic fixtures. Nothing here has been run against a live bank (decision D20).
 
 ## The two modes
 
@@ -32,7 +32,7 @@ Facts from the public documentation that the two modes share (read 2026-11-20, [
 Both modes can be configured at the same time, one application each. Every bank connection records the application
 (its Ledger name) it was made with, so each connection's mode is known. Connections made with one application are
 refreshed with that application's key. The mode and its account-access consequence are meant to be visible on each
-connection; that display **arrives with B4**.
+connection; the Connections screen shows it.
 
 Changing an application's Ledger name (`name`) orphans the connections recorded under the old name.
 
@@ -45,9 +45,9 @@ belong in this repository.
 
 1. **Create an Enable Banking account** in the Control Panel (email sign-in; optional authenticator app).
 2. **Register an application** for each mode you want. Choose environment `Production` for both `app` and `developer`.
-   - Redirect URLs: add the consent return address that your Ledger instance uses. The exact path is set by the
-     connection flow, which **arrives with B4**; use the value that flow documents, with your own host, for example
-     `https://ledger.example.com/<path from B4>`.
+   - Redirect URLs: add the consent return address that your Ledger instance uses. The path is
+     `/connections/callback`, with your own host, for example `https://ledger.example.com/connections/callback`. Start a
+     connection from the Connections screen or with `ledger bank connect`.
    - Note the **application id** (a UUID). It is not a secret, but Ledger never logs it.
 3. **Create the application key.** Either let the Control Panel generate an RSA key pair in your browser (the private
    key is saved locally and is not sent), or generate one yourself and upload only the public key. Use at least
@@ -139,9 +139,9 @@ ledger config schema   # JSON Schema of the YAML file (config.schema.json)
 
 At `ledger serve` startup Ledger parses each enabled key. A bad key stops startup, with an error that names the
 configuration key and never the key material or the application id. Startup logs each application's name, mode,
-environment and account access. It makes **no** request to Enable Banking. On this branch `ledger serve` does not call
-`Verify` (the `GET /application` check of key, environment and active flag); wiring that check into a status page
-is part of B4.
+environment and account access. It makes **no** request to Enable Banking. `ledger serve` does not call
+`Verify` (the `GET /application` check of key, environment and active flag) at startup; a bad application shows its
+`apply_state` on the Applications screen.
 
 Background refresh (`banking.refresh.*`) runs against every enabled application. Its `interval` and `max_backoff`
 are configurable; the daily fetch budget is fixed and not configurable. See [ADR-0028](decisions/0028-background-refresh-scheduler.md).
@@ -169,7 +169,7 @@ name; otherwise it stays failed with `adoption_refused` and does not take them. 
 | Setup before first connection | Production approval, contract, KYB | Link accounts in the Control Panel first |
 | Consent (bank authorisation) | Same flow, same limits | Same flow, same limits |
 | Data source | The bank, live | The bank, live (the same data for a linked account) |
-| Ledger's view of the difference | `account_access = all` | `account_access = linked_only`, shown on the connection (B4) |
+| Ledger's view of the difference | `account_access = all` | `account_access = linked_only`, shown on the connection |
 
 Data availability is the same for both modes as far as the documentation shows. These points apply to every
 connection, whatever the mode:
@@ -194,8 +194,8 @@ connection, whatever the mode:
 - **PSU headers are not sent yet.** Some banks need PSU headers (for example the user's IP address) on a user-triggered
   request and reject requests without them. When PSU headers are sent, the daily background-fetch limit does not apply.
   A bank that requires them must receive all of the headers it asks for, or the request fails (HTTP 422,
-  `PSU_HEADER_NOT_PROVIDED`). The adapter does not send them on this branch; how user-triggered refreshes carry them is
-  part of B4.
+  `PSU_HEADER_NOT_PROVIDED`). The adapter does not send them; how user-triggered refreshes could carry them is not
+  implemented.
 
 ## Limitations
 
@@ -206,4 +206,4 @@ connection, whatever the mode:
 - The Terms of Service "Restriction of Use" section was not read (research R1), so the limits on developer mode's use
   are not confirmed.
 - Pricing and quotas are not documented in the pages read; Ledger does not assume a limit beyond the bank's own.
-- The connection flow, the connection screens and the mode display are built in B4 and are not described in detail here.
+- The connection flow and screens are not described in detail here; see the Connections screen and `ledger bank help`.

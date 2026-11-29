@@ -56,7 +56,10 @@ batch.
    routes): `GET/POST /merchants`, `GET/PATCH/DELETE /merchants/{id}`, `POST /merchants/{id}/archive|unarchive`,
    `POST /merchants/{id}/aliases`, `DELETE /merchants/{id}/aliases/{alias_id}`, `POST /merchants/{id}/merge`;
    versions with If-Match as everywhere. Delete only when no decision, assignment or merged merchant refers to it, and never a merchant that was itself
-   merged (409 `merchant_in_use`; merged ids keep resolving). The transaction merchant read, the review and the enrichment gain `merchant_id`; the review
+   merged (409 `merchant_in_use`; merged ids keep resolving). A person's stored label removal is not an assignment and does not block:
+   the delete removes those rows in its own transaction, as deleting a label does (ADR-0053 point 3), and the
+   `merchant.deleted` audit carries their count (`label_removals`). An active label or category assignment blocks, and so does a person's explicit "no category" (it is a category row):
+   `ResetCategory` clears it. The transaction merchant read, the review and the enrichment gain `merchant_id`; the review
    request accepts `merchant_id`. Audit actions `merchant.created|updated|archived|unarchived|deleted|alias_added|
    alias_removed|merged` carry ids and counts (a merge: aliases, decisions, enrichments, categories, labels, kept, and the
    replaced automatic assignments), never a name or an alias; decision events gain `merchant_id`.

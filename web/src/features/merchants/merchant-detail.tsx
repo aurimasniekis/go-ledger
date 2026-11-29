@@ -133,7 +133,7 @@ function Detail({ m, canWrite }: { m: MerchantRecord; canWrite: boolean }) {
           </span>
         </h1>
         <p className="text-xs text-muted-foreground">
-          Identifier <Mono>{m.id}</Mono> · created <InstantText value={m.created_at} /> · changed <InstantText value={m.updated_at} /> · version {m.version}
+          Identifier <Mono>{m.id}</Mono> · created <InstantText value={m.created_at} wrap /> · changed <InstantText value={m.updated_at} wrap /> · version {m.version}
         </p>
         {merged && (
           <p role="status" className="text-sm">
@@ -270,7 +270,7 @@ function Aliases({ m, canWrite, pending, onAdd, onRemove }: { m: MerchantRecord;
           {m.aliases.map((a) => (
             <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface p-3 text-sm">
               <span className="min-w-0 break-words">
-                <span className="font-medium">{a.name}</span> <span className="text-xs text-muted-foreground">{ORIGIN[a.origin]}, <InstantText value={a.created_at} /></span>
+                <span className="font-medium">{a.name}</span> <span className="text-xs text-muted-foreground">{ORIGIN[a.origin]}, <InstantText value={a.created_at} wrap /></span>
               </span>
               {canWrite && (
                 <Button variant="outline" size="sm" disabled={pending} aria-label={`Remove the alias ${a.name}`} onClick={() => onRemove(a)}>
