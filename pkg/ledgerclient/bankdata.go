@@ -94,7 +94,8 @@ type BankTransactionLinks struct {
 // BankTransaction is a transaction as the provider reported it, apart from
 // what the person decided about it. Amount is the source amount in the bank's
 // currency, signed (negative is money out). MatchState is confirmed,
-// suggested or unmatched, derived from Matches.
+// suggested or unmatched, derived from Matches; MatchState and Matches are
+// nil without commitments:read (MatchesRedacted says so).
 type BankTransaction struct {
 	Source           string                    `json:"source"`
 	ID               string                    `json:"id"`
@@ -115,8 +116,9 @@ type BankTransaction struct {
 	SupersededBy     *string                   `json:"superseded_by"`
 	Provenance       BankTransactionProvenance `json:"provenance"`
 	Freshness        BankTransactionFreshness  `json:"freshness"`
-	MatchState       string                    `json:"match_state"`
+	MatchState       *string                   `json:"match_state"`
 	Matches          []BankTransactionMatch    `json:"matches"`
+	MatchesRedacted  bool                      `json:"matches_redacted"`
 	Links            BankTransactionLinks      `json:"links"`
 }
 

@@ -3528,7 +3528,7 @@ paths:
         date[gte] and date[lte] (inclusive, on the date above), status
         (booked, pending, cancelled, other; repeat for any), reported (false lists
         what the provider stopped returning), match_state (confirmed, suggested or
-        unmatched; repeat for any). The bank's own text (description, counterparty) is
+        unmatched; repeat for any; needs commitments:read, else 403). Without commitments:read, match_state and matches are null and matches_redacted is true. The bank's own text (description, counterparty) is
         null unless the caller holds banking:read (bank_text_redacted says so), as in
         payment matches. Paging is by keyset on (date, ID), so a walk neither skips nor
         repeats a transaction that existed when it began; a cursor is valid only with
@@ -3568,6 +3568,7 @@ paths:
             type: boolean
         - name: match_state
           in: query
+          description: Needs commitments:read; without it the request is refused with 403.
           schema:
             $ref: "#/components/schemas/TransactionMatchState"
       responses:
@@ -10898,7 +10899,7 @@ components:
         A bank transaction as the provider reported it (ADR-0081), apart from
         everything the person decided about it. Raw provider payloads, the dedupe
         key and session references are never returned.
-      required: [source, id, account_id, connection_id, booking_status, provider_status, amount, instructed_amount, date, booking_date, value_date, transaction_date, description, counterparty, bank_text_redacted, countable, superseded_by, provenance, freshness, match_state, matches, links]
+      required: [source, id, account_id, connection_id, booking_status, provider_status, amount, instructed_amount, date, booking_date, value_date, transaction_date, description, counterparty, bank_text_redacted, countable, superseded_by, provenance, freshness, match_state, matches, matches_redacted, links]
       properties:
         source: {type: string, enum: [bank]}
         id: {$ref: "#/components/schemas/ID"}
@@ -10945,16 +10946,21 @@ components:
             state:
               type: string
               enum: [fresh, stale, failed, reconnect_required, disconnected, never_refreshed]
-              description: The account's freshness now; empty when the account is unknown.
+              description: The account's freshness now, from the connection service on every request.
             stale: {type: boolean}
             account_last_success_at: {type: [string, "null"], format: date-time}
             last_seen_at: {type: string, format: date-time, description: The latest import that reported this transaction.}
             reported: {type: boolean, description: False once an import covering its date stopped returning it. It is kept as a fact.}
             no_longer_reported_at: {type: [string, "null"], format: date-time}
-        match_state: {$ref: "#/components/schemas/TransactionMatchState"}
+        match_state:
+          oneOf:
+            - {$ref: "#/components/schemas/TransactionMatchState"}
+            - {type: "null"}
+          description: Null unless the caller holds commitments:read (matches_redacted says so).
+        matches_redacted: {type: boolean, description: True when the caller lacks commitments:read, so match_state and matches are null. Which commitment a transaction paid is a decision reserved for that grant.}
         matches:
-          type: array
-          description: The payment matches that refer to this transaction, oldest first, every state. The decision itself is the payment match resource.
+          type: [array, "null"]
+          description: The payment matches that refer to this transaction, oldest first, every state; null without commitments:read. The decision itself is the payment match resource.
           items:
             type: object
             required: [id, occurrence_id, state, amount]

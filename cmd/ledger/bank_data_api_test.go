@@ -28,7 +28,8 @@ type txView struct {
 	Counterparty     *string `json:"counterparty"`
 	BankTextRedacted bool    `json:"bank_text_redacted"`
 	Countable        bool    `json:"countable"`
-	MatchState       string  `json:"match_state"`
+	MatchState       *string `json:"match_state"`
+	MatchesRedacted  bool    `json:"matches_redacted"`
 	Amount           struct {
 		Amount   string `json:"amount"`
 		Currency string `json:"currency"`
@@ -254,6 +255,17 @@ func TestBankDataReadAPI(t *testing.T) {
 	} else if _, code, _ := f.bankPage(t, "/api/v1/bank-accounts/"+withBalance+"/balances?limit=1&cursor="+url.QueryEscape(*p.NextCursor), admin); code != 400 {
 		t.Errorf("a cursor of another order: %d", code)
 	}
+	// A cursor belongs to the account whose balances produced it.
+	if p, _, _ := f.bankPage(t, "/api/v1/bank-accounts/"+withBalance+"/balances?limit=1", admin); p.NextCursor == nil {
+		t.Fatal("no cursor")
+	} else {
+		if _, code, _ := f.bankPage(t, "/api/v1/bank-accounts/01JZ0000000000000000000998/balances?limit=1&cursor="+url.QueryEscape(*p.NextCursor), admin); code != 400 {
+			t.Errorf("a cursor of another account: %d", code)
+		}
+		if _, code, _ := f.bankPage(t, "/api/v1/bank-accounts/"+withBalance+"/balances?limit=1&cursor="+url.QueryEscape(*p.NextCursor), admin); code != 200 {
+			t.Errorf("a cursor of its own account: %d", code)
+		}
+	}
 
 	// ---- transactions ----
 	all := txs(t, f.walkBank(t, "/api/v1/transactions?limit=2", admin))
@@ -272,7 +284,7 @@ func TestBankDataReadAPI(t *testing.T) {
 		if x.Source != "bank" || x.ConnectionID != string(bank.conn.ID) || x.Provenance.Provider == "" || x.Provenance.ImportedAt == "" || x.Provenance.KeyKind == "" ||
 			x.Freshness.State == "" || x.Freshness.LastSeenAt == "" || !x.Freshness.Reported || x.Amount.Currency == "" || x.Amount.Amount == "" ||
 			x.Links.Self != "/api/v1/transactions/"+x.ID || x.Links.Merchant != x.Links.Self+"/merchant" || x.Links.PaymentMatches != "/api/v1/payment-matches?transaction_id="+x.ID ||
-			x.MatchState != "unmatched" || len(x.Matches) != 0 || x.BankTextRedacted || x.Description == nil {
+			x.MatchState == nil || *x.MatchState != "unmatched" || len(x.Matches) != 0 || x.BankTextRedacted || x.Description == nil {
 			t.Errorf("transaction: %+v", x)
 		}
 	}
@@ -359,10 +371,12 @@ func TestBankDataReadAPI(t *testing.T) {
 	for name, c := range map[string]struct {
 		hdr      map[string]string
 		redacted bool
+		noMatch  bool
 	}{
-		"administrator":                {admin, false},
-		"connections:read token":       {token("connections:read"), true},
-		"connections and banking:read": {token("connections:read,banking:read"), false},
+		"administrator":                {admin, false, false},
+		"connections:read token":       {token("connections:read"), true, true},
+		"connections and banking:read": {token("connections:read,banking:read"), false, true},
+		"connections and commitments":  {token("connections:read,commitments:read"), true, false},
 	} {
 		for _, path := range []string{"/api/v1/transactions?limit=200", "/api/v1/transactions/" + string(rent.ID)} {
 			rec := f.do("GET", path, "", c.hdr)
@@ -381,7 +395,17 @@ func TestBankDataReadAPI(t *testing.T) {
 			if c.redacted && (strings.Contains(rec.Body.String(), "RENT") || strings.Contains(rec.Body.String(), "HOTEL")) {
 				t.Errorf("%s %s leaks bank text", name, path)
 			}
-			// The amount and the match link stay visible without banking:read.
+			// Match decisions need commitments:read.
+			if v.MatchesRedacted != c.noMatch || (v.MatchState == nil) != c.noMatch || (v.Matches == nil) != c.noMatch {
+				t.Errorf("%s %s match redaction: %+v", name, path, v)
+			}
+			if c.noMatch && strings.Contains(rec.Body.String(), "occurrence_id") {
+				t.Errorf("%s %s leaks a match", name, path)
+			}
+			if code := f.do("GET", "/api/v1/transactions?match_state=confirmed", "", c.hdr).Code; (code == 403) != c.noMatch {
+				t.Errorf("%s match_state filter: %d", name, code)
+			}
+			// The amount stays visible without banking:read.
 			if v.Amount.Amount == "" || v.Provenance.Provider == "" {
 				t.Errorf("%s %s lost its bank facts: %+v", name, path, v)
 			}

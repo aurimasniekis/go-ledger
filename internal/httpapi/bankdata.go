@@ -145,18 +145,21 @@ type transactionJSON struct {
 	Provenance   transactionProvenanceJSON `json:"provenance"`
 	Freshness    transactionFreshnessJSON  `json:"freshness"`
 	// MatchState is derived from the payment matches: confirmed, suggested or
-	// unmatched.
-	MatchState banking.TransactionMatchState `json:"match_state"`
-	Matches    []transactionMatchLinkJSON    `json:"matches"`
-	Links      transactionLinksJSON          `json:"links"`
+	// unmatched. It and Matches are null when the caller lacks commitments:read
+	// (MatchesRedacted says so): which commitment a transaction paid is a
+	// decision the payment-match resource reserves for that grant.
+	MatchState      *banking.TransactionMatchState `json:"match_state"`
+	Matches         []transactionMatchLinkJSON     `json:"matches"`
+	MatchesRedacted bool                           `json:"matches_redacted"`
+	Links           transactionLinksJSON           `json:"links"`
 }
 
-func toTransactionJSON(rec banking.TransactionRecord, accounts map[banking.AccountID]bankconnect.AccountView, bankText bool) transactionJSON {
+func toTransactionJSON(rec banking.TransactionRecord, accounts map[banking.AccountID]bankconnect.AccountView, bankText, matches bool) transactionJSON {
 	t := rec.StoredTransaction
 	out := transactionJSON{BankTextRedacted: !bankText, Source: "bank", ID: t.ID, AccountID: t.AccountID, ConnectionID: rec.ConnectionID,
 		BookingStatus: t.Status, ProviderStatus: t.ProviderStatus, Amount: t.Amount, Date: t.Date(),
 		BookingDate: datePtr(t.BookingDate), ValueDate: datePtr(t.ValueDate), TransactionDate: datePtr(t.TransactionDate),
-		Countable: t.Countable(), MatchState: rec.MatchState, Matches: make([]transactionMatchLinkJSON, len(rec.Matches)),
+		Countable: t.Countable(), MatchesRedacted: !matches,
 		Provenance: transactionProvenanceJSON{Provider: t.Provider, ConnectionID: rec.ConnectionID, AccountID: t.AccountID, KeyKind: string(t.KeyKind),
 			EntryReference: strPtr(t.EntryReference), ProviderTransactionID: strPtr(t.ProviderTransactionID), ImportedAt: t.ImportedAt.UTC()},
 		Freshness: transactionFreshnessJSON{LastSeenAt: t.LastSeenAt.UTC(), Reported: t.NoLongerReportedAt.IsZero(), NoLongerReportedAt: timePtr(t.NoLongerReportedAt)},
@@ -176,8 +179,12 @@ func toTransactionJSON(rec banking.TransactionRecord, accounts map[banking.Accou
 	if a, ok := accounts[t.AccountID]; ok {
 		out.Freshness.State, out.Freshness.Stale, out.Freshness.AccountLastSuccessAt = a.Freshness.State, a.Freshness.Stale, timePtr(a.Freshness.LastSuccessAt)
 	}
-	for i, l := range rec.Matches {
-		out.Matches[i] = transactionMatchLinkJSON{ID: l.MatchID, OccurrenceID: l.OccurrenceID, State: l.State, Amount: l.Amount}
+	if matches {
+		ms := rec.MatchState
+		out.MatchState, out.Matches = &ms, make([]transactionMatchLinkJSON, len(rec.Matches))
+		for i, l := range rec.Matches {
+			out.Matches[i] = transactionMatchLinkJSON{ID: l.MatchID, OccurrenceID: l.OccurrenceID, State: l.State, Amount: l.Amount}
+		}
 	}
 	return out
 }
@@ -287,6 +294,10 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader)
 		p, _ := authz.FromContext(r.Context())
 		return p.Allows(grantBankingRead)
 	}
+	matchesVisible := func(r *http.Request) bool {
+		p, _ := authz.FromContext(r.Context())
+		return p.Allows(grantCommitmentsRead)
+	}
 	// accounts is every account with its freshness, in ID order.
 	accounts := func(ctx context.Context) ([]bankAccountEntryJSON, map[banking.AccountID]bankconnect.AccountView, error) {
 		views, err := svc.List(ctx)
@@ -364,7 +375,10 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader)
 	}))
 
 	s.HandleAPI("GET "+BankAccountsPath+"/{id}/balances", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		q, err := ParseList(r, balancesListSpec)
+		// The cursor is bound to this account, so one from another is refused.
+		spec := balancesListSpec
+		spec.Scope = r.PathValue("id")
+		q, err := ParseList(r, spec)
 		if err != nil {
 			WriteError(w, r, err)
 			return
@@ -405,6 +419,11 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader)
 			WriteError(w, r, err)
 			return
 		}
+		// Filtering by match state would reveal it through the result set.
+		if len(q.Filter("match_state", OpEq)) > 0 && !matchesVisible(r) {
+			WriteError(w, r, Forbidden("filtering by match_state needs the commitments:read grant"))
+			return
+		}
 		tq := banking.TransactionListQuery{From: parseDateFilter(q.Filter("date", OpGte)), To: parseDateFilter(q.Filter("date", OpLte)),
 			Order: banking.TransactionOrder(q.Order), Limit: q.Limit + 1}
 		if !tq.From.IsZero() && !tq.To.IsZero() && tq.To.Before(tq.From) {
@@ -440,10 +459,10 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader)
 			WriteError(w, r, bankError(w, err))
 			return
 		}
-		text := bankText(r)
+		text, matches := bankText(r), matchesVisible(r)
 		out := make([]transactionJSON, len(recs))
 		for i, rec := range recs {
-			out[i] = toTransactionJSON(rec, byID, text)
+			out[i] = toTransactionJSON(rec, byID, text, matches)
 		}
 		WriteJSON(w, http.StatusOK, NewPage(out, q, transactionCursorKey))
 	}))
@@ -464,6 +483,6 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader)
 			WriteError(w, r, bankError(w, err))
 			return
 		}
-		WriteJSON(w, http.StatusOK, toTransactionJSON(rec, byID, bankText(r)))
+		WriteJSON(w, http.StatusOK, toTransactionJSON(rec, byID, bankText(r), matchesVisible(r)))
 	}))
 }

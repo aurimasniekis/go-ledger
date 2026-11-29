@@ -147,8 +147,17 @@ func transactionsList(m *mgmt, _ context.Context, args []string) int {
 		f.ListOptions = o
 		return cl.ListBankTransactions(ctx, f)
 	}, []string{"ID", "DATE", "STATUS", "AMOUNT", "MATCH", "REPORTED", "COUNTERPARTY", "DESCRIPTION"}, func(t ledgerclient.BankTransaction) []any {
-		return []any{t.ID, t.Date, t.BookingStatus, money(t.Amount), t.MatchState, t.Freshness.Reported, deref(t.Counterparty), deref(t.Description)}
+		return []any{t.ID, t.Date, t.BookingStatus, money(t.Amount), matchState(&t), t.Freshness.Reported, deref(t.Counterparty), deref(t.Description)}
 	})
+}
+
+// matchState is the transaction's match state, or a note that the caller may
+// not see it.
+func matchState(t *ledgerclient.BankTransaction) string {
+	if t.MatchesRedacted || t.MatchState == nil {
+		return "hidden (needs commitments:read)"
+	}
+	return *t.MatchState
 }
 
 func transactionsGet(m *mgmt, _ context.Context, args []string) int {
@@ -176,7 +185,7 @@ func transactionsGet(m *mgmt, _ context.Context, args []string) int {
 			p("imported at", t.Provenance.ImportedAt)
 			p("freshness", fmt.Sprintf("account %s; last seen %s; reported %t", t.Freshness.State, t.Freshness.LastSeenAt, t.Freshness.Reported))
 			p("countable", t.Countable)
-			p("match state", t.MatchState)
+			p("match state", matchState(t))
 			for _, mt := range t.Matches {
 				p("match", mt.ID+" "+mt.State+" "+money(mt.Amount)+" for occurrence "+mt.OccurrenceID)
 			}

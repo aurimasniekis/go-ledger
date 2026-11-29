@@ -55,7 +55,7 @@ func TestMCPBankDataTools(t *testing.T) {
 	}
 
 	// Transactions: typed filters, and the bank text only with banking:read.
-	args := map[string]any{"status": []string{"booked"}, "reported": true, "match_state": []string{"unmatched"}, "date[gte]": "2026-10-01", "date[lte]": "2026-10-31", "account_id": []string{string(rent.AccountID)}}
+	args := map[string]any{"status": []string{"booked"}, "reported": true, "date[gte]": "2026-10-01", "date[lte]": "2026-10-31", "account_id": []string{string(rent.AccountID)}}
 	redacted := call(t, plain, "list_bank_transactions", args)
 	text := call(t, withText, "list_bank_transactions", args)
 	rp := decodeJSONText[ledgerclient.Page[ledgerclient.BankTransaction]](t, redacted)
@@ -71,6 +71,22 @@ func TestMCPBankDataTools(t *testing.T) {
 	}
 	if strings.Contains(resultText(redacted), "RENT") {
 		t.Error("the redacted list leaks bank text")
+	}
+	// Match decisions need commitments:read, and so does filtering by them.
+	for _, x := range rp.Items {
+		if !x.MatchesRedacted || x.MatchState != nil || x.Matches != nil {
+			t.Errorf("match redaction: %+v", x)
+		}
+	}
+	if r := call(t, plain, "list_bank_transactions", map[string]any{"match_state": []string{"unmatched"}}); !r.IsError || !strings.Contains(resultText(r), "commitments:read") {
+		t.Errorf("match_state without commitments:read: %s", resultText(r))
+	}
+	matchSecret, _ := f.token(t, f.admin, "connections:read", "commitments:read")
+	mp := decodeJSONText[ledgerclient.Page[ledgerclient.BankTransaction]](t, call(t, f.connect(t, matchSecret), "list_bank_transactions", map[string]any{"match_state": []string{"unmatched"}}))
+	for _, x := range mp.Items {
+		if x.MatchesRedacted || x.MatchState == nil || *x.MatchState != "unmatched" {
+			t.Errorf("match state with commitments:read: %+v", x)
+		}
 	}
 	one := decodeJSONText[ledgerclient.BankTransaction](t, call(t, plain, "get_bank_transaction", map[string]any{"id": string(rent.ID)}))
 	if !one.BankTextRedacted || one.Description != nil || one.Amount.Amount != "-800.00" || one.Links.Merchant == "" {
