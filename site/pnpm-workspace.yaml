@@ -1,3 +1,7 @@
 # esbuild only checks its platform binary in a postinstall script, which is not needed.
 allowBuilds:
   esbuild: false
+# VitePress 1.6.4 asks for vite 5.4, which has known advisories and no fix. It builds with vite 6.4.6 and a current esbuild.
+overrides:
+  vite: 6.4.6
+  esbuild: 0.25.12
