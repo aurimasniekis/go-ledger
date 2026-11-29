@@ -14,4 +14,4 @@ A commitment is something you owe regularly: a service, a server, a domain, a su
 
 Editing is versioned: if the commitment changed elsewhere since you opened it, Ledger refuses to overwrite it and offers the current version, keeping what you typed. Ending a commitment can be undone; deleting is explicit.
 
-Deferring an occurrence, recording a manual payment and overriding a status are done on the occurrence: see [correcting an occurrence](/guide/monthly-view#correcting-an-occurrence).
+Deferring an occurrence and recording a manual payment are done in the monthly view, and a status override through the API: see [correcting an occurrence](/guide/monthly-view#correcting-an-occurrence).

@@ -14,4 +14,4 @@ A model may also propose which of several commitments a payment belongs to. That
 
 ## Alerts
 
-Alerts are Ledger's own notices, for example a connection that needs reconnecting or a payment that is missing. A model may add wording, which is labelled as such. You can dismiss an alert or fix its cause.
+Alerts are Ledger's own notices, of three kinds: a bank consent about to expire, a commitment whose amount changed, and an unmatched overdue occurrence. A model may add wording, which is labelled as such. You can dismiss an alert (a dismissal cannot be undone from the screen) or fix its cause.

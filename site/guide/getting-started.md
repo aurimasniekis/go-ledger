@@ -17,7 +17,7 @@ The administrator is created with the same key and database, so the next step cr
 
 ## 2. Create the first user and start the server
 
-Create an administrator on the host. The password is read from standard input, never from a flag:
+Create an administrator on the host (stop the server first if it is running: the command refuses while it holds the database). The password is read from standard input, never from a flag:
 
 ```sh
 ledger auth set-password --create administrator alice
@@ -45,7 +45,9 @@ Under **Commitments**, add what you owe regularly: a name, an amount with its cu
 
 The [monthly view](/guide/monthly-view) shows each occurrence as paid, upcoming or overdue.
 
-<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid and two marked Upcoming, with totals per currency" /> The [outlook](/guide/outlook) compares what is still due with the balances Ledger last fetched, and says when those balances are not fresh.
+The [outlook](/guide/outlook) compares what is still due with the balances Ledger last fetched, and says when those balances are not fresh.
+
+<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid and two marked Upcoming, with totals per currency" />
 
 ## 6. Review matches and correct mistakes
 

@@ -20,10 +20,10 @@ Use the month controls to move between months. The same view fits a phone:
 
 ## Correcting an occurrence
 
-These actions are yours, never bank facts, and each can be undone:
+These actions are yours, never bank facts. Each can be undone, with one exception noted below.
 
-- **Defer.** An upcoming occurrence can be planned for a later date, within the month or carried to the next. The plan is stored separately from what the bank shows, the original due date is kept, and a planned date is also used when matching.
+- **Defer.** An unpaid occurrence (upcoming or overdue) can be planned for a later date with **Plan a later date**, up to the materialisation horizon (60 months); the planned date must be after the due date. The plan is stored separately from what the bank shows, the original due date is kept, and a planned date is also used when matching. **Undo plan** is refused while a recorded fee is still planned.
 - **Record a payment.** For a payment Ledger cannot see (cash, a card that is not connected), record a manual payment on the occurrence or with **Record a payment**. It is marked as manual, and can be deleted.
-- **Override a status.** Set a status by hand when you need one, and undo it later.
+- **Override a status.** A status can be set by hand and undone later, but only through the API (`PUT` and `DELETE /api/v1/occurrences/{id}/status-override`) or the MCP tools; the monthly view displays an override and has no control to set one.
 
 Payments that match imported bank transactions are handled in [payment matches and corrections](/guide/payment-matches).

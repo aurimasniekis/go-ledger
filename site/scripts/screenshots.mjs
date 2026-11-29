@@ -118,6 +118,7 @@ async function seed(page) {
   const make = async (data) => {
     const res = await page.request.post(base + '/api/v1/commitments', { headers, data })
     if (res.status() !== 201) throw new Error('commitment not created: ' + res.status() + ' ' + (await res.text()))
+    return res.json()
   }
   await make({ name: 'Rent', kind: 'service', amount: { amount: '800.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 2 }, start_date: d.day(1), end_date: d.day(28) })
   await make({ name: 'Server hosting', kind: 'server', amount: { amount: '20.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 12 }, start_date: d.day(1), end_date: d.day(28) })
@@ -126,11 +127,12 @@ async function seed(page) {
   const next = d.nextMonth
   const nextDay = (n) => next + '-' + String(n).padStart(2, '0')
   const sched = (day) => ({ version: 1, frequency: 'monthly', interval: 1, day })
-  await make({ name: 'Domain renewal', kind: 'domain', amount: { amount: '15.00', currency: 'EUR' }, schedule: sched(5), start_date: nextDay(1), end_date: nextDay(28) })
+  const domainCommitment = await make({ name: 'Domain renewal', kind: 'domain', amount: { amount: '15.00', currency: 'EUR' }, schedule: sched(5), start_date: nextDay(1), end_date: nextDay(28) })
   await make({ name: 'Streaming service', kind: 'subscription', amount: { amount: '12.99', currency: 'EUR' }, schedule: sched(20), start_date: nextDay(1), end_date: nextDay(28) })
   await make({ name: 'Backup storage', kind: 'service', amount: { amount: '9.50', currency: 'EUR' }, schedule: sched(24), start_date: nextDay(1), end_date: nextDay(28) })
   const occ = await (await page.request.get(base + '/api/v1/occurrences?month=' + next + '&limit=200')).json()
-  const domain = occ.items.find((o) => (o.commitment_name ?? o.commitment?.name) === 'Domain renewal') ?? occ.items[0]
+  const domain = occ.items.find((o) => o.commitment_id === domainCommitment.id)
+  if (!domain) throw new Error('the Domain renewal occurrence was not found for ' + next)
   const paid = await page.request.post(base + '/api/v1/occurrences/' + domain.id + '/manual-payments', {
     headers,
     data: { amount: { amount: '15.00', currency: 'EUR' }, paid_on: new Date().toISOString().slice(0, 10), note: 'Paid by card, recorded by hand' },
@@ -179,8 +181,8 @@ async function capture(theme, viewport, suffix, list) {
     for (const v of audit.violations) violations.push(s.name + suffix + ' (' + theme + '): ' + v.id + ' (' + v.impact + '): ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | '))
     // Clip to the content: the page's last element, or the top of s.clipTo (phone image of the month), so no blank margin is published.
     let bottom = await page.evaluate(() => Math.max(...[...document.querySelectorAll('main > *, main')].map((e) => e.getBoundingClientRect().bottom)) + scrollY)
-    if (s.clipTo && (!s.clipOnlyMobile || viewport.width < 600)) bottom = (await s.clipTo(page).boundingBox()).y - 12
-    const height = Math.round(Math.min(Math.max(bottom + 24, 320), 1100))
+    if (s.clipTo && (!s.clipOnlyMobile || viewport.width < 600)) bottom = (await s.clipTo(page).boundingBox()).y - 32
+    const height = Math.round(Math.min(Math.max(bottom + 24, 320), 1400))
     const png = await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', fullPage: true, clip: { x: 0, y: 0, width: viewport.width, height } })
     await optimise(png, join(out, s.name + suffix + '-' + theme + '.webp'))
     console.log('captured', s.name + suffix, theme)
