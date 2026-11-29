@@ -268,9 +268,10 @@ func TestApplicationNameInTheIdentifierFormIsRefused(t *testing.T) {
 	}
 }
 
-// C-S7d: when a stored application takes over a removed slot's connections
-// the rebuild logs one info line with the name and the count, and nothing else.
-func TestRebuildLogsTheTakeover(t *testing.T) {
+// C-S7d: the first registry build of the process logs one neutral info line per
+// stored application that serves connections recording its name (name and
+// count only); later rebuilds log none and the wording claims no takeover.
+func TestRebuildLogsStoredApplicationConnectionsOnce(t *testing.T) {
 	r := newAppsRig(t, nil)
 	if code, _, raw := r.create(t, r.createBody("alpha", "app", appUUIDApp, 0), r.root()); code != 201 {
 		t.Fatalf("create: %d %s", code, raw)
@@ -280,16 +281,29 @@ func TestRebuildLogsTheTakeover(t *testing.T) {
 	r.insertConnectionAs(t, "01JD3Y4C8V9M2Q7W5R6T0XZC0A", "orphan", "app", "production")
 	r.insertConnectionAs(t, "01JD3Y4C8V9M2Q7W5R6T0XZC0B", "orphan", "app", "production")
 	r.log.Reset()
+	r.live.mu.Lock()
+	r.live.noted = false // as at process start
+	r.live.mu.Unlock()
 	if err := r.live.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	out := r.log.String()
-	if n := strings.Count(out, "took over the connections"); n != 1 || !strings.Contains(out, `"application":"orphan"`) || !strings.Contains(out, `"connections":2`) {
+	if strings.Contains(out, "took over") {
+		t.Errorf("the log claims a takeover: %s", out)
+	}
+	if n := strings.Count(out, "serves connections recording its name"); n != 1 || !strings.Contains(out, `"application":"orphan"`) || !strings.Contains(out, `"connections":2`) {
 		t.Errorf("log: %s", out)
 	}
 	for _, secret := range []string{appUUIDApp, "BEGIN", r.eb.srv.URL} {
 		if strings.Contains(out, secret) {
 			t.Errorf("the log carries %q", secret)
 		}
+	}
+	r.log.Reset()
+	if err := r.live.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if out := r.log.String(); strings.Contains(out, "connections recording its name") || strings.Contains(out, "took over") {
+		t.Errorf("a second rebuild logs the line again: %s", out)
 	}
 }

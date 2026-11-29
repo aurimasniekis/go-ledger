@@ -158,7 +158,7 @@ in a file it names) stay in the configuration. An application defined in the con
 A stored application with the same name as a configured one is not used; disable or delete it by its id (shown by
 `ledger bank applications` and the Bank applications page) before the configuration drops the other one. Deleting it is refused (409 `bank_application_name_in_use`) while connections record the name with the stored row's mode and environment and not the configured one's (they are the row's own); when both share mode and environment, ownership cannot be told apart and the delete is allowed. Names that look like an identifier (26 digits) are refused when an application is created or renamed. When the name is
 free again, a stored application is built only if its mode and environment equal those of the connections that record the
-name; otherwise it stays failed with `adoption_refused` and does not take them.
+name; otherwise it stays failed with `adoption_refused` and does not take them. When the process starts, each stored application that is in force and has connections recording its name gets one info log line with its name and the connection count (no keys, address or application id); it does not claim the connections changed hands.
 
 ## What each mode changes
 
