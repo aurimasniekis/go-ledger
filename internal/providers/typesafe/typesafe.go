@@ -341,7 +341,14 @@ func validProb(p float64) bool { return !math.IsNaN(p) && p >= 0 && p <= 1 }
 // most six decimals, no exponent).
 func confidence(p float64) string {
 	p = math.Max(0, math.Min(1, p))
-	return strconv.FormatFloat(math.Round(p*1e6)/1e6, 'f', -1, 64)
+	// Truncate the shortest decimal text, never round: rendering must not raise
+	// a probability onto the auto-apply floor.
+	s := strconv.FormatFloat(p, 'f', -1, 64)
+	if i := strings.IndexByte(s, '.'); i >= 0 && len(s)-i-1 > 6 {
+		s = strings.TrimRight(s[:i+7], "0")
+		s = strings.TrimSuffix(s, ".")
+	}
+	return s
 }
 
 // parseSuccess reads a 200 answer and maps it onto the task's output. A 200

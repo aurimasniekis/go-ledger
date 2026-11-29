@@ -34,7 +34,7 @@ func init() {
 	mgmtVerbs["decision-tasks"] = map[string]verb{
 		"list":  {"list   (the decision tasks with version, pins and apply state; needs integrations:read)", decisionObjectsList("decision-tasks")},
 		"get":   {"get <task>   (categorisation, label_suggestion, alerts or payment_matching: the effective settings and their sources)", decisionObjectGet("decision-tasks")},
-		"set":   {"set <task> member=value... [--unset member]... [--version N]   (members: enabled, provider, model, capability, timeout, monthly_requests, retries, auto_apply, fields, fallback; a list is comma-separated; the ADR-0060 rules apply; needs integrations:write and the root token)", decisionObjectSet("decision-tasks")},
+		"set":   {"set <task> member=value... [--unset member]... [--version N]   (members: enabled, provider, model, capability, timeout, monthly_requests, retries, auto_apply, auto_apply_min_confidence, fields, fallback; a list is comma-separated; the ADR-0060 rules apply; needs integrations:write and the root token)", decisionObjectSet("decision-tasks")},
 		"reset": {"reset <task> " + providerUsage + "   (remove the stored settings no configuration layer pins; needs integrations:write and the root token)", decisionObjectReset("decision-tasks")},
 	}
 }

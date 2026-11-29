@@ -360,7 +360,7 @@ func (s *Store) Record(ctx context.Context, ns decisions.NewSuggestion) (decisio
 	if !ns.Object.Valid() {
 		return decisions.Suggestion{}, errors.New("decisions: invalid object reference")
 	}
-	doc, err := json.Marshal(ns.Decision)
+	doc, err := marshalDecisionDoc(ns)
 	if err != nil {
 		return decisions.Suggestion{}, err
 	}
@@ -431,7 +431,7 @@ func (s *Store) Suggestions(ctx context.Context, f SuggestionFilter) ([]decision
 			if err := rows.Scan(&sg.ID, &task, &sg.Provider, &sg.Model, &response, &sg.Object.Type, &sg.Object.ID, &doc, &sg.AutoApply, &state, &created, &decided, &sg.Version); err != nil {
 				return err
 			}
-			if err := json.Unmarshal([]byte(doc), &sg.Decision); err != nil {
+			if err := unmarshalDecisionDoc(doc, &sg); err != nil {
 				return err
 			}
 			sg.Task, sg.State, sg.ResponseID, sg.CreatedAt = decisions.TaskName(task), decisions.SuggestionState(state), response.V, created.Time

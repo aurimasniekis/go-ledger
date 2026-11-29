@@ -59,7 +59,10 @@ func (d Decisions) Domain() (decisions.Config, []Problem) {
 		c := t.cfg
 		tc := decisions.TaskConfig{Enabled: c.Enabled, Route: decisions.Route{Provider: strings.TrimSpace(c.Provider), Model: strings.TrimSpace(c.Model)},
 			Capability: decisions.Capability(strings.TrimSpace(c.Capability)), Timeout: c.Timeout, MonthlyRequests: c.MonthlyRequests,
-			Retries: c.Retries, AutoApply: c.AutoApply}
+			Retries: c.Retries, AutoApply: c.AutoApply, AutoApplyMinConfidence: c.AutoApplyMinConfidence}
+		if _, err := decisions.ParseFloor(tc.AutoApplyMinConfidence); err != nil {
+			ps = append(ps, Problem{Key: key + ".auto_apply_min_confidence", Msg: err.Error()})
+		}
 		if len(c.Fields) > 0 {
 			fs, problems := decisions.ParseFields(c.Fields)
 			for _, p := range problems {

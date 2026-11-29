@@ -150,6 +150,20 @@ describe('suggestions review', () => {
     expect(within(card).getByRole('heading', { level: 2 })).toBeInTheDocument()
   })
 
+  it('says a pending suggestion is below the auto-apply floor, with the floor', async () => {
+    sugs = [suggestion('a', { auto_apply_floor: '0.90', auto_apply_blocked: true, decision: { choice: 'cat-groc', choices: [], confidence: '0.85' } })]
+    start()
+    const card = await screen.findByRole('article', { name: /Category suggestion for/ }, T)
+    expect(within(card).getByTestId('floor-note')).toHaveTextContent('below the auto-apply floor 0.90')
+    expect(card).toHaveTextContent('Needs review')
+  })
+
+  it('shows no floor note for an ordinary suggestion', async () => {
+    start()
+    const card = await screen.findByRole('article', { name: /Category suggestion for/ }, T)
+    expect(within(card).queryByTestId('floor-note')).toBeNull()
+  })
+
   it('offers only reject without the organisation write grant', async () => {
     grants = ['decisions:read', 'decisions:write']
     start()

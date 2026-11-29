@@ -8961,6 +8961,11 @@ components:
             "auto_apply":
               type: boolean
               description: "Mark suggestions for automatic application instead of review. Allowed for the categorisation task only (ADR-0060). Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
+            "auto_apply_min_confidence":
+              type: string
+              pattern: '^(0\.[0-9]{1,6}|1(\.0{1,6})?)$'
+              default: "0.90"
+              description: "Auto-apply minimum confidence (decision C-AA): an exact decimal above 0 and at most 1 with up to 6 decimals, compared exactly and the same for every provider and fallback route. Where auto_apply is on (categorisation), a suggestion is applied automatically only when it has a choice and its confidence is at least this floor; otherwise it is an ordinary pending suggestion for review. An invalid or out-of-range value is a 400 validation_failed naming decisions.tasks.<task>.auto_apply_min_confidence. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
             "fields":
               type: array
               items:
@@ -10446,7 +10451,7 @@ components:
       description: |
         A model suggestion (task L6c, ADR-0065). It is never a bank fact, an assignment, a match or a payment. Only the model's validated
         answer is stored (choice identifiers and the model's own confidence), never the request or bank text.
-      required: [id, task, object_type, object_id, state, suggested_by, provenance, response_id, decision, auto_apply, reversal, created_at, decided_at, version]
+      required: [id, task, object_type, object_id, state, suggested_by, provenance, response_id, decision, auto_apply, auto_apply_floor, auto_apply_blocked, reversal, created_at, decided_at, version]
       properties:
         id:
           $ref: "#/components/schemas/ID"
@@ -10488,7 +10493,13 @@ components:
               description: The model's own confidence as a decimal string from 0 to 1. It is not proof of anything.
         auto_apply:
           type: boolean
-          description: True when the suggestion was applied automatically as a model-origin assignment; only these can be reverted.
+          description: True when the suggestion was applied automatically as a model-origin assignment; only these can be reverted. False when the answer had no choice or its confidence was below the auto-apply floor (decision C-AA).
+        auto_apply_floor:
+          type: [string, "null"]
+          description: The task's auto-apply minimum confidence (an exact decimal text) when the suggestion was made; null when the task's auto-apply was off or the suggestion is older than the floor.
+        auto_apply_blocked:
+          type: boolean
+          description: True when auto-apply was on and the model chose a candidate but its confidence was below auto_apply_floor, so the suggestion is an ordinary pending one for review.
         reversal:
           description: Set when a person took back an auto-applied suggestion (state reverted).
           oneOf:

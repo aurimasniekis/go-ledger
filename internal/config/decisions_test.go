@@ -62,6 +62,41 @@ func TestDecisionTaskConfiguration(t *testing.T) {
 	}
 }
 
+func TestAutoApplyFloorDefaultsAndOverrides(t *testing.T) {
+	res, err := load(t, decisionEnv(nil), nil, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, ps := res.Config.Decisions.Domain()
+	if len(ps) > 0 || cfg.Tasks[decisions.TaskCategorisation].AutoApplyMinConfidence != "0.90" {
+		t.Fatalf("default %+v %v", cfg.Tasks[decisions.TaskCategorisation], ps)
+	}
+	res, err = load(t, decisionEnv(env{"LEDGER_DECISIONS_TASKS_CATEGORISATION_AUTO_APPLY_MIN_CONFIDENCE": "0.8999"}), nil, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, ps = res.Config.Decisions.Domain()
+	if len(ps) > 0 || cfg.Tasks[decisions.TaskCategorisation].AutoApplyMinConfidence != "0.8999" {
+		t.Fatalf("override %+v %v", cfg.Tasks[decisions.TaskCategorisation], ps)
+	}
+}
+
+// TestAutoApplyFloorEmptyIsRefused: an empty floor is not "unset" (that is
+// null on the API and the 0.90 default at load): the resolved settings refuse it.
+func TestAutoApplyFloorEmptyIsRefused(t *testing.T) {
+	var d Decisions
+	d.Tasks.Categorisation.Timeout, d.Tasks.Categorisation.MonthlyRequests = 30*time.Second, 500
+	d.Tasks.Categorisation.AutoApplyMinConfidence = ""
+	_, ps := d.Domain()
+	wantProblem(t, func() []string {
+		var out []string
+		for _, p := range ps {
+			out = append(out, p.Key)
+		}
+		return out
+	}(), "decisions.tasks.categorisation.auto_apply_min_confidence")
+}
+
 func TestDecisionValidation(t *testing.T) {
 	for name, tt := range map[string]struct {
 		env  env
@@ -82,6 +117,9 @@ func TestDecisionValidation(t *testing.T) {
 		"no model":                     {env{"LEDGER_DECISIONS_TASKS_CATEGORISATION_MODEL": ""}, "decisions.tasks.categorisation.model"},
 		"capability mismatch":          {env{"LEDGER_DECISIONS_TASKS_CATEGORISATION_CAPABILITY": "generate"}, "decisions.tasks.categorisation"},
 		"three retries":                {env{"LEDGER_DECISIONS_TASKS_CATEGORISATION_RETRIES": "3"}, "decisions.tasks.categorisation.retries"},
+		"floor above one":              {env{"LEDGER_DECISIONS_TASKS_CATEGORISATION_AUTO_APPLY_MIN_CONFIDENCE": "1.5"}, "decisions.tasks.categorisation.auto_apply_min_confidence"},
+		"floor zero":                   {env{"LEDGER_DECISIONS_TASKS_CATEGORISATION_AUTO_APPLY_MIN_CONFIDENCE": "0"}, "decisions.tasks.categorisation.auto_apply_min_confidence"},
+		"floor not a decimal":          {env{"LEDGER_DECISIONS_TASKS_ALERTS_AUTO_APPLY_MIN_CONFIDENCE": "high"}, "decisions.tasks.alerts.auto_apply_min_confidence"},
 		"no cap":                       {env{"LEDGER_DECISIONS_TASKS_CATEGORISATION_MONTHLY_REQUESTS": "0"}, "decisions.tasks.categorisation.monthly_requests"},
 		"timeout too long":             {env{"LEDGER_DECISIONS_TASKS_ALERTS_TIMEOUT": "5m"}, "decisions.tasks.alerts.timeout"},
 		"both key and file":            {env{"LEDGER_DECISIONS_PROVIDERS_ANTHROPIC_API_KEY_FILE": "/run/k"}, "decisions.providers.anthropic.api_key_file"},

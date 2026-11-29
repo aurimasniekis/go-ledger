@@ -121,11 +121,19 @@ type suggestionJSON struct {
 	// AutoApply is true when the suggestion was applied automatically as a
 	// model-origin assignment (categorisation only); such a suggestion can be
 	// reverted.
-	AutoApply bool          `json:"auto_apply"`
-	Reversal  *reversalJSON `json:"reversal"`
-	CreatedAt time.Time     `json:"created_at"`
-	DecidedAt *time.Time    `json:"decided_at"`
-	Version   int64         `json:"version"`
+	AutoApply bool `json:"auto_apply"`
+	// AutoApplyFloor is the task's auto-apply minimum confidence when the
+	// suggestion was made, an exact decimal text; null when the task's
+	// auto-apply was off (decision C-AA).
+	AutoApplyFloor *string `json:"auto_apply_floor"`
+	// AutoApplyBlocked is true when auto-apply was on and the answer chose a
+	// candidate but its confidence was below the floor: an ordinary pending
+	// suggestion for review.
+	AutoApplyBlocked bool          `json:"auto_apply_blocked"`
+	Reversal         *reversalJSON `json:"reversal"`
+	CreatedAt        time.Time     `json:"created_at"`
+	DecidedAt        *time.Time    `json:"decided_at"`
+	Version          int64         `json:"version"`
 }
 
 func toSuggestionJSON(v decisions.SuggestionView) suggestionJSON {
@@ -133,7 +141,7 @@ func toSuggestionJSON(v decisions.SuggestionView) suggestionJSON {
 	out := suggestionJSON{ID: sg.ID, Task: sg.Task, ObjectType: sg.Object.Type, ObjectID: sg.Object.ID, State: sg.State,
 		SuggestedBy: toModelJSON(sg.Provider, sg.Model), Provenance: "suggested by " + sg.Provider + "/" + sg.Model, ResponseID: strPtr(sg.ResponseID),
 		Decision:  decisionJSON{Choice: sg.Decision.Choice, Choices: slices.Clone(sg.Decision.Choices), Confidence: strPtr(sg.Decision.Confidence)},
-		AutoApply: sg.AutoApply, CreatedAt: sg.CreatedAt, DecidedAt: sg.DecidedAt, Version: sg.Version}
+		AutoApply: sg.AutoApply, AutoApplyFloor: strPtr(sg.AutoApplyFloor), AutoApplyBlocked: sg.AutoApplyBlocked, CreatedAt: sg.CreatedAt, DecidedAt: sg.DecidedAt, Version: sg.Version}
 	if out.Decision.Choices == nil {
 		out.Decision.Choices = []string{}
 	}

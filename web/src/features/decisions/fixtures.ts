@@ -11,6 +11,8 @@ export const suggestion = (id: string, over: Partial<Suggestion> = {}): Suggesti
   response_id: null,
   decision: { choice: 'cat-groc', choices: [], confidence: 'high' },
   auto_apply: false,
+  auto_apply_floor: null,
+  auto_apply_blocked: false,
   reversal: null,
   created_at: '2026-11-20T09:00:00Z',
   decided_at: null,

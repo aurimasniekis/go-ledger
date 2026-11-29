@@ -17,7 +17,7 @@ const body = (json: unknown) => ({ status: 200, contentType: 'application/json',
 // The decision-task settings the stub serves for every task; a test overrides some members.
 const taskSettings = (over: Record<string, unknown> = {}) => ({
   version: 1, updated_at: null, sources: { enabled: 'api', provider: 'yaml' }, pinned: ['provider'], apply_state: applied, enabled: true,
-  provider: 'openrouter', model: 'm-1', capability: '', timeout: '30s', monthly_requests: 500, retries: 1, auto_apply: false,
+  provider: 'openrouter', model: 'm-1', capability: '', timeout: '30s', monthly_requests: 500, retries: 1, auto_apply: false, auto_apply_min_confidence: '0.90',
   fields: ['description', 'amount', 'merchant_name'], fallback: [],
   effective_fields: ['description', 'amount', 'merchant_name'], effective_fields_by_route: [{ route: 'openrouter:m-1', fields: ['description', 'amount', 'merchant_name'] }],
   ...over,
@@ -64,6 +64,8 @@ test('provider status, pins, what is sent, and a confirmed revoke', async ({ pag
   const cat = page.getByRole('region', { name: 'categorisation' })
   await expect(cat.getByTestId('send-summary')).toContainText('does not cover merchant_name')
   await expect(cat.getByTestId('source-provider')).toContainText('configuration file · pinned')
+  await expect(cat.getByLabel('Auto-apply minimum confidence')).toHaveValue('0.90')
+  await expect(page.getByRole('region', { name: 'alerts' }).getByLabel('Auto-apply minimum confidence')).toHaveCount(0)
   await shot(page, 'decisions-desktop')
   const row = page.getByTestId('consent-01JD3Y4C8V9M2Q7W5R6T0XZC01')
   await expect(row).toContainText('Sends: description, amount')

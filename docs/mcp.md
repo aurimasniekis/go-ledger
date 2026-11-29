@@ -4846,7 +4846,7 @@ Get one decision provider's settings with their sources, pinned members, version
 
 ### `list_decision_tasks`
 
-List the decision tasks (categorisation, label_suggestion, alerts, payment_matching): whether each is enabled, its provider, model, capability, timeout, monthly request budget, retries, auto-apply, the fields it may send and its fallback. A task decides what leaves the process, so its settings can be changed only with a signed-in session or the root token, never through MCP.
+List the decision tasks (categorisation, label_suggestion, alerts, payment_matching): whether each is enabled, its provider, model, capability, timeout, monthly request budget, retries, auto-apply and its minimum-confidence floor (auto_apply_min_confidence, default 0.90: a suggestion below it stays pending for review), the fields it may send and its fallback. A task decides what leaves the process, so its settings can be changed only with a signed-in session or the root token, never through MCP.
 
 - Kind: read
 - Operation: `GET /api/v1/decision-tasks`

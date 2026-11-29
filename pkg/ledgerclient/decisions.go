@@ -47,20 +47,26 @@ type SuggestionReversal struct {
 // Suggestion is a model suggestion. It is never an assignment: nothing is
 // assigned until a person accepts or corrects it (or it was auto-applied).
 type Suggestion struct {
-	ID          string              `json:"id"`
-	Task        string              `json:"task"`
-	ObjectType  string              `json:"object_type"`
-	ObjectID    string              `json:"object_id"`
-	State       string              `json:"state"`
-	SuggestedBy ModelRef            `json:"suggested_by"`
-	Provenance  string              `json:"provenance"`
-	ResponseID  *string             `json:"response_id"`
-	Decision    SuggestionDecision  `json:"decision"`
-	AutoApply   bool                `json:"auto_apply"`
-	Reversal    *SuggestionReversal `json:"reversal"`
-	CreatedAt   string              `json:"created_at"`
-	DecidedAt   *string             `json:"decided_at"`
-	Version     int64               `json:"version"`
+	ID          string             `json:"id"`
+	Task        string             `json:"task"`
+	ObjectType  string             `json:"object_type"`
+	ObjectID    string             `json:"object_id"`
+	State       string             `json:"state"`
+	SuggestedBy ModelRef           `json:"suggested_by"`
+	Provenance  string             `json:"provenance"`
+	ResponseID  *string            `json:"response_id"`
+	Decision    SuggestionDecision `json:"decision"`
+	AutoApply   bool               `json:"auto_apply"`
+	// AutoApplyFloor is the task's auto-apply minimum confidence when the
+	// suggestion was made (an exact decimal text); nil when auto-apply was off.
+	AutoApplyFloor *string `json:"auto_apply_floor"`
+	// AutoApplyBlocked is true when the model's choice was below the floor and
+	// the suggestion therefore stayed a pending one.
+	AutoApplyBlocked bool                `json:"auto_apply_blocked"`
+	Reversal         *SuggestionReversal `json:"reversal"`
+	CreatedAt        string              `json:"created_at"`
+	DecidedAt        *string             `json:"decided_at"`
+	Version          int64               `json:"version"`
 }
 
 // SuggestionFilter filters ListSuggestions; empty fields match everything.

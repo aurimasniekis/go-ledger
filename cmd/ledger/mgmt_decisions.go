@@ -37,7 +37,7 @@ func init() {
 func suggestionText(w io.Writer, s *ledgerclient.Suggestion) {
 	kv(w, "id", s.ID, "task", s.Task, "object", s.ObjectType+" "+s.ObjectID, "state", s.State, "suggested by", s.SuggestedBy.Label,
 		"choice", deref(s.Decision.Choice), "labels", strings.Join(s.Decision.Choices, ","), "confidence", deref(s.Decision.Confidence),
-		"auto-applied", fmt.Sprint(s.AutoApply), "created", s.CreatedAt, "decided", deref(s.DecidedAt), "version", fmt.Sprint(s.Version))
+		"auto-applied", fmt.Sprint(s.AutoApply), "auto-apply floor", deref(s.AutoApplyFloor), "blocked by floor", fmt.Sprint(s.AutoApplyBlocked), "created", s.CreatedAt, "decided", deref(s.DecidedAt), "version", fmt.Sprint(s.Version))
 	if r := s.Reversal; r != nil {
 		kv(w, "reverted", r.At+" by "+r.By.Kind)
 	}

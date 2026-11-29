@@ -157,6 +157,32 @@ describe('decision settings page', () => {
     expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ provider: 'openai', model: 'gpt-x', monthly_requests: 100, fields: ['description'], version: 1 })
   })
 
+  it('shows the auto-apply floor for categorisation only and patches an edited floor as exact text', async () => {
+    const calls = installApi(routes({ 'PATCH /api/v1/decision-tasks/categorisation': ok(task()) }))
+    renderApp('/settings/decisions')
+    const cat = await card('categorisation')
+    const alerts = await card('alerts')
+    expect(cat.getByLabelText('Auto-apply minimum confidence')).toHaveValue('0.90')
+    expect(alerts.queryByLabelText('Auto-apply minimum confidence')).toBeNull()
+    const user = userEvent.setup()
+    await user.clear(cat.getByLabelText('Auto-apply minimum confidence'))
+    await user.type(cat.getByLabelText('Auto-apply minimum confidence'), '0.9001')
+    await user.click(cat.getByRole('button', { name: 'Save changes' }))
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ auto_apply_min_confidence: '0.9001', version: 1 })
+  })
+
+  it('shows a floor validation error beside the floor', async () => {
+    installApi(routes({ 'PATCH /api/v1/decision-tasks/categorisation': fail(400, 'validation_failed', 'invalid', { errors: [{ field: 'decisions.tasks.categorisation.auto_apply_min_confidence', message: 'must be a decimal above 0 and at most 1' }] }) }))
+    renderApp('/settings/decisions')
+    const cat = await card('categorisation')
+    const user = userEvent.setup()
+    await user.clear(cat.getByLabelText('Auto-apply minimum confidence'))
+    await user.type(cat.getByLabelText('Auto-apply minimum confidence'), '1.5')
+    await user.click(cat.getByRole('button', { name: 'Save changes' }))
+    expect(await cat.findByText('must be a decimal above 0 and at most 1')).toBeInTheDocument()
+    expect(cat.getByLabelText('Auto-apply minimum confidence')).toHaveAttribute('aria-invalid', 'true')
+  })
+
   it('shows a validation error beside its member', async () => {
     installApi(routes({ 'PATCH /api/v1/decision-tasks/alerts': fail(400, 'validation_failed', 'invalid', { errors: [{ field: 'decisions.tasks.alerts.timeout', message: 'timeout must be 1s to 2m' }] }) }))
     renderApp('/settings/decisions')

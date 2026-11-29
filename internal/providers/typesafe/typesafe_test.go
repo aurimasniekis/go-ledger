@@ -209,7 +209,7 @@ func TestOutputMapping(t *testing.T) {
 	}{
 		{"yes", "systemone_choice_yes.json", `{"choice":"c1","confidence":0.91}`, choiceRequest},
 		{"none of the candidates", "systemone_choice_none.json", `{"choice":null,"confidence":0.88}`, choiceRequest},
-		{"ambiguous is no suggestion", "systemone_choice_ambiguous.json", `{"choice":null,"confidence":0.45}`, choiceRequest},
+		{"ambiguous is no suggestion", "systemone_choice_ambiguous.json", `{"choice":null,"confidence":0.449999}`, choiceRequest},
 		{"near tie is no suggestion", "systemone_choice_neartie.json", `{"choice":null,"confidence":0.49}`, choiceRequest},
 		{"members, limited and ordered", "systemone_members.json", `{"choices":["c1","c3"],"confidence":0.85}`, labelsRequest},
 	}

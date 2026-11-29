@@ -196,6 +196,11 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved,
           {s.reversal && ` (reverted ${formatInstantUtc(s.reversal.at)})`}.
         </p>
       )}
+      {s.auto_apply_blocked && s.auto_apply_floor && (
+        <p className="text-xs text-muted-foreground" data-testid="floor-note">
+          Not applied automatically: the model's confidence is below the auto-apply floor {s.auto_apply_floor}, so it waits for your review.
+        </p>
+      )}
       {s.state === 'rejected' && <p className="text-xs text-muted-foreground">Rejected, or replaced by a person's own answer (a correction is recorded as a rejection of this suggestion).</p>}
       {s.state === 'pending' && (
         <p className="text-xs text-muted-foreground">Model output is a proposal. Accepting makes it your own assignment; nothing is assigned until you do. Accept, Correct and Reject are final: they cannot be undone from here.</p>

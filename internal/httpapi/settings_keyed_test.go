@@ -138,6 +138,9 @@ func (c effectiveCase) config() config.Decisions {
 	tc.Enabled, tc.Provider, tc.Model = c.provider != "", c.provider, "m"
 	tc.Timeout, tc.MonthlyRequests, tc.Retries = 5*time.Second, 100, 0
 	tc.Fields, tc.Fallback = c.fields, c.fallback
+	for _, t := range []*config.DecisionTask{&d.Tasks.Categorisation, &d.Tasks.LabelSuggestion, &d.Tasks.Alerts, &d.Tasks.PaymentMatching} {
+		t.AutoApplyMinConfidence = decisions.DefaultAutoApplyFloor
+	}
 	return d
 }
 

@@ -947,6 +947,21 @@ decisions:
       # through the Management API unless a configuration layer sets it.
       auto_apply: false
 
+      # Minimum confidence for automatic application (decision C-AA): an exact
+      # decimal above 0 and at most 1 with up to 6 decimals, compared exactly
+      # (no floats), the same for every provider and fallback route. Applies
+      # only where auto_apply is on (categorisation): a suggestion with no
+      # choice, or whose confidence is below this floor, is an ordinary
+      # pending suggestion for review, and records the floor and that it was
+      # blocked. The model's confidence is its own estimate and proves
+      # nothing. A runtime setting (the decision-tasks settings API, ADR-0060
+      # rules): a change rebuilds the decision service without a restart
+      # unless a configuration layer pins it.
+      # Environment: LEDGER_DECISIONS_TASKS_CATEGORISATION_AUTO_APPLY_MIN_CONFIDENCE  Flag: --decisions.tasks.categorisation.auto_apply_min_confidence
+      # Runtime setting (group decision_tasks.categorisation): also changeable
+      # through the Management API unless a configuration layer sets it.
+      auto_apply_min_confidence: "0.90"
+
       # Fields this task may send to its provider (a list in YAML, comma
       # separated in the variable), from description, amount, currency,
       # booking_date, merchant_name and candidate_names. Empty means the
@@ -1074,6 +1089,22 @@ decisions:
       # sets it.
       auto_apply: false
 
+      # Minimum confidence for automatic application (decision C-AA): an exact
+      # decimal above 0 and at most 1 with up to 6 decimals, compared exactly
+      # (no floats), the same for every provider and fallback route. Applies
+      # only where auto_apply is on (categorisation): a suggestion with no
+      # choice, or whose confidence is below this floor, is an ordinary
+      # pending suggestion for review, and records the floor and that it was
+      # blocked. The model's confidence is its own estimate and proves
+      # nothing. A runtime setting (the decision-tasks settings API, ADR-0060
+      # rules): a change rebuilds the decision service without a restart
+      # unless a configuration layer pins it.
+      # Environment: LEDGER_DECISIONS_TASKS_LABEL_SUGGESTION_AUTO_APPLY_MIN_CONFIDENCE  Flag: --decisions.tasks.label_suggestion.auto_apply_min_confidence
+      # Runtime setting (group decision_tasks.label_suggestion): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      auto_apply_min_confidence: "0.90"
+
       # Fields this task may send to its provider (a list in YAML, comma
       # separated in the variable), from description, amount, currency,
       # booking_date, merchant_name and candidate_names. Empty means the
@@ -1194,6 +1225,21 @@ decisions:
       # Runtime setting (group decision_tasks.alerts): also changeable through
       # the Management API unless a configuration layer sets it.
       auto_apply: false
+
+      # Minimum confidence for automatic application (decision C-AA): an exact
+      # decimal above 0 and at most 1 with up to 6 decimals, compared exactly
+      # (no floats), the same for every provider and fallback route. Applies
+      # only where auto_apply is on (categorisation): a suggestion with no
+      # choice, or whose confidence is below this floor, is an ordinary
+      # pending suggestion for review, and records the floor and that it was
+      # blocked. The model's confidence is its own estimate and proves
+      # nothing. A runtime setting (the decision-tasks settings API, ADR-0060
+      # rules): a change rebuilds the decision service without a restart
+      # unless a configuration layer pins it.
+      # Environment: LEDGER_DECISIONS_TASKS_ALERTS_AUTO_APPLY_MIN_CONFIDENCE  Flag: --decisions.tasks.alerts.auto_apply_min_confidence
+      # Runtime setting (group decision_tasks.alerts): also changeable through
+      # the Management API unless a configuration layer sets it.
+      auto_apply_min_confidence: "0.90"
 
       # Fields this task may send to its provider (a list in YAML, comma
       # separated in the variable), from description, amount, currency,
@@ -1321,6 +1367,22 @@ decisions:
       # changeable through the Management API unless a configuration layer
       # sets it.
       auto_apply: false
+
+      # Minimum confidence for automatic application (decision C-AA): an exact
+      # decimal above 0 and at most 1 with up to 6 decimals, compared exactly
+      # (no floats), the same for every provider and fallback route. Applies
+      # only where auto_apply is on (categorisation): a suggestion with no
+      # choice, or whose confidence is below this floor, is an ordinary
+      # pending suggestion for review, and records the floor and that it was
+      # blocked. The model's confidence is its own estimate and proves
+      # nothing. A runtime setting (the decision-tasks settings API, ADR-0060
+      # rules): a change rebuilds the decision service without a restart
+      # unless a configuration layer pins it.
+      # Environment: LEDGER_DECISIONS_TASKS_PAYMENT_MATCHING_AUTO_APPLY_MIN_CONFIDENCE  Flag: --decisions.tasks.payment_matching.auto_apply_min_confidence
+      # Runtime setting (group decision_tasks.payment_matching): also
+      # changeable through the Management API unless a configuration layer
+      # sets it.
+      auto_apply_min_confidence: "0.90"
 
       # Fields this task may send to its provider (a list in YAML, comma
       # separated in the variable), from description, amount, currency,

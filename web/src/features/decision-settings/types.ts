@@ -42,6 +42,8 @@ export interface DecisionTaskSettings extends SettingsMeta {
   monthly_requests: number
   retries: number
   auto_apply: boolean
+  /** Exact decimal text in (0, 1]; absent from an older server (the default is 0.90). */
+  auto_apply_min_confidence?: string
   fields: string[]
   fallback: string[]
   /** Read-only, computed by the server (S8f): what the runner sends on the main route. Absent from an older server. */

@@ -54,6 +54,9 @@ func TestOpenRouterAdapterBuilt(t *testing.T) {
 		t.Fatalf("adapter built without a key: %v", got)
 	}
 	cfg.Tasks.Categorisation.Timeout, cfg.Tasks.Categorisation.MonthlyRequests, cfg.Tasks.Categorisation.Retries = 30*time.Second, 500, 2
+	for _, tk := range []*config.DecisionTask{&cfg.Tasks.Categorisation, &cfg.Tasks.LabelSuggestion, &cfg.Tasks.Alerts, &cfg.Tasks.PaymentMatching} {
+		tk.AutoApplyMinConfidence = "0.90"
+	}
 	cfg.Tasks.Categorisation.Enabled = true
 	cfg.Tasks.Categorisation.Provider = "openrouter"
 	cfg.Tasks.Categorisation.Model = "m"
@@ -75,6 +78,9 @@ func TestOpenRouterAdapterBuilt(t *testing.T) {
 func TestCheckDecisionsMatchesServe(t *testing.T) {
 	var cfg config.Decisions
 	cfg.Tasks.Categorisation.Timeout, cfg.Tasks.Categorisation.MonthlyRequests, cfg.Tasks.Categorisation.Retries = 30*time.Second, 500, 2
+	for _, tk := range []*config.DecisionTask{&cfg.Tasks.Categorisation, &cfg.Tasks.LabelSuggestion, &cfg.Tasks.Alerts, &cfg.Tasks.PaymentMatching} {
+		tk.AutoApplyMinConfidence = "0.90"
+	}
 	if err := checkDecisions(cfg); err != nil {
 		t.Fatalf("all off: %v", err)
 	}
@@ -101,6 +107,9 @@ func TestBuildDecisions(t *testing.T) {
 	aw := store.NewAuditLog(db)
 	var off config.Decisions
 	off.Tasks.Categorisation.Timeout, off.Tasks.Categorisation.MonthlyRequests, off.Tasks.Categorisation.Retries = 30*time.Second, 500, 2
+	for _, tk := range []*config.DecisionTask{&off.Tasks.Categorisation, &off.Tasks.LabelSuggestion, &off.Tasks.Alerts, &off.Tasks.PaymentMatching} {
+		tk.AutoApplyMinConfidence = "0.90"
+	}
 	if svc, err := buildDecisions(off, db, aw, time.Now); err != nil || svc != nil {
 		t.Fatalf("all off: %v %v", svc, err)
 	}
