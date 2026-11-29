@@ -634,6 +634,44 @@ func (c *Client) ListBankApplications(ctx context.Context) ([]BankApplication, e
 	return out.Items, nil
 }
 
+// GetBankApplication returns one bank application by name (needs
+// connections:read).
+func (c *Client) GetBankApplication(ctx context.Context, name string) (*BankApplication, error) {
+	var a BankApplication
+	if err := c.do(ctx, request{op: opGetBankApp, pathID: name}, &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// CreateBankApplication stores an Enable Banking application. It is a
+// sensitive write: it needs integrations:write, and a token must be the root
+// token of the root account. The private key is sealed and never returned.
+func (c *Client) CreateBankApplication(ctx context.Context, in NewBankApplication) (*BankApplication, error) {
+	var a BankApplication
+	if err := c.do(ctx, request{op: opCreateBankApp, body: in}, &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// UpdateBankApplication applies a merge patch to the application whose current
+// version is version (a sensitive write, like the creation). A null base_url
+// removes it; private_key replaces the key.
+func (c *Client) UpdateBankApplication(ctx context.Context, name string, version int64, patch MergePatch) (*BankApplication, error) {
+	var a BankApplication
+	if err := c.do(ctx, request{op: opUpdateBankApp, pathID: name, version: version, body: patch}, &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// DeleteBankApplication deletes the application whose current version is
+// version; 409 conflict while a bank connection records it.
+func (c *Client) DeleteBankApplication(ctx context.Context, name string, version int64) error {
+	return c.do(ctx, request{op: opDeleteBankApp, pathID: name, version: version}, nil)
+}
+
 // ListBankInstitutions asks the provider which banks the named application
 // offers in a country (an ISO 3166-1 alpha-2 code in capitals).
 func (c *Client) ListBankInstitutions(ctx context.Context, application, country string) ([]BankInstitution, error) {

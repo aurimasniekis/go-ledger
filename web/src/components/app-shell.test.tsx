@@ -56,7 +56,7 @@ describe('shell while signed in', () => {
     expect(groups[1]).toHaveAccessibleName('Reference')
     expect(within(groups[1]!).getAllByRole('link').map((l) => l.textContent)).toEqual(['Exchange rates'])
     expect(groups[2]).toHaveAccessibleName('Administration')
-    expect(within(groups[2]!).getAllByRole('link').map((l) => l.textContent)).toEqual(['Users', 'Roles', 'All API tokens'])
+    expect(within(groups[2]!).getAllByRole('link').map((l) => l.textContent)).toEqual(['Users', 'Roles', 'All API tokens', 'Settings', 'Decision settings'])
     expect(within(account).queryByRole('heading')).toBeNull() // group labels are not headings: the outline stays the page's
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
   })

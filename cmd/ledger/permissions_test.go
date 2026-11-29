@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aurimasniekis/go-ledger/internal/bankapps"
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/auth"
@@ -34,6 +35,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/reporting"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	bankappsstore "github.com/aurimasniekis/go-ledger/internal/store/bankapps"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 	commitmentstore "github.com/aurimasniekis/go-ledger/internal/store/commitments"
 	matchstore "github.com/aurimasniekis/go-ledger/internal/store/matches"
@@ -128,6 +130,10 @@ var permissionMatrix = map[string]string{
 	"POST /api/v1/deferral-plans/{id}/adjustments/{adjustment_id}/unpaid": "commitments:write",
 
 	"GET /api/v1/bank-applications":                                           "connections:read",
+	"POST /api/v1/bank-applications":                                          "integrations:write+recent+root-token",
+	"GET /api/v1/bank-applications/{application}":                             "connections:read",
+	"PATCH /api/v1/bank-applications/{application}":                           "integrations:write+recent+root-token",
+	"DELETE /api/v1/bank-applications/{application}":                          "integrations:write+recent+root-token",
 	"GET /api/v1/bank-applications/{application}/institutions":                "connections:read",
 	"GET /api/v1/bank-connections":                                            "connections:read",
 	"POST /api/v1/bank-connections":                                           "connections:write",
@@ -271,6 +277,9 @@ type apiFixture struct {
 	// reporting is the reporting group in force (zone and currency), live
 	// as ledger serve binds it; zone above is the captured zone.
 	reporting *reportingLive
+	// bankApps is the bank-application service behind /bank-applications
+	// (task S7), listing the two fake applications as configured ones.
+	bankApps *bankapps.Service
 }
 
 // addAdmin creates one more administrator with the fixture password, for the
@@ -358,6 +367,12 @@ func newAPIFixtureEnv(t *testing.T, zone calendar.Zone, env map[string]string) *
 	f.redactor = red
 	f.settings, f.logLevel = newSettingsRigOpts(t, db, al, env, settings.Options{Captured: capturedLayer(zoneSvc), Redact: red.Add})
 	parts.settings = f.settings
+	f.bankApps = bankapps.New(bankapps.Options{Store: bankappsstore.New(db, al, clock), KEK: f.settings.Snapshot().Config().KEK.Value, Redact: red.Add,
+		Configured: []bankapps.Configured{
+			{Name: f.bank.Capabilities().Application, Mode: banking.ModeApp, Environment: f.bank.Capabilities().Environment, Key: "banking.enable_banking.app", Layer: "environment", PublicKeySHA256: strings.Repeat("a", 64)},
+			{Name: f.devBank.Capabilities().Application, Mode: banking.ModeDeveloper, Environment: f.devBank.Capabilities().Environment, Key: "banking.enable_banking.developer", Layer: "yaml", PublicKeySHA256: strings.Repeat("b", 64)},
+		}})
+	parts.bankApps = f.bankApps
 	f.reporting = newReportingLive(zoneSvc, f.settings.Snapshot().Config().Reporting.Currency)
 	t.Cleanup(bindReporting(f.settings, f.reporting, log))
 	parts.reportingCurrency = f.reporting.Currency

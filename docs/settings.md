@@ -66,8 +66,51 @@ Everything in `banking` applies without a restart; work in flight finishes with 
   adapters are not kept: `apply_state` is `failed` with code `adapter_rebuild_failed`, and connections show no provider. The failure is sticky: any
   later write that changes a banking member retries the rebuild, and the next one that succeeds reports `applied` (ADR-0066 point 17). Nothing logs or audits the address: both audit and log name the field only.
 - `redirect_url` and `enable_banking.base_url` are sensitive writes (root token, or a recent sign-in from a session); the other
-  members need only `settings:write`. The Enable Banking applications themselves and their keys stay configuration-only
-  until the bank-applications API (S7).
+  members need only `settings:write`. The Enable Banking applications themselves are in the next section.
+
+## Bank applications
+
+The Enable Banking applications can be managed through the API (ADR-0066 point 8), beside the two the configuration can still
+define (`banking.enable_banking.app` and `.developer`). Routes: `GET` and `POST /api/v1/bank-applications`, and `GET`, `PATCH`
+and `DELETE /api/v1/bank-applications/{application}`, where `{application}` is the application's **name**, the one every connection
+records. The ULID `id` is a read-only member. CLI: `ledger bank applications`, `application`, `application-add`, `application-set`,
+`application-delete`.
+
+- **Members.** `name` (1 to 64 of `a-z0-9_-`), `mode` (`app` or `developer`), `environment` (`production` default, or `sandbox`),
+  `app_id` (the Control Panel's UUID), `base_url` (optional; without it the application uses the shared
+  `banking.enable_banking.base_url`, and it follows the same rule: https, no credentials, query or fragment, http only on
+  loopback), `enabled` (true by default), and the write-only `private_key`. Mode and environment are Ledger's terms, as in
+  [Enable Banking setup](enable-banking.md): `app` is an unrestricted production application, `developer` a restricted one, and neither
+  is the sandbox.
+- **The key.** `private_key` is a PEM-encoded RSA key of at least 2048 bits. It is sealed with the key-encryption key
+  (owner type `bank_application`, bound to the application's ULID, so a sealed value copied to another application does not open and
+  a rename cannot detach it) and never returned, logged or audited. The answer carries `private_key_set`, `private_key_set_at`,
+  `private_key_state` (`unreadable` when the stored key does not open, for example after a key-encryption key change; run
+  `ledger settings reseal` or write the key again) and `public_key_sha256`: the SHA-256, as lower-case hex, of the DER-encoded
+  public key (`openssl pkey -in key.pem -pubout -outform DER | sha256sum` gives the same value). It lets you tell which key an application
+  holds. It is not known what, if anything, the Enable Banking Control Panel displays to compare it with.
+- **Listing.** `source` is `config` or `api`. The configured applications are read-only (a write is 409 `setting_pinned`, naming the
+  key and the layer; they show no id, version or application id), and an API application may not take their names (409 `conflict`).
+  **Disabled applications are listed** with `enabled: false`; starting a connection, reconnecting and listing institutions with
+  one are refused as for an unknown application. Existing connections keep their data and show as disconnected until it is enabled again.
+- **Connections.** Renaming an application, or changing its mode, environment or application id, and deleting it, are 409 `conflict`
+  while any bank connection records its name; disable it instead. Replacing the key, changing the address and enabling or
+  disabling are always allowed.
+- **Grants.** Reads need `connections:read`, as the connect flow does. Writes need `integrations:write` and are sensitive writes
+  (a session needs a recent sign-in, a token must be the root token of the root account, and MCP cannot make them); both grants are
+  administrator-only.
+- **Live.** After a write commits the adapter registry is rebuilt without a restart, and the scheduler and the connection service
+  use the new adapters. A failure does not roll the write back: the application's `apply_state` is `failed` with a code
+  (`secret_unreadable`, `adapter_rebuild_failed`, `name_conflict`), the application is left out of the registry and the others keep
+  working. If the whole rebuild fails (the configured applications cannot be built, or the stored ones cannot be read) no adapter is kept,
+  as for the banking group, and the failure is sticky: the next write to an application or the banking group retries. Nothing
+  logs or audits an address or a key; the log names the application and the code.
+- **Names connections already record.** Creating an application, or renaming one, to a name that `bank_connections` already record
+  (for example after an application left the configuration) adopts those connections only when the application's mode and
+  environment equal what they recorded (connections record no application id); the commit also writes `bank_application.adopted`
+  with the number of connections. Otherwise it is 409 `bank_application_name_in_use` and nothing is written.
+- **Audit.** `bank_application.created`, `.updated` (the field names, and the former name on a rename), `.adopted` and `.deleted`, with
+  `integration_secret.set` and `.cleared` for the key. Details carry names, never values.
 
 ## The reporting zone and currency
 
@@ -259,6 +302,37 @@ exists for the API (version 1 until first written), follows the rules above (mer
   `--api-key-stdin`; `--clear-api-key` removes it). A command-line value for `api_key` is refused.
 - **MCP.** The routes refuse every write that arrives through MCP. The read tools are task S10's (ADR-0066 point 25); there will be no write tools for these objects.
 
+### The decision settings screens (L7b)
+
+`/settings/decisions` (Account menu, Administration: "Decision settings"; `integrations:read`, writes need `integrations:write`) is the web
+front end of the objects above and of `/api/v1/decision-consents`; it adds no API of its own.
+
+- **Providers.** Per provider: whether a key exists, where it comes from and when it was written (never the key; the field is
+  write-only and empties after a save), `allowed_upstreams` for OpenRouter, and the apply state. A failed apply (for example
+  `secret_unreadable`, `provider_unavailable`) is shown as "Not in force" with the code and a plain note that no task runs until it is fixed.
+- **Tasks.** Every member shows its value and its source (default, stored here, file, environment, flag); a pinned member is disabled and says
+  so. Each task states exactly what would be sent (fields, provider, model, fallback routes) against the active consent for that provider and
+  purpose, and says when no consent exists or the consent does not cover a field. With no fields ticked the provider's own default fields apply and the screen cannot list them, so it never says a consent "covers" them: it says that coverage cannot be checked here, asks for fields to be ticked, and warns when a task is on with none ticked. Fallback routes are each checked against the active consent for their own provider and the task (their keys are not checked). A stored provider outside the four is shown as "unavailable: <value>". The badge says "Settings applied" (not "In force": whether a task actually runs also depends on consent and key). `capability` is shown but not editable here (the task's own
+  capability is the only valid value).
+- **Consent.** Active and revoked consents with exact fields, the person's recorded attestations (labelled as unverified statements),
+  who granted or revoked and when. Granting shows the exact statement built from the chosen provider, purpose, fields and attestations
+  and needs an explicit acceptance; it records the fixed `terms` name `ledger-ui-consent-statement-1`, shown as "Consent statement version 1".
+  Revoking is a confirmed action that says it cannot be reinstated and that it stops future sends only. Focus returns to the "Record a consent…"
+  button after a grant and moves to the Consent heading after a revoke.
+- **Consent statement template (version 1, pinned).** The wording is built from the choice and pinned verbatim by a unit test in
+  `web/src/features/decision-settings/decision-settings.test.tsx`. **Any wording change bumps the version suffix of `terms`
+  (`CONSENT_STATEMENT_VERSION` in `consents.tsx`), the test and this text together.** Template, with `{…}` filled in:
+
+  > I allow Ledger to send these fields from each {purpose} request to {provider}, a third party outside this machine: {fields}. Nothing else is covered: account numbers (IBAN), counterparty names and balances are never sent, and sending anything more needs a new consent. Revoking this consent stops future sends only; it cannot recall data already sent.
+
+  For OpenRouter with statements ticked it continues: `I state that: {each statement}. Ledger cannot verify this.`
+- **Reversibility and re-authentication.** Resetting a provider or task and clearing a key are confirmed actions. All writes are sensitive: the
+  API client's re-authentication prompt appears when the API asks for it, and the change is made only after it. Nothing is shown as saved before the
+  server confirmed it; a version conflict reloads the latest values and says so.
+
+Open product questions: whether the screen should list a provider's default fields
+(the API reports an empty `fields` as "the provider's default" without naming them).
+
 ## The command line
 
 Through a running server's API, with a token (the common flags of the other management commands apply):
@@ -334,3 +408,30 @@ The environment is still the break-glass path for any single setting: a key set 
   pins it. A stored key that does not open with the configured key-encryption key leaves the remote source off at startup
   (with a warning naming the key and the recovery) and fails the apply of a write that would need it; the source is never
   started without the key the person set.
+
+## The settings screens (web UI)
+
+Administrators with `settings:read` or `integrations:read` see **Settings** under Administration (`/admin/settings`). It lists the
+groups the caller can read, then one screen per group (`/admin/settings/{group}`) for `reporting`, `banking`, `rates`,
+`merchant_enrichment`, `pulse`, `mcp` and `logging`, and a read-only `/admin/settings/deployment` view. The authentication, single
+sign-on and alert groups are not part of these screens.
+
+- Every member shows its **source** (default, stored here, captured at first start, flag, environment, `.env` file, YAML file or secret
+  file). A pinned member is disabled and says which layer pins it; the person changes it there and restarts.
+- A save sends only the changed members as a merge patch with the version it read. While it is sent the screen says **Not saved yet**;
+  a refusal or lost connection says **Not saved**, keeps the edit and shows the server's field errors; a version conflict loads the latest
+  values, keeps the edit and asks for a new save. Clearing a text field removes the value stored here (a value that is not stored here
+  cannot be cleared). Results are announced to screen readers.
+- The group's **apply state** is always visible: applied, **Not applied** (with the stable error code: the value is stored but the
+  component could not use it) or restart required.
+- **Secrets** are write-only: the screen shows set or not set, the source, when it was written and an **Unreadable** state with the way
+  to repair it; set, replace and clear go through a dialog or a confirmation, and the value is never shown, cached or announced.
+- A change of the **reporting zone** always asks for an explicit reclassification confirmation first (and again if the server asks).
+- Sensitive writes ask for a password again through the usual re-authentication prompt.
+- A member stored through the API shows "Clear to fall back to configuration or the default"; after a save that cleared it the status says
+  which source it now comes from. Clearing a value that is not stored here is refused on the screen, naming its source. A **boolean**
+  stored through the API has no cleared state (a checkbox is only on or off): it is un-stored only by a **group reset**, which also removes the
+  other stored values and secrets of the group.
+- Clear secret and reset, like any save, send the version the screen read. On a version conflict the latest values are loaded, the dialog
+  stays open saying so, and the retry sends the current version. When a dialog closes, focus moves to the secret's Set button, the page heading
+  or the save status, never to the page body.

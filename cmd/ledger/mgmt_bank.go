@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"strconv"
 	"strings"
 
@@ -31,13 +33,13 @@ func bankApplications(m *mgmt, _ context.Context, args []string) int {
 			apps = []ledgerclient.BankApplication{}
 		}
 		return m.emit(map[string]any{"items": apps}, func(w io.Writer) {
-			tw := table(w, "NAME", "PROVIDER", "MODE", "ENVIRONMENT", "ACCOUNT ACCESS", "MAX CONSENT DAYS", "MAX HISTORY DAYS")
+			tw := table(w, "NAME", "SOURCE", "ENABLED", "MODE", "ENVIRONMENT", "ACCOUNT ACCESS", "KEY", "APPLY", "MAX CONSENT DAYS", "MAX HISTORY DAYS")
 			for _, a := range apps {
-				row(tw, a.Name, a.Provider, a.Mode, a.Environment, a.AccountAccess, zeroUnknown(a.Capabilities.MaxConsentValidityDays), zeroUnknown(a.Capabilities.MaxHistoryDays))
+				row(tw, a.Name, a.Source, a.Enabled, a.Mode, a.Environment, a.AccountAccess, bankKeyText(a), applyText(a.ApplyState), zeroUnknown(a.Capabilities.MaxConsentValidityDays), zeroUnknown(a.Capabilities.MaxHistoryDays))
 			}
 			_ = tw.Flush()
 			if len(apps) == 0 {
-				_, _ = fmt.Fprintln(w, "(none configured)")
+				_, _ = fmt.Fprintln(w, "(none)")
 			}
 		})
 	})
@@ -248,4 +250,214 @@ func bankConnectionText(w io.Writer, b *ledgerclient.BankConnection) {
 		row(tw, a.ID, a.Name, a.Currency, deref(a.IdentifierHint), state, deref(a.Freshness.LastSuccessAt), balances)
 	}
 	_ = tw.Flush()
+}
+
+// bankKeyText says whether an application's private key is set and readable,
+// never anything of the key itself.
+func bankKeyText(a ledgerclient.BankApplication) string {
+	switch {
+	case !a.PrivateKeySet:
+		return "unset"
+	case a.PrivateKeyState != nil && *a.PrivateKeyState != "ok":
+		return *a.PrivateKeyState
+	}
+	return "set"
+}
+
+func bankApplicationText(w io.Writer, a *ledgerclient.BankApplication) {
+	pairs := []string{"name", a.Name, "source", a.Source, "enabled", strconv.FormatBool(a.Enabled),
+		"mode", a.Mode + " (" + a.AccountAccess + " accounts)", "environment", a.Environment,
+		"private key", bankKeyText(*a), "public key sha256", a.PublicKeySHA256, "apply", applyText(a.ApplyState)}
+	if a.ID != nil {
+		pairs = append(pairs, "id", *a.ID)
+	}
+	if a.AppID != nil {
+		pairs = append(pairs, "application id", *a.AppID)
+	}
+	if a.BaseURL != nil {
+		pairs = append(pairs, "base url", *a.BaseURL)
+	} else if a.Source == "api" {
+		pairs = append(pairs, "base url", "(the shared banking.enable_banking.base_url)")
+	}
+	if a.Version != nil {
+		pairs = append(pairs, "version", strconv.FormatInt(*a.Version, 10))
+	}
+	kv(w, pairs...)
+}
+
+// readKeyFile reads a PEM private key from a file on this machine for a
+// bank application; the key goes to the server and is never printed.
+func (m *mgmt) readKeyFile(path string) (string, error) {
+	b, err := m.env.readFile(path)
+	if err != nil {
+		return "", fmt.Errorf("cannot read the private key file: %w", errPathOnly(err))
+	}
+	return string(b), nil
+}
+
+// errPathOnly keeps the file error without the content.
+func errPathOnly(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
+}
+
+func bankApplication(m *mgmt, _ context.Context, args []string) int {
+	fs := m.flags("bank application")
+	name, rc := m.parse(fs, args, true)
+	if rc != 0 {
+		return max(rc, 0)
+	}
+	return m.call(func(ctx context.Context, c *ledgerclient.Client) error {
+		a, err := c.GetBankApplication(ctx, name)
+		if err != nil {
+			return err
+		}
+		return m.emit(a, func(w io.Writer) { bankApplicationText(w, a) })
+	})
+}
+
+func bankApplicationAdd(m *mgmt, _ context.Context, args []string) int {
+	fs := m.flags("bank application-add")
+	var in ledgerclient.NewBankApplication
+	var keyFile, enabled string
+	fs.StringVar(&in.Name, "name", "", "")
+	fs.StringVar(&in.Mode, "mode", "", "")
+	fs.StringVar(&in.Environment, "environment", "", "")
+	fs.StringVar(&in.AppID, "app-id", "", "")
+	fs.StringVar(&in.BaseURL, "base-url", "", "")
+	fs.StringVar(&enabled, "enabled", "", "")
+	fs.StringVar(&keyFile, "private-key-file", "", "")
+	if _, rc := m.parse(fs, args, false); rc != 0 {
+		return max(rc, 0)
+	}
+	if in.Name == "" || in.Mode == "" || in.AppID == "" || keyFile == "" {
+		say(m.stderr, "bank application-add: --name, --mode (app or developer), --app-id and --private-key-file are required")
+		return 2
+	}
+	if enabled != "" {
+		b, err := strconv.ParseBool(enabled)
+		if err != nil {
+			say(m.stderr, "bank application-add: --enabled must be true or false")
+			return 2
+		}
+		in.Enabled = &b
+	}
+	key, err := m.readKeyFile(keyFile)
+	if err != nil {
+		say(m.stderr, "bank application-add: "+printable(err.Error()))
+		return 2
+	}
+	in.PrivateKey = key
+	return m.call(func(ctx context.Context, c *ledgerclient.Client) error {
+		a, err := c.CreateBankApplication(ctx, in)
+		if err != nil {
+			return err
+		}
+		return m.emit(a, func(w io.Writer) { bankApplicationText(w, a) })
+	})
+}
+
+func bankApplicationSet(m *mgmt, _ context.Context, args []string) int {
+	fs := m.flags("bank application-set")
+	var version int64
+	var rename, mode, environment, appID, baseURL, enabled, keyFile string
+	var clearBase bool
+	fs.Int64Var(&version, "version", 0, "")
+	fs.StringVar(&rename, "rename", "", "")
+	fs.StringVar(&mode, "mode", "", "")
+	fs.StringVar(&environment, "environment", "", "")
+	fs.StringVar(&appID, "app-id", "", "")
+	fs.StringVar(&baseURL, "base-url", "", "")
+	fs.BoolVar(&clearBase, "clear-base-url", false, "")
+	fs.StringVar(&enabled, "enabled", "", "")
+	fs.StringVar(&keyFile, "private-key-file", "", "")
+	name, rc := m.parse(fs, args, true)
+	if rc != 0 {
+		return max(rc, 0)
+	}
+	patch := ledgerclient.MergePatch{}
+	for k, v := range map[string]string{"name": rename, "mode": mode, "environment": environment, "app_id": appID, "base_url": baseURL} {
+		if v != "" {
+			patch[k] = v
+		}
+	}
+	if clearBase {
+		if baseURL != "" {
+			say(m.stderr, "bank application-set: --base-url and --clear-base-url exclude each other")
+			return 2
+		}
+		patch["base_url"] = nil
+	}
+	if enabled != "" {
+		b, err := strconv.ParseBool(enabled)
+		if err != nil {
+			say(m.stderr, "bank application-set: --enabled must be true or false")
+			return 2
+		}
+		patch["enabled"] = b
+	}
+	if keyFile != "" {
+		key, err := m.readKeyFile(keyFile)
+		if err != nil {
+			say(m.stderr, "bank application-set: "+printable(err.Error()))
+			return 2
+		}
+		patch["private_key"] = key
+	}
+	if len(patch) == 0 {
+		say(m.stderr, "bank application-set: nothing to change (see --help)")
+		return 2
+	}
+	return m.call(func(ctx context.Context, c *ledgerclient.Client) error {
+		v, err := m.resolveVersion(version, func() (int64, error) {
+			a, err := c.GetBankApplication(ctx, name)
+			if err != nil {
+				return 0, err
+			}
+			if a.Version == nil {
+				return 0, errors.New("this application is defined in the configuration and cannot be changed here")
+			}
+			return *a.Version, nil
+		})
+		if err != nil {
+			return err
+		}
+		a, err := c.UpdateBankApplication(ctx, name, v, patch)
+		if err != nil {
+			return err
+		}
+		return m.emit(a, func(w io.Writer) { bankApplicationText(w, a) })
+	})
+}
+
+func bankApplicationDelete(m *mgmt, _ context.Context, args []string) int {
+	fs := m.flags("bank application-delete")
+	var version int64
+	fs.Int64Var(&version, "version", 0, "")
+	name, rc := m.parse(fs, args, true)
+	if rc != 0 {
+		return max(rc, 0)
+	}
+	return m.call(func(ctx context.Context, c *ledgerclient.Client) error {
+		v, err := m.resolveVersion(version, func() (int64, error) {
+			a, err := c.GetBankApplication(ctx, name)
+			if err != nil {
+				return 0, err
+			}
+			if a.Version == nil {
+				return 0, errors.New("this application is defined in the configuration and cannot be deleted here")
+			}
+			return *a.Version, nil
+		})
+		if err != nil {
+			return err
+		}
+		if err := c.DeleteBankApplication(ctx, name, v); err != nil {
+			return err
+		}
+		return m.emit(map[string]any{"deleted": name}, func(w io.Writer) { _, _ = fmt.Fprintln(w, "deleted "+name) })
+	})
 }

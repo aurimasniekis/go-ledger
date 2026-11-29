@@ -147,6 +147,13 @@ A refresh *on request* (API, web UI, CLI, MCP) is refused for `banking.refresh.r
 at most 24h) after a refresh of that connection finished: HTTP 429 `refresh_cooldown` with `Retry-After`. The background
 refresh is not held back. See [ADR-0055](decisions/0055-bank-refresh-request-cooldown.md).
 
+### Applications stored through the API
+
+Besides the two configuration slots, applications can be added, changed and removed through the Management API and the CLI,
+without a restart: see [Bank applications](settings.md#bank-applications). The private key is written through the API and
+sealed in the database; the answer shows a fingerprint of its public key, never the key. Keys given in the configuration (or
+in a file it names) stay in the configuration. An application defined in the configuration cannot be changed through the API.
+
 ## What each mode changes
 
 | Topic | `app` (unrestricted production) | `developer` (restricted production) |

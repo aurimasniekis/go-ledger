@@ -2665,14 +2665,25 @@ paths:
     get:
       operationId: listBankApplications
       x-ledger-access: connections:read
-      summary: List the configured provider applications
+      summary: List the bank applications
       description: |
-        The banking-data provider applications this deployment is configured
-        with, each with its mode (app or developer, as the provider documents
-        them; neither is the sandbox), its environment, what accounts a
-        connection can reach (account_access: all, or linked_only for a
-        developer-mode application) and its capabilities. Credentials are
-        never shown.
+        Every banking-data provider application: the (at most two) defined by
+        the configuration, with `source: config` (read-only, no id, version or
+        application id), and the ones stored through this API, with
+        `source: api`. Disabled applications are listed too, with
+        `enabled: false`; connecting a bank, reconnecting and listing
+        institutions with one are refused as for an unknown application.
+        Each has its mode (app or developer, as Ledger names them; the provider's own
+        terms are an unrestricted or a restricted production application, and
+        neither is the sandbox), its environment, what accounts a connection
+        can reach (account_access: all, or linked_only for a developer-mode
+        application) and its capabilities. The private key is never shown:
+        `private_key_set`, `private_key_set_at` and `private_key_state`
+        (`ok`, or `unreadable` when the stored key does not open with the
+        configured key-encryption key) describe it, and `public_key_sha256`
+        identifies it. `apply_state` says whether the application's adapter is
+        in force (applied, or failed with a code such as `secret_unreadable`,
+        `adapter_rebuild_failed` or `name_conflict`).
       tags: [bank-connections]
       responses:
         "200":
@@ -2687,6 +2698,145 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/BankApplication"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createBankApplication
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Add a bank application
+      description: |
+        Stores an Enable Banking application, addressed by its `name` (1 to 64
+        of a-z, 0-9, '-' and '_'; not the name of an application defined in
+        the configuration, 409 `conflict`). `private_key` (a PEM-encoded RSA
+        key of at least 2048 bits, PKCS#8 or PKCS#1) is write-only: it is
+        sealed with the key-encryption key and never returned; the response
+        carries `public_key_sha256` (the SHA-256 of the DER SubjectPublicKeyInfo,
+        as hex) to compare it. `base_url` is optional; without it the application uses
+        the shared `banking.enable_banking.base_url` of the banking group, and
+        it follows the same rule (https, no credentials, query or fragment;
+        http only on loopback). A sensitive write (ADR-0066 point 19): a session
+        needs a recent sign-in, a token must be the root token of the root
+        account, and MCP cannot make it. The change commits before the adapter
+        registry is rebuilt; `apply_state` shows the outcome. A name that
+        bank connections already record is adopted only when the application's
+        `mode` and `environment` equal what those connections recorded (the
+        write is then also audited as bank_application.adopted with the number
+        of connections); otherwise 409 `bank_application_name_in_use`.
+        Audited: bank_application.created and integration_secret.set (names,
+        never values).
+      tags: [bank-connections]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BankApplicationCreate"
+      responses:
+        "201":
+          description: The application.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankApplication"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-applications/{application}:
+    parameters:
+      - name: application
+        in: path
+        required: true
+        description: The application's name (not its id).
+        schema:
+          type: string
+    get:
+      operationId: getBankApplication
+      x-ledger-access: connections:read
+      summary: Get a bank application
+      description: One application by name, with the version in ETag for a stored one. A configured application has no version.
+      tags: [bank-connections]
+      responses:
+        "200":
+          description: The application.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankApplication"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateBankApplication
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Change a bank application
+      description: |
+        A JSON Merge Patch (RFC 7396, ADR-0015) of the writable members; needs
+        the version in If-Match or the body. `base_url` may be null (the
+        application uses the shared address again); the other members cannot be
+        removed. `private_key` replaces the key. Read-only members are 400. A
+        configured application is 409 `setting_pinned` (change it in the
+        configuration). Renaming an application, or changing its mode,
+        environment or application id, is 409 `conflict` while any bank
+        connection records it; disabling it is the alternative (existing
+        connections keep their data and show as disconnected until it is
+        enabled again). An empty patch, or one that changes nothing, keeps the
+        version and records nothing. A sensitive write like the creation. The
+        adapter registry is rebuilt after the commit; `apply_state` shows the
+        outcome. A rename to a name that bank connections already record
+        follows the creation's adoption rule (same mode and environment, audited
+        also as bank_application.adopted; else 409
+        `bank_application_name_in_use`). Audited: bank_application.updated
+        (field names, the former name on a rename) and integration_secret.set
+        when the key was replaced.
+      tags: [bank-connections]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/BankApplicationPatch"
+      responses:
+        "200":
+          description: The application.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankApplication"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteBankApplication
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Delete a bank application
+      description: |
+        Removes a stored application and its sealed key. 409 `conflict` while
+        any bank connection records it (disable it instead); a configured
+        application is 409 `setting_pinned`. Needs the version in If-Match. A
+        sensitive write. Audited: bank_application.deleted and
+        integration_secret.cleared.
+      tags: [bank-connections]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Deleted.
         default:
           $ref: "#/components/responses/Error"
   /bank-applications/{application}/institutions:
@@ -9344,12 +9494,25 @@ components:
       description: Optimistic-concurrency version; incremented by every change.
     BankApplication:
       type: object
-      required: [provider, name, mode, environment, account_access, capabilities]
+      required: [id, provider, name, mode, environment, app_id, base_url, enabled, source, private_key_set, private_key_set_at, private_key_state, public_key_sha256, account_access, capabilities, apply_state, version, created_at, updated_at]
       properties:
+        id:
+          oneOf:
+            - $ref: "#/components/schemas/ID"
+            - type: "null"
+          description: The stable ULID key of a stored application and of its sealed key; null for a configured one. Not the address (the name is).
         provider: {type: string}
-        name: {type: string, description: The operator's name for the application; connections record it.}
-        mode: {type: string, enum: [app, developer], description: "The provider's mode terminology, not production versus sandbox."}
+        name: {type: string, description: "The application's name; connections record it. It addresses the application."}
+        mode: {type: string, enum: [app, developer], description: "Ledger's mode terminology (an unrestricted or a restricted production application), not production versus sandbox."}
         environment: {type: string, enum: [production, sandbox]}
+        app_id: {type: [string, "null"], description: The application id from the Enable Banking Control Panel (a UUID); null for a configured application (config-only, shown as set or unset in the deployment view).}
+        base_url: {type: [string, "null"], description: "The application's own API address; null means it uses the shared banking.enable_banking.base_url."}
+        enabled: {type: boolean, description: "A disabled application is listed but cannot start a connection."}
+        source: {type: string, enum: [config, api]}
+        private_key_set: {type: boolean}
+        private_key_set_at: {type: [string, "null"], format: date-time}
+        private_key_state: {type: [string, "null"], enum: [ok, unreadable, null], description: unreadable when the stored key does not open with the configured key-encryption key.}
+        public_key_sha256: {type: string, description: "SHA-256 (lower-case hex) of the DER SubjectPublicKeyInfo of the key's public half, to tell which key an application holds. What the Enable Banking Control Panel shows to compare it with is not known."}
         account_access:
           type: string
           enum: [all, linked_only]
@@ -9366,6 +9529,40 @@ components:
             max_consent_validity_days: {type: integer}
             max_history_days: {type: integer}
             background_fetches_per_day: {type: integer}
+        apply_state:
+          $ref: "#/components/schemas/SettingsApplyState"
+        version:
+          oneOf:
+            - $ref: "#/components/schemas/Version"
+            - type: "null"
+        created_at: {type: [string, "null"], format: date-time}
+        updated_at: {type: [string, "null"], format: date-time}
+    BankApplicationCreate:
+      type: object
+      additionalProperties: false
+      required: [name, mode, app_id, private_key]
+      properties:
+        name: {type: string, pattern: "^[a-z0-9][a-z0-9_-]{0,63}$"}
+        provider: {type: string, enum: [enablebanking]}
+        mode: {type: string, enum: [app, developer]}
+        environment: {type: string, enum: [production, sandbox], default: production}
+        app_id: {type: string, description: The application id from the Enable Banking Control Panel (a UUID).}
+        base_url: {type: string, maxLength: 2048, description: "Optional; the shared banking.enable_banking.base_url when absent."}
+        enabled: {type: boolean, default: true}
+        private_key: {type: string, writeOnly: true, maxLength: 65536, description: "PEM-encoded RSA private key (2048 bits or more). Write-only: sealed, never returned."}
+    BankApplicationPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        version: {$ref: "#/components/schemas/Version"}
+        name: {type: string, pattern: "^[a-z0-9][a-z0-9_-]{0,63}$"}
+        provider: {type: string, enum: [enablebanking]}
+        mode: {type: string, enum: [app, developer]}
+        environment: {type: string, enum: [production, sandbox]}
+        app_id: {type: string}
+        base_url: {type: [string, "null"], maxLength: 2048, description: "null removes it: the application uses the shared address again."}
+        enabled: {type: boolean}
+        private_key: {type: string, writeOnly: true, maxLength: 65536, description: "A new PEM-encoded RSA private key. Write-only."}
     BankInstitution:
       type: object
       required: [id, name, country, max_consent_validity_days]
@@ -9581,6 +9778,7 @@ components:
             - deferral_adjustment_not_paid
             - deferral_adjustments_unpaid
             - deferral_plan_currency
+            - bank_application_name_in_use
             - definition_archived
             - definition_in_use
             - duplicate_name
