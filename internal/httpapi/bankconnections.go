@@ -54,13 +54,30 @@ type bankCapabilitiesJSON struct {
 	BackgroundFetchesPerDay int                   `json:"background_fetches_per_day"`
 }
 
+// bankApplicationJSON is a bank application: one the configuration defines
+// (source config: read-only, no id, version or application id) or one stored
+// through the API (source api). The private key is write-only and never
+// returned; public_key_sha256 identifies it.
 type bankApplicationJSON struct {
-	Provider      string                `json:"provider"`
-	Name          string                `json:"name"`
-	Mode          banking.Mode          `json:"mode"`
-	Environment   banking.Environment   `json:"environment"`
-	AccountAccess banking.AccountAccess `json:"account_access"`
-	Capabilities  bankCapabilitiesJSON  `json:"capabilities"`
+	ID              *string               `json:"id"`
+	Provider        string                `json:"provider"`
+	Name            string                `json:"name"`
+	Mode            banking.Mode          `json:"mode"`
+	Environment     banking.Environment   `json:"environment"`
+	AppID           *string               `json:"app_id"`
+	BaseURL         *string               `json:"base_url"`
+	Enabled         bool                  `json:"enabled"`
+	Source          string                `json:"source"`
+	PrivateKeySet   bool                  `json:"private_key_set"`
+	PrivateKeySetAt *time.Time            `json:"private_key_set_at"`
+	PrivateKeyState *string               `json:"private_key_state"`
+	PublicKeySHA256 string                `json:"public_key_sha256"`
+	AccountAccess   banking.AccountAccess `json:"account_access"`
+	Capabilities    bankCapabilitiesJSON  `json:"capabilities"`
+	ApplyState      applyStateJSON        `json:"apply_state"`
+	Version         *int64                `json:"version"`
+	CreatedAt       *time.Time            `json:"created_at"`
+	UpdatedAt       *time.Time            `json:"updated_at"`
 }
 
 type bankInstitutionJSON struct {
@@ -392,18 +409,6 @@ func registerBankConnections(s *Server, svc *bankconnect.Service) {
 		SetVersion(w, v.Connection.Version)
 		WriteJSON(w, status, toBankConnectionJSON(v))
 	}
-
-	s.HandleAPI("GET "+BankApplicationsPath, Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		apps := svc.Applications()
-		out := make([]bankApplicationJSON, len(apps))
-		for i, a := range apps {
-			c := a.Capabilities
-			out[i] = bankApplicationJSON{Provider: a.Provider, Name: a.Name, Mode: a.Mode, Environment: a.Environment, AccountAccess: a.AccountAccess,
-				Capabilities: bankCapabilitiesJSON{BalanceTypes: append([]banking.BalanceType{}, c.BalanceTypes...), PendingTransactions: c.PendingTransactions,
-					MaxConsentValidityDays: days(c.MaxConsentValidity), MaxHistoryDays: c.MaxHistoryDays, BackgroundFetchesPerDay: c.BackgroundFetchesPerDay}}
-		}
-		WriteJSON(w, http.StatusOK, map[string]any{"items": out})
-	}))
 
 	s.HandleAPI("GET "+BankApplicationsPath+"/{application}/institutions", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		country := r.URL.Query().Get("country")

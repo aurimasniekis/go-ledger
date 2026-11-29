@@ -20,6 +20,7 @@ import { OrganisationPage } from '@/features/organisation/organisation-page'
 import { MerchantsPage } from '@/features/merchants/merchants-page'
 import { MerchantDetailPage } from '@/features/merchants/merchant-detail'
 import { RatesPage } from '@/features/rates/rates-page'
+import { DecisionSettingsPage } from '@/features/decision-settings/decision-settings-page'
 import { RequireSession, useBankReturn } from '@/features/auth/require-session'
 import { SignInPage } from '@/features/auth/sign-in'
 import { SecurityPage } from '@/features/account/security'
@@ -159,6 +160,7 @@ const routeTree = rootRoute.addChildren([
     child('/merchants', MerchantsPage),
     merchantRoute,
     child('/rates', RatesPage),
+    child('/settings/decisions', DecisionSettingsPage),
     child('/organisation', OrganisationPage),
     child('/commitments', CommitmentsPage),
     commitmentNewRoute,

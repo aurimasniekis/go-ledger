@@ -243,7 +243,33 @@ func (c *Client) getProvider(ctx context.Context) (*gooidc.Provider, error) {
 	}
 	// The key set keeps the context it was created with (without its
 	// cancellation) for later fetches, so it must carry the client too.
-	p, err := gooidc.NewProvider(c.ctx(context.WithoutCancel(ctx)), c.cfg.Issuer)
+	p, err := c.discover(context.WithoutCancel(ctx))
+	if err != nil {
+		return nil, err
+	}
+	c.provider, c.fetchedAt = p, now
+	return p, nil
+}
+
+// DiscoveryCheckTimeout bounds [Client.Discover]: it runs inside a request
+// (a settings write, ADR-0066 point 19a), so it gives up well before the
+// sign-in timeouts of [NewHTTPClient] would.
+const DiscoveryCheckTimeout = 10 * time.Second
+
+// Discover fetches and checks the provider's discovery document now, as the
+// first sign-in would (the issuer it names, PKCE with S256), within ctx and at
+// most [DiscoveryCheckTimeout]. The document is not kept: a sign-in fetches
+// its own. A failure is [ErrUnavailable]; its message never holds a secret.
+func (c *Client) Discover(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, DiscoveryCheckTimeout)
+	defer cancel()
+	_, err := c.discover(ctx)
+	return err
+}
+
+// discover fetches the discovery document with ctx and checks it.
+func (c *Client) discover(ctx context.Context) (*gooidc.Provider, error) {
+	p, err := gooidc.NewProvider(c.ctx(ctx), c.cfg.Issuer)
 	if err != nil {
 		var mismatch *gooidc.IssuerMismatchError
 		if errors.As(err, &mismatch) {
@@ -261,7 +287,6 @@ func (c *Client) getProvider(ctx context.Context) (*gooidc.Provider, error) {
 	if len(d.CodeChallengeMethods) > 0 && !slices.Contains(d.CodeChallengeMethods, "S256") {
 		return nil, unavailable(errors.New("the provider does not support PKCE with S256"))
 	}
-	c.provider, c.fetchedAt = p, now
 	return p, nil
 }
 

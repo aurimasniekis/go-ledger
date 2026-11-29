@@ -2665,14 +2665,25 @@ paths:
     get:
       operationId: listBankApplications
       x-ledger-access: connections:read
-      summary: List the configured provider applications
+      summary: List the bank applications
       description: |
-        The banking-data provider applications this deployment is configured
-        with, each with its mode (app or developer, as the provider documents
-        them; neither is the sandbox), its environment, what accounts a
-        connection can reach (account_access: all, or linked_only for a
-        developer-mode application) and its capabilities. Credentials are
-        never shown.
+        Every banking-data provider application: the (at most two) defined by
+        the configuration, with `source: config` (read-only, no id, version or
+        application id), and the ones stored through this API, with
+        `source: api`. Disabled applications are listed too, with
+        `enabled: false`; connecting a bank, reconnecting and listing
+        institutions with one are refused as for an unknown application.
+        Each has its mode (app or developer, as Ledger names them; the provider's own
+        terms are an unrestricted or a restricted production application, and
+        neither is the sandbox), its environment, what accounts a connection
+        can reach (account_access: all, or linked_only for a developer-mode
+        application) and its capabilities. The private key is never shown:
+        `private_key_set`, `private_key_set_at` and `private_key_state`
+        (`ok`, or `unreadable` when the stored key does not open with the
+        configured key-encryption key) describe it, and `public_key_sha256`
+        identifies it. `apply_state` says whether the application's adapter is
+        in force (applied, or failed with a code such as `secret_unreadable`,
+        `adapter_rebuild_failed` or `name_conflict`).
       tags: [bank-connections]
       responses:
         "200":
@@ -2687,6 +2698,145 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/BankApplication"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createBankApplication
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Add a bank application
+      description: |
+        Stores an Enable Banking application, addressed by its `name` (1 to 64
+        of a-z, 0-9, '-' and '_'; not the name of an application defined in
+        the configuration, 409 `conflict`). `private_key` (a PEM-encoded RSA
+        key of at least 2048 bits, PKCS#8 or PKCS#1) is write-only: it is
+        sealed with the key-encryption key and never returned; the response
+        carries `public_key_sha256` (the SHA-256 of the DER SubjectPublicKeyInfo,
+        as hex) to compare it. `base_url` is optional; without it the application uses
+        the shared `banking.enable_banking.base_url` of the banking group, and
+        it follows the same rule (https, no credentials, query or fragment;
+        http only on loopback). A sensitive write (ADR-0066 point 19): a session
+        needs a recent sign-in, a token must be the root token of the root
+        account, and MCP cannot make it. The change commits before the adapter
+        registry is rebuilt; `apply_state` shows the outcome. A name that
+        bank connections already record is adopted only when the application's
+        `mode` and `environment` equal what those connections recorded (the
+        write is then also audited as bank_application.adopted with the number
+        of connections); otherwise 409 `bank_application_name_in_use`.
+        Audited: bank_application.created and integration_secret.set (names,
+        never values).
+      tags: [bank-connections]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BankApplicationCreate"
+      responses:
+        "201":
+          description: The application.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Location:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankApplication"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-applications/{application}:
+    parameters:
+      - name: application
+        in: path
+        required: true
+        description: The application's name (not its id).
+        schema:
+          type: string
+    get:
+      operationId: getBankApplication
+      x-ledger-access: connections:read
+      summary: Get a bank application
+      description: One application by name, with the version in ETag for a stored one. A configured application has no version.
+      tags: [bank-connections]
+      responses:
+        "200":
+          description: The application.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankApplication"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateBankApplication
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Change a bank application
+      description: |
+        A JSON Merge Patch (RFC 7396, ADR-0015) of the writable members; needs
+        the version in If-Match or the body. `base_url` may be null (the
+        application uses the shared address again); the other members cannot be
+        removed. `private_key` replaces the key. Read-only members are 400. A
+        configured application is 409 `setting_pinned` (change it in the
+        configuration). Renaming an application, or changing its mode,
+        environment or application id, is 409 `conflict` while any bank
+        connection records it; disabling it is the alternative (existing
+        connections keep their data and show as disconnected until it is
+        enabled again). An empty patch, or one that changes nothing, keeps the
+        version and records nothing. A sensitive write like the creation. The
+        adapter registry is rebuilt after the commit; `apply_state` shows the
+        outcome. A rename to a name that bank connections already record
+        follows the creation's adoption rule (same mode and environment, audited
+        also as bank_application.adopted; else 409
+        `bank_application_name_in_use`). Audited: bank_application.updated
+        (field names, the former name on a rename) and integration_secret.set
+        when the key was replaced.
+      tags: [bank-connections]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/BankApplicationPatch"
+      responses:
+        "200":
+          description: The application.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankApplication"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteBankApplication
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Delete a bank application
+      description: |
+        Removes a stored application and its sealed key. 409 `conflict` while
+        any bank connection records it (disable it instead); a configured
+        application is 409 `setting_pinned`. Needs the version in If-Match. A
+        sensitive write. Audited: bank_application.deleted and
+        integration_secret.cleared.
+      tags: [bank-connections]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Deleted.
         default:
           $ref: "#/components/responses/Error"
   /bank-applications/{application}/institutions:
@@ -4013,6 +4163,28 @@ paths:
         (integration_secret.cleared); it is never returned, compared or
         echoed, and each change bumps the group's version. A secret set by its
         environment variable or its *_file key is pinned (409 setting_pinned).
+        A write to auth or oidc that turns password sign-in off, or that
+        changes the effective single sign-on (enabled, issuer, client
+        credentials, provisioning) while it is off, is accepted only while
+        single sign-on is usable by the caller (ADR-0066 point 19a): oidc
+        enabled with a client secret that opens, an identity linked to the
+        caller's account (a token: its owner's) for the effective issuer
+        (provisioning does not count), from a session a recent OIDC sign-in or
+        OIDC re-authentication (not a password or a recovery sign-in), and the
+        provider's discovery answering inside the request before the commit.
+        Otherwise 400 validation_failed names auth.password.enabled and the
+        other fields involved, and nothing is stored. Other writes (timeouts,
+        limits, require_2fa, the provider's name) and turning passwords back
+        on are not checked. While password sign-in is off, a change of
+        client_id, client_secret, redirect_url or scopes is 409
+        passwords_required_for_credential_change: enable password sign-in first
+        (a separate write to the auth group), because discovery cannot check
+        client credentials. Once the credentials changed through the API,
+        turning password sign-in off (or a guarded oidc change while it is off)
+        also needs a single-sign-on sign-in or re-authentication by the
+        caller (a token's owner) later than the change; otherwise 400
+        validation_failed naming auth.password.enabled and the changed
+        credential. The change time is internal and never shown.
         A write the group's configuration cannot apply because one of its
         stored secrets does not open with the configured key is 409
         secret_unreadable: write the secret again (or run ledger settings
@@ -4050,7 +4222,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SettingsGroup"
         "409":
-          description: "Code `version_conflict` (stale version, with the current representation), `setting_pinned` (a named key is set by a configuration layer), `secret_unreadable` (a stored integration secret the write needs does not open with the current key) or `reclassification_required` (a reporting zone change without reclassify: true, with `reclassification` naming the zones)."
+          description: "Code `version_conflict` (stale version, with the current representation), `setting_pinned` (a named key is set by a configuration layer), `secret_unreadable` (a stored integration secret the write needs does not open with the current key) `reclassification_required` (a reporting zone change without reclassify: true, with `reclassification` naming the zones) or `passwords_required_for_credential_change` (single sign-on client credentials changed while password sign-in is off, naming the keys)."
           content:
             application/json:
               schema:
@@ -4085,7 +4257,9 @@ paths:
         captured zone is a reclassification: it needs the optional body
         `{"reclassify": true}` (else 409 reclassification_required) and is
         audited like a PATCH that changes the zone. The group's own grant is
-        required, as for PATCH. The group stays: it
+        required, as for PATCH. A reset of auth or oidc that leaves password
+        sign-in disabled passes the same usable single sign-on check (and the
+        same credential rule) as a PATCH (ADR-0066 point 19a). The group stays: it
         always exists for the API.
       tags: [settings]
       parameters:
@@ -6235,6 +6409,156 @@ paths:
                 $ref: "#/components/schemas/ObjectAssignments"
         default:
           $ref: "#/components/responses/Error"
+  /decision-consents:
+    get:
+      operationId: listDecisionConsents
+      x-ledger-access: integrations:read
+      summary: List decision consents
+      description: |
+        Every consent to send data to a decision provider, active and revoked, oldest first (granted_at, then the order they were
+        written in; task S9, ADR-0066 point 8). A consent is exact: it covers one provider and one purpose, the listed fields and
+        nothing else, and a consent is revoked, never edited or deleted, so this is also the history of what was allowed. A consent
+        holds no secret; the provider's API key is a write-only secret of the decision provider. Administrators only.
+      tags: [decisions]
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: provider
+          in: query
+          schema:
+            $ref: "#/components/schemas/DecisionProvider"
+        - name: purpose
+          in: query
+          schema:
+            $ref: "#/components/schemas/DecisionPurpose"
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum: [active, revoked]
+      responses:
+        "200":
+          description: One page of consents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DecisionConsent"
+                  next_cursor:
+                    type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: grantDecisionConsent
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Grant a decision consent
+      description: |
+        Records the person's consent to send the listed fields to one provider for one purpose, with the attestations they make
+        about the provider's handling (task S9, ADR-0066 points 8 and 23). A consent for one provider and purpose enables nothing
+        else; the decision service refuses a run whose fields are not all in the consent, and widening needs a new consent. At most
+        one consent is active per provider and purpose: another is 409 consent_exists until the active one is revoked. fields are
+        distinct permitted fields (the always-excluded ones, account numbers, counterparty names and balances, are refused).
+        attestations are optional codes from the provider's vocabulary (openrouter: no_data_collection, zdr_only; no other provider
+        has any yet); they are the person's own statements, recorded and frozen with the consent, and Ledger cannot verify them.
+        The granting actor is a person or a token acting as its owner, never the system. A sensitive write (ADR-0066 point 19): from
+        a session it needs recent authentication (403 reauthentication_required), from an API token the root token of the root
+        account (403 root_token_required), and it is never available through MCP (403). Audited (decision_consent.granted: provider,
+        purpose, field and attestation names; never the terms text).
+      tags: [decisions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GrantDecisionConsent"
+      responses:
+        "201":
+          description: Granted.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Location:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionConsent"
+        "409":
+          description: "consent_exists."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-consents/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getDecisionConsent
+      x-ledger-access: integrations:read
+      summary: Get a decision consent
+      tags: [decisions]
+      responses:
+        "200":
+          description: The consent.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionConsent"
+        default:
+          $ref: "#/components/responses/Error"
+  /decision-consents/{id}/revoke:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: revokeDecisionConsent
+      x-ledger-access: integrations:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Revoke a decision consent
+      description: |
+        Ends the consent: from the next run the provider is refused for that purpose (no_consent). The record stays, with who revoked
+        it and when; a consent is revoked once (409 consent_revoked) and never reinstated: grant a new one. A sensitive write like
+        the grant (ADR-0066 point 19: recent authentication, or the root token; never MCP). Audited (decision_consent.revoked).
+      tags: [decisions]
+      responses:
+        "200":
+          description: The revoked consent.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionConsent"
+        "409":
+          description: "consent_revoked."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
   /suggestions:
     get:
       operationId: listSuggestions
@@ -6625,7 +6949,7 @@ tags:
   - name: commitments
     description: Recurring commitment definitions.
   - name: decisions
-    description: Model suggestions to review (accept, correct, reject, revert) with the provider and model that said them, and in-app alerts (administrators).
+    description: Model suggestions to review (accept, correct, reject, revert) with the provider and model that said them, in-app alerts, and the consents to send data to a decision provider (administrators).
   - name: deferral-plans
     description: Plans to pay an outstanding occurrence later (personal, creditor-agreed or documented grace), with revisions, undo, explicit fees and history. Never payment.
   - name: auth
@@ -8379,7 +8703,7 @@ components:
       type: object
       required: [state]
       description: |
-        Whether the group's values are in force: applied; failed (a component could not rebuild after the last write, the setting stays committed; code is a stable error code, never a value); restart_required (stored and valid, but no component applies the group live yet, so it takes effect at the next start).
+        Whether the group's values are in force: applied; failed (a component could not rebuild after the last write, the setting stays committed; code is a stable error code, never a value); restart_required (stored and valid, but no component applies the group live yet, so it takes effect at the next start). Codes include secret_unreadable (a stored secret does not open with the key-encryption key), discovery_failed (oidc: the provider's discovery failed after the write; single sign-on runs with the new settings and sign-ins fail until it answers), oidc_invalid (oidc: single sign-on could not be rebuilt and is off), auth_invalid (auth: the sign-in policy could not be applied; the previous one stays) and apply_failed.
       properties:
         state:
           type: string
@@ -8716,7 +9040,7 @@ components:
               description: "Configuration key `merchants.enrichment.remote.retention`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19). A duration with a unit, such as 30s or 6h."
     SettingsAuth:
       description: |
-        Runtime settings group `auth` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+        Runtime settings group `auth` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only. Applied live from the next request: sign-in limits keep the failures already counted, a shorter absolute timeout ends sessions that are already older (a longer one never extends a session past its issued expiry), and require_2fa confines users without TOTP at their next request. password.enabled false is accepted only while single sign-on is usable by the caller (see PATCH).
       allOf:
         - $ref: "#/components/schemas/SettingsGroupMeta"
         - type: object
@@ -8753,7 +9077,7 @@ components:
               description: "Configuration key `auth.require_2fa`. Sensitive: a write needs recent authentication or the root token, never MCP (ADR-0066 point 19)."
     SettingsOidc:
       description: |
-        Runtime settings group `oidc` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only.
+        Runtime settings group `oidc` (grant settings): the effective value of every member as a top-level member, then the read-only members below. Members that are not settings are read-only. Applied live: single sign-on is rebuilt from the new values (sign-ins in progress with the same provider continue) and its discovery is checked, so apply_state is failed with discovery_failed when the provider does not answer. With an unreadable client secret it is off (apply_state failed, secret_unreadable) until the secret is written again, which turns it back on without a restart. While password sign-in is disabled, every write is checked for a usable single sign-on (see PATCH).
       allOf:
         - $ref: "#/components/schemas/SettingsGroupMeta"
         - type: object
@@ -9603,12 +9927,25 @@ components:
       description: Optimistic-concurrency version; incremented by every change.
     BankApplication:
       type: object
-      required: [provider, name, mode, environment, account_access, capabilities]
+      required: [id, provider, name, mode, environment, app_id, base_url, enabled, source, private_key_set, private_key_set_at, private_key_state, public_key_sha256, account_access, capabilities, apply_state, version, created_at, updated_at]
       properties:
+        id:
+          oneOf:
+            - $ref: "#/components/schemas/ID"
+            - type: "null"
+          description: The stable ULID key of a stored application and of its sealed key; null for a configured one. Not the address (the name is).
         provider: {type: string}
-        name: {type: string, description: The operator's name for the application; connections record it.}
-        mode: {type: string, enum: [app, developer], description: "The provider's mode terminology, not production versus sandbox."}
+        name: {type: string, description: "The application's name; connections record it. It addresses the application."}
+        mode: {type: string, enum: [app, developer], description: "Ledger's mode terminology (an unrestricted or a restricted production application), not production versus sandbox."}
         environment: {type: string, enum: [production, sandbox]}
+        app_id: {type: [string, "null"], description: The application id from the Enable Banking Control Panel (a UUID); null for a configured application (config-only, shown as set or unset in the deployment view).}
+        base_url: {type: [string, "null"], description: "The application's own API address; null means it uses the shared banking.enable_banking.base_url."}
+        enabled: {type: boolean, description: "A disabled application is listed but cannot start a connection."}
+        source: {type: string, enum: [config, api]}
+        private_key_set: {type: boolean}
+        private_key_set_at: {type: [string, "null"], format: date-time}
+        private_key_state: {type: [string, "null"], enum: [ok, unreadable, null], description: unreadable when the stored key does not open with the configured key-encryption key.}
+        public_key_sha256: {type: string, description: "SHA-256 (lower-case hex) of the DER SubjectPublicKeyInfo of the key's public half, to tell which key an application holds. What the Enable Banking Control Panel shows to compare it with is not known."}
         account_access:
           type: string
           enum: [all, linked_only]
@@ -9625,6 +9962,40 @@ components:
             max_consent_validity_days: {type: integer}
             max_history_days: {type: integer}
             background_fetches_per_day: {type: integer}
+        apply_state:
+          $ref: "#/components/schemas/SettingsApplyState"
+        version:
+          oneOf:
+            - $ref: "#/components/schemas/Version"
+            - type: "null"
+        created_at: {type: [string, "null"], format: date-time}
+        updated_at: {type: [string, "null"], format: date-time}
+    BankApplicationCreate:
+      type: object
+      additionalProperties: false
+      required: [name, mode, app_id, private_key]
+      properties:
+        name: {type: string, pattern: "^[a-z0-9][a-z0-9_-]{0,63}$"}
+        provider: {type: string, enum: [enablebanking]}
+        mode: {type: string, enum: [app, developer]}
+        environment: {type: string, enum: [production, sandbox], default: production}
+        app_id: {type: string, description: The application id from the Enable Banking Control Panel (a UUID).}
+        base_url: {type: string, maxLength: 2048, description: "Optional; the shared banking.enable_banking.base_url when absent."}
+        enabled: {type: boolean, default: true}
+        private_key: {type: string, writeOnly: true, maxLength: 65536, description: "PEM-encoded RSA private key (2048 bits or more). Write-only: sealed, never returned."}
+    BankApplicationPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        version: {$ref: "#/components/schemas/Version"}
+        name: {type: string, pattern: "^[a-z0-9][a-z0-9_-]{0,63}$"}
+        provider: {type: string, enum: [enablebanking]}
+        mode: {type: string, enum: [app, developer]}
+        environment: {type: string, enum: [production, sandbox]}
+        app_id: {type: string}
+        base_url: {type: [string, "null"], maxLength: 2048, description: "null removes it: the application uses the shared address again."}
+        enabled: {type: boolean}
+        private_key: {type: string, writeOnly: true, maxLength: 65536, description: "A new PEM-encoded RSA private key. Write-only."}
     BankInstitution:
       type: object
       required: [id, name, country, max_consent_validity_days]
@@ -9787,6 +10158,7 @@ components:
             - setting_pinned
             - secret_unreadable
             - reclassification_required
+            - passwords_required_for_credential_change
             - unauthenticated
             - forbidden
             - not_found
@@ -9839,6 +10211,7 @@ components:
             - deferral_adjustment_not_paid
             - deferral_adjustments_unpaid
             - deferral_plan_currency
+            - bank_application_name_in_use
             - definition_archived
             - definition_in_use
             - duplicate_name
@@ -9851,6 +10224,8 @@ components:
             - nothing_to_apply
             - wrong_task
             - alert_not_open
+            - consent_exists
+            - consent_revoked
         message:
           type: string
         field:
@@ -9885,6 +10260,84 @@ components:
         label:
           type: string
           description: provider/model, the text to show after "suggested by".
+    DecisionProvider:
+      type: string
+      enum: [openrouter, openai, anthropic, typesafe]
+    DecisionPurpose:
+      type: string
+      enum: [categorisation, label_suggestion, alerts, payment_matching]
+    DecisionAttestation:
+      type: string
+      description: |
+        A statement the person makes about a provider's handling of what is sent. openrouter: no_data_collection (data collection is
+        denied for the account and requests) and zdr_only (zero-data-retention routing only). No other provider defines any yet.
+      enum: [no_data_collection, zdr_only]
+    GrantDecisionConsent:
+      type: object
+      additionalProperties: false
+      required: [provider, purpose, terms, fields]
+      properties:
+        provider:
+          $ref: "#/components/schemas/DecisionProvider"
+        purpose:
+          $ref: "#/components/schemas/DecisionPurpose"
+        terms:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Names the consent text accepted, for example its version. Never a secret; not recorded in the audit log.
+        fields:
+          type: array
+          minItems: 1
+          items:
+            type: string
+          description: The distinct permitted fields the consent covers (for example description, amount, merchant_name).
+        attestations:
+          type: array
+          items:
+            $ref: "#/components/schemas/DecisionAttestation"
+          description: Optional; distinct, from the provider's vocabulary. Omitting it attests nothing.
+    DecisionConsent:
+      type: object
+      description: |
+        The person's recorded consent to send the listed fields to one provider for one purpose (ADR-0060 point 5, ADR-0066 point 8).
+        Exact, never edited: it is revoked, once. It holds no secret.
+      required: [id, provider, purpose, terms, fields, attestations, state, granted_by, granted_at, revoked_by, revoked_at, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/ID"
+        provider:
+          $ref: "#/components/schemas/DecisionProvider"
+        purpose:
+          $ref: "#/components/schemas/DecisionPurpose"
+        terms:
+          type: string
+        fields:
+          type: array
+          items:
+            type: string
+        attestations:
+          type: array
+          description: The person's own statements, recorded with the consent. Empty for a consent granted before attestations existed.
+          items:
+            $ref: "#/components/schemas/DecisionAttestation"
+        state:
+          type: string
+          enum: [active, revoked]
+        granted_by:
+          $ref: "#/components/schemas/OrganisationActor"
+        granted_at:
+          type: string
+          format: date-time
+        revoked_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OrganisationActor"
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
     Suggestion:
       type: object
       description: |

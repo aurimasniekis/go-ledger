@@ -106,6 +106,9 @@ type Deps struct {
 	// Banking is the bank connection service (ADR-0040); nil in tests that
 	// never call the routes.
 	Banking *bankconnect.Service
+	// BankApplications serves the bank-application routes (task S7, ADR-0066
+	// point 8); nil in tests that do not wire it.
+	BankApplications BankApplicationsService
 	// Matching runs the automatic payment matching (ADR-0039).
 	Matching MatchingRunner
 	// Rules stores the optional matching rules (ADR-0072).
@@ -116,8 +119,10 @@ type Deps struct {
 	Auth *auth.Service
 	// Tokens is API tokens.
 	Tokens *tokens.Service
-	// OIDC is single sign-on (ADR-0033); nil when it is not configured.
-	OIDC *OIDCDeps
+	// OIDC is single sign-on (ADR-0033), read for each request (a
+	// [LiveOIDC] changes with the oidc settings group); nil when it is not
+	// configured.
+	OIDC OIDCSource
 	// MCP serves POST /mcp (internal/mcpserver); nil means MCP is turned off.
 	MCP http.Handler
 	// Banks reads stored bank facts for the outlook (ADR-0044); nil means no
@@ -132,6 +137,9 @@ type Deps struct {
 	// RateCache serves the exchange-rate routes (FX2c, ADR-0048); nil answers
 	// them with 503.
 	RateCache *RatesDeps
+	// Consents serves the decision-consent routes (task S9, ADR-0066); nil
+	// answers them with 503.
+	Consents ConsentService
 	// Settings serves the runtime settings routes (task S1, ADR-0066); nil
 	// answers them with 503.
 	Settings SettingsService
@@ -204,8 +212,10 @@ func RegisterAPI(s *Server, d Deps) {
 	registerOrganisation(s, d.Organisation)
 	registerRules(s, d.Rules)
 	registerDecisions(s, d.Suggestions, d.SuggestionActions, d.Alerts)
+	registerDecisionConsents(s, d.Consents)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerBankConnections(s, d.Banking)
+	registerBankApplications(s, d.BankApplications, d.Banking)
 	registerMatching(s, d.Matching)
 	registerRates(s, d.RateCache, d.Now)
 	registerSettings(s, d.Settings)

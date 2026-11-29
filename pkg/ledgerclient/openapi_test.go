@@ -274,6 +274,7 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"NewPaymentMatch", reflect.TypeFor[NewPaymentMatch](), body("/payment-matches", "post"), true},
 		{"PaymentMatchingRun", reflect.TypeFor[PaymentMatchingRun](), ref("PaymentMatchingRun"), false},
 		{"BankApplication", reflect.TypeFor[BankApplication](), ref("BankApplication"), false},
+		{"NewBankApplication", reflect.TypeFor[NewBankApplication](), body("/bank-applications", "post"), true},
 		{"BankCapabilities", reflect.TypeFor[BankCapabilities](), get(ref("BankApplication"), "properties", "capabilities").(node), false},
 		{"BankInstitution", reflect.TypeFor[BankInstitution](), ref("BankInstitution"), false},
 		{"BankError", reflect.TypeFor[BankError](), ref("BankError"), false},
@@ -312,6 +313,8 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"MerchantEnrichment", reflect.TypeFor[MerchantEnrichment](), ref("MerchantEnrichment"), false},
 		{"MerchantReview", reflect.TypeFor[MerchantReview](), ref("MerchantReview"), false},
 		{"MerchantSource", reflect.TypeFor[MerchantSource](), ref("MerchantSource"), false},
+		{"DecisionConsent", reflect.TypeFor[DecisionConsent](), ref("DecisionConsent"), false},
+		{"NewDecisionConsent", reflect.TypeFor[NewDecisionConsent](), ref("GrantDecisionConsent"), true},
 		{"MerchantDecision", reflect.TypeFor[MerchantDecision](), body("/transactions/{id}/merchant/review", "put"), true},
 	}
 	// Match action bodies also allow "version"; the client sends it as If-Match.

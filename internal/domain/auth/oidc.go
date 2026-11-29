@@ -138,7 +138,7 @@ const (
 
 func (s *Service) oidcEvent(a audit.Action, actor audit.Actor, userID, by string, at time.Time) audit.Event {
 	return audit.Event{Action: a, Actor: actor, TargetType: "user", TargetID: userID, At: at,
-		Details: map[string]string{"provider": s.cfg.OIDC.Provider, "by": by}}
+		Details: map[string]string{"provider": s.conf().OIDC.Provider, "by": by}}
 }
 
 // Who linked or unlinked an identity, for the audit entry.
@@ -162,18 +162,18 @@ type OIDCSignInInput struct {
 // session, exactly as after a password. Successes and failures are audited
 // with method oidc.
 func (s *Service) SignInOIDC(ctx context.Context, in OIDCSignInInput) (Issued, error) {
-	if !s.cfg.OIDC.Enabled {
+	if !s.conf().OIDC.Enabled {
 		return Issued{}, ErrOIDCNotConfigured
 	}
 	id := in.Identity
 	now := s.now().UTC()
 	anon := audit.Actor{Kind: audit.ActorAnonymous}
-	if id.Issuer != s.cfg.OIDC.Issuer || id.Subject == "" {
+	if id.Issuer != s.conf().OIDC.Issuer || id.Subject == "" {
 		return Issued{}, errors.New("auth: the identity is not from the configured issuer")
 	}
 	link, err := s.store.OIDCLinkBySubject(ctx, id.Issuer, id.Subject)
 	if errors.Is(err, resource.ErrNotFound) {
-		if !s.cfg.OIDC.Provisioning {
+		if !s.conf().OIDC.Provisioning {
 			if err := s.rec.Record(ctx, audit.SignIn(anon, false, "oidc", "identity_not_linked", now)); err != nil {
 				return Issued{}, err
 			}
@@ -187,7 +187,7 @@ func (s *Service) SignInOIDC(ctx context.Context, in OIDCSignInInput) (Issued, e
 	// A sign-in is only as recent as the provider's own authentication: a
 	// silent single-sign-on round trip must not open the recent-authentication
 	// window. No auth_time counts as not recent.
-	authAt := now.Add(-s.cfg.ReauthWindow)
+	authAt := now.Add(-s.conf().ReauthWindow)
 	if !id.AuthTime.IsZero() {
 		if authAt = id.AuthTime.UTC(); authAt.After(now) {
 			authAt = now
@@ -207,7 +207,7 @@ func (s *Service) SignInOIDC(ctx context.Context, in OIDCSignInInput) (Issued, e
 	if err := s.store.TouchOIDCLink(ctx, link.ID, now, clean(id.Email, 254)); err != nil {
 		return Issued{}, err
 	}
-	if s.cfg.OIDC.Require2FA {
+	if s.conf().OIDC.Require2FA {
 		st, err := s.store.TwoFactor(ctx, cred.UserID)
 		if err != nil {
 			return Issued{}, err
@@ -240,7 +240,7 @@ func (s *Service) provisionOIDC(ctx context.Context, id OIDCIdentity, now time.T
 	var u users.User
 	var err error
 	for _, name := range usernameCandidates(id) {
-		u, err = s.users.Create(ctx, audit.System, users.New{Username: name, DisplayName: display, Role: s.cfg.OIDC.ProvisionRole})
+		u, err = s.users.Create(ctx, audit.System, users.New{Username: name, DisplayName: display, Role: s.conf().OIDC.ProvisionRole})
 		if !errors.Is(err, users.ErrUsernameTaken) {
 			break
 		}
@@ -319,10 +319,10 @@ func (s *Service) sessionOf(ctx context.Context, userID, id string) error {
 // most one link: replacing it means unlinking first. Linking never disables
 // password sign-in. Audited as oidc.linked (by self).
 func (s *Service) LinkOIDC(ctx context.Context, userID, sessionID string, id OIDCIdentity) (OIDCLink, error) {
-	if !s.cfg.OIDC.Enabled {
+	if !s.conf().OIDC.Enabled {
 		return OIDCLink{}, ErrOIDCNotConfigured
 	}
-	if id.Issuer != s.cfg.OIDC.Issuer || id.Subject == "" {
+	if id.Issuer != s.conf().OIDC.Issuer || id.Subject == "" {
 		return OIDCLink{}, errors.New("auth: the identity is not from the configured issuer")
 	}
 	if err := s.sessionOf(ctx, userID, sessionID); err != nil {
@@ -348,10 +348,22 @@ func (s *Service) OIDCLinkOf(ctx context.Context, userID string) (OIDCLink, erro
 	return s.store.OIDCLinkByUser(ctx, userID)
 }
 
+// LatestOIDCAuthentication returns when the user last authenticated with
+// single sign-on (an OIDC sign-in or re-authentication, on any session that
+// still exists), and false when never. An API token acts as its owner, so the
+// usable-OIDC check judges a token by this (ADR-0066 point 19a).
+func (s *Service) LatestOIDCAuthentication(ctx context.Context, userID string) (time.Time, bool, error) {
+	return s.store.LatestAuthentication(ctx, userID, SessionMethodOIDC)
+}
+
 // HasPasswordSignIn reports whether userID can sign in with a password:
 // password sign-in is enabled and the account has a password.
 func (s *Service) HasPasswordSignIn(ctx context.Context, userID string) (bool, error) {
-	if s.cfg.PasswordSignInDisabled {
+	return s.hasPasswordSignIn(ctx, userID, !s.conf().PasswordSignInDisabled)
+}
+
+func (s *Service) hasPasswordSignIn(ctx context.Context, userID string, passwordEnabled bool) (bool, error) {
+	if !passwordEnabled {
 		return false, nil
 	}
 	c, err := s.store.CredentialByUser(ctx, userID)
@@ -367,10 +379,18 @@ func (s *Service) HasPasswordSignIn(ctx context.Context, userID string) (bool, e
 // method would remain; the host may always unlink (break-glass), since it can
 // also set a password. Sessions already started stay. Audited as
 // oidc.unlinked (by self or host).
+//
+// With a policy lock ([Service.SetPolicyLock]) the user's check and the
+// delete run under it, against the stored policy rather than the one in
+// memory, so they cannot interleave with a write that disables password
+// sign-in (ADR-0066 point 19a).
 func (s *Service) UnlinkOIDC(ctx context.Context, p authz.Principal, system bool, target string) error {
-	if !system {
-		target = p.UserID
-		ok, err := s.HasPasswordSignIn(ctx, target)
+	if system {
+		return s.store.DeleteOIDCLink(ctx, target, s.oidcEvent(audit.OIDCUnlinked, audit.System, target, ByHost, s.now().UTC()))
+	}
+	target = p.UserID
+	unlink := func(passwordEnabled bool) error {
+		ok, err := s.hasPasswordSignIn(ctx, target, passwordEnabled)
 		if err != nil {
 			return err
 		}
@@ -380,12 +400,12 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p authz.Principal, system bool
 		if !ok {
 			return ErrLastSignInMethod
 		}
+		return s.store.DeleteOIDCLink(ctx, target, s.oidcEvent(audit.OIDCUnlinked, audit.ActorOf(p), target, LinkedBySelf, s.now().UTC()))
 	}
-	actor, by := audit.System, ByHost
-	if !system {
-		actor, by = audit.ActorOf(p), LinkedBySelf
+	if lock := s.policyLock.Load(); lock != nil {
+		return (*lock)(unlink)
 	}
-	return s.store.DeleteOIDCLink(ctx, target, s.oidcEvent(audit.OIDCUnlinked, actor, target, by, s.now().UTC()))
+	return unlink(!s.conf().PasswordSignInDisabled)
 }
 
 // ReauthenticateOIDC marks session sessionID of userID as recently
@@ -393,11 +413,24 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p authz.Principal, system bool
 // the identity linked to the account. Another identity is
 // [ErrOIDCIdentityMismatch]. Audited as auth.reauthenticated (method oidc)
 // or auth.reauthentication_failed.
-func (s *Service) ReauthenticateOIDC(ctx context.Context, userID, sessionID string, id OIDCIdentity) (time.Time, error) {
-	if !s.cfg.OIDC.Enabled {
+//
+// started is when the flow began (the OIDC transaction's creation). The
+// authentication is recorded at that time, not at completion: a flow that began
+// on the client before a credential change and finished after it must not count
+// as proof that the changed credentials work (ADR-0066 point 19a). A zero or
+// future started means the current time. Audit events keep the completion
+// time.
+func (s *Service) ReauthenticateOIDC(ctx context.Context, userID, sessionID string, id OIDCIdentity, started time.Time) (time.Time, error) {
+	if !s.conf().OIDC.Enabled {
 		return time.Time{}, ErrOIDCNotConfigured
 	}
+	// now stamps the audit events (they happen at completion, keeping the
+	// log's order); authAt is what the session records as its authentication.
 	now := s.now().UTC()
+	authAt := now
+	if started = started.UTC(); !started.IsZero() && started.Before(now) {
+		authAt = started
+	}
 	actor := audit.Actor{Kind: audit.ActorUser, UserID: userID}
 	ev := func(a audit.Action, d map[string]string) audit.Event {
 		return audit.Event{Action: a, Actor: actor, TargetType: "user", TargetID: userID, At: now, Details: d}
@@ -415,11 +448,11 @@ func (s *Service) ReauthenticateOIDC(ctx context.Context, userID, sessionID stri
 	if err := s.sessionOf(ctx, userID, sessionID); err != nil {
 		return time.Time{}, err
 	}
-	err = s.store.MarkAuthenticated(ctx, sessionID, now, ev(audit.Reauthenticated, map[string]string{"method": "oidc"}))
+	err = s.store.MarkAuthenticated(ctx, sessionID, authAt, SessionMethodOIDC, ev(audit.Reauthenticated, map[string]string{"method": "oidc"}))
 	if errors.Is(err, resource.ErrNotFound) {
 		return time.Time{}, ErrInvalidSession
 	}
-	return now, err
+	return authAt, err
 }
 
 // IssueRecoverySignIn creates a one-time sign-in for userID, valid for ttl

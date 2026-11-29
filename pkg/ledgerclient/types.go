@@ -1,5 +1,7 @@
 package ledgerclient
 
+import "time"
+
 // Enumerations of the API (checked against the OpenAPI document by tests).
 const (
 	KindService       = "service"
@@ -446,16 +448,49 @@ type BankCapabilities struct {
 	BackgroundFetchesPerDay int      `json:"background_fetches_per_day"`
 }
 
-// BankApplication is a configured provider application. Mode and Environment
-// use the provider's own terms: app and developer mode are not production and
-// sandbox.
+// BankApplication is a provider application: one the configuration defines
+// (Source "config": read-only, no ID, AppID or Version) or one stored through
+// the API (Source "api"). Mode and Environment use the provider's own terms:
+// app and developer mode are not production and sandbox. The private key is
+// write-only: PrivateKeySet, PrivateKeySetAt and PrivateKeyState describe it
+// (state "unreadable" when the stored key does not open), and PublicKeySHA256
+// identifies it. A disabled application is listed but cannot start a
+// connection.
 type BankApplication struct {
-	Provider      string           `json:"provider"`
-	Name          string           `json:"name"`
-	Mode          string           `json:"mode"`
-	Environment   string           `json:"environment"`
-	AccountAccess string           `json:"account_access"`
-	Capabilities  BankCapabilities `json:"capabilities"`
+	ID              *string          `json:"id"`
+	Provider        string           `json:"provider"`
+	Name            string           `json:"name"`
+	Mode            string           `json:"mode"`
+	Environment     string           `json:"environment"`
+	AppID           *string          `json:"app_id"`
+	BaseURL         *string          `json:"base_url"`
+	Enabled         bool             `json:"enabled"`
+	Source          string           `json:"source"`
+	PrivateKeySet   bool             `json:"private_key_set"`
+	PrivateKeySetAt *time.Time       `json:"private_key_set_at"`
+	PrivateKeyState *string          `json:"private_key_state"`
+	PublicKeySHA256 string           `json:"public_key_sha256"`
+	AccountAccess   string           `json:"account_access"`
+	Capabilities    BankCapabilities `json:"capabilities"`
+	// ApplyState says whether the application's adapter is in force.
+	ApplyState SettingsApplyState `json:"apply_state"`
+	Version    *int64             `json:"version"`
+	CreatedAt  *time.Time         `json:"created_at"`
+	UpdatedAt  *time.Time         `json:"updated_at"`
+}
+
+// NewBankApplication is the body of CreateBankApplication. PrivateKey is a
+// PEM-encoded RSA key, write-only. Environment defaults to production, Enabled
+// to true.
+type NewBankApplication struct {
+	Name        string `json:"name"`
+	Provider    string `json:"provider,omitempty"`
+	Mode        string `json:"mode"`
+	Environment string `json:"environment,omitempty"`
+	AppID       string `json:"app_id"`
+	BaseURL     string `json:"base_url,omitempty"`
+	Enabled     *bool  `json:"enabled,omitempty"`
+	PrivateKey  string `json:"private_key"`
 }
 
 // BankInstitution is a bank an application offers in a country.

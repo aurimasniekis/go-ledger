@@ -48,11 +48,21 @@ func (e EnableBanking) validate(bad func(key, msg string)) {
 	// The shared address is checked whether or not an application is
 	// enabled, like rates.base_url, so a runtime write cannot store a value
 	// that only fails later.
-	u, err := url.Parse(e.BaseURL)
-	if secure := err == nil && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" &&
-		(u.Scheme == "https" || u.Scheme == "http" && isLoopbackHost(u.Hostname())); !secure {
-		bad("banking.enable_banking.base_url", "must be an https URL without credentials, query or fragment (plain http only for a loopback test server)")
+	if !ValidEnableBankingBaseURL(e.BaseURL) {
+		bad("banking.enable_banking.base_url", EnableBankingBaseURLRule)
 	}
+}
+
+// EnableBankingBaseURLRule says what a valid Enable Banking API address is.
+const EnableBankingBaseURLRule = "must be an https URL without credentials, query or fragment (plain http only for a loopback test server)"
+
+// ValidEnableBankingBaseURL reports whether raw is an acceptable Enable
+// Banking API address: the rule of banking.enable_banking.base_url, which a
+// bank application's own base_url follows too (ADR-0066 point 8, task S7).
+func ValidEnableBankingBaseURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" &&
+		(u.Scheme == "https" || u.Scheme == "http" && isLoopbackHost(u.Hostname()))
 }
 
 // BankRedirectPath is the path of the page that finishes a bank consent; the

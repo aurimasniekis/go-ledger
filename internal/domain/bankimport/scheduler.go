@@ -235,6 +235,9 @@ func (s *Scheduler) Configure(l Live) {
 // SetProviders replaces the adapters connections are refreshed through.
 func (s *Scheduler) SetProviders(p map[string]banking.Provider) { s.provs.Store(&p) }
 
+// Providers returns the adapters connections are refreshed through now.
+func (s *Scheduler) Providers() map[string]banking.Provider { return *s.provs.Load() }
+
 // SetEnabled turns background refreshing on or off. While off, Run makes no
 // pass and Status is empty; nothing else changes. A switch takes effect at
 // the next poll (at most PollEvery).

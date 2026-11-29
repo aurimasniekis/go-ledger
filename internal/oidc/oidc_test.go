@@ -226,6 +226,39 @@ func TestUnavailableProvider(t *testing.T) {
 	}
 }
 
+// Discover checks the discovery document now (ADR-0066 point 19a): it
+// succeeds against a working provider, fails as unavailable for an issuer
+// mismatch, a provider without S256 or one that is down, and keeps nothing,
+// so the next sign-in fetches its own document.
+func TestDiscover(t *testing.T) {
+	e := newEnv(t)
+	if err := e.c.Discover(context.Background()); err != nil {
+		t.Fatalf("working provider: %v", err)
+	}
+	if err := e.c.Discover(context.Background()); err != nil || e.op.Discoveries.Load() != 2 {
+		t.Fatalf("a second check fetched again: %v, %d fetches", err, e.op.Discoveries.Load())
+	}
+	e.op.DiscoveryIssuer = "https://elsewhere.example.com"
+	if err := e.c.Discover(context.Background()); !errors.Is(err, oidc.ErrUnavailable) {
+		t.Errorf("issuer mismatch: %v", err)
+	}
+	e.op.DiscoveryIssuer = ""
+	e.op.Methods = []string{"plain"}
+	if err := e.c.Discover(context.Background()); !errors.Is(err, oidc.ErrUnavailable) {
+		t.Errorf("no S256: %v", err)
+	}
+	e.op.Methods = nil
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := e.c.Discover(ctx); !errors.Is(err, oidc.ErrUnavailable) {
+		t.Errorf("cancelled request: %v", err)
+	}
+	e.op.Server.Close()
+	if err := e.c.Discover(context.Background()); !errors.Is(err, oidc.ErrUnavailable) {
+		t.Errorf("provider down: %v", err)
+	}
+}
+
 func TestNewValidates(t *testing.T) {
 	base := oidc.Config{Issuer: "https://id.example.com", ClientID: "c", ClientSecret: "s", RedirectURL: redirectURL, Scopes: []string{"openid"}}
 	if _, err := oidc.New(base); err != nil {

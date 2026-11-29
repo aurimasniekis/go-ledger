@@ -19,6 +19,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
 	"github.com/aurimasniekis/go-ledger/internal/domain/automatch"
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankconnect"
+	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	moneypkg "github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/outlook"
@@ -81,6 +82,10 @@ type apiParts struct {
 	suggestions     *decstore.Store
 	suggestionTasks *decisiontasks.Service
 	alerts          *alertstore.Store
+	// consents serves /decision-consents (S9, ADR-0066): person-only grants
+	// over the same store, so what a consent allows is what the decision
+	// service enforces.
+	consents *decisions.ConsentService
 	// enricher and merchantSources are the merchant enrichment service and its
 	// description (E2, ADR-0054); nil/empty in tests that do not build them.
 	enricher        *enrichment.Service
@@ -95,12 +100,16 @@ type apiParts struct {
 	db       *store.DB
 	auth     *auth.Service
 	tokens   *tokens.Service
-	// oidc is single sign-on, set by ledger serve when it is configured.
-	oidc *httpapi.OIDCDeps
+	// oidc is single sign-on, set by ledger serve (a live source that the
+	// oidc settings group changes) or by a test.
+	oidc httpapi.OIDCSource
 	// mcp serves the MCP endpoint, set by ledger serve when mcp.enabled.
 	mcp http.Handler
 	// banking is the bank connection service, set by ledger serve.
 	banking *bankconnect.Service
+	// bankApps serves the bank-application routes (task S7); nil in tests
+	// that do not build it.
+	bankApps httpapi.BankApplicationsService
 	// facts is the bank-facts store (with audit) that ledger serve shares
 	// with the connection service and the outlook; nil makes registerAPI
 	// open a read-only one. bankStaleAfter is banking.stale_after.
@@ -144,7 +153,7 @@ func buildAPI(db *store.DB, al auditLog, c config.Auth, kek string, hasher auth.
 	sugg := decstore.New(db, al, now, nil)
 	sugg.UseCategoryResetter(org)
 	sugg.UseAssigner(org)
-	return apiParts{suggestions: sugg, suggestionTasks: decisiontasks.New(nil, sugg, org), alerts: alertstore.New(db, al, now, nil), users: us, commitments: commitmentstore.New(db, al, now, nil), payments: paymentstore.New(db, al, now, nil),
+	return apiParts{consents: decisions.NewConsentService(sugg), suggestions: sugg, suggestionTasks: decisiontasks.New(nil, sugg, org), alerts: alertstore.New(db, al, now, nil), users: us, commitments: commitmentstore.New(db, al, now, nil), payments: paymentstore.New(db, al, now, nil),
 		matches: matchstore.New(db, al, now, nil), merchants: merchantstore.New(db, al, now), organisation: org, rules: rulestore.New(db, al, now, nil), deferrals: deferralstore.New(db, al, now, nil), auth: svc, db: db,
 		tokens: tokens.NewService(tokenstore.New(db, al), us, tokens.Options{Now: now})}, nil
 }
@@ -203,10 +212,11 @@ func runAuth(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	fl := config.RegisterFlags(fs)
 	create := fs.String("create", "", "create the user with this role (administrator or read-only) when it does not exist")
-	cfg, code := loadDBConfig(fs, fl, args[1:], stderr, env)
-	if cfg == nil {
+	res, code := loadDBResult(fs, fl, args[1:], stderr, env)
+	if res == nil {
 		return code
 	}
+	cfg := &res.Config
 	if fs.NArg() != 1 {
 		say(stderr, setPasswordUsage)
 		return 2
@@ -231,10 +241,6 @@ func runAuth(args []string, stdout, stderr io.Writer, env opsEnv) int {
 		say(stderr, "ledger auth: no password on standard input")
 		return 1
 	}
-	if err := authConfig(cfg.Auth).Policy.Check(password); err != nil {
-		say(stderr, "ledger auth: "+err.Error())
-		return 1
-	}
 	if err := ensureDir(cfg.Database.Path); err != nil {
 		say(stderr, "ledger auth: "+err.Error())
 		return 1
@@ -253,7 +259,14 @@ func runAuth(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	defer func() { _ = db.Close() }()
 	al := store.NewAuditLog(db)
-	parts, err := buildAPI(db, al, cfg.Auth, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
+	// The password policy in force includes a minimum length set through the
+	// settings API.
+	authCfg := hostAuth(ctx, db, res)
+	if err := authConfig(authCfg).Policy.Check(password); err != nil {
+		say(stderr, "ledger auth: "+err.Error())
+		return 1
+	}
+	parts, err := buildAPI(db, al, authCfg, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
 	if err != nil {
 		say(stderr, "ledger auth: "+err.Error())
 		return 1
@@ -294,10 +307,11 @@ func runReset2FA(args []string, stdout, stderr io.Writer, env opsEnv) int {
 		fs.PrintDefaults()
 	}
 	fl := config.RegisterFlags(fs)
-	cfg, code := loadDBConfig(fs, fl, args, stderr, env)
-	if cfg == nil {
+	res, code := loadDBResult(fs, fl, args, stderr, env)
+	if res == nil {
 		return code
 	}
+	cfg := &res.Config
 	if fs.NArg() != 1 {
 		say(stderr, reset2FAUsage)
 		return 2
@@ -321,7 +335,7 @@ func runReset2FA(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	defer func() { _ = db.Close() }()
 	al := store.NewAuditLog(db)
-	parts, err := buildAPI(db, al, cfg.Auth, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
+	parts, err := buildAPI(db, al, hostAuth(ctx, db, res), cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, 1), env.Now, nil)
 	if err != nil {
 		say(stderr, "ledger auth: "+err.Error())
 		return 1

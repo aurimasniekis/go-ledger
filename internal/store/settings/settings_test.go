@@ -149,3 +149,42 @@ func TestSettingGroupsConstraints(t *testing.T) {
 		}
 	}
 }
+
+// A write that names credential keys stamps the group with its time and the
+// keys, in the same transaction; a later write without them leaves the stamp.
+func TestStoreCredentialStamp(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	at := t0
+	st := settingsstore.New(db, store.NewAuditLog(db), func() time.Time { return at }, nil)
+	if s, err := st.CredentialStamp(ctx, "oidc"); err != nil || !s.At.IsZero() || len(s.Keys) != 0 {
+		t.Fatalf("before any write: %+v, %v", s, err)
+	}
+	write := func(version int64, keys ...string) {
+		t.Helper()
+		_, err := st.Write(ctx, "oidc", version, func(settings.Stored) (settings.Change, error) {
+			return settings.Change{Values: patch("name", `"x"`), CredentialKeys: keys, Events: []audit.Event{{Action: audit.SettingsUpdated, Actor: audit.System,
+				Details: map[string]string{"group": "oidc", "fields": "name"}}}}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(1, "auth.oidc.client_id", "auth.oidc.scopes")
+	s, err := st.CredentialStamp(ctx, "oidc")
+	if err != nil || !s.At.Equal(t0) || len(s.Keys) != 2 || s.Keys[0] != "auth.oidc.client_id" || s.Keys[1] != "auth.oidc.scopes" {
+		t.Fatalf("after a credential write: %+v, %v", s, err)
+	}
+	at = t0.Add(time.Hour)
+	write(2)
+	if s, _ = st.CredentialStamp(ctx, "oidc"); !s.At.Equal(t0) {
+		t.Errorf("a write without credentials moved the stamp to %v", s.At)
+	}
+	write(3, "auth.oidc.client_secret")
+	if s, _ = st.CredentialStamp(ctx, "oidc"); !s.At.Equal(t0.Add(time.Hour)) || len(s.Keys) != 1 {
+		t.Errorf("a later credential write: %+v", s)
+	}
+	if other, _ := st.CredentialStamp(ctx, "auth"); !other.At.IsZero() {
+		t.Error("the stamp of one group shows in another")
+	}
+}

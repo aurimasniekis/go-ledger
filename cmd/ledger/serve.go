@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aurimasniekis/go-ledger/internal/bankapps"
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/auth"
@@ -22,6 +23,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankimport"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
 	"github.com/aurimasniekis/go-ledger/internal/domain/fx"
@@ -37,6 +39,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/reporting"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	bankappsstore "github.com/aurimasniekis/go-ledger/internal/store/bankapps"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 	deferralstore "github.com/aurimasniekis/go-ledger/internal/store/deferrals"
 	"github.com/aurimasniekis/go-ledger/internal/store/fxrates"
@@ -81,6 +84,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	}
 	opts := fl.Options()
 	opts.LookupEnv, opts.ReadFile, opts.Environ = env.Options.LookupEnv, env.Options.ReadFile, env.Options.Environ
+	// A runtime setting's validation waits for the stored settings layer
+	// (ADR-0066): the configuration may rely on a value stored through the
+	// API, such as OIDC enabled here with its client secret stored there.
+	// settings.Open validates the whole once the layer is read.
+	opts.Defer = runtimeKey
 	res, err := config.Load(opts)
 	if err != nil {
 		// The logger needs a valid configuration, so this is plain text.
@@ -181,9 +189,14 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		// An invalid stored layer (for example after an upgrade tightened a
 		// rule) is fixed on the host: name the command (ADR-0066 point 11).
 		var ce *config.Error
-		if errors.As(err, &ce) {
+		switch {
+		case errors.As(err, &ce) && !storedProblem(ce):
+			// The configuration alone was wrong (a deferred runtime key),
+			// and the stored layer does not make up for it.
+			log.Error("invalid configuration", "error", err.Error())
+		case errors.As(err, &ce):
 			log.Error("invalid stored settings", "error", err.Error(), "fix", recoveryHint(err))
-		} else {
+		default:
 			log.Error("cannot read the stored settings", "error", err.Error())
 		}
 		return 1
@@ -255,32 +268,44 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// status endpoint, never here.
 	ready.Add(health.Func("database", db.Ping))
 	parts, err := buildAPI(db, auditLog, cfg.Auth, cfg.KEK.Value, auth.NewArgon2id(auth.DefaultParams, hashConcurrency), nil, log)
+	// Single sign-on is read per request and rebuilt when the oidc group
+	// changes (ADR-0066 point 16); nothing is fetched from the provider at
+	// startup.
+	oidcLive := httpapi.NewLiveOIDC(nil)
 	if err == nil {
-		oidcCfg := cfg.Auth.OIDC
+		var d *httpapi.OIDCDeps
+		d, _, err = liveOIDCDeps(settingsSvc.Snapshot(), nil, nil)
 		// An unreadable stored client secret does not stop the server
 		// (ADR-0066 point 12): sign-in by password still works, so start with
 		// single sign-on off. The settings API shows the group as failed
-		// with secret_unreadable. Never fall back to another source.
-		if _, serr := settingsSvc.Snapshot().Secret("auth.oidc.client_secret"); oidcCfg.Enabled && serr != nil {
-			var ue *domsettings.SecretUnreadableError
-			if !errors.As(serr, &ue) {
-				err = serr
-			}
-			oidcCfg.Enabled = false
+		// with secret_unreadable, and writing the secret again turns single
+		// sign-on back on without a restart. Never fall back to another
+		// source.
+		var ue *domsettings.SecretUnreadableError
+		if errors.As(err, &ue) {
+			err = nil
 			log.Warn("single sign-on is off: the stored OIDC client secret does not open with the configured key-encryption key",
-				"key", "auth.oidc.client_secret",
-				"recovery", "write it again through the settings API, run \"ledger settings reseal --old-kek-file <path>\" with serve stopped, run \"ledger settings reset oidc --host\", or pin it with LEDGER_AUTH_OIDC_CLIENT_SECRET")
+				"key", oidcSecretKey,
+				"recovery", "write it again through the settings API (single sign-on comes back without a restart), run \"ledger settings reseal --old-kek-file <path>\" with serve stopped, run \"ledger settings reset oidc --host\", or pin it with LEDGER_AUTH_OIDC_CLIENT_SECRET")
 		}
-		if err == nil {
-			parts.oidc, err = oidcDeps(oidcCfg, nil)
-		}
+		oidcLive.Set(d)
+		parts.oidc = oidcLive
 	}
 	if err != nil {
 		log.Error("invalid sign-in settings", "error", err.Error())
 		_ = ln.Close()
 		return 1
 	}
-	if parts.oidc != nil {
+	// The auth and oidc groups are live (ADR-0066 point 16), and a write that
+	// leaves password sign-in disabled must leave a usable single sign-on
+	// (point 19a).
+	defer bindAuth(settingsSvc, parts.auth, oidcLive, discoverOIDC, nil, log)()
+	defer settingsSvc.Guard(signInGuard(parts.auth, func(ctx context.Context) (domsettings.CredentialStamp, error) {
+		return settingsSvc.CredentialStamp(ctx, "oidc")
+	}, discoverOIDC, log), "auth", "oidc")()
+	parts.auth.SetPolicyLock(policyLock(settingsSvc))
+	defer parts.auth.SetPolicyLock(nil)
+	if oidcLive.Current() != nil {
 		log.Info("single sign-on is enabled; the provider is contacted at the first sign-in", "provider", cfg.Auth.OIDC.Name,
 			"provisioning", cfg.Auth.OIDC.Provisioning.Enabled, "password_sign_in", cfg.Auth.Password.Enabled)
 	}
@@ -395,6 +420,19 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// The scheduler always exists: banking.refresh.enabled is a runtime
 	// setting, so a switch through the API starts or stops its passes live.
 	bankLive := newBankingLive(cfg.Banking, providerMap(bankProviders))
+	// Stored bank applications (task S7, ADR-0066 point 8) join the ones the
+	// configuration defines: their adapters are built here and rebuilt live
+	// after every write. A stored application that cannot be built (its key
+	// does not open, say) is shown failed; it never stops the server.
+	bankApps := bankapps.New(bankapps.Options{Store: bankappsstore.New(db, auditLog, nil), KEK: cfg.KEK.Value,
+		Configured: configuredBankApps(cfg.Banking.EnableBanking, bankProviders, settingsSvc.Snapshot()), Redact: redact.Default().Add})
+	bankLive.log = log
+	bankLive.SetApps(bankApps.Runtime)
+	bankApps.SetApplier(bankLive)
+	if err := bankLive.Reload(ctx); err != nil {
+		log.Warn("the bank applications could not be built at start", "code", "adapter_rebuild_failed")
+	}
+	parts.bankApps = bankApps
 	sched := bankimport.NewScheduler(facts, engine, bankLive.Providers(), bankimport.SchedulerOptions{
 		Log: log, Meter: app, Interval: cfg.Banking.Refresh.Interval, MaxBackoff: cfg.Banking.Refresh.MaxBackoff, StaleAfter: cfg.Banking.StaleAfter,
 	})
@@ -696,6 +734,8 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		Rates:              parts.rates,
 		RateCache:          parts.rateCache,
 		Settings:           parts.settings,
+		BankApplications:   parts.bankApps,
+		Consents:           consentsDep(parts.consents),
 		ConvertTimeout:     parts.convertTimeout,
 		Banks:              banks,
 		BankStaleAfter:     parts.bankStaleAfter,
@@ -708,6 +748,13 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 
 // deferralsDep keeps a missing deferral store a nil interface, so the API
 // leaves the plan routes out instead of calling a nil store.
+func consentsDep(s *decisions.ConsentService) httpapi.ConsentService {
+	if s == nil {
+		return nil
+	}
+	return s
+}
+
 func deferralsDep(s *deferralstore.Store) deferrals.Store {
 	if s == nil {
 		return nil

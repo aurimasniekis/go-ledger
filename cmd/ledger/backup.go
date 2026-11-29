@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
+	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	settingsstore "github.com/aurimasniekis/go-ledger/internal/store/settings"
 )
 
 // opsEnv carries what tests replace for the backup and restore commands.
@@ -33,6 +35,19 @@ func (e opsEnv) now() time.Time {
 // loadDBConfig parses the shared configuration flags and loads the
 // configuration. It returns exit code 0 and a nil config only for -h.
 func loadDBConfig(fs *flag.FlagSet, fl *config.Flags, args []string, stderr io.Writer, env opsEnv) (cfg *config.Config, code int) {
+	res, code := loadDBResult(fs, fl, args, stderr, env)
+	if res == nil {
+		return nil, code
+	}
+	return &res.Config, code
+}
+
+// loadDBResult is [loadDBConfig] with the whole load result. A host command
+// needs the deployment settings; a runtime setting's validation waits for the
+// stored layer (ADR-0066), as in ledger serve, so a configuration that relies
+// on a value stored through the API (OIDC enabled here, its client secret
+// stored there) does not stop the host commands, the way back included.
+func loadDBResult(fs *flag.FlagSet, fl *config.Flags, args []string, stderr io.Writer, env opsEnv) (*config.Result, int) {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil, 0
@@ -41,6 +56,7 @@ func loadDBConfig(fs *flag.FlagSet, fl *config.Flags, args []string, stderr io.W
 	}
 	opts := fl.Options()
 	opts.LookupEnv, opts.ReadFile, opts.Environ = env.Options.LookupEnv, env.Options.ReadFile, env.Options.Environ
+	opts.Defer = runtimeKey
 	res, err := config.Load(opts)
 	if err != nil {
 		var ce *config.Error
@@ -50,7 +66,44 @@ func loadDBConfig(fs *flag.FlagSet, fl *config.Flags, args []string, stderr io.W
 		say(stderr, "ledger: "+err.Error())
 		return nil, 1
 	}
-	return &res.Config, -1
+	// Only a configuration that still fails with the stored layer included
+	// is worth a warning (it is then what ledger serve would refuse).
+	if len(res.Deferred) > 0 {
+		// No stored layer (rows nil: no database, not readable, no table)
+		// or an invalid one resolves nothing.
+		if stored, _, err := readStoredLayer(res); err != nil || stored.rows == nil {
+			warnDeferred(stderr, res.Deferred)
+		}
+	}
+	return res, -1
+}
+
+// warnDeferred tells the person on the host which runtime settings the
+// configuration alone leaves invalid: the stored settings layer must complete
+// them (ADR-0066), and a host command may be the way back when it does not.
+// It names the keys and the loader's messages, never a value.
+func warnDeferred(stderr io.Writer, problems []config.Problem) {
+	if len(problems) == 0 {
+		return
+	}
+	say(stderr, "ledger: warning: the configuration alone leaves these runtime settings invalid; the settings stored through the API must complete them:")
+	for _, p := range problems {
+		say(stderr, "  "+p.Key+": "+p.Msg)
+	}
+}
+
+// hostAuth is the sign-in configuration of a host command on db: the
+// effective one with the stored settings layer, so a password policy or a
+// single sign-on set through the API counts as it does for ledger serve. When
+// the stored layer cannot be read or is invalid it is the configuration
+// alone: a host command is a way back and does not depend on it.
+func hostAuth(ctx context.Context, db *store.DB, res *config.Result) config.Auth {
+	if rows, err := settingsstore.New(db, store.NewAuditLog(db), nil, nil).Groups(ctx); err == nil {
+		if eff, err := settings.Effective(res, rows); err == nil {
+			return eff.Config.Auth
+		}
+	}
+	return res.Config.Auth
 }
 
 func ensureDir(dbPath string) error {

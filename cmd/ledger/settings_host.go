@@ -117,6 +117,9 @@ type hostSettings struct {
 func openHostSettings(ctx context.Context, fl *config.Flags, stderr io.Writer, env opsEnv, cmd string) (*hostSettings, int) {
 	opts := fl.Options()
 	opts.LookupEnv, opts.ReadFile, opts.Environ = env.Options.LookupEnv, env.Options.ReadFile, env.Options.Environ
+	// As in ledger serve, a runtime setting's validation waits for the stored
+	// layer, which these commands judge with it.
+	opts.Defer = runtimeKey
 	res, err := config.Load(opts)
 	if err != nil {
 		var ce *config.Error
@@ -529,6 +532,25 @@ func recoveryHint(err error) string {
 	}
 	return "with ledger serve stopped and the same configuration, run \"ledger settings show\" to see the stored settings, and " +
 		strings.Join(cmds, " and ") + " to remove the stored values of the group" + plural(len(groups)) + " named"
+}
+
+// runtimeKey reports whether a configuration key is a runtime setting
+// (ADR-0066): a member of a settings group, whose value the stored layer can
+// still supply after the configuration is loaded.
+func runtimeKey(key string) bool {
+	_, _, ok := reg.GroupOfKey(key)
+	return ok
+}
+
+// storedProblem reports whether any problem of an invalid configuration comes
+// from the stored settings layer.
+func storedProblem(ce *config.Error) bool {
+	for _, p := range ce.Problems {
+		if config.Layer(p.Source) == config.LayerAPI {
+			return true
+		}
+	}
+	return false
 }
 
 func plural(n int) string {

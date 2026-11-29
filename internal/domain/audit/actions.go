@@ -68,6 +68,21 @@ const (
 	IntegrationSecretCleared  Action = "integration_secret.cleared"
 	IntegrationSecretResealed Action = "integration_secret.resealed"
 
+	// Bank applications (ADR-0066 points 8 and 20, task S7). The target is
+	// the application (target type "bank_application", its ULID). Details:
+	// name, mode, environment (created); name, mode, fields, previous_name
+	// (updated: the field names changed, and the former name on a rename);
+	// name, mode (deleted). Never a value, an application id or a key: the
+	// private key's own set and clear are integration_secret.set and
+	// integration_secret.cleared.
+	BankApplicationCreated Action = "bank_application.created"
+	BankApplicationUpdated Action = "bank_application.updated"
+	BankApplicationDeleted Action = "bank_application.deleted"
+	// BankApplicationAdopted: a created or renamed application took a name
+	// that bank connections already record (details: name, mode, environment,
+	// connections: the count). Same rule: never a value.
+	BankApplicationAdopted Action = "bank_application.adopted"
+
 	// Payment matches (X1, ADR-0035). The target is the match. Details:
 	// occurrence_id, transaction_id, origin, from (the state before; none
 	// for a new match), currency. Never the amount, a reason or bank text.
@@ -307,6 +322,11 @@ var Definitions = map[Action][]Field{
 	IntegrationSecretCleared:  {f("owner_type", "setting_group", "decision_provider", "bank_application"), f("owner"), f("secret")},
 	IntegrationSecretResealed: {f("count")},
 
+	BankApplicationCreated: {f("name"), f("mode", "app", "developer"), f("environment", "production", "sandbox")},
+	BankApplicationUpdated: {f("name"), f("mode", "app", "developer"), f("fields"), f("previous_name")},
+	BankApplicationDeleted: {f("name"), f("mode", "app", "developer")},
+	BankApplicationAdopted: {f("name"), f("mode", "app", "developer"), f("environment", "production", "sandbox"), f("connections")},
+
 	CommitmentCreated: {f("kind"), f("currency")},
 	CommitmentUpdated: {f("fields")},
 	CommitmentDeleted: {f("kind"), f("unpaid_occurrences_removed"), f("cancelled_referenced"), f("archived")},
@@ -369,8 +389,8 @@ var Definitions = map[Action][]Field{
 	BankSessionEndFailed:           {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled")},
 	BankStatusUpdateSkipped:        {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled"), f("status", "reconnect_required", "failed")},
 	PaymentMatchingRun:             {f("confirmed"), f("suggested"), f("dropped"), f("skipped")},
-	DecisionConsentGranted:         {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("via", matchVias...)},
-	DecisionConsentRevoked:         {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("via", matchVias...)},
+	DecisionConsentGranted:         {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
+	DecisionConsentRevoked:         {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
 	DecisionSuggestionAccepted:     suggestionFields(),
 	DecisionSuggestionRejected:     suggestionFields(),
 	DecisionSuggestionCorrected:    suggestionFields(),
