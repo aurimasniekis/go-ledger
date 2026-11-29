@@ -89,11 +89,19 @@ func TestManagementListenerServesOpsEndpoints(t *testing.T) {
 	if code, body := fetch(t, mgmt, "/readyz"); code != 200 || !strings.Contains(body, `"database":"ok"`) {
 		t.Errorf("readyz %d %s", code, body)
 	}
-	// The main listener does not expose them: the single-page shell answers
-	// instead of the operational payloads.
+	// The main listener answers 404, not the UI shell, so a misdirected probe
+	// or scraper fails loudly (ADR-0080). HEAD too.
 	for _, p := range []string{"/metrics", "/healthz", "/readyz"} {
-		if _, body := fetch(t, main, p); strings.Contains(body, "ledger_build_info") || strings.Contains(body, `"status"`) {
-			t.Errorf("main listener served %s: %s", p, body)
+		if code, body := fetch(t, main, p); code != http.StatusNotFound || strings.Contains(body, "ledger_build_info") || strings.Contains(body, "<html") {
+			t.Errorf("main listener %s: %d %s", p, code, body)
+		}
+		resp, err := http.Head("http://" + main.String() + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("main listener HEAD %s: %d", p, resp.StatusCode)
 		}
 	}
 }
