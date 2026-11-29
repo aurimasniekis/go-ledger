@@ -36,7 +36,7 @@ Publish the management port (`9090`) only to your scraper's network, never publi
 
 ## From source
 
-You need Go (the version in `go.mod`), Node.js 22.12 or newer and pnpm (the version pinned in `web/package.json`).
+You need Go (the version in `go.mod`), Node.js 22.12 or newer and pnpm (the version pinned in `web/package.json`) to build the application. Building this documentation site needs Node.js 24 or newer.
 
 ```sh
 git clone https://github.com/aurimasniekis/go-ledger.git
@@ -49,4 +49,4 @@ bin/ledger version
 
 ## Next
 
-[Getting started](/guide/getting-started) starts the server and walks through the first journey.
+[Getting started](/guide/getting-started) creates the first user, starts the server and walks through the first journey.

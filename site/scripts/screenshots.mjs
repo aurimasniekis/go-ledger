@@ -7,7 +7,7 @@
 // Usage (from the repository root, after `make build-full` and `cd web && pnpm exec playwright install chromium`):
 //   node site/scripts/screenshots.mjs [path to the ledger binary]      or: make docs-screenshots
 //
-// Output: <name>-light.webp and <name>-dark.webp for each desktop screen (1440x900), and month-mobile and sign-in-mobile in light and dark (390x844).
+// Output: <name>-light.webp and <name>-dark.webp for each desktop screen (1100 px wide at 2x, clipped to the content height), and month-mobile and sign-in-mobile in light and dark (390 px wide at 2x).
 import { spawn } from 'node:child_process'
 import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -73,8 +73,11 @@ async function waitFor(url) {
 // main: the locator that must be visible; wait: 'networkidle' lets the queries settle first.
 const screens = [
   { name: 'sign-in', path: '/sign-in', signedOut: true, ready: (p) => p.getByRole('button', { name: 'Sign in' }) },
-  { name: 'month', path: '/month?month=' + d.prevMonth, ready: (p) => p.getByRole('main').getByText('Rent').first() },
-  { name: 'outlook', path: '/outlook', ready: (p) => p.getByRole('main').getByTestId(/^account-/).first() },
+  // The month and the outlook look at the next month: its occurrences are upcoming whatever day the script runs, and one is paid (see seed()).
+  // clipTo: the capture ends above this element (a clean boundary for the phone image).
+  { name: 'month', path: '/month?month=' + d.nextMonth, ready: (p) => p.getByRole('main').getByText('Streaming service').first(), clipTo: (p) => p.getByRole('heading', { name: 'Occurrences' }), clipOnlyMobile: true },
+  { name: 'month-past', path: '/month?month=' + d.prevMonth, ready: (p) => p.getByRole('main').getByText('Rent').first() },
+  { name: 'outlook', path: '/outlook?through=' + d.nextMonth, ready: (p) => p.getByRole('main').getByTestId(/^account-/).first() },
   { name: 'matches', path: '/matches', ready: (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first() },
   { name: 'commitments', path: '/commitments', ready: (p) => p.getByRole('main').getByText('Rent').first() },
   { name: 'commitment-new', path: '/commitments/new', ready: (p) => p.getByLabel('Name', { exact: true }) },
@@ -85,10 +88,11 @@ const screens = [
   { name: 'organisation', path: '/organisation', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'rates', path: '/rates', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'settings', path: '/admin/settings', ready: (p) => p.getByRole('list', { name: 'Settings groups' }).getByRole('link').first() },
+  { name: 'suggestions', path: '/suggestions', ready: (p) => p.getByRole('heading', { name: 'Suggestions and alerts' }) },
   { name: 'rules', path: '/admin/rules', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'security', path: '/account/security', ready: (p) => p.getByRole('main').getByRole('heading').first() },
 ]
-const desktop = { width: 1440, height: 900 }
+const desktop = { width: 1100, height: 800 }
 const mobile = { width: 390, height: 844 }
 
 // Seeds the same data the accessibility checks use: connect the simulated bank, fetch its account, record two
@@ -117,6 +121,21 @@ async function seed(page) {
   }
   await make({ name: 'Rent', kind: 'service', amount: { amount: '800.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 2 }, start_date: d.day(1), end_date: d.day(28) })
   await make({ name: 'Server hosting', kind: 'server', amount: { amount: '20.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 12 }, start_date: d.day(1), end_date: d.day(28) })
+  // Commitments for the next month, so the month and the outlook show upcoming amounts and one paid occurrence on any day.
+  // (An occurrence that falls due before its commitment is recorded is "not recorded", so overdue rows cannot be seeded.)
+  const next = d.nextMonth
+  const nextDay = (n) => next + '-' + String(n).padStart(2, '0')
+  const sched = (day) => ({ version: 1, frequency: 'monthly', interval: 1, day })
+  await make({ name: 'Domain renewal', kind: 'domain', amount: { amount: '15.00', currency: 'EUR' }, schedule: sched(5), start_date: nextDay(1), end_date: nextDay(28) })
+  await make({ name: 'Streaming service', kind: 'subscription', amount: { amount: '12.99', currency: 'EUR' }, schedule: sched(20), start_date: nextDay(1), end_date: nextDay(28) })
+  await make({ name: 'Backup storage', kind: 'service', amount: { amount: '9.50', currency: 'EUR' }, schedule: sched(24), start_date: nextDay(1), end_date: nextDay(28) })
+  const occ = await (await page.request.get(base + '/api/v1/occurrences?month=' + next + '&limit=200')).json()
+  const domain = occ.items.find((o) => (o.commitment_name ?? o.commitment?.name) === 'Domain renewal') ?? occ.items[0]
+  const paid = await page.request.post(base + '/api/v1/occurrences/' + domain.id + '/manual-payments', {
+    headers,
+    data: { amount: { amount: '15.00', currency: 'EUR' }, paid_on: new Date().toISOString().slice(0, 10), note: 'Paid by card, recorded by hand' },
+  })
+  if (paid.status() !== 201) throw new Error('manual payment not recorded: ' + paid.status() + ' ' + (await paid.text()))
   const run = await page.request.post(base + '/api/v1/payment-matching/runs', { headers })
   if (run.status() !== 200) throw new Error('matching run failed: ' + run.status())
 }
@@ -133,7 +152,7 @@ const launch = () => chromium.launch({ args: process.env.PLAYWRIGHT_SINGLE_PROCE
 async function capture(theme, viewport, suffix, list) {
   const browser = await launch()
   // reducedMotion and a fixed locale and zone keep animations and date formatting identical between runs.
-  const context = await browser.newContext({ viewport, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1 })
+  const context = await browser.newContext({ viewport, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 2 })
   await context.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
   const page = await context.newPage()
   let signedIn = false
@@ -158,7 +177,11 @@ async function capture(theme, viewport, suffix, list) {
     // Audit what is about to be published: a screenshot of a screen with an accessibility violation is not captured silently.
     const audit = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
     for (const v of audit.violations) violations.push(s.name + suffix + ' (' + theme + '): ' + v.id + ' (' + v.impact + '): ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | '))
-    const png = await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide' })
+    // Clip to the content: the page's last element, or the top of s.clipTo (phone image of the month), so no blank margin is published.
+    let bottom = await page.evaluate(() => Math.max(...[...document.querySelectorAll('main > *, main')].map((e) => e.getBoundingClientRect().bottom)) + scrollY)
+    if (s.clipTo && (!s.clipOnlyMobile || viewport.width < 600)) bottom = (await s.clipTo(page).boundingBox()).y - 12
+    const height = Math.round(Math.min(Math.max(bottom + 24, 320), 1100))
+    const png = await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', fullPage: true, clip: { x: 0, y: 0, width: viewport.width, height } })
     await optimise(png, join(out, s.name + suffix + '-' + theme + '.webp'))
     console.log('captured', s.name + suffix, theme)
   }

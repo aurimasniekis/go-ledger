@@ -14,8 +14,4 @@ A commitment is something you owe regularly: a service, a server, a domain, a su
 
 Editing is versioned: if the commitment changed elsewhere since you opened it, Ledger refuses to overwrite it and offers the current version, keeping what you typed. Ending a commitment can be undone; deleting is explicit.
 
-## Deferring a payment
-
-An upcoming occurrence can be **deferred**: planned for a later date, within the month or carried to the next. A deferral is your plan, stored separately from what the bank shows, and the original due date is kept. A planned date is also used when matching.
-
-Occurrences also carry a manual status when you need one: you can record a payment made outside the imported accounts, or override a status, and later undo it. These are marked as yours, never as bank facts.
+Deferring an occurrence, recording a manual payment and overriding a status are done on the occurrence: see [correcting an occurrence](/guide/monthly-view#correcting-an-occurrence).

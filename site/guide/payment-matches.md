@@ -21,6 +21,8 @@ Only when **all** of these hold: the same currency, the exact amount (or your to
 
 Every action says what it changed. While a save is in flight the card shows **Not saved yet**; a failure says nothing was saved and keeps what you typed. If the match changed elsewhere, Ledger refuses to overwrite it and offers the current version. Closed matches stay readable, with how they came about.
 
+A payment Ledger cannot see is recorded by hand instead: see [correcting an occurrence](/guide/monthly-view#correcting-an-occurrence).
+
 ## Rules
 
 Administrators can add [matching rules](/guide/settings#matching-rules) that suggest more pairs. A rule only suggests; it never relaxes the checks above.

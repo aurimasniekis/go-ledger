@@ -6,7 +6,7 @@ Ledger has its own accounts. The first one is created on the host with `ledger a
 
 On a narrow screen the same page reflows to one column:
 
-<Shot name="sign-in-mobile" alt="The sign-in screen on a 390 pixel wide phone" :width="390" :height="844" />
+<Shot name="sign-in-mobile" alt="The sign-in screen on a 390 pixel wide phone" :width="390" />
 
 ## Methods
 

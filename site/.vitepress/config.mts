@@ -41,7 +41,6 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: false,
   srcExclude: ['README.md'],
-  appearance: 'dark',
   head: [['link', { rel: 'icon', href: '/go-ledger/logo.svg', type: 'image/svg+xml' }]],
   markdown: {
     theme: { light: 'github-light', dark: 'night-owl' },
@@ -61,8 +60,9 @@ export default defineConfig({
         text: 'Start here',
         items: [
           { text: 'What Ledger is', link: '/' },
-          { text: 'Getting started', link: '/guide/getting-started' },
+          { text: 'Known limitations', link: '/development/limitations' },
           { text: 'Install', link: '/guide/install' },
+          { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Configuration', link: '/guide/configuration' },
           { text: 'Connect Enable Banking', link: '/guide/enable-banking' },
         ],
@@ -76,6 +76,7 @@ export default defineConfig({
           { text: 'The monthly view', link: '/guide/monthly-view' },
           { text: 'The outlook', link: '/guide/outlook' },
           { text: 'Payment matches and corrections', link: '/guide/payment-matches' },
+          { text: 'Suggestions and alerts', link: '/guide/suggestions' },
           { text: 'Merchants and organisation', link: '/guide/merchants-organisation' },
           { text: 'Exchange rates', link: '/guide/rates' },
           { text: 'Settings and rules', link: '/guide/settings' },
@@ -107,7 +108,6 @@ export default defineConfig({
         text: 'Development',
         items: [
           { text: 'Architecture decisions', link: '/development/decisions' },
-          { text: 'Known limitations', link: '/development/limitations' },
           { text: 'Licence', link: '/development/licence' },
         ],
       },

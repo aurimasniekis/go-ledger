@@ -8,10 +8,10 @@ hero:
   actions:
     - theme: brand
       text: Get started
-      link: /getting-started
+      link: /guide/getting-started
     - theme: alt
       text: Install
-      link: /install
+      link: /guide/install
     - theme: alt
       text: Source on GitHub
       link: https://github.com/aurimasniekis/go-ledger
@@ -20,8 +20,8 @@ features:
     details: Connect bank accounts through Enable Banking and import balances and transactions. Bank facts are kept exactly as the provider sent them, with their source and freshness.
   - title: Recurring commitments
     details: Record services, servers, domains, subscriptions and debt repayments once. Ledger shows each month's occurrences as paid, upcoming or overdue.
-  - title: Monthly outlook
-    details: Compare the commitments still due with the balances Ledger last fetched, per currency, with every figure labelled with its age.
+  - title: Monthly view and outlook
+    details: See the month and compare the commitments still due with the balances Ledger last fetched, per currency, with every figure labelled with its age.
   - title: Payment matching and corrections
     details: Payments are matched to occurrences by strict, explainable rules. Ambiguous matches wait for you, and every confirmation can be corrected and undone.
 ---
@@ -36,7 +36,7 @@ Ledger shows an **outlook against recorded commitments**. It compares bank balan
 Balances can be stale. Transactions can be pending or missing. A commitment that was never recorded is not counted. Amounts are combined only within one currency, or through an explicit conversion with its rate and date shown. Every figure carries its currency and the time it was last refreshed.
 :::
 
-<Shot name="month" alt="The monthly view: each recurring commitment of a month with its status, next to the bank balances" caption="The monthly view with synthetic data: the rent was matched to an imported bank payment and confirmed automatically. Every total is per currency and says it is not a measure of money that is safe to spend." />
+<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid and two marked Upcoming, with totals per currency" caption="The monthly view with synthetic data: a domain renewal recorded as paid by hand and two upcoming occurrences. Every total is per currency and says it is not a measure of money that is safe to spend." />
 
 ## How the pieces fit
 

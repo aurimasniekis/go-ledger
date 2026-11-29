@@ -59,6 +59,10 @@
 .shot {
   margin: 1.5rem 0;
 }
+.shot {
+  margin-left: auto;
+  margin-right: auto;
+}
 .shot img {
   display: block;
   width: 100%;

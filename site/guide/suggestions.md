@@ -1,0 +1,17 @@
+# Suggestions and alerts
+
+**Suggestions and alerts** collects what Ledger proposes and what it wants you to look at.
+
+<Shot name="suggestions" alt="The Suggestions and alerts screen with its explanation and the empty list" caption="The screen in the offline demonstration, where no decision provider is configured, so there is nothing to review." />
+
+## Suggestions
+
+A suggestion is a model's proposal for a category or labels. It is **never an assignment**: nothing changes until you accept it or give your own answer, and the provider and model behind it stay recorded. Suggestions are not bank facts, payments or matches. They exist only when you have turned on an optional decision task, chosen a provider and recorded consent to send the listed fields; with none configured the list is empty and everything else works as before ([settings and rules](/guide/settings)).
+
+If you switch on automatic application for categorisation, a suggestion is applied by itself only when it has a choice and the model's confidence reaches the floor you set (0.90 by default); otherwise it waits here like any other. A person's own choice always outranks a model's.
+
+A model may also propose which of several commitments a payment belongs to. That is a match suggestion, reviewed with the others in [payment matches](/guide/payment-matches); it is never confirmed automatically.
+
+## Alerts
+
+Alerts are Ledger's own notices, for example a connection that needs reconnecting or a payment that is missing. A model may add wording, which is labelled as such. You can dismiss an alert or fix its cause.

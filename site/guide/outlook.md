@@ -2,11 +2,11 @@
 
 The outlook compares the commitments **still due** with the **bank balances Ledger last fetched**.
 
-<Shot name="outlook" alt="The outlook: each account's balance with its date, the payments recorded after it and the commitments still due" />
-
 ::: warning Never a guarantee
 The outlook is an outlook against recorded commitments. It is **not** a statement of money that is safe to spend. Balances can be stale, transactions can be pending or missing, and a commitment that was never recorded is not counted.
 :::
+
+<Shot name="outlook" alt="The outlook through next month: each balance with its date, the commitments still due and the planned outflows" caption="Outlook through next month (synthetic data). The amount still due is subtracted from a balance that is as of a past date, so the last line is a comparison against recorded commitments, not money that is safe to spend." />
 
 What it shows, and how to read it:
 

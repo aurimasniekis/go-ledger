@@ -2,31 +2,34 @@
 
 This walks through the main journey with a fresh install: sign in, connect a bank, record commitments, read the monthly view and review matches. It assumes you have [installed](/guide/install) Ledger.
 
-## 1. Start the server
+## 1. Choose a key and a timezone
 
-Ledger needs a database path, an application key (the key-encryption key) and a reporting timezone on first start. Create the key as a file only you can read, then start it:
+Ledger needs a database path, an application key (the key-encryption key) and a reporting timezone on first start. Create the key as a file only you can read:
 
 ```sh
 umask 077
 openssl rand -base64 32 > ledger.kek
 export LEDGER_KEK_FILE="$PWD/ledger.kek"
 export LEDGER_REPORTING_TIMEZONE=Europe/Vilnius   # an IANA name: due dates and months are classified in this zone
-ledger serve
 ```
 
-The server listens on `127.0.0.1:8080` and keeps its data in `data/ledger.db`. Back the key up separately from the database: a backup without its key cannot be fully used ([backup and restore](/operators/backup-restore)). Every option is described in [configuration](/guide/configuration).
+The administrator is created with the same key and database, so the next step creates it before the server starts. The server then listens on `127.0.0.1:8080` and keeps its data in `data/ledger.db`. Back the key up separately from the database: a backup without its key cannot be fully used ([backup and restore](/operators/backup-restore)). Every option is described in [configuration](/guide/configuration).
 
-## 2. Create the first user
+## 2. Create the first user and start the server
 
-With `ledger serve` stopped, create an administrator on the host. The password is read from standard input, never from a flag:
+Create an administrator on the host. The password is read from standard input, never from a flag:
 
 ```sh
 ledger auth set-password --create administrator alice
 ```
 
-Then start the server again and open <http://127.0.0.1:8080/>. See [sign in and two-factor](/guide/sign-in).
+Then start the server:
 
-<Shot name="sign-in" alt="The Ledger sign-in screen" />
+```sh
+ledger serve
+```
+
+and open <http://127.0.0.1:8080/>. See [sign in and two-factor](/guide/sign-in).
 
 ## 3. Connect a bank
 
@@ -40,7 +43,9 @@ Under **Commitments**, add what you owe regularly: a name, an amount with its cu
 
 ## 5. Read the month and the outlook
 
-The [monthly view](/guide/monthly-view) shows each occurrence as paid, upcoming or overdue. The [outlook](/guide/outlook) compares what is still due with the balances Ledger last fetched, and says when those balances are not fresh.
+The [monthly view](/guide/monthly-view) shows each occurrence as paid, upcoming or overdue.
+
+<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid and two marked Upcoming, with totals per currency" /> The [outlook](/guide/outlook) compares what is still due with the balances Ledger last fetched, and says when those balances are not fresh.
 
 ## 6. Review matches and correct mistakes
 
