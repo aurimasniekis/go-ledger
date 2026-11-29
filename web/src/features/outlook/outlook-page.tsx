@@ -183,7 +183,7 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
                 <span className="sr-only">Count commitments through {monthLabel(shiftMonth(shownThrough, -1))}</span>
                 <span aria-hidden className="hidden sm:inline">Earlier</span>
               </Button>
-              <p className="min-w-0 flex-1 text-center text-sm sm:flex-none sm:text-left">
+              <p className="min-w-0 flex-1 text-center text-sm sm:flex-initial sm:text-left">
                 {q.data.window.from ? <>Everything still owed since your first commitment started ({monthLabel(q.data.window.from)}), through </> : <>Commitments counted through </>}
                 <strong>{monthLabel(shownThrough)}</strong>
               </p>

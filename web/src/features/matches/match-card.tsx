@@ -288,7 +288,7 @@ export function MatchCard({ match: listed, offline, competing = 1, onSaved, onHo
   return (
     <article aria-labelledby={`${uid}-h`} data-match-id={m.id} data-state={m.state} className="space-y-3 rounded-md border border-border bg-surface p-3 text-sm">
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={`${uid}-h`} className="min-w-0 font-semibold break-words">{heading}</h3>
+        <h2 id={`${uid}-h`} className="min-w-0 font-semibold break-words">{heading}</h2>
         <span className="flex min-w-0 flex-wrap items-center gap-2">{stateBadge}</span>
       </header>
       {staleUnknown && (
