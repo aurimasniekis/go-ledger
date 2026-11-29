@@ -143,6 +143,14 @@ func (e Existing) own() bool {
 	return e.State == matches.StateSuggested && e.Origin == matches.OriginAutoRule && e.BySystem && !e.ByPerson
 }
 
+// ownModel reports whether the match is a model suggestion the engine's own
+// background assist stored (created by the system) that no person has touched.
+// The engine may drop it, like its own rule suggestion, once the pair is no
+// longer a candidate; it never confirms it (decision D33, ADR-0078).
+func (e Existing) ownModel() bool {
+	return e.State == matches.StateSuggested && e.Origin == matches.OriginModel && e.BySystem && !e.ByPerson
+}
+
 // blocks reports whether the match closes its pair to the engine for good: a
 // person rejected, unmatched or reversed it. A rejection by the engine itself
 // (it dropped a suggestion that went stale) does not block: the pair may be
@@ -204,6 +212,9 @@ type Action struct {
 	// Reason is kept on the match and in its history. It never holds bank
 	// text.
 	Reason string
+	// Origin is set only by the optional assist (X3): a suggestion with
+	// origin model_suggestion. Empty means auto_rule.
+	Origin matches.Origin
 }
 
 // AmountResult is how the amounts compare.
@@ -566,7 +577,7 @@ func planWithDeadline(ctx context.Context, s Snapshot, deadline time.Duration) p
 	var drops []Action
 	dropped := map[string]bool{}
 	for _, m := range ms {
-		if !m.own() || isCand[pair{m.TransactionID, m.OccurrenceID}] || (m.ViaRule && (notFull[m.RuleID] || (s.RulesIncomplete && ruleByID[m.RuleID] == nil))) {
+		if (!m.own() && !m.ownModel()) || isCand[pair{m.TransactionID, m.OccurrenceID}] || (m.ViaRule && (notFull[m.RuleID] || (s.RulesIncomplete && ruleByID[m.RuleID] == nil))) {
 			continue
 		}
 		dropped[m.ID] = true

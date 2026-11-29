@@ -73,6 +73,15 @@ export interface PlainReason {
 /** The engine's reason string (ADR-0039) in plain words; any other reason is a person's and stays verbatim. */
 export function plainReason(reason: string | null): PlainReason {
   if (!reason) return { lines: [], hint: null, verbatim: null }
+  // A model pick adds a trailing part to the engine's own reason: "... [model suggestion: provider, model, confidence 0.82]".
+  const model = /\s\[model suggestion(?:: ([^\]]*))?\]$/.exec(reason)
+  if (model) {
+    const inner = plainReason(reason.slice(0, model.index))
+    if (inner.verbatim !== null) return { lines: [], hint: null, verbatim: reason }
+    const who = model[1] ? ' (' + model[1] + ')' : ''
+    const text = 'A model chose this pair among the candidates' + who + '. That is a hint, not proof: only you can confirm it.'
+    return { ...inner, lines: [{ code: 'model_suggestion', text }, ...inner.lines] }
+  }
   // A match a matching rule offered starts with the rule's name (ADR-0072): `rule "<name>" matched; automatic match ...`.
   const rule = /^rule "(.*)" matched; (?=automatic match )/.exec(reason)
   const m = /^automatic match (confirmed|not confirmed): (.*)$/.exec(rule ? reason.slice(rule[0].length) : reason)

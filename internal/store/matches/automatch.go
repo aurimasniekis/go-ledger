@@ -38,7 +38,7 @@ func (s *Store) Snapshot(ctx context.Context, through calendar.YearMonth) (autom
 		if snap.Occurrences, err = s.snapshotOccurrences(ctx, tx); err != nil {
 			return err
 		}
-		snap.Matches, err = snapshotMatches(ctx, tx)
+		snap.Matches, err = snapshotMatches(ctx, tx, "")
 		return err
 	})
 	return snap, err
@@ -141,12 +141,26 @@ func (s *Store) snapshotOccurrences(ctx context.Context, tx *sql.Tx) ([]automatc
 	return out, nil
 }
 
-func snapshotMatches(ctx context.Context, tx *sql.Tx) ([]automatch.Existing, error) {
+// TransactionMatches implements [automatch.Store]: the matches of one
+// transaction in any state, with whether a person ever touched each.
+func (s *Store) TransactionMatches(ctx context.Context, id banking.TransactionID) ([]automatch.Existing, error) {
+	var out []automatch.Existing
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		out, err = snapshotMatches(ctx, tx, string(id))
+		return err
+	})
+	return out, err
+}
+
+// snapshotMatches reads every match, or only those of the transaction txID
+// when it is not empty.
+func snapshotMatches(ctx context.Context, tx *sql.Tx, txID string) ([]automatch.Existing, error) {
 	rows, err := tx.QueryContext(ctx, "SELECT m.id, m.transaction_id, m.occurrence_id, m.state, m.origin, m.version, m.created_by_kind,"+
 		" (m.created_by_kind IN ('user', 'token') OR coalesce(m.decided_by_kind, '') IN ('user', 'token')"+
 		" OR EXISTS (SELECT 1 FROM payment_match_events e WHERE e.match_id = m.id AND e.actor_kind IN ('user', 'token')))"+
 		", r.match_id IS NOT NULL, coalesce(r.rule_id, '')"+
-		" FROM payment_matches m LEFT JOIN payment_match_rules r ON r.match_id = m.id ORDER BY m.id")
+		" FROM payment_matches m LEFT JOIN payment_match_rules r ON r.match_id = m.id WHERE ? = '' OR m.transaction_id = ? ORDER BY m.id", txID, txID)
 	if err != nil {
 		return nil, err
 	}
@@ -154,12 +168,12 @@ func snapshotMatches(ctx context.Context, tx *sql.Tx) ([]automatch.Existing, err
 	var out []automatch.Existing
 	for rows.Next() {
 		var e automatch.Existing
-		var txID, createdBy string
+		var txKey, createdBy string
 		var person, viaRule int64
-		if err := rows.Scan(&e.ID, &txID, &e.OccurrenceID, &e.State, &e.Origin, &e.Version, &createdBy, &person, &viaRule, &e.RuleID); err != nil {
+		if err := rows.Scan(&e.ID, &txKey, &e.OccurrenceID, &e.State, &e.Origin, &e.Version, &createdBy, &person, &viaRule, &e.RuleID); err != nil {
 			return nil, err
 		}
-		e.TransactionID = banking.TransactionID(txID)
+		e.TransactionID = banking.TransactionID(txKey)
 		e.ByPerson, e.BySystem, e.ViaRule = person != 0, audit.ActorKind(createdBy) == audit.ActorSystem, viaRule != 0
 		out = append(out, e)
 	}
