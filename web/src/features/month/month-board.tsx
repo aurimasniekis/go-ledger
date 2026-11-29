@@ -6,7 +6,7 @@ import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/comp
 import { Amount, DateText } from '@/components/formatted'
 import { isNetworkError } from '@/lib/connection'
 import { Fragment, type ReactNode, type Ref } from 'react'
-import { ProvenanceMarker, provenanceOf } from './provenance'
+import { ProvenanceMarker, PurgedEvidenceNote, provenanceOf } from './provenance'
 import { ReplacedRecords } from './replaced-records'
 import { PlanSummary } from '@/features/deferrals/plan-summary'
 import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from './month'
@@ -461,6 +461,7 @@ function OccurrenceRow({
         )}
         {i.deferral && <StatusBadge status="deferred" label={'Planned for ' + i.deferral.planned_date} />}
         {provenance && <ProvenanceMarker kind={provenance} />}
+        {(p.purged_evidence_count ?? 0) > 0 && p.evidence_purged_at && <PurgedEvidenceNote at={p.evidence_purged_at} />}
         {p.override?.applied && <span className="text-sm">Marked {p.override.status}: {p.override.reason}</span>}
         {onPlan && (i.deferral || (!settled && !isZeroAmount(p.outstanding_amount.amount))) && (
           <Button

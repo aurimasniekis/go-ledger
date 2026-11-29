@@ -28,7 +28,8 @@ import (
 
 // EvidenceSources are the queries that list payment evidence, one per
 // evidence table. Each yields the columns occurrence_id, kind, id, amount,
-// currency and evidence_date, in that order and with those names. Task X1
+// currency, evidence_date and evidence_purged_at, in that order and with
+// those names. Task X1
 // adds its confirmed bank-transaction allocations here (one row per
 // transaction and occurrence, with the allocated amount, so one transaction
 // can pay several occurrences and an occurrence can be paid in parts,
@@ -44,15 +45,25 @@ var EvidenceSources = []string{
 	// and the record counts again (ADR-0049 amendment, X5c): exactly one of
 	// the two counts at any time, and the person's record is never lost from
 	// the occurrence's evidence because of the bank.
-	"SELECT occurrence_id AS occurrence_id, '" + string(payments.EvidenceManual) + "' AS kind, id AS id, amount AS amount, currency AS currency, paid_on AS evidence_date FROM manual_payments WHERE deleted_at IS NULL" +
-		" AND NOT EXISTS (SELECT 1 FROM manual_payment_replacements r JOIN payment_matches m ON m.id = r.match_id JOIN bank_transactions t ON t.id = m.transaction_id" +
-		" WHERE r.manual_payment_id = manual_payments.id AND r.restored_at IS NULL AND NOT (m.state = 'confirmed' AND NOT (" + countableTransaction + ")))",
+	"SELECT occurrence_id AS occurrence_id, '" + string(payments.EvidenceManual) + "' AS kind, id AS id, amount AS amount, currency AS currency, paid_on AS evidence_date," +
+		" NULL AS evidence_purged_at FROM manual_payments WHERE deleted_at IS NULL" +
+		" AND NOT EXISTS (SELECT 1 FROM manual_payment_replacements r JOIN payment_matches m ON m.id = r.match_id" +
+		" WHERE r.manual_payment_id = manual_payments.id AND r.restored_at IS NULL AND NOT (m.state = 'confirmed' AND NOT " + matchCounts + "))",
 	// Confirmed payment matches (X1, ADR-0035) on a countable transaction:
-	// booked, still reported and not superseded (ADR-0020 point 7).
+	// booked, still reported and not superseded (ADR-0020 point 7). A match
+	// whose transaction was purged (ADR-0082) counts as its evidence snapshot
+	// says, dated by the snapshot's booking date.
 	"SELECT m.occurrence_id AS occurrence_id, '" + string(payments.EvidenceBankTransaction) + "' AS kind, m.id AS id, m.amount AS amount, m.currency AS currency," +
-		" coalesce(t.booking_date, t.value_date, t.transaction_date) AS evidence_date FROM payment_matches m JOIN bank_transactions t ON t.id = m.transaction_id" +
-		" WHERE m.state = 'confirmed' AND " + countableTransaction,
+		" CASE WHEN m.transaction_id IS NULL THEN m.evidence_booking_date ELSE coalesce(t.booking_date, t.value_date, t.transaction_date) END AS evidence_date," +
+		" m.evidence_purged_at AS evidence_purged_at FROM payment_matches m LEFT JOIN bank_transactions t ON t.id = m.transaction_id" +
+		" WHERE m.state = 'confirmed' AND " + matchCounts,
 }
+
+// matchCounts is the SQL condition, on payment_matches aliased m, under which
+// the match's bank evidence counts: its transaction is countable or, when the
+// transaction was purged (ADR-0082), the snapshot recorded that it was.
+const matchCounts = "(CASE WHEN m.transaction_id IS NULL THEN m.evidence_counted = 1" +
+	" ELSE EXISTS (SELECT 1 FROM bank_transactions t WHERE t.id = m.transaction_id AND " + countableTransaction + ") END)"
 
 // countableTransaction is the SQL condition, on bank_transactions aliased t,
 // under which a confirmed match's transaction counts as payment evidence:
@@ -166,7 +177,7 @@ func factsTx(ctx context.Context, tx *sql.Tx, zone calendar.Zone, ids []string) 
 }
 
 func evidenceTx(ctx context.Context, tx *sql.Tx, chunk []string, args []any, out map[string]payments.Facts) error {
-	rows, err := tx.QueryContext(ctx, "SELECT occurrence_id, kind, id, amount, currency, evidence_date FROM ("+
+	rows, err := tx.QueryContext(ctx, "SELECT occurrence_id, kind, id, amount, currency, evidence_date, evidence_purged_at FROM ("+
 		strings.Join(EvidenceSources, " UNION ALL ")+") WHERE occurrence_id IN ("+placeholders(len(chunk))+") ORDER BY evidence_date, id", args...)
 	if err != nil {
 		return err
@@ -178,14 +189,15 @@ func evidenceTx(ctx context.Context, tx *sql.Tx, chunk []string, args []any, out
 		var amount sqlvalue.Amount
 		var currency sqlvalue.Currency
 		var date sqlvalue.Date
-		if err := rows.Scan(&e.OccurrenceID, &kind, &e.ID, &amount, &currency, &date); err != nil {
+		var purged sql.Null[store.Timestamp]
+		if err := rows.Scan(&e.OccurrenceID, &kind, &e.ID, &amount, &currency, &date, &purged); err != nil {
 			return err
 		}
 		m, err := sqlvalue.Money(amount, currency)
 		if err != nil {
 			return err
 		}
-		e.Kind, e.Amount, e.Date = payments.EvidenceKind(kind), m, date.Date
+		e.Kind, e.Amount, e.Date, e.PurgedAt = payments.EvidenceKind(kind), m, date.Date, purged.V.Time
 		f := out[e.OccurrenceID]
 		f.Evidence = append(f.Evidence, e)
 		out[e.OccurrenceID] = f

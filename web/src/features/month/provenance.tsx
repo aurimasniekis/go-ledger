@@ -30,6 +30,25 @@ export function ProvenanceMarker({ kind }: { kind: Provenance }) {
   )
 }
 
+/**
+ * A bank match still settles the row, but the bank transaction behind it was purged ("ledger purge connection",
+ * ADR-0082): the match keeps a snapshot of the evidence. Shown next to the provenance so a paid row never hides
+ * that its bank evidence is gone.
+ */
+export function PurgedEvidenceNote({ at }: { at: string }) {
+  const day = at.slice(0, 10)
+  return (
+    <span
+      data-provenance="purged"
+      title="The bank transaction was deleted by an explicit purge; the payment match keeps its amount, booking date and provider and still counts"
+      className="inline-flex items-center gap-1 rounded-sm border border-dashed border-border px-1.5 py-0.5 text-xs font-normal text-muted-foreground"
+    >
+      <History aria-hidden className="size-3.5" />
+      Bank evidence purged on {day}
+    </span>
+  )
+}
+
 /** A manual record that a bank match replaced (D45): dashed, so it never reads as a payment that counts. */
 export function ReplacedMarker() {
   return (

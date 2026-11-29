@@ -131,6 +131,11 @@ func upgradeFixture(t *testing.T, fx fixture, known []Migration) *DB {
 // fixtureChecks holds data assertions for fixtures of the real schema, by
 // fixture file name. Add one whenever a migration moves or reshapes data.
 var fixtureChecks = map[string]func(t *testing.T, db *DB){
+	// Migration 0039 rebuilds payment_matches (nullable transaction reference
+	// and evidence snapshot, ADR-0082): every match keeps its transaction, its
+	// history, its rule link and its manual payment replacements, and none has
+	// a snapshot.
+	"0038_matching_rules.sql": checkPurgedEvidenceUpgrade,
 	// Migration 0036 adds consent attestations: consents granted before it
 	// attested nothing, and the list order (granted_at, rowid) is unchanged.
 	"0035_session_auth_method.sql": checkConsentAttestationsUpgrade,

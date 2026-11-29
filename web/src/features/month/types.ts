@@ -25,6 +25,10 @@ export interface PaymentState {
   /** Manual payment records and confirmed bank matches; they add up to evidence_count. */
   manual_evidence_count: number
   bank_evidence_count: number
+  /** Bank evidence whose bank transaction was purged (ADR-0082): it still counts, kept as a snapshot. */
+  purged_evidence_count?: number
+  /** When the bank evidence was last purged (UTC); null when none. */
+  evidence_purged_at?: string | null
   grace_until: string | null
   within_grace: boolean
   /** What the user recorded about grace for an overdue occurrence; null when not overdue. */

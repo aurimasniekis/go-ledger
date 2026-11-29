@@ -25,6 +25,7 @@ import (
 	commitmentstore "github.com/aurimasniekis/go-ledger/internal/store/commitments"
 	merchantstore "github.com/aurimasniekis/go-ledger/internal/store/merchants"
 	orgstore "github.com/aurimasniekis/go-ledger/internal/store/organisation"
+	"github.com/aurimasniekis/go-ledger/internal/store/storetest"
 )
 
 type recorder struct {
@@ -1064,7 +1065,7 @@ func TestDeletedCommitmentTakesItsAssignments(t *testing.T) {
 	}
 }
 
-func TestPurgeBlockedByDecisionsButNotByAutomaticAssignments(t *testing.T) {
+func TestPurgeRemovesDecisionsAndAutomaticAssignments(t *testing.T) {
 	f := newFixture(t)
 	tx := f.tx("STREAMING SERVICE")
 	cat := f.def(org.KindCategory, "Media", nil)
@@ -1072,20 +1073,18 @@ func TestPurgeBlockedByDecisionsButNotByAutomaticAssignments(t *testing.T) {
 	if _, err := f.os.ApplyAutomatic(f.ctx, system, txRef(tx), org.Automatic{Origin: org.OriginModel, Source: "p/m", CategoryID: &cat.ID, LabelIDs: []string{lbl.ID}}); err != nil {
 		t.Fatal(err)
 	}
-	conn, _ := f.facts.Connection(f.ctx, f.conn.ID)
-	// Derived assignments go with the bank facts; a decision blocks the purge.
+	// Derived assignments go with the bank facts; so does the person's
+	// decision, counted apart (ADR-0082).
 	other := f.tx("COFFEE KIOSK")
 	if _, err := f.os.SetCategory(f.ctx, alice, txRef(other), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.facts.PurgeConnection(f.ctx, f.conn.ID, conn.Version); !errors.Is(err, banking.ErrPurgeBlocked) {
+	plan, err := storetest.PurgeConnection(f.ctx, f.db, f.conn.ID, purgeAt)
+	if err != nil {
 		t.Fatalf("purge with a decision: %v", err)
 	}
-	if _, err := f.os.ResetCategory(f.ctx, alice, txRef(other)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.facts.PurgeConnection(f.ctx, f.conn.ID, conn.Version); err != nil {
-		t.Fatalf("purge with automatic assignments only: %v", err)
+	if plan.DerivedAssignments != 2 || plan.Removed.Assignments != 1 {
+		t.Errorf("plan %+v", plan)
 	}
 }
 
@@ -1303,3 +1302,6 @@ func TestSelectAndMemberIDs(t *testing.T) {
 		t.Fatalf("unknown bucket: %v", err)
 	}
 }
+
+// purgeAt is when the tests purge a connection (after the fixture's refresh).
+var purgeAt = time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)

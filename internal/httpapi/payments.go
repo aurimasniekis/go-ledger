@@ -30,8 +30,13 @@ type paymentStateJSON struct {
 	EvidenceCount         int              `json:"evidence_count"`
 	ManualEvidenceCount   int              `json:"manual_evidence_count"`
 	BankEvidenceCount     int              `json:"bank_evidence_count"`
-	GraceUntil            *calendar.Date   `json:"grace_until"`
-	WithinGrace           bool             `json:"within_grace"`
+	// PurgedEvidenceCount counts the bank evidence whose bank facts were
+	// purged (kept as a snapshot, ADR-0082); EvidencePurgedAt is the latest
+	// such purge, null when none.
+	PurgedEvidenceCount int            `json:"purged_evidence_count"`
+	EvidencePurgedAt    *time.Time     `json:"evidence_purged_at"`
+	GraceUntil          *calendar.Date `json:"grace_until"`
+	WithinGrace         bool           `json:"within_grace"`
 	// Leeway is what the user recorded about the grace of an overdue
 	// occurrence: not_recorded, unknown, none, period or deadline. It is null
 	// when the occurrence is not overdue. unknown and not_recorded are not "no
@@ -53,6 +58,11 @@ func toPaymentStateJSON(st payments.State) paymentStateJSON {
 		UnconvertedCurrencies: st.Unconverted, EvidenceCount: st.EvidenceCount, ManualEvidenceCount: st.ManualEvidenceCount, BankEvidenceCount: st.BankEvidenceCount, GraceUntil: st.GraceUntil, WithinGrace: st.WithinGrace}
 	if out.UnconvertedCurrencies == nil {
 		out.UnconvertedCurrencies = []money.Currency{}
+	}
+	out.PurgedEvidenceCount = st.PurgedEvidenceCount
+	if !st.EvidencePurgedAt.IsZero() {
+		at := st.EvidencePurgedAt
+		out.EvidencePurgedAt = &at
 	}
 	if st.Leeway != "" {
 		l := st.Leeway
