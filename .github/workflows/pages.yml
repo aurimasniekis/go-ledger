@@ -21,7 +21,7 @@ concurrency:
 
 env:
   # The same toolchain versions as ci.yml (ADR-0008); PNPM_VERSION must equal "packageManager" in site/package.json.
-  NODE_VERSION: 24.19.0
+  NODE_VERSION: 24.19.0 # site/package.json requires Node 24 or newer
   PNPM_VERSION: 12.21.0
 
 jobs:
@@ -52,7 +52,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: site/dist
+          path: site/.vitepress/dist
 
   deploy:
     name: deploy to GitHub Pages

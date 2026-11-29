@@ -5,12 +5,12 @@
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=24"
   },
   "scripts": {
-    "dev": "vitepress dev content",
-    "build": "vitepress build content",
-    "preview": "vitepress preview content",
+    "dev": "vitepress dev",
+    "build": "node scripts/check-shots.mjs && vitepress build",
+    "preview": "vitepress preview",
     "screenshots": "node scripts/screenshots.mjs"
   },
   "devDependencies": {

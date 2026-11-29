@@ -1,0 +1,1 @@
+import{_ as a,o as e,c as s,a2 as i}from"./chunks/framework.DNXNiDst.js";const c=JSON.parse('{"title":"MCP server","description":"","frontmatter":{},"headers":[],"relativePath":"mcp.md","filePath":"mcp.md"}'),n={name:"mcp.md"};function o(r,t,h,l,p,d){return e(),s("div",null,[...t[0]||(t[0]=[i("",8)])])}const E=a(n,[["render",o]]);export{c as __pageData,E as default};

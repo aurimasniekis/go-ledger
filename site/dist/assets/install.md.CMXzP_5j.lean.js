@@ -1,0 +1,1 @@
+import{_ as i,o as a,c as e,a2 as t}from"./chunks/framework.DNXNiDst.js";const c=JSON.parse('{"title":"Install","description":"","frontmatter":{},"headers":[],"relativePath":"install.md","filePath":"install.md"}'),n={name:"install.md"};function l(h,s,r,p,k,d){return a(),e("div",null,[...s[0]||(s[0]=[t("",16)])])}const g=i(n,[["render",l]]);export{c as __pageData,g as default};

@@ -82,7 +82,7 @@ build-full: web-build build ## build the frontend, then bin/ledger with it embed
 docs-install: ## install the documentation site's dependencies from its lockfile (pnpm)
 	cd site && pnpm install --frozen-lockfile
 
-docs-build: ## build the VitePress documentation site into site/dist (ADR-0086)
+docs-build: ## build the VitePress documentation site into site/.vitepress/dist (ADR-0086)
 	cd site && pnpm build
 
 docs-screenshots: build-full ## regenerate the site's screenshots from the offline harness (needs web-install, docs-install and: cd web && pnpm exec playwright install chromium)

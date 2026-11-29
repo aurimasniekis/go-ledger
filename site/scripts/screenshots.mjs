@@ -7,7 +7,7 @@
 // Usage (from the repository root, after `make build-full` and `cd web && pnpm exec playwright install chromium`):
 //   node site/scripts/screenshots.mjs [path to the ledger binary]      or: make docs-screenshots
 //
-// Output: <name>-light.webp and <name>-dark.webp for each desktop screen (1280x800), and month-mobile-light/dark.webp (390x844).
+// Output: <name>-light.webp and <name>-dark.webp for each desktop screen (1440x900), and month-mobile-light/dark.webp (390x844).
 import { spawn } from 'node:child_process'
 import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '../..')
-const out = join(root, 'site/content/public/screenshots')
+const out = join(root, 'site/public/screenshots')
 const bin = resolve(process.argv[2] ?? join(root, 'bin/ledger'))
 // Playwright and its browser come from web/ (the one toolchain the repository pins); sharp comes from site/.
 const webRequire = createRequire(join(root, 'web/package.json'))
@@ -24,6 +24,11 @@ const webRequire = createRequire(join(root, 'web/package.json'))
 const playwright = await import(pathToFileURL(webRequire.resolve('@playwright/test')).href)
 const { chromium, expect } = playwright.default ?? playwright
 const { default: sharp } = await import('sharp')
+const axeModule = await import(pathToFileURL(webRequire.resolve('@axe-core/playwright')).href)
+const AxeBuilder = axeModule.default?.default ?? axeModule.default ?? axeModule.AxeBuilder
+// The same WCAG tags the accessibility checks enforce (web/e2e/accessibility.spec.ts).
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
+const violations = []
 const { JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } = await import(pathToFileURL(join(root, 'web/e2e/journey-data.mjs')).href)
 
 // Its own ports, clear of every port playwright.config.ts uses (18080-18111). The management listener is the ledger port + 10.
@@ -81,7 +86,7 @@ const screens = [
   { name: 'rules', path: '/admin/rules', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'security', path: '/account/security', ready: (p) => p.getByRole('main').getByRole('heading').first() },
 ]
-const desktop = { width: 1280, height: 800 }
+const desktop = { width: 1440, height: 900 }
 const mobile = { width: 390, height: 844 }
 
 // Seeds the same data the accessibility checks use: connect the simulated bank, fetch its account, record two
@@ -148,6 +153,9 @@ async function capture(theme, viewport, suffix, list) {
     await page.waitForLoadState('networkidle')
     await expect(s.ready(page), s.name + ' holds its data').toBeVisible()
     await page.evaluate(() => document.fonts.ready)
+    // Audit what is about to be published: a screenshot of a screen with an accessibility violation is not captured silently.
+    const audit = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
+    for (const v of audit.violations) violations.push(s.name + suffix + ' (' + theme + '): ' + v.id + ' (' + v.impact + '): ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | '))
     const png = await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide' })
     await optimise(png, join(out, s.name + suffix + '-' + theme + '.webp'))
     console.log('captured', s.name + suffix, theme)
@@ -168,6 +176,7 @@ try {
     await capture(theme, desktop, '', screens)
     await capture(theme, mobile, '-mobile', screens.filter((s) => s.name === 'month' || s.name === 'sign-in'))
   }
+  if (violations.length) throw new Error('axe violations on the captured screens:\n  ' + violations.join('\n  '))
   const files = readdirSync(out)
   const bytes = files.reduce((n, f) => n + statSync(join(out, f)).size, 0)
   console.log(files.length + ' images, ' + Math.round(bytes / 1024) + ' KiB in total')

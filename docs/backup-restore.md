@@ -115,7 +115,7 @@ restoring a backup, so:
 
 **Paid history stays paid.** Every payment match on a purged transaction that is not a machine suggestion is kept,
 detached from the transaction, with a minimal snapshot: the transaction's amount and currency, its booking date, the
-provider, whether it counted as money moved, and "bank evidence purged on <UTC date>". The description, counterparty
+provider, whether it counted as money moved, and "bank evidence purged on `<UTC date>`". The description, counterparty
 and provider identifiers are not kept. The occurrence keeps its payment status; the monthly view, the outlook and the
 match list show it as paid with the purged-evidence note. Such a match can no longer be unmatched, corrected or reversed.
 Your merchant decisions, categories, labels and bucket memberships on the purged transactions and accounts are removed
