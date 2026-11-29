@@ -75,6 +75,9 @@
   font-size: 0.875rem;
   color: var(--vp-c-text-2);
 }
+.shot-link {
+  display: block;
+}
 .shot-dark {
   display: none !important;
 }

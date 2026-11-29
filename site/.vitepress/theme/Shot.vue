@@ -14,9 +14,11 @@ const dark = computed(() => withBase(`/screenshots/${props.name}-dark.webp`))
 
 <template>
   <figure class="shot" :style="style">
-    <a class="shot-link" :href="light" :aria-label="`Open the full-size image: ${alt}`" title="Open the full-size image">
-      <img class="shot-light" :src="light" :alt="alt" loading="lazy" decoding="async" />
-      <img class="shot-dark" :src="dark" :alt="alt" loading="lazy" decoding="async" />
+    <a class="shot-link shot-light" :href="light" :aria-label="`Open the full-size image: ${alt}`" title="Open the full-size image">
+      <img :src="light" :alt="alt" loading="lazy" decoding="async" />
+    </a>
+    <a class="shot-link shot-dark" :href="dark" :aria-label="`Open the full-size image: ${alt}`" title="Open the full-size image">
+      <img :src="dark" :alt="alt" loading="lazy" decoding="async" />
     </a>
     <figcaption v-if="caption">{{ caption }}</figcaption>
   </figure>
