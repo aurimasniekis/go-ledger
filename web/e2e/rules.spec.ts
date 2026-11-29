@@ -111,7 +111,9 @@ test('create with a compile error at its line and column, a confirmed sensitive 
 
   await page.getByRole('button', { name: 'Archive' }).click()
   await expect(page.getByTestId('rule-notice')).toContainText('no longer evaluated')
+  // The rule is confirming, so unarchiving it asks first.
   await page.getByRole('button', { name: 'Unarchive' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Unarchive the rule' }).click()
   await expect(page.getByTestId('rule-notice')).toContainText('active again')
 })
 
