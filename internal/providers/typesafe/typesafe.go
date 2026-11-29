@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -173,8 +172,9 @@ func buildRequest(req decisions.Request) (systemOneRequest, *decisions.ProviderE
 	state := map[string]any{}
 	for _, f := range req.Fields {
 		// Defence in depth: the decision layer already filters, but this
-		// adapter never puts an excluded field on the wire.
-		if slices.Contains(decisions.Excluded(), f.Field) {
+		// adapter sends only permitted fields, so an excluded or unknown one is
+		// refused here and never reaches the wire.
+		if !decisions.IsPermitted(f.Field) {
 			return systemOneRequest{}, rejected("field not permitted")
 		}
 		state[string(f.Field)] = f.Value
@@ -221,12 +221,14 @@ type wireResponse struct {
 func (c *Client) Call(ctx context.Context, req decisions.Request) (decisions.Response, error) {
 	start := time.Now()
 	resp, status, err := c.call(ctx, req)
+	retried := false
 	if status == http.StatusInternalServerError || status == http.StatusGatewayTimeout {
 		t := time.NewTimer(c.delay)
 		select {
 		case <-ctx.Done():
 			t.Stop()
 		case <-t.C:
+			retried = true
 			resp, status, err = c.call(ctx, req)
 		}
 	}
@@ -236,7 +238,7 @@ func (c *Client) Call(ctx context.Context, req decisions.Request) (decisions.Res
 		if errors.As(err, &pe) {
 			kind = string(pe.Kind)
 		}
-		c.log.Debug("typesafe call", "status", status, "error_kind", kind, "duration", time.Since(start).Round(time.Millisecond).String())
+		c.log.Debug("typesafe call", "status", status, "error_kind", kind, "retried", retried, "duration", time.Since(start).Round(time.Millisecond).String())
 	}
 	return resp, err
 }

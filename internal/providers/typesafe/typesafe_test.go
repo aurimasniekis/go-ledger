@@ -453,7 +453,7 @@ func TestStatusBeforeBody(t *testing.T) {
 }
 
 func TestExcludedFieldsRefused(t *testing.T) {
-	for _, fld := range decisions.Excluded() {
+	for _, fld := range append(decisions.Excluded(), decisions.Field("unlisted_field")) {
 		f := newFake(t)
 		r := choiceRequest()
 		r.Fields = append(r.Fields, decisions.FieldValue{Field: fld, Value: "SENTINEL-EXCLUDED"})
@@ -461,6 +461,16 @@ func TestExcludedFieldsRefused(t *testing.T) {
 		if pe := asProviderError(t, err); pe.Kind != decisions.KindRejected || len(f.requests()) != 0 {
 			t.Errorf("%s: kind %s, %d requests", fld, pe.Kind, len(f.requests()))
 		}
+	}
+}
+
+func TestRetryLogged(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	f := newFake(t, reply{500, "{}", nil}, reply{200, fixture(t, "systemone_choice_yes.json"), nil})
+	_, _ = client(t, f, log).Call(context.Background(), choiceRequest())
+	if out := buf.String(); !strings.Contains(out, "status=200") || !strings.Contains(out, "retried=true") {
+		t.Errorf("log = %s", out)
 	}
 }
 

@@ -16,7 +16,7 @@ was used.
 
 1. `internal/providers/typesafe` implements `decisions.Provider` for **decide
    tasks only** (`POST {base}/v1/systemone`, default base
-   `https://api.typesafe.ai`, bearer key, one attempt per call plus one retry of a 500 or 504, see item 6). The API has no
+   `https://api.typesafe.ai`, bearer key, one attempt per call). The API has no
    text endpoint, so a generate task (alerts) is refused before sending.
 2. **Off by default.** The adapter is built only when a key is set, and used
    only when a task names `typesafe` and a consent for (typesafe, purpose)
@@ -40,12 +40,7 @@ was used.
    The suggestion is the top choice only when the noul is at least 0.7
    (`YesThreshold`, a tunable starting value, not an API limit); otherwise the
    output is "no candidate" (`choice: null`). Confidence is the lesser of the
-   noul and the top choice probability. Near ties give no suggestion either:
-   the top probability must be at least 0.6 (`MinTopProbability`) and lead
-   the runner-up by at least 0.2 (`MinChoiceMargin`), else `choice: null`
-   with confidence 1 minus the top probability (for example c1 0.51 and c2
-   0.49). Like 0.7 these are conservative starting values left to the
-   reviewer to tune. A multi-choice task (label
+   noul and the top choice probability. A multi-choice task (label
    suggestions) asks one `noul` per candidate, keeps those at or above 0.7,
    ordered by probability and cut to the task's maximum. The model's output
    is a suggestion a person reviews; it never proves a payment. Probabilities
@@ -54,17 +49,12 @@ was used.
 6. **Error mapping.** 429, 529, 408, 502 and 503 are `retryable` (with
    `retry-after-ms` or `Retry-After` when present, capped at 5 minutes; the
    API is not documented to send either); 400, 401, 403, 404, 413, 415 and 422
-   are `rejected`; any status the documentation does not list,
+   are `rejected`; 500, 504, any status the documentation does not list,
    network failures, timeouts, redirects, oversized or malformed bodies and a
    200 whose answers are missing, mistyped, out of range or name unknown
-   candidates are `unavailable` (not retried by the decision layer; the request may have been
-   processed). Status is classified before the body is read, so a 429
-   or 529 with an oversized or failing body stays retryable. A 500 or 504 is
-   retried once by the adapter after a short bounded pause (250 ms, cut short
-   by the caller's context): decide is a stateless read-only call, so repeating
-   it cannot change anything on TypeSafe's side that matters to Ledger; if the
-   retry fails too the result is `unavailable`. No other status is retried
-   here (the decision layer owns retryable statuses).
+   candidates are `unavailable` (never retried; the request may have been
+   processed). The 500/504 choice is a conservative default where the
+   documentation is silent.
 7. **No leaks.** Errors and the optional debug log carry a status and a fixed
    label only: never a body (400 and 422 can echo input), URL, key or request
    content. Redirects are not followed, so the key cannot reach another host.
