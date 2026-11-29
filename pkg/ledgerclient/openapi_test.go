@@ -308,6 +308,8 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"MerchantEnrichment", reflect.TypeFor[MerchantEnrichment](), ref("MerchantEnrichment"), false},
 		{"MerchantReview", reflect.TypeFor[MerchantReview](), ref("MerchantReview"), false},
 		{"MerchantSource", reflect.TypeFor[MerchantSource](), ref("MerchantSource"), false},
+		{"DecisionConsent", reflect.TypeFor[DecisionConsent](), ref("DecisionConsent"), false},
+		{"NewDecisionConsent", reflect.TypeFor[NewDecisionConsent](), ref("GrantDecisionConsent"), true},
 		{"MerchantDecision", reflect.TypeFor[MerchantDecision](), body("/transactions/{id}/merchant/review", "put"), true},
 	}
 	// Match action bodies also allow "version"; the client sends it as If-Match.

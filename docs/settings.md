@@ -108,6 +108,22 @@ A patch is sensitive when it names a sensitive member. A `DELETE` is sensitive w
 or secret; a `DELETE` that resets only ordinary members is an ordinary write. Ordinary members of a mixed group (for example
 `banking.stale_after`) need only the group's write grant.
 
+## Decision consents
+
+`/api/v1/decision-consents` records the person's consent to send listed fields to one decision provider for one purpose
+(ADR-0060 point 5, ADR-0066 point 8; task S9). Reading needs `integrations:read`. **Granting and revoking are sensitive writes
+as a whole** (the table above applies to every call), and neither is available through MCP. A consent is never edited or
+deleted: it is revoked, once, and a new one is granted. At most one is active per provider and purpose.
+
+- `POST` takes `provider`, `purpose`, `terms` (the consent text version, 1 to 200 characters, never audited), `fields` (distinct
+  permitted fields) and optional `attestations`. The decision service refuses a run whose fields are not all in the consent.
+- Attestations are the person's own statements about the provider's handling: `zdr_only` and `no_data_collection` for
+  `openrouter`, none for the other providers yet. They are recorded and frozen with the consent. Ledger cannot verify them and
+  does not read them when a task runs.
+- The granting actor is a user, or a token acting as its owner; the system never consents (a consent granted before this
+  migration shows `attestations: []`).
+- Audit: `decision_consent.granted` and `.revoked` carry provider, purpose, field names and attestation names.
+
 ## Sign-in settings (auth and oidc)
 
 Both groups apply without a restart, from the next request:

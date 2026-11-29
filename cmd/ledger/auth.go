@@ -19,6 +19,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
 	"github.com/aurimasniekis/go-ledger/internal/domain/automatch"
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankconnect"
+	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	moneypkg "github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/outlook"
@@ -78,6 +79,10 @@ type apiParts struct {
 	suggestions     *decstore.Store
 	suggestionTasks *decisiontasks.Service
 	alerts          *alertstore.Store
+	// consents serves /decision-consents (S9, ADR-0066): person-only grants
+	// over the same store, so what a consent allows is what the decision
+	// service enforces.
+	consents *decisions.ConsentService
 	// enricher and merchantSources are the merchant enrichment service and its
 	// description (E2, ADR-0054); nil/empty in tests that do not build them.
 	enricher        *enrichment.Service
@@ -142,7 +147,7 @@ func buildAPI(db *store.DB, al auditLog, c config.Auth, kek string, hasher auth.
 	sugg := decstore.New(db, al, now, nil)
 	sugg.UseCategoryResetter(org)
 	sugg.UseAssigner(org)
-	return apiParts{suggestions: sugg, suggestionTasks: decisiontasks.New(nil, sugg, org), alerts: alertstore.New(db, al, now, nil), users: us, commitments: commitmentstore.New(db, al, now, nil), payments: paymentstore.New(db, al, now, nil),
+	return apiParts{consents: decisions.NewConsentService(sugg), suggestions: sugg, suggestionTasks: decisiontasks.New(nil, sugg, org), alerts: alertstore.New(db, al, now, nil), users: us, commitments: commitmentstore.New(db, al, now, nil), payments: paymentstore.New(db, al, now, nil),
 		matches: matchstore.New(db, al, now, nil), merchants: merchantstore.New(db, al, now), organisation: org, deferrals: deferralstore.New(db, al, now, nil), auth: svc, db: db,
 		tokens: tokens.NewService(tokenstore.New(db, al), us, tokens.Options{Now: now})}, nil
 }
