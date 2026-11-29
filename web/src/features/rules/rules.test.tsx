@@ -301,6 +301,19 @@ describe('edit rule', () => {
     expect(calls.find((c) => c.path.endsWith('/unarchive'))!.headers['If-Match']).toBe('"2"')
   })
 
+  it('asks before unarchiving a confirming rule', async () => {
+    const archivedRule = rule({ confirming: true, archived: true, archived_at: now, version: 2 })
+    const calls = installApi(routes({ [URL1]: ok(archivedRule), ['POST /api/v1/rules/' + ID1 + '/unarchive']: ok(rule({ confirming: true, version: 3 })), 'GET /api/v1/rules': page([]) }))
+    renderApp('/admin/rules/' + ID1)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Unarchive' }))
+    const dlg = await screen.findByRole('alertdialog')
+    expect(dlg).toHaveTextContent('Unarchive this confirming rule?')
+    expect(calls.some((c) => c.path.endsWith('/unarchive'))).toBe(false)
+    await user.click(within(dlg).getByRole('button', { name: 'Unarchive the rule' }))
+    await waitFor(() => expect(calls.find((c) => c.path.endsWith('/unarchive'))!.headers['If-Match']).toBe('"2"'))
+  })
+
   it('deletes only after a confirmation that names what stays', async () => {
     const calls = installApi(routes({ [URL1]: ok(rule()), ['DELETE /api/v1/rules/' + ID1]: none(), 'GET /api/v1/rules': page([]) }))
     renderApp('/admin/rules/' + ID1)

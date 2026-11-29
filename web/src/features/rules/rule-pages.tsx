@@ -99,6 +99,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
   const [exprProblem, setExprProblem] = useState<string>()
   const [exprOk, setExprOk] = useState(false)
   const [confirmingOn, setConfirmingOn] = useState(false)
+  const [unarchiving, setUnarchiving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [rowError, setRowError] = useState<string>()
   const area = useRef<HTMLTextAreaElement>(null)
@@ -355,7 +356,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
           </p>
           {dirty && <p className="text-xs text-muted-foreground">You have unsaved changes above: save them first, so they are not lost.</p>}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" disabled={busy || dirty} onClick={() => archive.mutate(!archived)}>
+            <Button type="button" variant="outline" disabled={busy || dirty} onClick={() => (archived && base.confirming ? setUnarchiving(true) : archive.mutate(!archived))}>
               {archive.isPending ? 'Saving…' : archived ? 'Unarchive' : 'Archive'}
             </Button>
             <Button type="button" variant="outline" disabled={busy || dirty} onClick={() => setDeleting(true)}>Delete</Button>
@@ -376,6 +377,14 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
         }
         confirmLabel={becomingConfirming ? 'Make it confirming' : 'Save the change'}
         onConfirm={() => save.mutateAsync()}
+      />
+      <ConfirmDialog
+        open={unarchiving}
+        onOpenChange={setUnarchiving}
+        title="Unarchive this confirming rule?"
+        description="This rule confirms the payment matches it made without you, whenever every safeguard passes. Unarchiving it makes it evaluate again, so it can confirm payments that way. A description is never proof of a payment. This is a sensitive change and may ask for your password."
+        confirmLabel="Unarchive the rule"
+        onConfirm={() => archive.mutateAsync(false)}
       />
       <ConfirmDialog
         open={deleting}

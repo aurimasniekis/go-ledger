@@ -11,7 +11,7 @@ import { useOnline } from '@/lib/connection'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { usePagedList } from '@/lib/paged'
 import { useOrgFilters } from '@/features/organisation/org-filters'
-import { matchAction, matchesKey, runMatching } from './api'
+import { matchAction, matchesKey, runMatching, useLatestRun } from './api'
 import { ReplacedNotice } from './replace-manual'
 import { describeAction, MatchCard, OFFLINE_NOTE_ID, subjectText, type Subject } from './match-card'
 import { ClosedList } from './closed-list'
@@ -142,7 +142,7 @@ function RunMatching({ offline, result, setResult }: { offline?: boolean; result
       {result && <RulesIncompleteNote run={result} />}
       {save.phase === 'failed' && (
         <p role="alert" className="text-sm">
-          <StatusBadge status="save_failed" label="Matching did not run" /> {save.error?.message} Nothing was changed.{' '}
+          <StatusBadge status="save_failed" label="Matching did not run" /> {save.error?.message} Nothing was saved from this request; if the run had started, actions it already applied stay applied.{' '}
           <Button size="sm" variant="ghost" onClick={() => save.save()}>Try again</Button>
         </p>
       )}
@@ -159,7 +159,12 @@ export function MatchesPage() {
   const q = usePagedList<PaymentMatch>(matchesKey, '/api/v1/payment-matches', { state: state === 'closed' ? undefined : state, ...orgFilters.params }, { enabled: state !== 'closed' })
   const [done, setDone] = useState<Done | null>(null)
   // The result of a run requested here carries its own rule-state note, so the stored latest-run state (which is that same run) is not shown beside it.
-  const [runResult, setRunResult] = useState<MatchingRunResult | null>(null)
+  const [manualRun, setManualRun] = useState<{ result: MatchingRunResult; at: number } | null>(null)
+  const latest = useLatestRun()
+  // A later run (the automatic one after a refresh) that failed or was incomplete must not hide behind this older result.
+  const latestAt = latest.data?.at ? Date.parse(latest.data.at) : NaN
+  const runResult = manualRun && !(latestAt > manualRun.at) ? manualRun.result : null
+  const setRunResult = useCallback((r: MatchingRunResult | null) => setManualRun(r ? { result: r, at: Date.now() } : null), [])
   // Cards whose last save failed stay listed even when a refetch no longer has them (changed elsewhere), in the view they failed in.
   const [held, setHeld] = useState<Record<string, { match: PaymentMatch; view: View }>>({})
   const viewRef = useRef<View>(state)
