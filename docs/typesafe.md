@@ -3,23 +3,31 @@
 Ledger can ask TypeSafe System One which of several commitments a bank payment most likely belongs to. It is **off by
 default**, optional and never decides anything: its answer is a *suggestion* you review, like any other match
 suggestion. Research notes: [docs/research/typesafe-api.md](research/typesafe-api.md). Design:
-[ADR-0074](decisions/0074-typesafe-adapter.md) (the adapter) and [ADR-0075](decisions/0075-typesafe-matcher-assist.md)
+[ADR-0074](decisions/0074-typesafe-adapter.md) (the adapter) and [ADR-0078](decisions/0078-typesafe-matcher-assist.md)
 (the link to payment matching).
 
 ## What it does
 
-During an automatic matching run, for a transaction that has **two or more candidate occurrences** (the built-in rule
-cannot tell them apart), Ledger asks the `payment_matching` decision task. If the provider names one of the candidates,
-that pair is stored as a suggestion with origin `model_suggestion`; the other candidate pairs stay ordinary rule
-suggestions. Then:
+After an automatic matching run has written its own results (confirmations and suggestions), Ledger asks, **in the
+background**, the `payment_matching` decision task about each transaction that has **two or more candidate
+occurrences** (the built-in rule cannot tell them apart). The refresh, the import and the run never wait for it. If the
+provider names one of the candidates, that pair's pending suggestion is replaced by one with origin `model_suggestion`;
+it keeps the engine's reason (the safeguard codes and the similarity hint) and the rule link, and adds the model's name
+and confidence. The other candidate pairs stay ordinary rule suggestions. Then:
 
 - A model suggestion can never be confirmed by automation (store guard `ErrAutoModel`); only you can confirm it. It never
   marks anything paid by itself, and the D9 safeguards and the description score are unchanged.
 - Any failure (timeout, outage, rate limit, rejected or malformed response, no consent, task off, "none of these", or a
-  pick that is not one of the candidates) means **no suggestion**: the matching run carries on with the rule suggestions
-  and a failed question never fails the run. The reason is not retried later: once the pairs are suggested, a later run no
-  longer sees them as new.
-- At most 20 transactions are asked per run.
+  pick that is not one of the candidates) means **no suggestion**: the rule suggestions stay and a failed question never
+  fails or delays the run.
+- A pass stops after the first outage, timeout, rate limit, exhausted budget, missing consent or disabled task, under one
+  overall deadline (2 minutes), and asks at most 20 transactions. Questions that were not answered because of an outage,
+  the cap or the deadline are asked again in the next pass (kept in memory, at most 100 groups and 3 outage attempts each;
+  a restart forgets them). A question answered with "none of these" is not asked again, and suggestions that existed
+  before a restart are not re-asked.
+- Every question is counted in `ledger_decision_questions_total` (task `payment_matching`; outcome `asked`, `skipped` or
+  `failed`), and a failure logs its reason code (for example `no_consent`, `timeout`) so a wrong key, a missing consent or an
+  exhausted budget shows in the logs and metrics. The run result and API carry no count of model suggestions.
 
 ## Turning it on (and how consent is recorded)
 

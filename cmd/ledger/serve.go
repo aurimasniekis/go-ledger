@@ -316,7 +316,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 		httpapi.WithAuthenticators(httpapi.NewTokenAuth(parts.tokens), httpapi.NewSessionAuth(parts.auth)), httpapi.WithRecentAuth(parts.auth.Recent))
 	// Automatic payment matching (X2, ADR-0039): after every bank refresh that
 	// stored something, and on request through the API.
-	// The optional matcher assist (X3, ADR-0075) asks the payment_matching
+	// The optional matcher assist (X3, ADR-0078) asks the payment_matching
 	// decision task through whichever decision service is in force now.
 	var decisionSvc atomic.Pointer[decisions.Service]
 	matchAssist := &decisiontasks.MatchAssist{
@@ -327,9 +327,10 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 			return nil
 		},
 		Suggestions: decstore.New(db, auditLog, time.Now, nil),
+		Meter:       app,
 		Log:         log,
 	}
-	parts.matching = newMatcher(db, auditLog, parts.matches, parts.rules, zone.ZoneFunc(), nil, log, matchAssist)
+	parts.matching = newMatcher(db, auditLog, parts.matches, parts.rules, zone.ZoneFunc(), nil, log, matchAssist, ctx)
 	// The MCP tools run through the API's own routes, so they share its
 	// validation, grants and token-write audit (ADR-0038). The endpoint is
 	// always built: the mcp settings group switches it and changes its limits
@@ -656,6 +657,7 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// the database, so it is waited for before the database closes.
 	enrichWG.Wait()
 	decisionWG.Wait()
+	parts.matching.WaitAssist()
 	ratesLiveState.Wait()
 	pulse.Wait()
 	return code
@@ -714,7 +716,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 	parts.deferrals = parts.deferrals.WithZoneFunc(zone)
 	matching := parts.matching
 	if matching == nil {
-		matching = newMatcher(parts.db, al, parts.matches, parts.rules, zone, now, nil, nil)
+		matching = newMatcher(parts.db, al, parts.matches, parts.rules, zone, now, nil, nil, nil)
 	}
 	banks := parts.facts
 	if banks == nil {

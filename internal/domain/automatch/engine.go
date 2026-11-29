@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/occurrences"
@@ -119,8 +120,15 @@ type Options struct {
 	// Rules supplies the optional matching rules (ADR-0072); nil runs the
 	// built-in rule alone.
 	Rules RuleSource
-	// Assist is the optional matcher assist (X3, ADR-0075); nil asks nothing.
+	// Assist is the optional matcher assist (X3, ADR-0078); nil asks nothing.
+	// It is asked in the background after a run's writes, never inside a run.
 	Assist Assist
+	// AssistContext bounds the background passes (the application's context,
+	// so shutdown ends them); nil means context.Background().
+	AssistContext context.Context
+	// AssistDeadline is the overall time of one pass; zero means
+	// [DefaultAssistDeadline].
+	AssistDeadline time.Duration
 }
 
 // Engine runs the matching. One run happens at a time; a run started while
@@ -133,6 +141,13 @@ type Engine struct {
 
 	lastMu sync.Mutex
 	last   LastRun
+
+	// The background assist (ADR-0078): one pass at a time, and a bounded
+	// in-memory queue of groups that were not answered.
+	askMu    sync.Mutex
+	assistWG sync.WaitGroup
+	retryMu  sync.Mutex
+	retry    []assistGroup
 }
 
 // Store returns the store the engine acts through.
@@ -164,8 +179,22 @@ const RunTargetType = "payment_matching"
 // store refuses is skipped and counted; an error reading or writing the
 // database ends the run with what was done so far.
 func (e *Engine) Run(ctx context.Context) (Result, error) {
+	res, groups, err := e.run(ctx)
+	// After the lock is released and every write is made: the optional
+	// assist runs in the background.
+	e.startAssist(groups)
+	return res, err
+}
+
+func (e *Engine) run(ctx context.Context) (Result, []assistGroup, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	var groups []assistGroup
+	res, err := e.runLocked(ctx, &groups)
+	return res, groups, err
+}
+
+func (e *Engine) runLocked(ctx context.Context, groups *[]assistGroup) (Result, error) {
 	today, err := e.o.Today(ctx)
 	if err != nil {
 		return Result{}, err
@@ -193,7 +222,6 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 			"evaluation_errors", pr.ruleErrors, "stopped_early", pr.ruleBudget)
 	}
 	actions := pr.actions
-	e.assist(ctx, snap, actions)
 	res := Result{Candidates: pr.candidates, RulesIncompleteReasons: []string{}}
 	if pr.ruleStop != "" {
 		res.RulesIncompleteReasons = append(res.RulesIncompleteReasons, pr.ruleStop)
@@ -206,6 +234,8 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 	}
 	res.RulesIncomplete = len(res.RulesIncompleteReasons) > 0
 	defer func() { e.record(res) }()
+	created := map[banking.TransactionID][]assistItem{}
+	var order []banking.TransactionID
 	for _, a := range actions {
 		reason := a.Reason
 		var werr error
@@ -236,8 +266,16 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 			if a.Origin != "" {
 				origin = a.Origin
 			}
-			_, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, RuleID: a.RuleID, Amount: a.Amount,
+			var ch matches.Change
+			ch, werr = e.st.Create(ctx, audit.System, matches.New{TransactionID: a.TransactionID, OccurrenceID: a.OccurrenceID, RuleID: a.RuleID, Amount: a.Amount,
 				Origin: origin, State: matches.StateSuggested, Reason: &reason})
+			if werr == nil && e.o.Assist != nil && origin == matches.OriginAutoRule {
+				if _, seen := created[a.TransactionID]; !seen {
+					order = append(order, a.TransactionID)
+				}
+				created[a.TransactionID] = append(created[a.TransactionID], assistItem{matchID: ch.Match.ID, version: ch.Match.Version, occurrenceID: a.OccurrenceID,
+					amount: a.Amount, ruleID: a.RuleID, reason: reason})
+			}
 		}
 		switch {
 		case werr == nil:
@@ -257,6 +295,7 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 			return res, fmt.Errorf("automatch: %s: %w", a.Kind, werr)
 		}
 	}
+	*groups = e.assistGroups(snap, created, order)
 	if res.Changed() || res.Skipped > 0 {
 		e.log.Info("payment matching finished", "candidates", res.Candidates, "confirmed", res.Confirmed, "suggested", res.Suggested,
 			"dropped", res.Dropped, "skipped", res.Skipped)
@@ -322,4 +361,34 @@ func refused(err error) bool {
 		}
 	}
 	return false
+}
+
+// assistGroups turns the suggestions this run created into the questions of
+// the background assist: transactions with two or more of them. Only an
+// identifier of the stored match and the commitment's name are kept; the
+// pending suggestions are never edited here.
+func (e *Engine) assistGroups(snap Snapshot, created map[banking.TransactionID][]assistItem, order []banking.TransactionID) []assistGroup {
+	if len(created) == 0 {
+		return nil
+	}
+	desc := map[banking.TransactionID]string{}
+	for _, t := range snap.Transactions {
+		desc[t.ID] = t.Description
+	}
+	names := map[string]string{}
+	for _, o := range snap.Occurrences {
+		names[o.ID] = o.Name
+	}
+	var out []assistGroup
+	for _, id := range order {
+		items := created[id]
+		if len(items) < 2 {
+			continue
+		}
+		for i := range items {
+			items[i].name = names[items[i].occurrenceID]
+		}
+		out = append(out, assistGroup{tx: id, desc: desc[id], items: items})
+	}
+	return out
 }

@@ -27,6 +27,21 @@ describe('rules_incomplete', () => {
   })
 })
 
+describe('a model suggestion keeps the engine reason', () => {
+  const base = 'rule "Streaming" matched; automatic match not confirmed: several_occurrences (2 candidate occurrences for this transaction); amount_differs (0.50 EUR); description similarity 40/100 (a hint only)'
+  it('shows the model part first and every engine code after it', () => {
+    const r = plainReason(base + ' [model suggestion: typesafe, jev-1, confidence 0.82]')
+    expect(r.lines.map((l) => l.code)).toEqual(['model_suggestion', 'rule_matched', 'several_occurrences', 'amount_differs'])
+    expect(r.lines[0]!.text).toContain('typesafe, jev-1, confidence 0.82')
+    expect(r.hint).toBe('The description looks 40% similar. That is a hint, not proof.')
+    expect(r.verbatim).toBeNull()
+  })
+  it('handles a bare marker, and leaves text that is not the engine\'s verbatim', () => {
+    expect(plainReason(base + ' [model suggestion]').lines[0]!.code).toBe('model_suggestion')
+    expect(plainReason('mine [model suggestion: x]').verbatim).toBe('mine [model suggestion: x]')
+  })
+})
+
 describe('who acted, in words', () => {
   it('names a token or MCP client acting as the signed-in user "you, via ..."', () => {
     expect(actorPhrase({ kind: 'user', user_id: 'u', via: 'token' }, 'u')).toBe('you, via an API token')
