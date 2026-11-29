@@ -40,7 +40,7 @@ export function BankApplicationsPage() {
   const [problem, setProblem] = useState<{ name: string; message: string }>()
   const addRef = useRef<HTMLButtonElement>(null)
   const removed = useRef(false)
-  const disabled = useRef<string>()
+  const disabled = useRef<string | undefined>(undefined)
 
   // The server has no per-application count or filter: every page of the connection list is read, and a count is shown only
   // once the list is complete, so a delete is never allowed or refused on a partial count.
