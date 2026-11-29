@@ -599,12 +599,18 @@ func TestReviewBlocksPurgeButEnrichmentDoesNot(t *testing.T) {
 	}
 }
 
-func TestPurgeBlockedByDecision(t *testing.T) {
+// TestPurgeRemovesDecision: the person's merchant decision on a purged
+// transaction goes with it and is counted (ADR-0082).
+func TestPurgeRemovesDecision(t *testing.T) {
 	f := newFixture(t)
 	id := f.tx("STREAMING SERVICE").ID
 	f.review(id, merchants.Request{Decision: merchants.DecisionRejected})
-	if _, err := storetest.PurgeConnection(f.ctx, f.db, f.conn.ID, purgeAt); !errors.Is(err, banking.ErrPurgeBlocked) {
+	plan, err := storetest.PurgeConnection(f.ctx, f.db, f.conn.ID, purgeAt)
+	if err != nil {
 		t.Fatalf("purge with a decision: %v", err)
+	}
+	if plan.Removed.MerchantDecisions != 1 {
+		t.Errorf("removed %+v, want one merchant decision", plan.Removed)
 	}
 }
 

@@ -11,7 +11,7 @@ import (
 )
 
 // PurgeConnection purges connection id's bank facts the way "ledger purge
-// connection" does (ADR-0081): it disconnects the connection first when it
+// connection" does (ADR-0082): it disconnects the connection first when it
 // is not disconnected, then purges at its current version with the system as
 // the audited actor. It returns the purge's plan and error unchanged.
 func PurgeConnection(ctx context.Context, db *store.DB, id banking.ConnectionID, at time.Time) (banking.PurgePlan, error) {

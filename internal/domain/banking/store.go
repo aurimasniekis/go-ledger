@@ -16,13 +16,14 @@ var ErrNotFound = errors.New("banking: not found")
 // the connection is running.
 var ErrRefreshInProgress = errors.New("banking: a refresh of this connection is already running")
 
-// ErrPurgeBlocked is returned when bank facts cannot be purged because user
-// data (a payment match, a correction) still refers to them.
+// ErrPurgeBlocked is returned when bank facts cannot be purged because a row
+// the purge does not handle still refers to them (a foreign key it did not
+// expect; ADR-0082 lists what it handles).
 var ErrPurgeBlocked = errors.New("banking: bank facts are still referenced by user data")
 
 // ErrPurgeConnected is returned by a purge of a connection that is not
 // disconnected: access to the bank is ended first, then the facts are
-// purged (ADR-0081).
+// purged (ADR-0082).
 var ErrPurgeConnected = errors.New("banking: disconnect the connection before purging its bank facts")
 
 // IDs are ULIDs assigned by the store; they are Ledger's stable identifiers,
@@ -152,10 +153,17 @@ type TransactionUpsert struct {
 	Outcome Outcome
 }
 
-// PurgePlan is what purging one connection's bank facts removes, changes and
-// is blocked by (decision D8, ADR-0081). [FactStore.PlanPurge] reads it
-// without writing anything; [FactStore.PurgeConnection] returns the plan it
-// carried out, every count being what it removed or changed.
+// PurgedEvidenceNote is the reason recorded on a payment-match suggestion a
+// person had touched and the purge closed, and the wording of the note shown
+// with every match whose bank evidence was purged: "bank evidence purged on"
+// and the UTC date.
+const PurgedEvidenceNote = "bank evidence purged on"
+
+// PurgePlan is what purging one connection's bank facts removes, keeps as a
+// snapshot and changes (decision D8, ADR-0082: "evidence snapshot, then
+// purge", the operator's decision). [FactStore.PlanPurge] reads it without
+// writing anything; [FactStore.PurgeConnection] returns the plan it carried
+// out, every count being what it removed or changed.
 type PurgePlan struct {
 	// Connection is the connection as it was read, with the version a
 	// purge must name.
@@ -170,50 +178,72 @@ type PurgePlan struct {
 	// (moved to superseded, kept as history) and open alerts about the
 	// connection (resolved).
 	SupersededSuggestions, ResolvedAlerts int
-	// Blockers is the user data that refers to the facts. Any of it refuses
-	// the purge; nothing is ever deleted or detached to make way.
-	Blockers PurgeBlockers
+	// Snapshots are the payment matches kept, detached from their purged
+	// transaction, with a minimal immutable evidence snapshot.
+	Snapshots PurgeSnapshots
+	// Removed is the person's decisions on the purged facts that are removed
+	// with them; the audit entry records the counts.
+	Removed PurgeRemovals
+	// Occurrences is the number of occurrences whose matches are snapshotted
+	// (their version increases; their payment state does not change).
+	Occurrences int
 	// RefreshRunning is true while a refresh run of the connection younger
 	// than the lease is running.
 	RefreshRunning bool
 }
 
-// PurgeBlockers counts the user data that refers to a connection's bank
-// facts with ON DELETE RESTRICT (ADR-0013 point 8, ADR-0081).
-type PurgeBlockers struct {
-	// PaidEvidence: confirmed or reversed payment matches, the evidence and
-	// the record of paid history (never deleted, ADR-0035).
+// PurgeSnapshots counts the payment matches on purged transactions that are
+// kept with an evidence snapshot (amount and currency, booking date, provider,
+// purge time; no description, counterparty or provider identifier).
+type PurgeSnapshots struct {
+	// PaidEvidence: confirmed matches that count as payment evidence now
+	// (booked, still reported, not superseded), confirmed within a
+	// tolerance or replacing a manual payment included. Their occurrences
+	// stay paid exactly as before.
 	PaidEvidence int
-	// MatchDecisions: the other payment matches a person made, decided or
-	// acted on (a rejection, an unconfirmed match, a user's suggestion).
-	MatchDecisions int
+	// Tolerance and Replacing are the PaidEvidence matches confirmed within
+	// a recorded tolerance, and those replacing a manual payment (subsets).
+	Tolerance, Replacing int
+	// History: the other kept matches: reversed, rejected (by a person or
+	// the engine after a person acted), and confirmed matches whose
+	// transaction did not count at the purge (they keep not counting).
+	History int
+	// ClosedSuggestions: suggestions a person had made or acted on (a user's
+	// suggestion, an unconfirmed or corrected one). The purge rejects them,
+	// as the system with the reason PurgedEvidenceNote, before the snapshot:
+	// a suggestion whose transaction is gone can never be decided.
+	ClosedSuggestions int
+}
+
+// Total is the number of matches kept with a snapshot.
+func (s PurgeSnapshots) Total() int { return s.PaidEvidence + s.History + s.ClosedSuggestions }
+
+// PurgeRemovals counts the person's decisions on purged facts that are
+// removed with them (ADR-0082).
+type PurgeRemovals struct {
 	// MerchantDecisions: merchant confirmations, corrections and rejections
-	// of a transaction (ADR-0051).
+	// of a purged transaction (ADR-0051).
 	MerchantDecisions int
 	// Assignments: categories and labels a person set, cleared or removed on
-	// a transaction or an account (ADR-0053).
+	// a purged transaction or account (ADR-0053).
 	Assignments int
-	// BucketMembers: accounts a person put in a bucket (ADR-0053).
+	// BucketMembers: purged accounts in a person's buckets (ADR-0053).
 	BucketMembers int
 }
 
-// Total is the number of blocking rows.
-func (b PurgeBlockers) Total() int {
-	return b.PaidEvidence + b.MatchDecisions + b.MerchantDecisions + b.Assignments + b.BucketMembers
-}
+// Total is the number of removed decisions.
+func (r PurgeRemovals) Total() int { return r.MerchantDecisions + r.Assignments + r.BucketMembers }
 
 // Refusal is why the plan cannot be carried out, or nil: the connection is
-// not disconnected ([ErrPurgeConnected]), a refresh is running
-// ([ErrRefreshInProgress]) or user data refers to the facts
-// ([ErrPurgeBlocked]). A dry run reports every reason; this names the first.
+// not disconnected ([ErrPurgeConnected]) or a refresh is running
+// ([ErrRefreshInProgress]). A dry run reports every reason; this names the
+// first.
 func (p PurgePlan) Refusal() error {
 	switch {
 	case p.Connection.Status != ConnectionDisconnected:
 		return ErrPurgeConnected
 	case p.RefreshRunning:
 		return ErrRefreshInProgress
-	case p.Blockers.Total() > 0:
-		return ErrPurgeBlocked
 	}
 	return nil
 }
@@ -230,6 +260,11 @@ func PurgeAudit(plan PurgePlan, actor audit.Actor, by string, at time.Time) audi
 			"accounts": n(plan.Accounts), "balances": n(plan.Balances), "transactions": n(plan.Transactions), "refresh_runs": n(plan.RefreshRuns),
 			"enrichments": n(plan.Enrichments), "derived_assignments": n(plan.DerivedAssignments), "derived_matches": n(plan.DerivedMatches),
 			"suggestions_superseded": n(plan.SupersededSuggestions), "alerts_resolved": n(plan.ResolvedAlerts),
+			"snapshots_paid": n(plan.Snapshots.PaidEvidence), "snapshots_tolerance": n(plan.Snapshots.Tolerance),
+			"snapshots_replacing": n(plan.Snapshots.Replacing), "snapshots_history": n(plan.Snapshots.History),
+			"suggestions_closed": n(plan.Snapshots.ClosedSuggestions), "occurrences": n(plan.Occurrences),
+			"merchant_decisions_removed": n(plan.Removed.MerchantDecisions), "assignments_removed": n(plan.Removed.Assignments),
+			"bucket_members_removed": n(plan.Removed.BucketMembers),
 		}}
 }
 
@@ -335,7 +370,8 @@ type FactStore interface {
 	ImportTransactionWindow(ctx context.Context, id AccountID, w TransactionWindow, seenAt time.Time) (WindowResult, error)
 
 	// PlanPurge reports what [FactStore.PurgeConnection] would remove,
-	// change and be blocked by at time at, writing nothing (the dry run).
+	// snapshot and change at time at, and whether it is refused, writing
+	// nothing (the dry run).
 	PlanPurge(ctx context.Context, id ConnectionID, at time.Time, lease time.Duration) (PurgePlan, error)
 
 	// PurgeConnection deletes a connection and every bank fact under it in
@@ -343,6 +379,8 @@ type FactStore interface {
 	// bank facts (decision D8: explicit purge), applies only at version
 	// r.Expected like [FactStore.DisconnectConnection], and refuses with the
 	// plan's [PurgePlan.Refusal] (nothing written) while the connection is
-	// not disconnected, a refresh runs or user data refers to the facts.
+	// not disconnected or a refresh runs. Payment matches on the purged
+	// transactions are kept with an evidence snapshot (ADR-0082), so paid
+	// history stays paid.
 	PurgeConnection(ctx context.Context, r PurgeRequest) (PurgePlan, error)
 }

@@ -103,6 +103,10 @@ type Evidence struct {
 	// by no more than that tolerance (D39 5a, ADR-0042); nil otherwise. It is
 	// history: a later tolerance edit does not change it.
 	ConfirmedWithin *money.Money
+	// PurgedAt is, for a bank match whose transaction was purged (decision
+	// D8, ADR-0082), when its bank evidence was purged; the match keeps an
+	// evidence snapshot and counts as before. Zero otherwise.
+	PurgedAt time.Time
 }
 
 // OverrideStatus is what a manual status override says.
@@ -205,6 +209,11 @@ type State struct {
 	// manual payment records and confirmed bank-transaction matches.
 	ManualEvidenceCount int
 	BankEvidenceCount   int
+	// PurgedEvidenceCount is how many of the bank matches counted in
+	// BankEvidenceCount have had their bank evidence purged (ADR-0082), and
+	// EvidencePurgedAt the latest such purge; zero otherwise.
+	PurgedEvidenceCount int
+	EvidencePurgedAt    time.Time
 	// GraceUntil is the end of a documented grace period of an overdue
 	// occurrence; WithinGrace is true while today is not after it. The
 	// occurrence is overdue either way.
@@ -250,6 +259,12 @@ func Derive(ctx context.Context, o occurrences.Occurrence, f Facts, today calend
 			st.ManualEvidenceCount++
 		case EvidenceBankTransaction:
 			st.BankEvidenceCount++
+			if !e.PurgedAt.IsZero() {
+				st.PurgedEvidenceCount++
+				if e.PurgedAt.After(st.EvidencePurgedAt) {
+					st.EvidencePurgedAt = e.PurgedAt
+				}
+			}
 		}
 	}
 	if o.CancelledAt != nil {

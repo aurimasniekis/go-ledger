@@ -22,16 +22,21 @@ import (
 const purgeUsage = `usage: ledger purge connection [flags] <connection-id>
   Deletes one bank connection's bank facts for good: its accounts, balance
   snapshots, transactions and refresh history, and the derived rows on them
-  (decision D8: bank facts are kept until you purge them; ADR-0081).
-  Without --confirm it is a dry run: it reports what would be removed and what
-  blocks the purge, and changes nothing. With --confirm <connection-id> (the
-  same id again) it first writes a verified backup next to the database
+  (decision D8: bank facts are kept until you purge them; ADR-0082).
+  Paid history stays paid: every payment match on a purged transaction is
+  kept with a minimal evidence snapshot (amount and currency, booking date,
+  provider, "bank evidence purged on <UTC date>"; no description,
+  counterparty or provider identifier), and its occurrence keeps its payment
+  state. Suggestions you had acted on are closed as rejected. Your merchant
+  decisions, categories, labels and bucket memberships on the purged
+  transactions and accounts are removed with them (the audit entry counts
+  them).
+  Without --confirm it is a dry run: it reports what would be removed,
+  snapshotted and changed, and changes nothing. With --confirm <connection-id>
+  (the same id again) it first writes a verified backup next to the database
   (unless --no-backup), then purges in one transaction with an audit entry.
   The purge refuses while the connection is not disconnected (ledger bank
-  disconnect, with serve running), while a refresh of it runs, and while any
-  user data refers to its facts: payment matches (paid history stays paid),
-  merchant decisions, categories, labels or buckets you set. Nothing of yours
-  is ever deleted or detached to make way.
+  disconnect, with serve running) and while a refresh of it runs.
   Stop ledger serve first; flags go before the connection id. There is no API
   endpoint or MCP tool for this.
   Exit status: 0 purged (or, in a dry run, purgeable), 1 refused or failed,
@@ -170,9 +175,6 @@ func purgeRefusals(plan banking.PurgePlan) []string {
 	if plan.RefreshRunning {
 		out = append(out, fmt.Sprintf("a refresh of the connection started less than %s ago and is still running: wait for it to finish", banking.DefaultRunLease))
 	}
-	if n := plan.Blockers.Total(); n > 0 {
-		out = append(out, fmt.Sprintf("%d row(s) of your data refer to these bank facts (listed above): a purge never deletes or detaches them, and paid history stays paid (ADR-0081)", n))
-	}
 	return out
 }
 
@@ -203,14 +205,19 @@ func printPurgePlan(w io.Writer, p banking.PurgePlan, verb string) {
 	row("merchant enrichments", p.Enrichments)
 	row("categories and labels a rule or model set", p.DerivedAssignments)
 	row("payment-match suggestions only automation touched", p.DerivedMatches)
+	head(verb + " kept with an evidence snapshot (payment matches; paid history stays paid):")
+	row("paid evidence (confirmed, counting now)", p.Snapshots.PaidEvidence)
+	row("  of which confirmed within a tolerance", p.Snapshots.Tolerance)
+	row("  of which replacing a manual payment", p.Snapshots.Replacing)
+	row("other match history (reversed, rejected, confirmed not counting)", p.Snapshots.History)
+	row("suggestions you acted on, closed as rejected", p.Snapshots.ClosedSuggestions)
+	row("occurrences of these matches (payment state unchanged)", p.Occurrences)
+	head(verb + " removed (your decisions on the purged facts; counted in the audit entry):")
+	row("merchant decisions", p.Removed.MerchantDecisions)
+	row("categories and labels you set", p.Removed.Assignments)
+	row("accounts in your buckets", p.Removed.BucketMembers)
 	head(verb + " changed (kept as history):")
 	row("pending decision suggestions, now superseded", p.SupersededSuggestions)
 	row("open alerts about the connection, now resolved", p.ResolvedAlerts)
-	head("your data referring to these facts (blocks the purge; never deleted):")
-	row("payment matches that are paid evidence (confirmed or reversed)", p.Blockers.PaidEvidence)
-	row("other payment matches you made or decided", p.Blockers.MatchDecisions)
-	row("merchant decisions", p.Blockers.MerchantDecisions)
-	row("categories and labels you set", p.Blockers.Assignments)
-	row("accounts in your buckets", p.Blockers.BucketMembers)
 	_ = tw.Flush()
 }

@@ -14,7 +14,7 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-// ---- purge (decision D8, ADR-0013 point 8, ADR-0081) ----
+// ---- purge (decision D8, ADR-0013 point 8, ADR-0082) ----
 
 // The rows a purge of connection ?1 touches. Every query names the
 // connection as ?1 so the plan and the purge read the same sets.
@@ -25,11 +25,22 @@ const (
 	// A derived payment match is one only automation ever touched: a
 	// suggestion a rule or a model made, or a suggestion the engine itself
 	// dropped, with no history entry by a person or a token. It is not
-	// evidence (ADR-0035) and the engine can make it again; anything else
-	// on the purged transactions is user data and blocks the purge.
+	// evidence (ADR-0035) and the engine can make it again: it is deleted.
+	// Every other match on the purged transactions is kept with an evidence
+	// snapshot (ADR-0082).
 	derivedMatch = "m.transaction_id IN (" + purgeTransactions + ") AND m.origin <> 'user'" +
 		" AND (m.state = 'suggested' OR (m.state = 'rejected' AND m.decided_by_kind = 'system'))" +
 		" AND NOT EXISTS (SELECT 1 FROM payment_match_events e WHERE e.match_id = m.id AND e.actor_kind <> 'system')"
+
+	// A kept match: on a purged transaction and not derived.
+	keptMatch = "m.transaction_id IN (" + purgeTransactions + ") AND NOT (" + derivedMatch + ")"
+
+	// The transaction t of a match counts as money moved (ADR-0020 point 7);
+	// the snapshot records it so the match counts exactly as before.
+	countableT = "t.booking_status = 'booked' AND t.no_longer_reported_at IS NULL AND t.superseded_by IS NULL"
+
+	// Kept confirmed matches that are payment evidence now.
+	paidEvidenceMatch = keptMatch + " AND m.state = 'confirmed' AND EXISTS (SELECT 1 FROM bank_transactions t WHERE t.id = m.transaction_id AND " + countableT + ")"
 
 	// Categories and labels on a purged transaction or account.
 	onPurgedObject = "(transaction_id IN (" + purgeTransactions + ") OR account_id IN (" + purgeAccounts + "))"
@@ -53,15 +64,15 @@ var purgeReferences = map[string]string{
 	"bank_refresh_runs":      "refresh bookkeeping: deleted",
 	"bank_account_sync":      "refresh bookkeeping: deleted",
 	"merchant_enrichments":   "derived (ADR-0051): deleted",
-	"category_assignments":   "rule or model origin deleted; user origin blocks (ADR-0053)",
-	"label_assignments":      "rule or model origin deleted; user origin blocks (ADR-0053)",
-	"payment_matches":        "derived suggestions deleted; any other match blocks (ADR-0035)",
-	"merchant_reviews":       "user decision: blocks (ADR-0051)",
-	"bucket_members":         "user decision: blocks (ADR-0053)",
+	"category_assignments":   "rule or model origin deleted (derived); user origin removed and counted in the audit entry (ADR-0082)",
+	"label_assignments":      "rule or model origin deleted (derived); user origin removed and counted in the audit entry (ADR-0082)",
+	"payment_matches":        "derived suggestions deleted; every other match detached and kept with an evidence snapshot (ADR-0082)",
+	"merchant_reviews":       "user decision: removed and counted in the audit entry (ADR-0082)",
+	"bucket_members":         "user decision: removed and counted in the audit entry (ADR-0082)",
 }
 
-// purgeCounts are the plan's counting queries; args are (id, cutoff), cutoff
-// being the oldest start of a running run that still blocks.
+// purgeCounts are the plan's counting queries; the only argument is the
+// connection id.
 var purgeCounts = []struct {
 	field func(*banking.PurgePlan) *int
 	query string
@@ -75,11 +86,16 @@ var purgeCounts = []struct {
 	{func(p *banking.PurgePlan) *int { return &p.DerivedMatches }, "SELECT count(*) FROM payment_matches m WHERE " + derivedMatch},
 	{func(p *banking.PurgePlan) *int { return &p.SupersededSuggestions }, "SELECT count(*) FROM decision_suggestions WHERE " + pendingSuggestion},
 	{func(p *banking.PurgePlan) *int { return &p.ResolvedAlerts }, "SELECT count(*) FROM alerts WHERE " + openConnectionAlert},
-	{func(p *banking.PurgePlan) *int { return &p.Blockers.PaidEvidence }, "SELECT count(*) FROM payment_matches WHERE transaction_id IN (" + purgeTransactions + ") AND state IN ('confirmed', 'reversed')"},
-	{func(p *banking.PurgePlan) *int { return &p.Blockers.MatchDecisions }, "SELECT count(*) FROM payment_matches m WHERE m.transaction_id IN (" + purgeTransactions + ") AND m.state NOT IN ('confirmed', 'reversed') AND NOT (" + derivedMatch + ")"},
-	{func(p *banking.PurgePlan) *int { return &p.Blockers.MerchantDecisions }, "SELECT count(*) FROM merchant_reviews WHERE transaction_id IN (" + purgeTransactions + ")"},
-	{func(p *banking.PurgePlan) *int { return &p.Blockers.Assignments }, "SELECT (SELECT count(*) FROM category_assignments WHERE origin = 'user' AND " + onPurgedObject + ") + (SELECT count(*) FROM label_assignments WHERE origin = 'user' AND " + onPurgedObject + ")"},
-	{func(p *banking.PurgePlan) *int { return &p.Blockers.BucketMembers }, "SELECT count(*) FROM bucket_members WHERE account_id IN (" + purgeAccounts + ")"},
+	{func(p *banking.PurgePlan) *int { return &p.Snapshots.PaidEvidence }, "SELECT count(*) FROM payment_matches m WHERE " + paidEvidenceMatch},
+	{func(p *banking.PurgePlan) *int { return &p.Snapshots.Tolerance }, "SELECT count(*) FROM payment_matches m WHERE " + paidEvidenceMatch + " AND m.tolerance_amount IS NOT NULL"},
+	{func(p *banking.PurgePlan) *int { return &p.Snapshots.Replacing }, "SELECT count(*) FROM payment_matches m WHERE " + paidEvidenceMatch +
+		" AND EXISTS (SELECT 1 FROM manual_payment_replacements r WHERE r.match_id = m.id AND r.restored_at IS NULL)"},
+	{func(p *banking.PurgePlan) *int { return &p.Snapshots.ClosedSuggestions }, "SELECT count(*) FROM payment_matches m WHERE " + keptMatch + " AND m.state = 'suggested'"},
+	{func(p *banking.PurgePlan) *int { return &p.Snapshots.History }, "SELECT count(*) FROM payment_matches m WHERE " + keptMatch + " AND m.state <> 'suggested' AND NOT (" + paidEvidenceMatch + ")"},
+	{func(p *banking.PurgePlan) *int { return &p.Occurrences }, "SELECT count(DISTINCT m.occurrence_id) FROM payment_matches m WHERE " + keptMatch},
+	{func(p *banking.PurgePlan) *int { return &p.Removed.MerchantDecisions }, "SELECT count(*) FROM merchant_reviews WHERE transaction_id IN (" + purgeTransactions + ")"},
+	{func(p *banking.PurgePlan) *int { return &p.Removed.Assignments }, "SELECT (SELECT count(*) FROM category_assignments WHERE origin = 'user' AND " + onPurgedObject + ") + (SELECT count(*) FROM label_assignments WHERE origin = 'user' AND " + onPurgedObject + ")"},
+	{func(p *banking.PurgePlan) *int { return &p.Removed.BucketMembers }, "SELECT count(*) FROM bucket_members WHERE account_id IN (" + purgeAccounts + ")"},
 }
 
 // planTx reads the plan of a purge of id at at inside tx.
@@ -119,22 +135,45 @@ func (s *Store) PlanPurge(ctx context.Context, id banking.ConnectionID, at time.
 	return p, err
 }
 
-// PurgeConnection implements [banking.FactStore]. In one write transaction
-// it reads the plan, refuses at a stale version or with the plan's refusal,
-// then deletes the connection's derived rows, its transactions, balance
-// snapshots, accounts, refresh runs and account refresh state and the
-// connection itself (through [store.DeleteVersioned]), moves pending decision
-// suggestions about the purged rows to superseded, resolves open alerts about
-// the connection and writes r.Audit's entry. Each statement must touch
-// exactly the rows the plan counted, or nothing is written.
+// purgeStep is one statement of a purge. want is the number of rows the plan
+// counted (-1: not counted); fk marks a delete whose foreign-key failure
+// means a reference the purge does not handle ([banking.ErrPurgeBlocked]).
+type purgeStep struct {
+	what  string
+	query string
+	args  []any
+	want  int
+	fk    bool
+}
+
+// PurgeConnection implements [banking.FactStore] with the policy the operator
+// chose, "evidence snapshot, then purge" (ADR-0082). In one write transaction
+// it reads the plan, refuses at a stale version or with the plan's refusal
+// (not disconnected, a refresh running), then:
 //
-// User data is never deleted or detached: every table that refers to bank
-// facts does so with ON DELETE RESTRICT, so even a blocker the plan did not
-// count fails the purge with [banking.ErrPurgeBlocked]. superseded_by links
-// between the purged transactions are cleared first: SQLite checks that
-// self-reference per row, so the delete order would otherwise decide whether
-// the purge fails. Ending the provider session is the disconnect's job and
-// happens first (the plan refuses a connection that is not disconnected).
+//   - deletes the derived payment matches (suggestions only automation
+//     touched);
+//   - increases the version of every occurrence a kept match belongs to (its
+//     representation changes; its payment state does not);
+//   - rejects, as the system with the reason "bank evidence purged on
+//     <date>", every remaining suggestion (one a person made or acted on),
+//     with a history entry, since its transaction is about to disappear;
+//   - detaches every kept match from its transaction, recording the evidence
+//     snapshot (signed amount and currency, booking date, provider, whether
+//     it counted, purge time) in the same update;
+//   - clears superseded_by links between the purged transactions, moves
+//     pending decision suggestions about the purged rows to superseded,
+//     resolves open alerts about the connection;
+//   - deletes the refresh bookkeeping, merchant enrichments, the person's
+//     merchant decisions, every category and label assignment on the purged
+//     transactions and accounts and their bucket memberships;
+//   - deletes the transactions, balance snapshots, accounts and the
+//     connection (through [store.DeleteVersioned]) and writes r.Audit's entry.
+//
+// Each counted statement must touch exactly the rows the plan counted, or
+// nothing is written. The snapshot is taken before superseded links are
+// cleared, so "counted" reflects the transaction as it was. Ending the
+// provider session is the disconnect's job and happens first.
 func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (banking.PurgePlan, error) {
 	if err := requireTime("purge", r.At); err != nil {
 		return banking.PurgePlan{}, err
@@ -160,50 +199,73 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 			return fmt.Errorf("bankfacts: purge connection %s: %w", id, refusal)
 		}
 		at := ts(r.At)
-		steps := []struct {
-			what  string
-			query string
-			args  []any
-			want  int
-		}{
-			{"superseded links", "UPDATE bank_transactions SET superseded_by = NULL WHERE superseded_by IS NOT NULL AND account_id IN (" + purgeAccounts + ")", []any{id}, -1},
-			{"derived payment matches", "DELETE FROM payment_matches WHERE id IN (SELECT m.id FROM payment_matches m WHERE " + derivedMatch + ")", []any{id}, p.DerivedMatches},
-			{"pending decision suggestions", "UPDATE decision_suggestions SET state = 'superseded', decided_at = ?2, version = version + 1 WHERE " + pendingSuggestion, []any{id, at}, p.SupersededSuggestions},
-			{"open alerts", "UPDATE alerts SET state = 'resolved', closed_at = ?2, version = version + 1 WHERE " + openConnectionAlert, []any{id, at}, p.ResolvedAlerts},
-			{"account refresh state", "DELETE FROM bank_account_sync WHERE account_id IN (" + purgeAccounts + ")", []any{id}, -1},
-			{"refresh runs", "DELETE FROM bank_refresh_runs WHERE connection_id = ?1", []any{id}, p.RefreshRuns},
-			// Merchant enrichment is derived, re-fetchable data (ADR-0051); a
-			// merchant decision is user data and blocks the purge like a match.
-			{"merchant enrichments", "DELETE FROM merchant_enrichments WHERE transaction_id IN (" + purgeTransactions + ")", []any{id}, p.Enrichments},
-			// Categories and labels a rule or a model assigned are derived and can
-			// be assigned again; what the person decided (origin user, including
-			// a cleared category or a removed label) and bucket membership is user
-			// data and blocks the purge like a match (ADR-0053).
-			{"derived categories", "DELETE FROM category_assignments WHERE origin <> 'user' AND " + onPurgedObject, []any{id}, -1},
-			{"derived labels", "DELETE FROM label_assignments WHERE origin <> 'user' AND " + onPurgedObject, []any{id}, -1},
-			{"transactions", "DELETE FROM bank_transactions WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.Transactions},
-			{"balance snapshots", "DELETE FROM bank_balance_snapshots WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.Balances},
-			{"accounts", "DELETE FROM bank_accounts WHERE connection_id = ?1", []any{id}, p.Accounts},
+		note := banking.PurgedEvidenceNote + " " + r.At.UTC().Format(time.DateOnly)
+		touched := map[string]int{}
+		run := func(steps []purgeStep) error {
+			for _, st := range steps {
+				res, err := tx.ExecContext(ctx, st.query, st.args...)
+				if err != nil {
+					if st.fk {
+						return purgeError(id, err)
+					}
+					return fmt.Errorf("bankfacts: purge connection %s: %s: %w", id, st.what, err)
+				}
+				n, err := res.RowsAffected()
+				if err != nil {
+					return err
+				}
+				touched[st.what] = int(n)
+				if st.want >= 0 && int(n) != st.want {
+					return fmt.Errorf("bankfacts: purge connection %s: %s: %d rows, the plan counted %d", id, st.what, n, st.want)
+				}
+			}
+			return nil
 		}
-		assignments := 0
-		for _, st := range steps {
-			res, err := tx.ExecContext(ctx, st.query, st.args...)
-			if err != nil {
-				return purgeError(id, err)
-			}
-			n, err := res.RowsAffected()
-			if err != nil {
-				return err
-			}
-			if st.what == "derived categories" || st.what == "derived labels" {
-				assignments += int(n)
-			}
-			if st.want >= 0 && int(n) != st.want {
-				return fmt.Errorf("bankfacts: purge connection %s: %s: %d rows, the plan counted %d", id, st.what, n, st.want)
-			}
+		if err := run([]purgeStep{
+			{"derived payment matches", "DELETE FROM payment_matches WHERE id IN (SELECT m.id FROM payment_matches m WHERE " + derivedMatch + ")", []any{id}, p.DerivedMatches, false},
+			{"occurrences of kept matches", "UPDATE commitment_occurrences SET version = version + 1, updated_at = ?2 WHERE id IN (SELECT m.occurrence_id FROM payment_matches m WHERE m.transaction_id IN (" + purgeTransactions + "))", []any{id, at}, p.Occurrences, false},
+		}); err != nil {
+			return err
 		}
-		if assignments != p.DerivedAssignments {
-			return fmt.Errorf("bankfacts: purge connection %s: derived assignments: %d rows, the plan counted %d", id, assignments, p.DerivedAssignments)
+		closed, err := s.closeSuggestions(ctx, tx, id, at, note)
+		if err != nil {
+			return err
+		}
+		if closed != p.Snapshots.ClosedSuggestions {
+			return fmt.Errorf("bankfacts: purge connection %s: closed suggestions: %d rows, the plan counted %d", id, closed, p.Snapshots.ClosedSuggestions)
+		}
+		if err := run([]purgeStep{
+			{"evidence snapshots", "UPDATE payment_matches AS m SET transaction_id = NULL, evidence_purged_at = ?2, evidence_amount = t.source_amount," +
+				" evidence_currency = t.source_currency, evidence_booking_date = coalesce(t.booking_date, t.value_date, t.transaction_date)," +
+				" evidence_provider = t.provider, evidence_counted = CASE WHEN " + countableT + " THEN 1 ELSE 0 END, version = m.version + 1, updated_at = ?2" +
+				" FROM bank_transactions t WHERE t.id = m.transaction_id AND t.account_id IN (" + purgeAccounts + ")", []any{id, at}, p.Snapshots.Total(), false},
+			{"superseded links", "UPDATE bank_transactions SET superseded_by = NULL WHERE superseded_by IS NOT NULL AND account_id IN (" + purgeAccounts + ")", []any{id}, -1, false},
+			{"pending decision suggestions", "UPDATE decision_suggestions SET state = 'superseded', decided_at = ?2, version = version + 1 WHERE " + pendingSuggestion, []any{id, at}, p.SupersededSuggestions, false},
+			{"open alerts", "UPDATE alerts SET state = 'resolved', closed_at = ?2, version = version + 1 WHERE " + openConnectionAlert, []any{id, at}, p.ResolvedAlerts, false},
+			{"account refresh state", "DELETE FROM bank_account_sync WHERE account_id IN (" + purgeAccounts + ")", []any{id}, -1, true},
+			{"refresh runs", "DELETE FROM bank_refresh_runs WHERE connection_id = ?1", []any{id}, p.RefreshRuns, true},
+			// Merchant enrichment is derived, re-fetchable data (ADR-0051).
+			{"merchant enrichments", "DELETE FROM merchant_enrichments WHERE transaction_id IN (" + purgeTransactions + ")", []any{id}, p.Enrichments, true},
+			// The person's decisions on the purged facts go with them; the
+			// audit entry records how many (ADR-0082).
+			{"merchant decisions", "DELETE FROM merchant_reviews WHERE transaction_id IN (" + purgeTransactions + ")", []any{id}, p.Removed.MerchantDecisions, true},
+			{"derived categories", "DELETE FROM category_assignments WHERE origin <> 'user' AND " + onPurgedObject, []any{id}, -1, true},
+			{"derived labels", "DELETE FROM label_assignments WHERE origin <> 'user' AND " + onPurgedObject, []any{id}, -1, true},
+			{"person's categories", "DELETE FROM category_assignments WHERE origin = 'user' AND " + onPurgedObject, []any{id}, -1, true},
+			{"person's labels", "DELETE FROM label_assignments WHERE origin = 'user' AND " + onPurgedObject, []any{id}, -1, true},
+			{"bucket memberships", "DELETE FROM bucket_members WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.Removed.BucketMembers, true},
+			{"transactions", "DELETE FROM bank_transactions WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.Transactions, true},
+			{"balance snapshots", "DELETE FROM bank_balance_snapshots WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.Balances, true},
+			{"accounts", "DELETE FROM bank_accounts WHERE connection_id = ?1", []any{id}, p.Accounts, true},
+		}); err != nil {
+			return err
+		}
+		// Assignments are counted per origin in the plan, deleted per table.
+		if got := touched["derived categories"] + touched["derived labels"]; got != p.DerivedAssignments {
+			return fmt.Errorf("bankfacts: purge connection %s: derived assignments: %d rows, the plan counted %d", id, got, p.DerivedAssignments)
+		}
+		if got := touched["person's categories"] + touched["person's labels"]; got != p.Removed.Assignments {
+			return fmt.Errorf("bankfacts: purge connection %s: assignments: %d rows, the plan counted %d", id, got, p.Removed.Assignments)
 		}
 		if err := store.DeleteVersioned(ctx, tx, "bank_connections", string(id), r.Expected); err != nil {
 			return purgeError(id, err)
@@ -211,8 +273,8 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 		return s.audit.WriteAudit(ctx, tx, r.Audit(p))
 	})
 	if err != nil {
-		if errors.Is(err, banking.ErrPurgeBlocked) || errors.Is(err, banking.ErrPurgeConnected) || errors.Is(err, banking.ErrRefreshInProgress) {
-			// The caller gets the plan that refused, to show what blocks.
+		if errors.Is(err, banking.ErrPurgeConnected) || errors.Is(err, banking.ErrRefreshInProgress) {
+			// The caller gets the plan that refused, to show why.
 			return plan, err
 		}
 		return banking.PurgePlan{}, err
@@ -220,12 +282,57 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 	return plan, nil
 }
 
+// closeSuggestions rejects every suggestion left on the purged transactions
+// (the derived ones are already deleted, so a person made or acted on each)
+// as the system, with reason note and a history entry carrying the
+// occurrence's new version, and returns how many it closed. The transition
+// is the ordinary suggested -> rejected one; the snapshot follows.
+func (s *Store) closeSuggestions(ctx context.Context, tx *sql.Tx, id banking.ConnectionID, at store.Timestamp, note string) (int, error) {
+	type open struct {
+		id, amount, currency string
+		occurrenceVersion    int64
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT m.id, m.amount, m.currency, o.version FROM payment_matches m JOIN commitment_occurrences o ON o.id = m.occurrence_id"+
+		" WHERE m.transaction_id IN ("+purgeTransactions+") AND m.state = 'suggested' ORDER BY m.id", id)
+	if err != nil {
+		return 0, err
+	}
+	var list []open
+	for rows.Next() {
+		var o open
+		if err := rows.Scan(&o.id, &o.amount, &o.currency, &o.occurrenceVersion); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		list = append(list, o)
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	for _, o := range list {
+		if _, err := tx.ExecContext(ctx, "UPDATE payment_matches SET state = 'rejected', decided_by_kind = 'system', decided_by_user = NULL, decided_by_via = 'system',"+
+			" decided_at = ?, reason = ?, updated_at = ?, version = version + 1 WHERE id = ? AND state = 'suggested'", at, note, at, o.id); err != nil {
+			return 0, fmt.Errorf("bankfacts: purge connection %s: close suggestion %s: %w", id, o.id, err)
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO payment_match_events (id, match_id, action, state, amount, currency, actor_kind, actor_user, reason, at, actor_via, occurrence_version)"+
+			" VALUES (?, ?, 'rejected', 'rejected', ?, ?, 'system', NULL, ?, ?, 'system', ?)", s.newID(), o.id, o.amount, o.currency, note, at, o.occurrenceVersion); err != nil {
+			return 0, fmt.Errorf("bankfacts: purge connection %s: history of suggestion %s: %w", id, o.id, err)
+		}
+	}
+	return len(list), nil
+}
+
 // purgeError reports a foreign-key violation, by SQLite's extended result
 // code, as [banking.ErrPurgeBlocked]. SQLite reports a violated ON DELETE
 // RESTRICT action with the trigger-class code, an unresolved plain foreign
 // key with the foreign-key one; neither can come from anything else in the
 // purge's deletes, which fire no triggers that raise (the derived matches it
-// deletes are never confirmed or reversed, whose delete trigger raises).
+// deletes are never confirmed or reversed, whose delete trigger raises). It is
+// applied to the purge's deletes only; a failing update (the snapshot, a
+// closed suggestion) is reported as it is.
 //
 // SQLITE_CONSTRAINT_TRIGGER is also the code of any RAISE(ABORT, ...) in a
 // trigger, not only of an ON DELETE RESTRICT violation. A future BEFORE DELETE

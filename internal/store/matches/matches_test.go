@@ -632,9 +632,13 @@ func TestFullChainSurvivesReimport(t *testing.T) {
 	if st := g.state(o); st.Status != payments.StatusPaid {
 		t.Errorf("status after reload: %+v", st)
 	}
-	// Bank facts with user decisions on them are never purged.
-	if _, err := storetest.PurgeConnection(g.ctx, g.db, f.conn.ID, purgeAt); !errors.Is(err, banking.ErrPurgeBlocked) {
+	// A purge keeps the matches with an evidence snapshot (ADR-0082): the
+	// occurrence stays paid.
+	if _, err := storetest.PurgeConnection(g.ctx, g.db, f.conn.ID, purgeAt); err != nil {
 		t.Errorf("purge with matches: %v", err)
+	}
+	if st := g.state(o); st.Status != payments.StatusPaid || st.PurgedEvidenceCount != 1 {
+		t.Errorf("status after the purge: %+v", st)
 	}
 }
 
