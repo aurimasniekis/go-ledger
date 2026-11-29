@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -135,6 +136,28 @@ func connections(ctx context.Context, tx *sql.Tx, name string) (int, error) {
 	return n, err
 }
 
+// adopt decides whether app may take the name its connections already
+// record (C-S7-name-adoption), in the caller's transaction. With none it
+// returns nothing. Otherwise every connection must record the application's
+// mode and environment (connections record no application id), and the
+// returned event says so; else [bankapps.ErrNameInUse].
+func adopt(ctx context.Context, tx *sql.Tx, app bankapps.Application, by audit.Actor) ([]audit.Event, error) {
+	n, err := connections(ctx, tx, app.Name)
+	if err != nil || n == 0 {
+		return nil, err
+	}
+	var differing int
+	err = tx.QueryRowContext(ctx, "SELECT count(*) FROM bank_connections WHERE application = ? AND (mode <> ? OR environment <> ?)",
+		app.Name, string(app.Mode), string(app.Environment)).Scan(&differing)
+	if err != nil {
+		return nil, err
+	}
+	if differing > 0 {
+		return nil, bankapps.ErrNameInUse
+	}
+	return []audit.Event{bankapps.AdoptedEvent(by, app, n)}, nil
+}
+
 func (s *Store) writeEvents(ctx context.Context, tx *sql.Tx, id string, now time.Time, events []audit.Event) error {
 	for _, e := range events {
 		if e.TargetType == "" {
@@ -193,7 +216,12 @@ func (s *Store) Create(ctx context.Context, app bankapps.Application, sealedKey 
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := s.now().UTC()
 		app.Version, app.CreatedAt, app.UpdatedAt = 1, now, now
-		_, err := tx.ExecContext(ctx, "INSERT INTO bank_applications ("+columns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		adopted, err := adopt(ctx, tx, app, events[0].Actor)
+		if err != nil {
+			return err
+		}
+		events = append(slices.Clone(events), adopted...)
+		_, err = tx.ExecContext(ctx, "INSERT INTO bank_applications ("+columns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			app.ID, app.Name, app.Provider, string(app.Mode), string(app.Environment), app.AppID, nullable(app.BaseURL), boolInt(app.Enabled),
 			app.PublicKeySHA256, app.Version, store.Timestamp{Time: now}, store.Timestamp{Time: now})
 		if err != nil {
@@ -240,6 +268,13 @@ func (s *Store) Update(ctx context.Context, name string, expected int64, decide 
 		now := s.now().UTC()
 		next := ch.Application
 		next.ID, next.CreatedAt, next.UpdatedAt = cur.ID, cur.CreatedAt, now
+		if next.Name != cur.Name {
+			adopted, err := adopt(ctx, tx, next, ch.Events[0].Actor)
+			if err != nil {
+				return err
+			}
+			ch.Events = append(slices.Clone(ch.Events), adopted...)
+		}
 		next.Version, err = store.UpdateVersioned(ctx, tx, "bank_applications",
 			"name = ?, mode = ?, environment = ?, app_id = ?, base_url = ?, enabled = ?, public_key_sha256 = ?, updated_at = ?", cur.ID, cur.Version,
 			next.Name, string(next.Mode), string(next.Environment), next.AppID, nullable(next.BaseURL), boolInt(next.Enabled), next.PublicKeySHA256,

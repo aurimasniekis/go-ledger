@@ -2719,9 +2719,13 @@ paths:
         http only on loopback). A sensitive write (ADR-0066 point 19): a session
         needs a recent sign-in, a token must be the root token of the root
         account, and MCP cannot make it. The change commits before the adapter
-        registry is rebuilt; `apply_state` shows the outcome. Audited:
-        bank_application.created and integration_secret.set (names, never
-        values).
+        registry is rebuilt; `apply_state` shows the outcome. A name that
+        bank connections already record is adopted only when the application's
+        `mode` and `environment` equal what those connections recorded (the
+        write is then also audited as bank_application.adopted with the number
+        of connections); otherwise 409 `bank_application_name_in_use`.
+        Audited: bank_application.created and integration_secret.set (names,
+        never values).
       tags: [bank-connections]
       requestBody:
         required: true
@@ -2788,7 +2792,11 @@ paths:
         enabled again). An empty patch, or one that changes nothing, keeps the
         version and records nothing. A sensitive write like the creation. The
         adapter registry is rebuilt after the commit; `apply_state` shows the
-        outcome. Audited: bank_application.updated (field names, the former name on a rename) and integration_secret.set
+        outcome. A rename to a name that bank connections already record
+        follows the creation's adoption rule (same mode and environment, audited
+        also as bank_application.adopted; else 409
+        `bank_application_name_in_use`). Audited: bank_application.updated
+        (field names, the former name on a rename) and integration_secret.set
         when the key was replaced.
       tags: [bank-connections]
       parameters:
@@ -9232,6 +9240,7 @@ components:
             - deferral_adjustment_not_paid
             - deferral_adjustments_unpaid
             - deferral_plan_currency
+            - bank_application_name_in_use
             - definition_archived
             - definition_in_use
             - duplicate_name

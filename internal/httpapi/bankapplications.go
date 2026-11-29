@@ -68,6 +68,8 @@ func bankAppError(err error) error {
 		return &Error{Status: http.StatusConflict, Code: CodeConflict, Message: err.Error(), Field: "name"}
 	case errors.Is(err, bankapps.ErrConfiguredName):
 		return &Error{Status: http.StatusConflict, Code: CodeConflict, Message: err.Error(), Field: "name"}
+	case errors.Is(err, dom.ErrNameInUse):
+		return &Error{Status: http.StatusConflict, Code: CodeBankApplicationNameInUse, Message: "bank connections already record an application with this name and a different mode or environment: choose another name", Field: "name"}
 	case errors.Is(err, dom.ErrInUse):
 		return &Error{Status: http.StatusConflict, Code: CodeConflict, Message: err.Error()}
 	}

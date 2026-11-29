@@ -226,6 +226,18 @@ Choices of the S7 implementation (bank applications) where the text above left r
 - **Configured applications show less.** They have no `id`, `version` or `app_id` (the application identifiers are config-only, as
   in the deployment view), and `base_url` is null (they use the shared one).
 - **Disconnected display.** A connection whose application is not in force (disabled, or no longer configured) is shown as `disconnected` (with its accounts) in the connection routes, without changing the stored status or any stored fact; the bank-connection scheduler already reports it as `no_provider`. The month view and outlook keep reading the stored facts and show it stale by the usual `banking.stale_after` rule, not at once.
+- **Names that connections already record (C-S7-name-adoption).** A connection records the application's name, so a create, or a rename
+  to a new name, counts `bank_connections.application = <new name>` in the same transaction. Above zero, the write is allowed only when
+  the application's mode and environment equal those the connections recorded (connections record no application id, so that is the
+  whole check), and it also writes `bank_application.adopted` with the connection count; otherwise it is refused with 409
+  `bank_application_name_in_use` and nothing is written. Without the rule a new application could silently take over connections made
+  through another kind of application (a sandbox or restricted one standing in for a production one).
+- **Audit details.** Application events carry the `name`, `previous_name` (on a rename), `mode` and `environment` (and `connections` on
+  adoption): identifiers and enums only. They never carry the key, the address (`base_url`) or the `app_id`: the key and the address
+  are credentials or egress values, and the application id identifies the person's account at the bank provider; the log is read by
+  people and tokens with less access than the writer. The field names changed are enough to tell what was edited.
+- **Scheduler wiring.** `bindBanking` attaches the scheduler to the live registry when it is bound (not at the first banking-group write),
+  so an application write reaches the scheduler's provider map straight away.
 - **Not exposed through MCP.** No MCP tool writes an application (sensitive); the existing read tool lists the applications with the new members.
 
 ## Implementation tasks

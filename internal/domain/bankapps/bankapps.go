@@ -7,6 +7,7 @@ package bankapps
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
@@ -20,6 +21,9 @@ const (
 	ActionCreated = audit.BankApplicationCreated
 	ActionUpdated = audit.BankApplicationUpdated
 	ActionDeleted = audit.BankApplicationDeleted
+	// ActionAdopted: a new or renamed application took a name that bank
+	// connections already record (C-S7-name-adoption).
+	ActionAdopted = audit.BankApplicationAdopted
 )
 
 // TargetType is the audit target type of a bank application.
@@ -73,6 +77,19 @@ var (
 	// id) changed.
 	ErrInUse = errors.New("bankapps: a bank connection was made with this application")
 )
+
+// ErrNameInUse: bank connections already record this name and the
+// application's mode or environment differs from theirs, so taking the name
+// would silently re-point them at another kind of application.
+var ErrNameInUse = errors.New("bankapps: bank connections already record an application with this name and a different mode or environment")
+
+// AdoptedEvent is the audit event of an application that took a name its
+// connections already record. Details: name, mode, environment and the count
+// of connections; never an address, an application id or a key.
+func AdoptedEvent(by audit.Actor, app Application, connections int) audit.Event {
+	return audit.Event{Action: ActionAdopted, Actor: by, TargetType: TargetType, TargetID: app.ID,
+		Details: map[string]string{"name": app.Name, "mode": string(app.Mode), "environment": string(app.Environment), "connections": strconv.Itoa(connections)}}
+}
 
 // Change is what an update decides: the new row, optionally a new sealed
 // private key, and the audit events recording it. No events means nothing

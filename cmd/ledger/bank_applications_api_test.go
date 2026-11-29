@@ -21,9 +21,7 @@ import (
 	"testing"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
-	"github.com/aurimasniekis/go-ledger/internal/domain/bankimport"
 	"github.com/aurimasniekis/go-ledger/internal/providers/enablebanking"
-	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 )
 
 // Bank applications through the Management API (task S7, ADR-0066 point 8).
@@ -744,14 +742,134 @@ func TestBankApplicationSecretsNeverLeak(t *testing.T) {
 
 // The scheduler follows the registry: after a rebuild it is given the new
 // adapters.
+//
+// The rig binds the scheduler the way ledger serve does (bindBanking), and no
+// banking-group write happens in this test: the scheduler must follow the
+// application writes alone.
 func TestBankApplicationsReachTheScheduler(t *testing.T) {
 	r := newAppsRig(t, nil)
-	r.live.sched = bankimport.NewScheduler(bankfacts.New(r.db, nil), nil, r.live.Providers(), bankimport.SchedulerOptions{})
-	if code, _, raw := r.create(t, r.createBody("alpha", "app", appUUIDApp, 0), r.root()); code != 201 {
+	keys := testEBKeys()
+	if _, ok := r.sched.Providers()["alpha"]; ok {
+		t.Fatal("the scheduler has the application before it exists")
+	}
+	code, app, raw := r.create(t, r.createBody("alpha", "app", appUUIDApp, 0), r.root())
+	if code != 201 {
 		t.Fatalf("create: %d %s", code, raw)
 	}
-	if _, ok := r.live.Providers()["alpha"]; !ok {
-		t.Error("the new application is not in the live provider map")
+	first, ok := r.sched.Providers()["alpha"]
+	if !ok || first != r.live.Providers()["alpha"] {
+		t.Fatalf("after create the scheduler's providers are not the live ones: %v", r.sched.Providers())
+	}
+	// A new key builds a new adapter, and the scheduler is given it.
+	code, app, raw = r.settingsCall("PATCH", "/api/v1/bank-applications/alpha", jsonString(map[string]any{"private_key": keys.pem[1]}), appVersion(app), r.root())
+	if code != 200 {
+		t.Fatalf("replace key: %d %s", code, raw)
+	}
+	second := r.sched.Providers()["alpha"]
+	if second == nil || second == first || second != r.live.Providers()["alpha"] {
+		t.Errorf("after the key replacement the scheduler still has the old adapter")
+	}
+	// Disabling takes it out of the scheduler's map.
+	if code, app, raw = r.settingsCall("PATCH", "/api/v1/bank-applications/alpha", `{"enabled":false}`, appVersion(app), r.root()); code != 200 {
+		t.Fatalf("disable: %d %s", code, raw)
+	}
+	if _, ok := r.sched.Providers()["alpha"]; ok {
+		t.Error("a disabled application is still in the scheduler's providers")
+	}
+	// Enabling puts it back; deleting takes it out again.
+	if code, app, raw = r.settingsCall("PATCH", "/api/v1/bank-applications/alpha", `{"enabled":true}`, appVersion(app), r.root()); code != 200 {
+		t.Fatalf("enable: %d %s", code, raw)
+	}
+	if _, ok := r.sched.Providers()["alpha"]; !ok {
+		t.Error("an enabled application is not in the scheduler's providers")
+	}
+	if code, _, raw = r.settingsCall("DELETE", "/api/v1/bank-applications/alpha", "", appVersion(app), r.root()); code != 204 && code != 200 {
+		t.Fatalf("delete: %d %s", code, raw)
+	}
+	if _, ok := r.sched.Providers()["alpha"]; ok {
+		t.Error("a deleted application is still in the scheduler's providers")
+	}
+}
+
+// insertConnection records a connection made through the application name.
+func (r *appsRig) insertConnectionAs(t *testing.T, id, application, mode, env string) {
+	t.Helper()
+	r.exec(t, `INSERT INTO bank_connections (id, provider, application, mode, environment, account_access, institution_id, institution_name, institution_country, status, session_reference, consent_expires_at, consent_granted_at, created_at, updated_at)
+VALUES (?, 'enablebanking', ?, ?, ?, 'all', 'Example Bank', 'Example Bank', 'FI', 'active', 'synthetic-session', '2099-01-01T00:00:00.000000000Z', '2026-02-04T03:04:05.000000000Z', '2026-02-04T03:04:05.000000000Z', '2026-02-04T03:04:05.000000000Z')`, id, application, mode, env)
+}
+
+// A name that connections already record (C-S7-name-adoption): created or
+// renamed to with the same mode and environment, the application adopts them
+// and the audit log says so; with another mode or environment it is refused.
+func TestBankApplicationNameAdoption(t *testing.T) {
+	r := newAppsRig(t, nil)
+	r.insertConnectionAs(t, "01JD3Y4C8V9M2Q7W5R6T0XZC0A", "orphan", "app", "production")
+	r.insertConnectionAs(t, "01JD3Y4C8V9M2Q7W5R6T0XZC0B", "orphan", "app", "production")
+	r.insertConnectionAs(t, "01JD3Y4C8V9M2Q7W5R6T0XZC0C", "other", "developer", "sandbox")
+	body := func(name, mode, appID, env string) string {
+		return jsonString(map[string]any{"name": name, "mode": mode, "app_id": appID, "environment": env, "base_url": r.eb.srv.URL, "private_key": testEBKeys().pem[0]})
+	}
+	adopted := func() []string {
+		var out []string
+		for _, row := range r.rows(t, "SELECT details FROM audit_log WHERE action = 'bank_application.adopted' ORDER BY id") {
+			out = append(out, row[0])
+		}
+		return out
+	}
+	count := func() string { return r.text(t, "SELECT count(*) FROM bank_applications") }
+
+	// Create: another mode, or another environment, is refused; nothing is written.
+	for _, c := range [][3]string{{"developer", appUUIDDev, "production"}, {"app", appUUIDApp, "sandbox"}} {
+		code, _, raw := r.create(t, body("orphan", c[0], c[1], c[2]), r.root())
+		if code != 409 || !strings.Contains(raw, "bank_application_name_in_use") {
+			t.Errorf("create %v: %d %s", c, code, raw)
+		}
+	}
+	if count() != "0" || len(adopted()) != 0 {
+		t.Fatalf("a refused create wrote something: %s applications, %d adoptions", count(), len(adopted()))
+	}
+	// Create with the recorded mode and environment is adopted.
+	code, orphan, raw := r.create(t, body("orphan", "app", appUUIDApp, "production"), r.root())
+	if code != 201 {
+		t.Fatalf("create adopting: %d %s", code, raw)
+	}
+	got := adopted()
+	if len(got) != 1 || !strings.Contains(got[0], `"connections":"2"`) || !strings.Contains(got[0], `"name":"orphan"`) {
+		t.Fatalf("adopted audit: %v", got)
+	}
+	for _, leak := range []string{appUUIDApp, r.eb.srv.URL, "PRIVATE KEY"} {
+		if strings.Contains(got[0], leak) {
+			t.Errorf("the adoption event holds %q", leak)
+		}
+	}
+
+	// Rename: a stored application without connections renames to a recorded name.
+	code, beta, raw := r.create(t, body("beta", "app", appUUIDApp, "sandbox"), r.root())
+	if code != 201 {
+		t.Fatalf("create beta: %d %s", code, raw)
+	}
+	code, _, raw = r.settingsCall("PATCH", "/api/v1/bank-applications/beta", `{"name":"other"}`, appVersion(beta), r.root())
+	if code != 409 || !strings.Contains(raw, "bank_application_name_in_use") {
+		t.Errorf("rename to a name with another mode: %d %s", code, raw)
+	}
+	if n := r.text(t, "SELECT count(*) FROM bank_applications WHERE name = 'beta'"); n != "1" {
+		t.Error("a refused rename changed the row")
+	}
+	code, gamma, raw := r.create(t, body("gamma", "developer", appUUIDDev, "sandbox"), r.root())
+	if code != 201 {
+		t.Fatalf("create gamma: %d %s", code, raw)
+	}
+	code, renamed, raw := r.settingsCall("PATCH", "/api/v1/bank-applications/gamma", `{"name":"other"}`, appVersion(gamma), r.root())
+	if code != 200 || renamed["name"] != "other" {
+		t.Fatalf("rename adopting: %d %s", code, raw)
+	}
+	got = adopted()
+	if len(got) != 2 || !strings.Contains(got[1], `"connections":"1"`) || !strings.Contains(got[1], `"name":"other"`) {
+		t.Fatalf("adopted audit after the rename: %v", got)
+	}
+	// The adopted application is now the one its connections use.
+	if code, _, raw := r.settingsCall("DELETE", "/api/v1/bank-applications/orphan", "", appVersion(orphan), r.root()); code != 409 {
+		t.Errorf("delete of an application with connections: %d %s", code, raw)
 	}
 }
 

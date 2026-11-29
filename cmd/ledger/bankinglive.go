@@ -83,6 +83,9 @@ func (b *bankingLive) Providers() map[string]banking.Provider { return *b.provs.
 // address are sensitive, so the log names only the keys that changed. The
 // returned function removes the subscription.
 func bindBanking(svc *settings.Service, b *bankingLive, sched *bankimport.Scheduler, log *slog.Logger) (cancel func()) {
+	// The scheduler is attached now, not at the first banking write: a change
+	// to a stored bank application reaches it through Reload at any time.
+	b.SetScheduler(sched)
 	return svc.Subscribe(func(ctx context.Context, snap *settings.Snapshot) error {
 		next := snap.Config().Banking
 		sched.Configure(bankimport.Live{Interval: next.Refresh.Interval, MaxBackoff: next.Refresh.MaxBackoff, StaleAfter: next.StaleAfter})
@@ -90,7 +93,6 @@ func bindBanking(svc *settings.Service, b *bankingLive, sched *bankimport.Schedu
 		var rebuildErr error
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		b.sched = sched
 		// A failed rebuild stays failed: the next write retries, whatever it
 		// changed, until the adapters are built (ADR-0066 point 17). The
 		// shared base_url reaches every application without an address of its
@@ -104,6 +106,17 @@ func bindBanking(svc *settings.Service, b *bankingLive, sched *bankimport.Schedu
 			"consent_ttl", next.ConsentTTL.String(), "stale_after", next.StaleAfter.String())
 		return rebuildErr
 	}, "banking")
+}
+
+// SetScheduler attaches the scheduler every rebuilt adapter set is handed to,
+// and gives it the adapters in force now.
+func (b *bankingLive) SetScheduler(s *bankimport.Scheduler) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.sched = s
+	if s != nil {
+		s.SetProviders(*b.provs.Load())
+	}
 }
 
 // SetApps connects the stored bank applications (task S7): the adapters are

@@ -73,6 +73,10 @@ const (
 	BankApplicationCreated Action = "bank_application.created"
 	BankApplicationUpdated Action = "bank_application.updated"
 	BankApplicationDeleted Action = "bank_application.deleted"
+	// BankApplicationAdopted: a created or renamed application took a name
+	// that bank connections already record (details: name, mode, environment,
+	// connections: the count). Same rule: never a value.
+	BankApplicationAdopted Action = "bank_application.adopted"
 
 	// Payment matches (X1, ADR-0035). The target is the match. Details:
 	// occurrence_id, transaction_id, origin, from (the state before; none
@@ -299,6 +303,7 @@ var Definitions = map[Action][]Field{
 	BankApplicationCreated: {f("name"), f("mode", "app", "developer"), f("environment", "production", "sandbox")},
 	BankApplicationUpdated: {f("name"), f("mode", "app", "developer"), f("fields"), f("previous_name")},
 	BankApplicationDeleted: {f("name"), f("mode", "app", "developer")},
+	BankApplicationAdopted: {f("name"), f("mode", "app", "developer"), f("environment", "production", "sandbox"), f("connections")},
 
 	CommitmentCreated: {f("kind"), f("currency")},
 	CommitmentUpdated: {f("fields")},

@@ -104,7 +104,11 @@ records. The ULID `id` is a read-only member. CLI: `ledger bank applications`, `
   working. If the whole rebuild fails (the configured applications cannot be built, or the stored ones cannot be read) no adapter is kept,
   as for the banking group, and the failure is sticky: the next write to an application or the banking group retries. Nothing
   logs or audits an address or a key; the log names the application and the code.
-- **Audit.** `bank_application.created`, `.updated` (the field names, and the former name on a rename) and `.deleted`, with
+- **Names connections already record.** Creating an application, or renaming one, to a name that `bank_connections` already record
+  (for example after an application left the configuration) adopts those connections only when the application's mode and
+  environment equal what they recorded (connections record no application id); the commit also writes `bank_application.adopted`
+  with the number of connections. Otherwise it is 409 `bank_application_name_in_use` and nothing is written.
+- **Audit.** `bank_application.created`, `.updated` (the field names, and the former name on a rename), `.adopted` and `.deleted`, with
   `integration_secret.set` and `.cleared` for the key. Details carry names, never values.
 
 ## The reporting zone and currency
