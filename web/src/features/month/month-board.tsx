@@ -469,7 +469,7 @@ function OccurrenceRow({
             size="sm"
             className="ml-auto h-auto min-h-8 whitespace-normal py-1 text-foreground underline underline-offset-4"
             onClick={() => onPlan(i)}
-            aria-label={`${i.deferral ? 'Manage the plan for' : 'Plan a later date for'} ${i.commitment_name || i.commitment_id}, due ${i.due_date}`}
+            aria-label={`${i.deferral ? 'Manage plan for' : 'Plan a later date for'} ${i.commitment_name || i.commitment_id}, due ${i.due_date}`}
           >
             {i.deferral ? 'Manage plan' : 'Plan a later date'}
           </Button>

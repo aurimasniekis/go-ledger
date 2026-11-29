@@ -156,7 +156,7 @@ describe('A plan on the month view', () => {
 describe('Changing and undoing a plan', () => {
   const manage = async () => {
     open()
-    await userEvent.click(await screen.findByRole('button', { name: /Manage the plan for Rent a/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /Manage plan for Rent a/ }))
     return screen.getByRole('heading', { name: 'Plan for Rent a' }).closest('section')!
   }
 

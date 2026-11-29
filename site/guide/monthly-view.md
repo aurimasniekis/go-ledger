@@ -2,11 +2,11 @@
 
 The monthly view is the main screen: a month of your commitments, each occurrence as **paid**, **upcoming**, **due today**, **partly paid**, **overdue** or **deferred**.
 
-<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid by a manual payment and two marked Upcoming, with totals per currency" caption="Next month with synthetic data: a domain renewal recorded as paid by hand, and two upcoming occurrences. Totals are per currency and state that they are not a forecast." />
+<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid by a manual payment, two marked Upcoming and a carried-in occurrence marked Overdue with a plan, with totals per currency" caption="Next month with synthetic data: a domain renewal recorded as paid by hand, two upcoming occurrences, and, under Carried in from earlier months, a hosting payment that is still overdue and planned for this month. Totals are per currency and state that they are not a forecast." />
 
 A past month, where one rent payment was matched to an imported bank payment and confirmed automatically:
 
-<Shot name="month-past" alt="The monthly view for the previous month: the rent occurrence marked Paid with a bank match, and one Server hosting occurrence marked Not recorded" caption="The previous month: the rent was matched to a bank payment. An occurrence that fell due before its commitment was recorded shows as Not recorded." />
+<Shot name="month-past" alt="The monthly view for the previous month: the rent occurrence marked Paid with a bank match, an Overdue Server hosting occurrence with a deferral plan, and an Overdue insurance premium" caption="The previous month: the rent was matched to a bank payment, the hosting is overdue with a plan for a later date (still owed from its original due date), and the insurance premium is plainly overdue. An occurrence that fell due before its commitment was recorded would show as Not recorded instead." />
 
 - **Every status has an icon and a text label**, never colour alone.
 - **Totals stay in one currency.** Where a total spans currencies, Ledger converts only with an explicit policy and shows the rate, its date and its age on the converted figure. A currency without an acceptable rate is excluded and listed, never silently mixed in.
