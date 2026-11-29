@@ -374,6 +374,9 @@ Choices of the S5 implementation (the `auth` and `oidc` groups live, point 19a) 
   the old client before a credential write and finished after it is earlier than the stamp and is no proof. Equal
   timestamps are not "later" (tested for a session and a token), and `DELETE /settings/oidc` moves the stamp (tested).
   The guard's refusal names `auth.password.enabled` once; further problems with the same field extend its message.
+  Audit events (`auth.reauthenticated`, `auth.reauthentication_failed`) keep the completion time so the log stays in
+  order; only the session's `authenticated_at` takes the flow's start. A `reauth_window` shorter than a flow therefore
+  means the next sensitive write asks again.
 - **Open question (for the operator).** None remains for tokens: they are judged by the owner's link and latest OIDC
   authentication.
 

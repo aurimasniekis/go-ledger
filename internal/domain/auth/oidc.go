@@ -418,14 +418,18 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p authz.Principal, system bool
 // authentication is recorded at that time, not at completion: a flow that began
 // on the client before a credential change and finished after it must not count
 // as proof that the changed credentials work (ADR-0066 point 19a). A zero or
-// future started means the current time.
+// future started means the current time. Audit events keep the completion
+// time.
 func (s *Service) ReauthenticateOIDC(ctx context.Context, userID, sessionID string, id OIDCIdentity, started time.Time) (time.Time, error) {
 	if !s.conf().OIDC.Enabled {
 		return time.Time{}, ErrOIDCNotConfigured
 	}
+	// now stamps the audit events (they happen at completion, keeping the
+	// log's order); authAt is what the session records as its authentication.
 	now := s.now().UTC()
+	authAt := now
 	if started = started.UTC(); !started.IsZero() && started.Before(now) {
-		now = started
+		authAt = started
 	}
 	actor := audit.Actor{Kind: audit.ActorUser, UserID: userID}
 	ev := func(a audit.Action, d map[string]string) audit.Event {
@@ -444,11 +448,11 @@ func (s *Service) ReauthenticateOIDC(ctx context.Context, userID, sessionID stri
 	if err := s.sessionOf(ctx, userID, sessionID); err != nil {
 		return time.Time{}, err
 	}
-	err = s.store.MarkAuthenticated(ctx, sessionID, now, SessionMethodOIDC, ev(audit.Reauthenticated, map[string]string{"method": "oidc"}))
+	err = s.store.MarkAuthenticated(ctx, sessionID, authAt, SessionMethodOIDC, ev(audit.Reauthenticated, map[string]string{"method": "oidc"}))
 	if errors.Is(err, resource.ErrNotFound) {
 		return time.Time{}, ErrInvalidSession
 	}
-	return now, err
+	return authAt, err
 }
 
 // IssueRecoverySignIn creates a one-time sign-in for userID, valid for ttl
