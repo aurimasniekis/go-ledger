@@ -7,6 +7,9 @@ FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c
 ARG TARGETPLATFORM
 COPY ${TARGETPLATFORM}/ledger /usr/local/bin/ledger
 
+# The licence, NOTICE and third-party licence texts travel with the redistributed binary (ADR-0003). No RUN is needed.
+COPY LICENSE NOTICE THIRD_PARTY_LICENSES.md /usr/share/doc/ledger/
+
 # The database directory must be writable by the non-root user. Mount a volume here to keep data across restarts.
 # The timezone is not set here: the first start needs LEDGER_REPORTING_TIMEZONE (an IANA name such as Europe/Vilnius).
 COPY --chown=65532:65532 docker/data/ /data/

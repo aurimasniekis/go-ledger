@@ -44,10 +44,10 @@ build: ## build every package and bin/ledger with the version from git, pure Go 
 config-examples: ## regenerate config.example.yaml and .env.example from the config definition
 	$(GO) test ./internal/config -run TestExamplesInSync -update
 
-licences: ## regenerate docs/licences.md, NOTICE and THIRD_PARTY_LICENSES.md (needs web/node_modules; TF_DIR and TF_SOURCE add the provider report)
+licences: ## regenerate docs/licences.md, NOTICE and THIRD_PARTY_LICENSES.md (needs web/node_modules; TF_DIR and TF_SOURCE refresh the provider inventory, otherwise the committed one is kept)
 	node scripts/licences/generate.mjs $(if $(TF_DIR),--tf-dir "$(TF_DIR)" --tf-source "$(TF_SOURCE)")
 
-licences-test: ## offline tests of the licence generator helpers
+licences-test: ## offline tests of the licence generator helpers, plus drift of THIRD_PARTY_LICENSES.md from the compiled Go set and production web set
 	node --test scripts/licences/generate.test.mjs
 
 workflow-policy: ## workflow permission policy: the negative fixtures must be rejected, then .github/workflows must pass

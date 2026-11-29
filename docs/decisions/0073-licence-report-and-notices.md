@@ -32,8 +32,12 @@ this audit (OP4). The terraform provider is a separate repository whose licences
 ## Consequences
 
 - Re-run make licences after changing go.mod, go.sum or web/pnpm-lock.yaml and commit the result. make licences-test runs
-  in make check; the generator itself is not run in CI, so drift is caught by review, not by the gate.
-- The Docker image is not changed: its Dockerfile copies only the binary, so ADR-0003's requirement for images is open
-  for the release owner.
-- The web bundle was not built or inspected by this audit; the production set comes from the lockfile.
+  in make check and includes a drift test: THIRD_PARTY_LICENSES.md must list exactly the compiled Go modules (union over
+  the release targets, CGO_ENABLED=0) and the production web packages plus the bundled build output allowlist, so a
+  dependency bump that changes either set fails the gate until the files are regenerated. The generated files carry no
+  date, so a re-run with unchanged inputs is byte-identical. Without --tf-dir the committed provider inventory is kept.
+- The Docker image carries LICENSE, NOTICE and THIRD_PARTY_LICENSES.md under /usr/share/doc/ledger/ (Dockerfile COPY;
+  dockers_v2.extra_files in .goreleaser.yaml), as ADR-0003 requires.
+- The web bundle was not built or inspected by this audit; the production set comes from the lockfile plus a small
+  allowlist of build tools whose code lands in the bundle (tailwindcss, vite, rolldown).
 - Licence classification is by text patterns, not an SPDX scanner; unknown licences are reported as UNKNOWN.

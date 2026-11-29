@@ -76,6 +76,9 @@ dockers_v2:
     # Files the Dockerfile copies from the repository (the build context holds only the binaries and this file).
     extra_files:
       - docker/data/.gitkeep
+      - LICENSE
+      - NOTICE
+      - THIRD_PARTY_LICENSES.md
     platforms: [linux/amd64, linux/arm64]
     labels:
       org.opencontainers.image.source: "https://github.com/aurimasniekis/go-ledger"
