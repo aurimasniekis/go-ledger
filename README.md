@@ -2,7 +2,7 @@
 
 Ledger is a personal finance application for one technically comfortable person running it on their own machine. It is written in Go, with SQLite for storage and a React and TypeScript web UI embedded in the same binary, so one process serves the API and the UI.
 
-Ledger's main view is a monthly picture of recurring commitments (services, servers, domains, subscriptions and debt repayments). For each one it shows what is paid, upcoming, overdue and still outstanding, next to the bank balances. Bank accounts, balances and transactions are imported through a pluggable provider; Enable Banking is the first one.
+Ledger's main view is a monthly picture of recurring commitments (services, servers, domains, subscriptions and debt repayments). For each one it shows what is paid, upcoming and overdue; the outlook compares what is still due with the bank balances. Bank accounts, balances and transactions are imported through a pluggable provider; Enable Banking is the first one.
 
 ## What the balance comparison means
 
@@ -17,27 +17,30 @@ It is **never** a guarantee of money that is safe to spend. Balances can be stal
 | Monthly view and outlook | Paid, upcoming and overdue commitments per month; an outlook of balances against what is still due, with currency and freshness on every figure | [docs/operations.md](docs/operations.md) |
 | Commitments | Recurring commitments with occurrences, categories, labels, buckets, a leeway for late payment, and deferral plans with adjustments | [ADR index](docs/decisions/README.md) |
 | Bank import | Accounts, balances and transactions from Enable Banking in either of its two modes (see [below](#connect-a-bank)); provider identifiers and source amounts are kept as received, imports are idempotent | [docs/enable-banking.md](docs/enable-banking.md) |
-| Payment matching | Safeguarded automatic confirmation, suggestions, manual matches and manual payments, corrections, reversal, unconfirm. Bank facts and your corrections are stored separately | [docs/rules.md](docs/rules.md) |
+| Payment matching | Safeguarded automatic confirmation, suggestions, manual matches and manual payments, corrections, reversal, unconfirm. Bank facts and your corrections are stored separately | [docs/rules.md](docs/rules.md), [ADR-0039](docs/decisions/0039-automatic-payment-matching.md) |
 | Merchants and organisation | Merchants and aliases, with optional enrichment | [docs/settings.md](docs/settings.md) |
 | Currency rates | Locally cached rates (optional, from Frankfurter); converted figures show the rate, its date and age, and a currency without an acceptable rate is excluded and listed | [docs/operations.md](docs/operations.md) |
-| Decision providers (optional) | Optional model assist that can only suggest a match, never confirm one; off by default | [docs/typesafe.md](docs/typesafe.md), [docs/settings.md](docs/settings.md) |
+| Decision providers (optional) | Optional model assist through four adapters (OpenAI, OpenRouter, Anthropic, TypeSafe); off by default. It only suggests payment matches and never confirms one. Categorisation can auto-apply if you opt in (reversible, with a 0.90 confidence floor) | [ADR-0060](docs/decisions/0060-decision-provider-layer.md), [docs/settings.md](docs/settings.md), [docs/typesafe.md](docs/typesafe.md) |
 | Sign-in | Password with optional TOTP and recovery codes, optional single sign-on with one OpenID Connect provider, sessions, break-glass recovery | [docs/auth.md](docs/auth.md), [docs/oidc.md](docs/oidc.md) |
 | API tokens | Grant-scoped bearer tokens, shown once and stored hashed | [docs/auth.md](docs/auth.md) |
 | Management API | Versioned REST API for every configurable object, structured errors, pagination, filtering, served OpenAPI | [OpenAPI](#management-api-and-openapi) |
 | Terraform provider | Manages Ledger configuration as code; separate repository | [terraform-provider-ledger](https://github.com/aurimasniekis/terraform-provider-ledger) |
 | MCP server | Model Context Protocol over HTTP and stdio, with the Management API's permissions | [docs/mcp.md](docs/mcp.md) |
 | Pulse events (optional) | Events published through a transactional outbox; off by default | [docs/events.md](docs/events.md) |
+| Users, roles and audit | Administrator and read-only roles; an audit log of changes | [docs/auth.md](docs/auth.md) |
+| Accounts and transactions | Screens for imported accounts, balances and transactions; `ledger purge connection` explicitly removes one connection's bank facts | [docs/backup-restore.md](docs/backup-restore.md) |
+| Alerts and settings | In-app alerts (optional Pulse channel); `ledger settings` CLI for runtime settings | [docs/settings.md](docs/settings.md) |
 | Operations | Metrics, health and readiness, alerts, backup and restore, structured logs | [docs/operations.md](docs/operations.md), [docs/backup-restore.md](docs/backup-restore.md) |
 
 Optional integrations (rates, decision providers, enrichment, OIDC, Pulse) are all off until you enable them. When a provider is unreachable, Ledger keeps working from what it has stored and shows the data as stale, disconnected or failed.
 
 ## Install
 
-Ledger v0.1.0 is the first release. Release steps and what a release contains are in [docs/release.md](docs/release.md).
+Ledger v0.1.0 is the first release and is not published yet. Until it is, **building from source is the only working path**: the archives and the container image below appear only with the published release. They have not been produced end to end (the release snapshot, `make release-dry-run`, was not exercised). Release steps and what a release contains are in [docs/release.md](docs/release.md).
 
 ### Release archives
 
-Each release provides `.tar.gz` archives for linux amd64, linux arm64 and darwin arm64 (pure Go, web UI embedded), a `checksums.txt` file (SHA-256) and SBOMs. Download the archive and `checksums.txt` from the GitHub release, then:
+Each published release will provide `.tar.gz` archives for linux amd64, linux arm64 and darwin arm64 (pure Go, web UI embedded), a `checksums.txt` file (SHA-256) and SBOMs. Download the archive and `checksums.txt` from the GitHub release, then:
 
 ```sh
 sha256sum --check --ignore-missing checksums.txt
@@ -48,6 +51,7 @@ tar -xzf <archive>.tar.gz
 ### Container image
 
 ```sh
+# once the image is published:
 docker pull docker.io/aurimasniekis/ledger:<version>
 ```
 
@@ -67,7 +71,7 @@ bin/ledger version
 
 ## Quick start
 
-The commands below use `ledger` for the binary you installed (`bin/ledger` when built from source). `ledger help` lists every command, and `ledger serve --help` every setting.
+The commands below use `ledger` for the binary you installed (`bin/ledger` when built from source). `ledger help` lists the commands (it omits `config schema`, which is documented below), and `ledger serve --help` every setting.
 
 **1. Configuration.** Precedence, highest first: flags, environment variables (the real environment, then `.env`), the YAML file, values stored through the Management API (runtime settings only), then defaults. Secrets are only accepted from the environment or from files. A key-encryption key is required; set the reporting time zone explicitly too (otherwise the host's IANA zone is captured on first start, and startup is refused if the host has none).
 
@@ -200,16 +204,19 @@ For UI work, `cd web && pnpm dev` runs Vite and proxies `/api` to a Ledger on `1
 
 ## Status and known limitations
 
-Version 0.1.0 is the first release; the initial build is complete. [docs/verification-report.md](docs/verification-report.md) lists what was verified and what was not. Notably:
+Version 0.1.0 is the first release; the specified capabilities are implemented as specified, with the open items below. [docs/verification-report.md](docs/verification-report.md) lists what was verified and what was not. Notably:
 
+- The presets named in the original brief were available as titles only. Whether the build meets their original texts is unknown.
+- Enable Banking's Terms of Service "Restriction of Use" section was not read, so the limits on developer-mode use are unconfirmed.
 - Enable Banking and the optional decision providers have been exercised only with fixtures and test doubles, never against live services.
 - The manual keyboard and screen-reader accessibility pass has not been done; only automated checks (axe-core, responsive runs) have run.
 - Matching safeguards are safeguards, not proof of payment. Rules and model output only suggest. Duplicate payments are not detected beyond the ambiguity and overpayment checks, and reversal and split transactions have no model beyond one-to-one automatic matching.
 - OIDC supports one provider, has no provider logout or claim-to-role mapping, and was tested only against a fake provider.
+- Anyone who knows a username can trigger that account's sign-in lockout. The Terraform provider keeps a generated API token in state. Anyone who can push a `v*` tag starts the release workflow; there is no approval gate.
 - Token rotation is manual, and the host command cannot list or revoke tokens.
 - The management listener is unauthenticated by design (see [Security notes](#security-notes)).
 - Several limits and defaults (refresh cooldown, staleness thresholds, caps) are proposals, not measured values.
-- Publishing the container image, signed releases and the Terraform Registry listing are operator steps that are not done by the build itself.
+- Publishing the container image, signed releases and the Terraform Registry listing are operator steps. They were not done, and the release snapshot was not exercised.
 
 ## Licence
 
