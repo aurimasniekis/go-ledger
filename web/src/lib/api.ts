@@ -15,6 +15,8 @@ export interface ErrorBody {
   errors?: FieldDetail[]
   request_id: string
   reconciliation?: { current_version: number; current?: unknown }
+  /** On 409 reclassification_required (ADR-0066 point 6a): the zone in force and the zone the write would give. */
+  reclassification?: { key: string; current: string; resulting: string }
 }
 
 /** The request never reached the server (offline, refused, DNS). Any other thrown error is a defect, not a connection problem. */
@@ -36,6 +38,8 @@ export class ApiError extends Error {
   readonly retryAfter?: number
   /** On a version conflict (409 version_conflict): the server's current version, and its current state when sent. */
   readonly reconciliation?: ErrorBody['reconciliation']
+  /** On 409 reclassification_required: the zones named by the server (IANA names, never other values). */
+  readonly reclassification?: ErrorBody['reclassification']
 
   constructor(status: number, body: Partial<ErrorBody>, retryAfter?: number) {
     super(body.message ?? `request failed with status ${status}`)
@@ -47,6 +51,7 @@ export class ApiError extends Error {
     this.requestId = body.request_id
     this.retryAfter = retryAfter
     this.reconciliation = body.reconciliation
+    this.reclassification = body.reclassification
   }
 }
 

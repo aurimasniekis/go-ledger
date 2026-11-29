@@ -403,3 +403,30 @@ The environment is still the break-glass path for any single setting: a key set 
   pins it. A stored key that does not open with the configured key-encryption key leaves the remote source off at startup
   (with a warning naming the key and the recovery) and fails the apply of a write that would need it; the source is never
   started without the key the person set.
+
+## The settings screens (web UI)
+
+Administrators with `settings:read` or `integrations:read` see **Settings** under Administration (`/admin/settings`). It lists the
+groups the caller can read, then one screen per group (`/admin/settings/{group}`) for `reporting`, `banking`, `rates`,
+`merchant_enrichment`, `pulse`, `mcp` and `logging`, and a read-only `/admin/settings/deployment` view. The authentication, single
+sign-on and alert groups are not part of these screens.
+
+- Every member shows its **source** (default, stored here, captured at first start, flag, environment, `.env` file, YAML file or secret
+  file). A pinned member is disabled and says which layer pins it; the person changes it there and restarts.
+- A save sends only the changed members as a merge patch with the version it read. While it is sent the screen says **Not saved yet**;
+  a refusal or lost connection says **Not saved**, keeps the edit and shows the server's field errors; a version conflict loads the latest
+  values, keeps the edit and asks for a new save. Clearing a text field removes the value stored here (a value that is not stored here
+  cannot be cleared). Results are announced to screen readers.
+- The group's **apply state** is always visible: applied, **Not applied** (with the stable error code: the value is stored but the
+  component could not use it) or restart required.
+- **Secrets** are write-only: the screen shows set or not set, the source, when it was written and an **Unreadable** state with the way
+  to repair it; set, replace and clear go through a dialog or a confirmation, and the value is never shown, cached or announced.
+- A change of the **reporting zone** always asks for an explicit reclassification confirmation first (and again if the server asks).
+- Sensitive writes ask for a password again through the usual re-authentication prompt.
+- A member stored through the API shows "Clear to fall back to configuration or the default"; after a save that cleared it the status says
+  which source it now comes from. Clearing a value that is not stored here is refused on the screen, naming its source. A **boolean**
+  stored through the API has no cleared state (a checkbox is only on or off): it is un-stored only by a **group reset**, which also removes the
+  other stored values and secrets of the group.
+- Clear secret and reset, like any save, send the version the screen read. On a version conflict the latest values are loaded, the dialog
+  stays open saying so, and the retry sends the current version. When a dialog closes, focus moves to the secret's Set button, the page heading
+  or the save status, never to the page body.
