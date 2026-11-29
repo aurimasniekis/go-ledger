@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Fixed
+
+- Merchant, rule, decision-settings, monthly and commitments screens no longer scroll sideways at 320 px with 200% text, including with wider system fonts; form hints break long tokens ([ADR-0085](docs/decisions/0085-layout-under-wider-fonts.md)).
+
 ## [0.1.0] - 2026-11-29
 
 First release: the initial build. Design decisions are in [docs/decisions](docs/decisions/README.md); what was and was not verified is in [docs/verification-report.md](docs/verification-report.md). The Terraform provider is released from its own repository.
