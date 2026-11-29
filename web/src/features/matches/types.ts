@@ -93,4 +93,16 @@ export interface MatchingRunResult {
   suggested: number
   dropped: number
   skipped: number
+  /** True when the matching rules were not all evaluated in this run (ADR-0072, X2d). */
+  rules_incomplete: boolean
+  rules_incomplete_reasons: RulesIncompleteReason[]
+}
+
+export type RulesIncompleteReason = 'evaluation_budget' | 'time_limit' | 'cancelled' | 'evaluation_errors' | 'rules_skipped'
+
+/** GET /payment-matching/runs/latest: ran is false before the first run since the server started (unknown, not complete). */
+export interface LatestMatchingRun {
+  ran: boolean
+  at: string | null
+  run: MatchingRunResult | null
 }

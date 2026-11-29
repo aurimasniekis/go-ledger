@@ -3292,6 +3292,33 @@ paths:
                 $ref: "#/components/schemas/PaymentMatchingRun"
         default:
           $ref: "#/components/responses/Error"
+  /payment-matching/runs/latest:
+    get:
+      operationId: getLatestPaymentMatchingRun
+      x-ledger-access: commitments:read
+      summary: The outcome of the latest payment-matching run
+      description: |
+        What the latest finished matching run did, including whether it
+        evaluated every matching rule (X2d, ADR-0072). A run stops
+        evaluating rules at 100 000 evaluations or after 10 seconds, and
+        then nothing is confirmed for the pairs the rules could not judge:
+        they stay suggestions marked rules_incomplete. The run's
+        rules_incomplete and rules_incomplete_reasons say so, so the state is
+        never silent.
+
+        The state is kept in memory: before the first run since the server
+        started, ran is false and at and run are null. That means unknown,
+        not complete. Runs follow every bank refresh that stored something.
+      tags: [payment-matches]
+      responses:
+        "200":
+          description: The latest run, or ran false when none has finished since the server started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMatchingLatestRun"
+        default:
+          $ref: "#/components/responses/Error"
   /merchants/sources:
     get:
       operationId: listMerchantSources
@@ -7330,8 +7357,23 @@ components:
       type: object
       description: The counts of one automatic payment-matching run (ADR-0039).
       additionalProperties: false
-      required: [candidates, confirmed, suggested, dropped, skipped]
+      required: [candidates, confirmed, suggested, dropped, skipped, rules_incomplete, rules_incomplete_reasons]
       properties:
+        rules_incomplete:
+          type: boolean
+          description: |
+            True when the matching rules were not all evaluated in this run: nothing was confirmed for the pairs they
+            could not judge and their suggestions are marked rules_incomplete (ADR-0072).
+        rules_incomplete_reasons:
+          type: array
+          description: Why, empty when rules_incomplete is false.
+          items:
+            type: string
+            enum: [evaluation_budget, time_limit, cancelled, evaluation_errors, rules_skipped]
+            description: |
+              evaluation_budget: the run reached 100 000 rule evaluations. time_limit: it spent 10 seconds evaluating
+              rules. cancelled: the run's context ended. evaluation_errors: a rule failed on some pair (it counts as
+              no match). rules_skipped: an active rule could not be loaded or compiled.
         candidates:
           type: integer
           minimum: 0
@@ -7352,6 +7394,23 @@ components:
           type: integer
           minimum: 0
           description: Actions the match store refused (its guards, or a person changed the data meanwhile); the next run decides again.
+    PaymentMatchingLatestRun:
+      type: object
+      description: The latest finished payment-matching run since the server started (X2d).
+      additionalProperties: false
+      required: [ran, at, run]
+      properties:
+        ran:
+          type: boolean
+          description: False before the first run since the server started; the state is then unknown.
+        at:
+          type: [string, "null"]
+          format: date-time
+          description: When the run finished (UTC); null when ran is false.
+        run:
+          oneOf:
+            - $ref: "#/components/schemas/PaymentMatchingRun"
+            - type: "null"
     YearMonth:
       type: string
       pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'

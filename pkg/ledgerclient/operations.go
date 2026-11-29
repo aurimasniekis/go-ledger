@@ -50,6 +50,7 @@ var (
 	opCorrectMatch   = operation{ID: "correctPaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/correct"}
 	opReverseMatch   = operation{ID: "reversePaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/reverse"}
 	opRunMatching    = operation{ID: "runPaymentMatching", Method: http.MethodPost, Path: "/payment-matching/runs"}
+	opLatestMatching = operation{ID: "getLatestPaymentMatchingRun", Method: http.MethodGet, Path: "/payment-matching/runs/latest"}
 
 	opListDeferrals        = operation{ID: "listDeferralPlans", Method: http.MethodGet, Path: "/deferral-plans", Query: []string{"limit", "cursor", "occurrence_id", "commitment_id", "state", "planned_month"}}
 	opCreateDeferral       = operation{ID: "createDeferralPlan", Method: http.MethodPost, Path: "/deferral-plans"}
@@ -184,6 +185,7 @@ var operations = []operation{
 	opSetOverride, opUndoOverride,
 	opListMatches, opCreateMatch, opGetMatch, opConfirmMatch, opRejectMatch, opUnmatchMatch, opCorrectMatch, opReverseMatch, opUnconfirmMatch, opReplaceMatch,
 	opRunMatching,
+	opLatestMatching,
 	opListDeferrals, opCreateDeferral, opGetDeferral, opReviseDeferral, opUndoDeferral, opDeferralHistory, opAddDeferralAdjust, opRemoveDeferralAdjust, opMarkAdjustmentPaid, opUnmarkAdjustmentPaid,
 	opListBankApps, opCreateBankApp, opGetBankApp, opUpdateBankApp, opDeleteBankApp, opListBankInstitutions, opListBankConns, opStartBankConn, opGetBankConn, opReconnectBankConn, opRefreshBankConn, opDisconnectBankConn,
 	opListRates, opRatesStatus, opRefreshRates,

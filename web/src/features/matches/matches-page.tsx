@@ -15,6 +15,7 @@ import { matchAction, matchesKey, runMatching } from './api'
 import { ReplacedNotice } from './replace-manual'
 import { describeAction, MatchCard, OFFLINE_NOTE_ID, subjectText, type Subject } from './match-card'
 import { ClosedList } from './closed-list'
+import { RulesIncompleteNote, RulesRunState } from './rules-run-state'
 import type { MatchAction, MatchingRunResult, PaymentMatch } from './types'
 
 type View = 'suggested' | 'confirmed' | 'closed'
@@ -139,6 +140,7 @@ function RunMatching({ offline }: { offline?: boolean }) {
           Looked at {result.candidates} candidate pairs: {result.confirmed} confirmed automatically, {result.suggested} new suggestions, {result.dropped} stale suggestions dropped, {result.skipped} skipped.
         </p>
       )}
+      {result && <RulesIncompleteNote run={result} />}
       {save.phase === 'failed' && (
         <p role="alert" className="text-sm">
           <StatusBadge status="save_failed" label="Matching did not run" /> {save.error?.message} Nothing was changed.{' '}
@@ -193,6 +195,7 @@ export function MatchesPage() {
         </div>
         {state !== 'closed' && <RunMatching offline={offline} />}
       </div>
+      {state === 'suggested' && <RulesRunState />}
       {state !== 'closed' && orgFilters.control}
       {state !== 'closed' && orgFilters.active && (
         <p role="status" data-testid="matches-filter-note" className="text-sm text-muted-foreground">

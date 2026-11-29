@@ -347,6 +347,21 @@ type PaymentMatchingRun struct {
 	Dropped int `json:"dropped"`
 	// Skipped counts actions the server's guards refused.
 	Skipped int `json:"skipped"`
+	// RulesIncomplete is true when the matching rules were not all evaluated:
+	// nothing was confirmed for the pairs they could not judge.
+	RulesIncomplete bool `json:"rules_incomplete"`
+	// RulesIncompleteReasons says why: evaluation_budget, time_limit,
+	// cancelled, evaluation_errors or rules_skipped. Empty when complete.
+	RulesIncompleteReasons []string `json:"rules_incomplete_reasons"`
+}
+
+// PaymentMatchingLatestRun is the latest finished matching run since the
+// server started. Ran is false before the first one: unknown, not complete.
+type PaymentMatchingLatestRun struct {
+	Ran bool `json:"ran"`
+	// At is when the run finished (RFC 3339, UTC); nil when Ran is false.
+	At  *string             `json:"at"`
+	Run *PaymentMatchingRun `json:"run"`
 }
 
 // NewPaymentMatch is the body of CreatePaymentMatch: the user's confirmed

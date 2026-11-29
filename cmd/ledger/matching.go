@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/automatch"
@@ -29,7 +31,10 @@ func matchingRun(m *mgmt, _ context.Context, args []string) int {
 		}
 		return m.emit(r, func(w io.Writer) {
 			kv(w, "candidates", strconv.Itoa(r.Candidates), "confirmed", strconv.Itoa(r.Confirmed), "suggested", strconv.Itoa(r.Suggested),
-				"dropped", strconv.Itoa(r.Dropped), "skipped", strconv.Itoa(r.Skipped))
+				"dropped", strconv.Itoa(r.Dropped), "skipped", strconv.Itoa(r.Skipped), "rules_incomplete", strconv.FormatBool(r.RulesIncomplete))
+			if r.RulesIncomplete {
+				_, _ = fmt.Fprintf(w, "warning: matching rules were not all evaluated (%s); nothing was confirmed for the pairs they could not judge\n", strings.Join(r.RulesIncompleteReasons, ", "))
+			}
 		})
 	})
 }

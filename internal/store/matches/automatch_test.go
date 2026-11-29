@@ -3,6 +3,7 @@ package matches_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -94,7 +95,7 @@ func TestAutomaticMatchingOnImportedData(t *testing.T) {
 	e := f.matcher()
 
 	res := f.run(e)
-	if res != (automatch.Result{Candidates: 5, Confirmed: 1, Suggested: 4}) {
+	if !reflect.DeepEqual(counts(res), automatch.Result{Candidates: 5, Confirmed: 1, Suggested: 4}) {
 		t.Fatalf("first run: %+v", res)
 	}
 	// Exact match: confirmed by the system as auto_rule, paying the
@@ -251,7 +252,7 @@ func TestEngineDropsOnlyItsOwnStaleSuggestions(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := f.run(e)
-	if res != (automatch.Result{Dropped: 1}) {
+	if !reflect.DeepEqual(counts(res), automatch.Result{Dropped: 1}) {
 		t.Fatalf("run: %+v", res)
 	}
 	cs = f.matchesOf(coffee)
@@ -554,7 +555,7 @@ func TestUndoDropsPlannedWindowSuggestion(t *testing.T) {
 		t.Fatalf("without a plan: %+v", res)
 	}
 	plan := f.planFor(rent, "2026-10-12")
-	if res := f.run(e); res != (automatch.Result{Candidates: 1, Suggested: 1}) {
+	if res := f.run(e); !reflect.DeepEqual(counts(res), automatch.Result{Candidates: 1, Suggested: 1}) {
 		t.Fatalf("with the plan: %+v", res)
 	}
 	if got := f.matchesOf(rent); states(got) != "auto_rule/suggested" || got[0].Reason == nil || !strings.Contains(*got[0].Reason, "pending") {
@@ -579,4 +580,14 @@ func TestUndoDropsPlannedWindowSuggestion(t *testing.T) {
 		Amount: money.MustParse("800.00", "EUR"), Origin: matches.OriginAutoRule, State: matches.StateConfirmed}); !errors.Is(err, matches.ErrAutoDate) {
 		t.Errorf("store after the undo: %v", err)
 	}
+}
+
+// counts is res without the reasons slice, so a run's counts can be compared
+// with ==; a complete run has no reasons.
+func counts(r automatch.Result) automatch.Result {
+	if r.RulesIncomplete || len(r.RulesIncompleteReasons) != 0 {
+		panic("matching rules were not all evaluated")
+	}
+	r.RulesIncompleteReasons = nil
+	return r
 }

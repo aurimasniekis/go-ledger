@@ -273,6 +273,7 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"MatchEvent", reflect.TypeFor[MatchEvent](), get(ref("PaymentMatch"), "properties", "history", "items").(node), false},
 		{"NewPaymentMatch", reflect.TypeFor[NewPaymentMatch](), body("/payment-matches", "post"), true},
 		{"PaymentMatchingRun", reflect.TypeFor[PaymentMatchingRun](), ref("PaymentMatchingRun"), false},
+		{"PaymentMatchingLatestRun", reflect.TypeFor[PaymentMatchingLatestRun](), ref("PaymentMatchingLatestRun"), false},
 		{"BankApplication", reflect.TypeFor[BankApplication](), ref("BankApplication"), false},
 		{"NewBankApplication", reflect.TypeFor[NewBankApplication](), body("/bank-applications", "post"), true},
 		{"BankCapabilities", reflect.TypeFor[BankCapabilities](), get(ref("BankApplication"), "properties", "capabilities").(node), false},
