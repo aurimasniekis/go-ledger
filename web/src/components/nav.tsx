@@ -182,6 +182,11 @@ export function AccountMenu() {
                 <li><Link to="/rates" className={link}>Exchange rates</Link></li>
               </Group>
             )}
+            {holds(grants, 'connections:read') && (
+              <Group label="Banking">
+                <li><Link to="/admin/bank-applications" className={link}>Bank applications</Link></li>
+              </Group>
+            )}
             {admin.length > 0 && (
               <Group label="Administration">
                 {admin.map((a) => (

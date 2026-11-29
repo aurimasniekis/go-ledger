@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { holds, useMe } from '@/lib/auth'
@@ -37,11 +37,21 @@ export function BankApplicationsPage() {
   const [disabling, setDisabling] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [adopted, setAdopted] = useState<string>()
-  const [problem, setProblem] = useState<string>()
+  const [problem, setProblem] = useState<{ name: string; message: string }>()
   const addRef = useRef<HTMLButtonElement>(null)
   const removed = useRef(false)
+  const disabled = useRef<string>()
 
+  // The server has no per-application count or filter: every page of the connection list is read, and a count is shown only
+  // once the list is complete, so a delete is never allowed or refused on a partial count.
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = conns
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && !conns.isError) void fetchNextPage()
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, conns.isError])
+  const complete = !!conns.data && !hasNextPage
   const count = (name: string) => (conns.data ?? []).filter((c) => c.application === name).length
+  /** The count a rule may rely on: zero is not claimed while the list is partial. */
+  const known = (name: string) => (complete ? count(name) : 0)
   /** The layer that defines a configured slot: the deployment view names it per key (its application id key tells it). */
   const layer = (a: ManagedApplication): string => {
     const key = `banking.enable_banking.${a.mode}.app_id`
@@ -66,11 +76,18 @@ export function BankApplicationsPage() {
       refresh()
       announce(`${s.name} ${s.enabled ? 'enabled' : 'disabled'}.`)
     },
-    onError: (e) => {
-      setProblem(isVersionConflict(e) ? 'This application was changed elsewhere. The latest values have been loaded; try again.' : e.message)
+    onError: (e, a) => {
+      setProblem({ name: a.name, message: isVersionConflict(e) ? 'This application was changed elsewhere. The latest values have been loaded; try again.' : e.message })
       if (isVersionConflict(e)) void qc.invalidateQueries({ queryKey: managedKey })
     },
   })
+  const focusDisabled = (e: Event) => {
+    const name = disabled.current
+    if (!name) return // cancelled or failed: the opener keeps focus
+    disabled.current = undefined
+    e.preventDefault()
+    document.getElementById(`app-${name}-title`)?.focus()
+  }
   const focusTitle = (e: Event) => {
     if (!removed.current) return // cancelled: the opener keeps focus
     removed.current = false
@@ -93,7 +110,6 @@ export function BankApplicationsPage() {
         <p className="text-xs text-muted-foreground">Adding, changing and deleting asks you to confirm it is you again if you have not signed in recently.</p>
       )}
       {adopted && <p role="status" className="rounded-md border border-border bg-surface p-3 text-sm">{adopted}</p>}
-      {problem && <FormError message={problem} />}
       {canWrite && (
         <Button ref={addRef} onClick={() => setDialog({})}>Add an application</Button>
       )}
@@ -105,13 +121,13 @@ export function BankApplicationsPage() {
           return (
             <ul className="grid gap-3" aria-label="Bank applications">
               {items.map((a) => {
-                const n = count(a.name)
+                const n = known(a.name)
                 const stored = a.source === 'api'
                 const titleId = `app-${a.name}-title`
                 return (
                   <li key={a.name} data-application={a.name} aria-labelledby={titleId} className="space-y-3 rounded-md border border-border bg-surface p-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 id={titleId} className="text-lg font-semibold break-all">{a.name}</h2>
+                      <h2 id={titleId} tabIndex={-1} className="text-lg font-semibold break-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{a.name}</h2>
                       <StatusBadge status={a.enabled ? 'fresh' : 'never_fetched'} label={a.enabled ? 'Enabled' : 'Disabled'} />
                       <span className="rounded-md border border-border px-2 py-0.5 text-xs">{a.mode === 'app' ? 'App mode' : 'Developer mode'}</span>
                       <span className="rounded-md border border-border px-2 py-0.5 text-xs">{a.environment === 'sandbox' ? 'Sandbox' : 'Production'}</span>
@@ -123,6 +139,7 @@ export function BankApplicationsPage() {
                         Defined by the {layer(a)} (<Mono>banking.enable_banking.{a.mode}</Mono>). It cannot be changed or deleted here; change it there and restart Ledger.
                       </p>
                     )}
+                    {problem?.name === a.name && <FormError message={problem.message} />}
                     {stored && a.apply_state.state === 'failed' && (
                       <p role="alert" className="rounded-md border border-status-error bg-status-error-bg p-2 text-sm text-status-error">
                         The change is stored but this application is not in force{a.apply_state.code ? <> (<Mono>{a.apply_state.code}</Mono>)</> : null}. Check the values or write the private key again.
@@ -160,13 +177,18 @@ export function BankApplicationsPage() {
                       <dd>{a.account_access === 'all' ? 'Every account you approve at the bank' : 'Only accounts linked to this application at the provider'}</dd>
                       <dt className="text-muted-foreground">Bank connections</dt>
                       <dd>
-                        {conns.data ? (
+                        {complete ? (
                           <>
-                            {n}
-                            {conns.hasNextPage ? ' or more' : ''} {n === 1 ? 'connection uses' : 'connections use'} it
+                            {n} {n === 1 ? 'connection uses' : 'connections use'} it
                           </>
                         ) : conns.isError ? (
-                          'Could not be counted'
+                          conns.data ? (
+                            <>
+                              {count(a.name)} or more connections use it (the list could not be read in full)
+                            </>
+                          ) : (
+                            'Could not be counted'
+                          )
                         ) : (
                           'Counting…'
                         )}
@@ -192,7 +214,7 @@ export function BankApplicationsPage() {
                           size="sm"
                           aria-label={`Delete ${a.name}`}
                           aria-describedby={n > 0 ? `${titleId}-del` : undefined}
-                          disabled={n > 0}
+                          disabled={n > 0 || !complete}
                           onClick={() => setDeleting(a.name)}
                         >
                           Delete
@@ -215,12 +237,12 @@ export function BankApplicationsPage() {
       {dialog && (
         <ApplicationDialog
           app={dialog.edit ? q.data?.find((x) => x.name === dialog.edit) : undefined}
-          countOf={count}
+          countOf={known}
           onClose={() => setDialog(null)}
-          onDone={(saved, adoptedCount) => {
+          onDone={(saved, adoptedCount, renamed) => {
             setDialog(null)
             setProblem(undefined)
-            setAdopted(adoptedCount > 0 ? `${saved.name} was added and now serves ${adoptedCount} existing bank ${adoptedCount === 1 ? 'connection' : 'connections'} that recorded this name.` : undefined)
+            setAdopted(adoptedCount > 0 ? `${saved.name} was ${renamed ? 'renamed' : 'added'} and now serves ${adoptedCount} existing bank ${adoptedCount === 1 ? 'connection' : 'connections'} that recorded this name.` : undefined)
           }}
         />
       )}
@@ -230,11 +252,13 @@ export function BankApplicationsPage() {
         title={`Disable ${disabling ?? 'the application'}?`}
         description="It stays listed, but cannot start a connection or list banks. Its existing connections keep their data and show as disconnected until it is enabled again."
         confirmLabel="Disable application"
+        onCloseAutoFocus={focusDisabled}
         onConfirm={async () => {
           const a = q.data?.find((x) => x.name === disabling)
           if (!a) throw new Error('This application is no longer listed.')
           try {
             const s = await updateApplication(a.name, a.version!, { enabled: false })
+            disabled.current = a.name
             refresh()
             announce(`${s.name} disabled.`)
           } catch (e) {

@@ -59,7 +59,7 @@ export function ApplicationDialog({
   /** How many bank connections record an application name (they pin the name, mode, environment and application id of a stored application). */
   countOf: (name: string) => number
   onClose: () => void
-  onDone: (saved: ManagedApplication, adopted: number) => void
+  onDone: (saved: ManagedApplication, adopted: number, renamed: boolean) => void
 }) {
   const qc = useQueryClient()
   const announce = useAnnounce()
@@ -86,8 +86,12 @@ export function ApplicationDialog({
     onSuccess: (saved) => {
       void qc.invalidateQueries({ queryKey: ['bank-applications'] })
       void qc.invalidateQueries({ queryKey: ['bank-connections'] })
-      announce(app ? `${saved.name} saved.` : `${saved.name} added.`)
-      onDone(saved, app ? 0 : countOf(saved.name))
+      // A new name, by create or rename, may be one that existing connections recorded: they are served by this application now.
+      const renamed = app !== undefined && saved.name !== app.name
+      const adopted = !app || renamed ? countOf(saved.name) : 0
+      const serves = adopted > 0 ? ` It now serves ${adopted} ${adopted === 1 ? 'connection' : 'connections'}.` : ''
+      announce(app ? `${saved.name} saved.${serves}` : `${saved.name} added.${serves}`)
+      onDone(saved, adopted, renamed)
     },
     onError: (e) => {
       if (isVersionConflict(e)) void qc.invalidateQueries({ queryKey: managedKey })

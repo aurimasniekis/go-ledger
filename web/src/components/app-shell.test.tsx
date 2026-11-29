@@ -55,8 +55,10 @@ describe('shell while signed in', () => {
     expect(within(groups[0]!).getAllByRole('link').map((l) => l.textContent)).toEqual(['Security', 'Sessions', 'Your API tokens'])
     expect(groups[1]).toHaveAccessibleName('Reference')
     expect(within(groups[1]!).getAllByRole('link').map((l) => l.textContent)).toEqual(['Exchange rates'])
-    expect(groups[2]).toHaveAccessibleName('Administration')
-    expect(within(groups[2]!).getAllByRole('link').map((l) => l.textContent)).toEqual(['Users', 'Roles', 'All API tokens', 'Settings']) // Decision settings and Bank applications are reached from the Settings screen
+    expect(groups[2]).toHaveAccessibleName('Banking')
+    expect(within(groups[2]!).getAllByRole('link').map((l) => l.textContent)).toEqual(['Bank applications']) // readable with connections:read, whatever the settings grants
+    expect(groups[3]).toHaveAccessibleName('Administration')
+    expect(within(groups[3]!).getAllByRole('link').map((l) => l.textContent)).toEqual(['Users', 'Roles', 'All API tokens', 'Settings']) // Decision settings and Bank applications are reached from the Settings screen
     expect(within(account).queryByRole('heading')).toBeNull() // group labels are not headings: the outline stays the page's
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
   })

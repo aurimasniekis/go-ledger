@@ -73,6 +73,23 @@ describe('bank applications', () => {
     expect(within(old).getByRole('button', { name: 'Delete old' })).toBeEnabled()
   })
 
+  it('counts connections across every page before showing a count or allowing a delete', async () => {
+    installApi({
+      ...withApps([stored()], {
+        'GET /api/v1/bank-connections': (req: { query: URLSearchParams }) =>
+          req.query.get('cursor') === 'p2'
+            ? ok({ next_cursor: null, items: [connection({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC02', application: 'personal' })] })
+            : ok({ next_cursor: 'p2', items: [connection({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC01', application: 'other' })] }),
+      }),
+    })
+    renderApp('/admin/bank-applications')
+    const card = await screen.findByRole('listitem', { name: 'personal' })
+    expect(await within(card).findByText(/1 connection uses it/)).toBeInTheDocument()
+    expect(within(card).queryByText(/or more/)).not.toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Delete personal' })).toBeDisabled()
+    expect(within(card).getByText(/disable it instead of deleting/)).toBeInTheDocument()
+  })
+
   it('gives a reader the list and nothing to change', async () => {
     installApi({ ...withApps([configured(), stored()]), ...signedIn(undefined, ['connections:read', 'settings:read']) })
     renderApp('/admin/bank-applications')
@@ -197,6 +214,18 @@ describe('bank applications', () => {
     expect(document.body.textContent).not.toContain(SENTINEL)
   })
 
+  it('reports connections adopted by a rename', async () => {
+    const user = userEvent.setup()
+    installApi(withApps([stored()], { 'PATCH /api/v1/bank-applications/personal': ok(stored({ name: 'renamed', version: 3 })) }, conns('renamed', 'renamed')))
+    renderApp('/admin/bank-applications')
+    await user.click(await screen.findByRole('button', { name: 'Change personal' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Change personal' })
+    await user.clear(within(dlg).getByLabelText('Name'))
+    await user.type(within(dlg).getByLabelText('Name'), 'renamed')
+    await user.click(within(dlg).getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText(/renamed and now serves 2 existing bank connections/)).toBeInTheDocument()
+  })
+
   it('recovers from a version conflict: the edit is kept and the next save carries the new version', async () => {
     const user = userEvent.setup()
     let version = 2
@@ -248,6 +277,7 @@ describe('bank applications', () => {
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1))
     expect(sent(calls, 'PATCH')[0]!.body).toEqual({ enabled: false })
     expect(await within(screen.getByRole('listitem', { name: 'personal' })).findByText('Disabled')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'personal' })).toHaveFocus())
     await user.click(screen.getByRole('button', { name: 'Enable old' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere')
   })

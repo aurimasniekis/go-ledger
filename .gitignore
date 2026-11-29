@@ -31,3 +31,6 @@ web/playwright-report/
 web/test-results/
 /internal/web/dist/*
 !/internal/web/dist/.gitkeep
+
+# TypeScript incremental build state
+*.tsbuildinfo

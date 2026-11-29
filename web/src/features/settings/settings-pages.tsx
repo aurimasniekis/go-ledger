@@ -18,7 +18,8 @@ export function SettingsIndexPage() {
       <h1 id="settings-title" className="text-2xl font-semibold">Settings</h1>
       <p className="text-sm text-muted-foreground">
         Runtime settings are stored in Ledger and apply without a restart. A value set by a flag, the environment, a .env file or the YAML file is
-        <em> pinned</em>: it wins over a stored value and cannot be changed here.      </p>
+        <em> pinned</em>: it wins over a stored value and cannot be changed here.
+      </p>
       <QueryState query={q} label="settings">
         {(items) => {
           const shown = GROUPS.filter((g) => items.some((i) => i.group === g.name))
