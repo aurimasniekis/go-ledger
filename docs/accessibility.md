@@ -1,0 +1,49 @@
+# Accessibility: automated checks and manual record (U2)
+
+Target: WCAG 2.2 level AA for the core journey. This page records what is checked by a tool on every CI run, what was fixed, what only a person can check, and the **results of those manual checks, which have not been run yet**.
+
+## Automated checks (run in CI)
+
+`web/e2e/accessibility.spec.ts` runs axe-core (`@axe-core/playwright`, tags wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa) in Chromium against the real binary with its embedded UI and a simulated bank (nothing is stubbed, nothing reaches a live bank). It runs with `make e2e`, which the `e2e` job in `.github/workflows/ci.yml` already runs. There is no allow-list: any violation fails the test.
+
+Screens: sign-in; monthly view; outlook; payment matches; commitments; new commitment; bank connections; settings index; deployment settings; rules list (axe only, its internals belong to X2e). Before the scans the spec connects the simulated bank, imports, records two commitments and runs matching, so the screens hold data.
+
+Modes (each screen in each): light; dark; reduced motion (light and dark); 320 CSS px (light and dark); 200% zoom, run as a 640 CSS px viewport, the width of a 1280 px window at 200% (light and dark). At 320 and 640 px the spec also fails on horizontal page scroll (WCAG 1.4.10).
+
+Last run (local, 2026-11-29): 17 tests, 17 passed: 9 screens x 8 modes plus the sign-in screen in 8 modes, zero axe violations.
+
+### Found and fixed while writing the checks
+
+| Where | Finding | Fix |
+| --- | --- | --- |
+| Deployment settings table, 320 px | axe `scrollable-region-focusable`: a scrolling table that keyboard users could not reach | the wrapper is a labelled, focusable region (as the token table already is) |
+| Outlook, 200% zoom (640 px) | the "commitments counted through" row did not shrink and scrolled the page sideways | the text may shrink (`sm:flex-initial`) |
+
+### What axe cannot tell
+
+axe finds a minority of WCAG problems. It does not judge reading order, focus order, meaningful link and button names in context, error-message clarity, whether live regions announce at the right time, or colour contrast over images and gradients. Contrast of design tokens is separately unit-tested (`web/src/lib/contrast.test.ts`). Only Chromium runs; Firefox and Safari are not covered. Screens reached only in other states (error, offline, empty, dialogs, the account and admin pages not listed above) are not scanned.
+
+## Manual checks
+
+**Status: no manual keyboard or screen-reader pass has been run by a person yet. Every row below is "not run". Nothing here was inferred from the automated run.** Whoever runs a pass fills in the date, tester, software versions and the result, and writes down failures with the screen and step.
+
+Checklist, per screen of the core journey (sign-in, monthly view, outlook, payment matches, commitments and new commitment, bank connections including the connect dialog, settings):
+
+1. Keyboard only: every control is reachable with Tab and Shift+Tab, in an order matching the visual one; focus is always visible; no keyboard trap; dialogs trap focus, close on Escape and return focus to their opener; the Menu disclosure below 1024 px works.
+2. Screen reader: the page title and one h1 are announced; landmarks (banner, navigation, main) exist; tables and lists are announced with names; every form field has a label and its error is announced; status messages (saved, connected, fetch results, stale or failed data) are announced once; amounts are read with their currency; status is never conveyed by colour alone (paid, upcoming, overdue, stale).
+3. Zoom and text size: 200% browser zoom and 320 px width, no loss of content or function.
+4. Reduced motion: no motion remains with the OS setting on.
+5. Pointer targets are at least 24 px (44 px for the primary controls on small screens).
+
+### Results
+
+| Date | Tester | Screen reader and browser (versions) | Scope | Passed | Failed | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| not run | - | NVDA with Firefox | checklist 1 to 5, all screens | not run | not run | - |
+| not run | - | NVDA with Chrome | checklist 1 to 5, all screens | not run | not run | - |
+| not run | - | VoiceOver with Safari (macOS) | checklist 1 to 5, all screens | not run | not run | - |
+| not run | - | VoiceOver with Safari (iOS) | checklist 2, 3 and 5, core screens | not run | not run | - |
+| not run | - | TalkBack with Chrome (Android) | checklist 2, 3 and 5, core screens | not run | not run | - |
+| not run | - | none, keyboard only | checklist 1, all screens | not run | not run | - |
+
+The software above is a suggested matrix, not a claim that any of it was used.

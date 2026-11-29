@@ -24,6 +24,7 @@ export function journeyDates(now = new Date()) {
 // The commitments journey (CM-UI) has its own server instance (the bank double on the next port is unused: it only keeps the server's setup common).
 export const COMMITMENTS_LEDGER_PORT = 18085
 export const COMMITMENTS_BANK_PORT = 18086
+export const A11Y_LEDGER_PORT = 18101 // accessibility.spec.ts; its bank double is on the next port, management on +10
 
 // The deferral journey (DF3) has its own server instance: own ports, own bank data, own database.
 export const DEFERRAL_LEDGER_PORT = 18083
