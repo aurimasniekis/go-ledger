@@ -210,7 +210,7 @@ func (s *Store) LatestAuthentication(ctx context.Context, userID, method string)
 			if err := rows.Scan(&t); err != nil {
 				return err
 			}
-			if !found || t.Time.After(at) {
+			if !found || t.After(at) {
 				at, found = t.Time, true
 			}
 		}

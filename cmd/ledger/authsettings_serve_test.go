@@ -215,11 +215,11 @@ func TestHostCommandsReadTheStoredLayer(t *testing.T) {
 	if code != 0 || !strings.Contains(stdout, "?token=") {
 		t.Fatalf("recovery-sign-in, OIDC in the environment: %d %q %s", code, stdout, stderr)
 	}
-	// The host command says which runtime setting the configuration alone
-	// leaves incomplete: the key, never a value.
-	if !strings.Contains(stderr, "warning") || !strings.Contains(stderr, "auth.oidc.client_secret") ||
-		strings.Contains(stderr, oidctest.ClientSecret) || strings.Contains(stderr, cmdSentinel) {
-		t.Fatalf("recovery-sign-in, deferred problem warning: %s", stderr)
+	// The stored secret completes the configuration, so the host command
+	// has nothing to warn about (R200b F-C; the warning's text and the cases
+	// where it is shown are in TestHostCommandsWarnOnlyWhenTheStoredLayerDoesNotCompleteTheConfiguration).
+	if strings.Contains(stderr, "warning") || strings.Contains(stderr, oidctest.ClientSecret) || strings.Contains(stderr, cmdSentinel) {
+		t.Fatalf("recovery-sign-in warned although the stored layer completes the configuration: %s", stderr)
 	}
 	check := func(db string) (int, string) {
 		all := map[string]string{"LEDGER_DATABASE_PATH": db, "LEDGER_KEK_VALUE": cmdSentinel}
