@@ -71,3 +71,7 @@ Never echoing provider text keeps request content out of logs and errors.
   honours the strict schema's `pattern`/`minimum`/`maxItems` (the answer is
   validated regardless), and rate-limit header semantics (only `Retry-After` is
   used). See the research note's unverified list.
+- Open: a 503 "no provider meets routing requirements" (the `only` list, `zdr`
+  and `data_collection: deny` together leave no endpoint) is classed retryable
+  like any 503, so it spends the task's retries before failing closed. Nothing
+  is sent elsewhere in the meantime.

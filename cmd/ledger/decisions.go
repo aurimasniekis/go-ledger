@@ -1,17 +1,23 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
+	domsettings "github.com/aurimasniekis/go-ledger/internal/domain/settings"
 	"github.com/aurimasniekis/go-ledger/internal/providers/anthropic"
 	"github.com/aurimasniekis/go-ledger/internal/providers/openai"
 	"github.com/aurimasniekis/go-ledger/internal/providers/openrouter"
+	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
 	organisationstore "github.com/aurimasniekis/go-ledger/internal/store/organisation"
@@ -36,10 +42,11 @@ var decisionAdapters = func(cfg config.Decisions) []decisions.Provider {
 	return out
 }
 
-// openAIKey is the one place the OpenAI key is looked up: today the
-// configuration's secret source (environment or key file). Integration
-// secrets are to move into sealed storage (ADR-0066); only this function
-// changes then.
+// openAIKey is the one place the OpenAI key is looked up: the effective
+// configuration's key, which is the environment or key file when one is set
+// and else the sealed key written through the settings API (ADR-0066 point
+// 12, task S8); the settings snapshot a rebuild starts from carries it. The
+// adapter is rebuilt when the key changes.
 func openAIKey(cfg config.Decisions) func() string {
 	return func() string { return cfg.APIKey("openai") }
 }
@@ -59,14 +66,15 @@ func openAIAdapter(cfg config.Decisions) decisions.Provider {
 // openRouterKey is the one place the OpenRouter key is looked up, like
 // openAIKey.
 func openRouterKey(cfg config.Decisions) openrouter.KeyFunc {
-	return openrouter.StaticKey(cfg.APIKey("openrouter"))
+	return func(context.Context) (string, error) { return cfg.APIKey("openrouter"), nil }
 }
 
 func openRouterAdapter(cfg config.Decisions) decisions.Provider {
-	if cfg.APIKey("openrouter") == "" {
+	key := openRouterKey(cfg)
+	if k, err := key(context.Background()); err != nil || k == "" {
 		return nil
 	}
-	p, err := openrouter.New(openrouter.Options{Key: openRouterKey(cfg)})
+	p, err := openrouter.New(openrouter.Options{Key: key})
 	if err != nil {
 		return nil
 	}
@@ -89,6 +97,83 @@ func anthropicAdapter(cfg config.Decisions) decisions.Provider {
 		return nil
 	}
 	return p
+}
+
+// builtInDecisionProviders names the providers this binary has an adapter
+// for, whether or not a key is set (TypeSafe is task L5 and has none).
+var builtInDecisionProviders = []string{"openrouter", "openai", "anthropic"}
+
+// builtInDecisionDescriptors are the descriptors of the built-in adapters.
+func builtInDecisionDescriptors() []decisions.Descriptor {
+	var out []decisions.Descriptor
+	for _, d := range decisions.KnownProviders() {
+		if slices.Contains(builtInDecisionProviders, d.Name) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// checkDecisionWrite is the settings write hook (R201 F1, decision
+// C-S8-adapter-validation): a task write that names a provider (main route or
+// fallback) with no adapter in this build is refused, naming the key. Other
+// groups, and a task that is off, pass. Messages never carry a value other than
+// the provider name the caller wrote.
+func checkDecisionWrite(group string, cfg config.Config) []config.Problem {
+	task, ok := strings.CutPrefix(group, "decision_tasks.")
+	if !ok {
+		return nil
+	}
+	dc, _ := cfg.Decisions.Domain()
+	tc, ok := dc.Tasks[decisions.TaskName(task)]
+	if !ok || !tc.Enabled {
+		return nil
+	}
+	have := func(p string) bool {
+		return slices.ContainsFunc(builtInDecisionDescriptors(), func(d decisions.Descriptor) bool { return d.Name == p })
+	}
+	key := "decisions.tasks." + task
+	var ps []config.Problem
+	if !have(tc.Provider) && tc.Provider != "" {
+		ps = append(ps, config.Problem{Source: config.LayerAPI, Key: key + ".provider", Msg: fmt.Sprintf("provider %q has no adapter in this build (built in: %s)", tc.Provider, strings.Join(builtInDecisionProviders, ", "))})
+	}
+	for _, f := range tc.Fallback {
+		if !have(f.Provider) {
+			ps = append(ps, config.Problem{Source: config.LayerAPI, Key: key + ".fallback", Msg: fmt.Sprintf("fallback provider %q has no adapter in this build (built in: %s)", f.Provider, strings.Join(builtInDecisionProviders, ", "))})
+		}
+	}
+	return ps
+}
+
+// storedUnavailableTasks returns the settings groups of the enabled decision
+// tasks that name a provider with no adapter in this build, and whether every
+// one of them got that provider from the stored (API) layer. Only then does
+// startup tolerate the failure: a deployment configuration that names such a
+// provider is still an error (ADR-0066 S8 notes).
+func storedUnavailableTasks(snap *settings.Snapshot) (groups []string, allStored bool) {
+	cfg := snap.Config()
+	dc, _ := cfg.Decisions.Domain()
+	var names []string
+	for n := range dc.Tasks {
+		names = append(names, string(n))
+	}
+	slices.Sort(names)
+	allStored = true
+	for _, n := range names {
+		group := "decision_tasks." + n
+		if len(checkDecisionWrite(group, cfg)) == 0 {
+			continue
+		}
+		groups = append(groups, group)
+		// A provider or fallback from a configuration layer is a deployment
+		// choice: look only at the source of the field that is unavailable.
+		for _, p := range checkDecisionWrite(group, cfg) {
+			if snap.Source(p.Key) != config.LayerAPI {
+				allStored = false
+			}
+		}
+	}
+	return groups, allStored && len(groups) > 0
 }
 
 // decisionProviderNames lists the providers whose key may be configured.
@@ -131,6 +216,80 @@ func buildDecisions(cfg config.Decisions, db *store.DB, aw store.AuditWriter, no
 		return nil, fmt.Errorf("%w (no adapter for this provider in this version, or its key is unset; set that provider's key, or switch the decisions.tasks.* off)", err)
 	}
 	return svc, nil
+}
+
+// decisionApplyError is a rebuild failure with a stable code for the group's
+// apply state (ADR-0066 point 17). It never carries a value.
+type decisionApplyError struct {
+	code string
+	err  error
+}
+
+func (e *decisionApplyError) Error() string     { return e.err.Error() }
+func (e *decisionApplyError) Unwrap() error     { return e.err }
+func (e *decisionApplyError) ApplyCode() string { return e.code }
+
+// buildDecisionsFrom builds the decision service from a settings snapshot:
+// the same build as startup, after checking that every provider key an
+// enabled task needs opens. A stored key that does not open is a
+// *settings.SecretUnreadableError, never a fall back to another source.
+func buildDecisionsFrom(snap *settings.Snapshot, db *store.DB, aw store.AuditWriter, now func() time.Time) (*decisions.Service, error) {
+	cfg := snap.Config().Decisions
+	for _, p := range decisionProviderNames {
+		if _, err := snap.Secret("decisions.providers." + p + ".api_key"); err != nil {
+			var ue *domsettings.SecretUnreadableError
+			if errors.As(err, &ue) && providerInUse(cfg, p) {
+				return nil, &decisionApplyError{code: "secret_unreadable", err: err}
+			}
+		}
+	}
+	svc, err := buildDecisions(cfg, db, aw, now)
+	if err != nil {
+		return nil, &decisionApplyError{code: "provider_unavailable", err: err}
+	}
+	return svc, nil
+}
+
+// providerInUse reports whether an enabled task uses the provider as its main
+// route or a fallback.
+func providerInUse(cfg config.Decisions, provider string) bool {
+	dc, _ := cfg.Domain()
+	for _, t := range dc.Tasks {
+		if !t.Enabled {
+			continue
+		}
+		if t.Provider == provider {
+			return true
+		}
+		for _, f := range t.Fallback {
+			if f.Provider == provider {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// bindDecisions makes the decision providers and tasks live: after a write to
+// any of them commits, apply rebuilds the decision service from the new
+// snapshot (the previous instance is not kept when that fails). Work in flight
+// finishes with the instance it started with. The returned function removes
+// the subscriptions.
+func bindDecisions(svc *settings.Service, apply func(*settings.Snapshot) error, log *slog.Logger) (cancel func()) {
+	var groups []string
+	for _, g := range domsettings.Groups() {
+		if g.Kind == domsettings.Keyed && (strings.HasPrefix(g.Name, "decision_providers.") || strings.HasPrefix(g.Name, "decision_tasks.")) {
+			groups = append(groups, g.Name)
+		}
+	}
+	return svc.Subscribe(func(_ context.Context, snap *settings.Snapshot) error {
+		if err := apply(snap); err != nil {
+			log.Warn("decision settings could not be applied; decision tasks are off until they are fixed", "error", err.Error())
+			return err
+		}
+		log.Info("decision settings applied")
+		return nil
+	}, groups...)
 }
 
 // buildDecisionTrigger returns what asks the decision tasks about the

@@ -21,6 +21,7 @@ func resolveSecretFiles(c *Config, sources map[string]string, readFile func(stri
 	ps = append(ps, resolveOIDCSecretFile(c, sources, readFile)...)
 	ps = append(ps, resolveMerchantKeyFile(c, sources, readFile)...)
 	ps = append(ps, resolveDecisionKeyFiles(c, sources, readFile)...)
+	ps = append(ps, resolvePulseFiles(c, sources)...)
 	for _, slot := range []struct {
 		mode string
 		app  *EnableBankingApp

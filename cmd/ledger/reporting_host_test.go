@@ -68,6 +68,11 @@ func TestHostResetReportingNothingCapturedNeedsReclassify(t *testing.T) {
 	if code, out, errb := runHost(t, hostOps(dbPath, nil), "reset", "reporting", "--host", "--reclassify"); code != 0 {
 		t.Fatalf("with --reclassify: %d %s %s", code, out, errb)
 	}
+	// The audit "to" is the same explicit text, not an empty string or an IANA name.
+	want := "system setting reporting.timezone " + `{"from":"Asia/Tokyo","to":"the zone detected at the next start"}`
+	if got := auditDetails(t, dbPath, "settings.reporting_timezone_changed"); len(got) != 1 || got[0] != want {
+		t.Fatalf("audit %q, want %q", got, want)
+	}
 }
 
 // The two startup scenarios of ADR-0066 point 6a through ledger serve:

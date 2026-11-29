@@ -142,6 +142,16 @@ var (
 	opUpdateSettingsGroup  = operation{ID: "updateSettingsGroup", Method: http.MethodPatch, Path: "/settings/{group}"}
 	opResetSettingsGroup   = operation{ID: "resetSettingsGroup", Method: http.MethodDelete, Path: "/settings/{group}"}
 
+	// Keyed decision settings (task S8, ADR-0066 point 8).
+	opListDecisionProviders  = operation{ID: "listDecisionProviders", Method: http.MethodGet, Path: "/decision-providers"}
+	opGetDecisionProvider    = operation{ID: "getDecisionProvider", Method: http.MethodGet, Path: "/decision-providers/{provider}"}
+	opUpdateDecisionProvider = operation{ID: "updateDecisionProvider", Method: http.MethodPatch, Path: "/decision-providers/{provider}"}
+	opResetDecisionProvider  = operation{ID: "resetDecisionProvider", Method: http.MethodDelete, Path: "/decision-providers/{provider}"}
+	opListDecisionTasks      = operation{ID: "listDecisionTasks", Method: http.MethodGet, Path: "/decision-tasks"}
+	opGetDecisionTask        = operation{ID: "getDecisionTask", Method: http.MethodGet, Path: "/decision-tasks/{task}"}
+	opUpdateDecisionTask     = operation{ID: "updateDecisionTask", Method: http.MethodPatch, Path: "/decision-tasks/{task}"}
+	opResetDecisionTask      = operation{ID: "resetDecisionTask", Method: http.MethodDelete, Path: "/decision-tasks/{task}"}
+
 	// opCreateMyToken needs a root token of the root account (decision D25).
 	opCreateMyToken = operation{ID: "createMyToken", Method: http.MethodPost, Path: "/auth/tokens"}
 )
@@ -162,6 +172,8 @@ var operations = []operation{
 	opListBankApps, opListBankInstitutions, opListBankConns, opStartBankConn, opGetBankConn, opReconnectBankConn, opRefreshBankConn, opDisconnectBankConn,
 	opListRates, opRatesStatus, opRefreshRates,
 	opListSettings, opGetDeploymentSetting, opGetSettingsGroup, opUpdateSettingsGroup, opResetSettingsGroup,
+	opListDecisionProviders, opGetDecisionProvider, opUpdateDecisionProvider, opResetDecisionProvider,
+	opListDecisionTasks, opGetDecisionTask, opUpdateDecisionTask, opResetDecisionTask,
 	opListTokens, opGetToken, opRevokeToken, opCreateMyToken,
 	opListCategories, opCreateCategory, opGetCategory, opUpdateCategory, opArchiveCategory, opUnarchiveCategory, opDeleteCategory, opListLabels, opCreateLabel, opGetLabel, opUpdateLabel, opArchiveLabel, opUnarchiveLabel, opDeleteLabel, opListBuckets, opCreateBucket, opGetBucket, opUpdateBucket, opArchiveBucket, opUnarchiveBucket, opDeleteBucket, opListBucketMembers, opAddBucketMember, opRemoveBucketMember, opGetObjectOrg, opSetObjectCategory, opResetObjectCategory, opAddObjectLabel, opRemoveObjectLabel,
 	opListMerchants, opCreateMerchant, opGetMerchant, opUpdateMerchant, opDeleteMerchant, opArchiveMerchant, opUnarchiveMerchant, opAddMerchantAlias, opRemoveMerchantAlias, opMergeMerchants, opListMerchantSources,

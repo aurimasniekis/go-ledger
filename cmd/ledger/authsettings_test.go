@@ -83,7 +83,9 @@ func newAuthSettingsEnv(t *testing.T, env map[string]string, seed func(db *store
 		out.live = httpapi.NewLiveOIDC(d)
 		e.parts.oidc = out.live
 		t.Cleanup(bindAuth(svc, e.parts.auth, out.live, discoverOIDC, e.clock.now, log))
-		t.Cleanup(svc.Guard(signInGuard(e.parts.auth, func(ctx context.Context) (domsettings.CredentialStamp, error) { return svc.CredentialStamp(ctx, "oidc") }, out.discoverer(), log), "auth", "oidc"))
+		t.Cleanup(svc.Guard(signInGuard(e.parts.auth, func(ctx context.Context) (domsettings.CredentialStamp, error) {
+			return svc.CredentialStamp(ctx, "oidc")
+		}, out.discoverer(), log), "auth", "oidc"))
 		e.parts.auth.SetPolicyLock(policyLock(svc))
 		t.Cleanup(func() { e.parts.auth.SetPolicyLock(nil) })
 	})

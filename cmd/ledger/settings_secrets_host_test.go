@@ -118,7 +118,7 @@ func TestHostResetClearsStoredSecrets(t *testing.T) {
 
 	// Pinned by the environment: nothing is cleared.
 	pinned := hostOps(dbPath, map[string]string{"LEDGER_AUTH_OIDC_CLIENT_SECRET": "pin-" + settingsSecret})
-	if code, out, errb := runHost(t, pinned, "reset", "--host", "--key", "client_secret", "oidc"); code != 1 || !strings.Contains(errb, "nothing is stored") {
+	if code, out, errb := runHost(t, pinned, "reset", "--host", "--key", "client_secret", "oidc"); code != 1 || !strings.Contains(errb, "pins it") || !strings.Contains(errb, "a configuration layer overrides its stored secrets") || strings.Contains(errb, "nothing is stored") {
 		t.Errorf("pinned secret: %d %s %s", code, out, errb)
 	}
 	if got := auditDetails(t, dbPath, "integration_secret.cleared"); len(got) != 0 {

@@ -104,6 +104,9 @@ type apiParts struct {
 	// open a read-only one. bankStaleAfter is banking.stale_after.
 	facts          *bankfacts.Store
 	bankStaleAfter time.Duration
+	// bankStaleAfterFn reads banking.stale_after per request (a runtime
+	// setting); when set it overrides bankStaleAfter.
+	bankStaleAfterFn func() time.Duration
 	// convertTimeout bounds the outlook's rate conversion on a request,
 	// below http.write_timeout (see refreshTimeout); zero is unbounded.
 	convertTimeout time.Duration

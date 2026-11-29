@@ -202,6 +202,19 @@ Choices of the S2 implementation (sealed secrets and the sensitive-write gate) w
 - **Reseal.** `ledger settings reseal --old-kek-file` writes its audit entry (`integration_secret.resealed`, target `integration_secrets`) only when it resealed something; a run that finds everything current changes nothing.
 - **Known limit (not changed here).** `ledger serve` validates the configuration it loads before the stored layer is read, so a configured setting that needs an API-stored value (`LEDGER_AUTH_OIDC_ENABLED=true` with the client secret stored only through the API) is refused at startup. Enabling OIDC through the API as well, or configuring the secret, works. Tracked for S5.
 
+## Implementation notes (S8)
+
+Choices of the S8 implementation (decision providers and tasks) where the text above left room:
+
+- **Routes.** `GET`, `PATCH` and `DELETE` on `/api/v1/decision-providers/{provider}` and `/api/v1/decision-tasks/{task}` are served by the same handlers as `/settings/{group}` (the registry groups `decision_providers.*` and `decision_tasks.*`, which `/settings/{group}` still answers 404). Two list routes (`GET /decision-providers`, `GET /decision-tasks`: name, version, last write, pinned, apply state) are added so a client does not have to guess the fixed set; point 8 names only the item routes.
+- **Every write is gated up front.** All members of both objects are sensitive, so PATCH and DELETE declare the root-token mode (`x-ledger-root-token: true`, `x-ledger-recent-auth: true`) instead of the members mode, and a DELETE needs the root token even when nothing is stored: resetting a task or a provider changes what leaves the process. Reads need `integrations:read`.
+- **Audit actions.** `decision_provider.updated` and `decision_task.updated` (point 20) carry the same details as `settings.updated` (`group`, `fields`). A reset keeps `settings.reset`, and a key write or clear is `integration_secret.set` or `.cleared` (owner type `decision_provider`). A patch that changes only the key records no `decision_provider.updated`: no ordinary member changed.
+- **Live rebuild.** One subscriber on every provider and task group rebuilds the decision service and the decision trigger from the new snapshot (`bindDecisions`, `buildDecisionsFrom`). A failed rebuild stores no instance (point 17) and reports `provider_unavailable` (no adapter for an enabled task's provider in this build: TypeSafe only, since OpenRouter L2 is built in; L5 adds it) or `secret_unreadable`. Decision C-S8-adapter-validation (R201 F1): a task write naming such a provider is refused with 400 `validation_failed` naming `decisions.tasks.<t>.provider` (or `.fallback`), through `settings.Options.CheckWrite`, which `cmd/ledger` fills with the built-in adapter list (`checkDecisionWrite`); it runs for writes only, never at Open. As a backstop, startup treats a stored-layer `provider_unavailable` like `secret_unreadable`: it warns, starts with the decision tasks off, marks the task groups failed (`Service.MarkFailed`) and never exits; a configuration-layer provider without an adapter still refuses to start.
+- **Unreadable keys.** A task write is accepted while a key it uses is unreadable (the key belongs to the provider group, so point 12's refusal of a write the group "needs" does not apply); the rebuild then fails with `secret_unreadable`. Startup logs a warning and starts with the tasks off, never refusing to start.
+- **Ordering.** The provider's key must be written before a task that uses it is enabled, and a key in use cannot be cleared: the whole would-be configuration is validated as for any write.
+- **Command line.** `ledger decision-providers` and `ledger decision-tasks` (`list`, `get`, `set`, `reset`). The key comes from `--api-key-file` or `--api-key-stdin`, `--clear-api-key` removes it, and a command-line value for `api_key` is refused (this is the first secret flag of point 24's `set`; the generic `ledger settings set` still has none).
+- **Not done here.** MCP read tools (task S10), the Terraform resources (TS3) and the decision settings screens (L7).
+
 ## Implementation tasks
 
 One worker each, in go-ledger unless marked. "Sensitive" means point 19 applies.
@@ -239,6 +252,22 @@ One worker each, in go-ledger unless marked. "Sensitive" means point 19 applies.
 - **`config check`** reads the stored layer through `store.OpenReadOnly` (no lock, no migration, no file created), validates it with the same code as startup and prints it under the effective values.
 - **Not done here:** secret flags for `set` (`--<name>-file`, standard input): no member is a writable secret until S2.
 
+## Implementation notes (S3b)
+
+- **Always-present scheduler.** The refresh scheduler is built whether or not `banking.refresh.enabled` is set, and its loop runs
+  from start; `SetEnabled` makes it skip passes (and clears its status) while off, so a switch through the API takes effect at
+  the next poll (`PollEvery`, one minute) with no goroutine started or stopped at runtime.
+- **Live values by seam, not by restart.** `bankconnect.Service.Live` and `LiveProviders`, `outlook.Service.BankStaleAfterFunc`,
+  `httpapi.Deps.BankStaleAfterFunc` and `bankimport.Scheduler.Configure/SetProviders/SetEnabled` read the snapshot's values
+  per operation. The applier (`cmd/ledger/bankinglive.go`) is the only subscriber of the `banking` group.
+- **Adapter rebuild.** Only a change of `banking.enable_banking.base_url` rebuilds the adapters (the configured applications
+  and keys are deployment settings until S7). A failed rebuild empties the adapter set (point 17: the previous instance is not
+  kept) and reports `apply_state: failed` with code `adapter_rebuild_failed`; the log names the key, never the address. The
+  failure is sticky: any later write that changes a banking member retries the rebuild (even one that does not touch
+  `base_url`), and the next that succeeds reports `applied` with the providers restored.
+- **Decision C-S3b-baseurl.** `banking.enable_banking.base_url` is validated on every write and at load, whether or not an
+  application is enabled: https (http only on loopback), no credentials, query or fragment, as for rates (S3 notes below).
+
 ## Implementation notes (S3)
 
 Choices of the S3 implementation where the text above left room:
@@ -262,6 +291,8 @@ Choices of the S3 implementation where the text above left room:
   `httpapi.Deps` gained optional per-request functions (`RefresherFunc`, `IntervalFunc`, `MerchantSourcesFunc`) next to the
   static fields. The reporting-currency seam of S3 (`TargetFunc`, `Retarget`) is reused unchanged. A rebuilt service starts
   with an empty failure pause (an outage seen by the old service is forgotten).
+- **The refresh job's run history survives a rebuild** (follow-up S4f). `fx.RefreshJob.Inherit` copies the last finished run, the last success and the last manual request to the new job while provider, source and base URL are unchanged, so `GET /rates/status` keeps `last_run` and `last_success_at`, the manual gap (`DefaultManualGap`) cannot be bypassed by writing a setting, and, when the last run succeeded, the new job's first scheduled cycle waits out what is left of the (new) interval instead of fetching at once (a write that only tunes the timeout fetches nothing). A changed source, base URL, or turning the provider off and on starts a new history. After a failed last run nothing is deferred. A manual refresh in flight on the old job when the write lands finishes with the old job and its result is not carried over.
+- **Stall bound.** The apply runs under the settings write lock and waits for the old job goroutine, but only after cancelling its context; the provider client honours it, so the wait is bounded by that call's cancellation, not by a refresh or the provider timeout. A manual refresh runs on its request's goroutine, not the job's, so a rebuild never waits for it. No change to the lock was needed.
 - **`merchant_enrichment` is rebuilt whole too** (`enrichLive`): the new service takes the old one's curated and learned
   sources, so only the remote source and its description change.
 - **`merchants.enrichment.remote.api_key`** is a new secret field. The key file is now resolved by the configuration loader
@@ -340,3 +371,13 @@ Choices of the S5 implementation (the `auth` and `oidc` groups live, point 19a) 
   owner who authenticated after the change on any session counts, not necessarily this very request's operator.
 - **Open question (for the operator).** None remains for tokens: they are judged by the owner's link and latest OIDC
   authentication.
+
+## Implementation notes (S6)
+
+Choices of the S6 implementation (the `pulse` group live, with its credentials and CA) where the text above left room:
+
+- **New fields.** `events.pulse.creds` is a secret (environment only, never YAML or a flag, sealed write-only through the API; companions `creds_set`, `creds_set_at`, `creds_source`, `creds_state`). `events.pulse.ca_pem` is public and readable. The group stays all-sensitive (C-S2-redact): token writes need the root token, never MCP.
+- **Files pin, and are read at dial time.** `creds_file` pins `creds` and `ca_file` pins `ca_pem` (source `file`, 409 `setting_pinned`), and each is mutually exclusive with its value. The files are **not** read at load, unlike the other `*_file` secrets: ADR-0016 requires that a missing creds file never stops startup and that a replaced file is picked up without a restart, so the Pulse client reads the file each time it connects. Content from the API or the environment reaches the client from memory (`pulse.WithCreds`, `pulse.WithCA`).
+- **Validation.** `ca_pem` must hold at least one PEM certificate and is checked whether or not publishing is on. With publishing on, `creds` or `creds_file` is required (the problem names `events.pulse.creds`). The creds content is **not** parsed at write time (that would need the Pulse SDK in the configuration package, ADR-0066 point 10): bad content is a connect failure, retried with backoff and visible in the publisher's log and metrics, never echoed.
+- **Live reconnect.** `cmd/ledger/pulse.go` subscribes to the group. The outbox switch and source apply to the next enqueue (`Outbox.Configure`), and nothing is recorded while off (no replay on enabling later). The publisher is stopped (closing its connection) and started again whenever a setting its connection depends on changes (URL, credentials, CA, name, source, switch); a write that changes nothing of those keeps the connection. The retention job asks the live switch at each pass. An unreadable stored credential pauses publishing and the group reports `failed` with code `secret_unreadable`; recording follows the switch, so events wait for a repair within the retry window.
+- **Not covered.** `alerts.channels` (which decides whether alert events are enqueued at all) is the alerts group's own live apply, not this task's.

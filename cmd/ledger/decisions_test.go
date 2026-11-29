@@ -118,3 +118,25 @@ func TestBuildDecisions(t *testing.T) {
 		t.Fatal("the key is in the error")
 	}
 }
+
+// TestOpenRouterKeyLookedUpPerCall: the adapter's key lookup is a function
+// that is evaluated on every call, not a key captured at construction.
+func TestOpenRouterKeyLookedUpPerCall(t *testing.T) {
+	var cfg config.Decisions
+	cfg.Providers.OpenRouter.APIKey = "SENTINEL-KEY"
+	key := openRouterKey(cfg)
+	for i := range 3 {
+		k, err := key(context.Background())
+		if err != nil || k != "SENTINEL-KEY" {
+			t.Fatalf("call %d: len %d, err %v", i, len(k), err)
+		}
+	}
+	// A function value, so each call goes through cfg.APIKey; an unset key is "".
+	empty := openRouterKey(config.Decisions{})
+	if k, err := empty(context.Background()); err != nil || k != "" {
+		t.Fatalf("unset key: %q, %v", k, err)
+	}
+	if openRouterAdapter(config.Decisions{}) != nil {
+		t.Fatal("adapter built without a key")
+	}
+}

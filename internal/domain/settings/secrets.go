@@ -121,6 +121,11 @@ type SecretStore interface {
 // never a value.
 type SecretUnreadableError struct{ Key string }
 
+// ApplyCode is the apply-state code of a group whose applier failed on this
+// error (ADR-0066 point 12), so a live apply that cannot open a stored secret
+// shows secret_unreadable, as it does at startup.
+func (e *SecretUnreadableError) ApplyCode() string { return "secret_unreadable" }
+
 func (e *SecretUnreadableError) Error() string {
 	return "settings: the stored secret " + e.Key + " cannot be opened with the configured key-encryption key; write it again or run ledger settings reseal"
 }
