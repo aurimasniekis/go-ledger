@@ -28,6 +28,8 @@ import { MyTokensPage } from '@/features/tokens/my-tokens'
 import { AdminTokensPage } from '@/features/tokens/admin-tokens'
 import { UsersPage } from '@/features/admin/users'
 import { RolesPage } from '@/features/admin/roles'
+import { SettingsIndexPage, DeploymentSettingsPage } from '@/features/settings/settings-pages'
+import { SettingsGroupPage } from '@/features/settings/group-page'
 import { ConnectionsPage } from '@/features/banking/connections-page'
 import { ConsentCallbackPage } from '@/features/banking/callback-page'
 
@@ -145,6 +147,15 @@ const commitmentEditRoute = createRoute({
   },
 })
 
+// Runtime settings (S11): /admin/settings lists the groups, /admin/settings/deployment is the read-only configuration view ("deployment" is a static segment, so it wins over $group).
+const settingsGroupRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/admin/settings/$group',
+  component: function SettingsGroupRoute() {
+    return <SettingsGroupPage name={settingsGroupRoute.useParams().group} />
+  },
+})
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   designRoute,
@@ -169,6 +180,9 @@ const routeTree = rootRoute.addChildren([
     child('/admin/users', UsersPage),
     child('/admin/roles', RolesPage),
     child('/admin/tokens', AdminTokensPage),
+    child('/admin/settings', SettingsIndexPage),
+    child('/admin/settings/deployment', DeploymentSettingsPage),
+    settingsGroupRoute,
   ]),
 ])
 
