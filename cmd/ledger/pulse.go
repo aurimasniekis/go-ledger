@@ -67,12 +67,6 @@ func (p *pulseLive) Start(ctx context.Context, snap *settings.Snapshot) error {
 	return p.Apply(ctx, snap)
 }
 
-// pulseUnreadable is the apply error of a stored credential that does not
-// open: the group reports secret_unreadable (ADR-0066 points 12 and 17).
-type pulseUnreadable struct{ error }
-
-func (pulseUnreadable) ApplyCode() string { return settings.CodeSecretUnreadable }
-
 // Apply is the subscriber of the pulse group. It stops the old publisher
 // under p.mu, inside the settings write that triggered it, so a settings write
 // can stall for about 2 s (the NATS connect timeout) while the old connection
@@ -96,7 +90,7 @@ func (p *pulseLive) Apply(_ context.Context, snap *settings.Snapshot) error {
 	if credsErr != nil {
 		p.stop()
 		p.log.Warn("Pulse publishing is paused: the stored Pulse credentials cannot be opened; write them again or run ledger settings reseal on the host")
-		return pulseUnreadable{credsErr}
+		return credsErr // *SecretUnreadableError carries ApplyCode secret_unreadable (ADR-0066 points 12 and 17)
 	}
 	want := pulsebus.Config{URL: c.URL, Creds: creds, CredsFile: c.CredsFile, CAPEM: c.CAPEM, CAFile: c.CAFile, Name: c.Name, Source: c.Source}
 	if p.running != nil && p.running.cfg == want && c.Enabled {
