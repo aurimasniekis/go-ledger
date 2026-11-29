@@ -19,7 +19,7 @@ func merchantWriteTools() []Tool {
 		{
 			Name: "create_merchant", Title: "Create a merchant record", Method: "POST", Path: "/merchants",
 			Grant: grantMerchantsWrite, Kind: KindWrite,
-			Description: "Create a merchant record with a display name and optional alias names that transactions are matched by. An alias already used by another merchant is refused (merchant_alias_taken). Not idempotent: calling it twice with the same name may create two records or be refused on the aliases." + person,
+			Description: "Create a merchant record with a display name and optional alias names that transactions are matched by. An alias already used by another merchant is refused (merchant_alias_taken). Not idempotent: calling it again with the same display name is refused with merchant_alias_taken, which means the first call worked: read list_merchants instead of retrying." + person,
 			Schema: object(map[string]any{
 				"display_name": str("The name to show, 1 to 200 characters."),
 				"aliases":      map[string]any{"type": "array", "items": str("An alias name; matching ignores case, accents and spacing."), "description": "Optional alias names."},
@@ -28,7 +28,7 @@ func merchantWriteTools() []Tool {
 		{
 			Name: "update_merchant", Title: "Rename a merchant record", Method: "PATCH", Path: "/merchants/{id}",
 			Grant: grantMerchantsWrite, IfMatchArg: "version", Kind: KindWrite,
-			Description: "Change the display name of a merchant record (the only writable member; a JSON Merge Patch). A stale version is refused with version_conflict naming the current one." + person,
+			Description: "Change the display name of a merchant record (the only writable member; a JSON Merge Patch). The new name is also added as an alias, so transactions match it; a name another merchant has is refused with merchant_alias_taken. A stale version is refused with version_conflict naming the current one." + person,
 			Schema:      object(withProps(rec(true), map[string]any{"display_name": str("The new display name, 1 to 200 characters. It cannot be cleared.")}), "id", "version"),
 		},
 		{
@@ -46,7 +46,7 @@ func merchantWriteTools() []Tool {
 		{
 			Name: "delete_merchant", Title: "Delete a merchant record", Method: "DELETE", Path: "/merchants/{id}",
 			Grant: grantMerchantsWrite, IfMatchArg: "version", Kind: KindDestructive,
-			Description: "Delete a merchant record. Refused (merchant_in_use) while decisions or assignments refer to it: archive_merchant or merge_merchants keeps them. Destructive and not undoable: confirm with the person first.",
+			Description: "Delete a merchant record. Refused (merchant_in_use) while decisions or assignments refer to it: archive_merchant or merge_merchants keeps them. Destructive and not undoable: confirm with the person first." + person,
 			Schema:      object(rec(true), "id", "version"),
 		},
 		{
@@ -58,13 +58,13 @@ func merchantWriteTools() []Tool {
 		{
 			Name: "remove_merchant_alias", Title: "Remove an alias from a merchant record", Method: "DELETE", Path: "/merchants/{id}/aliases/{alias_id}",
 			Grant: grantMerchantsWrite, Kind: KindDestructive,
-			Description: "Remove an alias from a merchant record: transactions are no longer matched to the merchant by that name. Add it again with add_merchant_alias. Confirm with the person first.",
+			Description: "Remove an alias from a merchant record: transactions are no longer matched to the merchant by that name. Add it again with add_merchant_alias. Confirm with the person first." + person,
 			Schema:      object(withProps(rec(false), map[string]any{"alias_id": idArg("alias")}), "id", "alias_id"),
 		},
 		{
 			Name: "merge_merchants", Title: "Merge a merchant record into another", Method: "POST", Path: "/merchants/{id}/merge",
 			Grant: grantMerchantsWrite, IfMatchArg: "version", Kind: KindDestructive,
-			Description: "Merge the merchant record named by merchant_id into the record id (the one that stays): its aliases, decisions and assignments move to id and it becomes a merged-away record that cannot be reused. version is the version of id, the record that stays. Merging cannot be undone: confirm with the person first, naming both records.",
+			Description: "Merge the merchant record named by merchant_id into the record id (the one that stays): its aliases, decisions and assignments move to id and it becomes a merged-away record that cannot be reused. Where both have a category, or both have a label of the same kind, the kept record's stays unless only the merged-away record's is the person's own; the assignments dropped are counted in the response (kept and replaced). version is the version of id, the record that stays. Merging cannot be undone: confirm with the person first, naming both records." + person,
 			Schema:      object(withProps(rec(true), map[string]any{"merchant_id": idArg("merchant record to merge into this one (it goes away)")}), "id", "version", "merchant_id"),
 		},
 		{
@@ -81,7 +81,7 @@ func merchantWriteTools() []Tool {
 		{
 			Name: "clear_transaction_merchant_decision", Title: "Withdraw the merchant decision of a bank transaction", Method: "DELETE", Path: "/transactions/{id}/merchant/review",
 			Grant: grantMerchantsWrite, Kind: KindDestructive,
-			Description: "Remove the person's decision about the merchant of a bank transaction, handing it back to automatic naming. The decision cannot be restored except by deciding again: confirm with the person first.",
+			Description: "Remove the person's decision about the merchant of a bank transaction, handing it back to automatic naming. The decision cannot be restored except by deciding again. It is refused with review_inherited when the decision is inherited from the pending transaction this booking superseded: tell the person and do not clear that other transaction's decision on your own. Confirm with the person first." + person,
 			Schema:      object(map[string]any{"id": idArg("bank transaction")}, "id"),
 		},
 	}
