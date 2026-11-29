@@ -406,3 +406,60 @@ func TestDecisionFlagsSameMerchantAnswersForRecheck(t *testing.T) {
 		t.Fatalf("%d answers still flagged after the recheck", n)
 	}
 }
+
+// A person's stored label removal is not an assignment: it does not block
+// deleting the merchant and goes with it, audited. An active label, or the
+// person's explicit "no category", still blocks until it is removed or reset.
+func TestDeleteMerchantIgnoresLabelRemovals(t *testing.T) {
+	f := newFixture(t)
+	os := orgstore.New(f.db, f.rec, func() time.Time { return f.now }, nil)
+	m, err := f.ms.CreateEntity(f.ctx, alice, "Shop", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obj := org.ObjectRef{Type: org.ObjectMerchant, ID: m.ID}
+	label, err := os.CreateDefinition(f.ctx, alice, org.KindLabel, org.Fields{Name: "Daily"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.AddLabel(f.ctx, alice, obj, label.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.ms.DeleteEntity(f.ctx, alice, m.ID, m.Version); !errors.Is(err, merchants.ErrInUse) {
+		t.Fatalf("deleting with an active label: %v", err)
+	}
+	if _, err := os.RemoveLabel(f.ctx, alice, obj, label.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count("SELECT count(*) FROM label_assignments WHERE merchant_id = ? AND removed = 1", m.ID); n != 1 {
+		t.Fatalf("stored removals: %d, want 1", n)
+	}
+	// An explicit "no category" blocks until it is reset.
+	if _, err := os.SetCategory(f.ctx, alice, obj, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.ms.DeleteEntity(f.ctx, alice, m.ID, m.Version); !errors.Is(err, merchants.ErrInUse) {
+		t.Fatalf("deleting with an explicit no category: %v", err)
+	}
+	if n := f.count("SELECT count(*) FROM label_assignments WHERE merchant_id = ?", m.ID); n != 1 {
+		t.Fatalf("a refused delete removed the stored removal: %d rows", n)
+	}
+	if _, err := os.ResetCategory(f.ctx, alice, obj); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.ms.DeleteEntity(f.ctx, alice, m.ID, m.Version); err != nil {
+		t.Fatalf("deleting with only a label removal: %v", err)
+	}
+	if n := f.count("SELECT count(*) FROM label_assignments WHERE merchant_id = ?", m.ID); n != 0 {
+		t.Fatalf("label rows left: %d", n)
+	}
+	var del *audit.Event
+	for i, e := range f.rec.events {
+		if e.Action == audit.MerchantDeleted {
+			del = &f.rec.events[i]
+		}
+	}
+	if del == nil || del.TargetID != m.ID || del.Details["label_removals"] != "1" {
+		t.Fatalf("delete audit: %+v", del)
+	}
+}

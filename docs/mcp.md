@@ -3064,7 +3064,7 @@ Make an archived merchant record active again. A merged-away record cannot be un
 
 ### `delete_merchant`
 
-Delete a merchant record. Refused (merchant_in_use) while decisions or assignments refer to it: archive_merchant or merge_merchants keeps them. Destructive and not undoable: confirm with the person first. Use it only on the person's instruction.
+Delete a merchant record. Refused (merchant_in_use) while decisions or active assignments (including an explicit 'no category') refer to it; stored label removals do not block and go with it: archive_merchant or merge_merchants keeps them. Destructive and not undoable: confirm with the person first. Use it only on the person's instruction.
 
 - Kind: destructive
 - Operation: `DELETE /api/v1/merchants/{id}`
