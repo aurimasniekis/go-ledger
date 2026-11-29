@@ -15,7 +15,7 @@ const sug = (id: string, over: Record<string, unknown> = {}) => ({
 })
 
 async function stub(page: Page) {
-  const sugs = [sug('s1'), sug('s2', { object_id: 'c2', decision: { choice: 'cat2', choices: [], confidence: null } })]
+  const sugs = [sug('s1'), sug('s2', { object_id: 'c2', decision: { choice: 'cat2', choices: [], confidence: '0.85' }, auto_apply_floor: '0.90', auto_apply_blocked: true })]
   const alerts = [{ id: 'a1', kind: 'consent_expiring', object_type: 'bank_connection', object_id: 'bc1', facts: { days_left: '5' }, message: 'The consent for this bank connection ends in 5 days.', model_text: null, state: 'open', created_at: now, closed_at: null, version: 1 }]
   const posts: string[] = []
   const conflict = new Set<string>()
@@ -68,6 +68,8 @@ test('review: provenance is visible, accept and reject by keyboard-reachable but
   const first = page.getByRole('article').first()
   await expect(first).toContainText('suggested by testprov/test-model')
   await expect(first).toContainText('Groceries')
+  await expect(first.getByTestId('floor-note')).toHaveCount(0)
+  await expect(page.getByRole('article').nth(1).getByTestId('floor-note')).toContainText('below the auto-apply floor 0.90')
   await first.getByRole('button', { name: 'Accept' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Accepted: category Groceries' })).toBeVisible()
   await expect(page.getByRole('article')).toHaveCount(1)
