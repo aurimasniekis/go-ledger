@@ -55,6 +55,51 @@ type Result struct {
 	// Skipped counts actions the store refused (its guards, or a person
 	// changed the data since the snapshot); the next run decides again.
 	Skipped int `json:"skipped"`
+	// RulesIncomplete is true when the matching rules were not all evaluated
+	// in this run (X2d): nothing is confirmed for the pairs they could not
+	// judge, and their suggestions say rules_incomplete. It is never silent.
+	RulesIncomplete bool `json:"rules_incomplete"`
+	// RulesIncompleteReasons says why, as stable codes: [ReasonEvaluationBudget],
+	// [ReasonTimeLimit], [ReasonCancelled], [ReasonEvaluationErrors] and
+	// [ReasonRulesSkipped]. Empty (never null) when RulesIncomplete is false.
+	RulesIncompleteReasons []string `json:"rules_incomplete_reasons"`
+}
+
+// The codes of Result.RulesIncompleteReasons.
+const (
+	// ReasonEvaluationBudget: the run reached [RuleBudget] rule evaluations.
+	ReasonEvaluationBudget = "evaluation_budget"
+	// ReasonTimeLimit: the run spent [RuleRunDeadline] evaluating rules.
+	ReasonTimeLimit = "time_limit"
+	// ReasonCancelled: the run's context ended while rules were evaluated.
+	ReasonCancelled = "cancelled"
+	// ReasonEvaluationErrors: a rule failed on some pair (counts as no match).
+	ReasonEvaluationErrors = "evaluation_errors"
+	// ReasonRulesSkipped: an active rule could not be loaded or compiled.
+	ReasonRulesSkipped = "rules_skipped"
+)
+
+// LastRun is the outcome of the engine's latest finished run since the
+// process started (X2d). Ran is false before the first one: the state is then
+// unknown, not "complete".
+type LastRun struct {
+	Ran    bool
+	At     time.Time
+	Result Result
+}
+
+// Latest returns the latest run's outcome. The state is kept in memory: a
+// restart forgets it until the next run (which follows every bank refresh).
+func (e *Engine) Latest() LastRun {
+	e.lastMu.Lock()
+	defer e.lastMu.Unlock()
+	return e.last
+}
+
+func (e *Engine) record(res Result) {
+	e.lastMu.Lock()
+	defer e.lastMu.Unlock()
+	e.last = LastRun{Ran: true, At: e.o.Now().UTC(), Result: res}
 }
 
 // Changed reports whether the run wrote anything.
@@ -83,6 +128,9 @@ type Engine struct {
 	o   Options
 	log *slog.Logger
 	mu  sync.Mutex
+
+	lastMu sync.Mutex
+	last   LastRun
 }
 
 // Store returns the store the engine acts through.
@@ -143,7 +191,18 @@ func (e *Engine) Run(ctx context.Context) (Result, error) {
 			"evaluation_errors", pr.ruleErrors, "stopped_early", pr.ruleBudget)
 	}
 	actions := pr.actions
-	res := Result{Candidates: pr.candidates}
+	res := Result{Candidates: pr.candidates, RulesIncompleteReasons: []string{}}
+	if pr.ruleStop != "" {
+		res.RulesIncompleteReasons = append(res.RulesIncompleteReasons, pr.ruleStop)
+	}
+	if pr.ruleErrors > 0 {
+		res.RulesIncompleteReasons = append(res.RulesIncompleteReasons, ReasonEvaluationErrors)
+	}
+	if snap.RulesIncomplete {
+		res.RulesIncompleteReasons = append(res.RulesIncompleteReasons, ReasonRulesSkipped)
+	}
+	res.RulesIncomplete = len(res.RulesIncompleteReasons) > 0
+	defer func() { e.record(res) }()
 	for _, a := range actions {
 		reason := a.Reason
 		var werr error

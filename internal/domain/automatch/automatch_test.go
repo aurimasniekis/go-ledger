@@ -5,14 +5,17 @@ import (
 	"errors"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
+	"github.com/aurimasniekis/go-ledger/internal/domain/rules"
 )
 
 func date(s string) calendar.Date {
@@ -547,8 +550,12 @@ func TestEngineRunAppliesPlanAndFallsBack(t *testing.T) {
 	if got := strings.Join(st.calls, " "); got != "reject:>m9 create-confirmed:t1>o1 create-suggested:t1>o1 create-suggested:t2>o2" {
 		t.Errorf("calls %q", got)
 	}
-	if res != (Result{Candidates: 2, Confirmed: 0, Suggested: 2, Dropped: 1}) {
+	if !reflect.DeepEqual(res, Result{Candidates: 2, Confirmed: 0, Suggested: 2, Dropped: 1, RulesIncompleteReasons: []string{}}) {
 		t.Errorf("result %+v", res)
+	}
+	// Nothing is incomplete, and the latest run says so (never null).
+	if l := e.Latest(); !l.Ran || l.Result.RulesIncomplete || l.Result.RulesIncompleteReasons == nil {
+		t.Errorf("latest %+v", l)
 	}
 	// Occurrences are materialised far enough ahead for early payments.
 	if st.through.String() != "2026-11" {
@@ -563,6 +570,45 @@ func TestEngineRunAppliesPlanAndFallsBack(t *testing.T) {
 	// Run (the after-import trigger) records no run event.
 	if _, err := e.Run(context.Background()); err != nil || len(events) != 1 {
 		t.Errorf("run: %v %d", err, len(events))
+	}
+}
+
+type skippingRules struct{ skipped int }
+
+func (s skippingRules) Active(context.Context) ([]rules.Compiled, int, error) {
+	return nil, s.skipped, nil
+}
+
+// X2d: a run that could not evaluate every rule says so in its result and in
+// the latest-run state, and a later complete run clears it.
+func TestEngineReportsIncompleteRules(t *testing.T) {
+	st := &fakeStore{snap: Snapshot{
+		Transactions: []Transaction{booked("t1", "-800.00", "2026-10-02", "")},
+		Occurrences:  []Occurrence{occ("o1", "Rent", "800.00", "2026-10-01")},
+	}}
+	src := &skippingRules{skipped: 1}
+	now := time.Date(2026, 10, 28, 9, 0, 0, 0, time.UTC)
+	e := New(st, Options{Today: func(context.Context) (calendar.Date, error) { return date("2026-10-28"), nil }, Rules: src, Now: func() time.Time { return now }})
+	if l := e.Latest(); l.Ran {
+		t.Fatalf("before any run: %+v", l)
+	}
+	res, err := e.Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.RulesIncomplete || !slices.Equal(res.RulesIncompleteReasons, []string{ReasonRulesSkipped}) {
+		t.Fatalf("result %+v", res)
+	}
+	l := e.Latest()
+	if !l.Ran || !l.At.Equal(now) || !l.Result.RulesIncomplete {
+		t.Errorf("latest %+v", l)
+	}
+	src.skipped = 0
+	if _, err := e.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if l := e.Latest(); l.Result.RulesIncomplete || len(l.Result.RulesIncompleteReasons) != 0 {
+		t.Errorf("complete run still flagged: %+v", l)
 	}
 }
 

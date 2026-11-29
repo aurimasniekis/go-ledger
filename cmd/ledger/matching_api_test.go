@@ -13,6 +13,8 @@ type matchingRunJSON struct {
 	Suggested  int `json:"suggested"`
 	Dropped    int `json:"dropped"`
 	Skipped    int `json:"skipped"`
+
+	RulesIncomplete bool `json:"rules_incomplete"`
 }
 
 // TestPaymentMatchingRunAPI runs the automatic matching through the API over
@@ -45,7 +47,34 @@ func TestPaymentMatchingRunAPI(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
 			t.Fatal(err)
 		}
+		// Complete runs say so with an empty list, never null.
+		if r.RulesIncomplete || !strings.Contains(rec.Body.String(), `"rules_incomplete_reasons":[]`) {
+			t.Errorf("rules state: %+v %s", r, rec.Body.String())
+		}
 		return r
+	}
+	latest := func(who map[string]string) (ran bool, at string, rr *matchingRunJSON) {
+		t.Helper()
+		rec := f.do("GET", "/api/v1/payment-matching/runs/latest", "", who)
+		if rec.Code != 200 {
+			t.Fatalf("latest: %d %s", rec.Code, rec.Body.String())
+		}
+		var out struct {
+			Ran bool             `json:"ran"`
+			At  *string          `json:"at"`
+			Run *matchingRunJSON `json:"run"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.At != nil {
+			at = *out.At
+		}
+		return out.Ran, at, out.Run
+	}
+	// Before the first run the state is unknown, which is not "complete".
+	if ran, at, rr := latest(reader); ran || at != "" || rr != nil {
+		t.Errorf("latest before any run: %v %q %+v", ran, at, rr)
 	}
 	if r := run(""); r != (matchingRunJSON{Candidates: 4, Confirmed: 2, Suggested: 2}) {
 		t.Fatalf("first run: %+v", r)
@@ -71,6 +100,11 @@ func TestPaymentMatchingRunAPI(t *testing.T) {
 	rec = f.do("GET", "/api/v1/payment-matches?state=suggested&origin=auto_rule", "", reader)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"bank_text_redacted":true`) || strings.Contains(rec.Body.String(), "COFFEE") {
 		t.Errorf("review queue for a reader: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// The latest run is readable, by a read-only user too.
+	if ran, at, rr := latest(reader); !ran || at == "" || rr == nil || rr.Confirmed != 2 || rr.RulesIncomplete {
+		t.Errorf("latest after a run: %v %q %+v", ran, at, rr)
 	}
 
 	// Idempotent; an empty object is accepted too.

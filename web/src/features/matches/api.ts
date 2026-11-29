@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { usePagedList } from '@/lib/paged'
-import type { MatchAction, MatchingRunResult, OccurrenceLite, PaymentMatch } from './types'
+import type { LatestMatchingRun, MatchAction, MatchingRunResult, OccurrenceLite, PaymentMatch } from './types'
 
 /** Every cached query of this screen starts with this key, so one invalidation reloads them all. */
 export const matchesKey = ['payment-matches'] as const
@@ -44,6 +44,14 @@ export function confirmReplacing(id: string, a: { version: number; manualPayment
 /** Asks the matching engine to run now (it also runs after every bank refresh). */
 export function runMatching(): Promise<MatchingRunResult> {
   return apiFetch<MatchingRunResult>('/api/v1/payment-matching/runs', { method: 'POST', json: {} })
+}
+
+/** Same prefix as the matches, so a run (or any match change) reloads the latest-run state too. */
+export const latestRunKey = [...matchesKey, 'latest-run'] as const
+
+/** The outcome of the latest matching run, including whether every rule was evaluated (X2d). */
+export function useLatestRun() {
+  return useQuery({ queryKey: latestRunKey, queryFn: () => apiFetch<LatestMatchingRun>('/api/v1/payment-matching/runs/latest') })
 }
 
 /**

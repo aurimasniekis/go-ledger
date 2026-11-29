@@ -32,6 +32,7 @@ package automatch
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -354,6 +355,9 @@ type planResult struct {
 	// or because its context ended.
 	ruleErrors int
 	ruleBudget bool
+	// ruleStop says why evaluation stopped early: [ReasonEvaluationBudget],
+	// [ReasonTimeLimit] or [ReasonCancelled]; empty when it did not.
+	ruleStop string
 }
 
 // plan is [Plan] that also counts the candidate pairs, including those
@@ -503,6 +507,14 @@ func planWithDeadline(ctx context.Context, s Snapshot, deadline time.Duration) p
 				for i := range rs {
 					if !stopped && (evals >= RuleBudget || ctx.Err() != nil) {
 						stopped, res.ruleBudget = true, true
+						switch {
+						case evals >= RuleBudget:
+							res.ruleStop = ReasonEvaluationBudget
+						case errors.Is(ctx.Err(), context.DeadlineExceeded):
+							res.ruleStop = ReasonTimeLimit
+						default:
+							res.ruleStop = ReasonCancelled
+						}
 					}
 					if stopped {
 						incomplete(t, o)

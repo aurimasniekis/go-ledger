@@ -53,6 +53,11 @@ Try an expression without saving it: `POST /api/v1/rules/evaluate` with the expr
 - A run spends at most 100 000 rule evaluations and 10 seconds on rules. When a rule fails on a pair, is skipped (it no
   longer compiles) or the run stops before reaching a pair, that pair is only suggested (failed safeguard
   `rules_incomplete`), never confirmed, and the suggestions of that rule are kept.
+- That state is visible, never silent: the run's result (`POST /api/v1/payment-matching/runs`) and the latest-run state
+  (`GET /api/v1/payment-matching/runs/latest`, OpenAPI `getLatestPaymentMatchingRun`) carry `rules_incomplete` and
+  `rules_incomplete_reasons` (`evaluation_budget`, `time_limit`, `cancelled`, `evaluation_errors`, `rules_skipped`), and the
+  web app shows them on the matches screen. The latest-run state is kept in memory: after a restart `ran` is `false`
+  (unknown, not complete) until the next run, which follows every bank refresh that stored something. The /admin/rules screen and the matches screen then say "Unknown since the server started" rather than showing nothing.
 - Rules run in ascending `priority` (default 100), then by ID.
 
 ## Managing rules

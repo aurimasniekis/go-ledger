@@ -11,6 +11,7 @@ import { Badge } from '@/features/merchants/merchants-page'
 import { useLoadAll } from '@/features/organisation/api'
 import { useRules, type ArchivedFilter } from './api'
 import type { MatchingRule } from './types'
+import { RulesRunState } from '@/features/matches/rules-run-state'
 
 /** The page for people without rules:read. An expression can hold bank-text fragments, so nothing about rules is shown. */
 export function NoRulesAccess() {
@@ -51,9 +52,9 @@ export function RulesPage() {
         </p>
         <p data-testid="rules-run-state" className="rounded-md border border-border bg-surface p-3 text-sm">
           Rules run in ascending priority, then by identifier. One matching run makes at most 100 000 rule evaluations and spends at most 10 seconds on rules. A pair a rule could not judge (it failed, it no longer compiles, or the
-          run stopped first) is only suggested, with the reason <code className="font-mono">rules_incomplete</code> on the payment matches, and is never confirmed automatically. This screen cannot tell you whether the last run reached
-          its limit: Ledger does not report that yet.
+          run stopped first) is only suggested, with the reason <code className="font-mono">rules_incomplete</code> on the payment matches, and is never confirmed automatically. The state of the last run is shown below.
         </p>
+        <RulesRunState showUnknown />
         {!canWrite && <p className="text-sm text-muted-foreground">You can read these rules but not change them: your token or role does not hold rules:write.</p>}
       </header>
       <div className="flex flex-wrap items-end justify-between gap-3">

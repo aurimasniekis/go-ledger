@@ -500,6 +500,18 @@ func (c *Client) RunPaymentMatching(ctx context.Context) (*PaymentMatchingRun, e
 	return &out, nil
 }
 
+// LatestPaymentMatchingRun reads the outcome of the latest matching run,
+// including whether every matching rule was evaluated (needs
+// commitments:read). Ran is false before the first run since the server
+// started.
+func (c *Client) LatestPaymentMatchingRun(ctx context.Context) (*PaymentMatchingLatestRun, error) {
+	var out PaymentMatchingLatestRun
+	if err := c.do(ctx, request{op: opLatestMatching}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // RateFilter filters ListRates. Empty fields match everything; From and Until
 // are dates (YYYY-MM-DD) bounding the rate date, both inclusive.
 type RateFilter struct {

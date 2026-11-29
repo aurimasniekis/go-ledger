@@ -264,6 +264,9 @@ func TestRuleBudgetStopsTheRun(t *testing.T) {
 	if !r.ruleBudget || r.candidates != RuleBudget {
 		t.Fatalf("budget reached %v, candidates %d, want %d", r.ruleBudget, r.candidates, RuleBudget)
 	}
+	if r.ruleStop != ReasonEvaluationBudget {
+		t.Errorf("stop reason %q, want %q", r.ruleStop, ReasonEvaluationBudget)
+	}
 }
 
 // A run whose context ended stops evaluating rules between evaluations and
@@ -434,5 +437,13 @@ func TestRuleRunDeadlineStopsTheRun(t *testing.T) {
 	}
 	if r := planWithDeadline(context.Background(), snap, -time.Second); !r.ruleBudget || r.candidates != 0 {
 		t.Fatalf("deadline passed: %+v", r)
+	}
+	if r := planWithDeadline(context.Background(), snap, -time.Second); r.ruleStop != ReasonTimeLimit {
+		t.Errorf("stop reason %q, want %q", r.ruleStop, ReasonTimeLimit)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if r := planWithDeadline(ctx, snap, time.Minute); r.ruleStop != ReasonCancelled {
+		t.Errorf("cancelled run: stop reason %q, want %q", r.ruleStop, ReasonCancelled)
 	}
 }

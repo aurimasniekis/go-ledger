@@ -313,6 +313,36 @@ describe('run matching', () => {
   })
 })
 
+describe('rule evaluation state of the last run (X2d)', () => {
+  const run = (over: Record<string, unknown>) => ({ candidates: 3, confirmed: 0, suggested: 2, dropped: 0, skipped: 0, rules_incomplete: false, rules_incomplete_reasons: [], ...over })
+
+  it('says the last run hit the evaluation bound, with the reason and what that means', async () => {
+    extra['GET /api/v1/payment-matching/runs/latest'] = ok({ ran: true, at: '2026-11-29T10:00:00Z', run: run({ rules_incomplete: true, rules_incomplete_reasons: ['evaluation_budget', 'rules_skipped'] }) })
+    start()
+    const note = await screen.findByTestId('rules-incomplete', undefined, { timeout: 5000 })
+    expect(note).toHaveTextContent('Rules incomplete')
+    expect(note).toHaveTextContent('100,000 rule evaluations')
+    expect(note).toHaveTextContent('could not be loaded or compiled')
+    expect(note).toHaveTextContent('Nothing was confirmed automatically')
+  })
+
+  it('shows nothing extra when every rule was evaluated, or before the first run', async () => {
+    extra['GET /api/v1/payment-matching/runs/latest'] = ok({ ran: true, at: '2026-11-29T10:00:00Z', run: run({}) })
+    start()
+    await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    expect(screen.queryByTestId('rules-incomplete')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('rules-run-unknown')).not.toBeInTheDocument()
+  })
+
+  it('warns in the result of a run that hit the bound', async () => {
+    extra['POST /api/v1/payment-matching/runs'] = ok(run({ rules_incomplete: true, rules_incomplete_reasons: ['time_limit'] }))
+    start()
+    await userEvent.click(await screen.findByRole('button', { name: 'Run matching now' }))
+    expect(await screen.findByTestId('run-result')).toBeInTheDocument()
+    expect(await screen.findByTestId('rules-incomplete')).toHaveTextContent('10 seconds')
+  })
+})
+
 const confirmedStore = (over: Partial<PaymentMatch> = {}) => {
   store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, ...over })]
 }
