@@ -39,11 +39,11 @@ const BANK_PORT = 18122
 const base = 'http://127.0.0.1:' + LEDGER_PORT
 const d = journeyDates()
 
-// The simulated bank dates its balance two months back, which the outlook would show as fresh but older than its payments. The preload
-// re-dates it a few days before the capture (see balance-date-preload.mjs).
+// The simulated bank dates its balance two months back, which the outlook would show as fresh but older than its payments:
+// JOURNEY_BALANCE_DATE re-dates it a few days before the capture.
 const balanceDate = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10)
-const server = spawn('node', ['--import', pathToFileURL(join(here, 'balance-date-preload.mjs')).href, join(root, 'web/e2e/journey-server.mjs'), bin], {
-  env: { ...process.env, JOURNEY_LEDGER_PORT: String(LEDGER_PORT), JOURNEY_BANK_PORT: String(BANK_PORT), SCREENSHOT_BALANCE_DATE: balanceDate },
+const server = spawn('node', [join(root, 'web/e2e/journey-server.mjs'), bin], {
+  env: { ...process.env, JOURNEY_LEDGER_PORT: String(LEDGER_PORT), JOURNEY_BANK_PORT: String(BANK_PORT), JOURNEY_BALANCE_DATE: balanceDate },
   stdio: 'inherit',
 })
 let stopping = false
