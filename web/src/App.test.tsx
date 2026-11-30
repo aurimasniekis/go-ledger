@@ -11,13 +11,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('App shell', () => {
-  it('leads / to the monthly view, with no placeholder overview', async () => {
+  it('opens Home at /, with the monthly view one link away and no placeholder overview', async () => {
     render(<App history={createMemoryHistory({ initialEntries: ['/'] })} />)
-    // Until the Home slice (S1a) lands, "/" still shows the month; Home is the rail's first item already (S2b).
-    expect(await screen.findByRole('heading', { level: 1, name: /^\w+ \d{4}$/ })).toBeInTheDocument()
+    // "/" is Home (C-UI-HOME, spec v2 5), no longer a redirect to the monthly view.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
     const rail = await findRail()
     expect(within(rail).getAllByRole('link')[1]).toHaveAccessibleName('Home')
-    expect(within(rail).getByRole('link', { name: 'Month' })).toHaveAttribute('aria-current', 'page')
+    expect(within(rail).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page')
+    expect(within(rail).getByRole('link', { name: 'Month' })).toBeInTheDocument()
     expect(screen.queryByText(/will appear here/)).toBeNull()
     expect(screen.queryByRole('link', { name: 'Overview' })).toBeNull()
   })

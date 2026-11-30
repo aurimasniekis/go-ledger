@@ -144,7 +144,24 @@ export function FreshnessChip({ state, fetchedAt, bankDate, now, timeZone }: { s
  * bank date is more than three days behind the fetch, "fetched 12 min ago · bank date 2020-07-07 · 1 607 days old"
  * with no "Fresh". A non-fresh fetch shows its state in words instead.
  */
-export function FreshnessLine({ state, fetchedAt, bankDate, now, timeZone, className }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number; timeZone?: string; className?: string }) {
+export function FreshnessLine({
+  state,
+  fetchedAt,
+  bankDate,
+  now,
+  timeZone,
+  className,
+  oldest = false,
+}: {
+  state: FetchState
+  fetchedAt?: string
+  bankDate?: string
+  now?: number
+  timeZone?: string
+  className?: string
+  /** The date is the oldest of several accounts' bank dates (spec v2 3.3: a rollup says "oldest bank date"). */
+  oldest?: boolean
+}) {
   const ctxZone = useReportingZone()
   const zone = timeZone ?? ctxZone
   const validFetch = parseFetchedAt(fetchedAt) !== undefined
@@ -152,7 +169,7 @@ export function FreshnessLine({ state, fetchedAt, bankDate, now, timeZone, class
   const reading = readFreshness(fetchedAt, bankDate, zone)
   const parts: ReactNode[] = []
   if (validFetch) parts.push(<span key="f" className="whitespace-nowrap">fetched <RelativeTime value={fetchedAt!} now={now} /></span>)
-  if (validBank) parts.push(<span key="b" className="whitespace-nowrap">bank date <DateText value={bankDate!} /></span>)
+  if (validBank) parts.push(<span key="b" className="whitespace-nowrap">{oldest ? 'oldest bank date' : 'bank date'} <DateText value={bankDate!} /></span>)
   if (state === 'fresh' && reading === 'fresh') {
     parts.push(
       <span key="s" className="whitespace-nowrap text-status-paid">

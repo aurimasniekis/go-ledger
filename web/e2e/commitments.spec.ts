@@ -14,7 +14,7 @@ test('create a commitment in the UI, see its occurrence, edit, end with undo and
   const monthRow = () => page.getByRole('region', { name: 'Occurrences' }).getByRole('listitem').filter({ has: page.getByText('Web hosting', { exact: true }) })
 
   await test.step('sign in; the empty month view offers New commitment', async () => {
-    await page.goto('/')
+    await page.goto('/month')
     await page.getByLabel('Username').fill(JOURNEY_USER)
     await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
     await page.getByRole('button', { name: 'Sign in' }).click()
@@ -103,7 +103,7 @@ test('create a commitment in the UI, see its occurrence, edit, end with undo and
 
 test('the form fits a 390 px screen without sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 })
-  await page.goto('/')
+  await page.goto('/month')
   await page.getByLabel('Username').fill(JOURNEY_USER)
   await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
   await page.getByRole('button', { name: 'Sign in' }).click()

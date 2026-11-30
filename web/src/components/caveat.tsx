@@ -13,11 +13,11 @@ export function Caveat({ short = false, className }: { short?: boolean; classNam
     <p className={cn('flex items-start gap-1.5 text-xs text-muted-foreground', short && 'text-small text-foreground', className)}>
       <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       {short ? (
-        <span>
+        <span className="min-w-0 [overflow-wrap:anywhere]">
           As each bank last reported · <strong className="font-semibold">not money that is safe to spend</strong>
         </span>
       ) : (
-        <span>{CAVEAT}</span>
+        <span className="min-w-0 [overflow-wrap:anywhere]">{CAVEAT}</span>
       )}
     </p>
   )

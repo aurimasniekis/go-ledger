@@ -42,7 +42,7 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
   const balance = /1\s250\.40\s+EUR/
 
   await test.step('sign in', async () => {
-    await page.goto('/')
+    await page.goto('/month')
     await page.getByLabel('Username').fill(JOURNEY_USER)
     await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
     await page.getByRole('button', { name: 'Sign in' }).click()

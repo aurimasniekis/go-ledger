@@ -14,6 +14,8 @@ export type SavePhase = 'idle' | 'pending' | 'failed' | 'saved'
 export interface OptimisticSaveOptions<TVars, TServer, TCache> {
   /** Cached queries this save changes; they are refetched after a confirmed save, so the server is the truth. */
   queryKey: QueryKey
+  /** Other cached queries the save changes (another screen's figures); refetched with queryKey, and the save stays pending until they are. */
+  alsoInvalidate?: QueryKey[]
   mutationFn: (vars: TVars) => Promise<TServer>
   /**
    * Optional: show the change in the cache at once. Leave it out for money-facing changes (a recorded
@@ -75,10 +77,11 @@ export function useOptimisticSave<TVars, TServer = unknown, TCache = unknown>(o:
       return { previous, applied: true }
     },
     onError: (error, _vars, ctx) => {
-      const { queryKey, messages } = opts.current
+      const { queryKey, messages, alsoInvalidate } = opts.current
       if (ctx?.applied) qc.setQueryData(queryKey, ctx.previous)
       // Whatever went wrong, what is cached may no longer be what the server holds: fetch it again.
       void qc.invalidateQueries({ queryKey })
+      for (const k of alsoInvalidate ?? []) void qc.invalidateQueries({ queryKey: k })
       const text = messages?.failed?.(error) ?? (isVersionConflict(error) ? 'Not saved: this changed elsewhere. The latest version has been loaded; review it and save again.' : `Not saved: ${error.message}`)
       if (text) announce(text, 'assertive')
     },
@@ -86,10 +89,10 @@ export function useOptimisticSave<TVars, TServer = unknown, TCache = unknown>(o:
       inFlight.current = false
     },
     onSuccess: async (server, vars) => {
-      const { queryKey, reconcile, onSaved, messages } = opts.current
+      const { queryKey, reconcile, onSaved, messages, alsoInvalidate } = opts.current
       if (reconcile) qc.setQueryData<TCache>(queryKey, (c) => reconcile(c, server, vars))
       // The server is the truth: refetch, and stay "pending" until that has happened.
-      await qc.invalidateQueries({ queryKey })
+      await Promise.all([qc.invalidateQueries({ queryKey }), ...(alsoInvalidate ?? []).map((k) => qc.invalidateQueries({ queryKey: k }))])
       const saved = messages?.saved
       announce(typeof saved === 'function' ? saved(server) : (saved ?? 'Saved.'))
       onSaved?.(server, vars)
