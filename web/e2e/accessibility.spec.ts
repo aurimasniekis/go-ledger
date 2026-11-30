@@ -21,6 +21,8 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-prac
 // Each screen also names something only loaded data shows, so a skeleton, an error or an empty screen fails instead of passing axe.
 const screens: [string, string, (page: Page) => Locator, string?][] = [
   ['monthly view', '/month?month=' + d.prevMonth, (p) => p.getByRole('main').getByText('Rent').first()],
+  // The deferred occurrence (a plan saved in the setup): its plan summary, the plan's button and the carried-plan labels are axe-checked here.
+  ['monthly view, deferred occurrence', '/month?month=' + d.nextMonth, (p) => p.getByRole('region', { name: 'Occurrences' }).getByTestId('plan-summary').first()],
   ['outlook', '/outlook', (p) => p.getByRole('main').getByTestId(/^account-/).first()],
   ['payment matches', '/matches', (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first()],
   ['accounts', '/accounts', (p) => p.getByRole('main').getByRole('article').first()],
@@ -106,6 +108,23 @@ test.describe('setup', () => {
       data: { name: 'Server hosting', kind: 'server', amount: { amount: '20.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 12 }, start_date: d.day(1), end_date: d.day(28) },
     })
     expect(host.status(), await host.text()).toBe(201)
+    // A deferred occurrence for the monthly view: Gym falls due in the next month (upcoming, so it can be planned) and its plan
+    // moves the payment to the 27th, still in that month. Plans are saved through the API only; the UI is the deferral journey's job.
+    const gym = await page.request.post('/api/v1/commitments', {
+      headers,
+      data: { name: 'Gym', kind: 'service', amount: { amount: '50.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 20 }, start_date: d.nextMonth + '-01', end_date: null },
+    })
+    expect(gym.status(), await gym.text()).toBe(201)
+    const gymId = (await gym.json()).id
+    const occurrences = await page.request.get('/api/v1/occurrences?month=' + d.nextMonth + '&commitment_id=' + gymId)
+    expect(occurrences.status(), await occurrences.text()).toBe(200)
+    const [occurrence] = (await occurrences.json()).items
+    expect(occurrence, 'the Gym occurrence of the next month').toBeDefined()
+    const plan = await page.request.post('/api/v1/deferral-plans', {
+      headers,
+      data: { occurrence_id: occurrence.id, plan_type: 'personal', planned_date: d.nextMonth + '-27', reason: 'paid on the 27th' },
+    })
+    expect(plan.status(), await plan.text()).toBe(201)
     const run = await page.request.post('/api/v1/payment-matching/runs', { headers })
     expect(run.status()).toBe(200)
   })
