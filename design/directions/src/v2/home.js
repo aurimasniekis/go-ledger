@@ -52,7 +52,7 @@ function flowCard(kind) {
     <div class="mt-1 text-[11.5px] text-muted-foreground">1-18 Oct: ${money(isIn ? e.innPrev : e.outPrev, 'EUR', { cls: 'text-foreground' })}</div>
     <div class="mt-3 flex items-end gap-1 h-8" aria-hidden="true">${bars.map((v, i) => `<i class="flex-1 rounded-sm ${i === bars.length - 1 ? 'bg-chart-1' : 'bg-chart-track'}" style="height:${Math.max(8, (v / mx) * 100)}%"></i>`).join('')}</div>
     <div class="mt-3 pt-2.5 border-t border-border text-[12px] text-muted-foreground flex justify-between"><span>GBP</span>${money(isIn ? g.inn : g.out, 'GBP', { cls: 'text-foreground' })}</div>
-    <p class="mt-auto pt-2 text-[11px] text-muted-foreground">${isIn ? 'Booked only · 1 own transfer you marked is left out' : '<a class="text-link font-medium">1 possible own transfer</a> still counted'}</p>
+    <p class="pt-2 text-[11px] text-muted-foreground">${isIn ? 'Booked only · 1 own transfer you marked is left out' : '<a class="text-link font-medium">1 possible own transfer</a> still counted'}</p>
   </section>`;
 }
 
@@ -63,7 +63,7 @@ function monthCard() {
   const stat = (l, v, dot, sub) => `<div class="min-w-0"><div class="flex items-center gap-1.5 text-[12px] text-muted-foreground"><i class="size-2 rounded-full ${dot}"></i>${l}</div><div class="mt-0.5 text-[20px] font-semibold">${money(v, 'EUR', { codeCls: 'text-muted-foreground text-[12px] font-medium' })}</div><div class="text-[11px] text-muted-foreground">${sub}</div></div>`;
   const row = (i) => `<li class="flex items-center gap-2.5 rounded-xl p-2 ${i.status === 'overdue' ? 'bg-overdue-bg/60' : 'bg-muted'}">
       <span class="size-8 rounded-lg bg-surface grid place-items-center ${i.status === 'overdue' ? 'text-overdue' : 'text-muted-foreground'}">${icon(KIND_ICON[i.kind] || 'Repeat', 'size-4')}</span>
-      <div class="min-w-0 flex-1"><div class="text-[13px] font-semibold truncate">${i.name}</div><div class="text-[11px] text-muted-foreground truncate">${i.plan ? 'From October · planned ' + i.plan : i.status === 'overdue' ? 'Due ' + i.date + ' · bank suggestion waiting' : 'Due ' + shortDate(i.date)}</div></div>
+      <div class="min-w-0 flex-1"><div class="text-[13px] font-semibold truncate">${i.name}</div><div class="text-[11px] text-muted-foreground truncate">${i.plan ? 'From October · planned ' + i.plan : i.status === 'overdue' ? 'Due ' + shortDate(i.date) + ' · suggestion waiting' : 'Due ' + shortDate(i.date)}</div></div>
       <div class="text-right shrink-0"><div class="text-[13px] font-semibold">${money(i.amount, i.ccy, { codeCls: 'text-muted-foreground font-medium text-[11px]' })}</div><div class="mt-0.5">${status(i.status, { size: 'xs' })}</div></div></li>`;
   const e = V.month.totals[0];
   return `<section aria-labelledby="mon-h" class="card p-5 lg:col-span-7 max-lg:order-4">
@@ -99,7 +99,7 @@ function accountsCard() {
 function txCard(n = 5) {
   return `<section aria-labelledby="tx-h" class="card p-5 lg:col-span-7 max-lg:order-8">
     ${cardHead('<span id="tx-h">Latest bank transactions</span>', viewAll())}
-    <ul class="divide-y divide-border">${V.transactions.slice(0, n).map((t) => `<li class="flex items-center gap-3 py-2">${avatar(t.payee)}<div class="min-w-0 flex-1"><div class="text-[13px] font-semibold truncate">${t.payee}</div><div class="text-[11.5px] text-muted-foreground truncate">${shortDate(t.date)} · ${t.account}${t.status === 'pending' ? ' · Pending' : ''}</div></div><div class="max-md:hidden">${match(t.match === 'possible' ? { match: 'none' } : t, { size: 'xs' })}</div><div class="text-right w-28 shrink-0 text-[13px] font-semibold ${isNeg(t.amount) ? '' : 'text-paid'}">${money(t.amount, t.ccy, { signed: true, codeCls: 'text-muted-foreground font-medium text-[11px]' })}</div></li>`).join('')}</ul>
+    <ul class="divide-y divide-border">${V.transactions.slice(0, n).map((t) => `<li class="flex items-center gap-3 py-2">${avatar(t.payee)}<div class="min-w-0 flex-1"><div class="text-[13px] font-semibold truncate">${t.payee}</div><div class="text-[11.5px] text-muted-foreground truncate">${shortDate(t.date)} · ${t.account}${t.status === 'pending' ? ' · Pending' : ''}</div></div><div class="max-md:hidden">${(t.match === 'possible' ? '<span class="inline-flex items-center gap-1 h-5 px-1.5 rounded-full border border-dashed border-border-control text-[11px] text-muted-foreground whitespace-nowrap">Possible own transfer?</span>' : match(t, { size: 'xs' }))}</div><div class="text-right w-28 shrink-0 text-[13px] font-semibold ${isNeg(t.amount) ? '' : 'text-paid'}">${money(t.amount, t.ccy, { signed: true, codeCls: 'text-muted-foreground font-medium text-[11px]' })}</div></li>`).join('')}</ul>
   </section>`;
 }
 

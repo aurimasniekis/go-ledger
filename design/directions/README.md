@@ -104,3 +104,7 @@ Playwright's Chromium must be installed (`pnpm exec playwright install chromium`
 - Monthly view, Outlook, Payment matches and the other screens are not drawn; they would follow the chosen direction.
 - Three or more currencies, many accounts, empty states and error states are not drawn.
 - Forced-colours mode and 200 % text were not checked.
+
+## Spec v2 (direction B)
+
+The picked direction B, extended to the screens of the redesign spec v2: Home, Accounts, Account detail with the purpose control, Transactions, Monthly view and Matches. Open `?v=2&s=<screen>&theme=light|dark` with `s` one of home, accounts, account, transactions, month, matches. `node scripts/shoot-v2.mjs <outDir> [baseURL] [filter]` renders each screen at 1440x900 and 390x844 in both themes and runs the axe colour-contrast rule. Demo data only, in `src/v2/data.js`.
