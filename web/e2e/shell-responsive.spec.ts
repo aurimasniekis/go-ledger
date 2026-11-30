@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 
-// The shell at 320 CSS px and at 200% zoom (WCAG 1.4.10 reflow, 1.4.4 resize text). The API is stubbed in the browser,
-// so these run offline against the real embedded UI without a seeded database.
+// The shell (spec v2 3, S2b): the icon rail from lg (1024 px), the tab bar and More sheet below it, the top-bar tools,
+// document titles, focus after navigation, the offline state, and reflow at 320 CSS px and at 200 % zoom (WCAG 1.4.10,
+// 1.4.4). The API is stubbed in the browser, so these run against the real embedded UI without a seeded database.
 const now = '2026-11-21T10:00:00Z'
 const eur = (amount: string) => ({ amount, currency: 'EUR' })
 const payment = (status: string, timing: string, outstanding: string) => ({
@@ -13,13 +14,18 @@ const occ = (id: string, name: string, due: string, status: string, timing: stri
   id, commitment_id: 'c' + id, commitment_name: name, month: '2026-11', due_date: due, amount: eur('1124.19'), version: 1, payment: payment(status, timing, '1124.19'),
 })
 
-async function signedIn(page: Page, grants = ['commitments:read', 'users:read', 'tokens:read']) {
+const allGrants = ['commitments:read', 'users:read', 'tokens:read', 'connections:read', 'merchants:read', 'organisation:read', 'decisions:read', 'rules:read', 'rates:read', 'settings:read']
+
+async function signedIn(page: Page, grants = allGrants) {
   const body = (json: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(json) })
   await page.route('**/api/v1/auth/session', (r) =>
     r.fulfill(body({ user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
   await page.route('**/api/v1/me', (r) =>
-    r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants })))
+    r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants, username: 'alice', display_name: 'Alice Example', reporting: { timezone: 'UTC', currency: null, today: '2026-11-21' } })))
+  await page.route('**/api/v1/attention', (r) =>
+    r.fulfill(body({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 0 }, suggestions_pending: 1, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
+  await page.route('**/api/v1/bank-connections*', (r) => r.fulfill(body({ items: [], next_cursor: null })))
   await page.route('**/api/v1/occurrences/summary*', (r) =>
     r.fulfill(body({
       month: '2026-11', as_of: '2026-11-21',
@@ -35,15 +41,20 @@ const shot = async (page: Page, name: string) => {
   if (dir) await page.screenshot({ path: dir + '/' + name + '.png', fullPage: true })
 }
 
-const noOverflow = async (page: Page) => {
+const noOverflow = async (page: Page, label = '') => {
   const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
-  expect(scroll, 'no horizontal scrolling').toBeLessThanOrEqual(client)
+  expect(scroll, 'no horizontal scrolling ' + label).toBeLessThanOrEqual(client)
 }
 const insideViewport = async (page: Page, selector: ReturnType<Page['locator']>) => {
   const box = (await selector.boundingBox())!
   const width = page.viewportSize()!.width
   expect(box.x).toBeGreaterThanOrEqual(0)
   expect(box.x + box.width).toBeLessThanOrEqual(width)
+}
+const atLeast44 = async (loc: ReturnType<Page['locator']>, name: string) => {
+  const box = (await loc.boundingBox())!
+  expect(box.height, name + ' is at least 44 px tall').toBeGreaterThanOrEqual(44)
+  expect(box.width, name + ' is at least 44 px wide').toBeGreaterThanOrEqual(44)
 }
 
 // Each total amount is one line, never broken inside the number (the totals list once broke "1436.67" into "1436." / "67").
@@ -54,7 +65,6 @@ async function amountsOnOneLine(page: Page) {
   expect(count).toBeGreaterThanOrEqual(4)
   for (let n = 0; n < count; n++) {
     const dd = amounts.nth(n)
-    // The visible text only: the screen-reader copy is visually hidden and positioned apart.
     const lines = await dd.locator('[data-amount]').evaluate((el) => {
       const range = document.createRange()
       range.selectNodeContents(el)
@@ -67,7 +77,7 @@ async function amountsOnOneLine(page: Page) {
 
 // An ISO date is one line too: it must not break at a hyphen ("2026-11-" / "05"), in rows, the freshness line or the notice.
 async function datesOnOneLine(page: Page) {
-  const times = page.locator('time')
+  const times = page.locator('main time')
   await expect(times.first()).toBeVisible()
   const count = await times.count()
   expect(count).toBeGreaterThanOrEqual(3)
@@ -84,124 +94,182 @@ async function datesOnOneLine(page: Page) {
   }
 }
 
-// The number of rows the header's links and controls take: items on one row are centred on the same line (their heights
-// differ), so count the distinct centres, 8 px apart or more.
-const headerRows = (page: Page) =>
-  page.getByRole('banner').evaluate((h) => {
-    const items = [...h.querySelectorAll('a, button, select')].filter((el) => (el as HTMLElement).offsetParent !== null)
-    const centres = items.map((el) => { const b = el.getBoundingClientRect(); return b.top + b.height / 2 }).sort((a, b) => a - b)
-    return centres.reduce((n, c, i) => (i === 0 || c - centres[i - 1]! >= 8 ? n + 1 : n), 0)
-  })
+const main = (page: Page) => page.getByRole('navigation', { name: 'Main' })
 
-// The sweep's per-width check in one round trip: the header's row count and the page's horizontal scroll width.
-// The rows are counted as headerRows does (the header's visible links, buttons and selects, centres 8 px apart or more).
-const headerRowsAndScroll = (page: Page) =>
-  page.evaluate(() => {
-    const h = document.querySelector('header')!
-    const items = [...h.querySelectorAll('a, button, select')].filter((el) => (el as HTMLElement).offsetParent !== null)
-    const centres = items.map((el) => { const b = el.getBoundingClientRect(); return b.top + b.height / 2 }).sort((a, b) => a - b)
-    const rows = centres.reduce((n, c, i) => (i === 0 || c - centres[i - 1]! >= 8 ? n + 1 : n), 0)
-    return { rows, scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }
-  })
+// Every route of spec v2 1.1 and the rail item that is current on it.
+const areaRoutes: [string, string][] = [
+  ['/month?month=2026-11', 'Month'],
+  ['/outlook', 'Outlook'],
+  ['/accounts', 'Accounts'],
+  ['/accounts/01JD3Y4C8V9M2Q7W5R6T0XZA01', 'Accounts'],
+  ['/connections', 'Accounts'],
+  ['/connections/callback', 'Accounts'],
+  ['/transactions', 'Transactions'],
+  ['/transactions/01JD3Y4C8V9M2Q7W5R6T0XZA01', 'Transactions'],
+  ['/commitments', 'Commitments'],
+  ['/commitments/new', 'Commitments'],
+  ['/commitments/01JD3Y4C8V9M2Q7W5R6T0XZA01', 'Commitments'],
+  ['/matches', 'Review'],
+  ['/suggestions', 'Review'],
+  ['/organisation', 'Organise'],
+  ['/merchants', 'Organise'],
+  ['/merchants/01JD3Y4C8V9M2Q7W5R6T0XZA01', 'Organise'],
+  ['/admin/rules', 'Organise'],
+  ['/admin/rules/new', 'Organise'],
+  ['/admin/settings', 'Settings'],
+  ['/admin/settings/deployment', 'Settings'],
+  ['/settings/decisions', 'Settings'],
+  ['/admin/bank-applications', 'Settings'],
+  ['/rates', 'Settings'],
+  ['/admin/users', 'Settings'],
+  ['/admin/roles', 'Settings'],
+  ['/admin/tokens', 'Settings'],
+]
 
-// Where each header item sits, for the failure message when a row count is off (text, left, width, top; fonts differ per machine).
-const headerLayout = (page: Page) =>
-  page.getByRole('banner').evaluate((h) =>
-    JSON.stringify([...h.querySelectorAll('a, button, select')].filter((el) => (el as HTMLElement).offsetParent !== null).map((el) => {
-      const b = el.getBoundingClientRect()
-      return [(el.textContent ?? '').slice(0, 16), Math.round(b.left), Math.round(b.width), Math.round(b.top)]
-    })) + ' font=' + getComputedStyle(h).fontFamily + ' ' + getComputedStyle(h).fontSize)
+test.describe('1440 CSS px wide: the rail', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
 
-// Below 1024 px the finance pages sit behind a "Menu" disclosure (ADR-0063): the header stays short, the button and every
-// link in the opened list are at least 44 px tall, and the keyboard and Escape work.
-test.describe('390 CSS px wide, an administrator who can read everything', () => {
-  test.use({ viewport: { width: 390, height: 844 } })
-  test('the Menu is a 44 px disclosure whose links are 44 px tall and keep their full names', async ({ page }) => {
-    await signedIn(page, [...allGrants])
+  test('the rail lists every area for an administrator, Settings at its foot; no tab bar', async ({ page }) => {
+    await signedIn(page)
     await page.goto('/month?month=2026-11')
-    const menu = page.getByRole('button', { name: 'Menu' })
-    const nav = page.getByRole('navigation', { name: 'Primary' })
-    await expect(menu).toBeVisible()
-    await expect(nav).toBeHidden()
-    expect((await menu.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-    expect((await page.getByRole('button', { name: 'Account' }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
-    expect(await headerRows(page), 'rows in the header, menu closed').toBeLessThanOrEqual(2)
-    await menu.focus()
-    await page.keyboard.press('Enter')
-    await expect(menu).toHaveAttribute('aria-expanded', 'true')
-    for (const name of ['Monthly view', 'Outlook', 'Payment matches', 'Accounts', 'Commitments', 'Organisation', 'Merchants', 'Bank connections']) {
-      const link = nav.getByRole('link', { name, exact: true })
-      await expect(link).toBeVisible()
-      expect((await link.boundingBox())!.height, name + ' is at least 44 px tall').toBeGreaterThanOrEqual(44)
-      await insideViewport(page, link)
-    }
-    await shot(page, 'header-390-menu-open')
+    const rail = main(page)
+    await expect(rail).toHaveCount(1) // the tab bar is hidden from lg up
+    await expect(rail.getByRole('link', { name: 'Settings' })).toBeVisible()
+    const names = await rail.getByRole('link').evaluateAll((ls) => ls.map((l) => (l.getAttribute('aria-label') ?? l.textContent ?? '').replace(/, \d+ waiting$/, '').replace(/^Review\d+$/, 'Review')))
+    expect(names).toEqual(['Ledger, home', 'Home', 'Month', 'Outlook', 'Accounts', 'Transactions', 'Commitments', 'Review', 'Organise', 'Settings'])
+    await expect(rail.getByRole('link', { name: 'Review, 3 waiting' })).toBeVisible()
+    await expect(rail.getByRole('link', { name: 'Month' })).toHaveAttribute('aria-current', 'page')
+    // The rail is 88 px wide, 12 px from the edges; the content starts at 108 px.
+    const box = (await rail.boundingBox())!
+    expect([box.x, box.width]).toEqual([12, 88])
+    const content = (await page.locator('main').boundingBox())!
+    expect(content.x).toBeGreaterThanOrEqual(108)
+    await expect(page.getByRole('button', { name: 'More' })).toBeHidden()
     await noOverflow(page)
-    await page.keyboard.press('Tab')
-    await expect(nav.getByRole('link', { name: 'Monthly view' })).toBeFocused()
-    await page.keyboard.press('Escape')
-    await expect(menu).toBeFocused()
-    await expect(nav).toBeHidden()
   })
-})
 
-// From lg (1024 px) up the finance pages are links in the header row.
-test.describe('1280 CSS px wide', () => {
-  test.use({ viewport: { width: 1280, height: 800 } })
-  test('the links are in the header and there is no Menu button', async ({ page }) => {
-    await signedIn(page, [...allGrants])
+  test('aria-current is on the right rail item on every route of the rail, and every route has its own title', async ({ page }) => {
+    test.setTimeout(120_000)
+    await signedIn(page)
+    const titles = new Set<string>()
+    for (const [path, area] of areaRoutes) {
+      await page.goto(path)
+      await expect(main(page).getByRole('link', { name: new RegExp('^' + area) }), path).toHaveAttribute('aria-current', 'page')
+      await expect(main(page).locator('[aria-current="page"]'), path + ': one current item').toHaveCount(1)
+      await expect(page).toHaveTitle(/ - Ledger$/)
+      titles.add(await page.title())
+    }
+    // Detail routes of the same kind share one title ("Account - Ledger"); every route pattern differs.
+    expect(titles.size).toBe(areaRoutes.length)
+  })
+
+  test('after a navigation focus is on the new page\'s h1, and the title names the page', async ({ page }) => {
+    await signedIn(page)
     await page.goto('/month?month=2026-11')
-    await expect(page.getByRole('button', { name: 'Menu' })).toBeHidden()
-    const nav = page.getByRole('navigation', { name: 'Primary' })
-    for (const name of ['Monthly view', 'Merchants', 'Commitments']) await expect(nav.getByRole('link', { name, exact: true })).toBeVisible()
-    expect(await headerRows(page), 'rows in the header').toBeLessThanOrEqual(2)
+    await expect(page).toHaveTitle('Month - Ledger')
+    await main(page).getByRole('link', { name: 'Outlook' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+    await expect(page).toHaveTitle('Outlook - Ledger')
+    await main(page).getByRole('link', { name: 'Month' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+    await expect(page).toHaveTitle('Month - Ledger')
+  })
+
+  test('the top bar: search placeholder, freshness pill, theme toggle and avatar menu', async ({ page }) => {
+    await signedIn(page)
+    await page.goto('/month?month=2026-11')
+    await expect(page.getByRole('button', { name: /Search or jump to/ })).toBeDisabled()
+    await expect(page.getByRole('link', { name: 'No bank connected. Open bank connections.' })).toBeVisible()
+    const toggle = page.getByRole('button', { name: 'Theme: System' })
+    await toggle.click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+    const avatar = page.getByRole('button', { name: 'Account menu' })
+    await expect(avatar.locator('[aria-hidden]')).toHaveText('AE')
+    await avatar.click()
+    const menu = page.locator('#' + (await avatar.getAttribute('aria-controls')))
+    await expect(menu.getByRole('link', { name: 'Security' })).toBeVisible()
+    await menu.locator('label', { hasText: 'Dark' }).click()
+    await expect(menu.getByRole('radio', { name: 'Dark' })).toBeChecked()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(page.getByRole('button', { name: 'Theme: Dark' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(avatar).toBeFocused()
+    await shot(page, 'shell-1440')
+  })
+
+  test('a page opened offline with nothing cached says "Not available offline" within 5 s', async ({ page, context }) => {
+    await signedIn(page)
+    await page.goto('/month?month=2026-11')
+    await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
+    await context.setOffline(true)
+    await main(page).getByRole('link', { name: 'Outlook' }).click()
+    await expect(page.getByRole('heading', { name: 'Not available offline' })).toBeVisible({ timeout: 5000 })
+    await expect(page.getByRole('link', { name: /^Offline/ })).toBeVisible()
+    await context.setOffline(false)
   })
 })
 
-// The header is at most two rows from 320 to 1280 CSS px, with and without connections:read. The administrator has the
-// longest link row (the 320, 340, 360 and 390 px cases are the phone widths it was checked at first).
-// "Monthly" keeps its full word on a phone (WCAG 2.5.3: the visible label is part of the accessible name "Monthly view").
-const allGrants = ['commitments:read', 'users:read', 'tokens:read', 'connections:read', 'merchants:read', 'organisation:read']
-const adminGrants = [...allGrants, 'decisions:read']
-const memberGrants = ['commitments:read', 'users:read', 'tokens:read']
-// Not every width: a sweep of all 961 widths outran the test's timeout on a loaded machine. The widths are every 8 CSS px
-// from 320 to 1280, plus each layout edge below with the widths one px either side, so each boundary is checked on both sides. SHELL_RESPONSIVE_FULL=1
-// checks every width instead, for a slower, exhaustive run.
-// The administrator's header on /connections has the active link, which is semibold and the widest label (WCAG 1.4.10:
-// the links are only in a row from lg up; below that they are in the Menu, which the sweep does not open).
-// The header's real layout edges: 400 px, where nav.tsx drops the Account button's horizontal padding (max-[399px]:px-2 on the Account button); 640 (Tailwind sm);
-// 1024 (lg, where the links move into the header row); 1280 (xl).
-const layoutBreakpoints = [400, 640, 1024, 1280]
-const headerWidths = (() => {
-  const full = process.env.SHELL_RESPONSIVE_FULL === '1'
-  const step = full ? 1 : 8
-  const widths = new Set<number>()
-  for (let w = 320; w <= 1280; w += step) widths.add(w)
-  for (const b of layoutBreakpoints) for (const w of [b - 1, b, b + 1]) if (w >= 320 && w <= 1280) widths.add(w)
-  return [...widths].sort((a, b) => a - b)
-})()
-const headerCases = [
-  { label: 'an administrator with connections:read', grants: adminGrants, path: '/month?month=2026-11' },
-  { label: 'without connections:read', grants: memberGrants, path: '/month?month=2026-11' },
-  { label: 'an administrator on /connections (its link is active)', grants: adminGrants, path: '/connections' },
-] as const
-for (const c of headerCases) {
-  test.describe('320 to 1280 CSS px wide, ' + c.label, () => {
-    test.use({ viewport: { width: 320, height: 640 } })
-    test('the header is at most two rows and nothing overflows', async ({ page }) => {
-      test.setTimeout(120_000)
-      await signedIn(page, [...c.grants])
-      await page.goto(c.path)
-      if (c.path === '/connections') await expect(page.locator('header a.active')).toHaveText('Bank connections')
-      for (const width of headerWidths) {
-        await page.setViewportSize({ width, height: 640 })
-        const { rows, scroll, client } = await headerRowsAndScroll(page)
-        expect(rows, `rows in the header at ${width} px: ${rows > 2 ? await headerLayout(page) : ''}`).toBeLessThanOrEqual(2)
-        expect(scroll, 'no horizontal scrolling at ' + width + ' px').toBeLessThanOrEqual(client)
-      }
-    })
+test.describe('390 CSS px wide: the tab bar and More', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('the tab bar has Home, Accounts, Transactions, Month and More, each at least 44 px', async ({ page }) => {
+    await signedIn(page)
+    await page.goto('/month?month=2026-11')
+    const tabs = main(page)
+    await expect(tabs).toHaveCount(1) // the rail is hidden below lg
+    for (const name of ['Home', 'Accounts', 'Transactions', 'Month']) await atLeast44(tabs.getByRole('link', { name }), name)
+    await atLeast44(tabs.getByRole('button', { name: 'More, 3 waiting' }), 'More')
+    await expect(tabs.getByRole('link', { name: 'Month' })).toHaveAttribute('aria-current', 'page')
+    await atLeast44(page.getByRole('button', { name: 'Account menu' }), 'Account menu')
+    // The compact pill: its first clause only, the whole sentence in its name.
+    await expect(page.getByRole('link', { name: 'No bank connected. Open bank connections.' })).toBeVisible()
+    // Buttons are 44 px below lg (spec v2 0.1 rule 8).
+    await atLeast44(page.getByRole('button', { name: 'Record a payment' }), 'Record a payment')
+    await noOverflow(page)
   })
-}
+
+  test('More opens a sheet that traps focus, closes on Escape with focus back on More, and on navigation', async ({ page }) => {
+    await signedIn(page)
+    await page.goto('/month?month=2026-11')
+    const more = main(page).getByRole('button', { name: /^More/ })
+    await more.click()
+    const sheet = page.getByRole('dialog', { name: 'More' })
+    await expect(sheet).toBeVisible()
+    for (const name of ['Outlook', 'Commitments', 'Categories & labels', 'Merchants', 'Matching rules', 'Runtime settings', 'Users', 'Security']) {
+      await atLeast44(sheet.getByRole('link', { name, exact: true }), name)
+    }
+    await insideViewport(page, sheet)
+    await shot(page, 'more-390')
+    for (let i = 0; i < 25; i++) {
+      await page.keyboard.press('Tab')
+      expect(await sheet.evaluate((s) => s.contains(document.activeElement)), 'focus stays in the sheet').toBe(true)
+    }
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+    await expect(more).toBeFocused()
+    await more.click()
+    await sheet.getByRole('link', { name: 'Outlook' }).click()
+    await expect(sheet).toBeHidden()
+    await expect(page).toHaveURL(/\/outlook$/)
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+    // Outlook lives in More: the More tab shows the place, and the sheet marks the page.
+    await more.click()
+    await expect(sheet.getByRole('link', { name: 'Outlook' })).toHaveAttribute('aria-current', 'page')
+    await page.keyboard.press('Escape')
+  })
+
+  test('read-only: the tab bar keeps four tabs and More holds Review and Organise', async ({ page }) => {
+    await signedIn(page, ['commitments:read', 'organisation:read'])
+    await page.goto('/month?month=2026-11')
+    const names = await main(page).getByRole('link').evaluateAll((ls) => ls.map((l) => l.textContent))
+    expect(names).toEqual(['Home', 'Month', 'Outlook', 'Commitments'])
+    await expect(main(page).getByRole('link', { name: /Accounts|Transactions|Settings/ })).toHaveCount(0)
+    await main(page).getByRole('button', { name: /^More/ }).click()
+    const sheet = page.getByRole('dialog', { name: 'More' })
+    const links = await sheet.getByRole('link').evaluateAll((ls) => ls.map((l) => (l.getAttribute('aria-label') ?? l.textContent ?? '').replace(/, \d+ waiting$/, '')))
+    expect(links).toEqual(['Review', 'Organise', 'Security', 'Sessions', 'Your API tokens'])
+  })
+})
 
 // One extra phone width (375), kept separate so the browser is launched for as few extra pages as possible.
 test.describe('375 CSS px wide', () => {
@@ -213,6 +281,25 @@ test.describe('375 CSS px wide', () => {
     await datesOnOneLine(page)
   })
 })
+
+// No horizontal scroll at the widths of the S2b done-when, on every route of the rail (stubbed: most pages show their
+// empty or failed state here; the accessibility checks sweep the populated screens against the seeded server).
+for (const width of [1440, 1024, 768, 390, 320]) {
+  test.describe(width + ' CSS px wide, every route', () => {
+    test.use({ viewport: { width, height: 800 } })
+    test('nothing scrolls sideways', async ({ page }) => {
+      test.setTimeout(120_000)
+      await signedIn(page)
+      for (const [path] of [['/sign-in'], ...areaRoutes, ['/account/security'], ['/account/sessions'], ['/account/tokens'], ['/design'], ['/no/such/page']]) {
+        await page.goto(path!)
+        // Most pages end in their failed or empty state here (the API is not stubbed for them); some have no h1 then.
+        await expect(page.getByRole('main')).not.toBeEmpty()
+        await page.waitForLoadState('networkidle')
+        await noOverflow(page, 'at ' + width + ' px on ' + path)
+      }
+    })
+  })
+}
 
 const sizes = [
   { name: '320 CSS px wide', viewport: { width: 320, height: 640 }, textScale: false },
@@ -230,32 +317,29 @@ for (const s of sizes) {
       await zoomText(page)
       await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible()
       await expect(page.getByRole('navigation')).toHaveCount(0)
-      await expect(page.getByRole('button', { name: 'Account' })).toHaveCount(0)
-      await insideViewport(page, page.getByLabel('Theme'))
+      await expect(page.getByRole('button', { name: 'Account menu' })).toHaveCount(0)
+      await insideViewport(page, page.getByRole('button', { name: /^Theme: / }))
       await noOverflow(page)
     })
 
-    test('signed-in month page: header, menu and content fit', async ({ page }) => {
+    test('signed-in month page: tools, tab bar, More and content fit', async ({ page }) => {
       await signedIn(page)
       await page.goto('/month?month=2026-11')
       await zoomText(page)
       await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Menu' })).toBeVisible()
       await noOverflow(page)
-      const account = page.getByRole('button', { name: 'Account' })
+      const account = page.getByRole('button', { name: 'Account menu' })
       await insideViewport(page, account)
-      await insideViewport(page, page.getByLabel('Theme'))
       await insideViewport(page, page.getByRole('button', { name: 'Record a payment' }))
+      for (const name of ['Home', 'Accounts', 'Transactions', 'Month']) await insideViewport(page, main(page).getByRole('link', { name }))
 
-      // The menu opens by keyboard, fits, lists both groups, and Escape returns to the button.
+      // The avatar menu opens by keyboard, fits, and Escape returns to the button.
       await account.focus()
       await page.keyboard.press('Enter')
       await expect(account).toHaveAttribute('aria-expanded', 'true')
       const menu = page.locator('#' + (await account.getAttribute('aria-controls')))
       await expect(menu).toBeVisible()
       await insideViewport(page, menu)
-      await expect(menu.getByText('Administration')).toBeVisible()
-      await expect(menu.getByRole('link', { name: 'All API tokens' })).toBeVisible()
       await expect(menu.getByRole('button', { name: 'Sign out' })).toBeVisible()
       await noOverflow(page)
       await page.keyboard.press('Tab')
@@ -263,6 +347,14 @@ for (const s of sizes) {
       await page.keyboard.press('Escape')
       await expect(account).toBeFocused()
       await expect(menu).toBeHidden()
+
+      // The More sheet fits too.
+      await main(page).getByRole('button', { name: /^More/ }).click()
+      const sheet = page.getByRole('dialog', { name: 'More' })
+      await expect(sheet).toBeVisible()
+      await insideViewport(page, sheet)
+      await noOverflow(page)
+      await page.keyboard.press('Escape')
     })
 
     test('the in-page content reflows: rows and totals stay inside the viewport', async ({ page }) => {
@@ -273,7 +365,7 @@ for (const s of sizes) {
       await amountsOnOneLine(page)
       await datesOnOneLine(page)
       await insideViewport(page, page.getByRole('heading', { name: 'Occurrences' }))
-      for (const row of await page.getByRole('listitem').all()) await insideViewport(page, row)
+      for (const row of await page.getByRole('main').getByRole('listitem').all()) await insideViewport(page, row)
       await noOverflow(page)
     })
   })

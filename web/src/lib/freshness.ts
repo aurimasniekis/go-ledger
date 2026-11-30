@@ -2,13 +2,15 @@
 // bank's own date for the figure. They are worded separately, and "Fresh" is shown only when the fetch is fresh and the
 // bank date is at most three days older than the fetch.
 //
-// The lag compares calendar dates in UTC until the reporting time zone is decided (an open decision): the fetch
-// instant's UTC date minus the bank date. Dates are whole days, so this is calendar arithmetic, never money.
+// The lag compares calendar dates in the reporting time zone (GET /me reporting.timezone; UTC when it is not known): the
+// fetch instant's date in that zone minus the bank date. Dates are whole days, so this is calendar arithmetic, never money.
 //
 // Both inputs come from the server and are checked here: an instant that does not parse, or a bank date that is not a
 // real YYYY-MM-DD calendar date, never throws and never counts as fresh (fail closed).
 
 export type FetchState = 'fresh' | 'stale' | 'failed' | 'reconnect' | 'disconnected' | 'never'
+
+import { calendarDateIn } from '@/lib/zone'
 
 const DAY = 86_400_000
 
@@ -29,14 +31,14 @@ export function parseBankDate(bankDate: string | undefined): number | undefined 
 }
 
 /**
- * How many whole days the bank date is behind the fetch, by UTC calendar date. Negative values count as 0.
- * Undefined when either value is missing or not valid: the lag is unknown, not zero.
+ * How many whole days the bank date is behind the fetch, by calendar date in the reporting time zone (UTC when none is
+ * given). Negative values count as 0. Undefined when either value is missing or not valid: the lag is unknown, not zero.
  */
-export function bankDateLagDays(fetchedAt: string | undefined, bankDate: string | undefined): number | undefined {
+export function bankDateLagDays(fetchedAt: string | undefined, bankDate: string | undefined, timeZone?: string): number | undefined {
   const fetched = parseFetchedAt(fetchedAt)
   const bank = parseBankDate(bankDate)
   if (fetched === undefined || bank === undefined) return undefined
-  const fetchDay = Math.floor(fetched / DAY) * DAY
+  const fetchDay = parseBankDate(calendarDateIn(fetched, timeZone))!
   return Math.max(0, Math.round((fetchDay - bank) / DAY))
 }
 
@@ -53,15 +55,15 @@ export const BANK_DATE_LAG_DAYS = 3
  */
 export type FreshReading = 'fresh' | 'old-bank-date' | 'no-fetch-time' | 'bad-bank-date'
 
-export function readFreshness(fetchedAt: string | undefined, bankDate: string | undefined): FreshReading {
+export function readFreshness(fetchedAt: string | undefined, bankDate: string | undefined, timeZone?: string): FreshReading {
   if (parseFetchedAt(fetchedAt) === undefined) return 'no-fetch-time'
   if (bankDate === undefined) return 'fresh'
-  const lag = bankDateLagDays(fetchedAt, bankDate)
+  const lag = bankDateLagDays(fetchedAt, bankDate, timeZone)
   if (lag === undefined) return 'bad-bank-date'
   return lag <= BANK_DATE_LAG_DAYS ? 'fresh' : 'old-bank-date'
 }
 
 /** True only when the fetch is fresh, its time is valid and the bank date (if any) is valid and within the allowed lag. */
-export function isFresh(state: FetchState, fetchedAt: string | undefined, bankDate: string | undefined): boolean {
-  return state === 'fresh' && readFreshness(fetchedAt, bankDate) === 'fresh'
+export function isFresh(state: FetchState, fetchedAt: string | undefined, bankDate: string | undefined, timeZone?: string): boolean {
+  return state === 'fresh' && readFreshness(fetchedAt, bankDate, timeZone) === 'fresh'
 }

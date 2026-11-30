@@ -26,6 +26,11 @@ function subscribe(fn: () => void) {
 }
 const snapshot = () => now
 
+/** The shared 30-second clock, for components that need "now" as a number (the FreshnessPill's wording). */
+export function useNow(): number {
+  return useSyncExternalStore(subscribe, snapshot, snapshot)
+}
+
 /**
  * An instant as relative text ("12 min ago"), refreshed every 30 seconds, in a <time> element carrying the instant.
  * The exact UTC instant is the tooltip, and screen readers hear both: "12 minutes ago, 2026-11-30 06:50 UTC".

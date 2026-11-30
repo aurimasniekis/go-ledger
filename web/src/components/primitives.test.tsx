@@ -9,6 +9,9 @@ import { RelativeTime } from '@/components/relative-time'
 import { StatTile } from '@/components/stat-tile'
 import { Section } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
+import { HeaderSlotsContext } from '@/components/shell/header-slots'
+import { Button } from '@/components/ui/button'
+import { Input, Select } from '@/components/ui/input'
 import { Skeleton } from '@/components/skeleton'
 import { capToasts, ToastProvider, useToast, type ToastInput } from '@/components/toast'
 import { relativeTime, relativeTimeSpoken } from '@/lib/relative-time'
@@ -144,10 +147,46 @@ describe('StatTile, Section and PageHeader', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Accounts' })).toBeInTheDocument()
     expect(screen.getByText('What the bank reported.')).toBeInTheDocument()
   })
-  it('below lg the page header actions take their own row and are at least 44 px tall', () => {
-    const { container } = render(<PageHeader title="Accounts" description="d" actions={<button>Connect a bank</button>} />)
-    expect(container.firstElementChild!.className).toMatch(/flex-col.*lg:flex-row/)
-    expect(screen.getByRole('button', { name: 'Connect a bank' }).parentElement!.className).toMatch(/max-lg:\*:min-h-11/)
+  it('the page header actions sit in a row under the description (spec v2 3.1) and are at least 44 px tall below lg', () => {
+    render(<PageHeader title="Accounts" description="d" actions={<button>Connect a bank</button>} />)
+    const row = screen.getByRole('button', { name: 'Connect a bank' }).parentElement!
+    expect(row.className).toMatch(/max-lg:\*:min-h-11/)
+    // The row follows the title block: it is never on the title's line, where the shell's tools go.
+    expect(screen.getByRole('heading', { level: 1, name: 'Accounts' }).closest('div')!.parentElement!.nextElementSibling).toBe(row)
+  })
+  it('buttons and inputs are 44 px below lg, even where a caller sets a compact height (S0 review)', () => {
+    render(
+      <>
+        <Button className="h-auto min-h-8">Compact</Button>
+        <Button size="sm">Small</Button>
+        <Button size="icon" className="size-8" aria-label="Icon" />
+        <Input aria-label="Field" className="h-8" />
+        <Select aria-label="Choice" />
+      </>,
+    )
+    for (const name of ['Compact', 'Small']) expect(screen.getByRole('button', { name }).className).toMatch(/(^|\s)max-lg:min-h-11(\s|$)/)
+    expect(screen.getByRole('button', { name: 'Icon' }).className).toMatch(/(^|\s)max-lg:size-11(\s|$)/)
+    expect(screen.getByRole('textbox', { name: 'Field' }).className).toMatch(/(^|\s)max-lg:h-11(\s|$)/)
+    expect(screen.getByRole('combobox', { name: 'Choice' }).className).toMatch(/(^|\s)max-lg:h-11(\s|$)/)
+  })
+  it('as the h1 it hosts the shell tools: a slot on the title row and one for the phone pill', () => {
+    const tools: (HTMLElement | null)[] = []
+    const pill: (HTMLElement | null)[] = []
+    render(
+      <HeaderSlotsContext.Provider value={{ setTools: (el) => tools.push(el), setPill: (el) => pill.push(el) }}>
+        <PageHeader title="Home" description="d" />
+      </HeaderSlotsContext.Provider>,
+    )
+    expect(tools.at(-1)).toBeInstanceOf(HTMLElement)
+    expect(pill.at(-1)).toBeInstanceOf(HTMLElement)
+    // A sample header (level 2) never takes the shell's tools.
+    tools.length = 0
+    render(
+      <HeaderSlotsContext.Provider value={{ setTools: (el) => tools.push(el), setPill: () => {} }}>
+        <PageHeader title="Sample" level={2} />
+      </HeaderSlotsContext.Provider>,
+    )
+    expect(tools).toEqual([])
   })
   it('a skeleton is hidden from assistive technology and pulses only without reduced motion', () => {
     const { container } = render(<Skeleton className="h-4" />)
@@ -199,6 +238,57 @@ describe('Toast', () => {
     })
     expect(screen.queryByText('Marked Rent as paid')).not.toBeInTheDocument()
   })
+  it('a failed Undo on the oldest of three toasts keeps that toast and its Undo, in place (S0 review)', async () => {
+    let fail = true
+    const undo = vi.fn(async () => {
+      if (fail) throw new Error('409')
+    })
+    function Many() {
+      const toast = useToast()
+      return (
+        <>
+          <button onClick={() => toast({ title: 'First', undo })}>first</button>
+          <button onClick={() => toast({ title: 'Second' })}>second</button>
+          <button onClick={() => toast({ title: 'Third' })}>third</button>
+          <button onClick={() => toast({ title: 'Fourth' })}>fourth</button>
+        </>
+      )
+    }
+    render(
+      <ToastProvider>
+        <Many />
+      </ToastProvider>,
+    )
+    for (const n of ['first', 'second', 'third']) await userEvent.click(screen.getByRole('button', { name: n }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    // The same toast now says the undo failed; no fourth toast was added, so nothing was evicted.
+    expect(await screen.findByText('Could not undo')).toBeInTheDocument()
+    expect(screen.getByText('First')).toBeInTheDocument()
+    expect(screen.getByText('Second')).toBeInTheDocument()
+    expect(screen.getByText('Third')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1)
+    // A new toast evicts the oldest evictable one (Second), never the failed Undo.
+    await userEvent.click(screen.getByRole('button', { name: 'fourth' }))
+    expect(await screen.findByText('Fourth')).toBeInTheDocument()
+    expect(screen.getByText('Could not undo')).toBeInTheDocument()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    expect(screen.queryByText('Second')).not.toBeInTheDocument()
+    // Undo again works from the same toast.
+    fail = false
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(undo).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    expect(screen.queryByText('Could not undo')).not.toBeInTheDocument()
+  })
+  it('capToasts never evicts a toast whose own Undo or Retry failed', () => {
+    const t = (id: number, extra: { retry?: () => void; failed?: { title: string; description: string } } = {}) => ({ id, open: true, ...extra })
+    const kept = capToasts([t(1, { failed: { title: 'Could not undo', description: '' } }), t(2), t(3)], t(4))
+    expect(kept.map((x) => x.id)).toEqual([1, 3, 4])
+  })
   it('does nothing outside a provider', async () => {
     render(<Trigger />)
     await userEvent.click(screen.getByRole('button', { name: 'Do it' }))
@@ -214,6 +304,20 @@ describe('freshness: two clocks', () => {
     expect(bankDateLagDays('2026-11-18T00:30:00Z', '2026-11-18')).toBe(0)
     expect(bankDateLagDays('2026-11-18T09:00:00Z', '2026-11-20')).toBe(0)
     expect(bankDateLagDays('2026-11-18T09:00:00Z', '2026-10-19')).toBe(30)
+  })
+  it('counts the lag by calendar date in the reporting time zone (from /me), not UTC', () => {
+    // 23:30 UTC on 17 Nov is already 18 Nov in Vilnius (UTC+2): a bank date of 14 Nov is 3 days behind in UTC, 4 there.
+    expect(bankDateLagDays('2026-11-17T23:30:00Z', '2026-11-14')).toBe(3)
+    expect(bankDateLagDays('2026-11-17T23:30:00Z', '2026-11-14', 'Europe/Vilnius')).toBe(4)
+    expect(isFresh('fresh', '2026-11-17T23:30:00Z', '2026-11-14', 'UTC')).toBe(true)
+    expect(isFresh('fresh', '2026-11-17T23:30:00Z', '2026-11-14', 'Europe/Vilnius')).toBe(false)
+    // West of UTC the local date is earlier: 01:00 UTC on 18 Nov is still 17 Nov in New York.
+    expect(bankDateLagDays('2026-11-18T01:00:00Z', '2026-11-14', 'America/New_York')).toBe(3)
+    // An unknown zone falls back to UTC rather than throwing.
+    expect(bankDateLagDays('2026-11-17T23:30:00Z', '2026-11-14', 'Not/AZone')).toBe(3)
+    const line = render(<FreshnessLine state="fresh" fetchedAt="2026-11-17T23:30:00Z" bankDate="2026-11-14" now={Date.parse('2026-11-18T00:00:00Z')} timeZone="Europe/Vilnius" />)
+    expect(line.container).not.toHaveTextContent('Fresh')
+    expect(line.container).toHaveTextContent('4 days old')
   })
   it('says Fresh only when the fetch is fresh and the bank date is within 3 days', () => {
     // fetched(18) is 2026-11-17 15:00 UTC: three days after 2026-11-14 is still fresh, four is not.

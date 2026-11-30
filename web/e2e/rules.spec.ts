@@ -67,8 +67,8 @@ test('create with a compile error at its line and column, a confirmed sensitive 
   await page.setViewportSize({ width: 1280, height: 900 })
   await stub(page)
   await page.goto('/month')
-  await page.getByRole('button', { name: 'Account' }).click()
-  await page.getByRole('link', { name: 'Matching rules' }).click()
+  // Matching rules is the only Organise page these grants allow, so Organise in the rail leads straight to it.
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Organise' }).click()
   await expect(page).toHaveURL(/\/admin\/rules$/)
   const items = page.getByRole('list', { name: 'rules' }).getByRole('listitem')
   await expect(items.first()).toContainText('Energy')

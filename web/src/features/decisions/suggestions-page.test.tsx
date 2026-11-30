@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
-import { ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler, type Req } from '@/test/fake-api'
+import { findRail, ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler, type Req } from '@/test/fake-api'
 import { alert, def, suggestion } from './fixtures'
 import type { Alert, Suggestion } from './types'
 
@@ -243,10 +243,11 @@ describe('alerts', () => {
 })
 
 describe('navigation', () => {
-  it('shows the Suggestions link only with decisions:read', async () => {
+  it('shows the Suggestions link (in the Review pages) only with decisions:read', async () => {
     grants = ['commitments:read']
-    start('/month')
-    await screen.findByRole('link', { name: 'Commitments' }, T)
-    expect(screen.queryByRole('link', { name: 'Suggestions' })).not.toBeInTheDocument()
+    start('/matches')
+    await within(await findRail()).findByRole('link', { name: 'Review' }, T)
+    expect(screen.queryByRole('navigation', { name: 'Review pages' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Suggestions/ })).not.toBeInTheDocument()
   })
 })

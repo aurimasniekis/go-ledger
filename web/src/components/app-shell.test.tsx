@@ -2,149 +2,185 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
-import { ALL_GRANTS, fail, installApi, renderApp, session, signedIn } from '@/test/fake-api'
+import { ALL_GRANTS, fail, installApi, ok, renderApp, sess, session, signedIn, type Handler } from '@/test/fake-api'
 
 afterEach(() => {
   vi.unstubAllGlobals()
   setCsrfToken(null)
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+  localStorage.clear()
+  delete document.documentElement.dataset.theme
 })
 
+const ADMIN = [...ALL_GRANTS, 'decisions:read', 'decisions:write', 'rules:read', 'rules:write']
+const READ_ONLY = ['commitments:read', 'organisation:read']
+const summary: Handler = { json: { month: '2026-11', as_of: '2026-11-21', items: [], totals: [], freshness: { computed_at: '2026-11-21T12:00:00Z', occurrences_changed_at: null, bank: { available: false, note: '' } } } }
+
 /** Heading levels in document order: the outline must start at 1 and never skip a level going down. */
-function outline() {
-  return screen.getAllByRole('heading').map((h) => Number(h.tagName[1]))
-}
 function expectSoundOutline() {
-  const levels = outline()
+  const levels = screen.getAllByRole('heading').map((h) => Number(h.tagName[1]))
   expect(levels.filter((l) => l === 1)).toHaveLength(1)
   expect(levels[0]).toBe(1)
   levels.slice(1).forEach((l, i) => expect(l - levels[i]!, `heading ${i + 1} follows level ${levels[i]}`).toBeLessThanOrEqual(1))
 }
 
+// jsdom applies no CSS, so the rail and the tab bar are both in the tree: each is found by its data-shell mark.
+const rail = () => document.querySelector<HTMLElement>('[data-shell="rail"]')!
+const tabs = () => document.querySelector<HTMLElement>('[data-shell="tabs"]')!
+const names = (el: HTMLElement) => within(el).getAllByRole('link').map((l) => l.textContent)
+
 describe('shell while signed out', () => {
-  it('shows the brand and the theme switch but no navigation or account menu', async () => {
+  it('shows the brand and the theme toggle but no navigation or account menu', async () => {
     installApi({ 'GET /api/v1/auth/session': fail(401, 'unauthenticated', 'Sign in.') })
     renderApp('/sign-in')
     expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Theme')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Theme: System' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Account' })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Monthly view' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Account menu' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#main')
+    await waitFor(() => expect(document.title).toBe('Sign in - Ledger'))
   })
 })
 
 describe('shell while signed in', () => {
-  const open = async (grants?: string[]) => {
-    installApi({ ...signedIn(session(), grants), 'GET /api/v1/occurrences/summary': { json: { month: '2026-11', as_of: '2026-11-21', items: [], totals: [], freshness: { computed_at: '2026-11-21T12:00:00Z', occurrences_changed_at: null, bank: { available: false, note: '' } } } } })
-    renderApp('/month?month=2026-11')
-    return screen.findByRole('button', { name: 'Account' })
+  const open = async (grants: string[] = ADMIN, path = '/month?month=2026-11', extra: Record<string, Handler> = {}) => {
+    installApi({ ...signedIn(session(), grants), 'GET /api/v1/occurrences/summary': summary, 'GET /api/v1/auth/sessions': ok({ items: [sess({ current: true })] }), ...extra })
+    renderApp(path)
+    return screen.findByRole('button', { name: 'Account menu' })
   }
 
-  it('keeps the finance pages primary and groups account and administration pages under one menu', async () => {
-    const button = await open()
-    const primary = screen.getByRole('navigation', { name: 'Primary' })
-    expect(within(primary).getAllByRole('link').map((l) => l.getAttribute('aria-label') ?? l.textContent)).toEqual(['Monthly view', 'Outlook', 'Payment matches'])
-    expect(within(primary).getByRole('link', { name: 'Monthly view' })).toHaveAttribute('aria-current', 'page')
-    expect(button).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByRole('link', { name: 'Security' })).toBeNull() // hidden until opened
-    await userEvent.click(button)
-    expect(button).toHaveAttribute('aria-expanded', 'true')
-    const account = screen.getByRole('navigation', { name: 'Account' })
-    const groups = within(account).getAllByRole('list')
-    expect(groups[0]).toHaveAccessibleName('Your account')
-    expect(within(groups[0]!).getAllByRole('link').map((l) => l.textContent)).toEqual(['Security', 'Sessions', 'Your API tokens'])
-    expect(groups[1]).toHaveAccessibleName('Reference')
-    expect(within(groups[1]!).getAllByRole('link').map((l) => l.textContent)).toEqual(['Exchange rates'])
-    expect(groups[2]).toHaveAccessibleName('Banking')
-    expect(within(groups[2]!).getAllByRole('link').map((l) => l.textContent)).toEqual(['Bank applications']) // readable with connections:read, whatever the settings grants
-    expect(groups[3]).toHaveAccessibleName('Administration')
-    expect(within(groups[3]!).getAllByRole('link').map((l) => l.textContent)).toEqual(['Users', 'Roles', 'All API tokens', 'Settings']) // Decision settings and Bank applications are reached from the Settings screen
-    expect(within(account).queryByRole('heading')).toBeNull() // group labels are not headings: the outline stays the page's
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
-  })
-
-  it('puts every primary page in the Primary navigation, gated by grants, with the visible text as the accessible name', async () => {
-    await open(ALL_GRANTS)
-    await screen.findByRole('link', { name: 'Merchants' }) // the grants load after the shell
-    const links = within(screen.getByRole('navigation', { name: 'Primary' })).getAllByRole('link')
-    expect(links.map((l) => l.textContent)).toEqual(['Monthly view', 'Outlook', 'Payment matches', 'Accounts', 'Commitments', 'Organisation', 'Merchants', 'Bank connections'])
-    for (const l of links) expect(l).not.toHaveAttribute('aria-label') // WCAG 2.5.3: the visible text is the name
-  })
-
-  it('offers only the finance pages the grants allow', async () => {
-    await open(['commitments:read'])
-    await screen.findByRole('link', { name: 'Commitments' })
-    const links = within(screen.getByRole('navigation', { name: 'Primary' })).getAllByRole('link')
-    expect(links.map((l) => l.textContent)).toEqual(['Monthly view', 'Outlook', 'Payment matches', 'Commitments'])
-  })
-
-  it('has a Menu disclosure for small screens that opens, closes with Escape and returns focus', async () => {
+  it('administrator: the rail lists every area with Settings at its foot, the tab bar four tabs and More', async () => {
     await open()
-    const menu = screen.getByRole('button', { name: 'Menu' })
-    const nav = screen.getByRole('navigation', { name: 'Primary' })
-    expect(menu).toHaveAttribute('aria-controls', nav.id)
-    expect(menu).toHaveAttribute('aria-expanded', 'false')
-    expect(nav).toHaveClass('hidden', 'lg:flex') // closed below lg, a row from lg up
-    expect(menu.className).toContain('min-h-11') // 44 px target
-    await userEvent.click(menu)
-    expect(menu).toHaveAttribute('aria-expanded', 'true')
-    expect(nav).not.toHaveClass('hidden')
-    for (const l of within(nav).getAllByRole('link')) expect(l.className).toContain('min-h-11')
-    within(nav).getAllByRole('link')[0]!.focus()
-    await userEvent.keyboard('{Escape}')
-    expect(menu).toHaveAttribute('aria-expanded', 'false')
-    expect(menu).toHaveFocus()
+    await waitFor(() => expect(names(rail())).toContain('Settings'))
+    expect(within(rail()).getAllByRole('link').map((l) => l.getAttribute('aria-label') ?? l.textContent)).toEqual([
+      'Ledger, home', 'Home', 'Month', 'Outlook', 'Accounts', 'Transactions', 'Commitments', 'Review', 'Organise', 'Settings',
+    ])
+    expect(names(tabs())).toEqual(['Home', 'Accounts', 'Transactions', 'Month'])
+    expect(within(tabs()).getByRole('button', { name: 'More' })).toBeInTheDocument()
+    // WCAG 2.5.3: the visible label is the accessible name.
+    for (const l of within(rail()).getAllByRole('link').slice(1)) expect(l).not.toHaveAttribute('aria-label')
   })
 
-  it('closes the Account menu when a link to the page already shown is followed, and keeps focus on its button', async () => {
-    // Navigating to another page closes the menu by itself (it is open only on the path it was opened on), so only a
-    // link to the current page exercises the close.
-    installApi({ ...signedIn(), 'GET /api/v1/occurrences/summary': { json: { month: '2026-11', as_of: '2026-11-21', items: [], totals: [], freshness: { computed_at: '2026-11-21T12:00:00Z', occurrences_changed_at: null, bank: { available: false, note: '' } } } } })
-    renderApp('/account/security')
-    const button = await screen.findByRole('button', { name: 'Account' })
+  it('administrator: the More sheet lists the other areas, their pages and the account pages', async () => {
+    await open()
+    await waitFor(() => expect(names(rail())).toContain('Settings'))
+    await userEvent.click(within(tabs()).getByRole('button', { name: 'More' }))
+    const sheet = await screen.findByRole('dialog', { name: 'More' })
+    expect(within(sheet).getAllByRole('link').map((l) => l.textContent)).toEqual([
+      'Outlook', 'Commitments', 'Review',
+      'Categories & labels', 'Merchants', 'Matching rules',
+      'Runtime settings', 'Bank applications', 'Exchange rates', 'Users', 'Roles', 'All API tokens',
+      'Security', 'Sessions', 'Your API tokens',
+    ])
+  })
+
+  it('read-only: no Accounts, Transactions or Settings anywhere; More holds Review and Organise', async () => {
+    await open(READ_ONLY)
+    await waitFor(() => expect(names(rail())).toContain('Organise'))
+    expect(names(rail()).slice(1)).toEqual(['Home', 'Month', 'Outlook', 'Commitments', 'Review', 'Organise'])
+    expect(names(tabs())).toEqual(['Home', 'Month', 'Outlook', 'Commitments'])
+    await userEvent.click(within(tabs()).getByRole('button', { name: 'More' }))
+    const sheet = await screen.findByRole('dialog', { name: 'More' })
+    expect(within(sheet).getAllByRole('link').map((l) => l.textContent)).toEqual(['Review', 'Organise', 'Security', 'Sessions', 'Your API tokens'])
+    expect(screen.queryByRole('link', { name: /Settings|Accounts|Transactions/ })).toBeNull()
+  })
+
+  it('marks the current area with aria-current="page" in the rail and the tab bar', async () => {
+    await open()
+    await waitFor(() => expect(within(rail()).getByRole('link', { name: 'Month' })).toHaveAttribute('aria-current', 'page'))
+    expect(within(tabs()).getByRole('link', { name: 'Month' })).toHaveAttribute('aria-current', 'page')
+    expect(within(rail()).getAllByRole('link').filter((l) => l.getAttribute('aria-current') === 'page')).toHaveLength(1)
+    expect(document.title).toBe('Month - Ledger')
+  })
+
+  it('shows the Review count from /attention in the name and a badge, in the overdue hue when a match needs review', async () => {
+    await open(ADMIN, '/month?month=2026-11', {
+      'GET /api/v1/attention': ok({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 1 }, suggestions_pending: 1, alerts_open: [{ kind: 'category', count: 1 }], connections: null, unmatched_outgoing: null, overdue: null }),
+    })
+    const review = await within(rail()).findByRole('link', { name: 'Review, 5 waiting' })
+    expect(review.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'overdue')
+    expect(within(tabs()).getByRole('button', { name: 'More, 5 waiting' })).toBeInTheDocument()
+  })
+
+  it('shows the pages of a multi-page area as a row of links with the current one marked', async () => {
+    await open(ADMIN, '/admin/roles')
+    const area = await screen.findByRole('navigation', { name: 'Settings pages' })
+    expect(within(area).getByRole('link', { name: 'Roles' })).toHaveAttribute('aria-current', 'page')
+    expect(within(rail()).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('moves focus to the new page\'s h1 after a navigation, and sets its title', async () => {
+    const button = await open()
+    await screen.findByRole('heading', { level: 1, name: 'November 2026' })
+    await userEvent.click(button)
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Account' })).getByRole('link', { name: 'Sessions' }))
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Sessions' })
+    await waitFor(() => expect(h1).toHaveFocus())
+    expect(document.title).toBe('Sessions - Ledger')
+  })
+
+  it('the More sheet traps focus, closes on Escape with focus back on More, and closes on navigation', async () => {
+    await open()
+    await waitFor(() => expect(names(rail())).toContain('Settings'))
+    const more = within(tabs()).getByRole('button', { name: 'More' })
+    await userEvent.click(more)
+    const sheet = await screen.findByRole('dialog', { name: 'More' })
+    expect(sheet).toContainElement(document.activeElement as HTMLElement)
+    // Tab past the last link wraps inside the sheet.
+    for (let i = 0; i < 20; i++) {
+      await userEvent.tab()
+      expect(sheet).toContainElement(document.activeElement as HTMLElement)
+    }
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull())
+    await waitFor(() => expect(more).toHaveFocus())
+    await userEvent.click(more)
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'More' })).getByRole('link', { name: 'Sessions' }))
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Sessions' })
+    expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull()
+    await waitFor(() => expect(h1).toHaveFocus())
+  })
+
+  it('the avatar menu holds the account pages, the theme and sign out; Escape returns focus', async () => {
+    const button = await open()
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('link', { name: 'Security' })).toBeNull()
     await userEvent.click(button)
     expect(button).toHaveAttribute('aria-expanded', 'true')
-    await userEvent.click(within(screen.getByRole('navigation', { name: 'Account' })).getByRole('link', { name: 'Security' }))
-    await waitFor(() => expect(button).toHaveAttribute('aria-expanded', 'false'))
-    expect(button).toHaveFocus()
-  })
-
-  it('offers only the pages the grants allow', async () => {
-    await userEvent.click(await open(['commitments:read']))
-    expect(screen.getByRole('link', { name: 'Security' })).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Users' })).toBeNull()
-    expect(screen.queryByText('Administration')).toBeNull()
-  })
-
-  it('closes with Escape and returns focus to the button', async () => {
-    const button = await open()
-    await userEvent.click(button)
+    expect(within(screen.getByRole('navigation', { name: 'Account' })).getAllByRole('link').map((l) => l.textContent)).toEqual(['Security', 'Sessions', 'Your API tokens'])
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+    const theme = screen.getByRole('group', { name: 'Theme' })
+    await userEvent.click(within(theme).getByRole('radio', { name: 'Dark' }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    // The top-bar toggle follows the same preference.
+    expect(screen.getByRole('button', { name: 'Theme: Dark' })).toBeInTheDocument()
     screen.getByRole('link', { name: 'Security' }).focus()
     await userEvent.keyboard('{Escape}')
     expect(button).toHaveAttribute('aria-expanded', 'false')
     expect(button).toHaveFocus()
   })
 
-  it('closes on a click elsewhere, when focus tabs out, and after choosing a page', async () => {
+  it('the theme toggle cycles light, dark, system and names the current state', async () => {
+    await open()
+    const toggle = screen.getByRole('button', { name: 'Theme: System' })
+    await userEvent.click(toggle)
+    expect(document.documentElement.dataset.theme).toBe('light')
+    await userEvent.click(screen.getByRole('button', { name: 'Theme: Light' }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    await userEvent.click(screen.getByRole('button', { name: 'Theme: Dark' }))
+    expect(document.documentElement.dataset.theme).toBeUndefined()
+    expect(screen.getByRole('button', { name: 'Theme: System' })).toBeInTheDocument()
+  })
+
+  it('closes the avatar menu on a click elsewhere and after choosing a page', async () => {
     const button = await open()
     await userEvent.click(button)
     await userEvent.click(document.body)
     expect(button).toHaveAttribute('aria-expanded', 'false')
     await userEvent.click(button)
-    await userEvent.click(screen.getByRole('link', { name: 'Monthly view' })) // focus moves outside the menu
-    expect(button).toHaveAttribute('aria-expanded', 'false')
-    await userEvent.click(button)
     await userEvent.click(screen.getByRole('link', { name: 'Sessions' }))
     await screen.findByRole('heading', { level: 1, name: 'Sessions' })
     expect(button).toHaveAttribute('aria-expanded', 'false')
-  })
-
-  it('is reachable by keyboard: Tab to the button, Enter opens, the first link is next', async () => {
-    const button = await open()
-    button.focus()
-    await userEvent.keyboard('{Enter}')
-    await userEvent.tab()
-    expect(screen.getByRole('link', { name: 'Security' })).toHaveFocus()
   })
 
   it('has a sound heading outline on the month page', async () => {
@@ -157,9 +193,6 @@ describe('shell while signed in', () => {
   it('shows an offline banner that keeps the page and announces the change', async () => {
     await open()
     await screen.findByRole('heading', { level: 1, name: 'November 2026' })
-    act(() => {
-      window.dispatchEvent(new Event('offline'))
-    })
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
     act(() => {
       window.dispatchEvent(new Event('offline'))
@@ -167,6 +200,7 @@ describe('shell while signed in', () => {
     const banner = await screen.findByText(/You are offline\. Pages keep the data/)
     expect(banner.closest('[role="alert"]')).toHaveTextContent('Disconnected')
     expect(screen.getByRole('heading', { level: 1, name: 'November 2026' })).toBeInTheDocument()
+    expect(screen.queryByText('Not available offline')).toBeNull() // this page has its data
     await waitFor(() => expect(document.querySelector('[data-announcer="assertive"]')).toHaveTextContent('You are offline'))
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
     act(() => {
@@ -174,5 +208,21 @@ describe('shell while signed in', () => {
     })
     await waitFor(() => expect(screen.queryByText(/You are offline\. Pages keep/)).toBeNull())
     await waitFor(() => expect(document.querySelector('[data-announcer="polite"]')).toHaveTextContent('Connection restored.'))
+  })
+
+  it('a page opened offline with nothing cached says "Not available offline" instead of loading forever', async () => {
+    await open()
+    await screen.findByRole('heading', { level: 1, name: 'November 2026' })
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+    act(() => {
+      window.dispatchEvent(new Event('offline'))
+    })
+    await userEvent.click(within(rail()).getByRole('link', { name: 'Outlook' }))
+    expect(await screen.findByRole('heading', { name: 'Not available offline' }, { timeout: 5000 })).toBeInTheDocument()
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Not available offline' })).toBeNull())
   })
 })

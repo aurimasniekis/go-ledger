@@ -295,6 +295,11 @@ fieldset {
   min-width: 0;
 }
 
+/* A page title the shell focused after a navigation (S2b): it is not a control, so no focus ring is drawn on it. */
+h1[data-route-focus]:focus {
+  outline: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
