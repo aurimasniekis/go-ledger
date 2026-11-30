@@ -8,7 +8,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Added
 
-- `GET /me` also returns the user's `username` and `display_name` (for an API token, its owner's) and a `reporting` object with the effective reporting `timezone`, the reporting `currency` (null when none is set) and `today` in that zone. Every authenticated principal can read them.
+- `GET /me` also returns the owner's `username` and `display_name` (null when none is set; for an API token, its owner's) and a `reporting` object with the effective reporting `timezone`, the reporting `currency` (null when none is set) and `today` in that zone. Every authenticated principal can read them.
 
 ### Fixed
 

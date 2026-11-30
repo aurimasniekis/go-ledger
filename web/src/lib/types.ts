@@ -67,8 +67,8 @@ export interface Principal {
   role: Role
   grants: string[]
   username: string
-  /** "" when the user has none. */
-  display_name: string
+  /** null when the user has none. */
+  display_name: string | null
   reporting: { timezone: string; currency: string | null; today: string }
 }
 export interface GrantVocabulary {

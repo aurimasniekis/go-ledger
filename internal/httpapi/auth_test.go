@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -334,7 +335,7 @@ func TestMeAndGrants(t *testing.T) {
 	if me.Kind != authz.PrincipalToken || me.TokenID == nil || *me.TokenID != tok.TokenID || strings.Join(me.Grants, ",") != "users:read" || me.Role != authz.RoleAdministrator {
 		t.Fatalf("me: %+v", me)
 	}
-	if me.Username != "alice" || me.DisplayName != dn {
+	if me.Username != "alice" || me.DisplayName == nil || *me.DisplayName != dn {
 		t.Fatalf("me identity: %+v", me)
 	}
 	// 23:30 UTC is already 1 December in Vilnius; no reporting currency set.
@@ -430,4 +431,45 @@ func TestTokenWritesNeedAnAuditRecorder(t *testing.T) {
 		t.Fatalf("token read: status %d", rec.Code)
 	}
 	mustPanic(t, "token authenticator without a recorder", func() { apiServer(t, WithAuthenticators(NewTokenAuth(nil))) })
+}
+
+// GET /me served in production has no injected clock: concurrent requests must
+// not write a shared default (the clock is defaulted once, at registration).
+// It also serves a null display_name for a user who has none.
+func TestMeConcurrentWithDefaultClock(t *testing.T) {
+	tok := authz.TokenPrincipal("01JD3Y4C8V9M2Q7W5R6T0XZBNB", "01JD3Y4C8V9M2Q7W5R6T0XZBNA", authz.RoleAdministrator, nil)
+	log, err := logging.New(&bytes.Buffer{}, "debug", "json", redact.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(testConfig(), log, WithAuthenticators(fixed(tok, nil)))
+	RegisterAPI(s, Deps{
+		Users: meUsers{u: users.User{ID: tok.UserID, Username: "alice"}},
+		Zone:  calendar.FixedZone(calendar.MustLoadZone("Europe/Vilnius")),
+	})
+	const n = 8
+	var wg sync.WaitGroup
+	errs := make(chan string, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest("GET", "/api/v1/me", nil)
+			req.Header.Set("X-Test-Auth", "1")
+			rec := do(s.Handler(), req)
+			var me principalJSON
+			if err := json.Unmarshal(rec.Body.Bytes(), &me); err != nil || rec.Code != 200 {
+				errs <- rec.Body.String()
+				return
+			}
+			if me.DisplayName != nil || me.Reporting.Today == "" {
+				errs <- rec.Body.String()
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Errorf("me: %s", e)
+	}
 }

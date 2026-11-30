@@ -79,7 +79,7 @@ export const admin = (grants = ALL_GRANTS): Principal => ({
   role: 'administrator',
   grants,
   username: 'alice',
-  display_name: '',
+  display_name: null,
   reporting: { timezone: 'UTC', currency: null, today: '2026-11-30' },
 })
 export const vocab: GrantVocabulary = {

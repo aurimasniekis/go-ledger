@@ -141,8 +141,11 @@ func TestMeCarriesReportingContext(t *testing.T) {
 		rep["timezone"] != "UTC" || rep["today"] != "2026-11-30" || rep["currency"] != nil {
 		t.Fatalf("me before: %d %s", code, raw)
 	}
-	if _, ok := m["display_name"].(string); !ok {
-		t.Fatalf("display_name is not a string: %s", raw)
+	// display_name is null when the user has none, a string otherwise.
+	if dn, ok := m["display_name"]; !ok {
+		t.Fatalf("me has no display_name: %s", raw)
+	} else if _, isStr := dn.(string); dn != nil && !isStr {
+		t.Fatalf("display_name is neither a string nor null: %s", raw)
 	}
 	if code, g, raw := f.settingsCall("PATCH", "/api/v1/settings/reporting", `{"timezone":"Pacific/Kiritimati","currency":"USD","reclassify":true}`, "1", f.admin()); code != 200 {
 		t.Fatalf("change: %d %v %s", code, g, raw)

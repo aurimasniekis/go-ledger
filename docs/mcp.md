@@ -164,7 +164,7 @@ test, `TestMCPHTTPGrantParity`, requires every tool to map to a registered route
 
 | URI | Content |
 | --- | --- |
-| `ledger://me` | the token's owner, role and effective grants |
+| `ledger://me` | the token's owner (username and display name), role, effective grants and the reporting context (time zone, currency, today) |
 | `ledger://grants` | every grant and role of this Ledger |
 | `ledger://openapi` | the OpenAPI description every tool maps to |
 

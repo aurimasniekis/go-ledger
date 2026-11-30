@@ -27,9 +27,9 @@ type principalJSON struct {
 	Role    authz.Role          `json:"role"`
 	Grants  []string            `json:"grants"`
 	// Username and DisplayName are the owning user's (for a token, the
-	// token's owner); DisplayName is "" when the user has none.
+	// token's owner); DisplayName is null when the user has none.
 	Username    string        `json:"username"`
-	DisplayName string        `json:"display_name"`
+	DisplayName *string       `json:"display_name"`
 	Reporting   reportingJSON `json:"reporting"`
 }
 
@@ -60,6 +60,9 @@ type vocabularyJSON struct {
 }
 
 func registerAuthz(s *Server, st users.Store, zone calendar.ZoneFunc, currency func() money.Currency, now func() time.Time) {
+	if now == nil {
+		now = time.Now
+	}
 	s.HandleAPI("GET "+APIPrefix+"/me", Authenticated(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := authz.FromContext(r.Context())
 		out := principalJSON{Kind: p.Kind, UserID: p.UserID, Role: p.Role, Grants: p.Grants.Strings()}
@@ -76,17 +79,12 @@ func registerAuthz(s *Server, st users.Store, zone calendar.ZoneFunc, currency f
 			return
 		}
 		out.Username = u.Username
-		if u.DisplayName != nil {
-			out.DisplayName = *u.DisplayName
-		}
+		out.DisplayName = u.DisplayName
 		// The zone pinned for this request (pinZone) is the effective one.
 		z := zone.In(r.Context())
 		if z.IsZero() {
 			WriteError(w, r, Unavailable("no reporting time zone is configured", nil))
 			return
-		}
-		if now == nil {
-			now = time.Now
 		}
 		today, err := z.Today(now())
 		if err != nil {

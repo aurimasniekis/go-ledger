@@ -74,10 +74,10 @@ type Principal struct {
 	TokenID *string  `json:"token_id"`
 	Role    string   `json:"role"`
 	Grants  []string `json:"grants"`
-	// Username and DisplayName are the owning user's ("" display name when
+	// Username and DisplayName are the owning user's (DisplayName is nil when
 	// none is set).
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
+	Username    string  `json:"username"`
+	DisplayName *string `json:"display_name"`
 	// Reporting is the reporting context: the effective zone, the reporting
 	// currency (nil when none is set) and today's date in that zone.
 	Reporting Reporting `json:"reporting"`
