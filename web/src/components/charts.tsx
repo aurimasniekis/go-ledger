@@ -1,0 +1,62 @@
+import { cn } from '@/lib/utils'
+
+/**
+ * Small hand-drawn SVG charts (decision UI-4, spec v2 2.4). They take plain numbers for geometry only: callers convert
+ * the server's decimal strings with Number for drawing and never show those numbers. Both are decorative (aria-hidden):
+ * put the values they draw beside them as text.
+ */
+
+/** A sparkline over the values, left to right, with an optional soft fill. Flat when every value is equal. */
+export function Spark({
+  values,
+  width = 120,
+  height = 32,
+  fill = false,
+  fluid = false,
+  className,
+}: {
+  values: number[]
+  width?: number
+  height?: number
+  fill?: boolean
+  /** Stretch to the container's width. */
+  fluid?: boolean
+  className?: string
+}) {
+  if (values.length < 2) return null
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const span = max - min || 1
+  const pts = values.map((v, i) => [(i / (values.length - 1)) * (width - 2) + 1, max === min ? height / 2 : height - 2 - ((v - min) / span) * (height - 4)])
+  const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0]!.toFixed(1) + ' ' + p[1]!.toFixed(1)).join(' ')
+  return (
+    <svg
+      aria-hidden
+      data-chart="spark"
+      viewBox={`0 0 ${width} ${height}`}
+      height={height}
+      width={fluid ? '100%' : width}
+      preserveAspectRatio={fluid ? 'none' : undefined}
+      className={cn('block shrink-0 text-chart-1', className)}
+    >
+      {fill && <path d={`${d} L ${width - 1} ${height} L 1 ${height} Z`} fill="currentColor" opacity={0.1} />}
+      <path d={d} fill="none" stroke="currentColor" strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** Vertical bars (e.g. weekly money in), the last one highlighted. Every bar is at least 6% tall so a zero still shows. */
+export function Bars({ values, className }: { values: number[]; className?: string }) {
+  const max = Math.max(...values.map((v) => Math.abs(v)), 0) || 1
+  return (
+    <div aria-hidden data-chart="bars" className={cn('flex h-10 items-end gap-1.5', className)}>
+      {values.map((v, i) => (
+        <span
+          key={i}
+          className={cn('flex-1 rounded-sm', i === values.length - 1 ? 'bg-chart-1' : 'bg-chart-track')}
+          style={{ height: `${Math.max(6, (Math.abs(v) / max) * 100)}%` }}
+        />
+      ))}
+    </div>
+  )
+}

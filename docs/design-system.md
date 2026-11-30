@@ -1,10 +1,10 @@
 # Ledger design system
 
-Semantic tokens for the web UI (task F8, [ADR-0014](decisions/0014-design-tokens-and-theme-system.md)). The source of truth is `web/src/index.css`; the `/design` route renders every token and the status badges in the active theme.
+Semantic tokens and shared primitives for the web UI ([ADR-0014](decisions/0014-design-tokens-and-theme-system.md), [ADR-0090](decisions/0090-bento-design-foundation.md)). The source of truth is `web/src/index.css`; the `/design` route renders every token and primitive in the active theme, with demo data only.
 
 ## Direction
 
-Night Owl-inspired: deep navy surfaces with restrained teal, cyan, violet and warm accents, and a designed light companion. Corner radii 4-8px, crisp borders, subtle elevation, almost no gradients. Strong type and spacing hierarchy; monospace for identifiers, codes and diffs. No oversized rounded cards, decorative charts or generic AI-product styling.
+Direction B, "Bento": a soft blue-grey page with white cards (16px radius, hairline border, soft shadow), big tabular numerals for money, a navy primary, and a deep-navy dark theme with a periwinkle primary. Inter Variable throughout; monospace only for identifiers, codes and bank text. Hierarchy comes from size and weight, not colour: a figure is never coloured by whether it is good or bad.
 
 ## Themes
 
@@ -17,14 +17,67 @@ Three choices: **System** (follows the OS), **Light**, **Dark**. The choice is c
 | Surfaces | `background`, `surface`, `surface-raised`, `muted` | page, panels, popovers, subtle fills |
 | Text | `foreground`, `muted-foreground` | body, secondary text |
 | Borders | `border` (decorative), `border-control` (3:1), `ring` (3:1) | dividers; form-control boundaries; focus |
-| Accents | `primary` (= teal), `accent-teal`, `accent-cyan`, `accent-violet`, `accent-warm`, `accent` (= violet), `secondary` | actions and emphasis |
+| Accents | `primary` (navy; periwinkle in dark), `link`, `secondary`, `accent-teal`, `accent-cyan`, `accent-violet`, `accent-warm`, `accent` (= violet) | actions, links and emphasis |
+| Navigation | `sidebar`, `sidebar-active`, `sidebar-active-foreground` | icon rail and phone tab bar (used from the shell slice) |
+| Charts | `chart-1` (main series, upcoming part of a split), `chart-2`, `chart-track` (decorative) | hand-drawn SVG/HTML charts, always with the values as text |
+| Provenance | `manual`, `manual-bg` | "changed or recorded by you", always with a pen or hand icon and words |
 | Status | `status-paid`, `-upcoming`, `-overdue`, `-deferred`, `-stale`, `-error`, each with a `-bg` tint | commitment and data state |
 | Warning | `warning`, `warning-bg` | caution notes on security and account screens (two-factor required, root tokens, show-once secrets); not a status |
-| Radius | `rounded-sm` 4px, `rounded-md` 6px, `rounded-lg` 8px (larger steps collapse to 8px) | `rounded-full` only for dots |
-| Elevation | `shadow-sm`, `shadow-md` | flat by default; use sparingly |
-| Type | `font-sans`, `font-mono` | `<Mono>` for IDs, codes, references |
+| Radius | `rounded-md` 6px small badges, `rounded-xl` 12px wells, list rows, icon boxes and controls (buttons, inputs), `rounded-card` (= `rounded-2xl`) 16px cards; `rounded-sm` 4px and `rounded-lg` 8px remain for older markup | `rounded-full` for dots, chips, pills and avatars |
+| Elevation | `shadow-card` (cards), `shadow-sm`, `shadow-md` | the card shadow is soft; nothing else floats |
+| Type | `font-sans` (Inter Variable), `font-mono` | `<Mono>` for IDs, codes, references |
 
-Use them as Tailwind utilities: `bg-surface text-foreground border-border-control`. The Tailwind default palette, shadows and radii are cleared (`--color-*: initial`), so `bg-red-500` or `bg-white` generate nothing.
+## Type
+
+Inter Variable is self-hosted from `@fontsource-variable/inter` (SIL OFL 1.1, listed in the licences): only the latin and latin-ext subsets, so Lithuanian letters render in Inter, and a subset downloads only when a page uses it. `body` sets `font-feature-settings: 'cv11', 'ss01'`. Amounts use `tabular-nums` (`Money` does it).
+
+| Role | Utility | Size / line |
+| --- | --- | --- |
+| Hero money (Balance) | `text-hero-sm lg:text-hero` | 40/48 on phones, 44/48 from lg, 600 |
+| Tile money | `text-tile-sm lg:text-tile` | 22/28 on phones, 30/36 from lg, 600 |
+| Inline stat money | `text-stat` | 20 / 28, 600 |
+| Page title | `text-page-sm lg:text-page` | 22/28 on phones, 26/32 from lg, 600 |
+| Card title | `text-heading` | 15 / 20, 600 |
+| Body, table cells | `text-sm` | 14 / 20 |
+| Secondary text | `text-small` | 13 / 18 |
+| Sub-line, meta, timestamps | `text-xs` | 12 / 16 |
+| Group label, table header, pill | `text-label` | 11 / 16 |
+
+`cn()` (`lib/utils.ts`) knows these names; without that, tailwind-merge reads `text-small` as a colour and drops it next to `text-muted-foreground`.
+
+## Primitives (S0, spec v2 2.4)
+
+Each has an entry on `/design`. Screens adopt them in later slices.
+
+| Primitive | File | Use |
+| --- | --- | --- |
+| `PageHeader` | `components/page-header.tsx` | the page's h1, one sub-line, actions on the right from lg; below lg the actions take their own row under the description, at least 44px tall |
+| `Card`, `Section`, `IconBox`, `CardLink` | `components/card.tsx` | the 16px surface; a named region with heading, optional icon box (32/36px, radius 12) and count, and a "View all ›" link |
+| `StatTile` | `components/stat-tile.tsx` | hero (Balance) and small tiles: label with caption, an icon box or an 8px status dot, the figure, a sub-line, a footer straight after the sub-line (16px; spare height falls below it, only the hero pins its note to the bottom). The tone colours the box or dot only; a status tone takes its icon from the status map (`STATUSES`), so tiles, pills and badges share one shape per status. **No client-computed change chips**: a comparison is the server's previous-period figure as text ("1-18 Oct: 3 342.00 EUR") |
+| `Money` | `components/money.tsx` | sizes hero, tile, stat, row, inline; exact decimal text, NNBSP grouping, ISO code after at about 0.4x in muted; `signed` adds "+"; `direction` tints incoming amounts (transaction lists only); spoken with the currency name |
+| `Chip`, `StatusPill` | `components/chips.tsx` | h-6 pills; StatusPill is a status on its tint with the status icon and words (cards and feeds; `StatusBadge` stays for dense tables) |
+| `CorrectionChip`, `SuggestionChip` | `components/chips.tsx` | your change: dashed `manual` violet, pen or hand, sr-only "(set by you)", the bank value in the tooltip; a suggestion: dashed upcoming blue, Sparkles, "Review: …?" |
+| `FreshnessChip`, `FreshnessLine` | `components/chips.tsx`, `lib/freshness.ts` | the two clocks (below) |
+| `RelativeTime` | `components/relative-time.tsx`, `lib/relative-time.ts` | our fetch clock as "12 min ago", one shared 30 s timer, exact UTC instant as tooltip and in speech |
+| `ProgressSplit` | `components/progress-split.tsx` | paid / overdue / upcoming for one currency; geometry only from `Number`, values in the image name and a legend; non-zero parts at least 2px |
+| `Spark`, `Bars` | `components/charts.tsx` | hand-drawn SVG and bars, `aria-hidden`; numbers for geometry only, the values beside them as text |
+| `Caveat` | `components/caveat.tsx` | the exact caveat sentence with its Info icon; `short` for next to the Balance |
+| `Kbd` | `components/kbd.tsx` | 20px key caps for shortcut hints |
+| `EmptyState` | `components/state-panels.tsx` | centred icon well, title, one line, one action; `bare` inside a Section |
+| `Skeleton` | `components/skeleton.tsx` | decorative `bg-muted` loading shapes, paired with a status text; pulse only without reduced motion |
+| `Toast`, `useToast` | `components/toast.tsx` | outcome of an action, with Undo when reversible; a failed save (`retry`) stays until dismissed and offers Retry; at most three on screen, but a failed save is never evicted to make room; an Undo or Retry that fails shows an error toast ("Could not undo", "Retry failed") and leaves the original toast in place; action and close targets 44px below lg, 32px from lg; Radix Toast (polite, assertive for failures, pauses on hover and focus, F8); mounted in `AppShell` |
+
+Placement of the other spec v2 2.4 components (C-UI-S0): `Rail`, `TabBar`, `MoreSheet`, `TopBar` and `FreshnessPill` in S2b (shell); `AttentionStrip` in S1a (Home); `PurposeControl` in S4 (accounts); `DataTable`, `DetailPanel`, `Sheet`, `SegmentedControl` and `FilterPills` in the first slice that uses them. Each slice adds its components to `/design`.
+
+`/design` is for signed-in users only and has no navigation link; it shows demo components and no user data. It is loaded on demand (`React.lazy` in `router.tsx`), so the gallery is not in the main chunk.
+
+Dates in list-row meta and sub-lines use `DateText`, so an ISO date never breaks at a hyphen on phones; "N days old" is kept on one line too.
+
+**Transitional (until S2b/S3):** existing screens keep their own markup and only pick up the tokens and font, so older panels (8px radius, flat) can sit next to new 16px shadowed cards, as on the Monthly view's "Statuses as of" panel. "Own transfer" is shown as a neutral `Chip` in the gallery; that is right for a transfer Ledger detected, while a transfer mark the person set is a correction and takes the dashed-violet `CorrectionChip` when screens adopt it.
+
+## Freshness: two clocks
+
+Our fetch (when Ledger last asked the bank) and the bank's own date for a figure are always worded apart: "fetched 18 h ago · bank date 2026-11-17 · ✓ Fresh". **Fresh** appears only when the fetch is fresh and the bank date is at most three days behind the fetch; otherwise the age is named ("bank date 2020-07-07 · 2 325 days old") and the pill says "Old bank date". The lag compares UTC calendar dates until the reporting time zone is decided (`lib/freshness.ts`). Both values are validated and fail closed: a fetch time that does not parse, or a bank date that is not a real `YYYY-MM-DD` date, never throws and is never Fresh; the line says "fetch time unknown" or "bank date unknown" and the pill "Fetch time unknown" or "Bank date unknown" (never "Old bank date", which needs both dates). A non-fresh fetch says its state in words: Stale (with the fetch age), Refresh failed, Reconnect needed, Disconnected, Not fetched yet.
 
 ## Status is never colour alone
 
@@ -83,10 +136,11 @@ Headings: one h1 per page, sections h2, members h3. Navigation group labels are 
 
 `web/src/lib/contrast.test.ts` computes WCAG 2.2 contrast from the CSS in both themes:
 
-- text, accent and status colours: at least 4.5:1 on `background`, `surface`, `surface-raised` and `muted`; each status colour also on its own `-bg` tint; foreground pairs for primary and secondary;
-- `border-control` and `ring`: at least 3:1 against the same surfaces (WCAG 1.4.11);
+- text, accent, link, manual and status colours: at least 4.5:1 on `background`, `surface`, `surface-raised` and `muted`; each status colour and `manual` also on its own tint; foreground pairs for primary, secondary and the active rail item; text on `sidebar`;
+- `border-control`, `ring`, `chart-1` and `chart-2`: at least 3:1 against the same surfaces (WCAG 1.4.11);
+- the radius scale (4, 6, 8, 12, 16);
 - the solid-badge label (`status-strong-foreground`) on `status-overdue` and `status-error`;
-- status hues distinct from accents, ring and each other (delta-E);
+- status hues distinct from accents, ring, `link`, `manual` and each other (delta-E at least 20), and at least 7.5 from `muted-foreground`, so a status never reads as secondary text;
 - every colour token must be covered or listed in an explicit exemption with a reason (`border` is decorative);
 - both themes define the same tokens and the OS-dark media block matches the dark block.
 
@@ -94,6 +148,10 @@ Headings: one h1 per page, sections h2, members h3. Navigation group labels are 
 
 Three layers: the cleared Tailwind palette; an ESLint `no-restricted-syntax` rule that rejects hex and functional colours and default-palette class names in `src/` (tests excepted); and `web/src/lib/tokens.test.ts`, which scans every source file. Colour literals belong only in `index.css`. To add a colour: add the token to all three blocks of `index.css`, `@theme inline`, `lib/tokens.ts` and the contrast test.
 
-## Open against the preset (D3)
+## Where B was adjusted
 
-Only the direction and accessibility blocks of the Night Owl preset are available. Open until the operator supplies the rest: exact palette values (the hexes here are Night Owl-inspired and tuned to the contrast rules, not taken from the preset), typography scale and font choice, spacing scale, density, chart/diff colour conventions, component inventory beyond Button/StatusBadge/Mono, and a decision whether a high-contrast theme is wanted. Windows forced-colors mode and print styles are not designed yet.
+The accessibility and distinctness checks win over the mock values (control decision C-UI-S0); the product-designer's visual check confirms these values or picks others that still pass. Spec v2 2.1 (B's values) is used as given except where they fail the rules above: dark `status-upcoming` is `#6894ff` (B used its primary, `#8fb4ff`; a first replacement, `#8090f8`, read lavender next to the manual violet), dark `status-deferred` is `#a49ab8` (B's value was too close to the focus ring and a first replacement, `#a9b6c9`, was the grey of secondary text), and light `chart-2` is `#278a7d` (3:1). The product-designer's visual check chose these values and spec v2 2.1 now carries them. `StatusBadge` keeps its bordered tiers for dense tables, with `StatusPill` as B's tinted pill; the minus sign stays as the server sends it (U+2212 is a separate change).
+
+## Open
+
+Windows forced-colors mode, print styles and a high-contrast theme are not designed yet. The shell (icon rail, bottom tabs) and the screens adopt B in later slices.

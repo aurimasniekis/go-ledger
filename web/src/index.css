@@ -1,141 +1,192 @@
 @import 'tailwindcss';
 
 /*
- * Design tokens (F8). Night Owl-inspired: deep navy surfaces with restrained
- * teal, cyan, violet and warm accents, plus a designed light companion.
- * Components use only these semantic tokens, never raw colours: the Tailwind
- * default palette is cleared below, ESLint rejects colour literals outside
- * this file, and src/lib/tokens.test.ts scans the sources. Contrast of every
- * token pair is checked in src/lib/contrast.test.ts. See docs/design-system.md.
+ * Inter Variable (decision UI-2), self-hosted from @fontsource-variable/inter (SIL OFL 1.1). Only the latin and
+ * latin-ext subsets are loaded: latin-ext carries the Lithuanian letters (ą č ę ė į š ų ū ž). The browser fetches a
+ * subset only when the page uses a character in its unicode-range. Vite bundles the files with a content hash.
+ */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../node_modules/@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/*
+ * Design tokens: direction B "Bento" (docs/design-system.md). Soft blue-grey page, white cards with large radii and
+ * a soft shadow, a navy primary; the dark theme is a deep navy with a periwinkle primary.
+ * Components use only these semantic tokens, never raw colours: the Tailwind default palette is cleared below,
+ * ESLint rejects colour literals outside this file, and src/lib/tokens.test.ts scans the sources. Contrast of every
+ * token pair is checked in src/lib/contrast.test.ts.
  *
- * Contrast rules: text and status colours reach 4.5:1 on background, surface,
- * surface-raised and muted; --border-control and --ring reach 3:1 (WCAG 1.4.11)
- * on those surfaces. --border is decorative (dividers, cards) and is exempt.
- * Status is never colour alone: StatusBadge pairs each status with an icon and
- * its label.
+ * Contrast rules: text, link, status and manual colours reach 4.5:1 on background, surface, surface-raised and
+ * muted; --border-control, --ring and the chart fills reach 3:1 (WCAG 1.4.11). --border and --chart-track are
+ * decorative and exempt. Status is never colour alone: StatusBadge pairs each status with an icon and its label.
  */
 :root {
   color-scheme: light;
-  --background: #fbfbfb;
-  --foreground: #1b2b3a;
+  --background: #edf1f6;
+  --foreground: #15233a;
   --surface: #ffffff;
-  --surface-raised: #ffffff;
-  --muted: #eef1f5;
-  --muted-foreground: #4a5b6c;
-  --border: #c9d3de;
-  --border-control: #6b7d90;
-  --primary: #0b6e63;
+  --surface-raised: #f7f9fc;
+  --muted: #f1f4f9;
+  --muted-foreground: #556378;
+  --border: #e1e7ef;
+  --border-control: #6b7a90;
+  --primary: #2f4f86;
   --primary-foreground: #ffffff;
-  --secondary: #e4e6f7;
-  --secondary-foreground: #3b3a8a;
-  --accent: #6b4bb8;
-  --ring: #0b6e63;
+  --secondary: #e3eaf6;
+  --secondary-foreground: #24406e;
+  --accent: #6a48b5;
+  --ring: #2f4f86;
+  --link: #2f4f86;
   --accent-teal: #0b6e63;
   --accent-cyan: #0a6a86;
-  --accent-violet: #6b4bb8;
+  --accent-violet: #6a48b5;
   --accent-warm: #8a5a00;
-  --status-paid: #3a6a10;
-  --status-paid-bg: #e6f0d8;
-  --status-upcoming: #1f5fbf;
-  --status-upcoming-bg: #e3edfb;
-  --status-overdue: #a84a00;
-  --status-overdue-bg: #fbe9d6;
-  --status-deferred: #675f7a;
-  --status-deferred-bg: #e6ebf1;
-  --status-stale: #585200;
-  --status-stale-bg: #f3f0cc;
-  --status-error: #c0155a;
-  --status-error-bg: #fbe1ea;
+  --sidebar: #ffffff;
+  --sidebar-active: #2f4f86;
+  --sidebar-active-foreground: #ffffff;
+  --chart-1: #4f78c4;
+  --chart-2: #278a7d;
+  --chart-track: #e7ecf3;
+  --manual: #6a48b5;
+  --manual-bg: #f0eafb;
+  --status-paid: #2e6b2a;
+  --status-paid-bg: #e3f2df;
+  --status-upcoming: #2a5bb5;
+  --status-upcoming-bg: #e4ecfa;
+  --status-overdue: #a54800;
+  --status-overdue-bg: #fdebd8;
+  --status-deferred: #5f5a73;
+  --status-deferred-bg: #ebeef3;
+  --status-stale: #5d5500;
+  --status-stale-bg: #f5f1cf;
+  --status-error: #b8174f;
+  --status-error-bg: #fbe3ec;
   --status-strong-foreground: #ffffff;
   --warning: #3a2d1f;
   --warning-bg: #f1ece4;
-  --elevation-1: 0 1px 2px rgb(27 43 58 / 0.08);
-  --elevation-2: 0 2px 8px rgb(27 43 58 / 0.12);
+  --elevation-1: 0 1px 2px rgb(21 35 58 / 0.06);
+  --elevation-2: 0 2px 8px rgb(21 35 58 / 0.12);
+  --elevation-card: 0 1px 2px rgb(21 35 58 / 0.04), 0 8px 24px -12px rgb(21 35 58 / 0.12);
   --radius-small: 4px;
   --radius: 6px;
   --radius-large: 8px;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --radius-tile: 12px;
+  --radius-panel: 16px;
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
 }
 
 /* Dark is chosen explicitly here, or by the OS preference in the media block below. */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --background: #011627;
-  --foreground: #d6deeb;
-  --surface: #0b2942;
-  --surface-raised: #123556;
-  --muted: #0e2f4a;
-  --muted-foreground: #a3b4c8;
-  --border: #1d3b53;
-  --border-control: #6a8aa6;
-  --primary: #7fdbca;
-  --primary-foreground: #011627;
-  --secondary: #1d3a66;
-  --secondary-foreground: #c5d4f0;
-  --accent: #c792ea;
+  --background: #08131f;
+  --foreground: #e3e9f2;
+  --surface: #0f1e2e;
+  --surface-raised: #152739;
+  --muted: #13253a;
+  --muted-foreground: #a6b4c6;
+  --border: #1e3348;
+  --border-control: #6d8aa6;
+  --primary: #8fb4ff;
+  --primary-foreground: #08131f;
+  --secondary: #1b3254;
+  --secondary-foreground: #cdd9f2;
+  --accent: #c9a2f0;
   --ring: #eef3fb;
+  --link: #8fb4ff;
   --accent-teal: #7fdbca;
   --accent-cyan: #5fd3f0;
-  --accent-violet: #c792ea;
+  --accent-violet: #c9a2f0;
   --accent-warm: #ecc48d;
-  --status-paid: #addb67;
-  --status-paid-bg: #16372f;
-  --status-upcoming: #82aaff;
-  --status-upcoming-bg: #10305a;
-  --status-overdue: #ffa040;
-  --status-overdue-bg: #4a2f12;
-  --status-deferred: #9aabc0;
-  --status-deferred-bg: #1f3550;
-  --status-stale: #f0e46c;
-  --status-stale-bg: #3a3712;
-  --status-error: #ff6b8e;
-  --status-error-bg: #4a1f36;
-  --status-strong-foreground: #011627;
+  --sidebar: #0b1825;
+  --sidebar-active: #8fb4ff;
+  --sidebar-active-foreground: #08131f;
+  --chart-1: #8fb4ff;
+  --chart-2: #7fdbca;
+  --chart-track: #1e3348;
+  --manual: #c9a2f0;
+  --manual-bg: #2c2444;
+  --status-paid: #a6d977;
+  --status-paid-bg: #17342a;
+  --status-upcoming: #6894ff;
+  --status-upcoming-bg: #142f55;
+  --status-overdue: #ffa552;
+  --status-overdue-bg: #43290f;
+  --status-deferred: #a49ab8;
+  --status-deferred-bg: #1f3248;
+  --status-stale: #eee173;
+  --status-stale-bg: #36330f;
+  --status-error: #ff7397;
+  --status-error-bg: #451d32;
+  --status-strong-foreground: #08131f;
   --warning: #e8d9c0;
   --warning-bg: #2c2a22;
-  --elevation-1: 0 1px 2px rgb(1 10 20 / 0.5);
-  --elevation-2: 0 2px 8px rgb(1 10 20 / 0.6);
+  --elevation-1: 0 1px 2px rgb(0 0 0 / 0.3);
+  --elevation-2: 0 2px 8px rgb(0 0 0 / 0.45);
+  --elevation-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -14px rgb(0 0 0 / 0.6);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
-    --background: #011627;
-    --foreground: #d6deeb;
-    --surface: #0b2942;
-    --surface-raised: #123556;
-    --muted: #0e2f4a;
-    --muted-foreground: #a3b4c8;
-    --border: #1d3b53;
-    --border-control: #6a8aa6;
-    --primary: #7fdbca;
-    --primary-foreground: #011627;
-    --secondary: #1d3a66;
-    --secondary-foreground: #c5d4f0;
-    --accent: #c792ea;
+    --background: #08131f;
+    --foreground: #e3e9f2;
+    --surface: #0f1e2e;
+    --surface-raised: #152739;
+    --muted: #13253a;
+    --muted-foreground: #a6b4c6;
+    --border: #1e3348;
+    --border-control: #6d8aa6;
+    --primary: #8fb4ff;
+    --primary-foreground: #08131f;
+    --secondary: #1b3254;
+    --secondary-foreground: #cdd9f2;
+    --accent: #c9a2f0;
     --ring: #eef3fb;
+    --link: #8fb4ff;
     --accent-teal: #7fdbca;
     --accent-cyan: #5fd3f0;
-    --accent-violet: #c792ea;
+    --accent-violet: #c9a2f0;
     --accent-warm: #ecc48d;
-    --status-paid: #addb67;
-    --status-paid-bg: #16372f;
-    --status-upcoming: #82aaff;
-    --status-upcoming-bg: #10305a;
-    --status-overdue: #ffa040;
-    --status-overdue-bg: #4a2f12;
-    --status-deferred: #9aabc0;
-    --status-deferred-bg: #1f3550;
-    --status-stale: #f0e46c;
-    --status-stale-bg: #3a3712;
-    --status-error: #ff6b8e;
-    --status-error-bg: #4a1f36;
-    --status-strong-foreground: #011627;
+    --sidebar: #0b1825;
+    --sidebar-active: #8fb4ff;
+    --sidebar-active-foreground: #08131f;
+    --chart-1: #8fb4ff;
+    --chart-2: #7fdbca;
+    --chart-track: #1e3348;
+    --manual: #c9a2f0;
+    --manual-bg: #2c2444;
+    --status-paid: #a6d977;
+    --status-paid-bg: #17342a;
+    --status-upcoming: #6894ff;
+    --status-upcoming-bg: #142f55;
+    --status-overdue: #ffa552;
+    --status-overdue-bg: #43290f;
+    --status-deferred: #a49ab8;
+    --status-deferred-bg: #1f3248;
+    --status-stale: #eee173;
+    --status-stale-bg: #36330f;
+    --status-error: #ff7397;
+    --status-error-bg: #451d32;
+    --status-strong-foreground: #08131f;
     --warning: #e8d9c0;
     --warning-bg: #2c2a22;
-    --elevation-1: 0 1px 2px rgb(1 10 20 / 0.5);
-    --elevation-2: 0 2px 8px rgb(1 10 20 / 0.6);
+    --elevation-1: 0 1px 2px rgb(0 0 0 / 0.3);
+    --elevation-2: 0 2px 8px rgb(0 0 0 / 0.45);
+    --elevation-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -14px rgb(0 0 0 / 0.6);
   }
 }
 
@@ -158,10 +209,19 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-accent: var(--accent);
   --color-ring: var(--ring);
+  --color-link: var(--link);
   --color-accent-teal: var(--accent-teal);
   --color-accent-cyan: var(--accent-cyan);
   --color-accent-violet: var(--accent-violet);
   --color-accent-warm: var(--accent-warm);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-active-foreground: var(--sidebar-active-foreground);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-track: var(--chart-track);
+  --color-manual: var(--manual);
+  --color-manual-bg: var(--manual-bg);
   --color-status-paid: var(--status-paid);
   --color-status-paid-bg: var(--status-paid-bg);
   --color-status-upcoming: var(--status-upcoming);
@@ -179,17 +239,43 @@
   --color-warning-bg: var(--warning-bg);
   --color-transparent: transparent;
   --color-current: currentColor;
+  /* Radii: 4 badges, 6 controls, 8 icon tiles, 12 inner tiles and pills, 16 cards. rounded-full is for dots, chips and avatars. */
   --radius-sm: var(--radius-small);
   --radius-md: var(--radius);
   --radius-lg: var(--radius-large);
-  /* Radii stay within 4-8px: larger steps collapse to 8px. rounded-full is for dots and avatars only. */
-  --radius-xl: var(--radius-large);
-  --radius-2xl: var(--radius-large);
-  --radius-3xl: var(--radius-large);
+  --radius-xl: var(--radius-tile);
+  --radius-2xl: var(--radius-panel);
+  --radius-card: var(--radius-panel);
   --shadow-sm: var(--elevation-1);
   --shadow-md: var(--elevation-2);
+  --shadow-card: var(--elevation-card);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
+  /* Type scale (spec v2 2.2). Amounts add tabular-nums; see Money. */
+  --text-hero: 44px;
+  --text-hero--line-height: 48px;
+  --text-hero-sm: 40px;
+  --text-hero-sm--line-height: 48px;
+  --text-tile: 30px;
+  --text-tile--line-height: 36px;
+  --text-tile-sm: 22px;
+  --text-tile-sm--line-height: 28px;
+  --text-stat: 20px;
+  --text-stat--line-height: 28px;
+  --text-page: 26px;
+  --text-page--line-height: 32px;
+  --text-page-sm: 22px;
+  --text-page-sm--line-height: 28px;
+  --text-heading: 15px;
+  --text-heading--line-height: 20px;
+  --text-small: 13px;
+  --text-small--line-height: 18px;
+  --text-label: 11px;
+  --text-label--line-height: 16px;
+}
+
+html {
+  background: var(--background);
 }
 
 body {
@@ -197,6 +283,10 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+  /* Inter: cv11 single-storey a, ss01 open digits (B). */
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 /* A fieldset's default min-width is its content's, so a long label inside one pushes the page wider than a 320 px

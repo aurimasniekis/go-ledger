@@ -99,6 +99,7 @@ var permissionMatrix = map[string]string{
 	"GET /api/v1/occurrences":         "commitments:read",
 	"GET /api/v1/occurrences/summary": "commitments:read",
 	"GET /api/v1/outlook":             "commitments:read",
+	"GET /api/v1/attention":           "commitments:read|decisions:read|connections:read",
 	"GET /api/v1/occurrences/{id}":    "commitments:read",
 
 	"GET /api/v1/occurrences/{id}/manual-payments":                 "commitments:read",
@@ -147,6 +148,10 @@ var permissionMatrix = map[string]string{
 	"GET /api/v1/bank-accounts/{id}/balances":                                 "connections:read",
 	"GET /api/v1/transactions":                                                "connections:read",
 	"GET /api/v1/transactions/{id}":                                           "connections:read",
+	"GET /api/v1/transactions/{id}/transfer-mark":                             "connections:read",
+	"PUT /api/v1/transactions/{id}/transfer-mark":                             "connections:write",
+	"DELETE /api/v1/transactions/{id}/transfer-mark":                          "connections:write",
+	"GET /api/v1/cash-flow":                                                   "connections:read",
 	"POST /api/v1/payment-matching/runs":                                      "commitments:write",
 	"GET /api/v1/payment-matching/runs/latest":                                "commitments:read",
 	"GET /api/v1/transactions/{id}/merchant":                                  "merchants:read",

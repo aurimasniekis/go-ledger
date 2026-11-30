@@ -7,6 +7,8 @@ import (
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/domain/users"
 )
@@ -24,6 +26,20 @@ type principalJSON struct {
 	TokenID *string             `json:"token_id"`
 	Role    authz.Role          `json:"role"`
 	Grants  []string            `json:"grants"`
+	// Username and DisplayName are the owning user's (for a token, the
+	// token's owner); DisplayName is null when the user has none.
+	Username    string        `json:"username"`
+	DisplayName *string       `json:"display_name"`
+	Reporting   reportingJSON `json:"reporting"`
+}
+
+// reportingJSON is the reporting context every principal may read: the
+// effective reporting zone (never ""), the reporting currency (null when
+// none is set) and today's date in that zone.
+type reportingJSON struct {
+	Timezone string  `json:"timezone"`
+	Currency *string `json:"currency"`
+	Today    string  `json:"today"`
 }
 
 type resourceJSON struct {
@@ -43,12 +59,44 @@ type vocabularyJSON struct {
 	Roles     []roleJSON     `json:"roles"`
 }
 
-func registerAuthz(s *Server) {
+func registerAuthz(s *Server, st users.Store, zone calendar.ZoneFunc, currency func() money.Currency, now func() time.Time) {
+	if now == nil {
+		now = time.Now
+	}
 	s.HandleAPI("GET "+APIPrefix+"/me", Authenticated(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := authz.FromContext(r.Context())
 		out := principalJSON{Kind: p.Kind, UserID: p.UserID, Role: p.Role, Grants: p.Grants.Strings()}
 		if p.TokenID != "" {
 			out.TokenID = &p.TokenID
+		}
+		if st == nil {
+			WriteError(w, r, Unavailable("users are not available", nil))
+			return
+		}
+		u, err := st.Get(r.Context(), p.UserID)
+		if err != nil {
+			WriteError(w, r, Internal(err))
+			return
+		}
+		out.Username = u.Username
+		out.DisplayName = u.DisplayName
+		// The zone pinned for this request (pinZone) is the effective one.
+		z := zone.In(r.Context())
+		if z.IsZero() {
+			WriteError(w, r, Unavailable("no reporting time zone is configured", nil))
+			return
+		}
+		today, err := z.Today(now())
+		if err != nil {
+			WriteError(w, r, Internal(err))
+			return
+		}
+		out.Reporting = reportingJSON{Timezone: z.Name(), Today: today.String()}
+		if currency != nil {
+			if c := currency(); !c.IsZero() {
+				code := c.Code()
+				out.Reporting.Currency = &code
+			}
 		}
 		WriteJSON(w, http.StatusOK, out)
 	}))

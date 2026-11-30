@@ -564,8 +564,12 @@ type ListFilter struct {
 	OccurrenceIDs  []string
 	States         []State
 	Origins        []Origin
-	After          string
-	Limit          int
+	// NeedsReview, when set, keeps only matches whose [Match.NeedsReview] is
+	// that value. The store evaluates it in SQL (see the store's
+	// NeedsReviewSQL), so a page is never short.
+	NeedsReview *bool
+	After       string
+	Limit       int
 	// Order is the list order; AfterUpdatedAt is the update time of the After
 	// match, which the updated orders page by (the zero time otherwise).
 	Order          ListOrder

@@ -315,11 +315,15 @@ var ErrCancelled = errors.New("occurrences: the occurrence is cancelled; it take
 // exists (an edit removed it); the client starts again from the first page.
 var ErrCursorGone = errors.New("occurrences: the cursor's occurrence no longer exists")
 
-// ListFilter selects occurrences of one month. Limit is the page size;
+// ListFilter selects occurrences of one month, or of a due-date range. Limit is the page size;
 // implementations return up to Limit+1 occurrences after After, ordered by
 // due date, then ID.
 type ListFilter struct {
-	Month         calendar.YearMonth
+	Month calendar.YearMonth
+	// From and To select by due date instead of by month (inclusive): when To
+	// is set, Month is ignored and the commitments are materialised through
+	// To's month, as a read of that month would.
+	From, To      calendar.Date
 	CommitmentIDs []string
 	After         string
 	Limit         int

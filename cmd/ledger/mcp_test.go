@@ -669,6 +669,7 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"list_occurrences":  func() (string, string, string) { return "GET", "/occurrences?month=2026-11", "" },
 		"get_month_summary": func() (string, string, string) { return "GET", "/occurrences/summary?month=2026-11", "" },
 		"get_outlook":       func() (string, string, string) { return "GET", "/outlook", "" },
+		"get_attention":     func() (string, string, string) { return "GET", "/attention", "" },
 		"get_occurrence":    func() (string, string, string) { return "GET", "/occurrences/" + occ.Items[0].ID, "" },
 		"create_commitment": func() (string, string, string) {
 			b, _ := json.Marshal(newCommitmentArgs("Parity 2"))
@@ -815,8 +816,18 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"list_bank_account_balances": func() (string, string, string) {
 			return "GET", "/bank-accounts/" + fakeID + "/balances", ""
 		},
-		"list_bank_transactions":  func() (string, string, string) { return "GET", "/transactions", "" },
-		"get_bank_transaction":    func() (string, string, string) { return "GET", "/transactions/" + fakeID, "" },
+		"list_bank_transactions": func() (string, string, string) { return "GET", "/transactions", "" },
+		"get_bank_transaction":   func() (string, string, string) { return "GET", "/transactions/" + fakeID, "" },
+		"get_cash_flow":          func() (string, string, string) { return "GET", "/cash-flow", "" },
+		"get_transaction_transfer_mark": func() (string, string, string) {
+			return "GET", "/transactions/" + fakeID + "/transfer-mark", ""
+		},
+		"set_transaction_transfer_mark": func() (string, string, string) {
+			return "PUT", "/transactions/" + fakeID + "/transfer-mark", `{"mark":"own_transfer"}`
+		},
+		"clear_transaction_transfer_mark": func() (string, string, string) {
+			return "DELETE", "/transactions/" + fakeID + "/transfer-mark", ""
+		},
 		"refresh_bank_connection": func() (string, string, string) { return "POST", "/bank-connections/" + fakeID + "/refresh", "{}" },
 
 		"list_exchange_rates":      func() (string, string, string) { return "GET", "/rates", "" },
@@ -912,6 +923,7 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"list_occurrences":  {"month": "2026-11"},
 		"get_month_summary": {"month": "2026-11"},
 		"get_outlook":       nil,
+		"get_attention":     nil,
 		"get_occurrence":    {"id": occ.Items[0].ID},
 		"create_commitment": newCommitmentArgs("Parity 2"),
 		"delete_commitment": {"id": "01JD3Y4C8V9M2Q7W5R6T0XZBNT", "version": 1},
@@ -985,16 +997,20 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"delete_rule":               {"id": fakeID, "version": 1},
 		"evaluate_rule":             {"expression": "true"},
 
-		"list_bank_applications":     nil,
-		"list_bank_institutions":     {"application": "fake-app", "country": "FI"},
-		"list_bank_connections":      nil,
-		"get_bank_connection":        {"id": fakeID},
-		"list_bank_accounts":         nil,
-		"get_bank_account":           {"id": fakeID},
-		"list_bank_account_balances": {"id": fakeID},
-		"list_bank_transactions":     nil,
-		"get_bank_transaction":       {"id": fakeID},
-		"refresh_bank_connection":    {"id": fakeID},
+		"list_bank_applications":          nil,
+		"list_bank_institutions":          {"application": "fake-app", "country": "FI"},
+		"list_bank_connections":           nil,
+		"get_bank_connection":             {"id": fakeID},
+		"list_bank_accounts":              nil,
+		"get_bank_account":                {"id": fakeID},
+		"list_bank_account_balances":      {"id": fakeID},
+		"list_bank_transactions":          nil,
+		"get_bank_transaction":            {"id": fakeID},
+		"get_cash_flow":                   nil,
+		"get_transaction_transfer_mark":   {"id": fakeID},
+		"set_transaction_transfer_mark":   {"id": fakeID, "mark": "own_transfer"},
+		"clear_transaction_transfer_mark": {"id": fakeID, "version": 1},
+		"refresh_bank_connection":         {"id": fakeID},
 
 		"list_exchange_rates":      nil,
 		"get_exchange_rate_status": nil,

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/App'
-import { installApi, signedIn } from '@/test/fake-api'
+import { fail, installApi, ok, signedIn } from '@/test/fake-api'
 
 beforeEach(() => {
   installApi(signedIn())
@@ -45,5 +45,16 @@ describe('App shell', () => {
     render(<App history={createMemoryHistory({ initialEntries: ['/design'] })} />)
     expect(await screen.findByRole('heading', { level: 1, name: 'Design system' })).toBeInTheDocument()
     for (const l of ['Paid', 'Upcoming', 'Overdue', 'Deferred', 'Stale', 'Error']) expect(screen.getAllByText(l).length).toBeGreaterThan(0)
+  })
+
+  it('keeps the design page behind sign-in and out of the navigation', async () => {
+    installApi({
+      'GET /api/v1/auth/session': fail(401, 'unauthenticated', 'sign in required'),
+      'GET /api/v1/auth/methods': ok({ password: true, oidc: [] }),
+    })
+    render(<App history={createMemoryHistory({ initialEntries: ['/design'] })} />)
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Design system' })).toBeNull()
+    expect(screen.queryByRole('link', { name: /design/i })).toBeNull()
   })
 })

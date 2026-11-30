@@ -4,7 +4,7 @@ The monthly view is the main screen: a month of your commitments, each occurrenc
 
 ## The month at a glance
 
-The frames below start at the occurrence list. Select an image to open the whole page, including the freshness notice and the totals per currency, which say they are not a forecast.
+The first frame starts at the Occurrences heading, so the rows are in view; the totals sit above it and are not in the frame. The previous month's page is too short to scroll that far, so its frame also shows the bottom of the totals card. Select an image to open the whole page, including the freshness notice and the totals per currency, which say they are not a forecast.
 
 <Shot name="month-hero" full="month" alt="The monthly view for next month, from the occurrences down: a domain renewal marked Paid (a manual payment), two payments marked Upcoming, and under Carried in from earlier months an overdue hosting payment with a planned date" caption="Next month, with invented data (select for the full page)" />
 

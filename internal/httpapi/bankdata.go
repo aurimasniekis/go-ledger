@@ -247,6 +247,12 @@ var (
 				return nil
 			}},
 			"reported": {Ops: []FilterOp{OpEq}, Check: checkBool("reported")},
+			"direction": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+				if !banking.TransactionDirection(v).Valid() {
+					return errors.New("direction must be in or out")
+				}
+				return nil
+			}},
 			"match_state": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
 				if !banking.TransactionMatchState(v).Valid() {
 					return errors.New("match_state must be confirmed, suggested or unmatched")
@@ -445,6 +451,12 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader)
 		}
 		for _, v := range q.Filter("status", OpEq) {
 			tq.Statuses = append(tq.Statuses, banking.BookingStatus(v))
+		}
+		if dirs := q.Filter("direction", OpEq); len(dirs) > 1 {
+			WriteError(w, r, Validation("direction", "direction must be given once"))
+			return
+		} else if len(dirs) == 1 {
+			tq.Direction = banking.TransactionDirection(dirs[0])
 		}
 		for _, v := range q.Filter("match_state", OpEq) {
 			tq.MatchStates = append(tq.MatchStates, banking.TransactionMatchState(v))

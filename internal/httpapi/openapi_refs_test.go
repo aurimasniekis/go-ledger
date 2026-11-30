@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
+	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -137,31 +138,48 @@ func TestLeewayInputMatchesServer(t *testing.T) {
 
 // TestMonthTotalsMatchesServer pins the MonthTotals schema to the struct the
 // monthly summary serialises: every JSON member of monthTotalsJSON is a
-// documented, required property, and the schema defines no other property.
+// documented, required property, the schema defines no other property, and
+// each property has the type the Go field serialises as.
 func TestMonthTotalsMatchesServer(t *testing.T) {
+	type property struct {
+		Ref  string `yaml:"$ref"`
+		Type string `yaml:"type"`
+	}
 	var doc struct {
 		Components struct {
-			Schemas map[string]struct {
-				Required   []string             `yaml:"required"`
-				Properties map[string]yaml.Node `yaml:"properties"`
-			} `yaml:"schemas"`
+			Schemas map[string]yaml.Node `yaml:"schemas"`
 		} `yaml:"components"`
 	}
 	if err := yaml.Unmarshal(OpenAPIYAML(), &doc); err != nil {
 		t.Fatal(err)
 	}
-	schema, ok := doc.Components.Schemas["MonthTotals"]
+	node, ok := doc.Components.Schemas["MonthTotals"]
 	if !ok {
 		t.Fatal("MonthTotals is not documented")
+	}
+	var schema struct {
+		Required   []string            `yaml:"required"`
+		Properties map[string]property `yaml:"properties"`
+	}
+	if err := node.Decode(&schema); err != nil {
+		t.Fatal(err)
 	}
 	var serialised []string
 	typ := reflect.TypeOf(monthTotalsJSON{})
 	for i := range typ.NumField() {
-		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		field := typ.Field(i)
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 		if name == "" || name == "-" {
-			t.Fatalf("field %s has no JSON name", typ.Field(i).Name)
+			t.Fatalf("field %s has no JSON name", field.Name)
 		}
 		serialised = append(serialised, name)
+		wantRef, wantType, ok := monthTotalsSchemaType(field.Type)
+		if !ok {
+			t.Fatalf("field %s is %v, which this test does not map to a schema type", field.Name, field.Type)
+		}
+		if got := schema.Properties[name]; got.Ref != wantRef || got.Type != wantType {
+			t.Errorf("MonthTotals.%s is ref %q type %q, server serialises %v as ref %q type %q", name, got.Ref, got.Type, field.Type, wantRef, wantType)
+		}
 	}
 	var properties []string
 	for name := range schema.Properties {
@@ -177,4 +195,18 @@ func TestMonthTotalsMatchesServer(t *testing.T) {
 	if !slices.Equal(required, serialised) {
 		t.Errorf("MonthTotals required %v, server serialises %v", required, serialised)
 	}
+}
+
+// monthTotalsSchemaType is how a field of monthTotalsJSON must be documented:
+// a $ref to the named schema for the money types, otherwise a primitive type.
+func monthTotalsSchemaType(t reflect.Type) (ref, typ string, ok bool) {
+	switch {
+	case t == reflect.TypeOf(money.Money{}):
+		return "#/components/schemas/Money", "", true
+	case t == reflect.TypeOf(money.Currency{}):
+		return "#/components/schemas/Currency", "", true
+	case t.Kind() >= reflect.Int && t.Kind() <= reflect.Int64:
+		return "", "integer", true
+	}
+	return "", "", false
 }
