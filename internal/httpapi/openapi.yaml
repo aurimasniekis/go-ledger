@@ -1545,15 +1545,18 @@ paths:
       summary: List the occurrences of a reporting month or a due-date range
       description: |
         Select by month, or by due date with due_date[gte] and due_date[lte]
-        (both required together, inclusive ISO dates, at most 366 days
-        apart, and due_date[lte] within 60 months after the current month).
+        (both required together, inclusive ISO dates; the range covers at most
+        366 days, both ends included; and due_date[lte] within 60 months
+        after the current month).
         Exactly one of the two forms is allowed, otherwise 400. A range
         read materialises every commitment through the month of
         due_date[lte], like a month read, and lets a client list what is due
         across a month boundary in one call. Order and paging are the same
         (due date, then ID); a cursor is valid only with the same filters.
         Each item carries its commitment's name and its active deferral
-        plan, as the monthly view's items do.
+        plan, as the monthly view's items do. commitment_name is "" for a
+        cancelled occurrence (include_cancelled) whose commitment was
+        deleted, since the name is not stored with the occurrence.
 
         The dated occurrences of every commitment in one month of the
         reporting time zone (decision D5), generated from the definitions
@@ -1621,7 +1624,7 @@ paths:
                           properties:
                             commitment_name:
                               type: string
-                              description: The name of the commitment the occurrence belongs to.
+                              description: The name of the commitment the occurrence belongs to; "" for a cancelled occurrence whose commitment was deleted.
                             deferral:
                               description: The occurrence's active deferral plan (ADR-0050); null when none. It never changes the payment state.
                               oneOf:
