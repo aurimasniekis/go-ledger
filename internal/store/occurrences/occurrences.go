@@ -640,15 +640,20 @@ func needsMaterialising(ctx context.Context, q querier, month calendar.YearMonth
 	return n != 0, err
 }
 
-func listMonth(ctx context.Context, tx *sql.Tx, f occurrences.ListFilter) ([]occurrences.Occurrence, error) {
+// listQuery builds the list SELECT and its arguments; afterDue is the due date
+// of the cursor occurrence f.After.
+func listQuery(f occurrences.ListFilter, afterDue string) (string, []any) {
 	where := []string{"o.month = ?"}
 	vals := []any{f.Month.String()}
 	if !f.To.IsZero() {
-		where = []string{"o.due_date <= ?"}
-		vals = []any{f.To.String()}
+		// An occurrence's month is the month of its due date, so bounding the
+		// month as well lets commitment_occurrences_month serve the range
+		// instead of scanning the table; the due-date bounds stay exact.
+		where = []string{"o.month <= ?", "o.due_date <= ?"}
+		vals = []any{f.To.YearMonth().String(), f.To.String()}
 		if !f.From.IsZero() {
-			where = append(where, "o.due_date >= ?")
-			vals = append(vals, f.From.String())
+			where = append(where, "o.month >= ?", "o.due_date >= ?")
+			vals = append(vals, f.From.YearMonth().String(), f.From.String())
 		}
 	}
 	if !f.IncludeCancelled {
@@ -661,20 +666,27 @@ func listMonth(ctx context.Context, tx *sql.Tx, f occurrences.ListFilter) ([]occ
 		}
 	}
 	if f.After != "" {
-		var due string
-		err := tx.QueryRowContext(ctx, "SELECT due_date FROM commitment_occurrences WHERE id = ?", f.After).Scan(&due)
+		where = append(where, "(o.due_date, o.id) > (?, ?)")
+		vals = append(vals, afterDue, f.After)
+	}
+	vals = append(vals, f.Limit+1)
+	return "SELECT " + columns + " FROM commitment_occurrences AS o WHERE " + strings.Join(where, " AND ") +
+		" ORDER BY o.due_date, o.id LIMIT ?", vals
+}
+
+func listMonth(ctx context.Context, tx *sql.Tx, f occurrences.ListFilter) ([]occurrences.Occurrence, error) {
+	var afterDue string
+	if f.After != "" {
+		err := tx.QueryRowContext(ctx, "SELECT due_date FROM commitment_occurrences WHERE id = ?", f.After).Scan(&afterDue)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, occurrences.ErrCursorGone
 		}
 		if err != nil {
 			return nil, err
 		}
-		where = append(where, "(o.due_date, o.id) > (?, ?)")
-		vals = append(vals, due, f.After)
 	}
-	vals = append(vals, f.Limit+1)
-	rows, err := tx.QueryContext(ctx, "SELECT "+columns+" FROM commitment_occurrences AS o WHERE "+strings.Join(where, " AND ")+
-		" ORDER BY o.due_date, o.id LIMIT ?", vals...)
+	query, vals := listQuery(f, afterDue)
+	rows, err := tx.QueryContext(ctx, query, vals...)
 	if err != nil {
 		return nil, err
 	}

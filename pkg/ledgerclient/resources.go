@@ -173,7 +173,7 @@ func (c *Client) DeleteCommitment(ctx context.Context, id string, version int64)
 }
 
 // OccurrenceFilter filters ListOccurrences. Give either Month (YYYY-MM) or
-// both DueFrom and DueTo (YYYY-MM-DD, inclusive, at most 366 days apart);
+// both DueFrom and DueTo (YYYY-MM-DD, inclusive, covering at most 366 days, both ends included);
 // the server refuses both or neither.
 type OccurrenceFilter struct {
 	ListOptions

@@ -329,11 +329,13 @@ List the dated occurrences of recurring commitments in one reporting month, or d
     "due_date[gte]": {
       "description": "First due date of a range (YYYY-MM-DD, inclusive); needs due_date[lte]; not with month.",
       "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
       "type": "string"
     },
     "due_date[lte]": {
       "description": "Last due date of a range (YYYY-MM-DD, inclusive); needs due_date[gte]; not with month.",
       "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
       "type": "string"
     },
     "include_cancelled": {
