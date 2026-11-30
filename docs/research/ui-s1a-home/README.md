@@ -10,8 +10,8 @@ day) so the Paid figure, the progress bar and a tinted overdue row of this month
 occurrences have no row on Home, so they show as one solid overdue row "2 overdue from <month>" with the server's
 amount, and Next due lists what falls due today and next month.
 
-Built inside the current shell (top bar, 1024 px content column); the rail, tab bar and the 1320 px content width come
-with S2b. Savings, Money in and Money out come with S1b; until then the latest transactions hold their slot beside the
+Recaptured inside the S2b app shell (rail, top bar with search, FreshnessPill, theme and avatar; the phone tab bar,
+and on phones the compact pill under the h1 through the shell's AfterTitle slot). Savings, Money in and Money out come with S1b; until then the latest transactions hold their slot beside the
 Balance.
 
 ## Side by side with the spec v2 render (first viewport)
@@ -75,9 +75,9 @@ rest of the data is the seed's.
 
 ## What differs from the render, and why
 
-- Shell: the render has the S2b rail, top bar with search, FreshnessPill and avatar, and the phone tab bar; this is the current shell.
+- Shell: Home sits in the S2b shell like the render. Search is visibly disabled until it is built (C-UI-S2B-2), so it has no shortcut hint.
 - Savings, Money in, Money out (S1b) are not built; the latest transactions sit in their slot. Accounts by purpose (S1b) is absent.
-- The Balance says "all accounts" and "Counts every account the bank reports" (the outlook does not count by purpose yet, B8b).
+- The Balance says "all accounts" and "Counts every account the bank reports" (Home's Balance does not use the outlook's purpose figures from B8b yet; that adoption is open).
 - The demo seed has one bank and one currency, so there is no second-currency well, no converted line and no stale chip in these captures; the unit tests cover them with fixtures.
 - The latest transactions keep their match chip on phones, on its own line under the payee and the date.
-- Commitment rows show their kind icon only when the list is at least 22rem wide; in the current 1024 px column it is narrower.
+- Commitment rows show their kind icon only when the list is at least 22rem wide; check the captures for where they show.
