@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **Cash flow:** `GET /cash-flow` gives money in and money out of a month per currency from booked transactions, compared with the same days of the previous month, with coverage (stale accounts, history that starts late) and the transactions it leaves out. Transfers between your own accounts are not recognised automatically, because the banks' counterparty account numbers are not imported: mark them with `PUT /transactions/{id}/transfer-mark` and possible transfers are listed for you to check. Go client methods and MCP tools for both ([ADR-0087](docs/decisions/0087-cash-flow-and-transfer-marks.md)).
+
 ### Fixed
 
 - Merchant, rule, decision-settings, monthly and commitments screens no longer scroll sideways at 320 px with 200% text, including with wider system fonts; form hints break long tokens ([ADR-0085](docs/decisions/0085-layout-under-wider-fonts.md)).

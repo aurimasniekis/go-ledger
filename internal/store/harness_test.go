@@ -131,6 +131,22 @@ func upgradeFixture(t *testing.T, fx fixture, known []Migration) *DB {
 // fixtureChecks holds data assertions for fixtures of the real schema, by
 // fixture file name. Add one whenever a migration moves or reshapes data.
 var fixtureChecks = map[string]func(t *testing.T, db *DB){
+	// Migration 0040 adds transfer marks (ADR-0087): every bank transaction
+	// is still there and none is marked.
+	"0039_purged_match_evidence.sql": func(t *testing.T, db *DB) {
+		err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			if n := queryInt(t, tx, "SELECT count(*) FROM bank_transactions"); n == 0 {
+				t.Error("the fixture has no bank transactions to check")
+			}
+			if n := queryInt(t, tx, "SELECT count(*) FROM transaction_transfer_marks"); n != 0 {
+				t.Errorf("%d transfer marks after the migration, want none", n)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 	// Migration 0039 rebuilds payment_matches (nullable transaction reference
 	// and evidence snapshot, ADR-0082): every match keeps its transaction, its
 	// history, its rule link and its manual payment replacements, and none has

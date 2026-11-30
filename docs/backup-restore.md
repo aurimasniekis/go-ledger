@@ -104,7 +104,7 @@ restoring a backup, so:
      within a tolerance or replace a manual payment), other match history (reversed, rejected, confirmed but not
      counting), and suggestions you had acted on, which are closed as rejected; and how many occurrences they belong to;
    - which of **your decisions** on the purged facts would be **removed**: merchant decisions, categories and labels you
-     set, accounts in your buckets;
+     set, accounts in your buckets, own-transfer marks;
    - what would **change**: pending decision suggestions become superseded, open alerts about the connection are
      resolved.
 

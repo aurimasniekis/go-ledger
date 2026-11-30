@@ -229,10 +229,14 @@ type PurgeRemovals struct {
 	Assignments int
 	// BucketMembers: purged accounts in a person's buckets (ADR-0053).
 	BucketMembers int
+	// TransferMarks: own-transfer marks of a purged transaction (ADR-0087).
+	TransferMarks int
 }
 
 // Total is the number of removed decisions.
-func (r PurgeRemovals) Total() int { return r.MerchantDecisions + r.Assignments + r.BucketMembers }
+func (r PurgeRemovals) Total() int {
+	return r.MerchantDecisions + r.Assignments + r.BucketMembers + r.TransferMarks
+}
 
 // Refusal is why the plan cannot be carried out, or nil: the connection is
 // not disconnected ([ErrPurgeConnected]) or a refresh is running
@@ -264,7 +268,7 @@ func PurgeAudit(plan PurgePlan, actor audit.Actor, by string, at time.Time) audi
 			"snapshots_replacing": n(plan.Snapshots.Replacing), "snapshots_history": n(plan.Snapshots.History),
 			"suggestions_closed": n(plan.Snapshots.ClosedSuggestions), "occurrences": n(plan.Occurrences),
 			"merchant_decisions_removed": n(plan.Removed.MerchantDecisions), "assignments_removed": n(plan.Removed.Assignments),
-			"bucket_members_removed": n(plan.Removed.BucketMembers),
+			"bucket_members_removed": n(plan.Removed.BucketMembers), "transfer_marks_removed": n(plan.Removed.TransferMarks),
 		}}
 }
 

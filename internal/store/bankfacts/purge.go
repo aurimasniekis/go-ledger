@@ -58,17 +58,18 @@ const (
 // reference that is not listed here, so a new kind of user data cannot be
 // silently deleted or silently block every purge.
 var purgeReferences = map[string]string{
-	"bank_accounts":          "bank fact: deleted",
-	"bank_balance_snapshots": "bank fact: deleted",
-	"bank_transactions":      "bank fact: deleted (superseded_by links cleared first)",
-	"bank_refresh_runs":      "refresh bookkeeping: deleted",
-	"bank_account_sync":      "refresh bookkeeping: deleted",
-	"merchant_enrichments":   "derived (ADR-0051): deleted",
-	"category_assignments":   "rule or model origin deleted (derived); user origin removed and counted in the audit entry (ADR-0082)",
-	"label_assignments":      "rule or model origin deleted (derived); user origin removed and counted in the audit entry (ADR-0082)",
-	"payment_matches":        "derived suggestions deleted; every other match detached and kept with an evidence snapshot (ADR-0082)",
-	"merchant_reviews":       "user decision: removed and counted in the audit entry (ADR-0082)",
-	"bucket_members":         "user decision: removed and counted in the audit entry (ADR-0082)",
+	"bank_accounts":              "bank fact: deleted",
+	"bank_balance_snapshots":     "bank fact: deleted",
+	"bank_transactions":          "bank fact: deleted (superseded_by links cleared first)",
+	"bank_refresh_runs":          "refresh bookkeeping: deleted",
+	"bank_account_sync":          "refresh bookkeeping: deleted",
+	"merchant_enrichments":       "derived (ADR-0051): deleted",
+	"category_assignments":       "rule or model origin deleted (derived); user origin removed and counted in the audit entry (ADR-0082)",
+	"label_assignments":          "rule or model origin deleted (derived); user origin removed and counted in the audit entry (ADR-0082)",
+	"payment_matches":            "derived suggestions deleted; every other match detached and kept with an evidence snapshot (ADR-0082)",
+	"merchant_reviews":           "user decision: removed and counted in the audit entry (ADR-0082)",
+	"bucket_members":             "user decision: removed and counted in the audit entry (ADR-0082)",
+	"transaction_transfer_marks": "user decision: removed and counted in the audit entry (ADR-0082, ADR-0087)",
 }
 
 // purgeCounts are the plan's counting queries; the only argument is the
@@ -96,6 +97,7 @@ var purgeCounts = []struct {
 	{func(p *banking.PurgePlan) *int { return &p.Removed.MerchantDecisions }, "SELECT count(*) FROM merchant_reviews WHERE transaction_id IN (" + purgeTransactions + ")"},
 	{func(p *banking.PurgePlan) *int { return &p.Removed.Assignments }, "SELECT (SELECT count(*) FROM category_assignments WHERE origin = 'user' AND " + onPurgedObject + ") + (SELECT count(*) FROM label_assignments WHERE origin = 'user' AND " + onPurgedObject + ")"},
 	{func(p *banking.PurgePlan) *int { return &p.Removed.BucketMembers }, "SELECT count(*) FROM bucket_members WHERE account_id IN (" + purgeAccounts + ")"},
+	{func(p *banking.PurgePlan) *int { return &p.Removed.TransferMarks }, "SELECT count(*) FROM transaction_transfer_marks WHERE transaction_id IN (" + purgeTransactions + ")"},
 }
 
 // planTx reads the plan of a purge of id at at inside tx.
@@ -254,6 +256,7 @@ func (s *Store) PurgeConnection(ctx context.Context, r banking.PurgeRequest) (ba
 			{"person's categories", "DELETE FROM category_assignments WHERE origin = 'user' AND " + onPurgedObject, []any{id}, -1, true},
 			{"person's labels", "DELETE FROM label_assignments WHERE origin = 'user' AND " + onPurgedObject, []any{id}, -1, true},
 			{"bucket memberships", "DELETE FROM bucket_members WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.Removed.BucketMembers, true},
+			{"transfer marks", "DELETE FROM transaction_transfer_marks WHERE transaction_id IN (" + purgeTransactions + ")", []any{id}, p.Removed.TransferMarks, true},
 			{"transactions", "DELETE FROM bank_transactions WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.Transactions, true},
 			{"balance snapshots", "DELETE FROM bank_balance_snapshots WHERE account_id IN (" + purgeAccounts + ")", []any{id}, p.Balances, true},
 			{"accounts", "DELETE FROM bank_accounts WHERE connection_id = ?1", []any{id}, p.Accounts, true},

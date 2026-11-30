@@ -107,6 +107,14 @@ const (
 	MerchantRejected      Action = "merchant.rejected"
 	MerchantReviewCleared Action = "merchant.review_cleared"
 
+	// Transfer marks (task B6a, ADR-0087). The target is the bank transaction
+	// (target type "transaction"). Details: mark (own_transfer or
+	// not_own_transfer) and previous (the mark it replaced, or none) when
+	// set; previous (the mark removed) when cleared; and via. Never an
+	// amount, account or bank text.
+	TransactionTransferMarkSet     Action = "transaction.transfer_mark_set"
+	TransactionTransferMarkCleared Action = "transaction.transfer_mark_cleared"
+
 	// Merchant records (task M1, ADR-0058, D-MER 1a). The target is the
 	// merchant (target type "merchant", its id: an identifier, never a name).
 	// Details: via; origin (user or decision) when created; fields when
@@ -238,6 +246,7 @@ var (
 	matchOrigins      = []string{"auto_rule", "model_suggestion", "user"}
 	matchFromStates   = []string{"none", "suggested", "confirmed", "rejected", "reversed"}
 	matchVias         = []string{string(ViaSession), string(ViaToken), string(ViaMCP), string(ViaSystem)}
+	transferMarks     = []string{"own_transfer", "not_own_transfer"}
 	// Decision providers and purposes (ADR-0060); the decisions package
 	// cannot be imported here, its test checks the lists agree.
 	decisionProviders = []string{"openrouter", "openai", "anthropic", "typesafe"}
@@ -361,6 +370,8 @@ var Definitions = map[Action][]Field{
 	MerchantCorrected:                merchantFields(),
 	MerchantRejected:                 merchantFields(),
 	MerchantReviewCleared:            merchantFields(),
+	TransactionTransferMarkSet:       {f("mark", transferMarks...), f("previous", append([]string{"none"}, transferMarks...)...), f("via", matchVias...)},
+	TransactionTransferMarkCleared:   {f("previous", transferMarks...), f("via", matchVias...)},
 	MerchantCreated:                  {f("via", matchVias...), f("origin", "user", "decision")},
 	MerchantUpdated:                  {f("via", matchVias...), f("fields")},
 	MerchantArchived:                 {f("via", matchVias...)},
@@ -400,7 +411,7 @@ var Definitions = map[Action][]Field{
 	BankConnectionPurged: {f("provider"), f("application"), f("by", "host"), f("accounts"), f("balances"), f("transactions"), f("refresh_runs"),
 		f("enrichments"), f("derived_assignments"), f("derived_matches"), f("suggestions_superseded"), f("alerts_resolved"),
 		f("snapshots_paid"), f("snapshots_tolerance"), f("snapshots_replacing"), f("snapshots_history"), f("suggestions_closed"), f("occurrences"),
-		f("merchant_decisions_removed"), f("assignments_removed"), f("bucket_members_removed")},
+		f("merchant_decisions_removed"), f("assignments_removed"), f("bucket_members_removed"), f("transfer_marks_removed")},
 	PaymentMatchingRun:            {f("confirmed"), f("suggested"), f("dropped"), f("skipped"), f("rules_incomplete", "true", "false")},
 	DecisionConsentGranted:        {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
 	DecisionConsentRevoked:        {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},

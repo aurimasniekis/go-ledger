@@ -325,6 +325,17 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"DecisionConsent", reflect.TypeFor[DecisionConsent](), ref("DecisionConsent"), false},
 		{"NewDecisionConsent", reflect.TypeFor[NewDecisionConsent](), ref("GrantDecisionConsent"), true},
 		{"MerchantDecision", reflect.TypeFor[MerchantDecision](), body("/transactions/{id}/merchant/review", "put"), true},
+		{"CashFlow", reflect.TypeFor[CashFlow](), ref("CashFlow"), false},
+		{"DateSpan", reflect.TypeFor[DateSpan](), ref("DateSpan"), false},
+		{"CashFlowTransferDetection", reflect.TypeFor[CashFlowTransferDetection](), get(ref("CashFlow"), "properties", "transfer_detection").(node), false},
+		{"CashFlowCurrency", reflect.TypeFor[CashFlowCurrency](), ref("CashFlowCurrency"), false},
+		{"CashFlowFlow", reflect.TypeFor[CashFlowFlow](), ref("CashFlowFlow"), false},
+		{"CashFlowPossible", reflect.TypeFor[CashFlowPossible](), get(ref("CashFlowCurrency"), "properties", "possible_own_transfers").(node), false},
+		{"CashFlowPair", reflect.TypeFor[CashFlowPair](), get(get(ref("CashFlowCurrency"), "properties", "possible_own_transfers", "allOf").([]any)[1], "properties", "pairs", "items").(node), false},
+		{"CashFlowPairSide", reflect.TypeFor[CashFlowPairSide](), ref("CashFlowPairSide"), false},
+		{"CashFlowExcluded", reflect.TypeFor[CashFlowExcluded](), get(ref("CashFlowCurrency"), "properties", "excluded").(node), false},
+		{"CashFlowCoverage", reflect.TypeFor[CashFlowCoverage](), get(ref("CashFlowCurrency"), "properties", "coverage").(node), false},
+		{"TransferMark", reflect.TypeFor[TransferMark](), ref("TransferMark"), false},
 	}
 	// Match action bodies also allow "version"; the client sends it as If-Match.
 	for path, typ := range map[string]reflect.Type{
@@ -359,6 +370,12 @@ func TestTypesMatchSchemas(t *testing.T) {
 				}
 			}
 		}
+	}
+	// The transfer-mark body also allows "version"; the client sends it as If-Match.
+	tm, _ := schemaProps(doc, body("/transactions/{id}/transfer-mark", "put"))
+	delete(tm, "version")
+	if !slices.Equal(keys(tm), keys(jsonTags(reflect.TypeFor[TransferMarkInput]()))) {
+		t.Errorf("TransferMarkInput: members %v, openapi.yaml has %v (minus version)", keys(jsonTags(reflect.TypeFor[TransferMarkInput]())), keys(tm))
 	}
 	// The override body also allows "version"; the client sends it as If-Match.
 	op, _ := schemaProps(doc, body("/occurrences/{id}/status-override", "put"))
@@ -395,6 +412,7 @@ func TestEnumsMatchSchemas(t *testing.T) {
 	check("AuditActorKind", ActorUser, ActorToken, ActorSystem, ActorAnonymous)
 	check("PaymentStatus", PaymentPaid, PaymentPartiallyPaid, PaymentUpcoming, PaymentDue, PaymentOverdue, PaymentNotRecorded, PaymentCancelled)
 	check("OverrideStatus", OverridePaid, OverrideUnpaid)
+	check("TransferMarkValue", TransferMarkOwn, TransferMarkNotOwn)
 	check("MatchState", MatchSuggested, MatchConfirmed, MatchRejected, MatchReversed)
 	check("MatchOrigin", OriginAutoRule, OriginModel, OriginUser)
 	check("DeferralPlanType", DeferralPersonal, DeferralCreditorAgreed, DeferralDocumentedGrace)
