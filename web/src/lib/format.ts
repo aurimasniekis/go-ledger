@@ -1,11 +1,10 @@
-// Instants arrive as UTC RFC 3339 text and are shown in the browser's locale and zone.
+// Instants arrive as UTC RFC 3339 text and are shown as ISO date and UTC time, whatever the locale or zone.
 // The reporting timezone (an open decision) governs dates in reports, not these timestamps.
-const fmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+// No locale-dependent date formatting anywhere in web/src: instants.test.ts fails on a new one.
 
+/** An instant as ISO date and UTC time ("2026-11-21 19:41 UTC"); same as formatInstantUtc. */
 export function formatInstant(v: string | number | null | undefined): string {
-  if (v === null || v === undefined) return '—'
-  const d = new Date(v)
-  return Number.isNaN(d.getTime()) ? '—' : fmt.format(d)
+  return formatInstantUtc(v)
 }
 
 /** An instant as ISO date and UTC time ("2026-11-21 19:41 UTC"), whatever the locale (D38-3a). */
@@ -43,6 +42,8 @@ export function formatAmount(amount: string): string {
   const grouped = m[2]!.replace(/\B(?=(\d{3})+$)/g, GROUP_SEPARATOR)
   return `${m[1]}${grouped}${m[3] ?? ''}`
 }
+
+export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] as const
 
 /** The currency's name for speech ("Euro"); the code when the runtime does not know it. */
 export function currencyName(code: string): string {

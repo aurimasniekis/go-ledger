@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge, type Status } from '@/components/status-badge'
 import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/components/state-panels'
 import { Amount, DateText } from '@/components/formatted'
+import { RelativeTime } from '@/components/relative-time'
 import { isNetworkError, useOnline } from '@/lib/connection'
 import { holds, useMe } from '@/lib/auth'
 import { Select } from '@/components/ui/input'
@@ -261,7 +262,7 @@ function Freshness(p: {
           <StatusBadge status="stale" label={'Stale, fetched ' + fetchedAge} />
         ) : null}
         <span>
-          Statuses as of <DateText value={p.data.as_of} /> (reporting time zone); fetched <time dateTime={new Date(p.dataUpdatedAt).toISOString()}>{fetchedAge}</time>.
+          Statuses as of <DateText value={p.data.as_of} /> (reporting time zone); fetched <RelativeTime value={new Date(p.dataUpdatedAt).toISOString()} now={p.now} />.
         </span>
         {p.isFetching && <span role="status">Refreshing…</span>}
         <Button variant="ghost" size="sm" onClick={p.onRetry} disabled={p.isFetching || p.offline}>

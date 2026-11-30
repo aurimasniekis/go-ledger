@@ -5,6 +5,7 @@ import { fail, installApi, none, ok, renderApp, sess, session, signedIn } from '
 import { setCsrfToken } from '@/lib/api'
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   setCsrfToken(null)
 })
@@ -13,6 +14,23 @@ const A = '01JD3Y4C8V9M2Q7W5R6T0XZB01'
 const B = '01JD3Y4C8V9M2Q7W5R6T0XZB02'
 
 describe('sessions', () => {
+  it('shows when a session ends in UTC with the time left beside it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2026-11-30T12:00:00Z'))
+    const now = Date.now()
+    const idle = new Date(now + 30.5 * 60_000).toISOString()
+    const latest = new Date(now + 5 * 3_600_000 + 60_000).toISOString()
+    installApi({ ...signedIn(), 'GET /api/v1/auth/sessions': ok({ items: [sess({ id: A, current: true, idle_expires_at: idle, expires_at: latest })] }) })
+    renderApp('/account/sessions')
+    const ends = (await screen.findByText('Ends')).nextElementSibling as HTMLElement
+    expect(ends).toHaveTextContent(/ if idle, at the latest /)
+    expect([...ends.querySelectorAll('time [aria-hidden]')].map((n) => n.textContent)).toEqual(['in 30 min', 'in 5 h'])
+    const times = [...ends.querySelectorAll('time')]
+    expect(times.map((t) => t.getAttribute('title'))).toEqual(['2026-11-30 12:30 UTC', '2026-11-30 17:01 UTC'])
+    expect(within(ends).getByText('in 30 minutes, 2026-11-30 12:30 UTC')).toHaveClass('sr-only')
+    expect(within(ends).getByText('in 5 hours, 2026-11-30 17:01 UTC')).toHaveClass('sr-only')
+  })
+
   it('lists sessions, marks the current one and ends another after confirmation', async () => {
     const user = userEvent.setup()
     let ended = false

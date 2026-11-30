@@ -5,13 +5,13 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Landmark } from 'lucide-react'
 import { Money } from '@/components/money'
 import { ProgressSplit } from '@/components/progress-split'
-import { RelativeTime } from '@/components/relative-time'
+import { RelativeTime, TimeLeft } from '@/components/relative-time'
 import { StatTile } from '@/components/stat-tile'
 import { Section } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
 import { Skeleton } from '@/components/skeleton'
 import { capToasts, ToastProvider, useToast, type ToastInput } from '@/components/toast'
-import { relativeTime, relativeTimeSpoken } from '@/lib/relative-time'
+import { relativeTime, relativeTimeSpoken, timeLeft, timeLeftSpoken } from '@/lib/relative-time'
 import { bankDateLagDays, isFresh, readFreshness } from '@/lib/freshness'
 import { CorrectionChip, FreshnessChip, FreshnessLine, StatusPill, SuggestionChip } from '@/components/chips'
 import { CAVEAT, Caveat } from '@/components/caveat'
@@ -408,5 +408,41 @@ describe('Toast failure', () => {
     vi.useRealTimers()
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(retry).toHaveBeenCalledOnce()
+  })
+})
+
+describe('timeLeft', () => {
+  const now = Date.parse('2026-11-30T12:00:00Z')
+  const inMs = (ms: number) => new Date(now + ms).toISOString()
+  it.each([
+    [-5_000, 'passed just now'],
+    [-3_600_000, 'passed 1 h ago'],
+    [-2 * 86_400_000, 'passed 2 days ago'],
+    [30_000, 'in under 1 min'],
+    [60_000, 'in 1 min'],
+    [9.5 * 60_000, 'in 9 min'],
+    [3 * 3_600_000, 'in 3 h'],
+    [86_400_000, 'in 1 day'],
+    [3 * 86_400_000, 'in 3 days'],
+  ])('%i ms ahead reads %s', (ms, text) => {
+    expect(timeLeft(inMs(ms), now)).toBe(text)
+  })
+  it('spells units out for speech and flags an invalid instant', () => {
+    expect(timeLeftSpoken(inMs(30_000), now)).toBe('in under 1 minute')
+    expect(timeLeftSpoken(inMs(-5_000), now)).toBe('passed just now')
+    expect(timeLeftSpoken(inMs(-3_600_000), now)).toBe('passed 1 hour ago')
+    expect(timeLeftSpoken(inMs(-2 * 86_400_000), now)).toBe('passed 2 days ago')
+    expect(timeLeftSpoken(inMs(-30 * 86_400_000), now)).toBe('passed on 2026-10-31')
+    expect(timeLeftSpoken(inMs(60_000), now)).toBe('in 1 minute')
+    expect(timeLeftSpoken(inMs(9 * 60_000), now)).toBe('in 9 minutes')
+    expect(timeLeftSpoken(inMs(3 * 3_600_000), now)).toBe('in 3 hours')
+    expect(timeLeft('nope', now)).toBe('—')
+  })
+  it('renders a time element with the UTC instant as tooltip and speech', () => {
+    const { container } = render(<TimeLeft value="2026-11-30T12:09:30Z" now={now} />)
+    const t = container.querySelector('time')!
+    expect(t).toHaveAttribute('title', '2026-11-30 12:09 UTC')
+    expect(t).toHaveTextContent('in 9 min')
+    expect(screen.getByText('in 9 minutes, 2026-11-30 12:09 UTC')).toHaveClass('sr-only')
   })
 })

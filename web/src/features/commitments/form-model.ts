@@ -1,4 +1,4 @@
-import { isIsoDate } from '@/lib/format'
+import { isIsoDate, MONTH_NAMES } from '@/lib/format'
 import type { Commitment, CommitmentKind, CommitmentPriority, LeewayKind } from './types'
 
 /**
@@ -164,7 +164,7 @@ export function formFieldOf(serverField: string): keyof FormValues | undefined {
 export function describeSchedule(s: Commitment['schedule']): string {
   const ord = (n: number) => (n % 100 >= 11 && n % 100 <= 13 ? n + 'th' : n + ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th'))
   if (s.frequency === 'monthly') return s.interval === 1 ? `Monthly on the ${ord(s.day)}` : `Every ${s.interval} months on the ${ord(s.day)}`
-  const name = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2001, s.month - 1, 1)))
+  const name = MONTH_NAMES[s.month - 1] ?? ''
   return `Yearly on ${name} ${s.day}`
 }
 

@@ -95,9 +95,19 @@ describe('MonthBoard states', () => {
 
   it('stale: data older than the threshold is labelled with text, an icon and its age', () => {
     board({ data: summary([item('a')]), now: T0 + STALE_AFTER_MS + 120_000 })
-    const badge = screen.getByText(/Stale, fetched 7 minutes ago/)
+    const badge = screen.getByText(/Stale, fetched 7 min ago/)
     expect(badge.closest('[data-status="stale"]')?.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
     expect(screen.queryByText('Refresh failed')).toBeNull()
+  })
+
+  it('the fetched text is relative, with the exact UTC instant as title and in the accessible name', () => {
+    board({ data: summary([item('a')]), now: T0 + 7 * 60_000 })
+    const section = screen.getByRole('region', { name: 'Data freshness' })
+    const time = section.querySelector('time[title]')!
+    expect(time).toHaveAttribute('dateTime', '2026-11-21T12:00:00.000Z')
+    expect(time).toHaveAttribute('title', '2026-11-21 12:00 UTC')
+    expect(time).toHaveTextContent('7 min ago')
+    expect(within(section).getByText('7 minutes ago, 2026-11-21 12:00 UTC')).toHaveClass('sr-only')
   })
 
   it('fresh data carries no stale badge but still says when it was fetched', () => {

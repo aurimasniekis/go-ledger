@@ -59,6 +59,19 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Outlook page', () => {
+  it('the fetched text carries the exact UTC instant as title and in the accessible name', async () => {
+    responder = () => ({ status: 200, json: outlook() })
+    renderApp('/outlook')
+    const section = await screen.findByRole('region', { name: 'Data freshness' })
+    const time = section.querySelector('time[title$=" UTC"]')!
+    expect(time).not.toBeNull()
+    const iso = time.getAttribute('dateTime')!
+    expect(iso).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/)
+    expect(time.getAttribute('title')).toBe(iso.slice(0, 16).replace('T', ' ') + ' UTC')
+    expect(time).toHaveTextContent('just now')
+    expect(within(section).getByText('just now, ' + time.getAttribute('title'))).toHaveClass('sr-only')
+  })
+
   it('shows every currency on its own with the notice, and never a mixed total', async () => {
     responder = () => ({ status: 200, json: outlook() })
     renderApp('/outlook')

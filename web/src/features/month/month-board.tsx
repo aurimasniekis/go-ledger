@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge, type Status } from '@/components/status-badge'
 import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/components/state-panels'
 import { Amount, DateText } from '@/components/formatted'
+import { RelativeTime } from '@/components/relative-time'
 import { isNetworkError } from '@/lib/connection'
 import { Fragment, type ReactNode, type Ref } from 'react'
 import { ProvenanceMarker, PurgedEvidenceNote, provenanceOf } from './provenance'
@@ -146,7 +147,7 @@ function Freshness(p: MonthBoardProps & { data: MonthSummary }) {
         ) : null}
         <span>
           Statuses as of <DateText value={data.as_of} /> (reporting time zone); fetched{' '}
-          <time dateTime={new Date(p.dataUpdatedAt).toISOString()}>{fetchedAge}</time>.
+          <RelativeTime value={new Date(p.dataUpdatedAt).toISOString()} now={p.now} />.
         </span>
         {p.isFetching && <span role="status">Refreshing…</span>}
         <Button
