@@ -180,7 +180,7 @@ func TestMCPPaymentMatchJourney(t *testing.T) {
 		"undo_deferral_plan": true, "remove_deferral_adjustment": true,
 		"delete_category": true, "delete_label": true, "delete_bucket": true, "remove_bucket_member": true, "reset_object_category": true, "remove_object_label": true, "revert_suggestion": true, "delete_rule": true,
 		"merge_merchants": true, "delete_merchant": true, "remove_merchant_alias": true, "clear_transaction_merchant_decision": true,
-		"clear_transaction_transfer_mark": true}
+		"clear_transaction_transfer_mark": true, "reset_bank_account_purpose": true, "reset_bank_account_purpose_counting": true}
 	seen := 0
 	for _, tl := range lt.Tools {
 		d := tl.Annotations != nil && tl.Annotations.DestructiveHint != nil && *tl.Annotations.DestructiveHint

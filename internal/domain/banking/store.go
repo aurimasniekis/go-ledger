@@ -84,6 +84,105 @@ type StoredAccount struct {
 	// account (B2); zero otherwise. Accounts are never hard-deleted except by
 	// purge.
 	NoLongerReportedAt time.Time
+	// PurposeOverride is the person's choice of the account's purpose, or nil.
+	// It is stored apart from the bank's facts above, so an import never
+	// touches it.
+	PurposeOverride *AccountPurposeOverride
+}
+
+// TypeRead reports whether an import has stored the bank's account type for
+// the account. It is false for an account from before the type was stored that
+// has not been imported since ([PurposeSourceNotRead]).
+func (a StoredAccount) TypeRead() bool { return a.Purpose != "" }
+
+// AccountPurposeOverride is the person's choice of an account's purpose. It is
+// kept apart from the bank's fact and survives every import.
+type AccountPurposeOverride struct {
+	Purpose AccountPurpose
+	SetBy   audit.Actor
+	SetAt   time.Time
+	// Version is the optimistic-concurrency version of the choice (ADR-0011).
+	Version int64
+}
+
+// DefaultPurpose is the purpose the provider's type code maps to; [PurposeOther]
+// when the provider reported none or none that maps. An account whose type has
+// not been read yet ([StoredAccount.TypeRead]) defaults to [PurposeDayToDay],
+// so it keeps counting in the balance as before.
+func (a StoredAccount) DefaultPurpose() AccountPurpose {
+	if a.Purpose == "" {
+		return PurposeDayToDay
+	}
+	return a.Purpose
+}
+
+// EffectivePurpose is the kind to show and group by: the person's correction when
+// there is one, else the provider's.
+func (a StoredAccount) EffectivePurpose() AccountPurpose {
+	if a.PurposeOverride != nil {
+		return a.PurposeOverride.Purpose
+	}
+	return a.DefaultPurpose()
+}
+
+// PurposeSource says whether [StoredAccount.EffectivePurpose] is the person's word,
+// the provider's, or the default of an account whose type is not read yet.
+func (a StoredAccount) PurposeSource() PurposeSource {
+	switch {
+	case a.PurposeOverride != nil:
+		return PurposeSourceUser
+	case !a.TypeRead():
+		return PurposeSourceNotRead
+	}
+	return PurposeSourceProvider
+}
+
+// PurposeSetting says whether accounts of a purpose count toward the balance.
+// Nothing reads it for a total yet (task B8b).
+type PurposeSetting struct {
+	Purpose             AccountPurpose
+	CountsTowardBalance bool
+	// Default is true while the person has not set it: the purpose's default
+	// applies.
+	Default bool
+	// SetAt is when the person set it; zero while Default.
+	SetAt time.Time
+	// Version is the setting's version; 0 while Default (nothing to quote).
+	Version int64
+}
+
+// ErrNoChoice is returned when a reset names a purpose choice or counting
+// setting that does not exist (the account or purpose already has the default).
+var ErrNoChoice = errors.New("banking: no such choice to reset")
+
+// AccountPurposeStore records the person's choice of an account's purpose and
+// the per-purpose counting settings (task B8a). The bank facts are never
+// changed by it. Both are versioned like the own-transfer mark (ADR-0088):
+// created with expected 0, replaced or reset with the current version, a stale
+// one returning a *resource.VersionConflictError naming the current version (0:
+// none). Every change is audited in the same transaction
+// (bank_account.purpose_set, bank_account.purpose_reset,
+// account_purpose.counting_set, account_purpose.counting_reset).
+// internal/store/bankfacts implements it.
+type AccountPurposeStore interface {
+	// SetAccountPurpose records purpose (which must be valid) as the person's
+	// choice; [ErrNotFound] for an unknown account. expected is the version of
+	// the choice it replaces, 0 for a first choice. Setting the purpose the
+	// account already has is a no-op: no audit entry, no new version.
+	SetAccountPurpose(ctx context.Context, actor audit.Actor, id AccountID, purpose AccountPurpose, at time.Time, expected int64) error
+	// ResetAccountPurpose removes the choice at version expected, falling back
+	// to the default purpose; [ErrNoChoice] when the account has none.
+	ResetAccountPurpose(ctx context.Context, actor audit.Actor, id AccountID, at time.Time, expected int64) error
+	// PurposeSettings lists every purpose, in display order, with its setting.
+	PurposeSettings(ctx context.Context) ([]PurposeSetting, error)
+	// SetPurposeCounting records whether accounts of purpose count toward the
+	// balance (purpose must be valid). expected is the version of the setting it
+	// replaces, 0 while the purpose has the default. Setting the value it
+	// already has is a no-op: no audit entry, no new version.
+	SetPurposeCounting(ctx context.Context, actor audit.Actor, purpose AccountPurpose, counts bool, at time.Time, expected int64) error
+	// ResetPurposeCounting returns the purpose to its default at version
+	// expected; [ErrNoChoice] when it already has the default.
+	ResetPurposeCounting(ctx context.Context, actor audit.Actor, purpose AccountPurpose, at time.Time, expected int64) error
 }
 
 // StoredBalance is one balance observation. Balances are append-only: every
@@ -231,11 +330,13 @@ type PurgeRemovals struct {
 	BucketMembers int
 	// TransferMarks: own-transfer marks of a purged transaction (ADR-0088).
 	TransferMarks int
+	// AccountPurposes: the person's purpose choices of purged accounts (B8a).
+	AccountPurposes int
 }
 
 // Total is the number of removed decisions.
 func (r PurgeRemovals) Total() int {
-	return r.MerchantDecisions + r.Assignments + r.BucketMembers + r.TransferMarks
+	return r.MerchantDecisions + r.Assignments + r.BucketMembers + r.TransferMarks + r.AccountPurposes
 }
 
 // Refusal is why the plan cannot be carried out, or nil: the connection is
@@ -268,7 +369,7 @@ func PurgeAudit(plan PurgePlan, actor audit.Actor, by string, at time.Time) audi
 			"snapshots_replacing": n(plan.Snapshots.Replacing), "snapshots_history": n(plan.Snapshots.History),
 			"suggestions_closed": n(plan.Snapshots.ClosedSuggestions), "occurrences": n(plan.Occurrences),
 			"merchant_decisions_removed": n(plan.Removed.MerchantDecisions), "assignments_removed": n(plan.Removed.Assignments),
-			"bucket_members_removed": n(plan.Removed.BucketMembers), "transfer_marks_removed": n(plan.Removed.TransferMarks),
+			"bucket_members_removed": n(plan.Removed.BucketMembers), "transfer_marks_removed": n(plan.Removed.TransferMarks), "account_purposes_removed": n(plan.Removed.AccountPurposes),
 		}}
 }
 

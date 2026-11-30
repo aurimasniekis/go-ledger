@@ -64,26 +64,32 @@ var (
 	opMarkAdjustmentPaid   = operation{ID: "markDeferralAdjustmentPaid", Method: http.MethodPost, Path: "/deferral-plans/{id}/adjustments/{adjustment_id}/paid"}
 	opUnmarkAdjustmentPaid = operation{ID: "unmarkDeferralAdjustmentPaid", Method: http.MethodPost, Path: "/deferral-plans/{id}/adjustments/{adjustment_id}/unpaid"}
 
-	opListTokens              = operation{ID: "listTokens", Method: http.MethodGet, Path: "/tokens", Query: []string{"limit", "cursor", "owner_id"}}
-	opGetToken                = operation{ID: "getToken", Method: http.MethodGet, Path: "/tokens/{id}"}
-	opRevokeToken             = operation{ID: "revokeToken", Method: http.MethodDelete, Path: "/tokens/{id}"}
-	opListBankApps            = operation{ID: "listBankApplications", Method: http.MethodGet, Path: "/bank-applications"}
-	opCreateBankApp           = operation{ID: "createBankApplication", Method: http.MethodPost, Path: "/bank-applications"}
-	opGetBankApp              = operation{ID: "getBankApplication", Method: http.MethodGet, Path: "/bank-applications/{application}"}
-	opUpdateBankApp           = operation{ID: "updateBankApplication", Method: http.MethodPatch, Path: "/bank-applications/{application}"}
-	opDeleteBankApp           = operation{ID: "deleteBankApplication", Method: http.MethodDelete, Path: "/bank-applications/{application}"}
-	opListBankInstitutions    = operation{ID: "listBankInstitutions", Method: http.MethodGet, Path: "/bank-applications/{application}/institutions", Query: []string{"country"}}
-	opListBankAccounts        = operation{ID: "listBankAccounts", Method: http.MethodGet, Path: "/bank-accounts", Query: []string{"limit", "cursor", "connection_id", "provider", "currency", "no_longer_reported"}}
-	opGetBankAccount          = operation{ID: "getBankAccount", Method: http.MethodGet, Path: "/bank-accounts/{id}"}
-	opListBankAccountBalances = operation{ID: "listBankAccountBalances", Method: http.MethodGet, Path: "/bank-accounts/{id}/balances", Query: []string{"limit", "cursor", "order", "type", "obtained_at[gte]", "obtained_at[lt]"}}
-	opListTransactions        = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state"}}
-	opGetTransaction          = operation{ID: "getTransaction", Method: http.MethodGet, Path: "/transactions/{id}"}
-	opListBankConns           = operation{ID: "listBankConnections", Method: http.MethodGet, Path: "/bank-connections", Query: []string{"limit", "cursor"}}
-	opStartBankConn           = operation{ID: "startBankConnection", Method: http.MethodPost, Path: "/bank-connections"}
-	opGetBankConn             = operation{ID: "getBankConnection", Method: http.MethodGet, Path: "/bank-connections/{id}"}
-	opReconnectBankConn       = operation{ID: "reconnectBankConnection", Method: http.MethodPost, Path: "/bank-connections/{id}/reconnect"}
-	opRefreshBankConn         = operation{ID: "refreshBankConnection", Method: http.MethodPost, Path: "/bank-connections/{id}/refresh"}
-	opDisconnectBankConn      = operation{ID: "disconnectBankConnection", Method: http.MethodPost, Path: "/bank-connections/{id}/disconnect"}
+	opListTokens                      = operation{ID: "listTokens", Method: http.MethodGet, Path: "/tokens", Query: []string{"limit", "cursor", "owner_id"}}
+	opGetToken                        = operation{ID: "getToken", Method: http.MethodGet, Path: "/tokens/{id}"}
+	opRevokeToken                     = operation{ID: "revokeToken", Method: http.MethodDelete, Path: "/tokens/{id}"}
+	opListBankApps                    = operation{ID: "listBankApplications", Method: http.MethodGet, Path: "/bank-applications"}
+	opCreateBankApp                   = operation{ID: "createBankApplication", Method: http.MethodPost, Path: "/bank-applications"}
+	opGetBankApp                      = operation{ID: "getBankApplication", Method: http.MethodGet, Path: "/bank-applications/{application}"}
+	opUpdateBankApp                   = operation{ID: "updateBankApplication", Method: http.MethodPatch, Path: "/bank-applications/{application}"}
+	opDeleteBankApp                   = operation{ID: "deleteBankApplication", Method: http.MethodDelete, Path: "/bank-applications/{application}"}
+	opListBankInstitutions            = operation{ID: "listBankInstitutions", Method: http.MethodGet, Path: "/bank-applications/{application}/institutions", Query: []string{"country"}}
+	opListBankAccounts                = operation{ID: "listBankAccounts", Method: http.MethodGet, Path: "/bank-accounts", Query: []string{"limit", "cursor", "connection_id", "provider", "currency", "purpose", "no_longer_reported"}}
+	opGetBankAccount                  = operation{ID: "getBankAccount", Method: http.MethodGet, Path: "/bank-accounts/{id}"}
+	opSetBankAccountPurpose           = operation{ID: "setBankAccountPurpose", Method: http.MethodPut, Path: "/bank-accounts/{id}/purpose"}
+	opGetBankAccountPurpose           = operation{ID: "getBankAccountPurpose", Method: http.MethodGet, Path: "/bank-accounts/{id}/purpose"}
+	opListBankAccountPurposes         = operation{ID: "listBankAccountPurposes", Method: http.MethodGet, Path: "/bank-account-purposes"}
+	opSetBankAccountPurposeCounting   = operation{ID: "setBankAccountPurposeCounting", Method: http.MethodPut, Path: "/bank-account-purposes/{purpose}"}
+	opResetBankAccountPurposeCounting = operation{ID: "resetBankAccountPurposeCounting", Method: http.MethodDelete, Path: "/bank-account-purposes/{purpose}"}
+	opResetBankAccountPurpose         = operation{ID: "resetBankAccountPurpose", Method: http.MethodDelete, Path: "/bank-accounts/{id}/purpose"}
+	opListBankAccountBalances         = operation{ID: "listBankAccountBalances", Method: http.MethodGet, Path: "/bank-accounts/{id}/balances", Query: []string{"limit", "cursor", "order", "type", "obtained_at[gte]", "obtained_at[lt]"}}
+	opListTransactions                = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state"}}
+	opGetTransaction                  = operation{ID: "getTransaction", Method: http.MethodGet, Path: "/transactions/{id}"}
+	opListBankConns                   = operation{ID: "listBankConnections", Method: http.MethodGet, Path: "/bank-connections", Query: []string{"limit", "cursor"}}
+	opStartBankConn                   = operation{ID: "startBankConnection", Method: http.MethodPost, Path: "/bank-connections"}
+	opGetBankConn                     = operation{ID: "getBankConnection", Method: http.MethodGet, Path: "/bank-connections/{id}"}
+	opReconnectBankConn               = operation{ID: "reconnectBankConnection", Method: http.MethodPost, Path: "/bank-connections/{id}/reconnect"}
+	opRefreshBankConn                 = operation{ID: "refreshBankConnection", Method: http.MethodPost, Path: "/bank-connections/{id}/refresh"}
+	opDisconnectBankConn              = operation{ID: "disconnectBankConnection", Method: http.MethodPost, Path: "/bank-connections/{id}/disconnect"}
 
 	opListRates    = operation{ID: "listRates", Method: http.MethodGet, Path: "/rates", Query: []string{"limit", "cursor", "provider", "source", "base", "quote", "date[gte]", "date[lte]"}}
 	opRatesStatus  = operation{ID: "getRatesStatus", Method: http.MethodGet, Path: "/rates/status"}
@@ -199,7 +205,7 @@ var operations = []operation{
 	opRunMatching,
 	opLatestMatching,
 	opListDeferrals, opCreateDeferral, opGetDeferral, opReviseDeferral, opUndoDeferral, opDeferralHistory, opAddDeferralAdjust, opRemoveDeferralAdjust, opMarkAdjustmentPaid, opUnmarkAdjustmentPaid,
-	opListBankApps, opCreateBankApp, opGetBankApp, opUpdateBankApp, opDeleteBankApp, opListBankInstitutions, opListBankConns, opStartBankConn, opGetBankConn, opListBankAccounts, opGetBankAccount, opListBankAccountBalances, opListTransactions, opGetTransaction, opReconnectBankConn, opRefreshBankConn, opDisconnectBankConn,
+	opListBankApps, opCreateBankApp, opGetBankApp, opUpdateBankApp, opDeleteBankApp, opListBankInstitutions, opListBankConns, opStartBankConn, opGetBankConn, opListBankAccounts, opGetBankAccount, opGetBankAccountPurpose, opSetBankAccountPurpose, opResetBankAccountPurpose, opListBankAccountPurposes, opSetBankAccountPurposeCounting, opResetBankAccountPurposeCounting, opListBankAccountBalances, opListTransactions, opGetTransaction, opReconnectBankConn, opRefreshBankConn, opDisconnectBankConn,
 	opListRates, opRatesStatus, opRefreshRates,
 	opListSettings, opGetDeploymentSetting, opGetSettingsGroup, opUpdateSettingsGroup, opResetSettingsGroup,
 	opListDecisionProviders, opGetDecisionProvider, opUpdateDecisionProvider, opResetDecisionProvider,
