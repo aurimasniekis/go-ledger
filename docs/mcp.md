@@ -292,7 +292,7 @@ Get one commitment definition, including its version (needed to change or delete
 
 ### `list_occurrences`
 
-List the dated occurrences of recurring commitments in one reporting month, each with its derived payment state (paid, upcoming, overdue ...). Payment state comes from recorded manual payments and confirmed matches, not from a guess. Cancelled occurrences are left out unless asked for. Months more than 60 months ahead are refused.
+List the dated occurrences of recurring commitments in one reporting month, or due between due_date[gte] and due_date[lte] (give the month or the range, not both; the range spans at most 366 days), each with its commitment's name, its derived payment state (paid, upcoming, overdue ...) and its active deferral plan. Payment state comes from recorded manual payments and confirmed matches, not from a guess. Cancelled occurrences are left out unless asked for. Months more than 60 months ahead are refused.
 
 - Kind: read
 - Operation: `GET /api/v1/occurrences`
@@ -326,6 +326,16 @@ List the dated occurrences of recurring commitments in one reporting month, each
       "description": "The next_cursor of the previous page; valid only with the same filters.",
       "type": "string"
     },
+    "due_date[gte]": {
+      "description": "First due date of a range (YYYY-MM-DD, inclusive); needs due_date[lte]; not with month.",
+      "format": "date",
+      "type": "string"
+    },
+    "due_date[lte]": {
+      "description": "Last due date of a range (YYYY-MM-DD, inclusive); needs due_date[gte]; not with month.",
+      "format": "date",
+      "type": "string"
+    },
     "include_cancelled": {
       "description": "Include cancelled occurrences (default false).",
       "type": "boolean"
@@ -346,14 +356,11 @@ List the dated occurrences of recurring commitments in one reporting month, each
       "type": "integer"
     },
     "month": {
-      "description": "The reporting month, such as 2026-11.",
+      "description": "The reporting month, such as 2026-11. Required unless due_date[gte] and due_date[lte] are given.",
       "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
       "type": "string"
     }
   },
-  "required": [
-    "month"
-  ],
   "type": "object"
 }
 ```
@@ -393,14 +400,11 @@ The monthly view: every occurrence of the month with its payment state, and exac
       "type": "array"
     },
     "month": {
-      "description": "The reporting month, such as 2026-11.",
+      "description": "The reporting month, such as 2026-11. Defaults to the current reporting month; the result's month says which.",
       "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
       "type": "string"
     }
   },
-  "required": [
-    "month"
-  ],
   "type": "object"
 }
 ```

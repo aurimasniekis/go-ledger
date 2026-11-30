@@ -492,14 +492,16 @@ func commitmentsDelete(m *mgmt, _ context.Context, args []string) int {
 
 func occurrencesList(m *mgmt, _ context.Context, args []string) int {
 	fs := m.flags("occurrences list")
-	var month string
+	var month, dueFrom, dueTo string
 	var ids multi
 	fs.StringVar(&month, "month", "", "")
+	fs.StringVar(&dueFrom, "due-from", "", "")
+	fs.StringVar(&dueTo, "due-to", "", "")
 	fs.Var(&ids, "commitment-id", "")
 	l := addListFlags(fs)
-	return runList(m, fs, args, l, func(ctx context.Context, cl *ledgerclient.Client, o ledgerclient.ListOptions) (ledgerclient.Page[ledgerclient.Occurrence], error) {
-		return cl.ListOccurrences(ctx, ledgerclient.OccurrenceFilter{ListOptions: o, Month: month, CommitmentIDs: ids})
-	}, []string{"ID", "COMMITMENT", "DUE", "AMOUNT", "VERSION"}, func(o ledgerclient.Occurrence) []any {
+	return runList(m, fs, args, l, func(ctx context.Context, cl *ledgerclient.Client, o ledgerclient.ListOptions) (ledgerclient.Page[ledgerclient.ListedOccurrence], error) {
+		return cl.ListOccurrences(ctx, ledgerclient.OccurrenceFilter{ListOptions: o, Month: month, DueFrom: dueFrom, DueTo: dueTo, CommitmentIDs: ids})
+	}, []string{"ID", "COMMITMENT", "DUE", "AMOUNT", "VERSION"}, func(o ledgerclient.ListedOccurrence) []any {
 		return []any{o.ID, o.CommitmentID, o.DueDate, money(o.Amount), o.Version}
 	})
 }

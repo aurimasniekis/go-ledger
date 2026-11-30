@@ -58,6 +58,7 @@ var occurrencesListSpec = withOrgFilters(ListSpec{Filters: map[string]FilterSpec
 		}
 		return nil
 	}},
+	"due_date": {Ops: []FilterOp{OpGte, OpLte}, Check: checkISODate},
 	"commitment_id": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
 		if !resource.ValidID(v) {
 			return errors.New("commitment_id must be a commitment identifier")
@@ -71,6 +72,9 @@ var occurrencesListSpec = withOrgFilters(ListSpec{Filters: map[string]FilterSpec
 		return nil
 	}},
 }})
+
+// maxRangeDays is the longest due-date range a list may span (inclusive).
+const maxRangeDays = 366
 
 // OccurrencesSummaryPath is the monthly view (task C4, ADR-0034).
 const OccurrencesSummaryPath = OccurrencesPath + "/summary"
@@ -255,19 +259,48 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 			return
 		}
 		months := q.Filter("month", OpEq)
-		if len(months) != 1 {
-			WriteError(w, r, Validation("month", "month is required, once, such as month=2026-11"))
+		gtes, ltes := q.Filter("due_date", OpGte), q.Filter("due_date", OpLte)
+		ranged := len(gtes) > 0 || len(ltes) > 0
+		if ranged && len(months) > 0 {
+			WriteError(w, r, Validation("month", "give either month or due_date[gte] with due_date[lte], not both"))
 			return
 		}
-		month, _ := calendar.ParseYearMonth(months[0]) // checked by the spec
 		t, err := todayFn(r.Context())
 		if err != nil {
 			WriteError(w, r, Internal(err))
 			return
 		}
-		if month.Compare(occurrences.HorizonLimit(t)) > 0 {
-			WriteError(w, r, Validation("month", fmt.Sprintf("month must be within %d months after the current month", occurrences.MaxMonthsAhead)))
-			return
+		var month calendar.YearMonth
+		var from, to calendar.Date
+		if ranged {
+			if len(gtes) != 1 || len(ltes) != 1 {
+				WriteError(w, r, Validation("due_date[gte]", "a date range needs due_date[gte] and due_date[lte], each once, such as due_date[gte]=2026-11-20&due_date[lte]=2026-12-19"))
+				return
+			}
+			from, _ = calendar.ParseDate(gtes[0]) // checked by the spec
+			to, _ = calendar.ParseDate(ltes[0])
+			if to.Before(from) {
+				WriteError(w, r, Validation("due_date[lte]", "due_date[lte] must not be before due_date[gte]"))
+				return
+			}
+			if from.DaysUntil(to) >= maxRangeDays {
+				WriteError(w, r, Validation("due_date[lte]", fmt.Sprintf("the date range must span at most %d days", maxRangeDays)))
+				return
+			}
+			if to.YearMonth().Compare(occurrences.HorizonLimit(t)) > 0 {
+				WriteError(w, r, Validation("due_date[lte]", fmt.Sprintf("due_date[lte] must be within %d months after the current month", occurrences.MaxMonthsAhead)))
+				return
+			}
+		} else {
+			if len(months) != 1 {
+				WriteError(w, r, Validation("month", "month is required, once, such as month=2026-11, or give due_date[gte] with due_date[lte]"))
+				return
+			}
+			month, _ = calendar.ParseYearMonth(months[0]) // checked by the spec
+			if month.Compare(occurrences.HorizonLimit(t)) > 0 {
+				WriteError(w, r, Validation("month", fmt.Sprintf("month must be within %d months after the current month", occurrences.MaxMonthsAhead)))
+				return
+			}
 		}
 		inc := q.Filter("include_cancelled", OpEq)
 		if len(inc) > 1 {
@@ -284,12 +317,12 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 				ids = intersectIDs(commitmentIDs, ids)
 			}
 			if len(ids) == 0 {
-				WriteJSON(w, http.StatusOK, NewPage([]occurrenceJSON{}, q, func(o occurrenceJSON) string { return o.ID }))
+				WriteJSON(w, http.StatusOK, NewPage([]monthItemJSON{}, q, func(o monthItemJSON) string { return o.ID }))
 				return
 			}
 			commitmentIDs = ids
 		}
-		items, err := st.List(r.Context(), occurrences.ListFilter{Month: month, CommitmentIDs: commitmentIDs, After: q.After, Limit: q.Limit,
+		items, err := st.List(r.Context(), occurrences.ListFilter{Month: month, From: from, To: to, CommitmentIDs: commitmentIDs, After: q.After, Limit: q.Limit,
 			IncludeCancelled: slices.Contains(inc, "true")})
 		if err != nil {
 			if errors.Is(err, occurrences.ErrCursorGone) {
@@ -307,11 +340,35 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 			WriteError(w, r, err)
 			return
 		}
-		out := make([]occurrenceJSON, len(items))
-		for i, o := range items {
-			out[i] = toOccurrenceJSON(o, payments.Derive(r.Context(), o, facts[o.ID], t, grace))
+		active := map[string]deferrals.Plan{}
+		if plans != nil && len(ids) > 0 {
+			if active, err = plans.Active(r.Context(), ids); err != nil {
+				WriteError(w, r, err)
+				return
+			}
 		}
-		WriteJSON(w, http.StatusOK, NewPage(out, q, func(o occurrenceJSON) string { return o.ID }))
+		names := map[string]string{}
+		out := make([]monthItemJSON, len(items))
+		for i, o := range items {
+			st := payments.Derive(r.Context(), o, facts[o.ID], t, grace)
+			it := monthItemJSON{occurrenceJSON: toOccurrenceJSON(o, st)}
+			if n, ok := names[o.CommitmentID]; ok {
+				it.CommitmentName = n
+			} else if cs != nil {
+				c, err := cs.Get(r.Context(), o.CommitmentID)
+				if err != nil {
+					WriteError(w, r, err)
+					return
+				}
+				names[o.CommitmentID], it.CommitmentName = c.Name, c.Name
+			}
+			if p, ok := active[o.ID]; ok {
+				d := toDeferralPlanJSON(p, o.DueDate, st, t)
+				it.Deferral = &d
+			}
+			out[i] = it
+		}
+		WriteJSON(w, http.StatusOK, NewPage(out, q, func(o monthItemJSON) string { return o.ID }))
 	}))
 	view := monthview.Service{Occurrences: st, Payments: pay, Grace: grace, Commitments: cs, Deferrals: plans}
 	s.HandleAPI("GET "+OccurrencesSummaryPath, Requires(grantCommitmentsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -335,14 +392,17 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 			}
 		}
 		raw := r.URL.Query()["month"]
-		if len(raw) != 1 {
-			WriteError(w, r, Validation("month", "month is required, once, such as month=2026-11"))
+		if len(raw) > 1 {
+			WriteError(w, r, Validation("month", "month must be given once, such as month=2026-11"))
 			return
 		}
-		month, err := calendar.ParseYearMonth(raw[0])
-		if err != nil {
-			WriteError(w, r, Validation("month", "month must be a month such as 2026-11"))
-			return
+		var month calendar.YearMonth
+		if len(raw) == 1 {
+			var err error
+			if month, err = calendar.ParseYearMonth(raw[0]); err != nil {
+				WriteError(w, r, Validation("month", "month must be a month such as 2026-11"))
+				return
+			}
 		}
 		var only map[string]struct{}
 		ids, active, err := selectOrganised(r, org, organisation.ObjectCommitment, categories, labels)
@@ -360,6 +420,9 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 		if err != nil {
 			WriteError(w, r, Internal(err))
 			return
+		}
+		if month.IsZero() { // no month: the current reporting month; the response echoes it
+			month = today.YearMonth()
 		}
 		sum, err := view.MonthScoped(r.Context(), month, today, only)
 		if err != nil {

@@ -598,10 +598,14 @@ func (s *Store) MaterialiseAllTx(ctx context.Context, tx *sql.Tx, month calendar
 // it first materialises them in one write transaction; otherwise (the usual
 // case) it only reads, so a month read does not take the write lock.
 func (s *Store) List(ctx context.Context, f occurrences.ListFilter) ([]occurrences.Occurrence, error) {
+	through := f.Month
+	if !f.To.IsZero() {
+		through = f.To.YearMonth()
+	}
 	var needs bool
 	if err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var err error
-		needs, err = needsMaterialising(ctx, tx, f.Month)
+		needs, err = needsMaterialising(ctx, tx, through)
 		return err
 	}); err != nil {
 		return nil, err
@@ -616,7 +620,7 @@ func (s *Store) List(ctx context.Context, f occurrences.ListFilter) ([]occurrenc
 		return out, err
 	}
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if err := s.MaterialiseAllTx(ctx, tx, f.Month); err != nil {
+		if err := s.MaterialiseAllTx(ctx, tx, through); err != nil {
 			return err
 		}
 		var err error
@@ -639,6 +643,14 @@ func needsMaterialising(ctx context.Context, q querier, month calendar.YearMonth
 func listMonth(ctx context.Context, tx *sql.Tx, f occurrences.ListFilter) ([]occurrences.Occurrence, error) {
 	where := []string{"o.month = ?"}
 	vals := []any{f.Month.String()}
+	if !f.To.IsZero() {
+		where = []string{"o.due_date <= ?"}
+		vals = []any{f.To.String()}
+		if !f.From.IsZero() {
+			where = append(where, "o.due_date >= ?")
+			vals = append(vals, f.From.String())
+		}
+	}
 	if !f.IncludeCancelled {
 		where = append(where, "o.cancelled_at IS NULL")
 	}

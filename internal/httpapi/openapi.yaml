@@ -1542,8 +1542,19 @@ paths:
     get:
       operationId: listOccurrences
       x-ledger-access: commitments:read
-      summary: List the occurrences of a reporting month
+      summary: List the occurrences of a reporting month or a due-date range
       description: |
+        Select by month, or by due date with due_date[gte] and due_date[lte]
+        (both required together, inclusive ISO dates, at most 366 days
+        apart, and due_date[lte] within 60 months after the current month).
+        Exactly one of the two forms is allowed, otherwise 400. A range
+        read materialises every commitment through the month of
+        due_date[lte], like a month read, and lets a client list what is due
+        across a month boundary in one call. Order and paging are the same
+        (due date, then ID); a cursor is valid only with the same filters.
+        Each item carries its commitment's name and its active deferral
+        plan, as the monthly view's items do.
+
         The dated occurrences of every commitment in one month of the
         reporting time zone (decision D5), generated from the definitions
         (ADR-0027): a day past the end of a month falls on its last day, an
@@ -1563,10 +1574,19 @@ paths:
         - $ref: "#/components/parameters/LabelFilter"
         - name: month
           in: query
-          required: true
-          description: The reporting month, given once.
+          description: The reporting month, given once. Required unless a due-date range is given; not allowed with one.
           schema:
             $ref: "#/components/schemas/YearMonth"
+        - name: due_date[gte]
+          in: query
+          description: First due date of a range (inclusive). Needs due_date[lte]; not allowed with month.
+          schema:
+            $ref: "#/components/schemas/Date"
+        - name: due_date[lte]
+          in: query
+          description: Last due date of a range (inclusive). Needs due_date[gte]; not allowed with month.
+          schema:
+            $ref: "#/components/schemas/Date"
         - name: commitment_id
           in: query
           description: Only occurrences of these commitments (repeat for any of several).
@@ -1594,7 +1614,19 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/Occurrence"
+                      allOf:
+                        - $ref: "#/components/schemas/Occurrence"
+                        - type: object
+                          required: [commitment_name, deferral]
+                          properties:
+                            commitment_name:
+                              type: string
+                              description: The name of the commitment the occurrence belongs to.
+                            deferral:
+                              description: The occurrence's active deferral plan (ADR-0050); null when none. It never changes the payment state.
+                              oneOf:
+                                - $ref: "#/components/schemas/DeferralPlan"
+                                - type: "null"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -1635,8 +1667,7 @@ paths:
         - $ref: "#/components/parameters/LabelFilter"
         - name: month
           in: query
-          required: true
-          description: The reporting month, given once.
+          description: The reporting month, given once. Defaults to the current reporting month; the response's month says which one was returned.
           schema:
             $ref: "#/components/schemas/YearMonth"
       responses:

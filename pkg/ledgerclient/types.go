@@ -195,6 +195,15 @@ type Occurrence struct {
 	Payment PaymentState `json:"payment"`
 }
 
+// ListedOccurrence is an occurrence as the list returns it: the occurrence
+// plus its commitment's name and its active deferral plan (nil when none), so
+// a row can be shown without a second request.
+type ListedOccurrence struct {
+	Occurrence
+	CommitmentName string        `json:"commitment_name"`
+	Deferral       *DeferralPlan `json:"deferral"`
+}
+
 // PaymentState is an occurrence's derived payment state (ADR-0031). Amounts
 // are in the occurrence's currency; other currencies are only listed in
 // UnconvertedCurrencies and are never converted or summed.

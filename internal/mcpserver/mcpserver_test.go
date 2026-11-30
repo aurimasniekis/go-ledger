@@ -148,7 +148,11 @@ func TestSchemasRejectBadArguments(t *testing.T) {
 		{"list_commitments", `{"limit":201}`, false},
 		{"list_commitments", `{"extra":1}`, false},
 		{"list_commitments", "[1]", false},
-		{"list_occurrences", "{}", false},
+		// month or a due-date range: the schema cannot say "one of" at the top
+		// level (providers refuse it), so the API refuses neither/both with a 400.
+		{"list_occurrences", "{}", true},
+		{"list_occurrences", `{"due_date[gte]":"2026-11-20","due_date[lte]":"2026-12-19"}`, true},
+		{"list_occurrences", `{"due_date[gte]":"20 Nov"}`, false},
 		{"list_occurrences", `{"month":"2026-13"}`, false},
 		{"list_occurrences", `{"month":"2026-11"}`, true},
 		{"get_commitment", `{"id":"nope"}`, false},
