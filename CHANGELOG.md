@@ -6,6 +6,11 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- `GET /api/v1/attention` (and the MCP tool `get_attention`): exact counts of matches awaiting a decision, matches resting on a changed bank transaction, pending suggestions, open alerts, connections needing action, unmatched outgoing transactions and overdue per currency, each only for the grants the caller holds ([ADR-0087](docs/decisions/0087-attention-counts.md)).
+- `needs_review` filter on `GET /payment-matches` and `direction` filter on `GET /transactions`; the Go client has `GetAttention` and the matching filter fields.
+
 ### Fixed
 
 - Merchant, rule, decision-settings, monthly and commitments screens no longer scroll sideways at 320 px with 200% text, including with wider system fonts; form hints break long tokens ([ADR-0085](docs/decisions/0085-layout-under-wider-fonts.md)).

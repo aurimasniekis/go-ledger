@@ -202,3 +202,31 @@ func TestListBalanceSnapshotsPagesNewestFirst(t *testing.T) {
 	}
 	_ = calendar.Date{}
 }
+
+func TestListTransactionsFiltersByDirection(t *testing.T) {
+	e, _ := imported(t)
+	all := walk(t, e, banking.TransactionListQuery{}, 1000)
+	var in, out int
+	for _, r := range all {
+		if r.Amount.Sign() < 0 {
+			out++
+		} else {
+			in++
+		}
+	}
+	if in == 0 || out == 0 {
+		t.Fatalf("fixture needs both directions: %d in, %d out", in, out)
+	}
+	for dir, want := range map[banking.TransactionDirection]int{banking.DirectionIn: in, banking.DirectionOut: out} {
+		// Paging by two keeps the pages full: the filter is part of the query.
+		got := walk(t, e, banking.TransactionListQuery{Direction: dir}, 2)
+		if len(got) != want {
+			t.Errorf("direction %s: %d transactions, want %d", dir, len(got), want)
+		}
+		for _, r := range got {
+			if (dir == banking.DirectionOut) != (r.Amount.Sign() < 0) {
+				t.Errorf("direction %s lists %s of %s", dir, r.ID, r.Amount)
+			}
+		}
+	}
+}
