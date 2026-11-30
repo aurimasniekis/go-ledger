@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
-import { A11Y_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
+import { A11Y_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, deferralDates, journeyDates } from './journey-data.mjs'
 
 // Automated accessibility checks (U2): axe-core on the core journey's screens, in both themes, with reduced motion,
 // at 320 CSS px and at 200% zoom (640 CSS px, the width a 1280 px window has at 200%). The real ledger binary and its
@@ -13,6 +13,7 @@ test.use({ baseURL: `http://127.0.0.1:${A11Y_LEDGER_PORT}`, timezoneId: 'UTC' })
 test.describe.configure({ mode: 'default' })
 
 const d = journeyDates()
+const deferred = deferralDates()
 // WCAG tags plus axe's best-practice rules (landmark-one-main, region, page-has-heading-one, ...): both are enforced.
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
 
@@ -21,8 +22,10 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-prac
 // Each screen also names something only loaded data shows, so a skeleton, an error or an empty screen fails instead of passing axe.
 const screens: [string, string, (page: Page) => Locator, string?][] = [
   ['monthly view', '/month?month=' + d.prevMonth, (p) => p.getByRole('main').getByText('Rent').first()],
-  // The deferred occurrence (a plan saved in the setup): its plan summary, the plan's button and the carried-plan labels are axe-checked here.
+  // The deferred occurrence (Gym, planned in the setup into the month after): its plan summary with the "moved" line, and its Manage plan control.
   ['monthly view, deferred occurrence', '/month?month=' + d.nextMonth, (p) => p.getByRole('region', { name: 'Occurrences' }).getByTestId('plan-summary').first()],
+  // The month the deferred Gym payment is carried into: the "Carried in from earlier months" section (its own markup, no Record payment button).
+  ['monthly view, carried-in occurrence', '/month?month=' + deferred.laterMonth, (p) => p.getByTestId('carried-in').getByText('Gym', { exact: true }).first()],
   ['outlook', '/outlook', (p) => p.getByRole('main').getByTestId(/^account-/).first()],
   ['payment matches', '/matches', (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first()],
   ['accounts', '/accounts', (p) => p.getByRole('main').getByRole('article').first()],
@@ -108,8 +111,9 @@ test.describe('setup', () => {
       data: { name: 'Server hosting', kind: 'server', amount: { amount: '20.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 12 }, start_date: d.day(1), end_date: d.day(28) },
     })
     expect(host.status(), await host.text()).toBe(201)
-    // A deferred occurrence for the monthly view: Gym falls due in the next month (upcoming, so it can be planned) and its plan
-    // moves the payment to the 27th, still in that month. Plans are saved through the API only; the UI is the deferral journey's job.
+    // A deferred occurrence for the monthly views: Gym falls due in the next month (upcoming, so it can be planned) and its plan
+    // moves the payment to the 3rd of the month after, so the next month shows the "moved" line and the later month lists it as carried in.
+    // Plans are saved through the API only; the UI is the deferral journey's job.
     const gym = await page.request.post('/api/v1/commitments', {
       headers,
       data: { name: 'Gym', kind: 'service', amount: { amount: '50.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 20 }, start_date: d.nextMonth + '-01', end_date: null },
@@ -122,7 +126,7 @@ test.describe('setup', () => {
     expect(occurrence, 'the Gym occurrence of the next month').toBeDefined()
     const plan = await page.request.post('/api/v1/deferral-plans', {
       headers,
-      data: { occurrence_id: occurrence.id, plan_type: 'personal', planned_date: d.nextMonth + '-27', reason: 'paid on the 27th' },
+      data: { occurrence_id: occurrence.id, plan_type: 'personal', planned_date: deferred.carried, reason: 'paid on the 3rd of the month after' },
     })
     expect(plan.status(), await plan.text()).toBe(201)
     const run = await page.request.post('/api/v1/payment-matching/runs', { headers })
