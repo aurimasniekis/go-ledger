@@ -77,7 +77,7 @@ rest of the data is the seed's.
 
 - Shell: Home sits in the S2b shell like the render. Search is visibly disabled until it is built (C-UI-S2B-2), so it has no shortcut hint.
 - Savings, Money in, Money out (S1b) are not built; the latest transactions sit in their slot. Accounts by purpose (S1b) is absent.
-- The Balance says "all accounts" and "Counts every account the bank reports" (Home's Balance does not use the outlook's purpose figures from B8b yet; that adoption is open).
+- The Balance foot names the counted purposes from the server ("Counts Day to day accounts") and links any uncounted ones to /outlook (C-UI-S1A-BAL, after B8b). The demo seed has only a day-to-day account, so the captures show no "not counted" line; the unit tests cover it.
 - The demo seed has one bank and one currency, so there is no second-currency well, no converted line and no stale chip in these captures; the unit tests cover them with fixtures.
 - The latest transactions keep their match chip on phones, on its own line under the payee and the date.
 - Commitment rows show their kind icon only when the list is at least 22rem wide; check the captures for where they show.

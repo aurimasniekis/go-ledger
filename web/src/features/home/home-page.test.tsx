@@ -6,7 +6,7 @@ import { fail, installApi, ok, renderApp, signedIn, admin, type Handler, type Re
 import { formatAmount, GROUP_SEPARATOR } from '@/lib/format'
 import { tx } from '@/features/bank-data/fixtures'
 import { makeQueryClient } from '@/lib/query'
-import { TODAY, electricity, gym, homeAttention, homeOutlook, homeSummary, streaming } from './fixtures'
+import { TODAY, acct, electricity, gym, homeAttention, homeOutlook, homeSummary, streaming } from './fixtures'
 
 const READ_ONLY = ['commitments:read', 'decisions:read', 'merchants:read', 'organisation:read', 'rates:read']
 const BANK_PATHS = ['/api/v1/transactions', '/api/v1/bank-connections', '/api/v1/bank-accounts']
@@ -55,7 +55,41 @@ describe('Home', () => {
     expect(within(balance).getByText(/not money that is safe to spend/)).toBeInTheDocument()
     expect(within(balance).getByTestId('balance-meta')).toHaveTextContent(/2 accounts · fetched .* · oldest bank date 2026-11-16 · Fresh/)
     expect(within(within(balance).getByTestId('balance-GBP')).getAllByText(/Stale/).length).toBeGreaterThan(0)
-    expect(within(balance).getByText('Counts every account the bank reports.')).toBeInTheDocument()
+    expect(within(balance).getByText('Counts Day to day accounts')).toBeInTheDocument()
+    expect(within(balance).queryByTestId('balance-uncounted')).not.toBeInTheDocument()
+    expect(balance.textContent).not.toMatch(/every account|all accounts/i)
+  })
+
+  it('names the several counted purposes from balances.counted_purposes', async () => {
+    const o = homeOutlook()
+    o.balances = { ...o.balances, counted_purposes: ['day_to_day', 'savings'] }
+    calls = installApi(routes({ 'GET /api/v1/outlook': ok(o) }))
+    renderApp('/')
+    const balance = await screen.findByRole('region', { name: /Balance/ })
+    expect(await within(balance).findByText('Counts Day to day and Savings accounts')).toBeInTheDocument()
+  })
+
+  it('names the purposes left out of the balance and links to the outlook', async () => {
+    const o = homeOutlook()
+    o.accounts = [...o.accounts,
+      acct('a4', { purpose: 'savings', counted: false, not_counted_reason: 'purpose_not_counted' }),
+      acct('a5', { purpose: 'credit_card', counted: false, not_counted_reason: 'owed' }),
+      acct('a6', { purpose: 'loan', counted: false, not_counted_reason: 'owed' })]
+    calls = installApi(routes({ 'GET /api/v1/outlook': ok(o) }))
+    renderApp('/')
+    const balance = await screen.findByRole('region', { name: /Balance/ })
+    const link = await within(balance).findByRole('link', { name: 'Savings, Credit card and others not counted' })
+    expect(link).toHaveAttribute('href', '/outlook')
+    expect(within(balance).getByText('Counts Day to day accounts')).toBeInTheDocument()
+  })
+
+  it('names a single uncounted purpose from an uncounted by_purpose group', async () => {
+    const o = homeOutlook()
+    o.currencies[0]!.by_purpose = [{ purpose: 'savings', counts_toward_balance: false, owed: false, total: { amount: '500.00', currency: 'EUR' }, account_count: 1, stale_account_count: 0,
+      balance_as_of: '2026-11-16', oldest_balance_obtained_at: '2026-11-17T15:00:00Z' }]
+    calls = installApi(routes({ 'GET /api/v1/outlook': ok(o) }))
+    renderApp('/')
+    expect(await screen.findByRole('link', { name: 'Savings not counted' })).toHaveAttribute('href', '/outlook')
   })
 
   it('withholds "Fresh" and names the age of a bank date 30 days older than the fetch', async () => {

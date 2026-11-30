@@ -3,7 +3,7 @@
 import type { FetchState } from '@/lib/freshness'
 import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthTotals, Money } from '@/features/month/types'
-import type { FreshnessState, Outlook, OutlookCurrency } from '@/features/outlook/types'
+import type { AccountPurpose, FreshnessState, Outlook, OutlookCurrency } from '@/features/outlook/types'
 import type { Attention } from '@/lib/attention'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -281,4 +281,29 @@ export function attentionChips(a: Attention | undefined, stale: StaleBank[] = []
     if (al.count > 0) out.push({ key: 'alert-' + al.kind, kind: 'alert', tone: 'neutral', to: '/suggestions', text: `${plural(al.count, humanKind(al.kind) + ' alert')}` })
   }
   return out
+}
+
+const PURPOSE_LABEL: Record<AccountPurpose, string> = {
+  day_to_day: 'Day to day', savings: 'Savings', emergency_fund: 'Emergency fund', credit_card: 'Credit card', loan: 'Loan', investment: 'Investment', other: 'Other',
+}
+const label = (p: AccountPurpose) => PURPOSE_LABEL[p] ?? p
+const joinNames = (names: string[]) => (names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1])
+
+/** The Balance foot from the server's counted purposes (ADR-0093): "Counts Day to day accounts". Null from a server that does not say. */
+export function countedLine(o: Outlook): string | null {
+  const p = o.balances.counted_purposes
+  if (!p || p.length === 0) return null
+  return `Counts ${joinNames(p.map(label))} accounts`
+}
+
+/** The purposes the outlook reports but does not count (accounts not counted for their purpose or as owed, and uncounted groups), as a short line. Null when there are none. */
+export function uncountedLine(o: Outlook): string | null {
+  const found = new Set<AccountPurpose>()
+  for (const a of o.accounts) if ((a.not_counted_reason === 'purpose_not_counted' || a.not_counted_reason === 'owed') && a.purpose) found.add(a.purpose)
+  for (const c of o.currencies) for (const g of c.by_purpose ?? []) if (!g.counts_toward_balance) found.add(g.purpose)
+  const anyAccount = o.accounts.some((a) => a.not_counted_reason === 'purpose_not_counted' || a.not_counted_reason === 'owed')
+  if (found.size === 0 && !anyAccount) return null
+  const names = [...found].map(label)
+  if (names.length === 0) return 'Other accounts not counted'
+  return (names.length > 2 ? names.slice(0, 2).join(', ') + ' and others' : joinNames(names)) + ' not counted'
 }

@@ -131,6 +131,8 @@ test('the Balance is the outlook balance of each currency, with the caveat under
   for (const c of withBalance) expect(amounts).toContain(shown(c.balance!))
   await expect(balance.getByTestId('balance-caveat')).toHaveText('As each bank last reported · not money that is safe to spend')
   await expect(balance.getByTestId('balance-meta')).toContainText('bank date')
+  await expect(balance.getByTestId('balance-counted')).toHaveText('Counts Day to day accounts')
+  await expect(balance).not.toContainText('every account')
   // The overdue chip and the month card's Overdue figure are the same outlook figure.
   const overdueChip = page.getByTestId('attention-strip').getByRole('link', { name: /overdue · / })
   await expect(overdueChip).toContainText('2 overdue · 65.00 EUR')

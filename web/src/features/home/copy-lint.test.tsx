@@ -55,6 +55,7 @@ describe('copy lint', () => {
     // Every query has answered; check once the screen holds its data.
     await new Promise((r) => setTimeout(r, 50))
     const hit = BANNED.exec(pageText())
+    if (_name === 'Home') expect(pageText()).not.toMatch(/every account the bank reports/)
     expect(hit ? pageText().slice(Math.max(0, hit.index - 60), hit.index + 60) : null).toBeNull()
   })
 })

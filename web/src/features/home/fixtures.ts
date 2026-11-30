@@ -33,7 +33,7 @@ export function homeOutlook(over: Partial<Outlook> = {}): Outlook {
         balance: gbp('1284.90'), balance_less_still_due: gbp('1250.90'), account_count: 1, stale_account_count: 1, oldest_balance_obtained_at: '2026-11-15T09:00:00Z',
         overdue_months: [], balance_as_of: '2026-11-14', payments_after_balance: { count: 1, amount: gbp('12.00') } },
     ],
-    balances: { shown: true, note: '', stale_after_seconds: 86400 },
+    balances: { shown: true, note: '', stale_after_seconds: 86400, counted_purposes: ['day_to_day'] },
     accounts: [
       acct('a1'),
       acct('a2', { name: 'Bills account', balances: [{ type: 'booked', provider_type: 'CLBD', amount: eur('0.00'), reference_date: '2026-11-16', obtained_at: FETCHED }] }),

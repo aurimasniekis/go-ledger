@@ -11,7 +11,7 @@ import { EmptyState, FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { Button } from '@/components/ui/button'
 import type { Outlook } from '@/features/outlook/types'
-import { balanceLines, convertedNote, plural } from './home-model'
+import { balanceLines, convertedNote, countedLine, plural, uncountedLine } from './home-model'
 
 const accountsLink = (
   <Link to="/accounts" className={cardLinkClass}>
@@ -23,12 +23,12 @@ const accountsLink = (
 /**
  * W1 Balance (spec v2 5.3). The figure is the outlook's `currencies[].balance` exactly as the server sent it, the
  * reporting currency first; the short caveat sits directly under it, then the account count and the two clocks. Every
- * further currency has its own well with its own freshness; a converted figure is secondary, dashed and "≈". Until the
- * outlook counts by purpose (B8b) it counts every account the bank reports, and the foot says so.
+ * further currency has its own well with its own freshness; a converted figure is secondary, dashed and "≈". The outlook
+ * counts by purpose (B8b): the foot names the counted purposes from the server and links the ones left out.
  */
 export function BalanceTile({ query, reporting, canConnect, className }: { query: UseQueryResult<Outlook>; reporting?: string | null; canConnect: boolean; className?: string }) {
   const frame = (value: ReactNode, rest?: ReactNode) => (
-    <StatTile variant="hero" icon={Wallet} label="Balance" caption="all accounts" action={accountsLink} value={value} className={className}>
+    <StatTile variant="hero" icon={Wallet} label="Balance" caption="counted accounts" action={accountsLink} value={value} className={className}>
       {rest}
     </StatTile>
   )
@@ -73,12 +73,14 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
   }
   const [lead, ...others] = lines
   const converted = convertedNote(o, lines)
+  const counted = countedLine(o)
+  const uncounted = uncountedLine(o)
   return (
     <StatTile
       variant="hero"
       icon={Wallet}
       label="Balance"
-      caption="all accounts"
+      caption="counted accounts"
       action={accountsLink}
       className={className}
       value={<Money amount={lead!.balance.amount} currency={lead!.currency} size="hero" />}
@@ -92,7 +94,20 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
           </p>
         </>
       }
-      footer={<p>Counts every account the bank reports.</p>}
+      footer={
+        counted || uncounted ? (
+          <>
+            {counted && <p data-testid="balance-counted">{counted}</p>}
+            {uncounted && (
+              <p data-testid="balance-uncounted">
+                <Link to="/outlook" className="underline underline-offset-4">
+                  {uncounted}
+                </Link>
+              </p>
+            )}
+          </>
+        ) : undefined
+      }
     >
       {others.length > 0 && (
         <ul className="mt-4 space-y-2">
