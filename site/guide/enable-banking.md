@@ -1,4 +1,4 @@
-# Connect Enable Banking
+# Connect a bank (Enable Banking)
 
 Ledger reads accounts, balances and transactions through [Enable Banking](https://enablebanking.com/). You register your own Enable Banking application; Ledger never collects your bank credentials, and the application's private key is the only secret it needs.
 
@@ -49,7 +49,9 @@ banking:
 
 Under **Bank connections** choose **Connect a bank**, pick the country and bank, and continue to your bank to authorise.
 
-<Shot name="connections" alt="The bank connections screen with one connected bank, its mode, consent validity and freshness" caption="Bank connections: the connected bank, its freshness and its consent validity (a simulated bank with invented data)." />
+<Shot name="connections" alt="The bank connections screen with one connected bank, its mode, consent validity and freshness" caption="A connected bank (simulated, invented data)" />
+
+The screen shows the connection's freshness and its consent validity.
 
 ## What to expect from banks
 
@@ -62,3 +64,5 @@ Under **Bank connections** choose **Connect a bank**, pick the country and bank,
 ::: warning Not checked against a live bank
 Everything here follows Enable Banking's public documentation and offline fixtures. No live bank or Enable Banking account has been used to verify it, and the Terms of Service restrictions on developer mode were not read. See the [full page](https://github.com/aurimasniekis/go-ledger/blob/main/docs/enable-banking.md) and [known limitations](/development/limitations).
 :::
+
+Next: [The monthly view](/guide/monthly-view).

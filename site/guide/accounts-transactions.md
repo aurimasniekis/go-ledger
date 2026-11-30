@@ -2,7 +2,7 @@
 
 After a bank connection is made and fetched, **Accounts** lists each imported account with its latest balances. **Transactions** lists the bank's transactions with filters.
 
-<Shot name="accounts" alt="The accounts screen: an imported account with its balance, where it came from and when it was fetched" caption="An imported account. Each balance names its type, its date and when Ledger fetched it." />
+<Shot name="accounts" alt="The accounts screen: an imported account with its balance, where it came from and when it was fetched" caption="An imported account with its balance dates" />
 
 ## What you see, and why you can trust it
 
@@ -11,7 +11,9 @@ After a bank connection is made and fetched, **Accounts** lists each imported ac
 - **Balances are as of a date.** A balance the bank does not supply is shown as unknown, never as zero. A balance dated before a payment does not include that payment.
 - **Pending is not booked.** Pending transactions are labelled and never treated as settled.
 
-<Shot name="transactions" alt="The transactions table with date, counterparty, description, amount with currency and match state" caption="Transactions with their amounts in the original currency and whether a commitment was matched." />
+<Shot name="transactions-hero" alt="The transactions table with date, counterparty, description, amount with currency and match state" caption="Transactions with their match state" />
+
+Amounts stay in the original currency, and each row says whether a commitment was matched.
 
 Open a transaction to see its detail, its match decision and, when set, its merchant. Importing again is idempotent: the same transaction is never stored twice.
 

@@ -2,7 +2,9 @@
 
 Ledger proposes which imported bank transaction paid which commitment occurrence. It treats a match as a claim to check, never as proof.
 
-<Shot name="matches" alt="The payment matches review queue: two identical hosting payments offered for one occurrence, with the reason shown" caption="Two identical payments for one hosting invoice: Ledger cannot tell whether they are separate payments, a duplicate or a reversal, so it only suggests and asks you to choose." />
+<Shot name="matches-hero" alt="The payment matches review queue: two identical hosting payments offered for one occurrence, with the reason shown" caption="Two identical payments, one invoice" />
+
+Ledger cannot tell whether two identical payments are separate payments, a duplicate or a reversal, so it only suggests and asks you to choose.
 
 ## When Ledger confirms on its own
 

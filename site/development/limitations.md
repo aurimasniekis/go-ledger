@@ -11,18 +11,22 @@ Ledger lists what it does not do and what is undecided, rather than hiding it. T
 
 ## Banks and external services
 
-- Enable Banking behaviour is as documented publicly and **never checked against a live account**. Pricing and quotas are unknown.
+- Enable Banking behaviour is as documented publicly and **never checked against a live account**. Pricing and quotas are unknown. The optional decision providers were also exercised only with fixtures and test doubles.
+- **Enable Banking's Terms of Service "Restriction of Use" section was not read**, so the limits on developer-mode use are unconfirmed.
 - Bank sessions need re-authorisation at the bank's consent limit. Some banks require headers on user-triggered refreshes that Ledger may need to supply.
 - Several defaults (decision-task cap, rate-refresh limit, bank and rate staleness, refresh cooldown) are proposals accepted as a group, not measured numbers.
 
 ## Security and operations
 
 - Failed sign-ins lock a username for everyone not on a known device, so a person who knows a username can keep it locked.
+- **The Terraform provider keeps a generated API token in its state.** Protect the state like a secret.
+- **Anyone who can push a `v*` tag starts the release workflow.** There is no approval gate.
 - OIDC: one provider, no provider logout, no claim-to-role mapping, tested only against a fake provider.
-- Token rotation is manual; the management listener is unauthenticated by design; one process per database.
-- Accessibility: automated results only; the manual checks are pending a person.
+- Token rotation is manual, and the host command cannot list or revoke tokens. The management listener is unauthenticated by design. Run one process per database.
+- Accessibility: automated results only (axe-core, responsive runs); the manual keyboard and screen-reader pass has not been done.
 
 ## Delivery
 
-- Container image and release binaries are configured and rehearsed with dry runs; the first signed release, registry publication and the Terraform Registry listing are operator steps.
+- Release 0.1.0 is published on GitHub (archives, checksums and SBOMs) and as a container image on Docker Hub. It is **not signed or attested**, and the Terraform provider's listing on the Terraform Registry is **not done yet**: the provider has a GitHub release, but `terraform init` cannot fetch it from the Registry.
+- The presets named in the original brief were available as titles only. Whether the build meets their original texts is unknown.
 - Still-open product decisions: whether Ledger stays single-person in practice, retention and split transactions, currencies and rounding, the rate provider, and the detailed requirements behind some named presets.
