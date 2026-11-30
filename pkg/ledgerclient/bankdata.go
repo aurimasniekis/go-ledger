@@ -32,6 +32,7 @@ type BankAccountEntry struct {
 	Purpose             string                      `json:"purpose"`
 	PurposeSource       string                      `json:"purpose_source"`
 	DefaultPurpose      string                      `json:"default_purpose"`
+	PurposeVersion      *int64                      `json:"purpose_version"`
 	NoLongerReported    bool                        `json:"no_longer_reported"`
 	TransactionsThrough *string                     `json:"transactions_through"`
 	Freshness           BankFreshness               `json:"freshness"`
@@ -185,22 +186,25 @@ func (c *Client) GetBankAccount(ctx context.Context, id string) (*BankAccountEnt
 
 // SetBankAccountPurpose records the person's word for what the account is for.
 // The bank's own account-type code is never changed by it, and no total
-// depends on the purpose.
-func (c *Client) SetBankAccountPurpose(ctx context.Context, id, purpose string) (*BankAccountEntry, error) {
+// depends on the purpose. version is 0 for a first choice and the current
+// choice's version (PurposeVersion, If-Match) to replace one; setting the
+// purpose the account already has changes nothing.
+func (c *Client) SetBankAccountPurpose(ctx context.Context, id, purpose string, version int64) (*BankAccountEntry, error) {
 	var a BankAccountEntry
 	body := struct {
 		Purpose string `json:"purpose"`
 	}{purpose}
-	if err := c.do(ctx, request{op: opSetBankAccountPurpose, pathID: id, body: body}, &a); err != nil {
+	if err := c.do(ctx, request{op: opSetBankAccountPurpose, pathID: id, version: version, body: body}, &a); err != nil {
 		return nil, err
 	}
 	return &a, nil
 }
 
-// ResetBankAccountPurpose falls back to the default purpose.
-func (c *Client) ResetBankAccountPurpose(ctx context.Context, id string) (*BankAccountEntry, error) {
+// ResetBankAccountPurpose falls back to the default purpose; version is the
+// current choice's version (If-Match).
+func (c *Client) ResetBankAccountPurpose(ctx context.Context, id string, version int64) (*BankAccountEntry, error) {
 	var a BankAccountEntry
-	if err := c.do(ctx, request{op: opResetBankAccountPurpose, pathID: id}, &a); err != nil {
+	if err := c.do(ctx, request{op: opResetBankAccountPurpose, pathID: id, version: version}, &a); err != nil {
 		return nil, err
 	}
 	return &a, nil
@@ -213,6 +217,8 @@ type AccountPurposeDetail struct {
 	PurposeSource       string  `json:"purpose_source"`
 	DefaultPurpose      string  `json:"default_purpose"`
 	ProviderAccountType *string `json:"provider_account_type"`
+	// Version is the person's choice's version; nil without one.
+	Version *int64 `json:"version"`
 }
 
 // GetBankAccountPurpose returns an account's purpose.
@@ -231,6 +237,8 @@ type AccountPurposeSetting struct {
 	CountsTowardBalance bool    `json:"counts_toward_balance"`
 	Default             bool    `json:"default"`
 	SetAt               *string `json:"set_at"`
+	// Version is the setting's version (If-Match to replace or reset it); nil while Default.
+	Version *int64 `json:"version"`
 }
 
 // ListBankAccountPurposes returns every purpose with its counting setting.
@@ -245,13 +253,24 @@ func (c *Client) ListBankAccountPurposes(ctx context.Context) ([]AccountPurposeS
 }
 
 // SetBankAccountPurposeCounting sets whether accounts of a purpose count
-// toward the balance.
-func (c *Client) SetBankAccountPurposeCounting(ctx context.Context, purpose string, counts bool) (*AccountPurposeSetting, error) {
+// toward the balance (needs settings:write). version is 0 while the purpose has
+// the default and the setting's version to replace one.
+func (c *Client) SetBankAccountPurposeCounting(ctx context.Context, purpose string, counts bool, version int64) (*AccountPurposeSetting, error) {
 	var s AccountPurposeSetting
 	body := struct {
 		Counts bool `json:"counts_toward_balance"`
 	}{counts}
-	if err := c.do(ctx, request{op: opSetBankAccountPurposeCounting, params: map[string]string{"purpose": purpose}, body: body}, &s); err != nil {
+	if err := c.do(ctx, request{op: opSetBankAccountPurposeCounting, params: map[string]string{"purpose": purpose}, version: version, body: body}, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// ResetBankAccountPurposeCounting returns a purpose's counting setting to its
+// default; version is the setting's current version.
+func (c *Client) ResetBankAccountPurposeCounting(ctx context.Context, purpose string, version int64) (*AccountPurposeSetting, error) {
+	var s AccountPurposeSetting
+	if err := c.do(ctx, request{op: opResetBankAccountPurposeCounting, params: map[string]string{"purpose": purpose}, version: version}, &s); err != nil {
 		return nil, err
 	}
 	return &s, nil

@@ -101,7 +101,11 @@ func TestToolArgumentMappingHasNoCollisions(t *testing.T) {
 		}
 		// A top-level "version" that is not the If-Match argument stays in the body.
 		if _, ok := props["version"]; ok && tl.IfMatchArg != "version" {
-			r, err := buildRequest(tl, map[string]any{"id": "01JD3Y4C8V9M2Q7W5R6T0XZBNT", "version": float64(1)})
+			args := map[string]any{"id": "01JD3Y4C8V9M2Q7W5R6T0XZBNT", "version": float64(1)}
+			if strings.Contains(tl.Path, "{purpose}") {
+				args = map[string]any{"purpose": "savings", "version": float64(1)}
+			}
+			r, err := buildRequest(tl, args)
 			if err != nil || r.IfMatch != "" {
 				t.Errorf("%s: version must not become If-Match unless declared: %+v %v", tl.Name, r, err)
 			}

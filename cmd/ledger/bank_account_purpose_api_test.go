@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -10,14 +12,20 @@ import (
 // TestBankAccountPurposeAPI covers the account purpose (task B8a): the bank's
 // code and default purpose are facts, the person's choice is a separate write
 // that a refresh never undoes, the filter and the outlook show the effective
-// purpose, the per-purpose counting settings, and the writes need
-// connections:write.
+// purpose, the per-purpose counting settings, the versions and 409s of both,
+// and the permissions: the purpose needs connections:write, the counting
+// setting settings:write.
 func TestBankAccountPurposeAPI(t *testing.T) {
 	f := newAPIFixture(t)
 	f.now = time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	admin := map[string]string{"X-Test-User": f.ids["alice"]}
 	reader := map[string]string{"X-Test-User": f.ids["bob"]}
 	readToken := map[string]string{"X-Test-User": f.ids["alice"], "X-Test-Token-Grants": "connections:read"}
+	connWrite := map[string]string{"X-Test-User": f.ids["alice"], "X-Test-Token-Grants": "connections:write"}
+	settingsWrite := map[string]string{"X-Test-User": f.ids["alice"], "X-Test-Token-Grants": "settings:write"}
+	ifMatch := func(v string) map[string]string {
+		return map[string]string{"X-Test-User": f.ids["alice"], "If-Match": v}
+	}
 	bank := importFakeBank(t, f)
 
 	type account struct {
@@ -25,6 +33,7 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 		ProviderAccountType *string `json:"provider_account_type"`
 		Purpose             string  `json:"purpose"`
 		PurposeSource       string  `json:"purpose_source"`
+		PurposeVersion      *int64  `json:"purpose_version"`
 	}
 	get := func(id string) account {
 		t.Helper()
@@ -58,8 +67,33 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 	if err := json.Unmarshal(put.Body.Bytes(), &set); err != nil {
 		t.Fatal(err)
 	}
-	if set.ID != id || set.Purpose != "savings" || set.PurposeSource != "user" || set.ProviderAccountType != nil {
-		t.Errorf("after set: %+v", set)
+	if set.ID != id || set.Purpose != "savings" || set.PurposeSource != "user" || set.ProviderAccountType != nil || set.PurposeVersion == nil || *set.PurposeVersion != 1 || put.Header().Get("ETag") != `"1"` {
+		t.Errorf("after set: %+v etag %q", set, put.Header().Get("ETag"))
+	}
+
+	// Replacing needs the version: 428 without, 409 with the current account
+	// when stale, 404 for a version when there is no choice; the same purpose
+	// again is a no-op that keeps the version.
+	if rec := f.do("PUT", "/api/v1/bank-accounts/"+id+"/purpose", `{"purpose":"loan"}`, admin); rec.Code != 428 {
+		t.Errorf("replace without a version: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := f.do("PUT", "/api/v1/bank-accounts/"+id+"/purpose", `{"purpose":"loan"}`, ifMatch(`"5"`)); rec.Code != 409 || !strings.Contains(rec.Body.String(), "version_conflict") || !strings.Contains(rec.Body.String(), `"purpose":"savings"`) || rec.Header().Get("ETag") != `"1"` && rec.Header().Get("ETag") != "" {
+		t.Errorf("stale replace: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := f.do("PUT", "/api/v1/bank-accounts/"+id+"/purpose", `{"purpose":"savings","version":1}`, admin); rec.Code != 200 || rec.Header().Get("ETag") != `"1"` {
+		t.Errorf("the same purpose again: %d %s etag %q", rec.Code, rec.Body.String(), rec.Header().Get("ETag"))
+	}
+	if n := countAudit(t, f, "bank_account.purpose_set"); n != 1 {
+		t.Errorf("%d audit rows after a set and a no-op, want 1", n)
+	}
+	if rec := f.do("PUT", "/api/v1/bank-accounts/"+id+"/purpose", `{"purpose":"loan","version":1}`, admin); rec.Code != 200 || get(id).Purpose != "loan" || *get(id).PurposeVersion != 2 {
+		t.Errorf("replace with the version: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := f.do("PUT", "/api/v1/bank-accounts/"+id+"/purpose", `{"purpose":"savings","version":2}`, admin); rec.Code != 200 {
+		t.Errorf("replace back: %d", rec.Code)
+	}
+	if rec := f.do("PUT", "/api/v1/bank-accounts/"+id+"/purpose", `{"purpose":"savings","version":9}`, ifMatch(`"3"`)); rec.Code != 400 {
+		t.Errorf("a body version and If-Match that disagree: %d", rec.Code)
 	}
 
 	// A refresh does not undo the person's word.
@@ -116,7 +150,7 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 	if rec := f.do("PUT", "/api/v1/bank-accounts/01JZ0000000000000000000999/purpose", `{"purpose":"loan"}`, admin); rec.Code != 404 {
 		t.Errorf("unknown account: %d", rec.Code)
 	}
-	if rec := f.do("DELETE", "/api/v1/bank-accounts/01JZ0000000000000000000999/purpose", "", admin); rec.Code != 404 {
+	if rec := f.do("DELETE", "/api/v1/bank-accounts/01JZ0000000000000000000999/purpose", "", ifMatch(`"1"`)); rec.Code != 404 {
 		t.Errorf("reset of an unknown account: %d", rec.Code)
 	}
 	for _, hdr := range []map[string]string{reader, readToken} {
@@ -149,8 +183,35 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 			t.Errorf("default setting of %s: %+v", p.Purpose, p)
 		}
 	}
-	if rec := f.do("PUT", "/api/v1/bank-account-purposes/savings", `{"counts_toward_balance":true}`, admin); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"counts_toward_balance":true`) || !strings.Contains(rec.Body.String(), `"default":false`) {
+	if rec := f.do("PUT", "/api/v1/bank-account-purposes/savings", `{"counts_toward_balance":true}`, admin); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"counts_toward_balance":true`) || !strings.Contains(rec.Body.String(), `"default":false`) || rec.Header().Get("ETag") != `"1"` {
 		t.Errorf("set counting: %d %s", rec.Code, rec.Body.String())
+	}
+	// The counting setting is versioned the same way: 428, 409 with the
+	// current setting, a no-op for the same value, and a DELETE back to the
+	// default.
+	if rec := f.do("PUT", "/api/v1/bank-account-purposes/savings", `{"counts_toward_balance":false}`, admin); rec.Code != 428 {
+		t.Errorf("counting replace without a version: %d", rec.Code)
+	}
+	if rec := f.do("PUT", "/api/v1/bank-account-purposes/savings", `{"counts_toward_balance":false,"version":4}`, admin); rec.Code != 409 || !strings.Contains(rec.Body.String(), `"counts_toward_balance":true`) {
+		t.Errorf("counting stale replace: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := f.do("PUT", "/api/v1/bank-account-purposes/loan", `{"counts_toward_balance":true,"version":1}`, admin); rec.Code != 404 {
+		t.Errorf("counting version without a setting: %d", rec.Code)
+	}
+	if rec := f.do("PUT", "/api/v1/bank-account-purposes/savings", `{"counts_toward_balance":true,"version":1}`, admin); rec.Code != 200 || countAudit(t, f, "account_purpose.counting_set") != 1 {
+		t.Errorf("the same value again: %d, %d audit rows", rec.Code, countAudit(t, f, "account_purpose.counting_set"))
+	}
+	if rec := f.do("DELETE", "/api/v1/bank-account-purposes/savings", "", admin); rec.Code != 428 {
+		t.Errorf("counting reset without a version: %d", rec.Code)
+	}
+	if rec := f.do("DELETE", "/api/v1/bank-account-purposes/savings", "", ifMatch(`"9"`)); rec.Code != 409 {
+		t.Errorf("counting stale reset: %d", rec.Code)
+	}
+	if rec := f.do("DELETE", "/api/v1/bank-account-purposes/savings", "", ifMatch(`"1"`)); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"default":true`) || !strings.Contains(rec.Body.String(), `"counts_toward_balance":false`) || countAudit(t, f, "account_purpose.counting_reset") != 1 {
+		t.Errorf("counting reset: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := f.do("DELETE", "/api/v1/bank-account-purposes/savings", "", ifMatch(`"1"`)); rec.Code != 404 {
+		t.Errorf("counting reset of a default: %d", rec.Code)
 	}
 	for _, c := range []struct {
 		path, body string
@@ -164,19 +225,77 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 			t.Errorf("PUT %s %s: %d", c.path, c.body, rec.Code)
 		}
 	}
-	if rec := f.do("PUT", "/api/v1/bank-account-purposes/savings", `{"counts_toward_balance":false}`, readToken); rec.Code != 403 {
-		t.Errorf("counting write without connections:write: %d", rec.Code)
+	// The counting setting needs settings:write, not connections:write; the
+	// account's purpose the other way round.
+	for _, hdr := range []map[string]string{readToken, connWrite} {
+		if rec := f.do("PUT", "/api/v1/bank-account-purposes/savings", `{"counts_toward_balance":false}`, hdr); rec.Code != 403 {
+			t.Errorf("counting write without settings:write: %d", rec.Code)
+		}
+		if rec := f.do("DELETE", "/api/v1/bank-account-purposes/savings", "", hdr); rec.Code != 403 {
+			t.Errorf("counting reset without settings:write: %d", rec.Code)
+		}
+	}
+	if rec := f.do("PUT", "/api/v1/bank-accounts/"+id+"/purpose", `{"purpose":"loan","version":1}`, settingsWrite); rec.Code != 403 {
+		t.Errorf("purpose write with only settings:write: %d", rec.Code)
+	}
+	if rec := f.do("PUT", "/api/v1/bank-account-purposes/savings", `{"counts_toward_balance":true}`, settingsWrite); rec.Code != 200 {
+		t.Errorf("counting write with settings:write: %d", rec.Code)
+	}
+	if rec := f.do("PUT", "/api/v1/bank-accounts/"+id+"/purpose", `{"purpose":"loan","version":1}`, connWrite); rec.Code != 409 {
+		t.Errorf("purpose write with connections:write (stale version): %d", rec.Code)
 	}
 	if rec := f.do("GET", "/api/v1/bank-accounts/"+id+"/purpose", "", admin); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"purpose_source":"user"`) || !strings.Contains(rec.Body.String(), `"default_purpose":"other"`) {
 		t.Errorf("get purpose: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Reset falls back to the bank's, and is idempotent.
-	for i := 0; i < 2; i++ {
-		rec := f.do("DELETE", "/api/v1/bank-accounts/"+id+"/purpose", "", admin)
-		var a account
-		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &a) != nil || a.Purpose != "other" || a.PurposeSource != "provider" {
-			t.Errorf("reset %d: %d %s", i, rec.Code, rec.Body.String())
-		}
+	// Reset falls back to the bank's and needs the version; a second reset
+	// finds no choice.
+	if rec := f.do("DELETE", "/api/v1/bank-accounts/"+id+"/purpose", "", admin); rec.Code != 428 {
+		t.Errorf("reset without a version: %d", rec.Code)
 	}
+	if rec := f.do("DELETE", "/api/v1/bank-accounts/"+id+"/purpose", "", ifMatch(`"1"`)); rec.Code != 409 {
+		t.Errorf("stale reset: %d", rec.Code)
+	}
+	rec := f.do("DELETE", "/api/v1/bank-accounts/"+id+"/purpose", "", ifMatch(`"3"`))
+	var a account
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &a) != nil || a.Purpose != "other" || a.PurposeSource != "provider" || a.PurposeVersion != nil {
+		t.Errorf("reset: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := f.do("DELETE", "/api/v1/bank-accounts/"+id+"/purpose", "", ifMatch(`"3"`)); rec.Code != 404 {
+		t.Errorf("reset without a choice: %d", rec.Code)
+	}
+
+	// An account whose bank type has never been read (as after migration 0041,
+	// before its next refresh) is not_read with the default day_to_day, so it
+	// keeps counting; the next successful import reads the type.
+	if err := f.db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE bank_accounts SET provider_account_type = NULL, default_purpose = NULL")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if a := get(id); a.Purpose != "day_to_day" || a.PurposeSource != "not_read" || a.ProviderAccountType != nil {
+		t.Errorf("not read yet: %+v", a)
+	}
+	if n := len(f.walkBank(t, "/api/v1/bank-accounts?purpose=day_to_day", admin)); n != 3 {
+		t.Errorf("%d not-read accounts count as day_to_day, want 3", n)
+	}
+	bank.now = bank.now.Add(48 * time.Hour)
+	bank.refresh(t)
+	if a := get(id); a.Purpose != "other" || a.PurposeSource != "provider" {
+		t.Errorf("after the next import: %+v", a)
+	}
+}
+
+// countAudit is the number of audit rows with an action.
+func countAudit(t *testing.T, f *apiFixture, action string) int {
+	t.Helper()
+	var n int
+	err := f.db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT count(*) FROM audit_log WHERE action = ?", action).Scan(&n)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

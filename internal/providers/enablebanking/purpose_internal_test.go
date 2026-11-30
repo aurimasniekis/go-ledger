@@ -1,6 +1,7 @@
 package enablebanking
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
@@ -29,6 +30,13 @@ func TestMapAccountPurpose(t *testing.T) {
 		{"unknown code", "ZZZZ", "ZZZZ", banking.PurposeOther},
 		{"absent", "", "", banking.PurposeOther},
 		{"blank", "  ", "", banking.PurposeOther},
+		// A code that is not 1 to 35 of A-Z and 0-9 is dropped, never an error.
+		{"hyphenated", "CUR-ACC", "", banking.PurposeOther},
+		{"with a space", "CURRENT ACCOUNT", "", banking.PurposeOther},
+		{"non-ASCII letter", "ÄBC", "", banking.PurposeOther},
+		{"dotless i is not an I", "cacc\xc4\xb1", "", banking.PurposeOther},
+		{"35 characters fit", strings.Repeat("A", 35), strings.Repeat("A", 35), banking.PurposeOther},
+		{"40 characters", strings.Repeat("A", 40), "", banking.PurposeOther},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			acc := mapAccount(wireAccountResource{IdentificationHash: "h", UID: "u", Currency: "EUR", CashAccountType: c.wire}, "")

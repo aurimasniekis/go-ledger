@@ -11,6 +11,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
+	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 )
 
 var purposeActor = audit.Actor{Kind: audit.ActorUser, UserID: "01JZ0000000000000000000077"}
@@ -108,7 +109,7 @@ func TestAccountPurposeOverrideSurvivesImportAndReconnect(t *testing.T) {
 	acc := e.storedPurposeAccount(conn)
 
 	later := e.clock.now.Add(time.Hour)
-	if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, acc.ID, banking.PurposeCreditCard, later); err != nil {
+	if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, acc.ID, banking.PurposeCreditCard, later, 0); err != nil {
 		t.Fatal(err)
 	}
 	got := e.storedPurposeAccount(conn)
@@ -154,21 +155,21 @@ func TestAccountPurposeSetResetAuditAndErrors(t *testing.T) {
 	}
 	id := e.storedPurposeAccount(conn).ID
 
-	if err := e.facts.ResetAccountPurpose(e.ctx, purposeActor, id, e.clock.now); err != nil {
-		t.Fatal(err)
+	if err := e.facts.ResetAccountPurpose(e.ctx, purposeActor, id, e.clock.now, 1); !errors.Is(err, banking.ErrNoChoice) {
+		t.Errorf("a reset without a correction: %v", err)
 	}
 	if n := len(e.purposeAudit(audit.BankAccountPurposeReset)); n != 0 {
 		t.Errorf("a reset without a correction wrote %d audit entries", n)
 	}
-	for _, k := range []banking.AccountPurpose{banking.PurposeSavings, banking.PurposeLoan} {
-		if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, id, k, e.clock.now); err != nil {
+	for i, k := range []banking.AccountPurpose{banking.PurposeSavings, banking.PurposeLoan} {
+		if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, id, k, e.clock.now, int64(i)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if got := e.storedPurposeAccount(conn); got.EffectivePurpose() != banking.PurposeLoan {
 		t.Errorf("last write: %q", got.EffectivePurpose())
 	}
-	if err := e.facts.ResetAccountPurpose(e.ctx, purposeActor, id, e.clock.now); err != nil {
+	if err := e.facts.ResetAccountPurpose(e.ctx, purposeActor, id, e.clock.now, 2); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.storedPurposeAccount(conn); got.PurposeOverride != nil || got.EffectivePurpose() != banking.PurposeDayToDay {
@@ -187,14 +188,14 @@ func TestAccountPurposeSetResetAuditAndErrors(t *testing.T) {
 		}
 	}
 
-	if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, id, "bogus", e.clock.now); err == nil {
+	if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, id, "bogus", e.clock.now, 0); err == nil {
 		t.Error("an invalid kind was accepted")
 	}
 	unknown := banking.AccountID("01JZ0000000000000000000999")
-	if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, unknown, banking.PurposeOther, e.clock.now); !errors.Is(err, banking.ErrNotFound) {
+	if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, unknown, banking.PurposeOther, e.clock.now, 0); !errors.Is(err, banking.ErrNotFound) {
 		t.Errorf("set on an unknown account: %v", err)
 	}
-	if err := e.facts.ResetAccountPurpose(e.ctx, purposeActor, unknown, e.clock.now); !errors.Is(err, banking.ErrNotFound) {
+	if err := e.facts.ResetAccountPurpose(e.ctx, purposeActor, unknown, e.clock.now, 1); !errors.Is(err, banking.ErrNotFound) {
 		t.Errorf("reset on an unknown account: %v", err)
 	}
 	if n := e.count("bank_account_purposes"); n != 0 {
@@ -210,7 +211,7 @@ func TestPurgeRemovesAccountPurposeCorrections(t *testing.T) {
 	if _, err := e.facts.UpsertAccounts(e.ctx, conn.ID, []banking.Account{purposeAccount("CACC", banking.PurposeDayToDay)}, e.clock.now); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, e.storedPurposeAccount(conn).ID, banking.PurposeSavings, e.clock.now); err != nil {
+	if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, e.storedPurposeAccount(conn).ID, banking.PurposeSavings, e.clock.now, 0); err != nil {
 		t.Fatal(err)
 	}
 	d, err := e.facts.DisconnectConnection(e.ctx, conn.ID, e.version(conn), e.clock.now)
@@ -232,7 +233,7 @@ func TestPurgeRemovesAccountPurposeCorrections(t *testing.T) {
 	}
 }
 
-// The counting settings default to day_to_day only, are last-write-wins and
+// The counting settings default to day_to_day only, are versioned and
 // audited with the previous value, and refuse an unknown purpose.
 func TestPurposeCountingSettings(t *testing.T) {
 	e := newEnv(t, banking.ModeApp)
@@ -256,13 +257,13 @@ func TestPurposeCountingSettings(t *testing.T) {
 			t.Errorf("default %s: %+v", p, s)
 		}
 	}
-	if err := e.facts.SetPurposeCounting(e.ctx, purposeActor, banking.PurposeSavings, true, e.clock.now); err != nil {
+	if err := e.facts.SetPurposeCounting(e.ctx, purposeActor, banking.PurposeSavings, true, e.clock.now, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.facts.SetPurposeCounting(e.ctx, purposeActor, banking.PurposeSavings, false, e.clock.now); err != nil {
+	if err := e.facts.SetPurposeCounting(e.ctx, purposeActor, banking.PurposeSavings, false, e.clock.now, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.facts.SetPurposeCounting(e.ctx, purposeActor, banking.PurposeDayToDay, false, e.clock.now); err != nil {
+	if err := e.facts.SetPurposeCounting(e.ctx, purposeActor, banking.PurposeDayToDay, false, e.clock.now, 0); err != nil {
 		t.Fatal(err)
 	}
 	m := list()
@@ -279,7 +280,178 @@ func TestPurposeCountingSettings(t *testing.T) {
 	if len(got) != 3 || !strings.Contains(got[0], `"previous":"default"`) || !strings.Contains(got[1], `"previous":"true"`) || !strings.Contains(got[1], `"counts":"false"`) {
 		t.Errorf("audit %v", got)
 	}
-	if err := e.facts.SetPurposeCounting(e.ctx, purposeActor, "bogus", true, e.clock.now); err == nil {
+	if err := e.facts.SetPurposeCounting(e.ctx, purposeActor, "bogus", true, e.clock.now, 0); err == nil {
 		t.Error("an invalid purpose was accepted")
+	}
+}
+
+func conflictOf(t *testing.T, err error) *resource.VersionConflictError {
+	t.Helper()
+	var vc *resource.VersionConflictError
+	if !errors.As(err, &vc) {
+		t.Fatalf("want a version conflict, got %v", err)
+	}
+	return vc
+}
+
+// The person's purpose is versioned like the own-transfer mark: a first choice
+// takes no version, replacing or resetting needs the current one, a stale one
+// conflicts and changes nothing, and the same purpose again is a no-op.
+func TestAccountPurposeVersions(t *testing.T) {
+	e := newEnv(t, banking.ModeApp)
+	conn, _ := e.connect("s")
+	if _, err := e.facts.UpsertAccounts(e.ctx, conn.ID, []banking.Account{purposeAccount("CACC", banking.PurposeDayToDay)}, e.clock.now); err != nil {
+		t.Fatal(err)
+	}
+	id := e.storedPurposeAccount(conn).ID
+	set := func(p banking.AccountPurpose, expected int64) error {
+		return e.facts.SetAccountPurpose(e.ctx, purposeActor, id, p, e.clock.now, expected)
+	}
+	version := func() int64 {
+		if o := e.storedPurposeAccount(conn).PurposeOverride; o != nil {
+			return o.Version
+		}
+		return 0
+	}
+	if vc := conflictOf(t, set(banking.PurposeSavings, 3)); vc.Expected != 3 || vc.Current != 0 {
+		t.Errorf("replace without a choice: %+v", vc)
+	}
+	if err := set(banking.PurposeSavings, 0); err != nil || version() != 1 {
+		t.Fatalf("first choice: %v version %d", err, version())
+	}
+	if vc := conflictOf(t, set(banking.PurposeLoan, 0)); vc.Current != 1 {
+		t.Errorf("a choice exists, no version named: %+v", vc)
+	}
+	if vc := conflictOf(t, set(banking.PurposeLoan, 7)); vc.Current != 1 {
+		t.Errorf("stale: %+v", vc)
+	}
+	if got := e.storedPurposeAccount(conn).EffectivePurpose(); got != banking.PurposeSavings {
+		t.Errorf("a refused write changed the purpose to %q", got)
+	}
+	// The same purpose again: no audit row, no version bump.
+	if err := set(banking.PurposeSavings, 1); err != nil || version() != 1 || len(e.purposeAudit(audit.BankAccountPurposeSet)) != 1 {
+		t.Errorf("same purpose: %v version %d audit %d", err, version(), len(e.purposeAudit(audit.BankAccountPurposeSet)))
+	}
+	if err := set(banking.PurposeLoan, 1); err != nil || version() != 2 {
+		t.Fatalf("replace: %v version %d", err, version())
+	}
+	if vc := conflictOf(t, e.facts.ResetAccountPurpose(e.ctx, purposeActor, id, e.clock.now, 1)); vc.Current != 2 {
+		t.Errorf("stale reset: %+v", vc)
+	}
+	if err := e.facts.ResetAccountPurpose(e.ctx, purposeActor, id, e.clock.now, 2); err != nil || version() != 0 {
+		t.Fatalf("reset: %v", err)
+	}
+	// A new choice after a reset starts again at version 1.
+	if err := set(banking.PurposeLoan, 0); err != nil || version() != 1 {
+		t.Fatalf("after reset: %v version %d", err, version())
+	}
+}
+
+// The counting setting is versioned the same way and can be deleted back to its
+// default.
+func TestPurposeCountingVersionsAndReset(t *testing.T) {
+	e := newEnv(t, banking.ModeApp)
+	set := func(c bool, expected int64) error {
+		return e.facts.SetPurposeCounting(e.ctx, purposeActor, banking.PurposeSavings, c, e.clock.now, expected)
+	}
+	version := func() int64 {
+		l, err := e.facts.PurposeSettings(e.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range l {
+			if s.Purpose == banking.PurposeSavings {
+				return s.Version
+			}
+		}
+		return -1
+	}
+	if err := e.facts.ResetPurposeCounting(e.ctx, purposeActor, banking.PurposeSavings, e.clock.now, 1); !errors.Is(err, banking.ErrNoChoice) {
+		t.Errorf("reset of a default: %v", err)
+	}
+	if vc := conflictOf(t, set(true, 2)); vc.Current != 0 {
+		t.Errorf("replace a default: %+v", vc)
+	}
+	if err := set(true, 0); err != nil || version() != 1 {
+		t.Fatalf("first: %v %d", err, version())
+	}
+	if vc := conflictOf(t, set(false, 0)); vc.Current != 1 {
+		t.Errorf("no version named: %+v", vc)
+	}
+	if err := set(true, 1); err != nil || version() != 1 || len(e.purposeAudit(audit.AccountPurposeCountingSet)) != 1 {
+		t.Errorf("same value: %v version %d audit %d", err, version(), len(e.purposeAudit(audit.AccountPurposeCountingSet)))
+	}
+	if err := set(false, 1); err != nil || version() != 2 {
+		t.Fatalf("replace: %v %d", err, version())
+	}
+	if vc := conflictOf(t, e.facts.ResetPurposeCounting(e.ctx, purposeActor, banking.PurposeSavings, e.clock.now, 1)); vc.Current != 2 {
+		t.Errorf("stale reset: %+v", vc)
+	}
+	if err := e.facts.ResetPurposeCounting(e.ctx, purposeActor, banking.PurposeSavings, e.clock.now, 2); err != nil {
+		t.Fatal(err)
+	}
+	l, _ := e.facts.PurposeSettings(e.ctx)
+	for _, s := range l {
+		if s.Purpose == banking.PurposeSavings && (!s.Default || s.CountsTowardBalance || s.Version != 0) {
+			t.Errorf("after reset: %+v", s)
+		}
+	}
+	got := e.purposeAudit(audit.AccountPurposeCountingReset)
+	if len(got) != 1 || !strings.Contains(got[0], `"previous":"false"`) {
+		t.Errorf("reset audit %v", got)
+	}
+}
+
+// A provider code that does not fit the column never fails an import: it is
+// stored as no code, purpose other.
+func TestUpsertAccountsDropsAnUnparseableTypeCode(t *testing.T) {
+	e := newEnv(t, banking.ModeApp)
+	conn, _ := e.connect("s")
+	for _, code := range []string{"CUR-ACC", "CURRENT ACCOUNT", "ÄBC", strings.Repeat("A", 40)} {
+		if _, err := e.facts.UpsertAccounts(e.ctx, conn.ID, []banking.Account{purposeAccount(code, banking.PurposeOther)}, e.clock.now); err != nil {
+			t.Fatalf("code %q failed the import: %v", code, err)
+		}
+		if a := e.storedPurposeAccount(conn); a.TypeCode != "" || a.Purpose != banking.PurposeOther || a.PurposeSource() != banking.PurposeSourceProvider {
+			t.Errorf("code %q stored as %q / %q / %q", code, a.TypeCode, a.Purpose, a.PurposeSource())
+		}
+	}
+}
+
+// An account whose type has never been read (from before the type was stored)
+// is not_read with the default day_to_day, counts as before, and switches to
+// the provider default at its next successful import.
+func TestAccountTypeNotReadYet(t *testing.T) {
+	e := newEnv(t, banking.ModeApp)
+	conn, _ := e.connect("s")
+	if _, err := e.facts.UpsertAccounts(e.ctx, conn.ID, []banking.Account{purposeAccount("SVGS", banking.PurposeSavings)}, e.clock.now); err != nil {
+		t.Fatal(err)
+	}
+	// What migration 0041 leaves on a row that existed before it.
+	if err := e.exec("UPDATE bank_accounts SET provider_account_type = NULL, default_purpose = NULL"); err != nil {
+		t.Fatal(err)
+	}
+	a := e.storedPurposeAccount(conn)
+	if a.TypeRead() || a.PurposeSource() != banking.PurposeSourceNotRead || a.EffectivePurpose() != banking.PurposeDayToDay || a.DefaultPurpose() != banking.PurposeDayToDay {
+		t.Fatalf("not read: read %v source %q effective %q", a.TypeRead(), a.PurposeSource(), a.EffectivePurpose())
+	}
+	// The person can still choose over it, and the choice wins.
+	if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, a.ID, banking.PurposeLoan, e.clock.now, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.storedPurposeAccount(conn); got.PurposeSource() != banking.PurposeSourceUser || got.EffectivePurpose() != banking.PurposeLoan {
+		t.Errorf("choice over not_read: %q %q", got.PurposeSource(), got.EffectivePurpose())
+	}
+	ups, err := e.facts.UpsertAccounts(e.ctx, conn.ID, []banking.Account{purposeAccount("SVGS", banking.PurposeSavings)}, e.clock.now)
+	if err != nil || ups[0].Outcome != banking.OutcomeUpdated {
+		t.Fatalf("import after migration: %v %+v", err, ups)
+	}
+	if got := e.storedPurposeAccount(conn); !got.TypeRead() || got.Purpose != banking.PurposeSavings || got.TypeCode != "SVGS" {
+		t.Errorf("after import: %+v", got)
+	}
+	if err := e.facts.ResetAccountPurpose(e.ctx, purposeActor, a.ID, e.clock.now, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.storedPurposeAccount(conn); got.PurposeSource() != banking.PurposeSourceProvider || got.EffectivePurpose() != banking.PurposeSavings {
+		t.Errorf("after reset: %q %q", got.PurposeSource(), got.EffectivePurpose())
 	}
 }

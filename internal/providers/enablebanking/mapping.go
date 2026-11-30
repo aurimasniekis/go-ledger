@@ -46,7 +46,9 @@ func mapAccount(a wireAccountResource, fallbackHash string) banking.Account {
 		Product:    strings.TrimSpace(a.Product),
 		Currency:   unknownCurrency,
 	}
-	acc.TypeCode = strings.ToUpper(strings.TrimSpace(a.CashAccountType))
+	// A code that is not 1 to 35 of A-Z and 0-9 is dropped (stored as NULL, the
+	// default purpose other): the provider's free text must never fail an import.
+	acc.TypeCode = banking.NormalizeTypeCode(a.CashAccountType)
 	acc.Purpose = defaultPurpose(acc.TypeCode)
 	if acc.ExternalID == "" {
 		acc.ExternalID = fallbackHash

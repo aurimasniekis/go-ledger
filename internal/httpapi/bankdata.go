@@ -318,10 +318,12 @@ type purposeSettingJSON struct {
 	// Default is true while the person has not set it.
 	Default bool       `json:"default"`
 	SetAt   *time.Time `json:"set_at"`
+	// Version is quoted in If-Match to replace or reset the setting; null while Default.
+	Version *int64 `json:"version"`
 }
 
 func toPurposeSettingJSON(s banking.PurposeSetting) purposeSettingJSON {
-	return purposeSettingJSON{Purpose: s.Purpose, CountsTowardBalance: s.CountsTowardBalance, Default: s.Default, SetAt: timePtr(s.SetAt)}
+	return purposeSettingJSON{Purpose: s.Purpose, CountsTowardBalance: s.CountsTowardBalance, Default: s.Default, SetAt: timePtr(s.SetAt), Version: versionPtr(s.Version)}
 }
 
 // BankAccountPurposesPath lists the account purposes with their counting settings.
@@ -333,6 +335,15 @@ type accountPurposeJSON struct {
 	PurposeSource       banking.PurposeSource  `json:"purpose_source"`
 	DefaultPurpose      banking.AccountPurpose `json:"default_purpose"`
 	ProviderAccountType *string                `json:"provider_account_type"`
+	// Version is the person's choice's version, null without one.
+	Version *int64 `json:"version"`
+}
+
+func versionPtr(v int64) *int64 {
+	if v == 0 {
+		return nil
+	}
+	return &v
 }
 
 func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader, now func() time.Time) {
@@ -425,76 +436,172 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 		WriteError(w, r, notFound("bank account"))
 	}))
 
-	// The person's choice of an account's purpose (task B8a). The bank's fact
-	// (provider_account_type) is never changed by it. Last write wins, like the
-	// other per-object choices; the audit log keeps the history.
-	purposeChange := func(set bool) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := r.PathValue("id")
-			if !resource.ValidID(id) {
-				WriteError(w, r, notFound("bank account"))
-				return
-			}
-			if purposes == nil {
-				WriteError(w, r, Unavailable("account purposes cannot be changed on this server", nil))
-				return
-			}
-			var purpose banking.AccountPurpose
-			if set {
-				doc, errs, err := decodeStrictObject(r, "purpose")
-				if err != nil {
-					WriteError(w, r, err)
-					return
-				}
-				name, ferrs := stringMember(doc, "purpose")
-				if errs = append(errs, ferrs...); len(errs) == 0 && !banking.AccountPurpose(name).Valid() {
-					errs = append(errs, commitments.FieldError{Field: "purpose", Message: "purpose must be one of " + purposeList})
-				}
-				if len(errs) > 0 {
-					WriteError(w, r, fieldErrors(errs))
-					return
-				}
-				purpose = banking.AccountPurpose(name)
-			}
-			var err error
-			if set {
-				err = purposes.SetAccountPurpose(r.Context(), matchActor(r), banking.AccountID(id), purpose, now().UTC())
-			} else {
-				err = purposes.ResetAccountPurpose(r.Context(), matchActor(r), banking.AccountID(id), now().UTC())
-			}
-			if err != nil {
-				WriteError(w, r, factsError("bank account", err))
-				return
-			}
-			all, _, err := accounts(r.Context())
-			if err != nil {
-				WriteError(w, r, bankError(w, err))
-				return
-			}
-			for _, a := range all {
-				if string(a.ID) == id {
-					WriteJSON(w, http.StatusOK, a)
-					return
-				}
-			}
-			WriteError(w, r, notFound("bank account"))
-		})
-	}
-	s.HandleAPI("GET "+BankAccountsPath+"/{id}/purpose", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := r.PathValue("id")
-		all, _, err := accounts(r.Context())
+	// The person's choice of an account's purpose and the per-purpose counting
+	// settings (task B8a). The bank's fact (provider_account_type) is never
+	// changed by them. Both are versioned like the own-transfer mark (ADR-0088):
+	// a new choice takes no version, replacing or removing one needs its version
+	// (If-Match or the version member) and a stale one is a 409 with the current
+	// state; the audit log keeps the history. The account's purpose is changed
+	// under connections:write, the counting settings under settings:write.
+	accountEntry := func(ctx context.Context, id string) (bankAccountEntryJSON, bool, error) {
+		all, _, err := accounts(ctx)
 		if err != nil {
-			WriteError(w, r, bankError(w, err))
-			return
+			return bankAccountEntryJSON{}, false, err
 		}
 		for _, a := range all {
 			if string(a.ID) == id {
-				WriteJSON(w, http.StatusOK, accountPurposeJSON{AccountID: a.ID, Purpose: a.Purpose, PurposeSource: a.PurposeSource, DefaultPurpose: a.DefaultPurpose, ProviderAccountType: a.ProviderAccountType})
-				return
+				return a, true, nil
 			}
 		}
-		WriteError(w, r, notFound("bank account"))
+		return bankAccountEntryJSON{}, false, nil
+	}
+	// writeVersionError answers a failed versioned write: a 428 when the object
+	// exists and the request named no version, a 404 when it names one and the
+	// object does not exist, else the 409 with current (a func, read only then).
+	writeVersionError := func(w http.ResponseWriter, r *http.Request, vc *resource.VersionConflictError, missing string, current func() (int64, any, error)) {
+		switch {
+		case vc.Expected == 0:
+			if _, err := ExpectedVersion(r, nil); err != nil {
+				WriteError(w, r, err)
+				return
+			}
+			WriteError(w, r, VersionConflict(vc.Current, nil))
+		case vc.Current == 0:
+			WriteError(w, r, NotFound(missing))
+		default:
+			v, cur, err := current()
+			if err != nil {
+				WriteError(w, r, err)
+				return
+			}
+			WriteError(w, r, VersionConflict(v, cur))
+		}
+	}
+	// putVersion is the version a PUT names, 0 when it names none (a new choice).
+	putVersion := func(r *http.Request, doc map[string]json.RawMessage) (int64, error) {
+		v, errs := bodyVersion(doc)
+		if len(errs) > 0 {
+			return 0, fieldErrors(errs)
+		}
+		if len(r.Header.Values("If-Match")) == 0 && v == nil {
+			return 0, nil
+		}
+		return ExpectedVersion(r, v)
+	}
+	accountVersion := func(e bankAccountEntryJSON) int64 {
+		if e.PurposeVersion == nil {
+			return 0
+		}
+		return *e.PurposeVersion
+	}
+	purposeConflict := func(w http.ResponseWriter, r *http.Request, id string, vc *resource.VersionConflictError) {
+		writeVersionError(w, r, vc, "the account has no purpose choice to replace; set one without a version", func() (int64, any, error) {
+			e, ok, err := accountEntry(r.Context(), id)
+			if err != nil || !ok {
+				return 0, nil, errors.Join(err, notFound("bank account"))
+			}
+			return accountVersion(e), e, nil
+		})
+	}
+	writeAccount := func(w http.ResponseWriter, r *http.Request, id string, status int) {
+		e, ok, err := accountEntry(r.Context(), id)
+		switch {
+		case err != nil:
+			WriteError(w, r, bankError(w, err))
+		case !ok:
+			WriteError(w, r, notFound("bank account"))
+		default:
+			if v := accountVersion(e); v != 0 {
+				SetVersion(w, v)
+			}
+			WriteJSON(w, status, e)
+		}
+	}
+	purposeID := func(w http.ResponseWriter, r *http.Request) (string, bool) {
+		id := r.PathValue("id")
+		if !resource.ValidID(id) {
+			WriteError(w, r, notFound("bank account"))
+			return "", false
+		}
+		if purposes == nil {
+			WriteError(w, r, Unavailable("account purposes cannot be changed on this server", nil))
+			return "", false
+		}
+		return id, true
+	}
+	s.HandleAPI("GET "+BankAccountsPath+"/{id}/purpose", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e, ok, err := accountEntry(r.Context(), r.PathValue("id"))
+		switch {
+		case err != nil:
+			WriteError(w, r, bankError(w, err))
+		case !ok:
+			WriteError(w, r, notFound("bank account"))
+		default:
+			if v := accountVersion(e); v != 0 {
+				SetVersion(w, v)
+			}
+			WriteJSON(w, http.StatusOK, accountPurposeJSON{AccountID: e.ID, Purpose: e.Purpose, PurposeSource: e.PurposeSource, DefaultPurpose: e.DefaultPurpose,
+				ProviderAccountType: e.ProviderAccountType, Version: e.PurposeVersion})
+		}
 	}))
+	s.HandleAPI("PUT "+BankAccountsPath+"/{id}/purpose", Requires(grantConnectionsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := purposeID(w, r)
+		if !ok {
+			return
+		}
+		doc, errs, err := decodeStrictObject(r, "purpose", "version")
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		name, ferrs := stringMember(doc, "purpose")
+		if errs = append(errs, ferrs...); len(errs) == 0 && !banking.AccountPurpose(name).Valid() {
+			errs = append(errs, commitments.FieldError{Field: "purpose", Message: "purpose must be one of " + purposeList})
+		}
+		if len(errs) > 0 {
+			WriteError(w, r, fieldErrors(errs))
+			return
+		}
+		expected, err := putVersion(r, doc)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		err = purposes.SetAccountPurpose(r.Context(), matchActor(r), banking.AccountID(id), banking.AccountPurpose(name), now().UTC(), expected)
+		var vc *resource.VersionConflictError
+		switch {
+		case errors.As(err, &vc):
+			purposeConflict(w, r, id, vc)
+		case err != nil:
+			WriteError(w, r, factsError("bank account", err))
+		default:
+			writeAccount(w, r, id, http.StatusOK)
+		}
+	}))
+	s.HandleAPI("DELETE "+BankAccountsPath+"/{id}/purpose", Requires(grantConnectionsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := purposeID(w, r)
+		if !ok {
+			return
+		}
+		expected, err := ExpectedVersion(r, nil)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		err = purposes.ResetAccountPurpose(r.Context(), matchActor(r), banking.AccountID(id), now().UTC(), expected)
+		var vc *resource.VersionConflictError
+		switch {
+		case errors.As(err, &vc):
+			purposeConflict(w, r, id, vc)
+		case errors.Is(err, banking.ErrNoChoice):
+			WriteError(w, r, NotFound("the account has no purpose choice to reset"))
+		case err != nil:
+			WriteError(w, r, factsError("bank account", err))
+		default:
+			writeAccount(w, r, id, http.StatusOK)
+		}
+	}))
+
 	s.HandleAPI("GET "+BankAccountPurposesPath, Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if purposes == nil {
 			WriteError(w, r, Unavailable("account purposes are not available on this server", nil))
@@ -511,17 +618,54 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 		}
 		WriteJSON(w, http.StatusOK, map[string]any{"items": out})
 	}))
-	s.HandleAPI("PUT "+BankAccountPurposesPath+"/{purpose}", Requires(grantConnectionsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// setting is the purpose's counting setting as it is now.
+	setting := func(ctx context.Context, p banking.AccountPurpose) (banking.PurposeSetting, error) {
+		list, err := purposes.PurposeSettings(ctx)
+		if err != nil {
+			return banking.PurposeSetting{}, err
+		}
+		for _, s := range list {
+			if s.Purpose == p {
+				return s, nil
+			}
+		}
+		return banking.PurposeSetting{}, errors.New("purpose setting missing from the list")
+	}
+	settingConflict := func(w http.ResponseWriter, r *http.Request, p banking.AccountPurpose, vc *resource.VersionConflictError) {
+		writeVersionError(w, r, vc, "the purpose has no counting setting to replace; set one without a version", func() (int64, any, error) {
+			cur, err := setting(r.Context(), p)
+			return cur.Version, toPurposeSettingJSON(cur), err
+		})
+	}
+	settingPurpose := func(w http.ResponseWriter, r *http.Request) (banking.AccountPurpose, bool) {
 		p := banking.AccountPurpose(r.PathValue("purpose"))
 		if !p.Valid() {
 			WriteError(w, r, notFound("account purpose"))
-			return
+			return "", false
 		}
 		if purposes == nil {
 			WriteError(w, r, Unavailable("account purposes are not available on this server", nil))
+			return "", false
+		}
+		return p, true
+	}
+	writeSetting := func(w http.ResponseWriter, r *http.Request, p banking.AccountPurpose) {
+		cur, err := setting(r.Context(), p)
+		if err != nil {
+			WriteError(w, r, err)
 			return
 		}
-		doc, errs, err := decodeStrictObject(r, "counts_toward_balance")
+		if cur.Version != 0 {
+			SetVersion(w, cur.Version)
+		}
+		WriteJSON(w, http.StatusOK, toPurposeSettingJSON(cur))
+	}
+	s.HandleAPI("PUT "+BankAccountPurposesPath+"/{purpose}", Requires(grantSettingsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := settingPurpose(w, r)
+		if !ok {
+			return
+		}
+		doc, errs, err := decodeStrictObject(r, "counts_toward_balance", "version")
 		if err != nil {
 			WriteError(w, r, err)
 			return
@@ -534,24 +678,45 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 			WriteError(w, r, fieldErrors(errs))
 			return
 		}
-		if err := purposes.SetPurposeCounting(r.Context(), matchActor(r), p, counts, now().UTC()); err != nil {
-			WriteError(w, r, err)
-			return
-		}
-		list, err := purposes.PurposeSettings(r.Context())
+		expected, err := putVersion(r, doc)
 		if err != nil {
 			WriteError(w, r, err)
 			return
 		}
-		for _, s := range list {
-			if s.Purpose == p {
-				WriteJSON(w, http.StatusOK, toPurposeSettingJSON(s))
-				return
-			}
+		err = purposes.SetPurposeCounting(r.Context(), matchActor(r), p, counts, now().UTC(), expected)
+		var vc *resource.VersionConflictError
+		switch {
+		case errors.As(err, &vc):
+			settingConflict(w, r, p, vc)
+		case err != nil:
+			WriteError(w, r, err)
+		default:
+			writeSetting(w, r, p)
 		}
 	}))
-	s.HandleAPI("PUT "+BankAccountsPath+"/{id}/purpose", Requires(grantConnectionsWrite), purposeChange(true))
-	s.HandleAPI("DELETE "+BankAccountsPath+"/{id}/purpose", Requires(grantConnectionsWrite), purposeChange(false))
+	s.HandleAPI("DELETE "+BankAccountPurposesPath+"/{purpose}", Requires(grantSettingsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := settingPurpose(w, r)
+		if !ok {
+			return
+		}
+		expected, err := ExpectedVersion(r, nil)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		err = purposes.ResetPurposeCounting(r.Context(), matchActor(r), p, now().UTC(), expected)
+		var vc *resource.VersionConflictError
+		switch {
+		case errors.As(err, &vc):
+			settingConflict(w, r, p, vc)
+		case errors.Is(err, banking.ErrNoChoice):
+			WriteError(w, r, NotFound("the purpose has no counting setting to reset"))
+		case err != nil:
+			WriteError(w, r, err)
+		default:
+			writeSetting(w, r, p)
+		}
+	}))
 
 	s.HandleAPI("GET "+BankAccountsPath+"/{id}/balances", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The cursor is bound to this account, so one from another is refused.

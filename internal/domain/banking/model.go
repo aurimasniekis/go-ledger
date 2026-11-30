@@ -182,11 +182,13 @@ type Account struct {
 	Currency money.Currency
 	// TypeCode is the provider's account-type code as reported (for Enable
 	// Banking cash_account_type, an ISO 20022 code such as CACC), trimmed and
-	// upper-cased; empty when the provider reported none. A bank fact.
+	// upper-cased; empty when the provider reported none or a value that is not
+	// 1 to 35 of A-Z and 0-9 (see [NormalizeTypeCode]). A bank fact.
 	TypeCode string
 	// Purpose is the default purpose the provider adapter maps TypeCode to. It
 	// is the bank-derived default only: the person's choice is stored apart
-	// (see [AccountPurposeOverride]). Empty is read as [PurposeOther].
+	// (see [AccountPurposeOverride]). Empty is read as [PurposeOther] when an
+	// import stores it.
 	Purpose AccountPurpose
 }
 
@@ -230,7 +232,34 @@ type PurposeSource string
 const (
 	PurposeSourceProvider PurposeSource = "provider"
 	PurposeSourceUser     PurposeSource = "user"
+	// PurposeSourceNotRead is an account whose bank type has never been read:
+	// it existed before the type was stored and has not been imported since.
+	// Its purpose is the default day_to_day, so it counts as it did before,
+	// until the next successful import reads the type.
+	PurposeSourceNotRead PurposeSource = "not_read"
 )
+
+// NormalizeTypeCode trims and upper-cases a provider's account-type code and
+// returns it when it is 1 to 35 of A-Z and 0-9 (the shape of an ISO 20022 code
+// and of the stored column's CHECK); any other value gives "". A code that
+// does not fit is dropped, never an error: an import must not fail on it.
+func NormalizeTypeCode(code string) string {
+	code = strings.TrimSpace(code)
+	if code == "" || len(code) > 35 {
+		return ""
+	}
+	b := []byte(code)
+	for i, c := range b {
+		switch {
+		case c >= 'a' && c <= 'z':
+			b[i] = c - 'a' + 'A'
+		case c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		default:
+			return ""
+		}
+	}
+	return string(b)
+}
 
 // Validate checks the fields the store relies on.
 func (a Account) Validate() error {

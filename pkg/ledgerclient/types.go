@@ -599,6 +599,7 @@ type BankAccount struct {
 	Purpose             string        `json:"purpose"`
 	PurposeSource       string        `json:"purpose_source"`
 	DefaultPurpose      string        `json:"default_purpose"`
+	PurposeVersion      *int64        `json:"purpose_version"`
 	NoLongerReported    bool          `json:"no_longer_reported"`
 	TransactionsThrough *string       `json:"transactions_through"`
 	Freshness           BankFreshness `json:"freshness"`
