@@ -187,8 +187,9 @@ type Account struct {
 	TypeCode string
 	// Purpose is the default purpose the provider adapter maps TypeCode to. It
 	// is the bank-derived default only: the person's choice is stored apart
-	// (see [AccountPurposeOverride]). Empty is read as [PurposeOther] when an
-	// import stores it.
+	// (see [AccountPurposeOverride]). Empty is read as [PurposeDayToDay] when
+	// TypeCode is empty and as [PurposeOther] otherwise, when an import stores
+	// it.
 	Purpose AccountPurpose
 }
 
@@ -206,8 +207,8 @@ const (
 	PurposeCreditCard    AccountPurpose = "credit_card"
 	PurposeLoan          AccountPurpose = "loan"
 	PurposeInvestment    AccountPurpose = "investment"
-	// PurposeOther is every account the adapter cannot place, and the value
-	// when the provider reported no type.
+	// PurposeOther is every account with a present type code the adapter
+	// cannot place. A provider that reported no type gives [PurposeDayToDay].
 	PurposeOther AccountPurpose = "other"
 )
 
@@ -220,6 +221,11 @@ func AccountPurposes() []AccountPurpose {
 func (p AccountPurpose) Valid() bool {
 	return slices.Contains(AccountPurposes(), p)
 }
+
+// Owed reports whether accounts of the purpose hold money owed (credit cards
+// and loans, decision C-UI-ACCOUNT-PURPOSE): they are shown as owed and never
+// count toward the balance, whatever their counting setting says (ADR-0093).
+func (p AccountPurpose) Owed() bool { return p == PurposeCreditCard || p == PurposeLoan }
 
 // DefaultCountsTowardBalance is whether accounts of the purpose count toward
 // the balance until the person says otherwise: only day-to-day money does.

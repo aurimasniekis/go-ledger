@@ -28,15 +28,15 @@ func TestMapAccountPurpose(t *testing.T) {
 		{"transacting code is not verified", "TRAN", "TRAN", banking.PurposeOther},
 		{"settlement is never savings", "SACC", "SACC", banking.PurposeOther},
 		{"unknown code", "ZZZZ", "ZZZZ", banking.PurposeOther},
-		{"absent", "", "", banking.PurposeOther},
-		{"blank", "  ", "", banking.PurposeOther},
+		{"absent", "", "", banking.PurposeDayToDay},
+		{"blank", "  ", "", banking.PurposeDayToDay},
 		// A code that is not 1 to 35 of A-Z and 0-9 is dropped, never an error.
-		{"hyphenated", "CUR-ACC", "", banking.PurposeOther},
-		{"with a space", "CURRENT ACCOUNT", "", banking.PurposeOther},
-		{"non-ASCII letter", "ÄBC", "", banking.PurposeOther},
-		{"dotless i is not an I", "cacc\xc4\xb1", "", banking.PurposeOther},
+		{"hyphenated", "CUR-ACC", "", banking.PurposeDayToDay},
+		{"with a space", "CURRENT ACCOUNT", "", banking.PurposeDayToDay},
+		{"non-ASCII letter", "ÄBC", "", banking.PurposeDayToDay},
+		{"dotless i is not an I", "cacc\xc4\xb1", "", banking.PurposeDayToDay},
 		{"35 characters fit", strings.Repeat("A", 35), strings.Repeat("A", 35), banking.PurposeOther},
-		{"40 characters", strings.Repeat("A", 40), "", banking.PurposeOther},
+		{"40 characters", strings.Repeat("A", 40), "", banking.PurposeDayToDay},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			acc := mapAccount(wireAccountResource{IdentificationHash: "h", UID: "u", Currency: "EUR", CashAccountType: c.wire}, "")

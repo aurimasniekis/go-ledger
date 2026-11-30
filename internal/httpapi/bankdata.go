@@ -315,6 +315,8 @@ var purposeList = func() string {
 type purposeSettingJSON struct {
 	Purpose             banking.AccountPurpose `json:"purpose"`
 	CountsTowardBalance bool                   `json:"counts_toward_balance"`
+	// Owed marks credit cards and loans: never counted, whatever the setting (ADR-0093).
+	Owed bool `json:"owed"`
 	// Default is true while the person has not set it.
 	Default bool       `json:"default"`
 	SetAt   *time.Time `json:"set_at"`
@@ -323,7 +325,7 @@ type purposeSettingJSON struct {
 }
 
 func toPurposeSettingJSON(s banking.PurposeSetting) purposeSettingJSON {
-	return purposeSettingJSON{Purpose: s.Purpose, CountsTowardBalance: s.CountsTowardBalance, Default: s.Default, SetAt: timePtr(s.SetAt), Version: versionPtr(s.Version)}
+	return purposeSettingJSON{Purpose: s.Purpose, CountsTowardBalance: s.CountsTowardBalance && !s.Purpose.Owed(), Owed: s.Purpose.Owed(), Default: s.Default, SetAt: timePtr(s.SetAt), Version: versionPtr(s.Version)}
 }
 
 // BankAccountPurposesPath lists the account purposes with their counting settings.
@@ -488,6 +490,15 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 		}
 		return ExpectedVersion(r, v)
 	}
+	// deleteVersion is the version a DELETE names in If-Match, 0 when it names
+	// none: with nothing to reset the store then answers 404, and with
+	// something to reset the conflict becomes the 428 (writeVersionError).
+	deleteVersion := func(r *http.Request) (int64, error) {
+		if len(r.Header.Values("If-Match")) == 0 {
+			return 0, nil
+		}
+		return ExpectedVersion(r, nil)
+	}
 	accountVersion := func(e bankAccountEntryJSON) int64 {
 		if e.PurposeVersion == nil {
 			return 0
@@ -497,8 +508,12 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 	purposeConflict := func(w http.ResponseWriter, r *http.Request, id string, vc *resource.VersionConflictError) {
 		writeVersionError(w, r, vc, "the account has no purpose choice to replace; set one without a version", func() (int64, any, error) {
 			e, ok, err := accountEntry(r.Context(), id)
-			if err != nil || !ok {
-				return 0, nil, errors.Join(err, notFound("bank account"))
+			switch {
+			case err != nil:
+				// A read failure stays what it is: never a 404.
+				return 0, nil, bankError(w, err)
+			case !ok:
+				return 0, nil, notFound("bank account")
 			}
 			return accountVersion(e), e, nil
 		})
@@ -583,7 +598,7 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 		if !ok {
 			return
 		}
-		expected, err := ExpectedVersion(r, nil)
+		expected, err := deleteVersion(r)
 		if err != nil {
 			WriteError(w, r, err)
 			return
@@ -673,6 +688,9 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 		var counts bool
 		if raw, ok := doc["counts_toward_balance"]; !ok || json.Unmarshal(raw, &counts) != nil || isJSONNull(raw) {
 			errs = append(errs, commitments.FieldError{Field: "counts_toward_balance", Message: "counts_toward_balance is required and must be true or false"})
+		} else if counts && p.Owed() {
+			// Credit cards and loans are owed money: never in the balance (ADR-0093).
+			errs = append(errs, commitments.FieldError{Field: "counts_toward_balance", Message: string(p) + " accounts hold money owed and never count toward the balance"})
 		}
 		if len(errs) > 0 {
 			WriteError(w, r, fieldErrors(errs))
@@ -699,7 +717,7 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 		if !ok {
 			return
 		}
-		expected, err := ExpectedVersion(r, nil)
+		expected, err := deleteVersion(r)
 		if err != nil {
 			WriteError(w, r, err)
 			return

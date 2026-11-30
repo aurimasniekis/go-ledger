@@ -33,6 +33,11 @@ export interface OutlookCurrency {
   /** Payments dated strictly after balance_as_of: a caveat, never netted into the balance. Null without a balance. */
   payments_after_balance: { count: number; amount: Money } | null
   /**
+   * Usable balances grouped by account purpose (ADR-0093). The groups with counts_toward_balance add up to balance; the
+   * others are shown beside it, never in it. Owed groups (credit_card, loan) keep the bank's sign. Absent from older servers.
+   */
+  by_purpose?: OutlookPurposeGroup[]
+  /**
    * The window with each outstanding amount placed in the month it is planned to be paid (deferral plans): total =
    * still_due − deferred_beyond + adjustments. A plan never changes still_due, overdue or upcoming. Absent from older servers.
    */
@@ -51,6 +56,20 @@ export interface OutlookCurrency {
   }
 }
 
+export type AccountPurpose = 'day_to_day' | 'savings' | 'emergency_fund' | 'credit_card' | 'loan' | 'investment' | 'other'
+
+export interface OutlookPurposeGroup {
+  purpose: AccountPurpose
+  counts_toward_balance: boolean
+  owed: boolean
+  total: Money
+  account_count: number
+  stale_account_count: number
+  /** The oldest bank date among the group's balances. */
+  balance_as_of: string
+  oldest_balance_obtained_at: string
+}
+
 export type FreshnessState = 'fresh' | 'stale' | 'failed' | 'reconnect_required' | 'disconnected' | 'never_refreshed'
 
 export interface OutlookAccount {
@@ -59,9 +78,15 @@ export interface OutlookAccount {
   name: string
   institution: string
   currency: string
+  /** The effective purpose and whose word it is. Absent from older servers. */
+  purpose?: AccountPurpose
+  purpose_source?: 'provider' | 'user' | 'not_read'
+  /** The bank's account-type code; null when the bank gave none (default purpose day_to_day). Absent from older servers. */
+  provider_account_type?: string | null
   balances: { type: 'booked' | 'available' | 'expected' | 'other'; provider_type: string; amount: Money; reference_date: string | null; obtained_at: string }[]
   counted: boolean
-  not_counted_reason: 'no_balance' | 'no_longer_reported' | 'unsupported_balance_type' | null
+  /** purpose_not_counted and owed still put the balance in its by_purpose group. */
+  not_counted_reason: 'no_balance' | 'no_longer_reported' | 'unsupported_balance_type' | 'purpose_not_counted' | 'owed' | null
   freshness: {
     state: FreshnessState
     stale: boolean
@@ -103,7 +128,8 @@ export interface Outlook {
   slice?: OutlookSlice | null
   window: { from: string | null; through: string; truncated: boolean; not_recorded_count: number }
   currencies: OutlookCurrency[]
-  balances: { shown: boolean; note: string; stale_after_seconds: number | null }
+  /** counted_purposes: the purposes in each balance (ADR-0093); absent from older servers. */
+  balances: { shown: boolean; note: string; stale_after_seconds: number | null; counted_purposes?: AccountPurpose[] }
   accounts: OutlookAccount[]
   converted: OutlookConverted | null
   planned_outflows: { included: boolean; note: string }

@@ -765,6 +765,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		Consents:           consentsDep(parts.consents),
 		ConvertTimeout:     parts.convertTimeout,
 		Banks:              banks,
+		Purposes:           banks,
 		BankStaleAfter:     parts.bankStaleAfter,
 		BankStaleAfterFunc: parts.bankStaleAfterFn,
 		ReportingCurrency:  parts.reportingCurrency,

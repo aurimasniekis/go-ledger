@@ -6,6 +6,11 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Changed
+
+- **The outlook's balance counts by account purpose** ([ADR-0093](docs/decisions/0093-outlook-balance-by-purpose.md)): `currencies[].balance` and "balance minus still due" now count only accounts whose purpose counts toward the balance (by default `day_to_day` only; an account whose bank type is not read yet counts as day-to-day). Credit cards and loans are never counted, and turning their counting on is refused. An account whose bank reports no type, or a code that cannot be parsed, defaults to `day_to_day` and keeps counting (only a present code that is not mapped, such as `TRAN`, gives `other`, which is not counted); accounts stored before this fix as `other` with no type are repaired by migration 0042. Each account gains `provider_account_type` (null when the bank gave none). Each currency gains `by_purpose` totals (savings, emergency fund, owed and the rest, each with its account count, oldest bank date and stale count; owed keeps the bank's sign), each account its `purpose_source` and the reasons `purpose_not_counted` and `owed`, and `balances.counted_purposes` lists what is counted. Go client, MCP descriptions and the web outlook's wording follow.
+- Account purpose writes: a counting `PUT` of the default value without a version stores nothing, and a `DELETE` without `If-Match` of a purpose choice or counting setting that does not exist answers 404 instead of 428.
+
 ### Added
 
 - `GET /api/v1/attention` (and the MCP tool `get_attention`): exact counts of matches awaiting a decision, matches resting on a changed bank transaction, pending suggestions, open alerts, connections needing action, unmatched outgoing transactions and overdue per currency, each only for the grants the caller holds ([ADR-0087](docs/decisions/0087-attention-counts.md)).
