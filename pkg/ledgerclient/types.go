@@ -988,7 +988,10 @@ type OutlookAccount struct {
 	// word it is (provider, user or not_read).
 	Purpose       string `json:"purpose"`
 	PurposeSource string `json:"purpose_source"`
-	Balances      []struct {
+	// ProviderAccountType is the bank's account-type code, nil when the bank
+	// gave none (the default purpose is then day_to_day).
+	ProviderAccountType *string `json:"provider_account_type"`
+	Balances            []struct {
 		Type          string  `json:"type"`
 		ProviderType  string  `json:"provider_type"`
 		Amount        Money   `json:"amount"`

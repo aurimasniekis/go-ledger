@@ -106,7 +106,8 @@ type AccountPurposeOverride struct {
 }
 
 // DefaultPurpose is the purpose the provider's type code maps to; [PurposeOther]
-// when the provider reported none or none that maps. An account whose type has
+// when the code is present but does not map, [PurposeDayToDay] when the
+// provider reported no usable type (ADR-0093). An account whose type has
 // not been read yet ([StoredAccount.TypeRead]) defaults to [PurposeDayToDay],
 // so it keeps counting in the balance as before.
 func (a StoredAccount) DefaultPurpose() AccountPurpose {

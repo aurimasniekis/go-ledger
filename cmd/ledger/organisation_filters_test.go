@@ -63,7 +63,6 @@ func TestOutlookBucketSlice(t *testing.T) {
 	phone := f.createCommitment(t, `{"name":"Phone","kind":"subscription","amount":{"amount":"25.00","currency":"GBP"},"schedule":{"version":1,"frequency":"monthly","interval":1,"day":20},"start_date":"2026-11-01"}`)
 	b := importFakeBank(t, f)
 	f.now = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-	f.countPurpose(t, "other")
 	accts, err := b.facts.Accounts(context.Background(), b.conn.ID)
 	if err != nil {
 		t.Fatal(err)

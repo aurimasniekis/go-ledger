@@ -147,6 +147,41 @@ var fixtureChecks = map[string]func(t *testing.T, db *DB){
 			t.Fatal(err)
 		}
 	},
+	// Migration 0042 repairs untyped accounts (ADR-0093 point 10): an account
+	// with no provider type and the default 'other' becomes 'day_to_day'. An
+	// unmapped present code stays 'other', a NULL default (not read yet) stays
+	// NULL, a mapped code is unchanged, and a person's choice is untouched.
+	"0041_account_purpose.sql": func(t *testing.T, db *DB) {
+		err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			for id, want := range map[string]string{
+				"01JZ0000000000000000000011": "NULL",
+				"01JZ0000000000000000000012": "day_to_day",
+				"01JZ0000000000000000000013": "other",
+				"01JZ0000000000000000000014": "day_to_day",
+				"01JZ0000000000000000000015": "day_to_day",
+			} {
+				var got string
+				if err := tx.QueryRowContext(ctx, "SELECT coalesce(default_purpose, 'NULL') FROM bank_accounts WHERE id = ?", id).Scan(&got); err != nil {
+					t.Fatalf("account %s: %v", id, err)
+				}
+				if got != want {
+					t.Errorf("account %s: default purpose %s after the migration, want %s", id, got, want)
+				}
+			}
+			var choice string
+			var version int
+			if err := tx.QueryRowContext(ctx, "SELECT purpose, version FROM bank_account_purposes WHERE account_id = '01JZ0000000000000000000014'").Scan(&choice, &version); err != nil || choice != "other" || version != 1 {
+				t.Errorf("the person's choice after the migration: %q v%d (%v), want other v1", choice, version, err)
+			}
+			if n := queryInt(t, tx, "SELECT count(*) FROM bank_account_purposes"); n != 1 {
+				t.Errorf("%d purpose choices after the migration, want 1", n)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 	// Migration 0041 adds the account purpose (B8a): existing accounts have no
 	// stored provider code and read not_read (no default purpose stored) until their next refresh, and no
 	// account carries a person's correction.

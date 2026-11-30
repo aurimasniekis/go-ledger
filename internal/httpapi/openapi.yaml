@@ -8801,7 +8801,7 @@ components:
       type: object
       description: A bank account, the balances the outlook counts for it (one per currency) and its data freshness.
       additionalProperties: false
-      required: [id, connection_id, name, institution, currency, purpose, purpose_source, balances, counted, not_counted_reason, freshness]
+      required: [id, connection_id, name, institution, currency, purpose, purpose_source, provider_account_type, balances, counted, not_counted_reason, freshness]
       properties:
         id:
           $ref: "#/components/schemas/ID"
@@ -8818,6 +8818,9 @@ components:
           $ref: "#/components/schemas/AccountPurpose"
         purpose_source:
           $ref: "#/components/schemas/AccountPurposeSource"
+        provider_account_type:
+          type: [string, "null"]
+          description: The bank's own account-type code as reported; null when the bank gave none or none usable, in which case the default purpose is day_to_day (counted) and a client can say "bank gave no type" (ADR-0093).
         balances:
           type: array
           items:
@@ -11704,8 +11707,9 @@ components:
         It is the person's choice when purpose_source is user, else the default the
         provider's account-type code maps to. Of those codes only CACC (day_to_day)
         and SVGS (savings) are verified against fixtures; CARD (credit_card) and
-        LOAN (loan) are ISO 20022 codes kept but not verified; every other code, and
-        a missing one, defaults to other. Whether an account's balance is in the
+        LOAN (loan) are ISO 20022 codes kept but not verified; every other
+        present code defaults to other. A missing or unparseable code defaults to
+        day_to_day, so money never silently drops out of the balance. Whether an account's balance is in the
         outlook's balance follows its purpose's counting setting (ADR-0093).
     AccountPurposeSource:
       type: string

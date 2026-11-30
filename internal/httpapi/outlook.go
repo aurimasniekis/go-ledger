@@ -130,12 +130,15 @@ type outlookAccountJSON struct {
 	Currency     money.Currency       `json:"currency"`
 	// Purpose is the effective account purpose; whether the account counts
 	// toward the balance depends on it (ADR-0093).
-	Purpose          banking.AccountPurpose `json:"purpose"`
-	PurposeSource    banking.PurposeSource  `json:"purpose_source"`
-	Balances         []outlookBalanceJSON   `json:"balances"`
-	Counted          bool                   `json:"counted"`
-	NotCountedReason *outlook.NotCounted    `json:"not_counted_reason"`
-	Freshness        outlookFreshnessJSON   `json:"freshness"`
+	Purpose       banking.AccountPurpose `json:"purpose"`
+	PurposeSource banking.PurposeSource  `json:"purpose_source"`
+	// ProviderAccountType is the bank's account-type code, null when the bank
+	// gave none: an account with no type defaults to day_to_day.
+	ProviderAccountType *string              `json:"provider_account_type"`
+	Balances            []outlookBalanceJSON `json:"balances"`
+	Counted             bool                 `json:"counted"`
+	NotCountedReason    *outlook.NotCounted  `json:"not_counted_reason"`
+	Freshness           outlookFreshnessJSON `json:"freshness"`
 }
 
 type outlookIncludedJSON struct {
@@ -282,7 +285,7 @@ func toOutlookJSON(o outlook.Outlook, balancesAllowed, balancesAvailable bool, n
 		out.Balances.Note = outlookBalancesSourceNote
 	}
 	for i, a := range o.Accounts {
-		aj := outlookAccountJSON{ID: a.ID, ConnectionID: a.ConnectionID, Name: a.Name, Institution: a.Institution, Currency: a.Currency, Purpose: a.Purpose, PurposeSource: a.PurposeSource,
+		aj := outlookAccountJSON{ID: a.ID, ConnectionID: a.ConnectionID, Name: a.Name, Institution: a.Institution, Currency: a.Currency, Purpose: a.Purpose, PurposeSource: a.PurposeSource, ProviderAccountType: optString(a.TypeCode),
 			Balances: make([]outlookBalanceJSON, len(a.Balances)), Counted: a.NotCounted == "",
 			Freshness: outlookFreshnessJSON{State: a.Freshness.State, Stale: a.Freshness.Stale, LastSuccessAt: optTime(a.Freshness.LastSuccessAt),
 				LastAttemptAt: optTime(a.Freshness.LastAttemptAt), LastErrorKind: optString(string(a.Freshness.LastErrorKind)),

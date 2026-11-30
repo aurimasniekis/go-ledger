@@ -16,8 +16,10 @@ var unknownCurrency = money.MustParseCurrency("XXX")
 // Only CACC and SVGS are verified: they are the codes the fixtures carry. CARD
 // and LOAN are ISO 20022 codes kept on the operator's decision but not verified
 // against Enable Banking documentation, which is not in the repository. Every
-// other code, and an absent one, defaults to other (SACC is settlement, never
-// savings). The raw code is stored either way, and the person sets the purpose.
+// other present code defaults to other (SACC is settlement, never savings). An
+// absent or unparseable code defaults to day_to_day, so money never silently
+// drops out of the balance (ADR-0093). The raw code is stored either way, and
+// the person sets the purpose.
 var defaultPurposes = map[string]banking.AccountPurpose{
 	"CACC": banking.PurposeDayToDay,
 	"SVGS": banking.PurposeSavings,
@@ -25,9 +27,13 @@ var defaultPurposes = map[string]banking.AccountPurpose{
 	"LOAN": banking.PurposeLoan,
 }
 
-// defaultPurpose is the default purpose of a type code: other for an unlisted
-// or absent one.
+// defaultPurpose is the default purpose of a normalised type code: day_to_day
+// for an absent one (the bank gave no usable type), other for a present but
+// unlisted one.
 func defaultPurpose(code string) banking.AccountPurpose {
+	if code == "" {
+		return banking.PurposeDayToDay
+	}
 	if p, ok := defaultPurposes[code]; ok {
 		return p
 	}
@@ -47,7 +53,7 @@ func mapAccount(a wireAccountResource, fallbackHash string) banking.Account {
 		Currency:   unknownCurrency,
 	}
 	// A code that is not 1 to 35 of A-Z and 0-9 is dropped (stored as NULL, the
-	// default purpose other): the provider's free text must never fail an import.
+	// default purpose day_to_day): the provider's free text must never fail an import.
 	acc.TypeCode = banking.NormalizeTypeCode(a.CashAccountType)
 	acc.Purpose = defaultPurpose(acc.TypeCode)
 	if acc.ExternalID == "" {

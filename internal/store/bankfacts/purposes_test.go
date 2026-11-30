@@ -60,8 +60,8 @@ func (e *env) purposeAudit(action audit.Action) []string {
 }
 
 // The provider's code and kind are bank facts: stored on every import like
-// product, updated when the bank changes them, and "other" with no code when
-// the bank reports none.
+// product, updated when the bank changes them, and day_to_day with no code when
+// the bank reports none (ADR-0093).
 func TestAccountPurposeFactsFollowTheBank(t *testing.T) {
 	e := newEnv(t, banking.ModeApp)
 	conn, _ := e.connect("s")
@@ -88,12 +88,19 @@ func TestAccountPurposeFactsFollowTheBank(t *testing.T) {
 	if a := e.storedPurposeAccount(conn); a.TypeCode != "SVGS" || a.Purpose != banking.PurposeSavings {
 		t.Errorf("after the bank changed it: %q %q", a.TypeCode, a.Purpose)
 	}
-	// The bank stops reporting a type: no code, other (never a stale code).
+	// The bank stops reporting a type: no code, day_to_day (never a stale code).
 	if u := up(purposeAccount("", "")); u.Outcome != banking.OutcomeUpdated {
 		t.Errorf("an absent code: outcome %v", u.Outcome)
 	}
-	if a := e.storedPurposeAccount(conn); a.TypeCode != "" || a.Purpose != banking.PurposeOther || a.DefaultPurpose() != banking.PurposeOther {
+	if a := e.storedPurposeAccount(conn); a.TypeCode != "" || a.Purpose != banking.PurposeDayToDay || a.DefaultPurpose() != banking.PurposeDayToDay {
 		t.Errorf("absent: %q %q", a.TypeCode, a.Purpose)
+	}
+	// A present code with a provider purpose that is not one: other.
+	if u := up(purposeAccount("TRAN", "not-a-purpose")); u.Outcome != banking.OutcomeUpdated {
+		t.Errorf("a present code, invalid purpose: outcome %v", u.Outcome)
+	}
+	if a := e.storedPurposeAccount(conn); a.TypeCode != "TRAN" || a.Purpose != banking.PurposeOther {
+		t.Errorf("present code, invalid purpose: %q %q", a.TypeCode, a.Purpose)
 	}
 }
 
@@ -426,15 +433,15 @@ func TestPurposeCountingVersionsAndReset(t *testing.T) {
 }
 
 // A provider code that does not fit the column never fails an import: it is
-// stored as no code, purpose other.
+// stored as no code, purpose day_to_day (the provider gave no usable type).
 func TestUpsertAccountsDropsAnUnparseableTypeCode(t *testing.T) {
 	e := newEnv(t, banking.ModeApp)
 	conn, _ := e.connect("s")
 	for _, code := range []string{"CUR-ACC", "CURRENT ACCOUNT", "ÄBC", strings.Repeat("A", 40)} {
-		if _, err := e.facts.UpsertAccounts(e.ctx, conn.ID, []banking.Account{purposeAccount(code, banking.PurposeOther)}, e.clock.now); err != nil {
+		if _, err := e.facts.UpsertAccounts(e.ctx, conn.ID, []banking.Account{purposeAccount(code, "")}, e.clock.now); err != nil {
 			t.Fatalf("code %q failed the import: %v", code, err)
 		}
-		if a := e.storedPurposeAccount(conn); a.TypeCode != "" || a.Purpose != banking.PurposeOther || a.PurposeSource() != banking.PurposeSourceProvider {
+		if a := e.storedPurposeAccount(conn); a.TypeCode != "" || a.Purpose != banking.PurposeDayToDay || a.PurposeSource() != banking.PurposeSourceProvider {
 			t.Errorf("code %q stored as %q / %q / %q", code, a.TypeCode, a.Purpose, a.PurposeSource())
 		}
 	}

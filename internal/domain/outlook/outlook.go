@@ -107,8 +107,11 @@ type Service struct {
 	Commitments Commitments
 	Banks       Banks
 	// Purposes reads which account purposes count toward the balance
-	// (ADR-0093). Nil means Banks when it implements [PurposeSettings], and
-	// otherwise the defaults (only day_to_day counts).
+	// (ADR-0093). Nil means the defaults (only day_to_day counts): Banks is
+	// never asked, so a wrapper around the bank-facts store cannot silently
+	// hide the person's settings. The settings and the accounts are two reads,
+	// not one snapshot: a settings change made during a build can show in one
+	// and not the other, which a single-person store accepts (ADR-0093).
 	Purposes PurposeSettings
 	// Buckets is needed only to build a bucket slice ([Request.Bucket]).
 	Buckets Buckets
@@ -399,8 +402,12 @@ type Account struct {
 	// counts toward Balance depends on it (ADR-0093).
 	Purpose       banking.AccountPurpose
 	PurposeSource banking.PurposeSource
-	Balances      []Balance
-	Freshness     banking.Freshness
+	// TypeCode is the bank's account-type code as reported, empty when the
+	// bank gave none (or none usable): the account's default purpose is then
+	// day_to_day, not a mapping (ADR-0093).
+	TypeCode  string
+	Balances  []Balance
+	Freshness banking.Freshness
 	// NotCounted is empty when Balances are counted in Balance. With
 	// [NotCountedPurpose] or [NotCountedOwed] they are still in the
 	// account's purpose group; with any other reason they are in no total.
@@ -861,7 +868,7 @@ func (s Service) accounts(ctx context.Context, only map[banking.AccountID]struct
 				return nil, fmt.Errorf("outlook: reading refresh state: %w", err)
 			}
 			a := Account{ID: sa.ID, ConnectionID: c.ID, Name: sa.Name, Institution: c.Institution.Name, Currency: sa.Currency, Purpose: sa.EffectivePurpose(),
-				PurposeSource: sa.PurposeSource(), Balances: Latest(bals), Freshness: banking.AccountFreshness(c.Status, sync, at, staleAfter)}
+				PurposeSource: sa.PurposeSource(), TypeCode: sa.TypeCode, Balances: Latest(bals), Freshness: banking.AccountFreshness(c.Status, sync, at, staleAfter)}
 			switch {
 			case !sa.NoLongerReportedAt.IsZero():
 				a.NotCounted = NotCountedNoLongerReported
@@ -1087,11 +1094,7 @@ func (s Service) counting(ctx context.Context) (map[banking.AccountPurpose]bool,
 	for _, p := range banking.AccountPurposes() {
 		out[p] = p.DefaultCountsTowardBalance()
 	}
-	src := s.Purposes
-	if src == nil {
-		src, _ = s.Banks.(PurposeSettings)
-	}
-	if src != nil {
+	if src := s.Purposes; src != nil {
 		list, err := src.PurposeSettings(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("outlook: reading purpose settings: %w", err)

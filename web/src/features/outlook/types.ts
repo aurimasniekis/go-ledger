@@ -81,6 +81,8 @@ export interface OutlookAccount {
   /** The effective purpose and whose word it is. Absent from older servers. */
   purpose?: AccountPurpose
   purpose_source?: 'provider' | 'user' | 'not_read'
+  /** The bank's account-type code; null when the bank gave none (default purpose day_to_day). Absent from older servers. */
+  provider_account_type?: string | null
   balances: { type: 'booked' | 'available' | 'expected' | 'other'; provider_type: string; amount: Money; reference_date: string | null; obtained_at: string }[]
   counted: boolean
   /** purpose_not_counted and owed still put the balance in its by_purpose group. */

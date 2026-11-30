@@ -229,15 +229,17 @@ func TestFlippingTheCountingSettingsMovesBalanceBetweenGroups(t *testing.T) {
 	}
 	checkGroupsAddUp(t, o)
 
-	// The same settings read from the bank-facts store when no source is set.
+	// With no source set the settings are not read from Banks, even when it
+	// holds them: the defaults apply and the person's settings are not hidden
+	// by accident but visibly absent (the server sets Purposes, ADR-0093).
 	s.Purposes = nil
 	s.Banks = banksWithSettings{banks: e.banks, settings: settings{counts(banking.PurposeDayToDay, false), counts(banking.PurposeSavings, true)}}
 	o2, err := s.Build(context.Background(), outlook.Request{Balances: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := lineOf(t, o2, "EUR"); str(got.Balance) != "5250.25 EUR" {
-		t.Errorf("settings from the store: EUR balance %s", str(got.Balance))
+	if got := lineOf(t, o2, "EUR"); str(got.Balance) == "5250.25 EUR" {
+		t.Errorf("settings were read from Banks without Purposes: EUR balance %s", str(got.Balance))
 	}
 }
 
