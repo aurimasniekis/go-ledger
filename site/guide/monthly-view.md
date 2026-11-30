@@ -4,15 +4,17 @@ The monthly view is the main screen: a month of your commitments, each occurrenc
 
 ## The month at a glance
 
-<Shot name="month-hero" alt="The monthly view for next month: one occurrence marked Paid, two marked Upcoming, with the carried-in total and totals per currency" caption="Next month, with invented data" />
+The frames below start at the occurrence list. Select an image to open the whole page, including the freshness notice and the totals per currency, which say they are not a forecast.
 
-Totals are per currency and say they are not a forecast. A domain renewal is recorded as paid by hand, two occurrences are upcoming, and a hosting payment that is still overdue is carried in because its plan falls in this month.
+<Shot name="month-hero" full="month" alt="The monthly view for next month, from the occurrences down: a domain renewal marked Paid (a manual payment), two payments marked Upcoming, and under Carried in from earlier months an overdue hosting payment with a planned date" caption="Next month, with invented data (select for the full page)" />
+
+From the top: a domain renewal recorded as paid by hand, two upcoming payments with **Plan a later date** and **Record payment**, and below them, under "Carried in from earlier months", a hosting payment that is still overdue. It is carried in because its plan falls in this month, and its original due date and the plan are both shown.
 
 ## A past month
 
-<Shot name="month-past-hero" alt="The monthly view for the previous month: the rent occurrence marked Paid with a bank match, then an overdue hosting payment and an overdue insurance premium" caption="The previous month: paid, overdue, deferred" />
+<Shot name="month-past-hero" full="month-past" alt="The previous month: the rent marked Paid with a bank match, an overdue hosting payment with a planned later date, and an overdue insurance premium, below the overdue and deferred totals" caption="The previous month: paid, overdue, deferred (select for the full page)" />
 
-The rent was matched to an imported bank payment and confirmed automatically. The hosting is overdue with a plan for a later date, and is still owed from its original due date. The insurance premium is plainly overdue. The note under the hosting row says a bank suggestion is waiting for review before a payment is recorded by hand. An occurrence that fell due before its commitment was recorded shows as Not recorded instead.
+The rent was matched to an imported bank payment and confirmed automatically (marked Paid, with a Bank match). The hosting is overdue with a plan for a later date, and is still owed from its original due date. The insurance premium is plainly overdue. The note under the hosting row says a bank suggestion is waiting for review before a payment is recorded by hand. An occurrence that fell due before its commitment was recorded shows as Not recorded instead.
 
 ## Reading the view
 
@@ -26,7 +28,7 @@ The rent was matched to an imported bank payment and confirmed automatically. Th
 
 Use the month controls to move between months. The same view fits a phone:
 
-<Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone" :width="390" />
+<Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone: a paid domain renewal, two upcoming payments and the overdue hosting payment carried in" :width="390" />
 
 ## Correcting an occurrence
 

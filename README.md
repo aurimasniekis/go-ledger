@@ -18,7 +18,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/month-hero-dark.webp">
-  <img src="site/public/screenshots/month-hero-light.webp" alt="Ledger's monthly view: one occurrence paid by hand, two upcoming and an overdue hosting payment carried in, with totals per currency">
+  <img src="site/public/screenshots/month-hero-light.webp" alt="Ledger's monthly view: a domain renewal paid by hand, two upcoming payments and an overdue hosting payment carried in with a planned date">
 </picture>
 
 > [!IMPORTANT]
@@ -72,7 +72,7 @@ Ledger is **not a spending forecast**: it knows only what you recorded and what 
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/matches-hero-dark.webp"><img src="site/public/screenshots/matches-hero-light.webp" alt="The payment matches review queue"></picture><br><strong>Payment matches waiting for review</strong></td>
   </tr>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/month-past-hero-dark.webp"><img src="site/public/screenshots/month-past-hero-light.webp" alt="The previous month: a bank-matched payment, an overdue deferred payment and an overdue payment"></picture><br><strong>Last month: paid, overdue, deferred</strong></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/month-past-hero-dark.webp"><img src="site/public/screenshots/month-past-hero-light.webp" alt="The previous month: rent paid by a bank match, an overdue hosting payment with a planned later date and an overdue insurance premium"></picture><br><strong>Last month: paid, overdue, deferred</strong></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/transactions-hero-dark.webp"><img src="site/public/screenshots/transactions-hero-light.webp" alt="Imported bank transactions"></picture><br><strong>Bank transactions</strong></td>
   </tr>
 </table>

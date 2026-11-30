@@ -38,10 +38,10 @@ features:
     details: >-
       The commitments still due, compared with each balance and its date, per currency. It is never a guarantee of
       money that is safe to spend.
-  - title: Matching you can check and undo
+  - title: Matching you can check and correct
     details: >-
-      Ledger auto-confirms only an exact amount (or your tolerance, short only) on a booked transaction
-      within three days, with no rival. Everything else waits for you, and any decision can be undone.
+      Ledger auto-confirms only an exact amount (or your tolerance, short only) in the same currency, on a booked transaction
+      within three days, with no other candidate. Everything else waits for you, and a wrong decision can be corrected.
   - title: Freshness you can see
     details: >-
       Every figure says how old it is. When a bank or rate service is down, Ledger keeps working from its own data
@@ -77,16 +77,16 @@ Balances can be stale. Transactions can be pending or missing. A commitment that
 
 ## See it
 
-<Shot name="month-hero" alt="The monthly view for next month: one occurrence marked Paid, two marked Upcoming, with the carried-in total and totals per currency" caption="The monthly view (invented data)" />
+<Shot name="month-hero" full="month" alt="The monthly view for next month, from the occurrences down: a domain renewal marked Paid (a manual payment), two payments marked Upcoming, and under Carried in from earlier months an overdue hosting payment with a planned date" caption="The monthly view (invented data)" />
 
 <div class="ld-gallery">
 <Shot name="outlook-hero" alt="The outlook through next month: each balance with its date, the commitments still due and the planned outflows" caption="The outlook against recorded commitments" />
 <Shot name="matches-hero" alt="The payment matches review queue: two identical bank payments offered for one hosting occurrence, waiting for a decision" caption="Payment matches waiting for review" />
-<Shot name="month-past-hero" alt="The previous month: a bank-matched rent payment, an overdue deferred hosting payment and an overdue insurance premium" caption="Last month: paid, overdue, deferred" />
+<Shot name="month-past-hero" full="month-past" alt="The previous month: the rent marked Paid with a bank match, an overdue hosting payment with a planned later date, and an overdue insurance premium, below the overdue and deferred totals" caption="Last month: paid, overdue, deferred" />
 <Shot name="transactions-hero" alt="Imported bank transactions with amount, currency and match state" caption="Bank transactions and their match state" />
 </div>
 
-<Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone" :width="390" caption="On a phone" />
+<Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone: a paid domain renewal, two upcoming payments and the overdue hosting payment carried in" :width="390" caption="On a phone" />
 
 Screenshots are the real UI from the offline test harness: the real binary, a simulated bank and invented data.
 
