@@ -2,7 +2,7 @@
 
 A commitment is something you owe regularly: a service, a server, a domain, a subscription or a debt repayment. You record it once; Ledger builds its occurrences month by month.
 
-<Shot name="commitments" alt="The commitments list with name, kind, amount and schedule" />
+<Shot name="commitments-hero" alt="The commitments list with name, kind, amount and schedule" />
 
 ## Create one
 

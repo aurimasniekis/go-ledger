@@ -31,3 +31,7 @@ Ledger's documentation is a set of reference pages in `docs/` written for contri
 - The screenshots show the dates of the day they were generated. A screen that changes needs `make docs-screenshots` and a reviewed commit.
 - The pages' claims must follow the application: a person (or a reviewer) checks them against `docs/` when behaviour changes. The build checks links, not accuracy.
 - The README is not changed here; it links to the site when its own rewrite lands.
+
+## Amendment (2026-11-30): Inter font and a new logo (decision C-DOCS-STYLE)
+
+Point 3 is amended, not rewritten. The site now uses VitePress's bundled Inter font (served from the site itself, so there is still no external font request) instead of the system font stack, and a new logo mark replaces the first one, to match the owner's other public sites. Colours, the follow-the-system light and dark behaviour and the app's tokens are unchanged. The landscape 1440x900 captures (`<name>-hero`) were added to the screenshot set, so point 4's list of image sizes now also includes them (the outlook, the matches, the commitments and the transactions appear only in that form, while the monthly view and the previous month also keep full-page captures that the crops link to, and the screenshot set is 4324058 bytes, still under the 5,000,000-byte budget, which the extra full-page captures only fit by lowering the WebP quality from 80 to 72). The README and site were restyled under `docs/research/readme-site-style.md`.

@@ -30,6 +30,12 @@ const walk = (dir) => {
         const shot = /name="([^"]+)"/.exec(attrs)?.[1]
         const alt = /alt="([^"]*)"/.exec(attrs)?.[1] ?? ''
         const where = relative(site, p)
+        const full = /full="([^"]+)"/.exec(attrs)?.[1]
+        if (full) {
+          used.set(full, where)
+          if (!listed.has(full)) errors.push(where + ': screenshot "' + full + '" is not in docs/SCREENSHOTS.md')
+          for (const theme of ['light', 'dark']) if (!existsSync(join(shots, full + '-' + theme + '.webp'))) errors.push(where + ': ' + full + '-' + theme + '.webp is missing')
+        }
         if (!shot) errors.push(where + ': a <Shot> has no name')
         else {
           used.set(shot, where)

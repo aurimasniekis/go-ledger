@@ -1,20 +1,22 @@
 # Documentation screenshots
 
-Inventory of the images on the documentation site ([ADR-0086](decisions/0086-documentation-site.md)). Every image is the real UI, captured by `site/scripts/screenshots.mjs` (`make docs-screenshots`) from the offline end-to-end harness: the real binary, a throwaway database and a simulated bank with invented data. Desktop images are 1100 CSS pixels wide and the `-mobile` ones 390, both captured at 2x and clipped to the content height. Each exists as `<name>-light.webp` and `<name>-dark.webp` in `site/public/screenshots`. `site/scripts/check-shots.mjs` runs in `pnpm build` and fails when this table and the pages disagree. After a refresh, review the changed images and restore any whose content did not change, so history records only real UI changes. Each image on the site opens the full-size image of the current theme. The seeded bank balance is dated three days before the capture (the harness's `JOURNEY_BALANCE_DATE`, set by the script). Overdue and deferred rows: a commitment made now cannot have an overdue occurrence (an unpaid occurrence due before its commitment was created is "Not recorded", ADR-0042), so the script dates the creation of two last-month commitments (hosting and insurance) back to the start of last month directly in the throwaway database, then plans a later date for the hosting through the deferral API. The product has no way to do that and gains none (ADR-0086). The script also runs an axe audit on every screen it captures and fails on a violation.
+Inventory of the images on the documentation site ([ADR-0086](decisions/0086-documentation-site.md)). Every image is the real UI, captured by `site/scripts/screenshots.mjs` (`make docs-screenshots`) from the offline end-to-end harness: the real binary, a throwaway database and a simulated bank with invented data. Desktop images are 1100 CSS pixels wide and the `-mobile` ones 390, both captured at 2x and clipped to the content height. The `-hero` images are landscape 16:10 crops: 1440x900 CSS pixels at 2x, not clipped. The outlook, matches, commitments and transactions are shown only in this form; the monthly view and the previous month also exist as full-page captures (`month`, `month-past`, 1100 px wide, clipped to the content), which the crops link to. The two month crops start at the Occurrences heading (the frame scrolls there) so the paid, upcoming, overdue and carried-in rows are in view; the others show the top of the page. The README, the home page and the guide galleries line up on the 16:10 form. Each exists as `<name>-light.webp` and `<name>-dark.webp` in `site/public/screenshots`. `site/scripts/check-shots.mjs` runs in `pnpm build` and fails when this table and the pages disagree. After a refresh, review the changed images and restore any whose content did not change, so history records only real UI changes. Each image on the site opens the full-size image of the current theme. The seeded bank balance is dated three days before the capture (the harness's `JOURNEY_BALANCE_DATE`, set by the script). Overdue and deferred rows: a commitment made now cannot have an overdue occurrence (an unpaid occurrence due before its commitment was created is "Not recorded", ADR-0042), so the script dates the creation of two last-month commitments (hosting and insurance) back to the start of last month directly in the throwaway database, then plans a later date for the hosting through the deferral API. The product has no way to do that and gains none (ADR-0086). The script also runs an axe audit on every screen it captures and fails on a violation.
 
 | Name | Shows | Route | Status |
 | --- | --- | --- | --- |
 | `sign-in` | Sign-in screen | `/sign-in` | current |
 | `sign-in-mobile` | Sign-in at 390 px | `/sign-in` | current |
-| `month` | Monthly view (next month: one paid by hand, two upcoming, one overdue hosting carried in by a plan) | `/month` | current |
-| `month-past` | Monthly view (previous month: bank-matched rent, an overdue and deferred hosting, an overdue insurance premium) | `/month` | current |
-| `month-mobile` | Monthly view at 390 px | `/month` | current |
-| `outlook` | Outlook against recorded commitments (through next month: overdue, upcoming and deferred-in amounts) | `/outlook` | current |
-| `matches` | Payment matches review queue | `/matches` | current |
-| `commitments` | Commitments list | `/commitments` | current |
+| `month` | Monthly view, full page (the link target of the crop) | `/month` | current |
+| `month-hero` | Monthly view at 1440x900 (landscape crop from the Occurrences heading: paid, upcoming and carried-in overdue rows) | `/month` | current |
+| `month-past` | Previous month, full page | `/month` | current |
+| `month-past-hero` | Previous month at 1440x900 (the paid, overdue and deferred rows) | `/month` | current |
+| `month-mobile` | Monthly view at 390 px (from the Occurrences heading through the carried-in row) | `/month` | current |
+| `outlook-hero` | Outlook at 1440x900 | `/outlook` | current |
+| `matches-hero` | Payment matches at 1440x900 | `/matches` | current |
+| `commitments-hero` | Commitments list at 1440x900 | `/commitments` | current |
 | `commitment-new` | New commitment form | `/commitments/new` | current |
 | `accounts` | Imported accounts | `/accounts` | current |
-| `transactions` | Bank transactions | `/transactions` | current |
+| `transactions-hero` | Bank transactions at 1440x900 | `/transactions` | current |
 | `connections` | Bank connections | `/connections` | current |
 | `merchants` | Merchants (empty state) | `/merchants` | current |
 | `organisation` | Categories, labels and buckets (empty state) | `/organisation` | current |
