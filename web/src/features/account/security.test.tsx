@@ -13,6 +13,24 @@ const status = (over = {}) => ({ enabled: false, method: null, enabled_at: null,
 const CODES = ['AAAA-BBBB-CCCC-DDDD', 'EEEE-FFFF-GGGG-HHHH']
 
 describe('two-factor enrolment', () => {
+  it('shows the confirm deadline in UTC with the time left beside it', async () => {
+    const user = userEvent.setup()
+    const until = new Date(Date.now() + 9.5 * 60_000).toISOString()
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/auth/two-factor': () => ok(status()),
+      'POST /api/v1/auth/two-factor/totp': ok({ secret: 'JBSWY3DPEHPK3PXP', otpauth_uri: 'otpauth://totp/x', expires_at: until }, 201),
+    })
+    renderApp('/account/security')
+    await user.click(await screen.findByRole('button', { name: 'Set up an authenticator' }))
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+    const p = (await screen.findByText(/^Confirm before/)).closest('p')!
+    expect(p).toHaveTextContent(/^Confirm before \d{4}-\d\d-\d\d \d\d:\d\d UTC \(/)
+    expect(p.querySelector('time [aria-hidden]')).toHaveTextContent('in 9 min')
+    expect(within(p).getByText(/^in 9 minutes, \d{4}-\d\d-\d\d \d\d:\d\d UTC$/)).toHaveClass('sr-only')
+    expect(p.querySelector('time')).toHaveAttribute('dateTime', until)
+  })
+
   it('shows the key and link, confirms with a code, and shows recovery codes once', async () => {
     const user = userEvent.setup()
     let on = false

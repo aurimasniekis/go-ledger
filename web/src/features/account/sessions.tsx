@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, setCsrfToken } from '@/lib/api'
 import { api } from '@/lib/auth'
 import type { Page, Session } from '@/lib/types'
+import { TimeLeft } from '@/components/relative-time'
 import { formatInstant } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -45,7 +46,7 @@ export function SessionsPage() {
                     <dd>{formatInstant(s.last_seen_at)}</dd>
                     <dt>Ends</dt>
                     <dd>
-                      {formatInstant(s.idle_expires_at)} if idle, at the latest {formatInstant(s.expires_at)}
+                      {formatInstant(s.idle_expires_at)} (<TimeLeft value={s.idle_expires_at} />) if idle, at the latest {formatInstant(s.expires_at)} (<TimeLeft value={s.expires_at} />)
                     </dd>
                   </dl>
                 </div>

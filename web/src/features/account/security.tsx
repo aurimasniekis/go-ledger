@@ -5,6 +5,7 @@ import { ApiError, apiFetch, splitErrors } from '@/lib/api'
 import { api, useSession } from '@/lib/auth'
 import type { OIDCLinkStatus, RecoveryCodes, TOTPEnrollment, TwoFactorStatus } from '@/lib/types'
 import { navigation, oidcErrorMessage } from '@/lib/oidc'
+import { TimeLeft } from '@/components/relative-time'
 import { formatInstant } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -322,7 +323,7 @@ function Enrollment({
           </dd>
         </div>
       </dl>
-      <p className="text-xs text-muted-foreground">Confirm before {formatInstant(enrol.expires_at)}.</p>
+      <p className="text-xs text-muted-foreground">Confirm before {formatInstant(enrol.expires_at)} (<TimeLeft value={enrol.expires_at} />).</p>
       <FormError message={codeError || factorError ? undefined : form} />
       <Field label={replacing ? 'Code from your new authenticator' : 'Code from your authenticator'} name="code" error={codeError}>
         {(p) => (

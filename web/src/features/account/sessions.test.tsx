@@ -13,6 +13,16 @@ const A = '01JD3Y4C8V9M2Q7W5R6T0XZB01'
 const B = '01JD3Y4C8V9M2Q7W5R6T0XZB02'
 
 describe('sessions', () => {
+  it('shows when a session ends in UTC with the time left beside it', async () => {
+    const idle = new Date(Date.now() + 30.5 * 60_000).toISOString()
+    const latest = new Date(Date.now() + 5 * 3_600_000 + 60_000).toISOString()
+    installApi({ ...signedIn(), 'GET /api/v1/auth/sessions': ok({ items: [sess({ id: A, current: true, idle_expires_at: idle, expires_at: latest })] }) })
+    renderApp('/account/sessions')
+    const ends = (await screen.findByText('Ends')).nextElementSibling!
+    expect(ends).toHaveTextContent(/ if idle, at the latest /)
+    expect([...ends.querySelectorAll('time [aria-hidden]')].map((n) => n.textContent)).toEqual(['in 30 min', 'in 5 h'])
+  })
+
   it('lists sessions, marks the current one and ends another after confirmation', async () => {
     const user = userEvent.setup()
     let ended = false
