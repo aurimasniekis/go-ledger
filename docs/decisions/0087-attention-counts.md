@@ -13,10 +13,10 @@ The home screen, the navigation badges and the match queue need to say how many 
    - `suggestions_pending` and `alerts_open` per kind (decisions:read);
    - `connections` (connections:read): `needs_action` (status reconnect_required or failed) and `consent_expiring`;
    - `unmatched_outgoing` (connections:read and commitments:read): booked, still reported, not superseded outgoing transactions of the last 30 days with no open match. It is a count of bank facts to look at, never a claim that a payment is missing;
-   - `overdue` (commitments:read): per currency, never summed, taken from the outlook builder (no balances, no conversion), so it equals `/outlook`.
+   - `overdue` (commitments:read): one line per currency that has a commitment still due, never summed, taken from the outlook builder (no balances, no conversion). Each line equals that currency's line of `/outlook`. A currency that only has a balance has no line here, because attention builds without balances; `/outlook` still lists it.
 2. **Access.** The route needs at least one of the three read grants (`x-ledger-access: commitments:read|decisions:read|connections:read`) rather than "authenticated": a principal with none of them has nothing to see, and it lets the MCP tool declare the same any-of list that the grant-parity test compares. The MCP tool `get_attention` has the same any-of grants and the same per-member redaction.
 3. **Filters.** `GET /payment-matches?needs_review=true|false` is a SQL predicate over the match and its transaction (`matches.NeedsReviewSQL`), so keyset pages stay full. A table test runs every branch through `Match.NeedsReview()` and through the SQL and requires the same sets. `GET /transactions?direction=in|out` filters by the sign of the source amount (zero counts as in); cursors are bound to it like any filter.
-4. **Cost.** One query per member, no per-row work. No index was added: the match counts scan `payment_matches`, which is small for one person; revisit if a profile shows otherwise.
+4. **Cost.** One query per member, except `overdue`: every `/attention` call runs a full outlook Build, the same work as `GET /outlook`, which materialises occurrences. So the GET writes, and it costs what `/outlook` costs. No index was added: the match counts scan `payment_matches`, which is small for one person; revisit if a profile shows otherwise.
 5. No migration, no Terraform change (read-only, nothing configurable).
 
 ## Consequences
