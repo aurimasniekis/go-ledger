@@ -113,6 +113,18 @@ func (f *apiFixture) outlook(t *testing.T, query string, hdr map[string]string) 
 	return o, rec.Body.String()
 }
 
+// countPurpose makes accounts of purpose count toward the balance
+// (ADR-0093). The fake bank reports no account type, so its accounts have the
+// purpose other, which does not count by default; tests about other parts of
+// the outlook count it so every imported balance is in Balance.
+func (f *apiFixture) countPurpose(t *testing.T, purpose string) {
+	t.Helper()
+	rec := f.do("PUT", "/api/v1/bank-account-purposes/"+purpose, `{"counts_toward_balance":true}`, map[string]string{"X-Test-User": f.ids["alice"]})
+	if rec.Code != 200 {
+		t.Fatalf("count %s: %d %s", purpose, rec.Code, rec.Body.String())
+	}
+}
+
 // currenciesOf renders the per-currency lines for comparison.
 func currenciesOf(o outlookResponse) string {
 	var b strings.Builder
@@ -140,6 +152,7 @@ func TestOutlookAPI(t *testing.T) {
 	f.createCommitment(t, `{"name":"Phone","kind":"subscription","amount":{"amount":"25.00","currency":"GBP"},"schedule":{"version":1,"frequency":"monthly","interval":1,"day":20},"start_date":"2026-11-01"}`)
 	b := importFakeBank(t, f) // refreshed 2026-11-01 09:00 UTC
 	f.now = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	f.countPurpose(t, "other")
 
 	o, _ := f.outlook(t, "?currency=EUR", admin)
 	if !strings.Contains(o.Notice, "Outlook against recorded commitments") || strings.Contains(strings.ToLower(o.Notice), "safe to spend") && !strings.Contains(o.Notice, "does not tell you how much money is safe to spend") {

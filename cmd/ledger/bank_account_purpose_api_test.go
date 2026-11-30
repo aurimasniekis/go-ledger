@@ -195,7 +195,7 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 	if rec := f.do("PUT", "/api/v1/bank-account-purposes/savings", `{"counts_toward_balance":false,"version":4}`, admin); rec.Code != 409 || !strings.Contains(rec.Body.String(), `"counts_toward_balance":true`) {
 		t.Errorf("counting stale replace: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := f.do("PUT", "/api/v1/bank-account-purposes/loan", `{"counts_toward_balance":true,"version":1}`, admin); rec.Code != 404 {
+	if rec := f.do("PUT", "/api/v1/bank-account-purposes/investment", `{"counts_toward_balance":true,"version":1}`, admin); rec.Code != 404 {
 		t.Errorf("counting version without a setting: %d", rec.Code)
 	}
 	if rec := f.do("PUT", "/api/v1/bank-account-purposes/savings", `{"counts_toward_balance":true,"version":1}`, admin); rec.Code != 200 || countAudit(t, f, "account_purpose.counting_set") != 1 {

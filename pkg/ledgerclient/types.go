@@ -910,6 +910,8 @@ type Outlook struct {
 		Shown             bool   `json:"shown"`
 		Note              string `json:"note"`
 		StaleAfterSeconds *int64 `json:"stale_after_seconds"`
+		// CountedPurposes are the purposes whose accounts are in each balance.
+		CountedPurposes []string `json:"counted_purposes"`
 	} `json:"balances"`
 	Accounts       []OutlookAccount  `json:"accounts"`
 	Converted      *OutlookConverted `json:"converted"`
@@ -955,6 +957,24 @@ type OutlookCurrency struct {
 		Count  int   `json:"count"`
 		Amount Money `json:"amount"`
 	} `json:"payments_after_balance"`
+	// ByPurpose groups the usable balances by account purpose (ADR-0093): the
+	// groups with CountsTowardBalance add up to Balance; the others, owed
+	// included, are never in it.
+	ByPurpose []OutlookPurposeGroup `json:"by_purpose"`
+}
+
+// OutlookPurposeGroup is one account purpose's balances in one currency.
+// Total keeps each bank's sign; an owed group (credit cards, loans) is not
+// flipped.
+type OutlookPurposeGroup struct {
+	Purpose                 string `json:"purpose"`
+	CountsTowardBalance     bool   `json:"counts_toward_balance"`
+	Owed                    bool   `json:"owed"`
+	Total                   Money  `json:"total"`
+	AccountCount            int    `json:"account_count"`
+	StaleAccountCount       int    `json:"stale_account_count"`
+	BalanceAsOf             string `json:"balance_as_of"`
+	OldestBalanceObtainedAt string `json:"oldest_balance_obtained_at"`
 }
 
 // OutlookAccount is a bank account the outlook counts or shows.
@@ -964,7 +984,11 @@ type OutlookAccount struct {
 	Name         string `json:"name"`
 	Institution  string `json:"institution"`
 	Currency     string `json:"currency"`
-	Balances     []struct {
+	// Purpose and PurposeSource are the account's effective purpose and whose
+	// word it is (provider, user or not_read).
+	Purpose       string `json:"purpose"`
+	PurposeSource string `json:"purpose_source"`
+	Balances      []struct {
 		Type          string  `json:"type"`
 		ProviderType  string  `json:"provider_type"`
 		Amount        Money   `json:"amount"`

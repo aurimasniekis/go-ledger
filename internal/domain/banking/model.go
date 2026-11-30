@@ -221,6 +221,11 @@ func (p AccountPurpose) Valid() bool {
 	return slices.Contains(AccountPurposes(), p)
 }
 
+// Owed reports whether accounts of the purpose hold money owed (credit cards
+// and loans, decision C-UI-ACCOUNT-PURPOSE): they are shown as owed and never
+// count toward the balance, whatever their counting setting says (ADR-0093).
+func (p AccountPurpose) Owed() bool { return p == PurposeCreditCard || p == PurposeLoan }
+
 // DefaultCountsTowardBalance is whether accounts of the purpose count toward
 // the balance until the person says otherwise: only day-to-day money does.
 func (p AccountPurpose) DefaultCountsTowardBalance() bool { return p == PurposeDayToDay }

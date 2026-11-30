@@ -7,7 +7,9 @@
 // What is still due comes from the monthly view ([monthview]), so payment
 // state is derived in one place (decision D7, ADR-0031, ADR-0034, ADR-0042);
 // this package only adds the months up. Balances come from stored bank facts
-// with each account's freshness ([banking.AccountFreshness]). Every figure is
+// with each account's freshness ([banking.AccountFreshness]); only accounts
+// whose purpose counts toward the balance are in it, and every usable balance
+// is also grouped by purpose (ADR-0093). Every figure is
 // exact decimal arithmetic in Go; amounts in different currencies are never
 // combined except through a conversion whose rate is reported with it.
 package outlook
@@ -91,6 +93,12 @@ type CachedConverter interface {
 	ConvertCached(ctx context.Context, from money.Money, to money.Currency) (fx.Conversion, error)
 }
 
+// PurposeSettings reads the per-purpose counting settings (task B8a,
+// ADR-0089); the bank facts store implements it.
+type PurposeSettings interface {
+	PurposeSettings(ctx context.Context) ([]banking.PurposeSetting, error)
+}
+
 // Service builds outlooks. Banks and Rates may be nil: without Banks no
 // balance is known, without Rates only amounts already in the reporting
 // currency can be converted (every other currency is excluded and flagged).
@@ -98,6 +106,10 @@ type Service struct {
 	Months      Months
 	Commitments Commitments
 	Banks       Banks
+	// Purposes reads which account purposes count toward the balance
+	// (ADR-0093). Nil means Banks when it implements [PurposeSettings], and
+	// otherwise the defaults (only day_to_day counts).
+	Purposes PurposeSettings
 	// Buckets is needed only to build a bucket slice ([Request.Bucket]).
 	Buckets Buckets
 	Rates   Converter
@@ -201,6 +213,10 @@ type Outlook struct {
 	NotRecordedCount int
 	// Slice is set when the outlook was restricted to a bucket.
 	Slice *Slice
+	// CountedPurposes lists, in display order, the purposes whose accounts
+	// count toward Balance in this build (ADR-0093); empty when balances are
+	// not shown. Owed purposes are never in it.
+	CountedPurposes []banking.AccountPurpose
 }
 
 // CurrencyLine is the comparison for one currency. Nothing in it is
@@ -213,7 +229,9 @@ type Outlook struct {
 //     documented grace period or not (D7).
 //   - Upcoming is StillDue less Overdue.
 //   - Balance is the sum of the counted balances of accounts in this
-//     currency; nil when no account has one (or balances are not shown).
+//     currency: only accounts whose purpose counts toward the balance
+//     (ADR-0093); nil when no such account has one (or balances are not
+//     shown). Owed purposes (credit cards, loans) are never in it.
 //   - BalanceLessStillDue is Balance less StillDue; nil when Balance is.
 type CurrencyLine struct {
 	Currency money.Currency
@@ -227,7 +245,7 @@ type CurrencyLine struct {
 	OverdueCount        int
 	Balance             *money.Money
 	BalanceLessStillDue *money.Money
-	// Accounts counts the accounts whose balance is counted here;
+	// Accounts counts the accounts whose balance is counted in Balance;
 	// StaleAccounts those of them whose data is not fresh.
 	Accounts      int
 	StaleAccounts int
@@ -249,6 +267,38 @@ type CurrencyLine struct {
 	// reflect. It is a caveat only and is never netted into Balance. Nil when
 	// no balance is counted.
 	PaymentsAfterBalance *PaymentsAfter
+	// ByPurpose has one group per account purpose with a usable balance in
+	// this currency, in display order ([banking.AccountPurposes]); empty when
+	// balances are not shown. The groups that count toward the balance add up
+	// to Balance exactly; the others are shown beside it, never in it.
+	ByPurpose []PurposeGroup
+}
+
+// PurposeGroup is the balances of one currency held in accounts of one
+// purpose (ADR-0093). Only accounts whose balance is usable are in it (not
+// an account that the bank no longer reports, that has no balance, or only a
+// balance type of unknown meaning).
+//
+// Total is the sum of the balances as each bank reported them, sign
+// included: for an owed purpose (a credit card or a loan) Ledger does not
+// flip or reinterpret the sign, so whether a figure means money owed or a
+// credit follows the bank's own convention, which is not verified.
+type PurposeGroup struct {
+	Purpose banking.AccountPurpose
+	// CountsTowardBalance is whether this group is part of Balance.
+	CountsTowardBalance bool
+	// Owed marks credit cards and loans: never part of Balance.
+	Owed  bool
+	Total money.Money
+	// Accounts counts the accounts in Total; StaleAccounts those of them whose
+	// data is not fresh.
+	Accounts      int
+	StaleAccounts int
+	// BalanceAsOf is the oldest bank date among the group's balances (its
+	// reference date, or the date it was obtained in the reporting zone);
+	// OldestBalanceAt the earliest time one of them was obtained.
+	BalanceAsOf     calendar.Date
+	OldestBalanceAt time.Time
 }
 
 // PlannedFigures are the planned outflows of one currency over the window,
@@ -327,6 +377,13 @@ const (
 	// NotCountedOtherType: the only balances reported are of a type whose
 	// meaning is unknown ([banking.BalanceOther]).
 	NotCountedOtherType NotCounted = "unsupported_balance_type"
+	// NotCountedPurpose: the account's purpose does not count toward the
+	// balance (its counting setting, ADR-0093). Its balance is in its
+	// purpose group ([CurrencyLine.ByPurpose]).
+	NotCountedPurpose NotCounted = "purpose_not_counted"
+	// NotCountedOwed: a credit card or a loan, never counted toward the
+	// balance; its balance is in its purpose group as owed.
+	NotCountedOwed NotCounted = "owed"
 )
 
 // Account is one bank account with the balances the outlook counts (one per
@@ -338,11 +395,15 @@ type Account struct {
 	Institution  string
 	Currency     money.Currency
 	// Purpose is the account's effective purpose (the person's choice, else the
-	// default). It is shown only: no total depends on it.
-	Purpose   banking.AccountPurpose
-	Balances  []Balance
-	Freshness banking.Freshness
-	// NotCounted is empty when Balances are counted.
+	// default) and PurposeSource where it comes from. Whether the account
+	// counts toward Balance depends on it (ADR-0093).
+	Purpose       banking.AccountPurpose
+	PurposeSource banking.PurposeSource
+	Balances      []Balance
+	Freshness     banking.Freshness
+	// NotCounted is empty when Balances are counted in Balance. With
+	// [NotCountedPurpose] or [NotCountedOwed] they are still in the
+	// account's purpose group; with any other reason they are in no total.
 	NotCounted NotCounted
 }
 
@@ -473,6 +534,8 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 	}
 
 	lines := map[money.Currency]*CurrencyLine{}
+	// The purpose groups of each currency (ADR-0093).
+	groups := map[money.Currency]map[banking.AccountPurpose]*PurposeGroup{}
 	// Payment evidence of the window, per currency, for the caveat about
 	// payments dated after a balance.
 	type paid struct {
@@ -588,17 +651,72 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 		if err != nil {
 			return Outlook{}, err
 		}
-		out.BalancesShown, out.Accounts = true, accounts
+		counting, err := s.counting(ctx)
+		if err != nil {
+			return Outlook{}, err
+		}
+		out.BalancesShown = true
 		out.BankStaleAfter = stale
 		if out.BankStaleAfter <= 0 {
 			out.BankStaleAfter = banking.DefaultStaleAfter
 		}
-		for _, a := range accounts {
+		out.CountedPurposes = []banking.AccountPurpose{}
+		for _, p := range banking.AccountPurposes() {
+			if counting[p] {
+				out.CountedPurposes = append(out.CountedPurposes, p)
+			}
+		}
+		for i := range accounts {
+			a := &accounts[i]
+			// An account without a usable balance is in no total at all.
 			if a.NotCounted != "" {
 				continue
 			}
+			inBalance := false
+			switch {
+			case a.Purpose.Owed():
+				a.NotCounted = NotCountedOwed
+			case !counting[a.Purpose]:
+				a.NotCounted = NotCountedPurpose
+			default:
+				inBalance = true
+			}
 			for _, b := range a.Balances {
-				l := line(b.Amount.Currency(), b.Amount.Amount().Scale())
+				cur := b.Amount.Currency()
+				l := line(cur, b.Amount.Amount().Scale())
+				asOf := b.ReferenceDate
+				if asOf.IsZero() {
+					obtained, zerr := s.zone().DateOf(b.ObtainedAt)
+					if zerr != nil {
+						return Outlook{}, fmt.Errorf("outlook: balance date: %w", zerr)
+					}
+					asOf = obtained
+				}
+				// Every usable balance is in its purpose group.
+				if groups[cur] == nil {
+					groups[cur] = map[banking.AccountPurpose]*PurposeGroup{}
+				}
+				g := groups[cur][a.Purpose]
+				if g == nil {
+					g = &PurposeGroup{Purpose: a.Purpose, CountsTowardBalance: inBalance, Owed: a.Purpose.Owed(), Total: b.Amount, BalanceAsOf: asOf, OldestBalanceAt: b.ObtainedAt}
+					groups[cur][a.Purpose] = g
+				} else {
+					// Same currency: Add cannot fail.
+					g.Total, _ = g.Total.Add(b.Amount)
+					if asOf.Before(g.BalanceAsOf) {
+						g.BalanceAsOf = asOf
+					}
+					if b.ObtainedAt.Before(g.OldestBalanceAt) {
+						g.OldestBalanceAt = b.ObtainedAt
+					}
+				}
+				g.Accounts++
+				if a.Freshness.Stale {
+					g.StaleAccounts++
+				}
+				if !inBalance {
+					continue
+				}
 				if l.Balance == nil {
 					v := b.Amount
 					l.Balance = &v
@@ -610,14 +728,6 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 				if a.Freshness.Stale {
 					l.StaleAccounts++
 				}
-				asOf := b.ReferenceDate
-				if asOf.IsZero() {
-					obtained, zerr := s.zone().DateOf(b.ObtainedAt)
-					if zerr != nil {
-						return Outlook{}, fmt.Errorf("outlook: balance date: %w", zerr)
-					}
-					asOf = obtained
-				}
 				if l.BalanceAsOf.IsZero() || asOf.Before(l.BalanceAsOf) {
 					l.BalanceAsOf = asOf
 				}
@@ -627,6 +737,7 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 				}
 			}
 		}
+		out.Accounts = accounts
 	}
 
 	codes := make([]money.Currency, 0, len(lines))
@@ -637,6 +748,12 @@ func (s Service) Build(ctx context.Context, r Request) (Outlook, error) {
 	for _, c := range codes {
 		l := lines[c]
 		l.Upcoming, _ = l.StillDue.Sub(l.Overdue)
+		l.ByPurpose = []PurposeGroup{}
+		for _, p := range banking.AccountPurposes() {
+			if g := groups[c][p]; g != nil {
+				l.ByPurpose = append(l.ByPurpose, *g)
+			}
+		}
 		if l.Balance != nil {
 			d, _ := l.Balance.Sub(l.StillDue)
 			l.BalanceLessStillDue = &d
@@ -744,7 +861,7 @@ func (s Service) accounts(ctx context.Context, only map[banking.AccountID]struct
 				return nil, fmt.Errorf("outlook: reading refresh state: %w", err)
 			}
 			a := Account{ID: sa.ID, ConnectionID: c.ID, Name: sa.Name, Institution: c.Institution.Name, Currency: sa.Currency, Purpose: sa.EffectivePurpose(),
-				Balances: Latest(bals), Freshness: banking.AccountFreshness(c.Status, sync, at, staleAfter)}
+				PurposeSource: sa.PurposeSource(), Balances: Latest(bals), Freshness: banking.AccountFreshness(c.Status, sync, at, staleAfter)}
 			switch {
 			case !sa.NoLongerReportedAt.IsZero():
 				a.NotCounted = NotCountedNoLongerReported
@@ -847,6 +964,12 @@ func (s Service) convert(ctx context.Context, to money.Currency, lines []Currenc
 		defer cancel()
 	}
 	for _, l := range lines {
+		// A line that is there only for its purpose groups (balances that do
+		// not count, and nothing due) has nothing to convert: it must not
+		// need a rate, nor make the aggregate incomplete.
+		if l.Balance == nil && len(l.ByPurpose) > 0 && l.StillDue.Sign() == 0 && l.Overdue.Sign() == 0 && l.Planned.Total.Sign() == 0 {
+			continue
+		}
 		figures := []money.Money{l.StillDue, l.Overdue, l.Planned.Total}
 		if balances && l.Balance != nil {
 			figures = append(figures, *l.Balance)
@@ -954,6 +1077,37 @@ func (s Service) conversion(ctx context.Context, from money.Money, to money.Curr
 	}
 	c.Status, c.Reason = fx.StatusMissing, fx.ReasonNoProvider
 	return c, nil
+}
+
+// counting says, for every purpose, whether its accounts count toward the
+// balance in this build: the stored settings (or each purpose's default), and
+// never an owed purpose, whatever its setting (ADR-0093).
+func (s Service) counting(ctx context.Context) (map[banking.AccountPurpose]bool, error) {
+	out := map[banking.AccountPurpose]bool{}
+	for _, p := range banking.AccountPurposes() {
+		out[p] = p.DefaultCountsTowardBalance()
+	}
+	src := s.Purposes
+	if src == nil {
+		src, _ = s.Banks.(PurposeSettings)
+	}
+	if src != nil {
+		list, err := src.PurposeSettings(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("outlook: reading purpose settings: %w", err)
+		}
+		for _, st := range list {
+			if st.Purpose.Valid() {
+				out[st.Purpose] = st.CountsTowardBalance
+			}
+		}
+	}
+	for p := range out {
+		if p.Owed() {
+			out[p] = false
+		}
+	}
+	return out, nil
 }
 
 // bankStaleAfter is the staleness threshold in force now.

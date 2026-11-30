@@ -231,10 +231,12 @@ func (c *Client) GetBankAccountPurpose(ctx context.Context, id string) (*Account
 }
 
 // AccountPurposeSetting says whether accounts of a purpose count toward the
-// balance (nothing reads it for a total yet). Default is true until it is set.
+// outlook's balance (ADR-0093). Default is true until it is set. Owed purposes
+// (credit_card, loan) never count.
 type AccountPurposeSetting struct {
 	Purpose             string  `json:"purpose"`
 	CountsTowardBalance bool    `json:"counts_toward_balance"`
+	Owed                bool    `json:"owed"`
 	Default             bool    `json:"default"`
 	SetAt               *string `json:"set_at"`
 	// Version is the setting's version (If-Match to replace or reset it); nil while Default.

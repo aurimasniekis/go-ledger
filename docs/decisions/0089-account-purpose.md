@@ -1,6 +1,6 @@
 # ADR-0089: Account purpose: the bank's code, and the person's choice
 
-Status: accepted. Task B8a of the UI redesign; decision C-UI-ACCOUNT-PURPOSE (the operator's answer to F9). It adds facts, a choice and a setting and changes no total; the outlook and the balance still count what they counted before (task B8b changes that).
+Status: accepted. Task B8a of the UI redesign; decision C-UI-ACCOUNT-PURPOSE (the operator's answer to F9). It adds facts, a choice and a setting and changes no total; the outlook and the balance still count what they counted before (task B8b changes that). Point 5 and the first item of "Not done here" are superseded by [ADR-0093](0093-outlook-balance-by-purpose.md): the outlook's balance now counts by purpose.
 
 ## Context
 

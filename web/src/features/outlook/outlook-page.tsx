@@ -79,6 +79,8 @@ const NOT_COUNTED: Record<NonNullable<OutlookAccount['not_counted_reason']>, str
   no_balance: 'Not counted: the bank has reported no balance for this account.',
   no_longer_reported: 'Not counted: the bank no longer reports this account.',
   unsupported_balance_type: 'Not counted: the bank reports only a balance type Ledger cannot interpret.',
+  purpose_not_counted: "Not counted: this account's purpose does not count toward the balance.",
+  owed: 'Not counted: a credit card or loan is money owed and is never added to the balance.',
 }
 
 const EXCLUDED_REASON: Record<string, string> = {

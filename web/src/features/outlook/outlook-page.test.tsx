@@ -180,6 +180,19 @@ describe('Outlook page', () => {
     expect(within(screen.getByTestId('account-a3')).getByText(/Not counted: the bank has reported no balance/)).toBeInTheDocument()
   })
 
+  it('says why a savings account or a card is not in the balance (ADR-0093)', async () => {
+    const base = outlook()
+    const [main, pounds] = base.accounts as [OutlookAccount, OutlookAccount]
+    responder = () => ({ status: 200, json: outlook({ accounts: [
+      main,
+      { ...pounds, id: 'a4', purpose: 'savings', purpose_source: 'user', counted: false, not_counted_reason: 'purpose_not_counted' },
+      { ...pounds, id: 'a5', purpose: 'credit_card', purpose_source: 'provider', counted: false, not_counted_reason: 'owed' },
+    ] }) })
+    renderApp('/outlook')
+    expect(within(await screen.findByTestId('account-a4')).getByText(/Not counted: this account's purpose does not count toward the balance/)).toBeInTheDocument()
+    expect(within(screen.getByTestId('account-a5')).getByText(/money owed and is never added to the balance/)).toBeInTheDocument()
+  })
+
   it('says balances are not shown without the grant', async () => {
     responder = () => ({ status: 200, json: outlook({ balances: { shown: false, note: 'Bank balances are not shown: they need the connections:read grant.', stale_after_seconds: null }, accounts: [], converted: null,
       currencies: outlook().currencies.map((l) => ({ ...l, balance: null, balance_less_still_due: null, account_count: 0, stale_account_count: 0, oldest_balance_obtained_at: null, balance_as_of: null, payments_after_balance: null })) }) })

@@ -283,6 +283,29 @@ func TestPurposeCountingSettings(t *testing.T) {
 	if err := e.facts.SetPurposeCounting(e.ctx, purposeActor, "bogus", true, e.clock.now, 0); err == nil {
 		t.Error("an invalid purpose was accepted")
 	}
+	// Owed purposes never count: turning one on is refused (ADR-0093).
+	for _, p := range []banking.AccountPurpose{banking.PurposeCreditCard, banking.PurposeLoan} {
+		if err := e.facts.SetPurposeCounting(e.ctx, purposeActor, p, true, e.clock.now, 0); err == nil {
+			t.Errorf("%s was set to count", p)
+		}
+	}
+	// The default value while a purpose has the default stores nothing.
+	if err := e.facts.SetPurposeCounting(e.ctx, purposeActor, banking.PurposeEmergencyFund, false, e.clock.now, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.facts.SetPurposeCounting(e.ctx, purposeActor, banking.PurposeLoan, false, e.clock.now, 0); err != nil {
+		t.Fatal(err)
+	}
+	m = list()
+	if s := m[banking.PurposeEmergencyFund]; !s.Default || s.Version != 0 || s.CountsTowardBalance {
+		t.Errorf("emergency fund after writing its default %+v", s)
+	}
+	if s := m[banking.PurposeLoan]; !s.Default || s.Version != 0 {
+		t.Errorf("loan after writing its default %+v", s)
+	}
+	if got := e.purposeAudit(audit.AccountPurposeCountingSet); len(got) != 3 {
+		t.Errorf("audit after no-ops %v", got)
+	}
 }
 
 func conflictOf(t *testing.T, err error) *resource.VersionConflictError {

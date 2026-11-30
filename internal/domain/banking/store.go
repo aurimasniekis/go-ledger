@@ -178,7 +178,9 @@ type AccountPurposeStore interface {
 	// SetPurposeCounting records whether accounts of purpose count toward the
 	// balance (purpose must be valid). expected is the version of the setting it
 	// replaces, 0 while the purpose has the default. Setting the value it
-	// already has is a no-op: no audit entry, no new version.
+	// already has is a no-op: no audit entry, no new version; so is setting the
+	// default value while the purpose has the default (nothing is stored).
+	// counts true is refused for an owed purpose ([AccountPurpose.Owed]).
 	SetPurposeCounting(ctx context.Context, actor audit.Actor, purpose AccountPurpose, counts bool, at time.Time, expected int64) error
 	// ResetPurposeCounting returns the purpose to its default at version
 	// expected; [ErrNoChoice] when it already has the default.
