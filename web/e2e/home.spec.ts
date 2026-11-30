@@ -19,10 +19,12 @@ test.describe.configure({ mode: 'default' })
 
 const d = journeyDates()
 const NNBSP = String.fromCharCode(0x202f)
-/** The amount as Money shows it: the integer part grouped with narrow no-break spaces, then the code. */
+const MINUS = String.fromCharCode(0x2212)
+/** The amount as Money shows it: U+2212 for a negative, the integer part grouped with narrow no-break spaces, then the code. */
 const shown = (m: { amount: string; currency: string }) => {
-  const [int, frac] = m.amount.split('.')
-  return int!.replace(/\B(?=(\d{3})+$)/g, NNBSP) + (frac !== undefined ? '.' + frac : '') + NNBSP + m.currency
+  const negative = m.amount.startsWith('-')
+  const [int, frac] = m.amount.replace(/^-/, '').split('.')
+  return (negative ? MINUS : '') + int!.replace(/\B(?=(\d{3})+$)/g, NNBSP) + (frac !== undefined ? '.' + frac : '') + NNBSP + m.currency
 }
 
 /** The id of the imported account with this name (the simulated bank's account details). */
