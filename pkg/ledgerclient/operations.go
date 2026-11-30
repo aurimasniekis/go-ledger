@@ -30,6 +30,7 @@ var (
 	opDeleteCommit = operation{ID: "deleteCommitment", Method: http.MethodDelete, Path: "/commitments/{id}"}
 	opListOccur    = operation{ID: "listOccurrences", Method: http.MethodGet, Path: "/occurrences", Query: []string{"limit", "cursor", "category_id", "label_id", "month", "commitment_id", "include_cancelled"}}
 	opGetOccur     = operation{ID: "getOccurrence", Method: http.MethodGet, Path: "/occurrences/{id}"}
+	opGetAttention = operation{ID: "getAttention", Method: http.MethodGet, Path: "/attention"}
 	opGetOutlook   = operation{ID: "getOutlook", Method: http.MethodGet, Path: "/outlook", Query: []string{"through", "currency", "bucket"}}
 
 	opListManualPayments  = operation{ID: "listManualPayments", Method: http.MethodGet, Path: "/occurrences/{id}/manual-payments", Query: []string{"limit", "cursor"}}
@@ -39,7 +40,7 @@ var (
 	opSetOverride         = operation{ID: "setOccurrenceStatusOverride", Method: http.MethodPut, Path: "/occurrences/{id}/status-override"}
 	opUndoOverride        = operation{ID: "undoOccurrenceStatusOverride", Method: http.MethodDelete, Path: "/occurrences/{id}/status-override"}
 
-	opListMatches    = operation{ID: "listPaymentMatches", Method: http.MethodGet, Path: "/payment-matches", Query: []string{"limit", "cursor", "order", "category_id", "label_id", "transaction_id", "occurrence_id", "state", "origin"}}
+	opListMatches    = operation{ID: "listPaymentMatches", Method: http.MethodGet, Path: "/payment-matches", Query: []string{"limit", "cursor", "order", "category_id", "label_id", "transaction_id", "occurrence_id", "state", "origin", "needs_review"}}
 	opCreateMatch    = operation{ID: "createPaymentMatch", Method: http.MethodPost, Path: "/payment-matches"}
 	opGetMatch       = operation{ID: "getPaymentMatch", Method: http.MethodGet, Path: "/payment-matches/{id}"}
 	opConfirmMatch   = operation{ID: "confirmPaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/confirm"}
@@ -75,7 +76,7 @@ var (
 	opListBankAccounts        = operation{ID: "listBankAccounts", Method: http.MethodGet, Path: "/bank-accounts", Query: []string{"limit", "cursor", "connection_id", "provider", "currency", "no_longer_reported"}}
 	opGetBankAccount          = operation{ID: "getBankAccount", Method: http.MethodGet, Path: "/bank-accounts/{id}"}
 	opListBankAccountBalances = operation{ID: "listBankAccountBalances", Method: http.MethodGet, Path: "/bank-accounts/{id}/balances", Query: []string{"limit", "cursor", "order", "type", "obtained_at[gte]", "obtained_at[lt]"}}
-	opListTransactions        = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "match_state"}}
+	opListTransactions        = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state"}}
 	opGetTransaction          = operation{ID: "getTransaction", Method: http.MethodGet, Path: "/transactions/{id}"}
 	opListBankConns           = operation{ID: "listBankConnections", Method: http.MethodGet, Path: "/bank-connections", Query: []string{"limit", "cursor"}}
 	opStartBankConn           = operation{ID: "startBankConnection", Method: http.MethodPost, Path: "/bank-connections"}
@@ -185,7 +186,7 @@ var operations = []operation{
 	opGetMe, opGetGrants, opListAudit,
 	opListUsers, opCreateUser, opGetUser, opUpdateUser,
 	opListCommit, opCreateCommit, opGetCommit, opUpdateCommit, opDeleteCommit,
-	opListOccur, opGetOccur, opGetOutlook,
+	opListOccur, opGetOccur, opGetOutlook, opGetAttention,
 	opListManualPayments, opRecordManualPayment, opGetManualPayment, opDeleteManualPayment,
 	opSetOverride, opUndoOverride,
 	opListMatches, opCreateMatch, opGetMatch, opConfirmMatch, opRejectMatch, opUnmatchMatch, opCorrectMatch, opReverseMatch, opUnconfirmMatch, opReplaceMatch,

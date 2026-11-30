@@ -407,6 +407,26 @@ The monthly view: every occurrence of the month with its payment state, and exac
 
 </details>
 
+### `get_attention`
+
+Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested) and open matches whose bank transaction can no longer back them (matches.needs_review), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.
+
+- Kind: read
+- Operation: `GET /api/v1/attention`
+- Grant: `commitments:read` or `decisions:read` or `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
 ### `get_outlook`
 
 Compare bank balances with the commitments Ledger has recorded as still due, per currency (never summed across currencies), with an optional secondary total converted into one reporting currency only where an acceptable rate exists (excluded currencies are listed with the reason). It is an outlook against recorded commitments: not a forecast and never a statement of money that is safe to spend. Balances and each account's data freshness need the connections:read grant too; without it only commitments are compared. With bucket the outlook is a slice: only the commitments and accounts in that bucket are counted, the slice member says so, and a balance is still the whole balance of an account in the bucket because a bucket allocates no money. Slicing needs the organisation:read grant too.
@@ -1036,6 +1056,10 @@ List links between bank transactions and commitment occurrences, one page at a t
       "maximum": 200,
       "minimum": 1,
       "type": "integer"
+    },
+    "needs_review": {
+      "description": "true lists open (suggested or confirmed) matches whose bank transaction can no longer back them (no longer reported, superseded, or neither booked nor pending); false lists the others. A fresh suggestion is not one of them.",
+      "type": "boolean"
     },
     "occurrence_id": {
       "description": "Only matches of these occurrences.",
@@ -2644,6 +2668,14 @@ List imported bank transactions, newest first by date (booking date, else value 
       "description": "Only transactions placed on or before this date (YYYY-MM-DD).",
       "format": "date",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "direction": {
+      "description": "in lists incoming transactions (source amount zero or more), out outgoing ones (negative source amount).",
+      "enum": [
+        "in",
+        "out"
+      ],
       "type": "string"
     },
     "limit": {
