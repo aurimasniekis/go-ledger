@@ -726,7 +726,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 	}
 	banks := parts.facts
 	if banks == nil {
-		banks = bankfacts.New(parts.db, nil)
+		banks = bankfacts.New(parts.db, nil).WithAudit(al)
 	}
 	httpapi.RegisterAPI(srv, httpapi.Deps{
 		Users:               parts.users,

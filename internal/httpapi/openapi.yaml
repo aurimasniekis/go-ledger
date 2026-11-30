@@ -3531,8 +3531,10 @@ paths:
         bank reported with when Ledger obtained it. A balance is absent, never
         zero, when the bank reported none. A stale, failed or disconnected account
         keeps its last stored data and says so in freshness.state. Filters:
-        connection_id, provider, currency and no_longer_reported (repeat connection_id,
-        provider or currency for any of several values). Only the last four
+        connection_id, provider, currency, purpose and no_longer_reported (repeat connection_id,
+        provider, currency or purpose for any of several values). provider_account_type is
+        the bank's own account-type code (null when the bank reported none or a value that is not a plain code); purpose is the effective purpose and
+        default_purpose what the code defaults to (see AccountPurpose). Only the last four
         characters of an account number are returned (identifier_hint); provider
         handles, session references and full account numbers never are.
       tags: [bank-data]
@@ -3551,6 +3553,11 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/Currency"
+        - name: purpose
+          in: query
+          description: Only accounts of this effective purpose (repeat for any of several).
+          schema:
+            $ref: "#/components/schemas/AccountPurpose"
         - name: no_longer_reported
           in: query
           description: true for accounts the provider stopped returning, false for the others.
@@ -3592,6 +3599,193 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BankAccountEntry"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-accounts/{id}/purpose:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getBankAccountPurpose
+      x-ledger-access: connections:read
+      summary: Get an account's purpose
+      description: |
+        The effective purpose, whose word it is (purpose_source: user, provider or
+        not_read), the default and the bank's code. While the person has a choice
+        its version is in version and the ETag; version is null and there is no
+        ETag without one.
+      tags: [bank-data]
+      responses:
+        "200":
+          description: The account's purpose.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPurposeDetail"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setBankAccountPurpose
+      x-ledger-access: connections:write
+      summary: Set an account's purpose
+      description: |
+        Records the person's word for what the account is for (task B8a). It is
+        kept apart from the bank's fact: provider_account_type is never changed,
+        an import never touches the choice, and it follows the account across a
+        reconnect. A first choice needs no version; replacing one needs its
+        version in If-Match or the body (428 without, 409 version_conflict with
+        the current account when stale, 404 when a version is given and there is
+        no choice). Setting the purpose the account already has is a no-op: no
+        audit entry and no new version. Otherwise the version increases and the
+        change is audited (bank_account.purpose_set, with the new and previous
+        purpose). It needs connections:write. It changes no total. Returns the
+        account, with purpose_version and the ETag.
+      tags: [bank-data]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [purpose]
+              properties:
+                purpose:
+                  $ref: "#/components/schemas/AccountPurpose"
+                version:
+                  $ref: "#/components/schemas/Version"
+      responses:
+        "200":
+          description: The account with its effective purpose (purpose_source user).
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankAccountEntry"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetBankAccountPurpose
+      x-ledger-access: connections:write
+      summary: Fall back to the default purpose
+      description: |
+        Removes the person's choice, so the purpose is the default again (the
+        bank's account-type code gives it; day_to_day while the type is not read
+        yet). Requires the choice's version in If-Match (428 without, 409 when
+        stale); 404 when the account has no choice. Audited as
+        bank_account.purpose_reset. Returns the account.
+      tags: [bank-data]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The account with the default purpose (purpose_source provider or not_read).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankAccountEntry"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-account-purposes:
+    get:
+      operationId: listBankAccountPurposes
+      x-ledger-access: connections:read
+      summary: List the account purposes and their counting settings
+      description: Every purpose in display order with whether its accounts count toward the balance (only day_to_day by default), its version while the person has set it, and whether it is the default. The setting is stored and exposed only; no balance or outlook total reads it yet.
+      tags: [bank-data]
+      responses:
+        "200":
+          description: The purposes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AccountPurposeSetting"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-account-purposes/{purpose}:
+    parameters:
+      - name: purpose
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/AccountPurpose"
+    put:
+      operationId: setBankAccountPurposeCounting
+      x-ledger-access: settings:write
+      summary: Set whether a purpose counts toward the balance
+      description: |
+        Needs settings:write (a setting of the instance, not a per-account
+        choice). A first setting needs no version; replacing one needs its
+        version in If-Match or the body (428 without, 409 version_conflict with
+        the current setting when stale, 404 when a version is given and the
+        purpose has the default). Setting the value it already has is a no-op: no
+        audit entry and no new version. Otherwise the version increases and the
+        change is audited (account_purpose.counting_set, the new and previous
+        value). It changes no total yet.
+      tags: [bank-data]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [counts_toward_balance]
+              properties:
+                counts_toward_balance:
+                  type: boolean
+                version:
+                  $ref: "#/components/schemas/Version"
+      responses:
+        "200":
+          description: The purpose with its setting.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPurposeSetting"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetBankAccountPurposeCounting
+      x-ledger-access: settings:write
+      summary: Return a purpose's counting setting to its default
+      description: |
+        Removes the person's setting, so the purpose counts as its default
+        again (only day_to_day). Requires the setting's version in If-Match (428
+        without, 409 when stale); 404 when the purpose already has the default.
+        Audited as account_purpose.counting_reset. Returns the purpose with its
+        default setting.
+      tags: [bank-data]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The purpose with its default setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPurposeSetting"
         default:
           $ref: "#/components/responses/Error"
   /bank-accounts/{id}/balances:
@@ -8555,7 +8749,7 @@ components:
       type: object
       description: A bank account, the balances the outlook counts for it (one per currency) and its data freshness.
       additionalProperties: false
-      required: [id, connection_id, name, institution, currency, balances, counted, not_counted_reason, freshness]
+      required: [id, connection_id, name, institution, currency, purpose, balances, counted, not_counted_reason, freshness]
       properties:
         id:
           $ref: "#/components/schemas/ID"
@@ -8567,6 +8761,9 @@ components:
           type: string
         currency:
           $ref: "#/components/schemas/Currency"
+        purpose:
+          description: "The effective account purpose. Shown only; it does not change which balances are counted yet."
+          $ref: "#/components/schemas/AccountPurpose"
         balances:
           type: array
           items:
@@ -10974,7 +11171,7 @@ components:
           description: A note about the last refresh, such as transactions_rejected.
     BankAccount:
       type: object
-      required: [id, name, product, currency, identifier_hint, no_longer_reported, transactions_through, freshness, balances]
+      required: [id, name, product, currency, identifier_hint, provider_account_type, purpose, purpose_source, default_purpose, purpose_version, no_longer_reported, transactions_through, freshness, balances]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         name: {type: string}
@@ -10983,6 +11180,13 @@ components:
         identifier_hint:
           type: [string, "null"]
           description: The last four characters of the account number; never the whole number.
+        provider_account_type:
+          type: [string, "null"]
+          description: The bank's own account-type code as reported (for Enable Banking, cash_account_type, an ISO 20022 code such as CACC); null when the bank reported none. A bank fact, never changed by a correction.
+        purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        purpose_source: {$ref: "#/components/schemas/AccountPurposeSource"}
+        default_purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        purpose_version: {type: [integer, "null"], description: The version of the person's purpose choice (If-Match to replace or reset it); null while there is none.}
         no_longer_reported: {type: boolean}
         transactions_through: {type: [string, "null"], format: date}
         freshness: {$ref: "#/components/schemas/BankFreshness"}
@@ -11436,10 +11640,53 @@ components:
       type: string
       enum: [confirmed, suggested, unmatched]
       description: Derived from the transaction's payment matches. confirmed when any is confirmed, else suggested when any is suggested, else unmatched (rejected and reversed matches do not count).
+    AccountPurpose:
+      type: string
+      enum: [day_to_day, savings, emergency_fund, credit_card, loan, investment, other]
+      description: |
+        What an account is for, in the person's words, for grouping and display.
+        It is the person's choice when purpose_source is user, else the default the
+        provider's account-type code maps to. Of those codes only CACC (day_to_day)
+        and SVGS (savings) are verified against fixtures; CARD (credit_card) and
+        LOAN (loan) are ISO 20022 codes kept but not verified; every other code, and
+        a missing one, defaults to other. By itself it changes no total.
+    AccountPurposeSource:
+      type: string
+      enum: [provider, user, not_read]
+      description: |
+        Whose word the purpose is. provider means the default from the bank's
+        code; user is a choice kept apart from the bank's fact
+        (provider_account_type), which an import never changes. not_read means the
+        bank's account type has never been read for the account (it existed before
+        Ledger stored the type and has not been imported successfully since): the
+        purpose is the default day_to_day, so the account keeps counting in the
+        balance as before, and it switches to the provider default after the next
+        successful import. Show it as "type not read yet".
+    AccountPurposeDetail:
+      type: object
+      description: An account's purpose with where it comes from.
+      required: [account_id, purpose, purpose_source, default_purpose, provider_account_type]
+      properties:
+        account_id: {$ref: "#/components/schemas/ID"}
+        purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        purpose_source: {$ref: "#/components/schemas/AccountPurposeSource"}
+        default_purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        provider_account_type: {type: [string, "null"], description: The bank's own account-type code as reported.}
+        version: {type: [integer, "null"], description: The version of the person's choice (the If-Match to replace or reset it); null without one.}
+    AccountPurposeSetting:
+      type: object
+      description: Whether accounts of a purpose count toward the balance. Nothing reads it for a total yet.
+      required: [purpose, counts_toward_balance, default, set_at, version]
+      properties:
+        purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        version: {type: [integer, "null"], description: The setting's version (the If-Match to replace or reset it); null while it is the default.}
+        counts_toward_balance: {type: boolean, description: Only day_to_day counts until the person says otherwise.}
+        default: {type: boolean, description: True while the person has not set it.}
+        set_at: {type: [string, "null"], format: date-time}
     BankAccountEntry:
       type: object
       description: An imported account with where it comes from, its freshness and its latest balances.
-      required: [id, name, product, currency, identifier_hint, no_longer_reported, transactions_through, freshness, balances, connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
+      required: [id, name, product, currency, identifier_hint, provider_account_type, purpose, purpose_source, default_purpose, purpose_version, no_longer_reported, transactions_through, freshness, balances, connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         name: {type: string}
@@ -11448,6 +11695,13 @@ components:
         identifier_hint:
           type: [string, "null"]
           description: The last four characters of the account number; never the whole number.
+        provider_account_type:
+          type: [string, "null"]
+          description: The bank's own account-type code as reported (for Enable Banking, cash_account_type, an ISO 20022 code such as CACC); null when the bank reported none. A bank fact, never changed by a correction.
+        purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        purpose_source: {$ref: "#/components/schemas/AccountPurposeSource"}
+        default_purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        purpose_version: {type: [integer, "null"], description: The version of the person's purpose choice (If-Match to replace or reset it); null while there is none.}
         no_longer_reported: {type: boolean}
         transactions_through: {type: [string, "null"], format: date}
         freshness: {$ref: "#/components/schemas/BankFreshness"}

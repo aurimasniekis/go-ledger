@@ -11,6 +11,29 @@ import (
 
 var unknownCurrency = money.MustParseCurrency("XXX")
 
+// defaultPurposes maps cash_account_type codes (ISO 20022
+// ExternalCashAccountType1Code values) to the default purpose of the account.
+// Only CACC and SVGS are verified: they are the codes the fixtures carry. CARD
+// and LOAN are ISO 20022 codes kept on the operator's decision but not verified
+// against Enable Banking documentation, which is not in the repository. Every
+// other code, and an absent one, defaults to other (SACC is settlement, never
+// savings). The raw code is stored either way, and the person sets the purpose.
+var defaultPurposes = map[string]banking.AccountPurpose{
+	"CACC": banking.PurposeDayToDay,
+	"SVGS": banking.PurposeSavings,
+	"CARD": banking.PurposeCreditCard,
+	"LOAN": banking.PurposeLoan,
+}
+
+// defaultPurpose is the default purpose of a type code: other for an unlisted
+// or absent one.
+func defaultPurpose(code string) banking.AccountPurpose {
+	if p, ok := defaultPurposes[code]; ok {
+		return p
+	}
+	return banking.PurposeOther
+}
+
 // mapAccount maps an AccountResource. ExternalID is the identification hash
 // (stable across sessions, R1 section 4), never the per-session uid. The
 // AccountResource "name" field is the account holder's name, so the account's
@@ -23,6 +46,10 @@ func mapAccount(a wireAccountResource, fallbackHash string) banking.Account {
 		Product:    strings.TrimSpace(a.Product),
 		Currency:   unknownCurrency,
 	}
+	// A code that is not 1 to 35 of A-Z and 0-9 is dropped (stored as NULL, the
+	// default purpose other): the provider's free text must never fail an import.
+	acc.TypeCode = banking.NormalizeTypeCode(a.CashAccountType)
+	acc.Purpose = defaultPurpose(acc.TypeCode)
 	if acc.ExternalID == "" {
 		acc.ExternalID = fallbackHash
 	}
