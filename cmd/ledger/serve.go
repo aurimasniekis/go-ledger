@@ -24,6 +24,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankimport"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/cashflow"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisiontasks"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
@@ -40,8 +41,10 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/reporting"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	attentionstore "github.com/aurimasniekis/go-ledger/internal/store/attention"
 	bankappsstore "github.com/aurimasniekis/go-ledger/internal/store/bankapps"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
+	cashflowstore "github.com/aurimasniekis/go-ledger/internal/store/cashflow"
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
 	deferralstore "github.com/aurimasniekis/go-ledger/internal/store/deferrals"
 	"github.com/aurimasniekis/go-ledger/internal/store/fxrates"
@@ -740,9 +743,11 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		Suggestions:         parts.suggestions,
 		SuggestionActions:   parts.suggestionTasks,
 		Alerts:              parts.alerts,
+		Attention:           attentionstore.New(parts.db),
 		Deferrals:           deferralsDep(parts.deferrals),
 		Banking:             parts.banking,
 		BankFacts:           banks,
+		CashFlow:            cashFlowDep(parts.cashFlow),
 		Matching:            matching,
 		Audit:               al,
 		Auth:                parts.auth,
@@ -771,6 +776,14 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 // deferralsDep keeps a missing deferral store a nil interface, so the API
 // leaves the plan routes out instead of calling a nil store.
 func consentsDep(s *decisions.ConsentService) httpapi.ConsentService {
+	if s == nil {
+		return nil
+	}
+	return s
+}
+
+// cashFlowDep keeps a missing cash-flow store a nil interface.
+func cashFlowDep(s *cashflowstore.Store) cashflow.Store {
 	if s == nil {
 		return nil
 	}

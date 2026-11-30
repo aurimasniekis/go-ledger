@@ -32,6 +32,19 @@ func (s TransactionMatchState) Valid() bool {
 	return s == MatchStateConfirmed || s == MatchStateSuggested || s == MatchStateUnmatched
 }
 
+// TransactionDirection is the money direction of a transaction: the sign of
+// its source amount.
+type TransactionDirection string
+
+// Transaction directions.
+const (
+	DirectionIn  TransactionDirection = "in"
+	DirectionOut TransactionDirection = "out"
+)
+
+// Valid reports whether d is a known direction.
+func (d TransactionDirection) Valid() bool { return d == DirectionIn || d == DirectionOut }
+
 // TransactionOrder is the order of a transaction list: by the date that
 // places the transaction (booking, else value, else transaction date), then
 // by ID.
@@ -53,10 +66,13 @@ type TransactionListQuery struct {
 	Statuses         []BookingStatus
 	NoLongerReported *bool
 	MatchStates      []TransactionMatchState
-	Order            TransactionOrder
-	AfterDate        calendar.Date
-	AfterID          TransactionID
-	Limit            int
+	// Direction keeps only incoming or outgoing transactions, by the sign of
+	// the source amount; empty keeps both. A zero amount is incoming.
+	Direction TransactionDirection
+	Order     TransactionOrder
+	AfterDate calendar.Date
+	AfterID   TransactionID
+	Limit     int
 }
 
 // TransactionMatchLink is a payment match that refers to a transaction: just

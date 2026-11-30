@@ -74,6 +74,20 @@ type Principal struct {
 	TokenID *string  `json:"token_id"`
 	Role    string   `json:"role"`
 	Grants  []string `json:"grants"`
+	// Username and DisplayName are the owning user's (DisplayName is nil when
+	// none is set).
+	Username    string  `json:"username"`
+	DisplayName *string `json:"display_name"`
+	// Reporting is the reporting context: the effective zone, the reporting
+	// currency (nil when none is set) and today's date in that zone.
+	Reporting Reporting `json:"reporting"`
+}
+
+// Reporting is the reporting context of GET /me.
+type Reporting struct {
+	Timezone string  `json:"timezone"`
+	Currency *string `json:"currency"`
+	Today    string  `json:"today"`
 }
 
 // GrantResource is one resource of the grant vocabulary.
@@ -193,6 +207,15 @@ type Occurrence struct {
 	// Payment is derived when read from payment evidence, dates and the
 	// manual override. Only evidence in the occurrence's currency is counted.
 	Payment PaymentState `json:"payment"`
+}
+
+// ListedOccurrence is an occurrence as the list returns it: the occurrence
+// plus its commitment's name and its active deferral plan (nil when none), so
+// a row can be shown without a second request.
+type ListedOccurrence struct {
+	Occurrence
+	CommitmentName string        `json:"commitment_name"`
+	Deferral       *DeferralPlan `json:"deferral"`
 }
 
 // PaymentState is an occurrence's derived payment state (ADR-0031). Amounts
@@ -824,6 +847,42 @@ type NewDeferralAdjustment struct {
 // DeferralUndo is the optional reason for undoing a plan.
 type DeferralUndo struct {
 	Reason *string `json:"reason,omitempty"`
+}
+
+// Attention is GET /attention (ADR-0087): exact counts of what needs the
+// person's attention. A nil member means the token lacks its grant; a zero
+// count means nothing waits.
+type Attention struct {
+	AsOf string `json:"as_of"`
+	// Matches needs commitments:read.
+	Matches *struct {
+		// Suggested are the matches awaiting a decision; NeedsReview the open
+		// matches whose bank transaction can no longer back them.
+		Suggested   int `json:"suggested"`
+		NeedsReview int `json:"needs_review"`
+	} `json:"matches"`
+	// SuggestionsPending and AlertsOpen need decisions:read.
+	SuggestionsPending *int `json:"suggestions_pending"`
+	AlertsOpen         *[]struct {
+		Kind  string `json:"kind"`
+		Count int    `json:"count"`
+	} `json:"alerts_open"`
+	// Connections needs connections:read.
+	Connections *struct {
+		NeedsAction     int `json:"needs_action"`
+		ConsentExpiring int `json:"consent_expiring"`
+	} `json:"connections"`
+	// UnmatchedOutgoing needs connections:read and commitments:read.
+	UnmatchedOutgoing *struct {
+		Count int    `json:"count"`
+		Since string `json:"since"`
+	} `json:"unmatched_outgoing"`
+	// Overdue is per currency, never summed (commitments:read).
+	Overdue *[]struct {
+		Currency string `json:"currency"`
+		Count    int    `json:"count"`
+		Amount   Money  `json:"amount"`
+	} `json:"overdue"`
 }
 
 // Outlook is the outlook against recorded commitments (ADR-0044). Every

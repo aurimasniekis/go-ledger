@@ -305,6 +305,69 @@ func TestListOrderFilterAndCursor(t *testing.T) {
 	}
 }
 
+// TestListDueDateRange: a range read materialises through the month of To and
+// returns the occurrences due within it, across months, in the same order.
+func TestListDueDateRange(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	a := f.create(t, commitments.Monthly(1, 20), "2026-01-01", "1.00")
+	b := f.create(t, commitments.Monthly(1, 5), "2026-01-01", "2.00")
+	got, err := f.occ.List(ctx, occurrences.ListFilter{From: d("2026-02-10"), To: d("2026-04-05"), Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct{ id, due string }{{a.ID, "2026-02-20"}, {b.ID, "2026-03-05"}, {a.ID, "2026-03-20"}, {b.ID, "2026-04-05"}}
+	if len(got) != len(want) {
+		t.Fatalf("range: %+v", got)
+	}
+	for i, w := range want {
+		if got[i].CommitmentID != w.id || got[i].DueDate.String() != w.due {
+			t.Errorf("item %d: %s %s, want %s %s", i, got[i].CommitmentID, got[i].DueDate, w.id, w.due)
+		}
+	}
+	rest, err := f.occ.List(ctx, occurrences.ListFilter{From: d("2026-02-10"), To: d("2026-04-05"), Limit: 2, After: got[1].ID})
+	if err != nil || len(rest) != 2 || rest[0].DueDate.String() != "2026-03-20" {
+		t.Fatalf("after cursor: %+v %v", rest, err)
+	}
+}
+
+// TestListDueDateRangeUsesMonthIndex: the range query is bounded by month, so
+// SQLite searches commitment_occurrences_month instead of scanning the table.
+func TestListDueDateRangeUsesMonthIndex(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.create(t, commitments.Monthly(1, 20), "2026-01-01", "1.00")
+	q, vals := occstore.ListQuery(occurrences.ListFilter{From: d("2026-02-10"), To: d("2026-04-05"), Limit: 10}, "")
+	var plan []string
+	err := f.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "EXPLAIN QUERY PLAN "+q, vals...)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				return err
+			}
+			plan = append(plan, detail)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(plan, "; ")
+	if !strings.Contains(got, "SEARCH o USING INDEX commitment_occurrences_month (month") {
+		t.Errorf("range query does not search the month index: %s", got)
+	}
+	if strings.Contains(got, "SCAN o") {
+		t.Errorf("range query scans the table: %s", got)
+	}
+	t.Log(got)
+}
+
 // TestFutureDatedTermsAreNotOverwritten is the regression for a future-dated
 // terms change silently overwritten by a later edit that takes effect earlier.
 // Today is 2026-03-15; the definition is monthly on day 10 at 10.00.
