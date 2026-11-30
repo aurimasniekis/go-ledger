@@ -11,29 +11,6 @@ import (
 
 var unknownCurrency = money.MustParseCurrency("XXX")
 
-// mapAccount maps an AccountResource. ExternalID is the identification hash
-// (stable across sessions, R1 section 4), never the per-session uid. The
-// AccountResource "name" field is the account holder's name, so the account's
-// display name is the PSU or bank description ("details"), else the product.
-// accountPurposes maps the cash_account_type codes seen in the repository's
-// fixtures (ISO 20022 ExternalCashAccountType1Code values) to a kind. The
-// other codes of that list (TRAN, SLRY, LLSV, CARD, LOAN and the rest) are
-// deliberately absent: no Enable Banking documentation is in the repository to
-// verify them against, so they map to other until it is imported. The raw code
-// is stored either way, so the mapping can widen later without a new import.
-var accountPurposes = map[string]banking.AccountPurpose{
-	"CACC": banking.PurposeDayToDay,
-	"SVGS": banking.PurposeSavings,
-}
-
-// accountKind is the kind of a type code: other for an unlisted or absent one.
-func accountKind(code string) banking.AccountPurpose {
-	if k, ok := accountPurposes[code]; ok {
-		return k
-	}
-	return banking.PurposeOther
-}
-
 // defaultPurposes maps cash_account_type codes (ISO 20022
 // ExternalCashAccountType1Code values) to the default purpose of the account.
 // Only CACC and SVGS are verified: they are the codes the fixtures carry. CARD
@@ -57,6 +34,10 @@ func defaultPurpose(code string) banking.AccountPurpose {
 	return banking.PurposeOther
 }
 
+// mapAccount maps an AccountResource. ExternalID is the identification hash
+// (stable across sessions, R1 section 4), never the per-session uid. The
+// AccountResource "name" field is the account holder's name, so the account's
+// display name is the PSU or bank description ("details"), else the product.
 func mapAccount(a wireAccountResource, fallbackHash string) banking.Account {
 	acc := banking.Account{
 		ExternalID: a.IdentificationHash,
