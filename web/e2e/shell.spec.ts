@@ -19,7 +19,7 @@ test('the theme switch works by keyboard, persists, and the design page follows 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.getByLabel('Theme')).toHaveValue('dark')
   const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
-  expect(bg).toBe('rgb(1, 22, 39)')
+  expect(bg).toBe('rgb(8, 19, 31)')
 })
 
 test('reduced motion is honoured', async ({ page }) => {

@@ -28,29 +28,41 @@ const STATUS = ['paid', 'upcoming', 'overdue', 'deferred', 'stale', 'error'].map
 const ACCENT = ['accent-teal', 'accent-cyan', 'accent-violet', 'accent-warm', 'primary', 'accent']
 const WARNING = ['warning']
 const SURFACES = ['background', 'surface', 'surface-raised', 'muted']
+// Text-coloured tokens that are not statuses: links and the "changed by you" marker (B's manual violet).
+const INK = ['link', 'manual']
+// Chart fills (ProgressSplit, sparklines): graphics, so 3:1 against the card surfaces (WCAG 1.4.11).
+const CHART = ['chart-1', 'chart-2']
 
 // Text (and icon, which carries meaning) pairs: 4.5:1.
 const textPairs: [string, string][] = [
   ...['background', 'surface', 'surface-raised'].map((s): [string, string] => ['foreground', s]),
   ...SURFACES.map((s): [string, string] => ['muted-foreground', s]),
   ['foreground', 'muted'],
+  // The navigation rail sits on its own surface; its active item is a solid fill.
+  ['foreground', 'sidebar'],
+  ['muted-foreground', 'sidebar'],
+  ['sidebar-active-foreground', 'sidebar-active'],
   ['primary-foreground', 'primary'],
   ['secondary-foreground', 'secondary'],
   // Solid (strong-tier) badges: overdue and error carry their label in the strong foreground.
   ['status-strong-foreground', 'status-overdue'],
   ['status-strong-foreground', 'status-error'],
   ...ACCENT.flatMap((a) => SURFACES.map((s): [string, string] => [a, s])),
+  ...INK.flatMap((a) => SURFACES.map((s): [string, string] => [a, s])),
+  ['manual', 'manual-bg'],
   ...STATUS.flatMap((s) => [...SURFACES.map((b): [string, string] => [s, b]), [s, s + '-bg'] as [string, string]]),
   // The caution ink and its tint (security notes, root-token warnings): never a status hue.
   ...WARNING.flatMap((s) => [...SURFACES.map((b): [string, string] => [s, b]), [s, s + '-bg'] as [string, string]]),
 ]
 // Non-text pairs (WCAG 1.4.11): control boundaries and focus rings, 3:1.
-const uiPairs: [string, string][] = ['border-control', 'ring'].flatMap((t) =>
+const uiPairs: [string, string][] = ['border-control', 'ring', ...CHART].flatMap((t) =>
   SURFACES.map((s): [string, string] => [t, s]),
 )
 // Tokens that are deliberately exempt from a contrast check, with the reason.
 const exempt: Record<string, string> = {
   border: 'decorative divider; a control boundary uses border-control',
+  'chart-track': 'decorative track behind chart fills; every chart carries its values as text',
+  'manual-bg': 'tint, checked as the background of manual',
   secondary: 'fill, checked as the secondary-foreground pair',
   'primary-foreground': 'checked on primary',
   'secondary-foreground': 'checked on secondary',
@@ -98,7 +110,7 @@ describe('theme tokens meet WCAG 2.2 AA', () => {
   }
   for (const [name, t] of Object.entries(themes)) {
     it(`${name}: status tokens never equal and stay visibly distinct from accent and ring tokens`, () => {
-      const others = ['ring', 'accent-teal', 'accent-cyan', 'accent-violet', 'accent-warm', 'primary', 'accent']
+      const others = ['ring', 'accent-teal', 'accent-cyan', 'accent-violet', 'accent-warm', 'primary', 'accent', 'link', 'manual']
       for (const s of [...STATUS, ...WARNING]) {
         for (const o of others) {
           expect(t[s], `${s} must not equal ${o}`).not.toBe(t[o])
@@ -125,9 +137,8 @@ describe('theme tokens meet WCAG 2.2 AA', () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration: 0\.01ms !important/)
   })
 
-  it('keeps radii within 4-8px', () => {
-    const px = [...css.matchAll(/--radius(?:-small|-large)?: (\d+)px;/g)].map((m) => Number(m[1]))
-    expect(px.length).toBe(3)
-    for (const v of px) expect(v >= 4 && v <= 8).toBe(true)
+  it('keeps the B radius scale: 4 badges, 6 controls, 8 icon tiles, 12 inner tiles, 16 cards', () => {
+    const px = Object.fromEntries([...css.matchAll(/--radius(-[a-z]+)?: (\d+)px;/g)].map((m) => [m[1] ?? '', Number(m[2])]))
+    expect(px).toEqual({ '-small': 4, '': 6, '-large': 8, '-tile': 12, '-panel': 16 })
   })
 })
