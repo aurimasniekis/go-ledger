@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { currencyName, formatAmount, GROUP_SEPARATOR } from '@/lib/format'
+import { formatAmount, GROUP_SEPARATOR, spokenAmount } from '@/lib/format'
 
 export type MoneySize = 'hero' | 'tile' | 'stat' | 'row' | 'inline'
 
@@ -18,7 +18,7 @@ const SIZE: Record<MoneySize, { value: string; code: string }> = {
  * never parsed into a number. The sighted text is "17 473.56 EUR"; the spoken text is "17 473.56 Euro".
  *
  * - `size`: hero (the Balance), tile (stat tiles), stat (inline stats such as Paid / Upcoming), row (lists), inline (in a sentence).
- * - `signed`: show "+" before a positive amount (money in). A negative amount keeps the sign the server sent.
+ * - `signed`: show "+" before a positive amount (money in). A negative amount is shown with U+2212 and spoken as "minus".
  * - `direction`: tint incoming amounts in the paid colour, for transaction lists only. Outgoing amounts are never
  *   coloured as an error: money direction is not good or bad.
  * Amounts in different currencies are never combined here.
@@ -52,7 +52,7 @@ export function Money({
         </span>
       </span>
       <span className="sr-only">
-        {shown} {currencyName(currency)}
+        {spokenAmount(shown, currency)}
       </span>
     </span>
   )

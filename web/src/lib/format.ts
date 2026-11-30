@@ -20,6 +20,9 @@ export function formatInstantUtc(v: string | number | null | undefined): string 
 const DECIMAL = /^(-?)(\d+)(\.\d+)?$/
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
+/** The minus sign shown for a negative amount: U+2212, not the hyphen-minus. Display only: a display string is never parsed back. */
+export const MINUS_SIGN = String.fromCharCode(0x2212)
+
 /** The thousands separator: U+202F narrow no-break space, so a grouped amount never breaks inside its digits. */
 export const GROUP_SEPARATOR = String.fromCharCode(0x202f)
 
@@ -35,12 +38,22 @@ export function isIsoDate(v: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
 }
 
-/** An exact decimal string with fixed-separator digit grouping and its own decimals ("1124.19" -> "1 124.19", narrow no-break space). Not a decimal: returned as is. */
+/** An exact decimal string with fixed-separator digit grouping and its own decimals ("1124.19" -> "1 124.19", narrow no-break space); a negative gets U+2212. Not a decimal: returned as is. */
 export function formatAmount(amount: string): string {
   const m = DECIMAL.exec(amount)
   if (!m) return amount
   const grouped = m[2]!.replace(/\B(?=(\d{3})+$)/g, GROUP_SEPARATOR)
-  return `${m[1]}${grouped}${m[3] ?? ''}`
+  return `${m[1] ? MINUS_SIGN : ''}${grouped}${m[3] ?? ''}`
+}
+
+/**
+ * An amount as a screen reader should hear it ("minus 23.40 Euro"): the U+2212 glyph becomes the word, so a reader
+ * never starts the text with a symbol it may skip. Accepts a raw decimal or an already formatted amount (a leading "+" is kept).
+ */
+export function spokenAmount(amount: string, currency: string): string {
+  const shown = formatAmount(amount)
+  const text = shown.startsWith(MINUS_SIGN) ? `minus ${shown.slice(MINUS_SIGN.length)}` : shown
+  return `${text} ${currencyName(currency)}`
 }
 
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] as const
