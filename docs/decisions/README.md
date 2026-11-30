@@ -91,5 +91,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0087: Attention counts and review filters](0087-attention-counts.md)
 - [ADR-0088: Cash flow per currency and own-transfer marks](0088-cash-flow-and-transfer-marks.md)
 - [ADR-0090: Bento design foundation](0090-bento-design-foundation.md)
+- [ADR-0091: Bento app shell (rail, tab bar, More sheet, top bar)](0091-bento-app-shell.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

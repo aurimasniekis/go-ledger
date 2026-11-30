@@ -62,7 +62,7 @@ export function Rail() {
   const current = activeArea(pathname)
   const item = (a: VisibleArea) => {
     const on = a.key === current
-    return (
+    const link = (
       <Link
         key={a.key}
         to={a.to}
@@ -73,8 +73,15 @@ export function Rail() {
       >
         <a.icon aria-hidden className="size-5" />
         {a.label}
-        {a.key === 'review' && <ReviewBadge {...review} className="top-1 right-3" />}
       </Link>
+    )
+    // The badge sits beside the link, not in it: the link's name is its visible label (WCAG 2.5.3), the count is in aria-label.
+    if (a.key !== 'review') return link
+    return (
+      <div key={a.key} className="relative">
+        {link}
+        <ReviewBadge {...review} className="pointer-events-none top-1 right-3" />
+      </div>
     )
   }
   return (
@@ -135,7 +142,7 @@ const SHEET_ROW =
 
 function SheetLink({ page, current: on, icon: Icon, badge, onPick }: { page: AreaPage | { to: string; label: string }; current: boolean; icon?: VisibleArea['icon']; badge?: { count: number; urgent: boolean }; onPick: () => void }) {
   return (
-    <li>
+    <li className="relative">
       <Link
         to={page.to}
         onClick={onPick}
@@ -149,16 +156,19 @@ function SheetLink({ page, current: on, icon: Icon, badge, onPick }: { page: Are
           </span>
         )}
         <span className="min-w-0 flex-1">{page.label}</span>
-        {badge && badge.count > 0 && (
-          <span
-            aria-hidden
-            className={cn('grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-label font-bold text-surface tabular-nums', badge.urgent ? 'bg-status-overdue' : 'bg-status-upcoming')}
-          >
-            {badge.count}
-          </span>
-        )}
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </Link>
+      {badge && badge.count > 0 && (
+        <span
+          aria-hidden
+          className={cn(
+            'pointer-events-none absolute top-1/2 right-10 grid h-5 min-w-5 -translate-y-1/2 place-items-center rounded-full px-1.5 text-label font-bold text-surface tabular-nums',
+            badge.urgent ? 'bg-status-overdue' : 'bg-status-upcoming',
+          )}
+        >
+          {badge.count}
+        </span>
+      )}
     </li>
   )
 }
@@ -182,11 +192,13 @@ export function MoreSheet({ areas, review, current }: { areas: VisibleArea[]; re
   const grouped = areas.filter((a) => a.visiblePages.length > 1 && a.key !== 'review')
   return (
     <Dialog.Root open={open} onOpenChange={(o) => setOpenAt(o ? pathname : null)}>
-      <Dialog.Trigger aria-label={review.count > 0 ? 'More' + waiting(review.count) : undefined} className={cn(TAB, current ? 'font-semibold text-primary' : 'text-muted-foreground')}>
-        <Menu aria-hidden className="size-5" />
-        More
-        <ReviewBadge {...review} className="top-1 left-1/2 ml-2" />
-      </Dialog.Trigger>
+      <div className="relative grid">
+        <Dialog.Trigger aria-label={review.count > 0 ? 'More' + waiting(review.count) : undefined} className={cn(TAB, current ? 'font-semibold text-primary' : 'text-muted-foreground')}>
+          <Menu aria-hidden className="size-5" />
+          More
+        </Dialog.Trigger>
+        <ReviewBadge {...review} className="pointer-events-none top-1 left-1/2 ml-2" />
+      </div>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/40" />
         <Dialog.Content

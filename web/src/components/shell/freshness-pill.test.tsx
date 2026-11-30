@@ -24,7 +24,7 @@ describe('FreshnessPill', () => {
     const r = pillReading([fresh()], opts)
     expect(r).toMatchObject({ state: 'fresh', tone: 'fresh', short: 'Bank data fetched 2 h ago' })
     renderPill(r)
-    const link = await screen.findByRole('link', { name: 'Bank data fetched 2 hours ago. Open bank connections.' })
+    const link = await screen.findByRole('link', { name: 'Bank data fetched 2 h ago' })
     expect(link).toHaveAttribute('href', '/connections')
   })
 
@@ -33,13 +33,13 @@ describe('FreshnessPill', () => {
     expect(r).toMatchObject({ state: 'stale', tone: 'stale', short: '1 of 2 banks stale', detail: 'oldest bank date 2026-11-14' })
     renderPill(r)
     expect(await screen.findByText('1 of 2 banks stale')).toBeInTheDocument()
-    expect(screen.getByText('· oldest bank date 2026-11-14')).toBeInTheDocument()
+    expect(screen.getByText(/· oldest bank date 2026-11-14/)).not.toHaveClass('sr-only')
   })
 
   it('stale, compact on a phone: the first clause only, the whole sentence in the name', async () => {
     renderPill(pillReading([fresh({ freshness: 'stale' }, '2026-11-14'), fresh()], opts), true)
-    const link = await screen.findByRole('link', { name: '1 of 2 banks stale. Oldest bank date 2026-11-14. Open bank connections.' })
-    expect(link).toHaveTextContent(/^1 of 2 banks stale$/)
+    const link = await screen.findByRole('link', { name: /^1 of 2 banks stale\s*· oldest bank date 2026-11-14$/ })
+    expect(link.querySelector('.sr-only')).toHaveTextContent('oldest bank date 2026-11-14')
   })
 
   it('failed: Bank refresh failed, in the error tone', () => {

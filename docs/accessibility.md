@@ -34,7 +34,7 @@ Not scanned at all (named gaps): the connect-a-bank dialog and dialogs generally
 
 Checklist, per screen of the core journey (sign-in, monthly view, outlook, payment matches, commitments and new commitment, bank connections including the connect dialog, settings):
 
-1. Keyboard only: every control is reachable with Tab and Shift+Tab, in an order matching the visual one; focus is always visible; no keyboard trap; dialogs trap focus, close on Escape and return focus to their opener; the Menu disclosure below 1024 px works.
+1. Keyboard only: every control is reachable with Tab and Shift+Tab, in an order matching the visual one; focus is always visible; no keyboard trap; dialogs trap focus, close on Escape and return focus to their opener; below 1024 px the tab bar and the More sheet work (the sheet traps focus, Escape returns to More), and after following a link focus lands on the new page's h1.
 2. Screen reader: the page title and one h1 are announced; landmarks (banner, navigation, main) exist; tables and lists are announced with names; every form field has a label and its error is announced; status messages (saved, connected, fetch results, stale or failed data) are announced once; amounts are read with their currency; status is never conveyed by colour alone (paid, upcoming, overdue, stale).
 3. Zoom and text size: 200% browser zoom and 320 px width, no loss of content or function.
 4. Reduced motion: no motion remains with the OS setting on.

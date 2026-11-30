@@ -98,7 +98,7 @@ describe('shell while signed in', () => {
       'GET /api/v1/attention': ok({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 1 }, suggestions_pending: 1, alerts_open: [{ kind: 'category', count: 1 }], connections: null, unmatched_outgoing: null, overdue: null }),
     })
     const review = await within(rail()).findByRole('link', { name: 'Review, 5 waiting' })
-    expect(review.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'overdue')
+    expect(review.parentElement!.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'overdue')
     expect(within(tabs()).getByRole('button', { name: 'More, 5 waiting' })).toBeInTheDocument()
   })
 

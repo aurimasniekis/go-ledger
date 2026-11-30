@@ -450,7 +450,7 @@ export function DesignPage() {
         <Card className="space-y-4 p-5">
           <ul aria-label="FreshnessPill states" className="flex flex-wrap gap-2">
             {PILL_SAMPLES.map((r) => (
-              <li key={r.state + r.short}>
+              <li key={r.state + r.short} className="max-w-full min-w-0">
                 <FreshnessPillView reading={r} />
               </li>
             ))}

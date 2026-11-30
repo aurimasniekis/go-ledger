@@ -23,7 +23,7 @@ export function SearchPlaceholder({ className }: { className?: string }) {
       type="button"
       disabled
       title="Search and jump arrive with the command palette"
-      className={cn('flex h-10 w-66 shrink items-center gap-2 rounded-xl border border-border bg-surface px-3 text-small text-muted-foreground shadow-card', className)}
+      className={cn('flex h-10 w-66 max-w-full shrink items-center gap-2 rounded-xl border border-border bg-surface px-3 text-small text-muted-foreground shadow-card', className)}
     >
       <Search aria-hidden className="size-4 shrink-0" />
       <span className="flex-1 truncate text-left">Search or jump to</span>

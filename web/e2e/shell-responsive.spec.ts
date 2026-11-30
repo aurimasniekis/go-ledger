@@ -179,7 +179,7 @@ test.describe('1440 CSS px wide: the rail', () => {
     await signedIn(page)
     await page.goto('/month?month=2026-11')
     await expect(page.getByRole('button', { name: /Search or jump to/ })).toBeDisabled()
-    await expect(page.getByRole('link', { name: 'No bank connected. Open bank connections.' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'No bank connected' })).toBeVisible()
     const toggle = page.getByRole('button', { name: 'Theme: System' })
     await toggle.click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
@@ -222,7 +222,7 @@ test.describe('390 CSS px wide: the tab bar and More', () => {
     await expect(tabs.getByRole('link', { name: 'Month' })).toHaveAttribute('aria-current', 'page')
     await atLeast44(page.getByRole('button', { name: 'Account menu' }), 'Account menu')
     // The compact pill: its first clause only, the whole sentence in its name.
-    await expect(page.getByRole('link', { name: 'No bank connected. Open bank connections.' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'No bank connected' })).toBeVisible()
     // Buttons are 44 px below lg (spec v2 0.1 rule 8).
     await atLeast44(page.getByRole('button', { name: 'Record a payment' }), 'Record a payment')
     await noOverflow(page)

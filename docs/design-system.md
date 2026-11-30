@@ -73,11 +73,11 @@ Placement of the other spec v2 2.4 components (C-UI-S0): `Rail`, `TabBar`, `More
 
 Dates in list-row meta and sub-lines use `DateText`, so an ISO date never breaks at a hyphen on phones; "N days old" is kept on one line too.
 
-**Transitional (until S2b/S3):** existing screens keep their own markup and only pick up the tokens and font, so older panels (8px radius, flat) can sit next to new 16px shadowed cards, as on the Monthly view's "Statuses as of" panel. "Own transfer" is shown as a neutral `Chip` in the gallery; that is right for a transfer Ledger detected, while a transfer mark the person set is a correction and takes the dashed-violet `CorrectionChip` when screens adopt it.
+**Transitional (until S3 and later slices):** existing screens keep their own markup and only pick up the tokens and font, so older panels (8px radius, flat) can sit next to new 16px shadowed cards, as on the Monthly view's "Statuses as of" panel. "Own transfer" is shown as a neutral `Chip` in the gallery; that is right for a transfer Ledger detected, while a transfer mark the person set is a correction and takes the dashed-violet `CorrectionChip` when screens adopt it.
 
 ## Freshness: two clocks
 
-Our fetch (when Ledger last asked the bank) and the bank's own date for a figure are always worded apart: "fetched 18 h ago · bank date 2026-11-17 · ✓ Fresh". **Fresh** appears only when the fetch is fresh and the bank date is at most three days behind the fetch; otherwise the age is named ("bank date 2020-07-07 · 2 325 days old") and the pill says "Old bank date". The lag compares UTC calendar dates until the reporting time zone is decided (`lib/freshness.ts`). Both values are validated and fail closed: a fetch time that does not parse, or a bank date that is not a real `YYYY-MM-DD` date, never throws and is never Fresh; the line says "fetch time unknown" or "bank date unknown" and the pill "Fetch time unknown" or "Bank date unknown" (never "Old bank date", which needs both dates). A non-fresh fetch says its state in words: Stale (with the fetch age), Refresh failed, Reconnect needed, Disconnected, Not fetched yet.
+Our fetch (when Ledger last asked the bank) and the bank's own date for a figure are always worded apart: "fetched 18 h ago · bank date 2026-11-17 · ✓ Fresh". **Fresh** appears only when the fetch is fresh and the bank date is at most three days behind the fetch; otherwise the age is named ("bank date 2020-07-07 · 2 325 days old") and the pill says "Old bank date". The lag compares calendar dates in the reporting time zone from `GET /me` (UTC only when it is unknown; `lib/freshness.ts`, `lib/zone.ts`; the shell provides the zone to `FreshnessChip` and `FreshnessLine`). Both values are validated and fail closed: a fetch time that does not parse, or a bank date that is not a real `YYYY-MM-DD` date, never throws and is never Fresh; the line says "fetch time unknown" or "bank date unknown" and the pill "Fetch time unknown" or "Bank date unknown" (never "Old bank date", which needs both dates). A non-fresh fetch says its state in words: Stale (with the fetch age), Refresh failed, Reconnect needed, Disconnected, Not fetched yet.
 
 ## Status is never colour alone
 
@@ -115,20 +115,36 @@ Two separate axes, separate types (`CommitmentStatus`, `DataState`), so a data s
 
 **Used by the matches screen (X4) with existing badges, no new hue:** a bank-pending transaction (the pending badge, "Pending at the bank") and a confirmed match that needs review (the stale badge, "Needs review"). **Reserved, not yet built:** a dedicated needs-review state for ambiguous matches. Disconnected and save-failed exist (U1) and the bank connection states with B4; they reuse the stale and error hues, so icon and words, not a new colour, tell them apart. **Reconnect and retry are never the same badge or the same button**: Reconnect needed is a solid strong badge with a "Reconnect bank" action and no retry; Temporary problem is a tinted default badge with "Try again" and no reconnect.
 
-## Shell and shared state components (U1, [ADR-0037](decisions/0037-app-shell-and-state-primitives.md))
+## Shell (S2b, [ADR-0091](decisions/0091-bento-app-shell.md))
+
+`web/src/components/shell/`, shown in `/design` under "Shell".
+
+| Piece | Where | Rules |
+| --- | --- | --- |
+| Areas, routes, titles | `nav-model.ts` | one place for which area is current on which route, which grants show which page, and each route's "<Page> - Ledger" title; unit-tested per role |
+| `Rail` | `navigation.tsx` | from lg: a card 88 px wide, 12 px from the edges, content from 108 px; 20 px icon over an 11 px label; current area filled with `primary` and `aria-current="page"`; Settings at the foot |
+| `TabBar`, `MoreSheet` | `navigation.tsx` | below lg: Home, Accounts, Transactions, Month, More; 56 px tabs; More is a bottom sheet (focus trap, Escape, closes on navigation) |
+| `AreaNav` | `navigation.tsx` | the pages of Review, Organise and Settings as a segmented row of links at the top of their pages |
+| `FreshnessPill` | `freshness-pill.tsx` | worst state first, two clocks, never the word Fresh; compact on phones (first clause visible, the rest visually hidden but in the name) |
+| `SearchPlaceholder`, `ThemeToggle`, `AccountMenu` | `top-bar.tsx` | search is disabled until S12; the toggle cycles light, dark, system and names the current state; the avatar menu has the account pages, the theme and sign out |
+| Header slots | `header-slots.tsx`, `PageHeader` | a level-1 `PageHeader` hosts the tools on its title row and the compact pill under its description; page actions sit in a row under the description |
+
+A count badge sits beside its link, never inside it: the link's name starts with its visible label ("Review, 4 waiting", WCAG 2.5.3). Buttons and inputs are 44 px tall below lg (`max-lg:min-h-11`, which a caller's `min-h-8` does not remove). After a navigation the shell moves focus to the page's h1 and sets the document title; a page opened offline with nothing cached says "Not available offline".
+
+## Shared state components (U1, [ADR-0037](decisions/0037-app-shell-and-state-primitives.md))
 
 Reuse these before writing screen-specific markup.
 
 | Need | Use | Notes |
 | --- | --- | --- |
-| Page chrome | `AppShell` (`components/app-shell.tsx`) | skip link, brand, primary nav, Account menu, theme, offline banner; no navigation while signed out |
+| Page chrome | `AppShell` (`components/app-shell.tsx`) | skip link, rail or tab bar, top-bar tools, toasts, offline states; no navigation while signed out |
 | Loading, empty, failed, disconnected, stale | `LoadingState`, `EmptyState`, `FailedState`, `DisconnectedState`, `StaleNotice` (`components/state-panels.tsx`) | `QueryState` wraps a TanStack query with all of them |
 | Save with pending, failure and reconcile | `useOptimisticSave` (`lib/optimistic-save.ts`) | pass `apply` only for changes that are safe to show early; money changes show "Not saved yet" until the server confirms |
 | Say what happened without moving focus | `useAnnounce()` (`components/announcer.tsx`) | polite for outcomes, assertive for failures; the live regions have no role |
 | Give focus back | `useFocusRestore` (`lib/focus.ts`); dialogs do it themselves | falls back to the main region, never BODY |
 | Amounts and dates for display | `Amount`, `DateText`, `formatAmount`, `formatDate` | the server's decimal strings are grouped as text; nothing is parsed into a number |
 
-Layout rules the shell checks (Playwright, `e2e/shell-responsive.spec.ts`): no horizontal scrolling and every header control inside the viewport at 320 CSS px, at 200% page zoom and at 320 px with 200% text size. Fixed widths need `max-w-full`, long labels need to wrap (`whitespace-normal`), and a menu panel is anchored to the header, not to the control that opens it.
+Layout rules the shell checks (Playwright, `e2e/shell-responsive.spec.ts`): no horizontal scrolling on any route at 1440, 1024, 768, 390 and 320 CSS px, and the tools, tab bar, avatar menu and More sheet inside the viewport at 320 CSS px, at 200% page zoom and at 320 px with 200% text size. Fixed widths need `max-w-full` (and flex items `min-w-0`), long labels need to wrap (`whitespace-normal`), and a menu panel is anchored to its corner and capped at the viewport width.
 
 Headings: one h1 per page, sections h2, members h3. Navigation group labels are not headings.
 

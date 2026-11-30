@@ -25,7 +25,7 @@ export interface PillReading {
   short: string
   /** The rest of the sentence on desktop ("oldest bank date 2026-11-14"), if any. */
   detail?: string
-  /** The whole sentence for the accessible name, with relative times spelled out. */
+  /** The whole sentence in plain words, relative times spelled out (for logs and tests; the link's name is its visible text). */
   spoken: string
 }
 
@@ -131,7 +131,7 @@ export function FreshnessPillView({ reading, compact = false, className }: { rea
     <Link
       to="/connections"
       data-freshness={reading.state}
-      aria-label={`${reading.spoken}. Open bank connections.`}
+      title="Open bank connections"
       className={cn(
         'inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-medium whitespace-nowrap shadow-card hover:bg-muted lg:min-h-10',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
@@ -139,8 +139,9 @@ export function FreshnessPillView({ reading, compact = false, className }: { rea
       )}
     >
       <Icon aria-hidden className={cn('size-4 shrink-0', TONE[reading.tone])} />
-      <span className="truncate">{reading.short}</span>
-      {!compact && reading.detail && <span className="truncate text-muted-foreground">· {reading.detail}</span>}
+      <span className="min-w-0 truncate">{reading.short}</span>
+      {/* The name is the visible text (WCAG 2.5.3); on a phone the rest of the sentence stays in it, visually hidden. */}
+      {reading.detail && <span className={compact ? 'sr-only' : 'min-w-0 truncate text-muted-foreground'}> · {reading.detail}</span>}
     </Link>
   )
 }
