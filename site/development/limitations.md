@@ -6,15 +6,18 @@ Ledger lists what it does not do and what is undecided, rather than hiding it. T
 
 - **Matching safeguards are safeguards, not proof.** Automatic confirmation needs the same currency, an exact amount, a booked transaction, a date within three days, one candidate on each side and nothing already assigned. Similar text never proves a payment.
 - **Rules and model output only suggest.** Ambiguous matches stay in the review queue. The quality of model suggestions on real bank text is unmeasured.
+- **The "needs review" state is reserved, not built.** Ambiguous matches use the existing badges; a dedicated visual state for them does not exist yet ([design system](https://github.com/aurimasniekis/go-ledger/blob/main/docs/design-system.md)).
 - **Duplicate payments** (one bill paid twice) are not detected beyond the ambiguity and overpayment checks. Reversal and split transactions have no model beyond one-to-one matching.
 - **The outlook is not advice.** It compares balances with recorded commitments only. Balances can be stale and unrecorded commitments are not counted.
 
 ## Banks and external services
 
 - Enable Banking behaviour is as documented publicly and **never checked against a live account**. Pricing and quotas are unknown. The optional decision providers were also exercised only with fixtures and test doubles.
+- **Rate limits are unknown** for Enable Banking, the decision providers and Frankfurter. Ledger's own caps (a decision-task monthly cap of 500, a manual rate-refresh limit of one a minute, a bank refresh cooldown of five minutes) are proposals, not measured numbers.
 - **Enable Banking's Terms of Service "Restriction of Use" section was not read**, so the limits on developer-mode use are unconfirmed.
 - Bank sessions need re-authorisation at the bank's consent limit. Some banks require headers on user-triggered refreshes that Ledger may need to supply.
 - Several defaults (decision-task cap, rate-refresh limit, bank and rate staleness, refresh cooldown) are proposals accepted as a group, not measured numbers.
+- **TypeSafe System One** is optional and off by default. It is used for decide tasks only, and only to suggest. Its quality on bank descriptions, its rate limits and its retention are not verified. Selecting it sends the transaction description and candidate commitment names to a third party, so read its retention and training terms before you consent ([TypeSafe notes](https://github.com/aurimasniekis/go-ledger/blob/main/docs/typesafe.md)).
 
 ## Security and operations
 
@@ -23,10 +26,27 @@ Ledger lists what it does not do and what is undecided, rather than hiding it. T
 - **Anyone who can push a `v*` tag starts the release workflow.** There is no approval gate.
 - OIDC: one provider, no provider logout, no claim-to-role mapping, tested only against a fake provider.
 - Token rotation is manual, and the host command cannot list or revoke tokens. The management listener is unauthenticated by design. Run one process per database.
+- In-memory state (the last rate-run status, the matching-assist queue and in-memory rate limits) is lost on restart. Stored data and bank refresh history are not.
 - Accessibility: automated results only (axe-core, responsive runs); the manual keyboard and screen-reader pass has not been done.
 
 ## Delivery
 
 - Release 0.1.0 is published on GitHub (archives, checksums and SBOMs) and as a container image on Docker Hub. It is **not signed or attested**, and the Terraform provider's listing on the Terraform Registry is **not done yet**: the provider has a GitHub release, but `terraform init` cannot fetch it from the Registry.
+- The Terraform provider cannot manage bank connections, matches, merchant merges, sessions or two-factor set-up. Each exception has its reason in the provider's coverage inventory.
 - The presets named in the original brief were available as titles only. Whether the build meets their original texts is unknown.
 - Still-open product decisions: whether Ledger stays single-person in practice, retention and split transactions, currencies and rounding, the rate provider, and the detailed requirements behind some named presets.
+
+## Not verified for 0.1.0
+
+The release was checked offline: with fixtures, test doubles, a simulated bank and the end-to-end suite against the real binary. These were **not** checked, and nothing here is inferred from the checks that were run ([verification report](https://github.com/aurimasniekis/go-ledger/blob/main/docs/verification-report.md) §3):
+
+- **Live Enable Banking** in either mode, and the "Restriction of Use" section of its terms.
+- **Live decision providers** (OpenAI, OpenRouter, Anthropic, TypeSafe): answer quality, rate limits and retention.
+- **A live exchange-rate service.** The Frankfurter tests use fixtures recorded by hand from one observed response.
+- **A real identity provider.** OIDC was tested against a fake provider.
+- **A manual keyboard and screen-reader pass.** Only automated accessibility checks have run.
+- **Real browsers and devices beyond Chromium.** Viewports at 320 and 640 px were emulated.
+- **A deployment behind real proxies or TLS terminators.**
+- **Load, soak and large-database behaviour**, and behaviour under large clock jumps.
+- **Backup and restore on network file systems.** The backup guide documents this as untested.
+- **Release signing and attestation**, and the **Terraform Registry** listing of the provider.
