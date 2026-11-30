@@ -1,6 +1,6 @@
 import { Undo2 } from 'lucide-react'
 import { useId, useRef, useState, useEffect } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useOptimisticSave } from '@/lib/optimistic-save'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
@@ -26,6 +26,13 @@ export interface PaymentPanelProps {
   chooser: boolean
   onClose: () => void
   onSaved: (p: ManualPayment, item: MonthItem) => void
+  /**
+   * 'inline' (the Monthly view) has its own heading and frame; 'sheet' sits in a Sheet, whose title names it, so it has
+   * neither and puts focus on the amount.
+   */
+  variant?: 'inline' | 'sheet'
+  /** Other screens' queries the payment changes (Home: the outlook and the attention counts); refetched before it counts as saved. */
+  invalidate?: QueryKey[]
 }
 
 /**
@@ -48,14 +55,17 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const [amount, setAmount] = useState(item.payment.outstanding_amount.amount)
   const [paidOn, setPaidOn] = useState(p.asOf)
   const heading = useRef<HTMLHeadingElement>(null)
+  const amountInput = useRef<HTMLInputElement>(null)
+  const sheet = p.variant === 'sheet'
   const uid = useId()
   // Under the page title when opened from the header (h2); inside the occurrences section when opened from a row (h3).
   const Heading = p.chooser ? 'h2' : 'h3'
-  useEffect(() => heading.current?.focus(), [])
+  useEffect(() => (sheet ? amountInput.current?.focus() : heading.current?.focus()), [sheet])
 
   // Not optimistic: no `apply`, so nothing is shown as recorded until the server has confirmed it (phase "pending" = "Not saved yet").
   const save = useOptimisticSave<{ amount: string; paid_on: string }, ManualPayment>({
     queryKey: monthKey(p.month),
+    alsoInvalidate: p.invalidate,
     mutationFn: (v) =>
       gone ? Promise.reject(new Error('This occurrence is no longer unpaid.')) : recordPayment(item.id, { amount: v.amount, currency: item.amount.currency, paid_on: v.paid_on }),
     onSaved: (saved) => p.onSaved(saved, item),
@@ -69,8 +79,9 @@ export function PaymentPanel(p: PaymentPanelProps) {
   return (
     <form
       noValidate
-      aria-labelledby={`${uid}-h`}
-      className="space-y-3 rounded-md border border-border-control bg-surface p-4"
+      aria-labelledby={sheet ? undefined : `${uid}-h`}
+      aria-label={sheet ? 'Record a payment' : undefined}
+      className={sheet ? 'space-y-4' : 'space-y-3 rounded-md border border-border-control bg-surface p-4'}
       onSubmit={(e) => {
         e.preventDefault()
         // Checked here, before anything is sent: a malformed date is never "saved".
@@ -82,12 +93,16 @@ export function PaymentPanel(p: PaymentPanelProps) {
         save.save({ amount: amount.trim(), paid_on: paidOn.trim() })
       }}
     >
-      <Heading id={`${uid}-h`} ref={heading} tabIndex={-1} className="font-semibold">
-        Record a payment
-      </Heading>
-      <p className="text-sm text-muted-foreground">
-        This records a payment you made. It is saved only when the server confirms it, and you can undo it afterwards.
-      </p>
+      {!sheet && (
+        <Heading id={`${uid}-h`} ref={heading} tabIndex={-1} className="font-semibold">
+          Record a payment
+        </Heading>
+      )}
+      {!sheet && (
+        <p className="text-sm text-muted-foreground">
+          This records a payment you made. It is saved only when the server confirms it, and you can undo it afterwards.
+        </p>
+      )}
       <p data-testid="panel-occurrence" className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium break-words">{item.commitment_name || item.commitment_id}</span>
         <span>
@@ -106,8 +121,8 @@ export function PaymentPanel(p: PaymentPanelProps) {
           Paid within the commitment&apos;s tolerance; {money(item.payment.shortfall_amount)} short.
         </p>
       )}
-      <div className="grid gap-3 sm:grid-cols-3">
-        {p.chooser && <label className="grid gap-1 text-sm sm:col-span-3">
+      <div className={sheet ? 'grid gap-3' : 'grid gap-3 sm:grid-cols-3'}>
+        {p.chooser && <label className={sheet ? 'grid gap-1 text-sm' : 'grid gap-1 text-sm sm:col-span-3'}>
           Occurrence
           <select
             className="h-9 rounded-md border border-border-control bg-surface px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -134,6 +149,8 @@ export function PaymentPanel(p: PaymentPanelProps) {
         <label className="grid gap-1 text-sm">
           Amount paid ({item.amount.currency})
           <input
+            ref={amountInput}
+            data-autofocus={sheet ? '' : undefined}
             inputMode="decimal"
             autoComplete="off"
             className="h-9 rounded-md border border-border-control bg-surface px-2 font-mono focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"

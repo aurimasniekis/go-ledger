@@ -8,8 +8,9 @@ export const monthKey = (month: string) => ['occurrences', 'summary', month] as 
  * One month of the monthly view. category_id and label_id restrict it to the commitments in them: the rows and the totals
  * then cover only those (the response's filter member says so).
  */
-export function useMonthSummary(month: string, filter: { category_id?: string; label_id?: string } = {}) {
+export function useMonthSummary(month: string, filter: { category_id?: string; label_id?: string } = {}, enabled = true) {
   return useQuery({
+    enabled,
     // The unfiltered month keeps the plain key (what a payment's Undo invalidates by prefix); a filter adds to it.
     queryKey: filter.category_id || filter.label_id ? [...monthKey(month), filter] : monthKey(month),
     queryFn: ({ signal }) => {

@@ -2,7 +2,6 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  redirect,
   Link,
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
@@ -10,6 +9,7 @@ import { lazy, Suspense } from 'react'
 import { Button } from '@/components/ui/button'
 import { AppShell } from '@/components/app-shell'
 import { MonthPage } from '@/features/month/month-page'
+import { HomePage } from '@/features/home/home-page'
 import { MatchesPage } from '@/features/matches/matches-page'
 import { SuggestionsPage } from '@/features/decisions/suggestions-page'
 import { isMonth, monthOf } from '@/features/month/month'
@@ -97,14 +97,8 @@ const designRoute = createRoute({
 const child = <P extends string>(path: P, component: () => React.JSX.Element) =>
   createRoute({ getParentRoute: () => appRoute, path, component })
 
-// The landing page is the monthly view: "/" leads straight to it (the current month).
-const indexRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/',
-  beforeLoad: () => {
-    throw redirect({ to: '/month', replace: true })
-  },
-})
+// The landing page is Home (C-UI-HOME, spec v2 5): attention, balance, this month's commitments and the outlook.
+const indexRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: HomePage })
 
 // The month comes from the address (?month=YYYY-MM); without a valid one it is the current month in the browser's zone (limitation: the server's reporting zone may differ near a month boundary).
 const monthRoute = createRoute({

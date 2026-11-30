@@ -11,6 +11,13 @@ const journeyPort = 18081 // journey-server.mjs
 const deferralPort = 18083 // journey-server.mjs, deferral scenario (its bank double is on the next port)
 const commitmentsPort = 18085 // journey-server.mjs, commitments scenario (CM-UI; its bank double is on the next port)
 const a11yPort = 18101 // journey-server.mjs, accessibility checks (U2; its bank double is on the next port, management on 18111)
+const homePort = 18105 // journey-server.mjs, Home (S1a, e2e/home.spec.ts; its bank double is on the next port, management on 18115)
+// home.spec.ts seeds the demo data as site/scripts/screenshots.mjs does, which backdates two commitments in the throwaway
+// database: the Home server keeps its temporary files in a directory the spec can name. Set once here, so the test
+// workers (which load this file again) inherit the same directory.
+process.env.E2E_HOME_TMP ??= mkdtempSync(join(tmpdir(), 'ledger-home-e2e-'))
+// The simulated bank dates its balance three days back, as the screenshot seed does (a bank date the outlook calls fresh).
+process.env.E2E_HOME_BALANCE_DATE ??= new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10)
 // Each journey server also listens for management on its port + 10 (18090-18096). e2e/callback-signed-out.spec.ts runs
 // its own instance on 18087 (+10 = 18097): keep new ports clear of all of these.
 // Opt-in for sandboxed hosts where Chromium crashes: PLAYWRIGHT_SINGLE_PROCESS=1
@@ -75,6 +82,19 @@ export default defineConfig({
       command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
       env: { JOURNEY_LEDGER_PORT: String(a11yPort), JOURNEY_BANK_PORT: String(a11yPort + 1) },
       url: `http://127.0.0.1:${a11yPort}/`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    // Home (S1a, e2e/home.spec.ts): its own instance and database, seeded with the documentation's demo data.
+    {
+      command: `node e2e/journey-server.mjs ${process.env.E2E_LEDGER_BIN ?? '../bin/ledger'}`,
+      env: {
+        JOURNEY_LEDGER_PORT: String(homePort),
+        JOURNEY_BANK_PORT: String(homePort + 1),
+        JOURNEY_BALANCE_DATE: process.env.E2E_HOME_BALANCE_DATE,
+        TMPDIR: process.env.E2E_HOME_TMP,
+      },
+      url: `http://127.0.0.1:${homePort}/`,
       reuseExistingServer: false,
       timeout: 30_000,
     },

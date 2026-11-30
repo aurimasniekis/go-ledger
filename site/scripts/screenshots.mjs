@@ -116,7 +116,7 @@ const heroOnly = heroScreens.filter((n) => !n.startsWith('month'))
 // Seeds the same data the accessibility checks use: connect the simulated bank, fetch its account, record two
 // commitments and run matching. The rent is confirmed automatically; the two identical hosting payments stay ambiguous.
 async function seed(page) {
-  await page.goto(base + '/')
+  await page.goto(base + '/month')
   await page.getByLabel('Username').fill(JOURNEY_USER)
   await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
   await page.getByRole('button', { name: 'Sign in' }).click()
@@ -207,7 +207,7 @@ async function capture(theme, viewport, suffix, list, viewportOnly = false) {
   let signedIn = false
   for (const s of list) {
     if (!s.signedOut && !signedIn) {
-      await page.goto(base + '/')
+      await page.goto(base + '/month')
       await page.getByLabel('Username').fill(JOURNEY_USER)
       await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
       await page.getByRole('button', { name: 'Sign in' }).click()

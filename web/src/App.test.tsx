@@ -11,10 +11,10 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('App shell', () => {
-  it('leads / to the monthly view, with no placeholder overview', async () => {
+  it('opens Home at /, with the monthly view one link away and no placeholder overview', async () => {
     render(<App history={createMemoryHistory({ initialEntries: ['/'] })} />)
-    // The page title (h1) is the month; "Monthly view" names the page in the navigation and above the title.
-    expect(await screen.findByRole('heading', { level: 1, name: /^\w+ \d{4}$/ })).toBeInTheDocument()
+    // "/" is Home (C-UI-HOME, spec v2 5), no longer a redirect to the monthly view.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
     expect(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', { name: 'Monthly view' })).toBeInTheDocument()
     expect(screen.queryByText(/will appear here/)).toBeNull()
     expect(screen.queryByRole('link', { name: 'Overview' })).toBeNull()
