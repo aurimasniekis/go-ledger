@@ -382,7 +382,13 @@ test.describe('the page title and the top bar', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await signedIn(page)
     await page.goto('/account/sessions')
-    const h1 = await page.getByRole('heading', { level: 1, name: 'Sessions' }).boundingBox()
+    // The h1 box spans the row (its text flows beside the floated top bar): measure the text itself.
+    const h1 = await page.getByRole('heading', { level: 1, name: 'Sessions' }).evaluate((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const r = range.getBoundingClientRect()
+      return { x: r.x, y: r.y, width: r.width, height: r.height }
+    })
     const search = await page.getByRole('button', { name: /Search or jump to/ }).boundingBox()
     const pill = await page.getByRole('link', { name: 'No bank connected' }).boundingBox()
     expect(h1 && search && pill).toBeTruthy()
@@ -405,6 +411,10 @@ test.describe('the page title and the top bar', () => {
 
   test('navigating with the area pages row moves focus to the new h1', async ({ page }) => {
     await signedIn(page)
+    // Both pages loaded with data: a failed page moves focus to its own error panel, which is right but not this test.
+    const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    await page.route('**/api/v1/users*', (r) => r.fulfill(json({ items: [], next_cursor: null })))
+    await page.route('**/api/v1/grants', (r) => r.fulfill(json({ resources: [], roles: [] })))
     await page.goto('/admin/users')
     await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible()
     await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Roles' }).click()
