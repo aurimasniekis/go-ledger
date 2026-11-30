@@ -79,10 +79,12 @@ type attentionJSON struct {
 // registerAttention registers GET /attention. A caller needs at least one of
 // the grants its members read (commitments:read, decisions:read,
 // connections:read); each member is computed only when the caller holds its
-// own grant, and is null otherwise. Overdue
-// comes from the outlook builder with no balances and no conversion, so it is
-// the very figure GET /outlook gives. Connections come from the connection
-// service. Cost is one query per member, with no per-row work.
+// own grant, and is null otherwise. Overdue comes from the outlook builder
+// with no balances and no conversion: one line per currency with a commitment
+// still due, each equal to that currency's line of GET /outlook. Building the
+// outlook materialises occurrences, so each call writes, as GET /outlook does.
+// Connections come from the connection service. Cost is one query per member,
+// plus that outlook build for overdue.
 func registerAttention(s *Server, src AttentionSource, base outlook.Service, banks *bankconnect.Service, zone calendar.ZoneFunc, now func() time.Time) {
 	if now == nil {
 		now = time.Now
@@ -90,6 +92,18 @@ func registerAttention(s *Server, src AttentionSource, base outlook.Service, ban
 	s.HandleAPI("GET "+AttentionPath, RequiresAny(grantCommitmentsRead, grantDecisionsRead, grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if len(r.URL.Query()) > 0 {
 			WriteError(w, r, Validation("query", "attention takes no parameters"))
+			return
+		}
+		p, _ := authz.FromContext(r.Context())
+		// A member reads a dependency that production always wires. A service
+		// wired without it answers 503, rather than panicking or reporting a
+		// null that reads as "no grant".
+		if (p.Allows(grantCommitmentsRead) || p.Allows(grantDecisionsRead)) && src == nil {
+			WriteError(w, r, Unavailable("attention is not available", nil))
+			return
+		}
+		if p.Allows(grantConnectionsRead) && banks == nil {
+			WriteError(w, r, Unavailable("bank connections are not available", nil))
 			return
 		}
 		svc := base
@@ -104,7 +118,6 @@ func registerAttention(s *Server, src AttentionSource, base outlook.Service, ban
 			WriteError(w, r, Internal(err))
 			return
 		}
-		p, _ := authz.FromContext(r.Context())
 		out := attentionJSON{AsOf: today}
 		fail := func(err error) {
 			WriteError(w, r, err)

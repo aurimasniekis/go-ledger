@@ -74,6 +74,20 @@ type Principal struct {
 	TokenID *string  `json:"token_id"`
 	Role    string   `json:"role"`
 	Grants  []string `json:"grants"`
+	// Username and DisplayName are the owning user's (DisplayName is nil when
+	// none is set).
+	Username    string  `json:"username"`
+	DisplayName *string `json:"display_name"`
+	// Reporting is the reporting context: the effective zone, the reporting
+	// currency (nil when none is set) and today's date in that zone.
+	Reporting Reporting `json:"reporting"`
+}
+
+// Reporting is the reporting context of GET /me.
+type Reporting struct {
+	Timezone string  `json:"timezone"`
+	Currency *string `json:"currency"`
+	Today    string  `json:"today"`
 }
 
 // GrantResource is one resource of the grant vocabulary.
@@ -193,6 +207,15 @@ type Occurrence struct {
 	// Payment is derived when read from payment evidence, dates and the
 	// manual override. Only evidence in the occurrence's currency is counted.
 	Payment PaymentState `json:"payment"`
+}
+
+// ListedOccurrence is an occurrence as the list returns it: the occurrence
+// plus its commitment's name and its active deferral plan (nil when none), so
+// a row can be shown without a second request.
+type ListedOccurrence struct {
+	Occurrence
+	CommitmentName string        `json:"commitment_name"`
+	Deferral       *DeferralPlan `json:"deferral"`
 }
 
 // PaymentState is an occurrence's derived payment state (ADR-0031). Amounts

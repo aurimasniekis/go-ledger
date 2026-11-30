@@ -1,4 +1,4 @@
-# ADR-0088: Account purpose: the bank's code, and the person's choice
+# ADR-0089: Account purpose: the bank's code, and the person's choice
 
 Status: accepted. Task B8a of the UI redesign; decision C-UI-ACCOUNT-PURPOSE (the operator's answer to F9). It adds facts, a choice and a setting and changes no total; the outlook and the balance still count what they counted before (task B8b changes that).
 
@@ -8,7 +8,7 @@ Enable Banking reports a `cash_account_type` for each account (the repository's 
 
 ## Decision
 
-1. **Two bank facts on `bank_accounts`** (migration 0040), written by every import like `product`: `provider_account_type`, the code as reported (upper-cased, NULL when absent), and `default_purpose`, what the adapter maps it to. Rows that exist before the migration read `other` with no code until their next refresh.
+1. **Two bank facts on `bank_accounts`** (migration 0041), written by every import like `product`: `provider_account_type`, the code as reported (upper-cased, NULL when absent), and `default_purpose`, what the adapter maps it to. Rows that exist before the migration read `other` with no code until their next refresh.
 2. **Purposes** are `day_to_day`, `savings`, `emergency_fund`, `credit_card`, `loan`, `investment` and `other`. Custom, user-named purposes come later if the operator asks.
 3. **Defaults** (in the Enable Banking adapter, not the store or the API): `CACC` to `day_to_day`, `SVGS` to `savings`, `CARD` to `credit_card`, `LOAN` to `loan`, every other code and an absent one to `other`. **Only `CACC` and `SVGS` are verified**, against the fixtures. `CARD` and `LOAN` are ISO 20022 `ExternalCashAccountType1Code` values kept on the operator's decision but not verified: no Enable Banking documentation of the field or its code list is in the repository. The rest of that list (TRAN, SLRY, LLSV and others) is not mapped; in particular `SACC` is settlement, not savings, and a mapping must never go by a code's first letter. The raw code is stored whatever it is.
 4. **The person's choice is a separate table**, `bank_account_purposes` (one row per account, keyed by the account), never mixed into the bank fact. An import never writes it, it follows the account across a reconnect (the account keeps its row), a purge removes it and counts it (`account_purposes_removed` in the purge audit entry and plan), and `provider_account_type` is unchanged by it. Deleting the row falls back to the default.

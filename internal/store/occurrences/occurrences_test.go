@@ -305,6 +305,32 @@ func TestListOrderFilterAndCursor(t *testing.T) {
 	}
 }
 
+// TestListDueDateRange: a range read materialises through the month of To and
+// returns the occurrences due within it, across months, in the same order.
+func TestListDueDateRange(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	a := f.create(t, commitments.Monthly(1, 20), "2026-01-01", "1.00")
+	b := f.create(t, commitments.Monthly(1, 5), "2026-01-01", "2.00")
+	got, err := f.occ.List(ctx, occurrences.ListFilter{From: d("2026-02-10"), To: d("2026-04-05"), Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct{ id, due string }{{a.ID, "2026-02-20"}, {b.ID, "2026-03-05"}, {a.ID, "2026-03-20"}, {b.ID, "2026-04-05"}}
+	if len(got) != len(want) {
+		t.Fatalf("range: %+v", got)
+	}
+	for i, w := range want {
+		if got[i].CommitmentID != w.id || got[i].DueDate.String() != w.due {
+			t.Errorf("item %d: %s %s, want %s %s", i, got[i].CommitmentID, got[i].DueDate, w.id, w.due)
+		}
+	}
+	rest, err := f.occ.List(ctx, occurrences.ListFilter{From: d("2026-02-10"), To: d("2026-04-05"), Limit: 2, After: got[1].ID})
+	if err != nil || len(rest) != 2 || rest[0].DueDate.String() != "2026-03-20" {
+		t.Fatalf("after cursor: %+v %v", rest, err)
+	}
+}
+
 // TestFutureDatedTermsAreNotOverwritten is the regression for a future-dated
 // terms change silently overwritten by a later edit that takes effect earlier.
 // Today is 2026-03-15; the definition is monthly on day 10 at 10.00.

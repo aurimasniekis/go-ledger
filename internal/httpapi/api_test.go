@@ -73,7 +73,7 @@ func TestOpenAPIDocumentListsEveryErrorCode(t *testing.T) {
 		CodeVersionConflict, CodeUnsupportedType, CodeInvalidCredentials, CodeCSRF, CodeReauthRequired, CodeRootTokenRequired, CodePendingTerms,
 		CodeEnrollmentRequired, CodeInvalidSecondFactor, CodePasswordSignInDisabled, CodeEvidenceRequired, CodeOccurrenceCancelled,
 		CodeTransactionNotCountable, CodeTransactionNotDebit, CodeOverAllocated, CodeOverpaid, CodeDuplicateMatch, CodeMatchState, CodeUndoNotDecider, CodeUndoWindowClosed,
-		CodeManualPaymentOtherOccurrence, CodeManualPaymentNotReplaceable, CodeNothingToConfirm, CodeReviewInherited,
+		CodeManualPaymentOtherOccurrence, CodeManualPaymentNotReplaceable, CodeNothingToConfirm, CodeReviewInherited, CodeTransactionNotBooked,
 		CodeBankReconnectRequired, CodeBankUnavailable, CodeBankRateLimited, CodeBankRejected, CodeConnectionNotActive, CodeRefreshInProgress, CodeRefreshCooldown, CodeConsentUnknown, CodeConnectUnavailable, CodeRatesRefreshUnavailable,
 		CodeNothingOutstanding, CodeDeferralPlanExists, CodeDeferralPlanUndone, CodeAdjustmentRemoved, CodeAdjustmentPaid, CodeAdjustmentNotPaid, CodeUnpaidAdjustments, CodeDeferralCurrency, CodeBankApplicationNameInUse, CodeDefinitionArchived, CodeDefinitionInUse, CodeDuplicateName,
 		CodeMerchantAliasTaken, CodeMerchantArchived, CodeMerchantInUse,

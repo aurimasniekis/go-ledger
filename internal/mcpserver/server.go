@@ -67,7 +67,7 @@ type resourceDef struct {
 }
 
 var resources = []resourceDef{
-	{"ledger://me", "me", "Who this token acts as", "The identity behind the token: the owner, their role and the grants the token holds now. Nothing secret.", "/me"},
+	{"ledger://me", "me", "Who this token acts as", "The identity behind the token: the owner's username and display name, their role, the grants the token holds now, and the reporting context (time zone, currency, today in that zone). Nothing secret.", "/me"},
 	{"ledger://grants", "grants", "Grant vocabulary", "Every grant (resource:action) and role of this Ledger, so a missing grant can be named.", "/grants"},
 	{"ledger://openapi", "openapi", "Management API description", "The OpenAPI document of the Management API that every tool maps to.", "/openapi.json"},
 }

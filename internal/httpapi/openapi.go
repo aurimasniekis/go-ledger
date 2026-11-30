@@ -19,6 +19,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankconnect"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/cashflow"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/deferrals"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
@@ -113,6 +114,9 @@ type Deps struct {
 	// BankFacts reads imported accounts, balance snapshots and transactions
 	// for the bank-data lists (ADR-0081); nil in tests that never call them.
 	BankFacts banking.Reader
+	// CashFlow reads the facts of the cash flow and keeps transfer marks
+	// (task B6a, ADR-0088); nil in tests that never call its routes.
+	CashFlow cashflow.Store
 	// BankApplications serves the bank-application routes (task S7, ADR-0066
 	// point 8); nil in tests that do not wire it.
 	BankApplications BankApplicationsService
@@ -191,7 +195,7 @@ func RegisterAPI(s *Server, d Deps) {
 	s.HandleAPI("GET "+APIPrefix+"/openapi.yaml", Public(), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeDoc(w, "application/yaml", OpenAPIYAML())
 	}))
-	registerAuthz(s)
+	registerAuthz(s, d.Users, d.Zone, d.ReportingCurrency, d.Now)
 	registerUsers(s, d.Users)
 	registerUserPassword(s, d.Auth)
 	registerSessions(s, d.Auth)
@@ -223,6 +227,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerBankConnections(s, d.Banking)
 	registerBankData(s, d.Banking, d.BankFacts, d.Now)
+	registerCashFlow(s, d.Banking, d.CashFlow, todayFn)
 	registerBankApplications(s, d.BankApplications, d.Banking)
 	registerMatching(s, d.Matching)
 	registerRates(s, d.RateCache, d.Now)

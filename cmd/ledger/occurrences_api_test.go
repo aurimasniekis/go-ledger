@@ -21,7 +21,8 @@ type occurrencePage struct {
 			Amount   string `json:"amount"`
 			Currency string `json:"currency"`
 		} `json:"amount"`
-		Version int64 `json:"version"`
+		Version        int64  `json:"version"`
+		CommitmentName string `json:"commitment_name"`
 	} `json:"items"`
 	NextCursor *string `json:"next_cursor"`
 }
@@ -148,7 +149,12 @@ func TestOccurrencesSummaryAPI(t *testing.T) {
 	if eur.Currency != "EUR" || eur.Due.Amount != "10.00" || eur.Overdue.Amount != "10.00" || usd.Currency != "USD" || usd.Due.Amount != "10.00" || usd.Overdue.Amount != "0.00" || eur.Count != 1 {
 		t.Fatalf("totals: %s", rec.Body.String())
 	}
-	for _, q := range []string{"", "?month=2026-13", "?month=2026-01&month=2026-02", "?month=2031-12", "?month=2026-11&limit=2"} {
+	// month is optional: it defaults to the current reporting month and is echoed.
+	rec = f.do("GET", "/api/v1/occurrences/summary", "", map[string]string{"X-Test-User": f.ids["alice"]})
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"month":"2026-11"`) {
+		t.Fatalf("summary without month: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, q := range []string{"?month=2026-13", "?month=2026-01&month=2026-02", "?month=2031-12", "?month=2026-11&limit=2"} {
 		if rec := f.do("GET", "/api/v1/occurrences/summary"+q, "", map[string]string{"X-Test-User": f.ids["alice"]}); rec.Code != 400 {
 			t.Errorf("summary%s: %d %s", q, rec.Code, rec.Body.String())
 		}

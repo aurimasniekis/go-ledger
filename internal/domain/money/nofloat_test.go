@@ -21,7 +21,8 @@ import (
 // service (ADR-0022) with its test doubles, commitment definitions
 // (ADR-0024), their occurrences (ADR-0027), payment state (ADR-0031) and payment
 // matches (ADR-0035), the automatic matching engine (ADR-0039) and the matching
-// rules, whose expressions carry amounts as exact decimal strings (ADR-0072). Paths are
+// rules, whose expressions carry amounts as exact decimal strings (ADR-0072), and
+// the cash flow with its transfer marks (ADR-0088). Paths are
 // relative to this package's directory.
 var moneyPackages = []string{
 	".",
@@ -45,6 +46,7 @@ var moneyPackages = []string{
 	"../deferrals",
 	"../../store/deferrals",
 	"../monthview",
+	"../cashflow",
 	"../../providers/enablebanking",
 }
 
@@ -56,6 +58,7 @@ var scanOnlyPackages = []string{
 	"../../store/bankfacts",
 	"../../store/fxrates",
 	"../../store/commitments",
+	"../../store/cashflow",
 }
 
 // TestNoFloatInMoneyPackages is the float ban the plan asks for (F9). It
