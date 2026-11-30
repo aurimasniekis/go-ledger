@@ -147,7 +147,7 @@ paths:
       operationId: getMe
       x-ledger-access: authenticated
       summary: Who the request acts as
-      description: The principal of the request and its effective grants, as evaluated for this request.
+      description: "The principal of the request, as evaluated for this request: its identity (the user, or for an API token its owner's username and display name), its role and effective grants, and the reporting context (the effective time zone, the reporting currency and today's date in that zone)."
       tags: [access]
       responses:
         "200":
@@ -9941,13 +9941,36 @@ components:
           format: date-time
     Principal:
       type: object
-      required: [kind, user_id, token_id, role, grants]
+      required: [kind, user_id, token_id, role, grants, username, display_name, reporting]
       properties:
         kind:
           type: string
           enum: [user, token]
         user_id:
           $ref: "#/components/schemas/ID"
+        username:
+          description: The user's username; for an API token, its owner's.
+          $ref: "#/components/schemas/Username"
+        display_name:
+          description: The user's display name, or null when none is set; for an API token, its owner's.
+          type: [string, "null"]
+        reporting:
+          description: The reporting context, readable by every authenticated principal (the settings group itself needs settings:read).
+          type: object
+          required: [timezone, currency, today]
+          properties:
+            timezone:
+              description: The effective reporting time zone, an IANA name; never empty.
+              type: string
+            currency:
+              description: The reporting currency, or null when none is set.
+              oneOf:
+                - $ref: "#/components/schemas/Currency"
+                - type: "null"
+            today:
+              description: Today's date in the reporting time zone.
+              type: string
+              format: date
         token_id:
           description: Set for API tokens only.
           oneOf:

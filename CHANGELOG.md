@@ -10,6 +10,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 - `GET /api/v1/attention` (and the MCP tool `get_attention`): exact counts of matches awaiting a decision, matches resting on a changed bank transaction, pending suggestions, open alerts, connections needing action, unmatched outgoing transactions and overdue per currency, each only for the grants the caller holds ([ADR-0087](docs/decisions/0087-attention-counts.md)).
 - `needs_review` filter on `GET /payment-matches` and `direction` filter on `GET /transactions`; the Go client has `GetAttention` and the matching filter fields.
+- `GET /me` also returns the owner's `username` and `display_name` (null when none is set; for an API token, its owner's) and a `reporting` object with the effective reporting `timezone`, the reporting `currency` (null when none is set) and `today` in that zone. Every authenticated principal can read them.
 
 ### Fixed
 

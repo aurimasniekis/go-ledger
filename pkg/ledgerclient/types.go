@@ -74,6 +74,20 @@ type Principal struct {
 	TokenID *string  `json:"token_id"`
 	Role    string   `json:"role"`
 	Grants  []string `json:"grants"`
+	// Username and DisplayName are the owning user's (DisplayName is nil when
+	// none is set).
+	Username    string  `json:"username"`
+	DisplayName *string `json:"display_name"`
+	// Reporting is the reporting context: the effective zone, the reporting
+	// currency (nil when none is set) and today's date in that zone.
+	Reporting Reporting `json:"reporting"`
+}
+
+// Reporting is the reporting context of GET /me.
+type Reporting struct {
+	Timezone string  `json:"timezone"`
+	Currency *string `json:"currency"`
+	Today    string  `json:"today"`
 }
 
 // GrantResource is one resource of the grant vocabulary.
