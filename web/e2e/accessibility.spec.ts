@@ -23,7 +23,7 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-prac
 const screens: [string, string, (page: Page) => Locator, string?][] = [
   ['monthly view', '/month?month=' + d.prevMonth, (p) => p.getByRole('main').getByText('Rent').first()],
   // The deferred occurrence (Gym, planned in the setup into the month after): its plan summary with the "moved" line, and its Manage plan control.
-  ['monthly view, deferred occurrence', '/month?month=' + d.nextMonth, (p) => p.getByRole('region', { name: 'Occurrences' }).getByTestId('plan-summary').first()],
+  ['monthly view, deferred occurrence', '/month?month=' + d.nextMonth, (p) => p.getByRole('region', { name: 'Occurrences' }).getByTestId('plan-summary').getByText('planned in ' + deferred.laterMonthName).first()],
   // The month the deferred Gym payment is carried into: the "Carried in from earlier months" section (its own markup, no Record payment button).
   ['monthly view, carried-in occurrence', '/month?month=' + deferred.laterMonth, (p) => p.getByTestId('carried-in').getByText('Gym', { exact: true }).first()],
   ['outlook', '/outlook', (p) => p.getByRole('main').getByTestId(/^account-/).first()],
