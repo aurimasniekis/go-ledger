@@ -1,4 +1,5 @@
 import { StatusBadge } from '@/components/status-badge'
+import { formatInstantUtc } from '@/lib/format'
 import { useLatestRun } from './api'
 import type { MatchingRunResult, RulesIncompleteReason } from './types'
 
@@ -45,7 +46,7 @@ export function RulesRunState({ showUnknown }: { showUnknown?: boolean }) {
     // A failed run says nothing about the rules: never read it as "every rule was evaluated".
     return (
       <p role="status" className="text-sm" data-testid="rules-run-failed">
-        <StatusBadge status="stale" label="Run failed" /> The last matching run{q.data.at ? ` (${new Date(q.data.at).toLocaleString()})` : ''} failed before it finished, so it is not known whether every rule was evaluated. Nothing it did not finish was changed; the next run (one follows each bank refresh) decides again.
+        <StatusBadge status="stale" label="Run failed" /> The last matching run{q.data.at ? ` (${formatInstantUtc(q.data.at)})` : ''} failed before it finished, so it is not known whether every rule was evaluated. Nothing it did not finish was changed; the next run (one follows each bank refresh) decides again.
       </p>
     )
   }
@@ -60,7 +61,7 @@ export function RulesRunState({ showUnknown }: { showUnknown?: boolean }) {
   return (
     <div data-testid="rules-run-incomplete">
       <RulesIncompleteNote run={q.data.run} />
-      {q.data.at && <p className="text-xs text-muted-foreground">Run finished {new Date(q.data.at).toLocaleString()}.</p>}
+      {q.data.at && <p className="text-xs text-muted-foreground">Run finished {formatInstantUtc(q.data.at)}.</p>}
     </div>
   )
 }

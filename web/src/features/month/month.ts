@@ -1,5 +1,7 @@
 // Month and time helpers for the monthly view. Calendar arithmetic only; no money.
 
+import { MONTH_NAMES } from '@/lib/format'
+
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/
 
 export function isMonth(s: unknown): s is string {
@@ -20,7 +22,7 @@ export function monthOf(d: Date): string {
 
 export function monthLabel(m: string): string {
   const [y, mo] = m.split('-').map(Number) as [number, number]
-  return new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, mo - 1, 1)))
+  return `${MONTH_NAMES[mo - 1] ?? ''} ${y}`
 }
 
 /** A timestamp as "2026-11-21 12:00 UTC": unambiguous, and the same wherever it is read. */

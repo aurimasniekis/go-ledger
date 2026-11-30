@@ -6,11 +6,12 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError, NetworkError } from '@/lib/api'
+import { MONTH_NAMES } from '@/lib/format'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { type FormValues, formFieldOf, validate } from './form-model'
 import { KINDS, PRIORITIES } from './types'
 
-const MONTHS = Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2001, i, 1))))
+const MONTHS = MONTH_NAMES
 const LEEWAY_LABEL = { '': 'Nothing recorded', unknown: 'I do not know', none: 'No grace', period: 'A number of days after each due date', deadline: 'Until a fixed date' } as const
 
 /** What the server did with a failed save, as the form shows it: a message per field and a message for the form. */
