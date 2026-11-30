@@ -267,20 +267,22 @@ func coreTools() []Tool {
 			Schema:      object(map[string]any{"id": idArg("commitment")}, "id"),
 		},
 		{
-			Name: "list_occurrences", Title: "List occurrences of a month", Method: "GET", Path: "/occurrences",
+			Name: "list_occurrences", Title: "List occurrences of a month or due-date range", Method: "GET", Path: "/occurrences",
 			Grant: grantCommitmentsRead, Kind: KindRead,
-			Description: "List the dated occurrences of recurring commitments in one reporting month, each with its derived payment state (paid, upcoming, overdue ...). Payment state comes from recorded manual payments and confirmed matches, not from a guess. Cancelled occurrences are left out unless asked for. Months more than 60 months ahead are refused.",
+			Description: "List the dated occurrences of recurring commitments in one reporting month, or due between due_date[gte] and due_date[lte] (give the month or the range, not both; the range spans at most 366 days), each with its commitment's name, its derived payment state (paid, upcoming, overdue ...) and its active deferral plan. Payment state comes from recorded manual payments and confirmed matches, not from a guess. Cancelled occurrences are left out unless asked for. Months more than 60 months ahead are refused.",
 			Schema: object(organisedFilterArgs(pagingArgs(map[string]any{
-				"month":             monthArg("The reporting month, such as 2026-11."),
+				"month":             monthArg("The reporting month, such as 2026-11. Required unless due_date[gte] and due_date[lte] are given."),
+				"due_date[gte]":     map[string]any{"type": "string", "format": "date", "description": "First due date of a range (YYYY-MM-DD, inclusive); needs due_date[lte]; not with month."},
+				"due_date[lte]":     map[string]any{"type": "string", "format": "date", "description": "Last due date of a range (YYYY-MM-DD, inclusive); needs due_date[gte]; not with month."},
 				"commitment_id":     map[string]any{"type": "array", "items": idArg("commitment"), "description": "Only occurrences of these commitments."},
 				"include_cancelled": map[string]any{"type": "boolean", "description": "Include cancelled occurrences (default false)."},
-			}), "occurrences of commitments"), "month"),
+			}), "occurrences of commitments")),
 		},
 		{
 			Name: "get_month_summary", Title: "Get the monthly view", Method: "GET", Path: "/occurrences/summary",
 			Grant: grantCommitmentsRead, Kind: KindRead,
 			Description: "The monthly view: every occurrence of the month with its payment state, and exact totals per currency (due, paid, outstanding, overdue, overpaid, and the planned figures with unpaid deferral fees under their own currency). Each row's deferral carries missed and missed_reason (plan date passed: principal still owed, or a fee still planned). Currencies are never added together. It describes recorded commitments and recorded payments only; it is not a statement of money that is safe to spend. The freshness member says how current it is. With category_id or label_id the month is restricted to the matching commitments: the filter member says so, and the items and the totals then cover only those commitments, not the whole month.",
-			Schema:      object(organisedFilterArgs(map[string]any{"month": monthArg("The reporting month, such as 2026-11.")}, "occurrences of commitments"), "month"),
+			Schema:      object(organisedFilterArgs(map[string]any{"month": monthArg("The reporting month, such as 2026-11. Defaults to the current reporting month; the result's month says which.")}, "occurrences of commitments")),
 		},
 		{
 			Name: "get_attention", Title: "Get the counts of what needs attention", Method: "GET", Path: "/attention",
