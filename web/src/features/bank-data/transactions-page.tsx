@@ -16,6 +16,7 @@ import { useBankAccounts, useTransactions } from './api'
 import { accountLabel, accountTitle } from './accounts-page'
 import { FreshnessBadge } from './freshness'
 import type { BankAccountEntry, BankTransaction, TxMatchState, TxSearch } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /** Said wherever bank text would be: the session may see amounts and dates (bank facts) but not the bank's own words. */
 export const TEXT_HIDDEN = 'Hidden: needs banking:read'
@@ -258,6 +259,7 @@ export function TransactionsPage({ search }: { search: TxSearch }) {
       <p className="text-sm text-muted-foreground">
         Bank transactions exactly as the bank reported them: the source amount in the bank's own currency, never converted or added together. Matching to commitments is shown but never changed here.
       </p>
+      <AfterTitle />
       <p className="text-sm"><Link to="/accounts" className="underline underline-offset-4">Accounts and balances</Link></p>
       <SearchFilters s={search} accounts={accounts.data ?? []} canMatch={canMatch} set={set} count={filtersActive} />
       {accounts.isError && <p role="alert" className="text-sm">Could not load {accounts.data ? 'every one of the' : 'the'} accounts, so {accounts.data ? 'some' : ''} account names and freshness may be missing below.</p>}

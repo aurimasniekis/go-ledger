@@ -199,6 +199,9 @@ func (s *Store) SetPurposeCounting(ctx context.Context, actor audit.Actor, purpo
 	if !purpose.Valid() {
 		return fmt.Errorf("bankfacts: invalid account purpose %q", purpose)
 	}
+	if counts && purpose.Owed() {
+		return fmt.Errorf("bankfacts: %s accounts hold money owed and never count toward the balance", purpose)
+	}
 	if err := requireTime("set", at); err != nil {
 		return err
 	}
@@ -214,6 +217,9 @@ func (s *Store) SetPurposeCounting(ctx context.Context, actor audit.Actor, purpo
 			return &resource.VersionConflictError{Expected: expected, Current: version}
 		}
 		previous := "default"
+		if version == 0 && counts == purpose.DefaultCountsTowardBalance() {
+			return nil // the default value while the purpose has the default: nothing to store
+		}
 		if version != 0 {
 			if prev == counts {
 				return nil // the same value again: nothing changes

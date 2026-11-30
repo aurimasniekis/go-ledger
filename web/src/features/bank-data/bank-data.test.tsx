@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
-import { fail, installApi, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
+import { findRail, fail, installApi, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
 import { ACC1, ACC2, account, snapshot, tx } from './fixtures'
 import type { BankAccountEntry, BankTransaction } from './types'
 
@@ -241,15 +241,18 @@ describe('transaction detail', () => {
 })
 
 describe('navigation', () => {
-  it('offers Accounts in the primary navigation with connections:read, and Transactions from it', async () => {
+  it('offers Accounts and Transactions in the rail with connections:read, and Transactions from Accounts', async () => {
     start('/accounts')
-    expect(await screen.findByRole('link', { name: 'Accounts' }, T)).toHaveAttribute('href', '/accounts')
+    const rail = await findRail()
+    expect(await within(rail).findByRole('link', { name: 'Accounts' }, T)).toHaveAttribute('href', '/accounts')
+    expect(within(rail).getByRole('link', { name: 'Transactions' })).toHaveAttribute('href', '/transactions')
     expect(await screen.findByRole('link', { name: 'All transactions' })).toHaveAttribute('href', '/transactions')
   })
 
-  it('keeps Accounts the current primary link on the transactions screens', async () => {
+  it('makes Transactions the current rail item on the transactions screens (spec v2 1.1)', async () => {
     start('/transactions', { 'GET /api/v1/transactions': txRoute([tx('t1')]) })
-    const primary = await screen.findByRole('navigation', { name: 'Primary' }, T)
-    expect(await within(primary).findByRole('link', { name: 'Accounts' }, T)).toHaveAttribute('aria-current', 'page')
+    const rail = await findRail()
+    expect(await within(rail).findByRole('link', { name: 'Transactions' }, T)).toHaveAttribute('aria-current', 'page')
+    expect(within(rail).getByRole('link', { name: 'Accounts' })).not.toHaveAttribute('aria-current')
   })
 })

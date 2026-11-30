@@ -97,7 +97,7 @@ describe('sign-in redirect', () => {
     const stop = history.subscribe(({ location }) => seen.push(location.href))
     now = 'enrolled'
     await client.invalidateQueries({ queryKey: ['session'] })
-    expect(await screen.findByRole('navigation', { name: 'Primary' })).toBeInTheDocument()
+    expect((await screen.findAllByRole('navigation', { name: 'Main' })).length).toBeGreaterThan(0)
     await new Promise((r) => setTimeout(r, 50))
     stop()
     expect(calls.filter((c) => c.path.endsWith('/complete'))).toHaveLength(0)

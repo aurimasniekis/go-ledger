@@ -32,21 +32,25 @@ export interface ToastInput {
 interface Item extends ToastInput {
   id: number
   open: boolean
+  /** Set when its own Undo or Retry failed: the toast now says so under its title and is never evicted. */
+  failed?: { title: string; description: string }
 }
 
 type Show = (t: ToastInput) => void
+type Update = (id: number, patch: Partial<ToastInput> & { failed?: Item['failed'] }) => void
 
 /**
- * At most three toasts on screen; the oldest goes first. A failed save (a toast with Retry) is never evicted: it stays
- * until it is dismissed or retried, so only toasts without Retry make room, and with several open failures the stack
- * may hold more than three.
+ * At most three toasts on screen; the oldest goes first. A failed save (a toast with Retry) and a toast whose Undo or
+ * Retry failed are never evicted: they stay until dismissed, so only the others make room, and with several open
+ * failures the stack may hold more than three.
  */
-export function capToasts<T extends { open: boolean; retry?: unknown }>(all: T[], added: T, max = 3): T[] {
+export function capToasts<T extends { open: boolean; retry?: unknown; failed?: unknown }>(all: T[], added: T, max = 3): T[] {
   const open = all.filter((i) => i.open)
-  const room = Math.max(0, max - 1 - open.filter((i) => i.retry).length)
-  const evictable = open.filter((i) => !i.retry)
+  const sticky = (i: T) => !!i.retry || !!i.failed
+  const room = Math.max(0, max - 1 - open.filter(sticky).length)
+  const evictable = open.filter((i) => !sticky(i))
   const keep = new Set(room ? evictable.slice(-room) : [])
-  return [...open.filter((i) => i.retry || keep.has(i)), added]
+  return [...open.filter((i) => sticky(i) || keep.has(i)), added]
 }
 const ToastContext = createContext<Show>(() => {})
 
@@ -63,6 +67,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const id = next.current++
     setItems((all) => capToasts(all, { ...t, id, open: true }))
   }, [])
+  // A failed Undo or Retry changes its own toast in place (it keeps its action), rather than adding a toast that could
+  // evict it: the oldest of three toasts must never lose its Undo because that Undo failed.
+  const update = useCallback<Update>((id, patch) => setItems((all) => all.map((i) => (i.id === id ? { ...i, ...patch } : i))), [])
   const close = (id: number) => setItems((all) => all.map((i) => (i.id === id ? { ...i, open: false } : i)))
   const remove = (id: number) => setItems((all) => all.filter((i) => i.id !== id))
   return (
@@ -73,7 +80,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <ToastView
             key={i.id}
             item={i}
-            show={show}
+            update={update}
             onOpenChange={(open) => {
               if (!open) {
                 close(i.id)
@@ -82,25 +89,33 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             }}
           />
         ))}
-        <T.Viewport className="fixed right-0 bottom-0 z-50 m-0 flex w-full max-w-full list-none flex-col gap-2 p-4 outline-none sm:w-[380px]" />
+        {/* Bottom right from lg; on phones above the tab bar (spec v2 2.4). */}
+        <T.Viewport className="fixed right-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-50 m-0 flex w-full max-w-full list-none flex-col gap-2 p-4 outline-none sm:w-[380px] lg:bottom-0" />
       </T.Provider>
     </ToastContext.Provider>
   )
 }
 
+/**
+ * "Never closes by itself": the longest timer a browser keeps (about 24.8 days). Not Infinity: Radix Toast 1.3 returns
+ * early for Infinity before clearing the running timer, so a toast switched from 8 s to Infinity (a failed Undo)
+ * would still close at the old 8 s. A finite duration replaces that timer.
+ */
+const STICKY = 2 ** 31 - 1
+
 // Targets are 44 px below lg (touch), 32 px from lg up.
 const ACTION =
   'inline-flex h-11 lg:h-8 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold text-link hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60'
 
-function ToastView({ item, show, onOpenChange }: { item: Item; show: Show; onOpenChange: (open: boolean) => void }) {
-  const error = item.tone === 'error'
+function ToastView({ item, update, onOpenChange }: { item: Item; update: Update; onOpenChange: (open: boolean) => void }) {
+  const error = item.tone === 'error' || !!item.failed
   const Icon = error ? OctagonX : CircleCheck
   const [busy, setBusy] = useState(false)
   return (
     <T.Root
       open={item.open}
       onOpenChange={onOpenChange}
-      duration={item.retry ? Infinity : (item.duration ?? (item.undo ? 8000 : 5000))}
+      duration={item.retry || item.failed ? STICKY : (item.duration ?? (item.undo ? 8000 : 5000))}
       type={error ? 'foreground' : 'background'}
       className={cn(
         'flex items-start gap-3 rounded-xl border border-border bg-surface-raised py-3 pr-1.5 pl-3 text-foreground shadow-card lg:pr-2',
@@ -115,6 +130,12 @@ function ToastView({ item, show, onOpenChange }: { item: Item; show: Show; onOpe
           {item.title}
         </T.Title>
         {item.description && <T.Description className="mt-0.5 text-small text-muted-foreground">{item.description}</T.Description>}
+        {item.failed && (
+          // A new alert inside the toast is announced; the toast's own title stays, so it is clear what failed.
+          <p role="alert" className="mt-1 text-small text-status-error">
+            <span className="font-semibold">{item.failed.title}</span> {item.failed.description}
+          </p>
+        )}
         {/* The actions sit under the text, so the text keeps the toast's full width (no four-line squeeze beside the buttons). */}
         {(item.retry || item.undo) && <div className="-ml-2.5 mt-1.5 flex flex-wrap gap-1">
       {item.retry && (
@@ -129,8 +150,8 @@ function ToastView({ item, show, onOpenChange }: { item: Item; show: Show; onOpe
                 await item.retry?.()
                 onOpenChange(false)
               } catch {
-                // The failed-save toast stays with its Retry; the new failure is said, never swallowed.
-                show({ title: 'Retry failed', description: 'Still not saved. Try again, or dismiss to leave it.', tone: 'error' })
+                // The failed-save toast stays with its Retry and now says the retry failed too: never swallowed.
+                update(item.id, { failed: { title: 'Retry failed', description: 'Still not saved. Try again, or dismiss to leave it.' } })
               } finally {
                 setBusy(false)
               }
@@ -155,8 +176,8 @@ function ToastView({ item, show, onOpenChange }: { item: Item; show: Show; onOpe
                 await item.undo?.()
                 onOpenChange(false)
               } catch {
-                // The change still stands; say so next to the toast instead of swallowing the failure.
-                show({ title: 'Could not undo', description: 'The change still stands. Try Undo again.', tone: 'error' })
+                // The change still stands: this toast says so and keeps its Undo, and is no longer evicted or timed out.
+                update(item.id, { failed: { title: 'Could not undo', description: 'The change still stands. Try Undo again.' } })
               } finally {
                 setBusy(false)
               }

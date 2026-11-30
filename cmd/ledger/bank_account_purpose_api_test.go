@@ -53,9 +53,9 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 	}
 	id := ids(t, all)[0]
 
-	// The fake provider reports no account type: no code, kind other, and the
-	// kind is the bank's.
-	if a := get(id); a.ProviderAccountType != nil || a.Purpose != "other" || a.PurposeSource != "provider" {
+	// The fake provider reports no account type: no code, kind day_to_day
+	// (counted, ADR-0093), and the kind is the bank's.
+	if a := get(id); a.ProviderAccountType != nil || a.Purpose != "day_to_day" || a.PurposeSource != "provider" {
 		t.Fatalf("before: %+v", a)
 	}
 
@@ -104,7 +104,7 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 	}
 
 	// The kind filter works on the effective kind and repeats.
-	for q, want := range map[string]int{"purpose=savings": 1, "purpose=other": 2, "purpose=savings&purpose=other": 3, "purpose=credit_card": 0} {
+	for q, want := range map[string]int{"purpose=savings": 1, "purpose=day_to_day": 2, "purpose=savings&purpose=day_to_day": 3, "purpose=other": 0, "purpose=credit_card": 0} {
 		if n := len(f.walkBank(t, "/api/v1/bank-accounts?"+q, admin)); n != want {
 			t.Errorf("accounts?%s: %d, want %d", q, n, want)
 		}
@@ -129,7 +129,7 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 	}
 	seen := false
 	for _, a := range ol.Accounts {
-		want := "other"
+		want := "day_to_day"
 		if a.ID == id {
 			want, seen = "savings", true
 		}
@@ -195,7 +195,7 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 	if rec := f.do("PUT", "/api/v1/bank-account-purposes/savings", `{"counts_toward_balance":false,"version":4}`, admin); rec.Code != 409 || !strings.Contains(rec.Body.String(), `"counts_toward_balance":true`) {
 		t.Errorf("counting stale replace: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := f.do("PUT", "/api/v1/bank-account-purposes/loan", `{"counts_toward_balance":true,"version":1}`, admin); rec.Code != 404 {
+	if rec := f.do("PUT", "/api/v1/bank-account-purposes/investment", `{"counts_toward_balance":true,"version":1}`, admin); rec.Code != 404 {
 		t.Errorf("counting version without a setting: %d", rec.Code)
 	}
 	if rec := f.do("PUT", "/api/v1/bank-account-purposes/savings", `{"counts_toward_balance":true,"version":1}`, admin); rec.Code != 200 || countAudit(t, f, "account_purpose.counting_set") != 1 {
@@ -244,7 +244,7 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 	if rec := f.do("PUT", "/api/v1/bank-accounts/"+id+"/purpose", `{"purpose":"loan","version":1}`, connWrite); rec.Code != 409 {
 		t.Errorf("purpose write with connections:write (stale version): %d", rec.Code)
 	}
-	if rec := f.do("GET", "/api/v1/bank-accounts/"+id+"/purpose", "", admin); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"purpose_source":"user"`) || !strings.Contains(rec.Body.String(), `"default_purpose":"other"`) {
+	if rec := f.do("GET", "/api/v1/bank-accounts/"+id+"/purpose", "", admin); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"purpose_source":"user"`) || !strings.Contains(rec.Body.String(), `"default_purpose":"day_to_day"`) {
 		t.Errorf("get purpose: %d %s", rec.Code, rec.Body.String())
 	}
 
@@ -258,7 +258,7 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 	}
 	rec := f.do("DELETE", "/api/v1/bank-accounts/"+id+"/purpose", "", ifMatch(`"3"`))
 	var a account
-	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &a) != nil || a.Purpose != "other" || a.PurposeSource != "provider" || a.PurposeVersion != nil {
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &a) != nil || a.Purpose != "day_to_day" || a.PurposeSource != "provider" || a.PurposeVersion != nil {
 		t.Errorf("reset: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := f.do("DELETE", "/api/v1/bank-accounts/"+id+"/purpose", "", ifMatch(`"3"`)); rec.Code != 404 {
@@ -282,7 +282,7 @@ func TestBankAccountPurposeAPI(t *testing.T) {
 	}
 	bank.now = bank.now.Add(48 * time.Hour)
 	bank.refresh(t)
-	if a := get(id); a.Purpose != "other" || a.PurposeSource != "provider" {
+	if a := get(id); a.Purpose != "day_to_day" || a.PurposeSource != "provider" {
 		t.Errorf("after the next import: %+v", a)
 	}
 }

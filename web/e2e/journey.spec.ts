@@ -200,7 +200,8 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
 
   await test.step('offline browser: the monthly view says so and recording a payment is off', async () => {
     await context.setOffline(true)
-    await expect(page.getByText('Offline', { exact: true })).toBeVisible()
+    // The month's own freshness region (the shell's phone pill under the title also says Offline, hidden on desktop).
+    await expect(page.getByRole('main').getByRole('region', { name: 'Data freshness' }).getByText('Offline', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Record a payment' })).toBeDisabled()
     await expectCorrectedMonth() // what was fetched stays on screen
     await context.setOffline(false)

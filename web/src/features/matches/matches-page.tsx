@@ -17,6 +17,7 @@ import { describeAction, MatchCard, OFFLINE_NOTE_ID, subjectText, type Subject }
 import { ClosedList } from './closed-list'
 import { RulesIncompleteNote, RulesRunState } from './rules-run-state'
 import type { MatchAction, MatchingRunResult, PaymentMatch } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 type View = 'suggested' | 'confirmed' | 'closed'
 const VIEWS: { state: View; label: string; empty: string }[] = [
@@ -191,6 +192,7 @@ export function MatchesPage() {
         A match says that a bank transaction paid a commitment occurrence. Only confirmed matches count as payment. A suggestion is a proposal: a similar description or amount is a hint, never proof. You can also{' '}
         <Link to="/month" className="underline">record a payment manually from the monthly view</Link>.
       </p>
+      <AfterTitle />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div role="group" aria-label="Show" className="flex min-w-0 flex-wrap gap-2">
           {VIEWS.map((v) => (

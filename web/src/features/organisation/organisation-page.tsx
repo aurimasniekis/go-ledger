@@ -24,6 +24,7 @@ import {
   useLoadAll,
 } from './api'
 import { KIND_NAME, KINDS, type BucketMember, type Definition, type Kind } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /** Why a change was not saved, in words: nothing is shown as saved until the server accepted it. */
 export function problemText(e: unknown): string {
@@ -49,6 +50,7 @@ export function OrganisationPage() {
           Categories (one per item, with at most two levels) and labels (any number) describe transactions, commitments and bank accounts. Buckets group commitments and bank accounts; a bucket holds no money and allocates none.
           Assign them where the item is shown: open <strong>Organise</strong> on an occurrence, a bank account or a suggested payment.
         </p>
+        <AfterTitle />
         <p className="text-sm text-muted-foreground">
           Archiving keeps a definition and everything assigned to it, and only stops new use. Deleting is for one that nothing uses, or that you move to another first. Merchants are organised on their own page ({'/merchants/<id>'}), and that needs the administrator-only merchants:read and merchants:write grants as well.
         </p>

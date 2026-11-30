@@ -144,7 +144,10 @@ type Deps struct {
 	// the bank-data staleness
 	// threshold (zero: banking.DefaultStaleAfter).
 	Banks outlook.Banks
-	Rates outlook.Converter
+	// Purposes reads the per-purpose counting settings for the outlook's
+	// Balance (ADR-0093). Nil means the defaults: only day_to_day counts.
+	Purposes outlook.PurposeSettings
+	Rates    outlook.Converter
 	// RateCache serves the exchange-rate routes (FX2c, ADR-0048); nil answers
 	// them with 503.
 	RateCache *RatesDeps
@@ -237,7 +240,7 @@ func RegisterAPI(s *Server, d Deps) {
 	// is set. Without a zone function it is the only source of today.
 	olSvc := outlook.Service{
 		Months:      monthview.Service{Occurrences: d.Occurrences, Payments: d.Payments, Grace: d.Grace, Deferrals: plans},
-		Commitments: d.Commitments, Banks: d.Banks, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: func() (calendar.Date, error) { return todayFn(context.Background()) }, Now: d.Now, BankStaleAfter: d.BankStaleAfter, BankStaleAfterFunc: d.BankStaleAfterFunc,
+		Commitments: d.Commitments, Banks: d.Banks, Purposes: d.Purposes, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: func() (calendar.Date, error) { return todayFn(context.Background()) }, Now: d.Now, BankStaleAfter: d.BankStaleAfter, BankStaleAfterFunc: d.BankStaleAfterFunc,
 	}
 	registerOutlook(s, olSvc, d.Zone, d.ReportingCurrency, d.Now)
 	// Attention reads overdue through a copy of the outlook builder that is

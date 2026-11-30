@@ -22,8 +22,8 @@ describe('required-2FA gate', () => {
     renderApp('/account/tokens')
     expect(await screen.findByRole('heading', { name: 'Account security' })).toBeInTheDocument()
     expect(screen.getByRole('note')).toHaveTextContent('requires two-factor');
-    expect(screen.queryByRole('navigation', { name: 'Primary' })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Account' }))
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
     expect(screen.queryByRole('navigation', { name: 'Account' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Sessions' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()

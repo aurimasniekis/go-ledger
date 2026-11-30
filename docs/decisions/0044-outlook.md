@@ -1,7 +1,7 @@
 # ADR-0044: The outlook against recorded commitments
 
 Status: Proposed (2026-11-21). Points 3, 4, 6 and 8 are implementation choices no operator decision covers; they are
-listed for the operator under Consequences.
+listed for the operator under Consequences. Which accounts count toward a balance is changed by [ADR-0093](0093-outlook-balance-by-purpose.md): only those whose purpose counts.
 
 ## Context
 

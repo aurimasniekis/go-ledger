@@ -17,7 +17,7 @@ import { useMonthSummary, deletePayment, manualPaymentsKey } from '@/features/mo
 import { PaymentPanel } from '@/features/month/payment-panel'
 import { useWaitingSuggestions } from '@/features/matches/api'
 import type { ManualPayment, MonthItem } from '@/features/month/types'
-import { useAttention } from '@/lib/attention'
+import { canReadAttention, useAttention } from '@/lib/attention'
 import { PAYMENT_KEYS, refreshHome, useDueRange, useLatestTransactions } from './api'
 import { attentionChips, endOfNextMonth, isNotYetDue, longDate, nextDue, overdueRows, plural, staleBanks } from './home-model'
 import { BalanceTile } from './balance-tile'
@@ -59,10 +59,11 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
   const canCommitments = holds(grants, 'commitments:read')
   const canWrite = holds(grants, 'commitments:write')
   const canBank = holds(grants, 'connections:read')
-  const canAttention = canCommitments || canBank || holds(grants, 'decisions:read')
+  const canAttention = canReadAttention(grants)
   const month = today.slice(0, 7)
 
-  const attention = useAttention(canAttention)
+  // The same query (key, staleTime, grant gate) as the shell's Review count, so both read one response.
+  const attention = useAttention(grants)
   const outlook = useOutlook(undefined, undefined, undefined, canCommitments)
   const summary = useMonthSummary(month, {}, canCommitments)
   const range = useDueRange(today, endOfNextMonth(today), canCommitments)

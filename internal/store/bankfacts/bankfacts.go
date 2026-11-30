@@ -424,10 +424,15 @@ func scanAccount(r rowScanner) (banking.StoredAccount, error) {
 	return a, nil
 }
 
-// defaultPurpose is the purpose to store for a reported account: its own, else
-// other (also for a value that is not a purpose, which must never fail an import).
+// defaultPurpose is the purpose to store for a reported account: its own. A
+// provider that reported no usable type code gets day_to_day, so money never
+// silently drops out of the balance (ADR-0093); a present code with a value
+// that is not a purpose gets other. Neither may fail an import.
 func defaultPurpose(a banking.Account) banking.AccountPurpose {
 	if !a.Purpose.Valid() {
+		if banking.NormalizeTypeCode(a.TypeCode) == "" {
+			return banking.PurposeDayToDay
+		}
 		return banking.PurposeOther
 	}
 	return a.Purpose

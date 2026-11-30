@@ -1,5 +1,8 @@
 // Month and time helpers for the monthly view. Calendar arithmetic only; no money.
 
+import { MONTH_NAMES } from '@/lib/format'
+import { relativeTime } from '@/lib/relative-time'
+
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/
 
 export function isMonth(s: unknown): s is string {
@@ -20,7 +23,7 @@ export function monthOf(d: Date): string {
 
 export function monthLabel(m: string): string {
   const [y, mo] = m.split('-').map(Number) as [number, number]
-  return new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, mo - 1, 1)))
+  return `${MONTH_NAMES[mo - 1] ?? ''} ${y}`
 }
 
 /** A timestamp as "2026-11-21 12:00 UTC": unambiguous, and the same wherever it is read. */
@@ -28,14 +31,9 @@ export function utcStamp(iso: string): string {
   return iso.slice(0, 16).replace('T', ' ') + ' UTC'
 }
 
-/** How long ago, in words: "just now", "5 minutes ago", "2 hours ago", "3 days ago". */
+/** How long ago, in the one wording used everywhere: "just now", "7 min ago", "3 h ago", "2 days ago" (S0 relativeTime). */
 export function ageLabel(fromMs: number, nowMs: number): string {
-  const s = Math.max(0, Math.round((nowMs - fromMs) / 1000))
-  if (s < 60) return 'just now'
-  const plural = (n: number, u: string) => `${n} ${u}${n === 1 ? '' : 's'} ago`
-  if (s < 3600) return plural(Math.floor(s / 60), 'minute')
-  if (s < 86400) return plural(Math.floor(s / 3600), 'hour')
-  return plural(Math.floor(s / 86400), 'day')
+  return relativeTime(fromMs, nowMs)
 }
 
 /** True for a decimal string that is zero ("0", "0.00"): a text check, not arithmetic. */

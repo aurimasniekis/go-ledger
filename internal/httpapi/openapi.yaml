@@ -3644,7 +3644,8 @@ paths:
         no choice). Setting the purpose the account already has is a no-op: no
         audit entry and no new version. Otherwise the version increases and the
         change is audited (bank_account.purpose_set, with the new and previous
-        purpose). It needs connections:write. It changes no total. Returns the
+        purpose). It needs connections:write. The purpose decides whether the
+        account's balance is in the outlook's balance (ADR-0093). Returns the
         account, with purpose_version and the ETag.
       tags: [bank-data]
       parameters:
@@ -3682,7 +3683,7 @@ paths:
         Removes the person's choice, so the purpose is the default again (the
         bank's account-type code gives it; day_to_day while the type is not read
         yet). Requires the choice's version in If-Match (428 without, 409 when
-        stale); 404 when the account has no choice. Audited as
+        stale); 404 when the account has no choice, with or without If-Match. Audited as
         bank_account.purpose_reset. Returns the account.
       tags: [bank-data]
       parameters:
@@ -3701,7 +3702,7 @@ paths:
       operationId: listBankAccountPurposes
       x-ledger-access: connections:read
       summary: List the account purposes and their counting settings
-      description: Every purpose in display order with whether its accounts count toward the balance (only day_to_day by default), its version while the person has set it, and whether it is the default. The setting is stored and exposed only; no balance or outlook total reads it yet.
+      description: Every purpose in display order with whether its accounts count toward the outlook's balance (only day_to_day by default; credit_card and loan never), its version while the person has set it, and whether it is the default (ADR-0093).
       tags: [bank-data]
       responses:
         "200":
@@ -3735,9 +3736,12 @@ paths:
         version in If-Match or the body (428 without, 409 version_conflict with
         the current setting when stale, 404 when a version is given and the
         purpose has the default). Setting the value it already has is a no-op: no
-        audit entry and no new version. Otherwise the version increases and the
-        change is audited (account_purpose.counting_set, the new and previous
-        value). It changes no total yet.
+        audit entry and no new version, and so is setting the default value
+        without a version while the purpose has the default (nothing is stored).
+        Otherwise the version increases and the change is audited
+        (account_purpose.counting_set, the new and previous value). The outlook's
+        balance follows it from the next read (ADR-0093). counts_toward_balance
+        true is refused (400) for credit_card and loan: owed money never counts.
       tags: [bank-data]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -3773,8 +3777,8 @@ paths:
       description: |
         Removes the person's setting, so the purpose counts as its default
         again (only day_to_day). Requires the setting's version in If-Match (428
-        without, 409 when stale); 404 when the purpose already has the default.
-        Audited as account_purpose.counting_reset. Returns the purpose with its
+        without, 409 when stale); 404 when the purpose already has the default,
+        with or without If-Match. Audited as account_purpose.counting_reset. Returns the purpose with its
         default setting.
       tags: [bank-data]
       parameters:
@@ -8615,12 +8619,17 @@ components:
         balances:
           type: object
           additionalProperties: false
-          required: [shown, note, stale_after_seconds]
+          required: [shown, note, stale_after_seconds, counted_purposes]
           properties:
             shown:
               type: boolean
             note:
               type: string
+            counted_purposes:
+              type: array
+              description: The account purposes whose accounts are in each currency's balance in this response, in display order (ADR-0093); empty when balances are not shown. credit_card and loan are never in it.
+              items:
+                $ref: "#/components/schemas/AccountPurpose"
             stale_after_seconds:
               description: How old the last successful refresh of an account may be before its balance is flagged as not fresh (banking.stale_after); null when balances are not shown.
               type: [integer, "null"]
@@ -8656,7 +8665,7 @@ components:
       type: object
       description: The comparison in one currency. Nothing in it is converted.
       additionalProperties: false
-      required: [currency, still_due, overdue, upcoming, planned_outflows, overdue_count, unconverted_evidence_count, balance, balance_less_still_due, account_count, stale_account_count, oldest_balance_obtained_at, overdue_months, balance_as_of, payments_after_balance]
+      required: [currency, still_due, overdue, upcoming, planned_outflows, overdue_count, unconverted_evidence_count, balance, balance_less_still_due, account_count, stale_account_count, oldest_balance_obtained_at, overdue_months, balance_as_of, payments_after_balance, by_purpose]
       properties:
         currency:
           $ref: "#/components/schemas/Currency"
@@ -8700,20 +8709,35 @@ components:
           type: integer
           description: Occurrences with payment evidence in another currency, which is never converted and counted nowhere.
         balance:
+          description: The sum of the balances of accounts whose purpose counts toward the balance (counted_purposes; by default day_to_day only, and an account whose bank type is not read yet counts as day_to_day). Never includes credit_card or loan accounts. Null when no such account has a balance in this currency, or balances are not shown (ADR-0093).
           oneOf:
             - $ref: "#/components/schemas/SignedMoney"
             - type: "null"
         balance_less_still_due:
+          description: balance less still_due; null when balance is.
           oneOf:
             - $ref: "#/components/schemas/SignedMoney"
             - type: "null"
         account_count:
           type: integer
+          description: Accounts whose balance is in balance.
         stale_account_count:
           type: integer
+          description: Of account_count, those whose data is not fresh.
         oldest_balance_obtained_at:
           type: [string, "null"]
           format: date-time
+        by_purpose:
+          type: array
+          description: |
+            The usable balances of this currency grouped by account purpose, one group per purpose that has one, in
+            display order (ADR-0093). The groups with counts_toward_balance add up exactly to balance; the others
+            (savings, emergency fund, investment, other when they do not count, and owed) are shown beside it, never
+            in it. An account with no usable balance (no_balance, no_longer_reported, unsupported_balance_type) is in
+            no group. A currency line can exist for its groups alone: its balance is then null and nothing is due.
+            Empty when balances are not shown.
+          items:
+            $ref: "#/components/schemas/OutlookPurposeGroup"
         overdue_months:
           type: array
           description: The months the overdue part comes from, oldest first, each with its overdue count and amount; the monthly view of that month lists the items.
@@ -8745,11 +8769,39 @@ components:
                 amount:
                   $ref: "#/components/schemas/Money"
             - type: "null"
+    OutlookPurposeGroup:
+      type: object
+      description: One account purpose's balances in one currency (ADR-0093).
+      additionalProperties: false
+      required: [purpose, counts_toward_balance, owed, total, account_count, stale_account_count, balance_as_of, oldest_balance_obtained_at]
+      properties:
+        purpose:
+          $ref: "#/components/schemas/AccountPurpose"
+        counts_toward_balance:
+          type: boolean
+          description: Whether this group is part of the currency's balance. Always false when owed.
+        owed:
+          type: boolean
+          description: True for credit_card and loan, shown as owed and never added into the balance.
+        total:
+          description: The sum of the group's balances with each bank's own sign. Ledger does not flip the sign of an owed group; whether a card or loan balance reported as negative means money owed follows the bank's convention, which is not verified.
+          $ref: "#/components/schemas/SignedMoney"
+        account_count:
+          type: integer
+        stale_account_count:
+          type: integer
+          description: Of account_count, those whose data is not fresh.
+        balance_as_of:
+          description: The oldest bank date among the group's balances (reference date, or the date obtained in the reporting time zone).
+          $ref: "#/components/schemas/Date"
+        oldest_balance_obtained_at:
+          type: string
+          format: date-time
     OutlookAccount:
       type: object
       description: A bank account, the balances the outlook counts for it (one per currency) and its data freshness.
       additionalProperties: false
-      required: [id, connection_id, name, institution, currency, purpose, balances, counted, not_counted_reason, freshness]
+      required: [id, connection_id, name, institution, currency, purpose, purpose_source, provider_account_type, balances, counted, not_counted_reason, freshness]
       properties:
         id:
           $ref: "#/components/schemas/ID"
@@ -8762,8 +8814,13 @@ components:
         currency:
           $ref: "#/components/schemas/Currency"
         purpose:
-          description: "The effective account purpose. Shown only; it does not change which balances are counted yet."
+          description: The effective account purpose; it decides whether the account's balance is in the currency's balance (ADR-0093).
           $ref: "#/components/schemas/AccountPurpose"
+        purpose_source:
+          $ref: "#/components/schemas/AccountPurposeSource"
+        provider_account_type:
+          type: [string, "null"]
+          description: The bank's own account-type code as reported; null when the bank gave none or none usable, in which case the default purpose is day_to_day (counted) and a client can say "bank gave no type" (ADR-0093).
         balances:
           type: array
           items:
@@ -8787,9 +8844,11 @@ components:
                 format: date-time
         counted:
           type: boolean
+          description: True when the account's balances are in the currency's balance.
         not_counted_reason:
           type: [string, "null"]
-          enum: [no_balance, no_longer_reported, unsupported_balance_type, null]
+          description: Why counted is false. purpose_not_counted (the purpose's counting setting is off) and owed (credit_card or loan) still put the balance in its by_purpose group; the other reasons leave the account out of every total.
+          enum: [no_balance, no_longer_reported, unsupported_balance_type, purpose_not_counted, owed, null]
         freshness:
           type: object
           additionalProperties: false
@@ -11648,8 +11707,10 @@ components:
         It is the person's choice when purpose_source is user, else the default the
         provider's account-type code maps to. Of those codes only CACC (day_to_day)
         and SVGS (savings) are verified against fixtures; CARD (credit_card) and
-        LOAN (loan) are ISO 20022 codes kept but not verified; every other code, and
-        a missing one, defaults to other. By itself it changes no total.
+        LOAN (loan) are ISO 20022 codes kept but not verified; every other
+        present code defaults to other. A missing or unparseable code defaults to
+        day_to_day, so money never silently drops out of the balance. Whether an account's balance is in the
+        outlook's balance follows its purpose's counting setting (ADR-0093).
     AccountPurposeSource:
       type: string
       enum: [provider, user, not_read]
@@ -11675,12 +11736,13 @@ components:
         version: {type: [integer, "null"], description: The version of the person's choice (the If-Match to replace or reset it); null without one.}
     AccountPurposeSetting:
       type: object
-      description: Whether accounts of a purpose count toward the balance. Nothing reads it for a total yet.
-      required: [purpose, counts_toward_balance, default, set_at, version]
+      description: Whether accounts of a purpose count toward the outlook's balance (ADR-0093). Setting the default value while the purpose has the default stores nothing.
+      required: [purpose, counts_toward_balance, owed, default, set_at, version]
       properties:
         purpose: {$ref: "#/components/schemas/AccountPurpose"}
         version: {type: [integer, "null"], description: The setting's version (the If-Match to replace or reset it); null while it is the default.}
-        counts_toward_balance: {type: boolean, description: Only day_to_day counts until the person says otherwise.}
+        counts_toward_balance: {type: boolean, description: Only day_to_day counts until the person says otherwise. Always false for an owed purpose.}
+        owed: {type: boolean, description: True for credit_card and loan. Their accounts are owed money and never count; setting counts_toward_balance to true for them is refused (400).}
         default: {type: boolean, description: True while the person has not set it.}
         set_at: {type: [string, "null"], format: date-time}
     BankAccountEntry:

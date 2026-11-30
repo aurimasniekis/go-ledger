@@ -1,17 +1,20 @@
 import { useState } from 'react'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Landmark } from 'lucide-react'
 import { Money } from '@/components/money'
 import { ProgressSplit } from '@/components/progress-split'
-import { RelativeTime } from '@/components/relative-time'
+import { RelativeTime, TimeLeft } from '@/components/relative-time'
 import { StatTile } from '@/components/stat-tile'
 import { Section } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
+import { ShellSlotsContext } from '@/components/shell/header-slots'
+import { Button } from '@/components/ui/button'
+import { Input, Select } from '@/components/ui/input'
 import { Skeleton } from '@/components/skeleton'
 import { capToasts, ToastProvider, useToast, type ToastInput } from '@/components/toast'
-import { relativeTime, relativeTimeSpoken } from '@/lib/relative-time'
+import { relativeTime, relativeTimeSpoken, timeLeft, timeLeftSpoken } from '@/lib/relative-time'
 import { bankDateLagDays, isFresh, readFreshness } from '@/lib/freshness'
 import { CorrectionChip, FreshnessChip, FreshnessLine, StatusPill, SuggestionChip } from '@/components/chips'
 import { CAVEAT, Caveat } from '@/components/caveat'
@@ -144,10 +147,49 @@ describe('StatTile, Section and PageHeader', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Accounts' })).toBeInTheDocument()
     expect(screen.getByText('What the bank reported.')).toBeInTheDocument()
   })
-  it('below lg the page header actions take their own row and are at least 44 px tall', () => {
-    const { container } = render(<PageHeader title="Accounts" description="d" actions={<button>Connect a bank</button>} />)
-    expect(container.firstElementChild!.className).toMatch(/flex-col.*lg:flex-row/)
-    expect(screen.getByRole('button', { name: 'Connect a bank' }).parentElement!.className).toMatch(/max-lg:\*:min-h-11/)
+  it('the page header actions sit in a row under the description (spec v2 3.1) and are at least 44 px tall below lg', () => {
+    render(<PageHeader title="Accounts" description="d" actions={<button>Connect a bank</button>} />)
+    const row = screen.getByRole('button', { name: 'Connect a bank' }).parentElement!
+    expect(row.className).toMatch(/max-lg:\*:min-h-11/)
+    // The row follows the title block: it is never on the title's line, where the shell's tools go.
+    expect(screen.getByRole('heading', { level: 1, name: 'Accounts' }).closest('div')!.nextElementSibling).toBe(row)
+  })
+  it('buttons and inputs are 44 px below lg, even where a caller sets a compact height (S0 review)', () => {
+    render(
+      <>
+        <Button className="h-auto min-h-8">Compact</Button>
+        <Button size="sm">Small</Button>
+        <Button size="icon" className="size-8" aria-label="Icon" />
+        <Input aria-label="Field" className="h-8" />
+        <Select aria-label="Choice" />
+      </>,
+    )
+    for (const name of ['Compact', 'Small']) expect(screen.getByRole('button', { name }).className).toMatch(/(^|\s)max-lg:min-h-11(\s|$)/)
+    expect(screen.getByRole('button', { name: 'Icon' }).className).toMatch(/(^|\s)max-lg:size-11(\s|$)/)
+    expect(screen.getByRole('textbox', { name: 'Field' }).className).toMatch(/(^|\s)max-lg:h-11(\s|$)/)
+    expect(screen.getByRole('combobox', { name: 'Choice' }).className).toMatch(/(^|\s)max-lg:h-11(\s|$)/)
+  })
+  it('holds the title, description and actions only, and leaves the shell a slot under them (C-UI-S2B-2)', () => {
+    const slots: HTMLElement[] = []
+    const { container } = render(
+      <ShellSlotsContext.Provider value={{ register: (el) => (slots.push(el), () => {}) }}>
+        <PageHeader title="Home" description="d" actions={<Button>Act</Button>} />
+      </ShellSlotsContext.Provider>,
+    )
+    expect(slots).toHaveLength(1)
+    expect(slots[0]).toHaveAttribute('data-shell-after-title')
+    expect(container.querySelector('[data-shell-tools]')).toBeNull()
+    // The slot comes after the description and before the actions: on a phone the h1 is read before the pill.
+    const order = [screen.getByRole('heading', { level: 1 }), screen.getByText('d'), slots[0]!, screen.getByRole('button', { name: 'Act' })]
+    for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // A sample header (level 2) never takes the slot.
+    slots.length = 0
+    render(
+      <ShellSlotsContext.Provider value={{ register: (el) => (slots.push(el), () => {}) }}>
+        <PageHeader title="Sample" level={2} />
+      </ShellSlotsContext.Provider>,
+    )
+    expect(slots).toEqual([])
   })
   it('a skeleton is hidden from assistive technology and pulses only without reduced motion', () => {
     const { container } = render(<Skeleton className="h-4" />)
@@ -199,6 +241,83 @@ describe('Toast', () => {
     })
     expect(screen.queryByText('Marked Rent as paid')).not.toBeInTheDocument()
   })
+  it('a failed Undo on the oldest of three toasts keeps that toast and its Undo, in place (S0 review)', async () => {
+    let fail = true
+    const undo = vi.fn(async () => {
+      if (fail) throw new Error('409')
+    })
+    function Many() {
+      const toast = useToast()
+      return (
+        <>
+          <button onClick={() => toast({ title: 'First', undo })}>first</button>
+          <button onClick={() => toast({ title: 'Second' })}>second</button>
+          <button onClick={() => toast({ title: 'Third' })}>third</button>
+          <button onClick={() => toast({ title: 'Fourth' })}>fourth</button>
+        </>
+      )
+    }
+    render(
+      <ToastProvider>
+        <Many />
+      </ToastProvider>,
+    )
+    for (const n of ['first', 'second', 'third']) await userEvent.click(screen.getByRole('button', { name: n }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    // The same toast now says the undo failed; no fourth toast was added, so nothing was evicted.
+    expect(await screen.findByText('Could not undo')).toBeInTheDocument()
+    expect(screen.getByText('First')).toBeInTheDocument()
+    expect(screen.getByText('Second')).toBeInTheDocument()
+    expect(screen.getByText('Third')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1)
+    // A new toast evicts the oldest evictable one (Second), never the failed Undo.
+    await userEvent.click(screen.getByRole('button', { name: 'fourth' }))
+    expect(await screen.findByText('Fourth')).toBeInTheDocument()
+    expect(screen.getByText('Could not undo')).toBeInTheDocument()
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    expect(screen.queryByText('Second')).not.toBeInTheDocument()
+    // Undo again works from the same toast.
+    fail = false
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(undo).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    expect(screen.queryByText('Could not undo')).not.toBeInTheDocument()
+  })
+  it('a toast whose Undo failed stays past its original 8 s timer (Radix ignores a switch to Infinity, S2b code review)', async () => {
+    vi.useFakeTimers()
+    try {
+      const undo = vi.fn(async () => {
+        throw new Error('409')
+      })
+      render(
+        <ToastProvider>
+          <Trigger undo={undo} />
+        </ToastProvider>,
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Do it' }))
+      await act(async () => {})
+      // A click that neither focuses nor hovers the toast (a touch tap): its 8 s timer is running, not paused.
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+      await act(async () => {})
+      expect(screen.getByText('Could not undo')).toBeInTheDocument()
+      await act(async () => {
+        vi.advanceTimersByTime(20_000)
+      })
+      expect(screen.getAllByText('Marked Rent as paid').length).toBeGreaterThan(0)
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('capToasts never evicts a toast whose own Undo or Retry failed', () => {
+    const t = (id: number, extra: { retry?: () => void; failed?: { title: string; description: string } } = {}) => ({ id, open: true, ...extra })
+    const kept = capToasts([t(1, { failed: { title: 'Could not undo', description: '' } }), t(2), t(3)], t(4))
+    expect(kept.map((x) => x.id)).toEqual([1, 3, 4])
+  })
   it('does nothing outside a provider', async () => {
     render(<Trigger />)
     await userEvent.click(screen.getByRole('button', { name: 'Do it' }))
@@ -214,6 +333,20 @@ describe('freshness: two clocks', () => {
     expect(bankDateLagDays('2026-11-18T00:30:00Z', '2026-11-18')).toBe(0)
     expect(bankDateLagDays('2026-11-18T09:00:00Z', '2026-11-20')).toBe(0)
     expect(bankDateLagDays('2026-11-18T09:00:00Z', '2026-10-19')).toBe(30)
+  })
+  it('counts the lag by calendar date in the reporting time zone (from /me), not UTC', () => {
+    // 23:30 UTC on 17 Nov is already 18 Nov in Vilnius (UTC+2): a bank date of 14 Nov is 3 days behind in UTC, 4 there.
+    expect(bankDateLagDays('2026-11-17T23:30:00Z', '2026-11-14')).toBe(3)
+    expect(bankDateLagDays('2026-11-17T23:30:00Z', '2026-11-14', 'Europe/Vilnius')).toBe(4)
+    expect(isFresh('fresh', '2026-11-17T23:30:00Z', '2026-11-14', 'UTC')).toBe(true)
+    expect(isFresh('fresh', '2026-11-17T23:30:00Z', '2026-11-14', 'Europe/Vilnius')).toBe(false)
+    // West of UTC the local date is earlier: 01:00 UTC on 18 Nov is still 17 Nov in New York.
+    expect(bankDateLagDays('2026-11-18T01:00:00Z', '2026-11-14', 'America/New_York')).toBe(3)
+    // An unknown zone falls back to UTC rather than throwing.
+    expect(bankDateLagDays('2026-11-17T23:30:00Z', '2026-11-14', 'Not/AZone')).toBe(3)
+    const line = render(<FreshnessLine state="fresh" fetchedAt="2026-11-17T23:30:00Z" bankDate="2026-11-14" now={Date.parse('2026-11-18T00:00:00Z')} timeZone="Europe/Vilnius" />)
+    expect(line.container).not.toHaveTextContent('Fresh')
+    expect(line.container).toHaveTextContent('4 days old')
   })
   it('says Fresh only when the fetch is fresh and the bank date is within 3 days', () => {
     // fetched(18) is 2026-11-17 15:00 UTC: three days after 2026-11-14 is still fresh, four is not.
@@ -408,5 +541,41 @@ describe('Toast failure', () => {
     vi.useRealTimers()
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(retry).toHaveBeenCalledOnce()
+  })
+})
+
+describe('timeLeft', () => {
+  const now = Date.parse('2026-11-30T12:00:00Z')
+  const inMs = (ms: number) => new Date(now + ms).toISOString()
+  it.each([
+    [-5_000, 'passed just now'],
+    [-3_600_000, 'passed 1 h ago'],
+    [-2 * 86_400_000, 'passed 2 days ago'],
+    [30_000, 'in under 1 min'],
+    [60_000, 'in 1 min'],
+    [9.5 * 60_000, 'in 9 min'],
+    [3 * 3_600_000, 'in 3 h'],
+    [86_400_000, 'in 1 day'],
+    [3 * 86_400_000, 'in 3 days'],
+  ])('%i ms ahead reads %s', (ms, text) => {
+    expect(timeLeft(inMs(ms), now)).toBe(text)
+  })
+  it('spells units out for speech and flags an invalid instant', () => {
+    expect(timeLeftSpoken(inMs(30_000), now)).toBe('in under 1 minute')
+    expect(timeLeftSpoken(inMs(-5_000), now)).toBe('passed just now')
+    expect(timeLeftSpoken(inMs(-3_600_000), now)).toBe('passed 1 hour ago')
+    expect(timeLeftSpoken(inMs(-2 * 86_400_000), now)).toBe('passed 2 days ago')
+    expect(timeLeftSpoken(inMs(-30 * 86_400_000), now)).toBe('passed on 2026-10-31')
+    expect(timeLeftSpoken(inMs(60_000), now)).toBe('in 1 minute')
+    expect(timeLeftSpoken(inMs(9 * 60_000), now)).toBe('in 9 minutes')
+    expect(timeLeftSpoken(inMs(3 * 3_600_000), now)).toBe('in 3 hours')
+    expect(timeLeft('nope', now)).toBe('—')
+  })
+  it('renders a time element with the UTC instant as tooltip and speech', () => {
+    const { container } = render(<TimeLeft value="2026-11-30T12:09:30Z" now={now} />)
+    const t = container.querySelector('time')!
+    expect(t).toHaveAttribute('title', '2026-11-30 12:09 UTC')
+    expect(t).toHaveTextContent('in 9 min')
+    expect(screen.getByText('in 9 minutes, 2026-11-30 12:09 UTC')).toHaveClass('sr-only')
   })
 })

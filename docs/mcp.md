@@ -451,7 +451,7 @@ Exact counts of what needs the person's attention: payment matches awaiting a de
 
 ### `get_outlook`
 
-Compare bank balances with the commitments Ledger has recorded as still due, per currency (never summed across currencies), with an optional secondary total converted into one reporting currency only where an acceptable rate exists (excluded currencies are listed with the reason). It is an outlook against recorded commitments: not a forecast and never a statement of money that is safe to spend. Balances and each account's data freshness need the connections:read grant too; without it only commitments are compared. With bucket the outlook is a slice: only the commitments and accounts in that bucket are counted, the slice member says so, and a balance is still the whole balance of an account in the bucket because a bucket allocates no money. Slicing needs the organisation:read grant too.
+Compare bank balances with the commitments Ledger has recorded as still due, per currency (never summed across currencies), with an optional secondary total converted into one reporting currency only where an acceptable rate exists (excluded currencies are listed with the reason). It is an outlook against recorded commitments: not a forecast and never a statement of money that is safe to spend. Balances and each account's data freshness need the connections:read grant too; without it only commitments are compared. A currency's balance counts only accounts whose purpose counts toward it (balances.counted_purposes; day_to_day by default); every usable balance is also grouped by purpose in by_purpose, where credit_card and loan are owed, keep the bank's sign and are never in the balance, and each account says whether it counted and why not (an account whose bank gave no type, provider_account_type null, is day_to_day). With bucket the outlook is a slice: only the commitments and accounts in that bucket are counted, the slice member says so, and a balance is still the whole balance of an account in the bucket because a bucket allocates no money. Slicing needs the organisation:read grant too.
 
 - Kind: read
 - Operation: `GET /api/v1/outlook`
@@ -2496,7 +2496,7 @@ Fetch the connection's accounts, balances and transactions from the bank now, on
 
 ### `list_bank_accounts`
 
-List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint. Each account has a purpose (day_to_day, savings, emergency_fund, credit_card, loan, investment or other) with purpose_source (user when the person set it; provider, a default from the bank's own provider_account_type code; or not_read, the bank's type has not been read yet so the default day_to_day applies until the next successful import) and purpose_version (the version of the person's choice, null without one); the purpose is for grouping and display and changes no total yet.
+List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint. Each account has a purpose (day_to_day, savings, emergency_fund, credit_card, loan, investment or other) with purpose_source (user when the person set it; provider, a default from the bank's own provider_account_type code, day_to_day when that is null because the bank gave no usable type; or not_read, the bank's type has not been read yet so the default day_to_day applies until the next successful import) and purpose_version (the version of the person's choice, null without one); the purpose decides whether the account counts in the outlook's balance (only purposes whose counting setting is on; credit_card and loan never).
 
 - Kind: read
 - Operation: `GET /api/v1/bank-accounts`
@@ -2797,7 +2797,7 @@ Get one imported bank transaction with its provenance, freshness, payment matche
 
 ### `set_bank_account_purpose`
 
-Record what an imported account is for, as the person's choice: day_to_day, savings, emergency_fund, credit_card, loan, investment or other. It is kept apart from the bank's own account-type code (provider_account_type), which it never changes, and no import replaces it. The purpose is for grouping and display and changes no total yet. A first choice takes no version; replacing one needs its version (purpose_version of the account; precondition_required without it, version_conflict when stale). Setting the purpose the account already has changes nothing. Audited as bank_account.purpose_set.
+Record what an imported account is for, as the person's choice: day_to_day, savings, emergency_fund, credit_card, loan, investment or other. It is kept apart from the bank's own account-type code (provider_account_type), which it never changes, and no import replaces it. The purpose decides whether the account's balance is in the outlook's balance: only purposes whose counting setting is on count (day_to_day by default), and credit_card and loan never do. A first choice takes no version; replacing one needs its version (purpose_version of the account; precondition_required without it, version_conflict when stale). Setting the purpose the account already has changes nothing. Audited as bank_account.purpose_set.
 
 - Kind: write
 - Operation: `PUT /api/v1/bank-accounts/{id}/purpose`
@@ -2880,7 +2880,7 @@ Remove the person's choice of an imported account's purpose, so it is the defaul
 
 ### `list_bank_account_purposes`
 
-List every account purpose with whether its accounts count toward the balance (only day_to_day by default), whether that is the default and the setting's version. The setting is stored and shown only: no balance or outlook total reads it yet.
+List every account purpose with whether its accounts count toward the outlook's balance (only day_to_day by default), whether it is owed (credit_card and loan, which never count), whether that is the default and the setting's version.
 
 - Kind: read
 - Operation: `GET /api/v1/bank-account-purposes`
@@ -2900,7 +2900,7 @@ List every account purpose with whether its accounts count toward the balance (o
 
 ### `set_bank_account_purpose_counting`
 
-Record whether accounts of a purpose count toward the balance. Needs settings:write. A first setting takes no version; replacing one needs its version (precondition_required without it, version_conflict when stale). Setting the value it already has changes nothing. Audited as account_purpose.counting_set; it changes no total yet.
+Record whether accounts of a purpose count toward the balance. Needs settings:write. A first setting takes no version; replacing one needs its version (precondition_required without it, version_conflict when stale). Setting the value it already has changes nothing. Setting the default value while the purpose has the default stores nothing. counts_toward_balance true is refused for credit_card and loan: owed money never counts. Audited as account_purpose.counting_set; the outlook's balance follows it from the next read.
 
 - Kind: write
 - Operation: `PUT /api/v1/bank-account-purposes/{purpose}`
@@ -2947,7 +2947,7 @@ Record whether accounts of a purpose count toward the balance. Needs settings:wr
 
 ### `reset_bank_account_purpose_counting`
 
-Remove the person's counting setting of a purpose, so it counts as its default again (only day_to_day). Needs settings:write and the setting's version. Not found when the purpose already has the default. Audited as account_purpose.counting_reset.
+Remove the person's counting setting of a purpose, so it counts as its default again (only day_to_day). Needs settings:write and the setting's version. Not found when the purpose already has the default (with or without a version). Audited as account_purpose.counting_reset.
 
 - Kind: destructive
 - Operation: `DELETE /api/v1/bank-account-purposes/{purpose}`

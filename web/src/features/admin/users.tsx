@@ -12,6 +12,7 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { Mono } from '@/components/mono'
 import { QueryState } from '@/components/query-state'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 const ROLES: Role[] = ['administrator', 'read-only']
 
@@ -65,6 +66,7 @@ export function UsersPage() {
         Users are disabled, never deleted, so the audit history stays intact. Changes here ask for your password again if you
         have not confirmed it recently.
       </p>
+      <AfterTitle />
       <FormError message={rowError} />
       {notice && (
         <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted p-3 text-sm">

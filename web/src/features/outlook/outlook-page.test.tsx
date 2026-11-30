@@ -59,6 +59,19 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Outlook page', () => {
+  it('the fetched text carries the exact UTC instant as title and in the accessible name', async () => {
+    responder = () => ({ status: 200, json: outlook() })
+    renderApp('/outlook')
+    const section = await screen.findByRole('region', { name: 'Data freshness' })
+    const time = section.querySelector('time[title$=" UTC"]')!
+    expect(time).not.toBeNull()
+    const iso = time.getAttribute('dateTime')!
+    expect(iso).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/)
+    expect(time.getAttribute('title')).toBe(iso.slice(0, 16).replace('T', ' ') + ' UTC')
+    expect(time).toHaveTextContent('just now')
+    expect(within(section).getByText('just now, ' + time.getAttribute('title'))).toHaveClass('sr-only')
+  })
+
   it('shows every currency on its own with the notice, and never a mixed total', async () => {
     responder = () => ({ status: 200, json: outlook() })
     renderApp('/outlook')
@@ -178,6 +191,19 @@ describe('Outlook page', () => {
     renderApp('/outlook')
     expect(within(await screen.findByTestId('account-a2')).getByText('Stale')).toBeInTheDocument()
     expect(within(screen.getByTestId('account-a3')).getByText(/Not counted: the bank has reported no balance/)).toBeInTheDocument()
+  })
+
+  it('says why a savings account or a card is not in the balance (ADR-0093)', async () => {
+    const base = outlook()
+    const [main, pounds] = base.accounts as [OutlookAccount, OutlookAccount]
+    responder = () => ({ status: 200, json: outlook({ accounts: [
+      main,
+      { ...pounds, id: 'a4', purpose: 'savings', purpose_source: 'user', counted: false, not_counted_reason: 'purpose_not_counted' },
+      { ...pounds, id: 'a5', purpose: 'credit_card', purpose_source: 'provider', counted: false, not_counted_reason: 'owed' },
+    ] }) })
+    renderApp('/outlook')
+    expect(within(await screen.findByTestId('account-a4')).getByText(/Not counted: this account's purpose does not count toward the balance/)).toBeInTheDocument()
+    expect(within(screen.getByTestId('account-a5')).getByText(/money owed and is never added to the balance/)).toBeInTheDocument()
   })
 
   it('says balances are not shown without the grant', async () => {

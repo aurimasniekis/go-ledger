@@ -19,15 +19,19 @@ import { CommitmentForm } from './commitment-form'
 import { commitmentKey, createCommitment, deleteCommitment, patchCommitment, useCommitment, useInvalidateCommitments } from './api'
 import { changesOccurrences, createBody, describeSchedule, emptyValues, overdueRemovalWarning, patchBody, todayIso, toValues, type FormValues } from './form-model'
 import { kindLabel, type Commitment } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
 
 function Heading({ children, id }: { children: string; id: string }) {
   return (
-    <h1 id={id} className="max-w-full text-2xl font-semibold [overflow-wrap:anywhere]">
-      {children}
-    </h1>
+    <>
+      <h1 id={id} className="max-w-full text-2xl font-semibold [overflow-wrap:anywhere]">
+        {children}
+      </h1>
+      <AfterTitle />
+    </>
   )
 }
 
@@ -112,6 +116,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
         <section className="space-y-3">
           <h1 className="text-2xl font-semibold">Commitment not found</h1>
           <p className="text-muted-foreground">It may have been deleted. Nothing was changed.</p>
+          <AfterTitle />
           <Link to="/commitments" className="underline">All commitments</Link>
         </section>
       )

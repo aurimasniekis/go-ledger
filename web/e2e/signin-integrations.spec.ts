@@ -249,10 +249,12 @@ test('bank applications: add by keyboard, a refused name, change and delete, wit
 test('the Settings screen is the one way in to decision settings and bank applications', async ({ page }) => {
   await stub(page)
   await page.goto('/month')
-  await page.getByRole('button', { name: 'Account' }).click()
+  await page.getByRole('button', { name: 'Account menu' }).click()
   await expect(page.getByRole('link', { name: 'Decision settings' })).toHaveCount(0)
-  await page.getByRole('link', { name: 'Settings' }).click()
-  await expect(page.getByRole('link', { name: 'Bank applications' })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click()
+  // One link on the Settings screen itself and one in the row of Settings pages.
+  await expect(page.getByRole('main').getByRole('link', { name: 'Bank applications' })).toHaveCount(2)
+  await expect(page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Bank applications' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Decision settings' })).toHaveAttribute('href', '/settings/decisions')
 })
 

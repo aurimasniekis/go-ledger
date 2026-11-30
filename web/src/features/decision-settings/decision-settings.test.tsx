@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
+import { findRail, ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
 import { consent, provider, task } from './fixtures'
 import { consentStatement, CONSENT_TERMS, termsLabel } from './consents'
 
@@ -405,13 +405,13 @@ describe('decision settings page', () => {
     expect(await screen.findByTestId('consents-empty')).toHaveTextContent('nothing is sent to any provider')
   })
 
-  it('is reachable from the Settings screen, under the Account menu, for administrators', async () => {
+  it('is reachable from the Settings screen, through Settings in the rail, for administrators', async () => {
     installApi(routes({ 'GET /api/v1/occurrences/summary': ok({ month: '2026-11', as_of: '2026-11-21', items: [], totals: [], freshness: { computed_at: '2026-11-21T10:00:00Z', occurrences_changed_at: null, bank: { available: false, note: '' } } }) }))
     renderApp('/month')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Account' }))
+    await user.click(await screen.findByRole('button', { name: 'Account menu' }))
     expect(screen.queryByRole('link', { name: 'Decision settings' })).toBeNull() // one place for it: under Settings
-    await user.click(await screen.findByRole('link', { name: 'Settings' }))
+    await user.click(await within(await findRail()).findByRole('link', { name: 'Settings' }))
     await user.click(await screen.findByRole('link', { name: 'Decision settings' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Decision settings' })).toBeInTheDocument()
   })

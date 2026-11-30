@@ -123,7 +123,7 @@ test('transactions: keyboard-only journey through the filters, load more and a d
   await page.getByRole('link', { name: /Details of Hosting Provider Ltd/ }).first().focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { level: 1, name: 'Transaction of 2026-11-18' })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Transactions' })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('region', { name: 'Where it came from' })).toContainText('enable_banking')
   await axe(page, 'transaction detail')
 })

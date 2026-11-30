@@ -60,6 +60,23 @@ type outlookLineJSON struct {
 	OverdueMonths           []outlookOverdueMonthJSON `json:"overdue_months"`
 	BalanceAsOf             *calendar.Date            `json:"balance_as_of"`
 	PaymentsAfterBalance    *outlookPaymentsAfterJSON `json:"payments_after_balance"`
+	// ByPurpose groups the usable balances of this currency by account
+	// purpose (ADR-0093); the counting groups add up to Balance.
+	ByPurpose []outlookPurposeJSON `json:"by_purpose"`
+}
+
+// outlookPurposeJSON is one purpose's balances in one currency (ADR-0093).
+// Total keeps each bank's sign: an owed group (credit cards, loans) is not
+// flipped.
+type outlookPurposeJSON struct {
+	Purpose                 banking.AccountPurpose `json:"purpose"`
+	CountsTowardBalance     bool                   `json:"counts_toward_balance"`
+	Owed                    bool                   `json:"owed"`
+	Total                   money.Money            `json:"total"`
+	AccountCount            int                    `json:"account_count"`
+	StaleAccountCount       int                    `json:"stale_account_count"`
+	BalanceAsOf             calendar.Date          `json:"balance_as_of"`
+	OldestBalanceObtainedAt time.Time              `json:"oldest_balance_obtained_at"`
 }
 
 // outlookPlannedJSON is the window with every outstanding amount placed in the
@@ -111,12 +128,17 @@ type outlookAccountJSON struct {
 	Name         string               `json:"name"`
 	Institution  string               `json:"institution"`
 	Currency     money.Currency       `json:"currency"`
-	// Purpose is the effective account purpose, shown only: no total depends on it yet.
-	Purpose          banking.AccountPurpose `json:"purpose"`
-	Balances         []outlookBalanceJSON   `json:"balances"`
-	Counted          bool                   `json:"counted"`
-	NotCountedReason *outlook.NotCounted    `json:"not_counted_reason"`
-	Freshness        outlookFreshnessJSON   `json:"freshness"`
+	// Purpose is the effective account purpose; whether the account counts
+	// toward the balance depends on it (ADR-0093).
+	Purpose       banking.AccountPurpose `json:"purpose"`
+	PurposeSource banking.PurposeSource  `json:"purpose_source"`
+	// ProviderAccountType is the bank's account-type code, null when the bank
+	// gave none: an account with no type defaults to day_to_day.
+	ProviderAccountType *string              `json:"provider_account_type"`
+	Balances            []outlookBalanceJSON `json:"balances"`
+	Counted             bool                 `json:"counted"`
+	NotCountedReason    *outlook.NotCounted  `json:"not_counted_reason"`
+	Freshness           outlookFreshnessJSON `json:"freshness"`
 }
 
 type outlookIncludedJSON struct {
@@ -178,6 +200,9 @@ type outlookJSON struct {
 		// account may be before its balance is flagged as not fresh; null
 		// when balances are not shown.
 		StaleAfterSeconds *int64 `json:"stale_after_seconds"`
+		// CountedPurposes are the purposes whose accounts are in each
+		// currency's balance (ADR-0093); empty when balances are not shown.
+		CountedPurposes []banking.AccountPurpose `json:"counted_purposes"`
 	} `json:"balances"`
 	Accounts       []outlookAccountJSON  `json:"accounts"`
 	Converted      *outlookConvertedJSON `json:"converted"`
@@ -192,7 +217,8 @@ type outlookJSON struct {
 }
 
 const (
-	outlookBalancesShownNote  = "Balances are the latest each bank reported; check each account's freshness before relying on them."
+	outlookBalancesShownNote = "Balances are the latest each bank reported; check each account's freshness before relying on them. " +
+		"A balance counts only the accounts whose purpose counts toward it; the others are grouped by purpose beside it, and credit cards and loans are never in it."
 	outlookBalancesGrantNote  = "Bank balances are not shown: they need the connections:read grant."
 	outlookBalancesSourceNote = "Bank balances are not available on this server."
 	outlookPlannedNote        = "Planned outflows follow deferral plans: each outstanding amount is planned in the month of its plan's date, deferred amounts are shown apart as deferred in, and recorded fees still planned are added. A plan is not payment: what is still due is unchanged."
@@ -228,7 +254,11 @@ func toOutlookJSON(o outlook.Outlook, balancesAllowed, balancesAvailable bool, n
 			PlannedOutflows: outlookPlannedJSON{Total: l.Planned.Total, DeferredIn: l.Planned.DeferredIn, DeferredBeyond: l.Planned.DeferredBeyond, Adjustments: l.Planned.Adjustments, MissedCount: l.Planned.MissedCount, MissedOutstanding: l.Planned.MissedOutstanding}, OverdueCount: l.OverdueCount,
 			UnconvertedEvidence: l.UnconvertedEvidence, Balance: l.Balance, BalanceLessStillDue: l.BalanceLessStillDue,
 			AccountCount: l.Accounts, StaleAccountCount: l.StaleAccounts, OldestBalanceObtainedAt: l.OldestBalanceAt,
-			OverdueMonths: make([]outlookOverdueMonthJSON, len(l.OverdueMonths))}
+			OverdueMonths: make([]outlookOverdueMonthJSON, len(l.OverdueMonths)), ByPurpose: make([]outlookPurposeJSON, len(l.ByPurpose))}
+		for j, g := range l.ByPurpose {
+			out.Currencies[i].ByPurpose[j] = outlookPurposeJSON{Purpose: g.Purpose, CountsTowardBalance: g.CountsTowardBalance, Owed: g.Owed, Total: g.Total,
+				AccountCount: g.Accounts, StaleAccountCount: g.StaleAccounts, BalanceAsOf: g.BalanceAsOf, OldestBalanceObtainedAt: g.OldestBalanceAt.UTC()}
+		}
 		for j, m := range l.OverdueMonths {
 			out.Currencies[i].OverdueMonths[j] = outlookOverdueMonthJSON{Month: m.Month, Count: m.Count, Amount: m.Amount}
 		}
@@ -241,6 +271,7 @@ func toOutlookJSON(o outlook.Outlook, balancesAllowed, balancesAvailable bool, n
 		}
 	}
 	out.Balances.Shown = o.BalancesShown
+	out.Balances.CountedPurposes = append([]banking.AccountPurpose{}, o.CountedPurposes...)
 	if o.BalancesShown {
 		secs := int64(o.BankStaleAfter / time.Second)
 		out.Balances.StaleAfterSeconds = &secs
@@ -254,7 +285,7 @@ func toOutlookJSON(o outlook.Outlook, balancesAllowed, balancesAvailable bool, n
 		out.Balances.Note = outlookBalancesSourceNote
 	}
 	for i, a := range o.Accounts {
-		aj := outlookAccountJSON{ID: a.ID, ConnectionID: a.ConnectionID, Name: a.Name, Institution: a.Institution, Currency: a.Currency, Purpose: a.Purpose,
+		aj := outlookAccountJSON{ID: a.ID, ConnectionID: a.ConnectionID, Name: a.Name, Institution: a.Institution, Currency: a.Currency, Purpose: a.Purpose, PurposeSource: a.PurposeSource, ProviderAccountType: optString(a.TypeCode),
 			Balances: make([]outlookBalanceJSON, len(a.Balances)), Counted: a.NotCounted == "",
 			Freshness: outlookFreshnessJSON{State: a.Freshness.State, Stale: a.Freshness.Stale, LastSuccessAt: optTime(a.Freshness.LastSuccessAt),
 				LastAttemptAt: optTime(a.Freshness.LastAttemptAt), LastErrorKind: optString(string(a.Freshness.LastErrorKind)),
