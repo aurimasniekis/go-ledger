@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { currencyName, formatAmount, GROUP_SEPARATOR, MINUS_SIGN } from '@/lib/format'
+import { formatAmount, GROUP_SEPARATOR, spokenAmount } from '@/lib/format'
 
 export type MoneySize = 'hero' | 'tile' | 'stat' | 'row' | 'inline'
 
@@ -41,8 +41,6 @@ export function Money({
   const negative = amount.trim().startsWith('-')
   const zero = /^[-+]?0*(\.0*)?$/.test(amount.trim())
   const shown = (signed && !negative && !zero ? '+' : '') + formatAmount(amount.trim().replace(/^\+/, ''))
-  // Screen readers get the word, not the glyph, so every reader says "minus".
-  const spoken = shown.startsWith(MINUS_SIGN) ? `minus ${shown.slice(1)}` : shown
   const s = SIZE[size]
   return (
     <span className={cn('whitespace-nowrap tabular-nums', s.value, direction && !negative && !zero && 'text-status-paid', className)}>
@@ -54,7 +52,7 @@ export function Money({
         </span>
       </span>
       <span className="sr-only">
-        {spoken} {currencyName(currency)}
+        {spokenAmount(shown, currency)}
       </span>
     </span>
   )
