@@ -20,11 +20,11 @@ Every status says where it came from: the **bank** (a confirmed match with an im
 
 ### Match
 
-A **match** links a bank transaction to an occurrence. It is **auto-confirmed** only when the amount and currency match exactly, the transaction is booked, the date is within three days and there is one candidate on each side. Everything else is **suggested** and waits for you, or is made by you (**user**). You can **unconfirm** a confirmed match and **unmatch** a transaction. See [payment matches and corrections](/guide/payment-matches).
+A **match** links a bank transaction to an occurrence. It is **auto-confirmed** only when the amount matches exactly (or your tolerance, short only) in the same currency, the transaction is booked, the date is within three days and there is one candidate on each side. Everything else is **suggested** and waits for you, or is made by you (**user**). You can **unconfirm** a confirmed match and **unmatch** a transaction. See [payment matches and corrections](/guide/payment-matches).
 
 ### Freshness
 
-Imported data is **fresh**, **stale**, **disconnected** or **failed**, and Ledger says which, with the time of the last success. When a bank or rate service is unavailable, Ledger keeps working from its own stored data and changes the label, never the data. See [operations](/operators/operations).
+Imported data is, for example, **fresh**, **stale**, **disconnected** or **failed** (the interface also says "Reconnect needed" and "Not fetched yet"), and Ledger says which, with the time of the last success. When a bank or rate service is unavailable, Ledger keeps working from its own stored data and changes the label, never the data. See [operations](/operators/operations).
 
 ### Money and currency
 

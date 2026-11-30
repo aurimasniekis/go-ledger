@@ -6,7 +6,7 @@ hero:
   text: Paid, upcoming and overdue, every month
   tagline: >-
     Record your recurring commitments once. Ledger imports your bank accounts, matches payments to bills only when it
-    can explain why, and shows each month against your balances. Self-hosted: one Go binary, SQLite, the web UI embedded.
+    can explain why, and shows each month against your balances.
   image:
     src: /logo.svg
     alt: Ledger
@@ -22,7 +22,7 @@ hero:
       link: /development/limitations
 
 features:
-  - title: Bank data, as the bank sent it
+  - title: Bank data as received
     details: >-
       Accounts, balances and transactions are imported through Enable Banking and kept read-only, with the
       provider's identifiers, the source amounts and the time they were fetched. Importing the same data again does not duplicate it.
@@ -33,15 +33,15 @@ features:
   - title: The month at a glance
     details: >-
       Each occurrence is paid, upcoming or overdue, with where its status came from: the bank, a manual payment or
-      your override. Unpaid items from earlier months are carried in.
+      your override. Unpaid items planned for this month are carried in from their own month.
   - title: An outlook, never a promise
     details: >-
       The commitments still due, compared with each balance and its date, per currency. It is never a guarantee of
       money that is safe to spend.
   - title: Matching you can check and undo
     details: >-
-      Ledger confirms a payment on its own only when the amount and currency match exactly, the transaction is booked, the date is within three days and nothing else
-      competes. Everything else waits for you, and every decision can be corrected.
+      Ledger auto-confirms only an exact amount (or your tolerance, short only) on a booked transaction
+      within three days, with no rival. Everything else waits for you, and any decision can be undone.
   - title: Freshness you can see
     details: >-
       Every figure says how old it is. When a bank or rate service is down, Ledger keeps working from its own data
@@ -49,7 +49,7 @@ features:
   - title: Built for automation
     details: >-
       A versioned Management API with OpenAPI, a command-line client, a Terraform provider and an MCP server, all
-      with the same permissions. Optional Pulse events.
+      with the same permissions. Optional Pulse events. One Go binary, SQLite, the web UI embedded.
   - title: Honest about its limits
     details: >-
       Matching safeguards are not proof of payment, and bank access was tested only with fixtures. The limitations
@@ -77,13 +77,13 @@ Balances can be stale. Transactions can be pending or missing. A commitment that
 
 ## See it
 
-<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid, two marked Upcoming and a carried-in overdue occurrence with a plan, with totals per currency" caption="The monthly view (invented data)" />
+<Shot name="month-hero" alt="The monthly view for next month: one occurrence marked Paid, two marked Upcoming, with the carried-in total and totals per currency" caption="The monthly view (invented data)" />
 
 <div class="ld-gallery">
-<Shot name="outlook" alt="The outlook through next month: each balance with its date, the commitments still due and the planned outflows" caption="The outlook against recorded commitments" />
-<Shot name="matches" alt="The payment matches review queue: bank payments with the commitment occurrence each might settle, waiting for a decision" caption="Payment matches waiting for review" />
-<Shot name="commitments" alt="The list of recurring commitments, each with its amount, currency and schedule" caption="Recurring commitments" />
-<Shot name="accounts" alt="Imported bank accounts, each with its balance and the time it was last fetched" caption="Imported accounts with their age" />
+<Shot name="outlook-hero" alt="The outlook through next month: each balance with its date, the commitments still due and the planned outflows" caption="The outlook against recorded commitments" />
+<Shot name="matches-hero" alt="The payment matches review queue: two identical bank payments offered for one hosting occurrence, waiting for a decision" caption="Payment matches waiting for review" />
+<Shot name="month-past-hero" alt="The previous month: a bank-matched rent payment, an overdue deferred hosting payment and an overdue insurance premium" caption="Last month: paid, overdue, deferred" />
+<Shot name="transactions-hero" alt="Imported bank transactions with amount, currency and match state" caption="Bank transactions and their match state" />
 </div>
 
 <Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone" :width="390" caption="On a phone" />

@@ -20,7 +20,7 @@ Ledger is a self-hosted personal finance application for one technically comfort
 | You add up the month by hand | A month view shows what is paid, upcoming and overdue |
 | Balances and bills are in different places | An outlook compares what is still due with each balance, per currency |
 
-<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid, two marked Upcoming and a carried-in overdue occurrence with a plan, with totals per currency" caption="The monthly view (invented data)" />
+<Shot name="month-hero" alt="The monthly view for next month: one occurrence marked Paid, two marked Upcoming, with the carried-in total and totals per currency" caption="The monthly view (invented data)" />
 
 ## What Ledger is not
 

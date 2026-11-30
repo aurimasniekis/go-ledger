@@ -123,8 +123,9 @@
   color: #8b9fae !important;
 }
 
-/* The logo mark is navy: give it an outline so it stays visible on the dark navbar. */
-.dark .VPNavBarTitle .logo {
-  border-radius: 6px;
-  box-shadow: 0 0 0 1px var(--vp-c-divider);
+/* The gallery: every image in one 16:10 frame from the top of the screen, so the captions line up. */
+.ld-gallery .shot img {
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
 }

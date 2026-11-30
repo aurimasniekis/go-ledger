@@ -17,8 +17,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/month-dark.webp">
-  <img src="site/public/screenshots/month-light.webp" alt="Ledger's monthly view: one occurrence paid by hand, two upcoming, and an overdue hosting payment carried in from last month, with totals per currency">
+  <source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/month-hero-dark.webp">
+  <img src="site/public/screenshots/month-hero-light.webp" alt="Ledger's monthly view: one occurrence paid by hand, two upcoming and an overdue hosting payment carried in, with totals per currency">
 </picture>
 
 > [!IMPORTANT]
@@ -41,7 +41,7 @@ flowchart LR
     B["Your bank<br/>(via Enable Banking)"] -- "accounts, balances,<br/>transactions (read-only)" --> L["Ledger<br/>bank facts · commitments · matches"]
     Y["You<br/>web UI · CLI · API"] -- "record, correct, undo" --> L
     L --> M["Monthly view<br/>paid · upcoming · overdue"]
-    L --> O["Outlook<br/>still due vs balances, per currency"]
+    L --> O["Outlook<br/>still due vs balances"]
 ```
 
 1. **Connect a bank.** You authorise at your bank; Ledger never sees your bank credentials.
@@ -53,8 +53,8 @@ flowchart LR
 
 - **Bank data as received**: provider identifiers, source amounts and the time of each fetch are kept as sent, and importing the same data again changes nothing.
 - **Recurring commitments**: services, servers, domains, subscriptions and debt repayments, each with an amount, a currency and a schedule. A late payment can be planned for a later date without losing its original due date.
-- **Monthly view and outlook**: every figure carries its currency and the time it was last refreshed, and unpaid items from earlier months are carried in.
-- **Careful matching**: automatic confirmation needs an exact amount, the same currency, a booked transaction and no competing candidate. Everything else is a suggestion in a review queue, and every decision can be corrected or unconfirmed.
+- **Monthly view and outlook**: every figure carries its currency and the time it was last refreshed, and unpaid items planned for this month are carried in from their own month.
+- **Careful matching**: automatic confirmation needs an exact amount (or your tolerance, short only), the same currency, a booked transaction, a date within three days and no competing candidate. Everything else is a suggestion in a review queue, and every decision can be corrected or unconfirmed.
 - **Visible freshness**: stale, disconnected and failed states are shown, and Ledger keeps working from its own stored data when a bank or rate service is down.
 - **Exact money**: decimal amounts, one currency at a time, and conversions that show their rate and date, from locally cached rates.
 - **Optional model assist**: off by default, and it only ever suggests matches; it never confirms one.
@@ -68,16 +68,16 @@ Ledger is **not a spending forecast**: it knows only what you recorded and what 
 
 <table>
   <tr>
-    <td width="50%"><img src="site/public/screenshots/outlook-light.webp" alt="The outlook: each balance with its date, the commitments still due and planned outflows"><br><strong>Outlook against recorded commitments</strong></td>
-    <td width="50%"><img src="site/public/screenshots/matches-light.webp" alt="The payment matches review queue"><br><strong>Payment matches waiting for review</strong></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/outlook-hero-dark.webp"><img src="site/public/screenshots/outlook-hero-light.webp" alt="The outlook: each balance with its date, the commitments still due and planned outflows"></picture><br><strong>Outlook against recorded commitments</strong></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/matches-hero-dark.webp"><img src="site/public/screenshots/matches-hero-light.webp" alt="The payment matches review queue"></picture><br><strong>Payment matches waiting for review</strong></td>
   </tr>
   <tr>
-    <td width="50%"><img src="site/public/screenshots/commitments-light.webp" alt="The list of recurring commitments"><br><strong>Recurring commitments</strong></td>
-    <td width="50%"><img src="site/public/screenshots/month-past-light.webp" alt="The previous month: a bank-matched payment, an overdue deferred payment and an overdue payment"><br><strong>Last month: paid, overdue, deferred</strong></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/commitments-hero-dark.webp"><img src="site/public/screenshots/commitments-hero-light.webp" alt="The list of recurring commitments"></picture><br><strong>Recurring commitments</strong></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/month-past-hero-dark.webp"><img src="site/public/screenshots/month-past-hero-light.webp" alt="The previous month: a bank-matched payment, an overdue deferred payment and an overdue payment"></picture><br><strong>Last month: paid, overdue, deferred</strong></td>
   </tr>
   <tr>
-    <td width="50%"><img src="site/public/screenshots/accounts-light.webp" alt="Imported bank accounts with balances and the time they were fetched"><br><strong>Imported accounts with freshness</strong></td>
-    <td width="50%"><img src="site/public/screenshots/transactions-light.webp" alt="Imported bank transactions"><br><strong>Bank transactions</strong></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/accounts-hero-dark.webp"><img src="site/public/screenshots/accounts-hero-light.webp" alt="Imported bank accounts with balances and the time they were fetched"></picture><br><strong>Imported accounts with freshness</strong></td>
+    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/transactions-hero-dark.webp"><img src="site/public/screenshots/transactions-hero-light.webp" alt="Imported bank transactions"></picture><br><strong>Bank transactions</strong></td>
   </tr>
 </table>
 

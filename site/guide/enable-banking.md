@@ -49,7 +49,9 @@ banking:
 
 Under **Bank connections** choose **Connect a bank**, pick the country and bank, and continue to your bank to authorise.
 
-<Shot name="connections" alt="The bank connections screen with one connected bank, its mode, consent validity and freshness" caption="Bank connections: the connected bank, its freshness and its consent validity (a simulated bank with invented data)." />
+<Shot name="connections" alt="The bank connections screen with one connected bank, its mode, consent validity and freshness" caption="A connected bank (simulated, invented data)" />
+
+The screen shows the connection's freshness and its consent validity.
 
 ## What to expect from banks
 

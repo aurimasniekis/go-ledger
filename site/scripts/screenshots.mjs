@@ -7,7 +7,7 @@
 // Usage (from the repository root, after `make build-full` and `cd web && pnpm exec playwright install chromium`):
 //   node site/scripts/screenshots.mjs [path to the ledger binary]      or: make docs-screenshots
 //
-// Output: <name>-light.webp and <name>-dark.webp for each desktop screen (1100 px wide at 2x, clipped to the content height), and month-mobile and sign-in-mobile in light and dark (390 px wide at 2x).
+// Output: <name>-hero-light.webp and -dark for the landscape crops (1440x900 at 2x, the top of the page, not clipped), <name>-light.webp and <name>-dark.webp for each desktop screen (1100 px wide at 2x, clipped to the content height), and month-mobile and sign-in-mobile in light and dark (390 px wide at 2x).
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -102,6 +102,10 @@ const screens = [
 ]
 const desktop = { width: 1100, height: 800 }
 const mobile = { width: 390, height: 844 }
+// The landscape crops (name-hero): one 1440x900 viewport from the top of the page, the same 16:10 on every gallery.
+const wide = { width: 1440, height: 900 }
+// These screens appear on the site only as the landscape crop (the full-page capture of each would be unused).
+const heroScreens = ['month', 'month-past', 'outlook', 'matches', 'commitments', 'transactions']
 
 // Seeds the same data the accessibility checks use: connect the simulated bank, fetch its account, record two
 // commitments and run matching. The rent is confirmed automatically; the two identical hosting payments stay ambiguous.
@@ -187,7 +191,8 @@ async function optimise(png, file) {
 // dies when its first browser context closes, so every context gets a browser of its own.
 const launch = () => chromium.launch({ args: process.env.PLAYWRIGHT_SINGLE_PROCESS === '1' ? ['--single-process'] : [] })
 
-async function capture(theme, viewport, suffix, list) {
+// viewportOnly: one viewport-sized frame from the top of the page (the landscape 16:10 crops), not the clipped full page.
+async function capture(theme, viewport, suffix, list, viewportOnly = false) {
   const browser = await launch()
   // reducedMotion and a fixed locale and zone keep animations and date formatting identical between runs.
   const context = await browser.newContext({ viewport, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 2 })
@@ -219,7 +224,9 @@ async function capture(theme, viewport, suffix, list) {
     let bottom = await page.evaluate(() => Math.max(...[...document.querySelectorAll('main > *, main')].map((e) => e.getBoundingClientRect().bottom)) + scrollY)
     if (s.clipTo && (!s.clipOnlyMobile || viewport.width < 600)) bottom = (await s.clipTo(page).boundingBox()).y - 32
     const height = Math.round(Math.min(Math.max(bottom + 24, 320), 1800))
-    const png = await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', fullPage: true, clip: { x: 0, y: 0, width: viewport.width, height } })
+    const png = viewportOnly
+      ? await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide' })
+      : await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', fullPage: true, clip: { x: 0, y: 0, width: viewport.width, height } })
     await optimise(png, join(out, s.name + suffix + '-' + theme + '.webp'))
     console.log('captured', s.name + suffix, theme)
   }
@@ -236,8 +243,9 @@ try {
   await seed(await (await seedBrowser.newContext({ viewport: desktop })).newPage())
   await seedBrowser.close().catch(() => {})
   for (const theme of ['light', 'dark']) {
-    await capture(theme, desktop, '', screens)
+    await capture(theme, desktop, '', screens.filter((s) => !heroScreens.includes(s.name)))
     await capture(theme, mobile, '-mobile', screens.filter((s) => s.name === 'month' || s.name === 'sign-in'))
+    await capture(theme, wide, '-hero', screens.filter((s) => heroScreens.includes(s.name)), true)
   }
   if (violations.length) throw new Error('axe violations on the captured screens:\n  ' + violations.join('\n  '))
   rmSync(final, { recursive: true, force: true })
