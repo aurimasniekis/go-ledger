@@ -355,8 +355,9 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 			if n, ok := names[o.CommitmentID]; ok {
 				it.CommitmentName = n
 			} else if cs != nil {
+				// A cancelled occurrence can outlive its deleted commitment: no name then.
 				c, err := cs.Get(r.Context(), o.CommitmentID)
-				if err != nil {
+				if err != nil && !errors.Is(err, resource.ErrNotFound) {
 					WriteError(w, r, err)
 					return
 				}
