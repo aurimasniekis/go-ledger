@@ -72,11 +72,7 @@ Ledger is **not a spending forecast**: it knows only what you recorded and what 
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/matches-hero-dark.webp"><img src="site/public/screenshots/matches-hero-light.webp" alt="The payment matches review queue"></picture><br><strong>Payment matches waiting for review</strong></td>
   </tr>
   <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/commitments-hero-dark.webp"><img src="site/public/screenshots/commitments-hero-light.webp" alt="The list of recurring commitments"></picture><br><strong>Recurring commitments</strong></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/month-past-hero-dark.webp"><img src="site/public/screenshots/month-past-hero-light.webp" alt="The previous month: a bank-matched payment, an overdue deferred payment and an overdue payment"></picture><br><strong>Last month: paid, overdue, deferred</strong></td>
-  </tr>
-  <tr>
-    <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/accounts-hero-dark.webp"><img src="site/public/screenshots/accounts-hero-light.webp" alt="Imported bank accounts with balances and the time they were fetched"></picture><br><strong>Imported accounts with freshness</strong></td>
     <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/screenshots/transactions-hero-dark.webp"><img src="site/public/screenshots/transactions-hero-light.webp" alt="Imported bank transactions"></picture><br><strong>Bank transactions</strong></td>
   </tr>
 </table>
