@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- `GET /me` also returns the user's `username` and `display_name` (for an API token, its owner's) and a `reporting` object with the effective reporting `timezone`, the reporting `currency` (null when none is set) and `today` in that zone. Every authenticated principal can read them.
+
 ### Fixed
 
 - Merchant, rule, decision-settings, monthly and commitments screens no longer scroll sideways at 320 px with 200% text, including with wider system fonts; form hints break long tokens ([ADR-0085](docs/decisions/0085-layout-under-wider-fonts.md)).

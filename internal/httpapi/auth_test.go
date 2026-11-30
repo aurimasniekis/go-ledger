@@ -10,10 +10,16 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
+	"github.com/aurimasniekis/go-ledger/internal/domain/users"
+	"github.com/aurimasniekis/go-ledger/internal/logging"
+	"github.com/aurimasniekis/go-ledger/internal/redact"
 )
 
 func mustPanic(t *testing.T, name string, f func()) {
@@ -291,10 +297,33 @@ func TestAuthorization(t *testing.T) {
 	}
 }
 
+// meUsers is a users.Store that only knows one user.
+type meUsers struct {
+	users.Store
+	u users.User
+}
+
+func (m meUsers) Get(_ context.Context, id string) (users.User, error) {
+	if id != m.u.ID {
+		return users.User{}, resource.ErrNotFound
+	}
+	return m.u, nil
+}
+
 func TestMeAndGrants(t *testing.T) {
 	tok := authz.TokenPrincipal("01JD3Y4C8V9M2Q7W5R6T0XZBNB", "01JD3Y4C8V9M2Q7W5R6T0XZBNA", authz.RoleAdministrator,
 		authz.Grants{authz.G(authz.ResourceUsers, authz.ActionRead)})
-	s := apiServer(t, WithAuthenticators(fixed(tok, nil)))
+	dn := "Alice A."
+	log, err := logging.New(&bytes.Buffer{}, "debug", "json", redact.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(testConfig(), log, WithAuthenticators(fixed(tok, nil)))
+	RegisterAPI(s, Deps{
+		Users: meUsers{u: users.User{ID: tok.UserID, Username: "alice", DisplayName: &dn}},
+		Zone:  calendar.FixedZone(calendar.MustLoadZone("Europe/Vilnius")),
+		Now:   func() time.Time { return time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC) },
+	})
 	req := httptest.NewRequest("GET", "/api/v1/me", nil)
 	req.Header.Set("X-Test-Auth", "1")
 	rec := do(s.Handler(), req)
@@ -304,6 +333,13 @@ func TestMeAndGrants(t *testing.T) {
 	}
 	if me.Kind != authz.PrincipalToken || me.TokenID == nil || *me.TokenID != tok.TokenID || strings.Join(me.Grants, ",") != "users:read" || me.Role != authz.RoleAdministrator {
 		t.Fatalf("me: %+v", me)
+	}
+	if me.Username != "alice" || me.DisplayName != dn {
+		t.Fatalf("me identity: %+v", me)
+	}
+	// 23:30 UTC is already 1 December in Vilnius; no reporting currency set.
+	if me.Reporting.Timezone != "Europe/Vilnius" || me.Reporting.Today != "2026-12-01" || me.Reporting.Currency != nil {
+		t.Fatalf("me reporting: %+v", me.Reporting)
 	}
 	req = httptest.NewRequest("GET", "/api/v1/grants", nil)
 	req.Header.Set("X-Test-Auth", "1")

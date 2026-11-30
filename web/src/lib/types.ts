@@ -66,6 +66,10 @@ export interface Principal {
   token_id: string | null
   role: Role
   grants: string[]
+  username: string
+  /** "" when the user has none. */
+  display_name: string
+  reporting: { timezone: string; currency: string | null; today: string }
 }
 export interface GrantVocabulary {
   resources: { name: string; description: string; actions: ('read' | 'write')[]; admin_only: boolean }[]

@@ -9755,13 +9755,36 @@ components:
           format: date-time
     Principal:
       type: object
-      required: [kind, user_id, token_id, role, grants]
+      required: [kind, user_id, token_id, role, grants, username, display_name, reporting]
       properties:
         kind:
           type: string
           enum: [user, token]
         user_id:
           $ref: "#/components/schemas/ID"
+        username:
+          description: The user's username; for an API token, its owner's.
+          $ref: "#/components/schemas/Username"
+        display_name:
+          description: The user's display name, or "" when none is set; for an API token, its owner's.
+          type: string
+        reporting:
+          description: The reporting context, readable by every authenticated principal (the settings group itself needs settings:read).
+          type: object
+          required: [timezone, currency, today]
+          properties:
+            timezone:
+              description: The effective reporting time zone, an IANA name; never empty.
+              type: string
+            currency:
+              description: The reporting currency, or null when none is set.
+              oneOf:
+                - $ref: "#/components/schemas/Currency"
+                - type: "null"
+            today:
+              description: Today's date in the reporting time zone.
+              type: string
+              format: date
         token_id:
           description: Set for API tokens only.
           oneOf:

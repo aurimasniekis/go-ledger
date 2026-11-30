@@ -120,6 +120,49 @@ func TestReportingZoneChangesLive(t *testing.T) {
 	}
 }
 
+// GET /me carries the owner's identity and the live reporting context for any
+// principal, including a token with no settings grant: the effective zone
+// (never ""), the reporting currency and today in that zone, each following a
+// change without a restart.
+func TestMeCarriesReportingContext(t *testing.T) {
+	f := newAPIFixture(t) // captured zone UTC
+	f.now = time.Date(2026, 11, 30, 23, 30, 0, 0, time.UTC)
+	me := func(hdr map[string]string) (int, map[string]any, string) {
+		rec := f.do("GET", "/api/v1/me", "", hdr)
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out, rec.Body.String()
+	}
+	// A token holding no grants reads it: it is the owner's identity.
+	bare := map[string]string{"X-Test-User": f.ids["alice"], "X-Test-Token-Grants": "commitments:read"}
+	code, m, raw := me(bare)
+	rep, _ := m["reporting"].(map[string]any)
+	if code != 200 || m["username"] != "alice" || m["kind"] != "token" || rep == nil ||
+		rep["timezone"] != "UTC" || rep["today"] != "2026-11-30" || rep["currency"] != nil {
+		t.Fatalf("me before: %d %s", code, raw)
+	}
+	if _, ok := m["display_name"].(string); !ok {
+		t.Fatalf("display_name is not a string: %s", raw)
+	}
+	if code, g, raw := f.settingsCall("PATCH", "/api/v1/settings/reporting", `{"timezone":"Pacific/Kiritimati","currency":"USD","reclassify":true}`, "1", f.admin()); code != 200 {
+		t.Fatalf("change: %d %v %s", code, g, raw)
+	}
+	code, m, raw = me(bare)
+	rep, _ = m["reporting"].(map[string]any)
+	if code != 200 || rep["timezone"] != "Pacific/Kiritimati" || rep["today"] != "2026-12-01" || rep["currency"] != "USD" {
+		t.Fatalf("me after: %d %s", code, raw)
+	}
+	// Clearing the API zone returns the captured zone, not "".
+	if code, _, raw := f.settingsCall("DELETE", "/api/v1/settings/reporting", `{"reclassify":true}`, "2", f.admin()); code != 200 {
+		t.Fatalf("reset: %d %s", code, raw)
+	}
+	_, m, raw = me(f.admin())
+	rep, _ = m["reporting"].(map[string]any)
+	if rep["timezone"] != "UTC" || rep["today"] != "2026-11-30" {
+		t.Fatalf("me after reset: %s", raw)
+	}
+}
+
 // reclassify is a boolean, only for the reporting group, and a token's
 // reclassification is audited with the token.
 func TestReportingReclassifyRequestMember(t *testing.T) {
