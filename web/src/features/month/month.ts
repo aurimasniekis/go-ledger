@@ -1,7 +1,7 @@
 // Month and time helpers for the monthly view. Calendar arithmetic only; no money.
 
 import { MONTH_NAMES } from '@/lib/format'
-import { relativeTime, relativeTimeSpoken } from '@/lib/relative-time'
+import { relativeTime } from '@/lib/relative-time'
 
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/
 
@@ -34,11 +34,6 @@ export function utcStamp(iso: string): string {
 /** How long ago, in the one wording used everywhere: "just now", "7 min ago", "3 h ago", "2 days ago" (S0 relativeTime). */
 export function ageLabel(fromMs: number, nowMs: number): string {
   return relativeTime(fromMs, nowMs)
-}
-
-/** The same, spelled out for assistive technology: "7 minutes ago". */
-export function ageLabelSpoken(fromMs: number, nowMs: number): string {
-  return relativeTimeSpoken(fromMs, nowMs)
 }
 
 /** True for a decimal string that is zero ("0", "0.00"): a text check, not arithmetic. */

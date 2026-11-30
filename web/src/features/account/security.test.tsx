@@ -5,6 +5,7 @@ import { fail, installApi, none, ok, renderApp, session, signedIn } from '@/test
 import { setCsrfToken } from '@/lib/api'
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   setCsrfToken(null)
 })
@@ -15,6 +16,8 @@ const CODES = ['AAAA-BBBB-CCCC-DDDD', 'EEEE-FFFF-GGGG-HHHH']
 describe('two-factor enrolment', () => {
   it('shows the confirm deadline in UTC with the time left beside it', async () => {
     const user = userEvent.setup()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.parse('2026-11-30T12:00:00Z'))
     const until = new Date(Date.now() + 9.5 * 60_000).toISOString()
     installApi({
       ...signedIn(),
@@ -29,6 +32,7 @@ describe('two-factor enrolment', () => {
     expect(p.querySelector('time [aria-hidden]')).toHaveTextContent('in 9 min')
     expect(within(p).getByText(/^in 9 minutes, \d{4}-\d\d-\d\d \d\d:\d\d UTC$/)).toHaveClass('sr-only')
     expect(p.querySelector('time')).toHaveAttribute('dateTime', until)
+    expect(p.querySelector('time')).toHaveAttribute('title', '2026-11-30 12:09 UTC')
   })
 
   it('shows the key and link, confirms with a code, and shows recovery codes once', async () => {

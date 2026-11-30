@@ -29,13 +29,20 @@ export function relativeTimeSpoken(then: string | number | Date, now: number | D
     .replace(/ h ago$/, ' hours ago')
 }
 
-/** Time left until a future instant, in the same style: "in 9 min", "in 3 h", "in 2 days"; "now" once it has passed. */
+/** Past deadlines read in past tense with the shared wording ("passed 1 h ago"), a long-gone one as "passed on <date>". */
+function passed(until: number, now: number, spoken: boolean): string {
+  const rel = spoken ? relativeTimeSpoken(until, now) : relativeTime(until, now)
+  return /^\d{4}-/.test(rel) ? `passed on ${rel}` : `passed ${rel}`
+}
+
+/** Time left until a future instant, in the same style: "in 9 min", "in 3 h", "in 2 days"; "passed 1 h ago" once it has passed. */
 export function timeLeft(until: string | number | Date, now: number | Date = Date.now()): string {
   const t = new Date(until).getTime()
   const n = new Date(now).getTime()
   if (Number.isNaN(t)) return '—'
   const d = t - n
-  if (d < MINUTE) return d <= 0 ? 'now' : 'in under 1 min'
+  if (d <= 0) return passed(t, n, false)
+  if (d < MINUTE) return 'in under 1 min'
   if (d < HOUR) return `in ${Math.floor(d / MINUTE)} min`
   if (d < DAY) return `in ${Math.floor(d / HOUR)} h`
   return `in ${Math.floor(d / DAY)} ${Math.floor(d / DAY) === 1 ? 'day' : 'days'}`
@@ -43,7 +50,11 @@ export function timeLeft(until: string | number | Date, now: number | Date = Dat
 
 /** The same, spelled out for screen readers: "in 9 minutes", "in 3 hours". */
 export function timeLeftSpoken(until: string | number | Date, now: number | Date = Date.now()): string {
+  const t = new Date(until).getTime()
+  const n = new Date(now).getTime()
+  if (!Number.isNaN(t) && t - n <= 0) return passed(t, n, true)
   return timeLeft(until, now)
+    .replace(/^in under 1 min$/, 'in under 1 minute')
     .replace(/^in 1 min$/, 'in 1 minute')
     .replace(/ min$/, ' minutes')
     .replace(/^in 1 h$/, 'in 1 hour')

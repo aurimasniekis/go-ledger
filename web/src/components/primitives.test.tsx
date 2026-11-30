@@ -415,7 +415,9 @@ describe('timeLeft', () => {
   const now = Date.parse('2026-11-30T12:00:00Z')
   const inMs = (ms: number) => new Date(now + ms).toISOString()
   it.each([
-    [-5_000, 'now'],
+    [-5_000, 'passed just now'],
+    [-3_600_000, 'passed 1 h ago'],
+    [-2 * 86_400_000, 'passed 2 days ago'],
     [30_000, 'in under 1 min'],
     [60_000, 'in 1 min'],
     [9.5 * 60_000, 'in 9 min'],
@@ -426,6 +428,11 @@ describe('timeLeft', () => {
     expect(timeLeft(inMs(ms), now)).toBe(text)
   })
   it('spells units out for speech and flags an invalid instant', () => {
+    expect(timeLeftSpoken(inMs(30_000), now)).toBe('in under 1 minute')
+    expect(timeLeftSpoken(inMs(-5_000), now)).toBe('passed just now')
+    expect(timeLeftSpoken(inMs(-3_600_000), now)).toBe('passed 1 hour ago')
+    expect(timeLeftSpoken(inMs(-2 * 86_400_000), now)).toBe('passed 2 days ago')
+    expect(timeLeftSpoken(inMs(-30 * 86_400_000), now)).toBe('passed on 2026-10-31')
     expect(timeLeftSpoken(inMs(60_000), now)).toBe('in 1 minute')
     expect(timeLeftSpoken(inMs(9 * 60_000), now)).toBe('in 9 minutes')
     expect(timeLeftSpoken(inMs(3 * 3_600_000), now)).toBe('in 3 hours')
