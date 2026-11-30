@@ -227,6 +227,9 @@ type BankTransactionFilter struct {
 	// Reported keeps the transactions the provider still reports (true) or
 	// stopped returning (false); nil keeps both.
 	Reported *bool
+	// Direction keeps incoming ("in") or outgoing ("out") transactions, by the
+	// sign of the source amount; empty keeps both.
+	Direction string
 	// MatchStates keeps confirmed, suggested or unmatched transactions.
 	MatchStates []string
 }
@@ -245,6 +248,7 @@ func (c *Client) ListBankTransactions(ctx context.Context, f BankTransactionFilt
 	setIf(q, "date[lte]", f.To)
 	addAll(q, "status", f.Statuses)
 	addBool(q, "reported", f.Reported)
+	setIf(q, "direction", f.Direction)
 	addAll(q, "match_state", f.MatchStates)
 	err := c.do(ctx, request{op: opListTransactions, query: q}, &p)
 	return p, err

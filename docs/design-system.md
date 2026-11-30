@@ -1,6 +1,6 @@
 # Ledger design system
 
-Semantic tokens and shared primitives for the web UI ([ADR-0014](decisions/0014-design-tokens-and-theme-system.md), [ADR-0087](decisions/0087-bento-design-foundation.md)). The source of truth is `web/src/index.css`; the `/design` route renders every token and primitive in the active theme, with demo data only.
+Semantic tokens and shared primitives for the web UI ([ADR-0014](decisions/0014-design-tokens-and-theme-system.md), [ADR-0088](decisions/0088-bento-design-foundation.md)). The source of truth is `web/src/index.css`; the `/design` route renders every token and primitive in the active theme, with demo data only.
 
 ## Direction
 

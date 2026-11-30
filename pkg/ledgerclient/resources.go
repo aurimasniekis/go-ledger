@@ -251,6 +251,17 @@ func (c *Client) GetOutlook(ctx context.Context, o OutlookOptions) (*Outlook, er
 	return &out, nil
 }
 
+// GetAttention returns the counts of what needs attention. A member the token
+// holds no grant for is nil, which is not zero. The counts say what to look at,
+// not that money is safe to spend.
+func (c *Client) GetAttention(ctx context.Context) (*Attention, error) {
+	var out Attention
+	if err := c.do(ctx, request{op: opGetAttention}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // AuditFilter filters ListAudit. Since and Until are RFC 3339 times
 // (at[gte], at[lt]).
 type AuditFilter struct {
@@ -371,6 +382,9 @@ type PaymentMatchFilter struct {
 	OccurrenceIDs  []string
 	States         []string
 	Origins        []string
+	// NeedsReview keeps the open matches whose bank transaction can no longer
+	// back them (true) or all others (false); nil keeps both.
+	NeedsReview *bool
 	// CategoryIDs and LabelIDs keep the matches whose bank transaction has any
 	// of those categories (or their children) and any of those labels,
 	// including what it inherits from the pending transaction it replaced.
@@ -396,6 +410,7 @@ func (f PaymentMatchFilter) query() url.Values {
 	addAll(q, "occurrence_id", f.OccurrenceIDs)
 	addAll(q, "state", f.States)
 	addAll(q, "origin", f.Origins)
+	addBool(q, "needs_review", f.NeedsReview)
 	return q
 }
 

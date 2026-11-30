@@ -62,6 +62,12 @@ func (s *Store) ListTransactions(ctx context.Context, q banking.TransactionListQ
 			where = append(where, "bank_transactions.no_longer_reported_at IS NULL")
 		}
 	}
+	switch q.Direction {
+	case banking.DirectionOut:
+		where = append(where, "bank_transactions.source_amount GLOB '-*'")
+	case banking.DirectionIn:
+		where = append(where, "bank_transactions.source_amount NOT GLOB '-*'")
+	}
 	if len(q.MatchStates) > 0 {
 		where = append(where, "("+matchStateSQL+") IN ("+placeholders(len(q.MatchStates))+")")
 		for _, m := range q.MatchStates {

@@ -1743,6 +1743,50 @@ paths:
                 $ref: "#/components/schemas/Outlook"
         default:
           $ref: "#/components/responses/Error"
+  /attention:
+    get:
+      operationId: getAttention
+      x-ledger-access: commitments:read|decisions:read|connections:read
+      summary: Get the counts of what needs attention
+      description: |
+        Exact counts of what needs the person's attention, read on the server
+        (never capped), so a client does not count pages. The caller needs at
+        least one of commitments:read, decisions:read and connections:read
+        (403 otherwise). Every member is
+        computed only when the caller holds the grant it needs and is null
+        otherwise, which is not zero: null means the caller cannot see it,
+        0 means there is nothing.
+
+        matches (commitments:read): suggested counts payment matches awaiting
+        a decision; needs_review counts open (suggested or confirmed) matches
+        whose bank transaction can no longer back them (see needs_review on a
+        payment match). A fresh suggestion is not one of them. It is the same
+        set as GET /payment-matches?needs_review=true.
+        suggestions_pending and alerts_open (decisions:read) are the pending
+        model suggestions and the open alerts per kind (kinds with none are
+        left out). connections (connections:read): needs_action counts
+        connections whose status is reconnect_required or failed;
+        consent_expiring those whose consent ends soon (consent_expires_soon).
+        unmatched_outgoing (connections:read and commitments:read) counts
+        booked outgoing bank transactions, still reported and not superseded,
+        placed on or after since (as_of minus 30 days) that have no open
+        payment match; a transaction with only rejected or reversed matches
+        counts. It is a count of bank facts to look at, not a statement that a
+        payment is missing. overdue (commitments:read) is per currency, never
+        summed, and equals overdue_count and overdue of GET /outlook for the
+        same moment.
+
+        as_of is today in the reporting time zone.
+      tags: [attention]
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Attention"
+        default:
+          $ref: "#/components/responses/Error"
   /auth/tokens:
     get:
       operationId: listMyTokens
@@ -2157,8 +2201,8 @@ paths:
       description: |
         Matches between bank transactions and occurrences (ADR-0035), each
         with the bank fact it refers to and its history. Filter by
-        transaction_id, occurrence_id, state or origin (repeat a filter for
-        any of several values). Ordered by ID (creation order, oldest first)
+        transaction_id, occurrence_id, state, origin or needs_review (repeat
+        a filter for any of several values). Ordered by ID (creation order, oldest first)
         unless order says otherwise: order=-updated_at lists the most
         recently decided or changed match first (for state rejected or
         reversed, which are final, that is newest closed first) and
@@ -2195,6 +2239,13 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/MatchOrigin"
+        - name: needs_review
+          in: query
+          description: |
+            true keeps open (suggested or confirmed) matches whose bank transaction can no longer back them: no longer reported, superseded, or
+            neither booked nor pending (the needs_review flag of the match); false keeps all others. Filtered in the database, so pages are full.
+          schema:
+            type: boolean
       responses:
         "200":
           description: One page of matches.
@@ -3527,7 +3578,7 @@ paths:
         the payment-match resource. Filters: account_id (repeat for any of several),
         date[gte] and date[lte] (inclusive, on the date above), status
         (booked, pending, cancelled, other; repeat for any), reported (false lists
-        what the provider stopped returning), match_state (confirmed, suggested or
+        what the provider stopped returning), direction (in or out, by the sign of the source amount), match_state (confirmed, suggested or
         unmatched; repeat for any; needs commitments:read, else 403). Without commitments:read, match_state and matches are null and matches_redacted is true. The bank's own text (description, counterparty) is
         null unless the caller holds banking:read (bank_text_redacted says so), as in
         payment matches. Paging is by keyset on (date, ID), so a walk neither skips nor
@@ -3566,6 +3617,12 @@ paths:
           description: true for transactions still reported by the provider, false for those it stopped returning.
           schema:
             type: boolean
+        - name: direction
+          in: query
+          description: in keeps incoming transactions (source amount zero or more), out keeps outgoing ones (negative source amount).
+          schema:
+            type: string
+            enum: [in, out]
         - name: match_state
           in: query
           description: Needs commitments:read; without it the request is refused with 403.
@@ -7253,6 +7310,8 @@ tags:
     description: Categories (two levels, single-valued), labels (flat, many-valued) and buckets (groupings of commitments and accounts), and assigning them to transactions, commitments, accounts and merchants, with the origin of every assignment.
   - name: rules
     description: Optional user-defined expr-lang matching rules that create suggestions (administrators), with a dry run.
+  - name: attention
+    description: Counts of what needs the person's attention, each only for the grants the caller holds.
   - name: outlook
     description: The outlook against recorded commitments, compared with bank balances; never money that is safe to spend.
   - name: payment-matches
@@ -8040,6 +8099,86 @@ components:
           $ref: "#/components/schemas/Decimal"
         currency:
           $ref: "#/components/schemas/Currency"
+    Attention:
+      type: object
+      description: Counts of what needs attention. A member is null when the caller lacks its grant (not zero). Never a statement of money that is safe to spend.
+      additionalProperties: false
+      required: [as_of, matches, suggestions_pending, alerts_open, connections, unmatched_outgoing, overdue]
+      properties:
+        as_of:
+          $ref: "#/components/schemas/Date"
+        matches:
+          type: [object, "null"]
+          description: Needs commitments:read.
+          additionalProperties: false
+          required: [suggested, needs_review]
+          properties:
+            suggested:
+              type: integer
+              minimum: 0
+              description: Matches in state suggested, awaiting a decision.
+            needs_review:
+              type: integer
+              minimum: 0
+              description: Open (suggested or confirmed) matches whose bank transaction can no longer back them.
+        suggestions_pending:
+          type: [integer, "null"]
+          minimum: 0
+          description: Pending model suggestions. Needs decisions:read.
+        alerts_open:
+          type: [array, "null"]
+          description: Open alerts per kind, kinds with none left out. Needs decisions:read.
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, count]
+            properties:
+              kind:
+                type: string
+              count:
+                type: integer
+                minimum: 1
+        connections:
+          type: [object, "null"]
+          description: Needs connections:read.
+          additionalProperties: false
+          required: [needs_action, consent_expiring]
+          properties:
+            needs_action:
+              type: integer
+              minimum: 0
+              description: Connections with status reconnect_required or failed.
+            consent_expiring:
+              type: integer
+              minimum: 0
+              description: Active connections whose consent ends soon.
+        unmatched_outgoing:
+          type: [object, "null"]
+          description: Needs connections:read and commitments:read.
+          additionalProperties: false
+          required: [count, since]
+          properties:
+            count:
+              type: integer
+              minimum: 0
+              description: Booked, still reported, not superseded outgoing transactions with no open payment match.
+            since:
+              $ref: "#/components/schemas/Date"
+        overdue:
+          type: [array, "null"]
+          description: Overdue per currency, the figures of GET /outlook. Needs commitments:read.
+          items:
+            type: object
+            additionalProperties: false
+            required: [currency, count, amount]
+            properties:
+              currency:
+                $ref: "#/components/schemas/Currency"
+              count:
+                type: integer
+                minimum: 0
+              amount:
+                $ref: "#/components/schemas/Money"
     Outlook:
       type: object
       description: The outlook against recorded commitments (ADR-0044). Not a forecast and not money that is safe to spend.

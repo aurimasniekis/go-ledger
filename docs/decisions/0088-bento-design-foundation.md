@@ -1,4 +1,4 @@
-# ADR-0087: Bento design foundation
+# ADR-0088: Bento design foundation
 
 Status: Accepted (2026-11-30). Supersedes the direction, radius and type parts of [ADR-0014](0014-design-tokens-and-theme-system.md); its enforcement, contrast and status rules stay.
 

@@ -826,6 +826,42 @@ type DeferralUndo struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
+// Attention is GET /attention (ADR-0087): exact counts of what needs the
+// person's attention. A nil member means the token lacks its grant; a zero
+// count means nothing waits.
+type Attention struct {
+	AsOf string `json:"as_of"`
+	// Matches needs commitments:read.
+	Matches *struct {
+		// Suggested are the matches awaiting a decision; NeedsReview the open
+		// matches whose bank transaction can no longer back them.
+		Suggested   int `json:"suggested"`
+		NeedsReview int `json:"needs_review"`
+	} `json:"matches"`
+	// SuggestionsPending and AlertsOpen need decisions:read.
+	SuggestionsPending *int `json:"suggestions_pending"`
+	AlertsOpen         *[]struct {
+		Kind  string `json:"kind"`
+		Count int    `json:"count"`
+	} `json:"alerts_open"`
+	// Connections needs connections:read.
+	Connections *struct {
+		NeedsAction     int `json:"needs_action"`
+		ConsentExpiring int `json:"consent_expiring"`
+	} `json:"connections"`
+	// UnmatchedOutgoing needs connections:read and commitments:read.
+	UnmatchedOutgoing *struct {
+		Count int    `json:"count"`
+		Since string `json:"since"`
+	} `json:"unmatched_outgoing"`
+	// Overdue is per currency, never summed (commitments:read).
+	Overdue *[]struct {
+		Currency string `json:"currency"`
+		Count    int    `json:"count"`
+		Amount   Money  `json:"amount"`
+	} `json:"overdue"`
+}
+
 // Outlook is the outlook against recorded commitments (ADR-0044). Every
 // amount is per currency; Converted is the only figure that combines
 // currencies, and only through the rates it lists. Slice is set when the
