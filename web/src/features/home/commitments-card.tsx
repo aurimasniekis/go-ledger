@@ -125,7 +125,7 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
     .filter((x): x is string => !!x)
   return (
     <Section title={title} action={action} className={p.className} bodyClassName="space-y-4">
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-3">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(6rem,100%),1fr))] gap-3">
         <Figure
           label="Paid"
           dot="bg-status-paid"
@@ -258,17 +258,17 @@ function RemainderRow({ r }: { r: OverdueRemainder }) {
         to="/month"
         search={{ month: r.month }}
         aria-label={`${label}, open in Monthly view`}
-        className="flex min-h-14 items-center gap-2.5 rounded-xl bg-status-overdue-bg py-2 pr-2 pl-3 hover:bg-status-overdue-bg/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="flex min-h-14 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl bg-status-overdue-bg py-2 pr-2 pl-3 hover:bg-status-overdue-bg/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <span aria-hidden className="hidden size-8 shrink-0 place-items-center rounded-lg bg-surface text-status-overdue @[22rem]:grid">
           <TriangleAlert aria-hidden className="size-4" />
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-small font-semibold">{label}</span>
+        <span className="min-w-0 flex-1 basis-24">
+          <span className="block text-small font-semibold break-words">{label}</span>
           <span className="block text-label text-muted-foreground">Open in Monthly view</span>
         </span>
         {r.amounts.length > 0 && (
-          <span className="flex shrink-0 flex-col items-end">
+          <span className="ml-auto flex shrink-0 flex-col items-end">
             {r.amounts.map((m) => (
               <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" className="text-small" />
             ))}

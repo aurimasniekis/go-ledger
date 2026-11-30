@@ -84,7 +84,8 @@ export function LatestTransactions({ query, outlook, className }: { query: UseQu
 }
 
 function MatchChip({ t }: { t: BankTransaction }) {
-  const cls = 'col-start-2 row-start-2 w-fit shrink-0 sm:col-start-3 sm:row-start-1'
+  // Below sm the chip takes its own line under the payee (and may wrap at large text sizes rather than push the page sideways).
+  const cls = 'col-span-2 col-start-2 row-start-2 h-auto min-h-6 w-fit py-0.5 whitespace-normal sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:h-6 sm:py-0 sm:whitespace-nowrap'
   if (t.match_state === 'suggested') return <SuggestionChip className={cls}>payment match</SuggestionChip>
   if (t.match_state === 'confirmed') return <Chip icon={CircleCheck} className={cls}>Matched</Chip>
   if (t.match_state === 'unmatched' && t.amount.amount.startsWith('-')) return <Chip icon={Minus} className={cls}>Not matched</Chip>

@@ -141,7 +141,7 @@ test('the Balance is the outlook balance of each currency, with the caveat under
   await expect(earlier).toBeVisible()
   // A solid overdue row with the server's amount for that month, never a dashed (correction or suggestion) outline.
   await expect(earlier).toContainText('65.00')
-  await expect(earlier).toHaveCSS('border-style', 'none')
+  await expect(earlier).toHaveCSS('border-top-width', '0px')
 })
 
 test('records a payment from a Next due row in a sheet, then Undo brings the row back', async ({ page }) => {
