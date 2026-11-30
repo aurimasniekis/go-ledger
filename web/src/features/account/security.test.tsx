@@ -198,7 +198,7 @@ describe('two-factor enrolment', () => {
     await user.click(screen.getByRole('button', { name: 'Start' }))
     await user.type(await screen.findByLabelText('Code from your authenticator'), '123456{Enter}')
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Done' }))
-    await user.click(await screen.findByRole('button', { name: 'Account' }))
+    await user.click(await screen.findByRole('button', { name: 'Account menu' }))
     expect(await screen.findByRole('link', { name: 'Your API tokens' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Change password' })).toBeInTheDocument()
   })

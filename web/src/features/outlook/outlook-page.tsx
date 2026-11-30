@@ -16,6 +16,7 @@ import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from '@/feat
 import type { Money } from '@/features/month/types'
 import { useOutlook } from './api'
 import type { ExchangeRate, FreshnessState, Outlook, OutlookAccount, OutlookConverted, OutlookCurrency } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 const money = (m: Money) => <Amount amount={m.amount} currency={m.currency} />
 /** The staleness threshold as people say it: "24 h", "90 min", "3 days". */
@@ -139,6 +140,7 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
       <h1 id="outlook-title" className="text-xl font-semibold">
         Outlook against recorded commitments
       </h1>
+      <AfterTitle />
       {q.status === 'pending' && <LoadingState label="the outlook" />}
       {q.status === 'error' && !q.data && (
         isNetworkError(q.error) ? (

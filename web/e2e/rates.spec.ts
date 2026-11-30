@@ -42,8 +42,8 @@ test('the rates screen shows exact rates, ISO dates, retrieval time, staleness a
   await page.setViewportSize({ width: 1280, height: 900 })
   await stub(page)
   await page.goto('/month')
-  await page.getByRole('button', { name: 'Account' }).click()
-  await page.getByRole('link', { name: 'Exchange rates' }).click()
+  // Exchange rates is the only Settings page these grants allow, so Settings in the rail leads straight to it.
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click()
   await expect(page).toHaveURL(/\/rates$/)
   const table = page.getByRole('table', { name: /Cached exchange rates/ })
   const gbp = table.getByRole('row', { name: /GBP\/EUR/ })

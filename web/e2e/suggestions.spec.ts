@@ -64,7 +64,9 @@ test('review: provenance is visible, accept and reject by keyboard-reachable but
   const { posts } = await stub(page)
   await page.goto('/suggestions')
   await expect(page.getByRole('heading', { level: 1, name: 'Suggestions and alerts' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Suggestions', exact: true }).first()).toBeAttached()
+  // Review holds both pages (spec v2 1.1): the rail item is current and the Review pages row marks this one.
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Review' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: 'Review pages' }).getByRole('link', { name: 'Suggestions and alerts' })).toHaveAttribute('aria-current', 'page')
   const first = page.getByRole('article').first()
   await expect(first).toContainText('suggested by testprov/test-model')
   await expect(first).toContainText('Groceries')

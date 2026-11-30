@@ -6,6 +6,7 @@ import { RelativeTime } from '@/components/relative-time'
 import { DateText } from '@/components/formatted'
 import { formatAmount } from '@/lib/format'
 import { bankDateLagDays, parseBankDate, parseFetchedAt, readFreshness, type FetchState, type FreshReading } from '@/lib/freshness'
+import { useReportingZone } from '@/lib/reporting-zone'
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
 
@@ -103,9 +104,10 @@ const NOT_FRESH: Record<Exclude<FreshReading, 'fresh'>, { label: string; Icon: I
  * failed", "Reconnect needed", "Disconnected" or "Not fetched yet"; a fresh fetch that cannot be shown as Fresh says
  * why ("Old bank date", "Fetch time unknown", "Bank date unknown"). The bank's own date is never folded into it.
  */
-export function FreshnessChip({ state, fetchedAt, bankDate, now }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number }) {
+export function FreshnessChip({ state, fetchedAt, bankDate, now, timeZone }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number; timeZone?: string }) {
+  const ctxZone = useReportingZone()
   if (state === 'fresh') {
-    const reading = readFreshness(fetchedAt, bankDate)
+    const reading = readFreshness(fetchedAt, bankDate, timeZone ?? ctxZone)
     if (reading === 'fresh') {
       return (
         <span className={cn(PILL, TINT.paid)}>
@@ -142,10 +144,12 @@ export function FreshnessChip({ state, fetchedAt, bankDate, now }: { state: Fetc
  * bank date is more than three days behind the fetch, "fetched 12 min ago · bank date 2020-07-07 · 1 607 days old"
  * with no "Fresh". A non-fresh fetch shows its state in words instead.
  */
-export function FreshnessLine({ state, fetchedAt, bankDate, now, className }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number; className?: string }) {
+export function FreshnessLine({ state, fetchedAt, bankDate, now, timeZone, className }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number; timeZone?: string; className?: string }) {
+  const ctxZone = useReportingZone()
+  const zone = timeZone ?? ctxZone
   const validFetch = parseFetchedAt(fetchedAt) !== undefined
   const validBank = parseBankDate(bankDate) !== undefined
-  const reading = readFreshness(fetchedAt, bankDate)
+  const reading = readFreshness(fetchedAt, bankDate, zone)
   const parts: ReactNode[] = []
   if (validFetch) parts.push(<span key="f" className="whitespace-nowrap">fetched <RelativeTime value={fetchedAt!} now={now} /></span>)
   if (validBank) parts.push(<span key="b" className="whitespace-nowrap">bank date <DateText value={bankDate!} /></span>)
@@ -157,7 +161,7 @@ export function FreshnessLine({ state, fetchedAt, bankDate, now, className }: { 
       </span>,
     )
   } else if (state === 'fresh' && reading === 'old-bank-date') {
-    parts.push(<span key="s" className="whitespace-nowrap">{formatAmount(String(bankDateLagDays(fetchedAt, bankDate)))} days old</span>)
+    parts.push(<span key="s" className="whitespace-nowrap">{formatAmount(String(bankDateLagDays(fetchedAt, bankDate, zone)))} days old</span>)
   } else if (state === 'fresh') {
     parts.push(
       <span key="s" className="whitespace-nowrap text-status-stale">

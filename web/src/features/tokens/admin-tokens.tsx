@@ -10,6 +10,7 @@ import { Field } from '@/components/field'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { QueryState } from '@/components/query-state'
 import { TokenTable } from '@/features/tokens/token-table'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /** Every user's API tokens (tokens:read); revoking needs tokens:write. */
 export function AdminTokensPage() {
@@ -29,6 +30,7 @@ export function AdminTokensPage() {
       <p className="text-sm text-muted-foreground">
         Every user's tokens, including expired and revoked ones. Tokens themselves are never shown here, only a hint.
       </p>
+      <AfterTitle />
       {mayListUsers && (
         <Field label="Owner" name="owner" className="max-w-xs">
           {(p) => (

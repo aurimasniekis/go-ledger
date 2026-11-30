@@ -92,6 +92,7 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0088: Cash flow per currency and own-transfer marks](0088-cash-flow-and-transfer-marks.md)
 - [ADR-0089: Account purpose: the bank's code, and the person's choice](0089-account-purpose.md)
 - [ADR-0090: Bento design foundation](0090-bento-design-foundation.md)
+- [ADR-0091: Bento app shell (rail, tab bar, More sheet, top bar)](0091-bento-app-shell.md)
 - [ADR-0093: The outlook's balance counts by account purpose](0093-outlook-balance-by-purpose.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

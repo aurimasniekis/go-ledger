@@ -15,7 +15,9 @@ describe('instants and dates are locale-independent', () => {
   it('no source file calls toLocale* or Intl.DateTimeFormat', () => {
     const banned = /\.toLocale\w*\s*\(|Intl\s*\.\s*DateTimeFormat/
     const offenders = walk(src)
-      .filter((f) => /\.tsx?$/.test(f) && !f.endsWith('instants.test.ts'))
+      // lib/zone.ts is exempt by name: it uses Intl.DateTimeFormat('en-CA').formatToParts only to read the
+      // calendar date in a time zone (a zone conversion, not display formatting), so it is locale-independent.
+      .filter((f) => /\.tsx?$/.test(f) && !f.endsWith('instants.test.ts') && !f.endsWith(join('lib', 'zone.ts')))
       .filter((f) => banned.test(readFileSync(f, 'utf8')))
       .map((f) => f.slice(src.length + 1))
     expect(offenders).toEqual([])

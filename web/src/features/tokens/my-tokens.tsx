@@ -10,6 +10,7 @@ import { QueryState } from '@/components/query-state'
 import { ShowOnceDialog } from '@/components/show-once-dialog'
 import { CreateTokenDialog } from '@/features/tokens/create-token-dialog'
 import { TokenTable } from '@/features/tokens/token-table'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 export function MyTokensPage() {
   const qc = useQueryClient()
@@ -30,6 +31,7 @@ export function MyTokensPage() {
         Requests made with a token skip two-factor authentication and password checks; each change it makes is audited.
         A token is shown only when it is created.
       </p>
+      <AfterTitle />
       <QueryState query={list} label="your tokens">
         {(tokens) => (
           <>

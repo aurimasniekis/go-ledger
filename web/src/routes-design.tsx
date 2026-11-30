@@ -18,6 +18,8 @@ import { Kbd } from '@/components/kbd'
 import { Bars, Spark } from '@/components/charts'
 import { DateText } from '@/components/formatted'
 import { TOKEN_GROUPS } from '@/lib/tokens'
+import { FreshnessPillView, type PillReading } from '@/components/shell/freshness-pill'
+import { SearchPlaceholder } from '@/components/shell/top-bar'
 
 // /design: the design-system gallery (spec v2, direction B). Static samples with invented demo data only: no request is
 // made and nothing here is a real account. The clock is fixed so the relative times read the same in every capture.
@@ -25,6 +27,17 @@ const NOW = Date.parse('2026-11-18T09:00:00Z')
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
 const MIN = 60_000
 const HOUR = 60 * MIN
+
+// The pill's wordings for each state (spec v2 3.3), as pillReading words them; demo dates only.
+const PILL_SAMPLES: PillReading[] = [
+  { state: 'fresh', tone: 'fresh', short: 'Bank data fetched 18 h ago', spoken: 'Bank data fetched 18 hours ago' },
+  { state: 'stale', tone: 'stale', short: '1 of 2 banks stale', detail: 'oldest bank date 2026-11-14', spoken: '1 of 2 banks stale. Oldest bank date 2026-11-14' },
+  { state: 'old-bank-date', tone: 'stale', short: 'Fetched 12 min ago', detail: 'oldest bank date 2020-07-07', spoken: 'Bank data fetched 12 minutes ago, but the oldest bank date is 2020-07-07' },
+  { state: 'failed', tone: 'error', short: 'Bank refresh failed', spoken: 'Bank refresh failed' },
+  { state: 'reconnect', tone: 'error', short: 'Reconnect needed', spoken: 'Reconnect needed' },
+  { state: 'never', tone: 'neutral', short: 'Not fetched yet', spoken: 'Bank data not fetched yet' },
+  { state: 'offline', tone: 'neutral', short: 'Offline', detail: 'data from 18 h ago', spoken: 'Offline. Data from 18 hours ago' },
+]
 
 function Entry({ id, title, note, children }: { id: string; title: string; note?: ReactNode; children: ReactNode }) {
   return (
@@ -427,6 +440,30 @@ export function DesignPage() {
             ))}
           </Card>
         </div>
+      </Entry>
+
+      <Entry
+        id="shell"
+        title="Shell: rail, tab bar, More sheet, top bar"
+        note="Around this page: the icon rail from lg (88 px, one item per area, Settings at its foot, the current area filled), the tab bar and More sheet below lg, and the top-bar tools on the title's row. Review carries its count in its name. The FreshnessPill words both clocks, worst state first, and never says Fresh."
+      >
+        <Card className="space-y-4 p-5">
+          <ul aria-label="FreshnessPill states" className="flex flex-wrap gap-2">
+            {PILL_SAMPLES.map((r) => (
+              <li key={r.state + r.short} className="max-w-full min-w-0">
+                <FreshnessPillView reading={r} />
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap items-center gap-2">
+            <FreshnessPillView reading={PILL_SAMPLES[1]!} compact />
+            <span className="text-small text-muted-foreground">Compact on phones: the first clause only; the whole sentence stays in the name.</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <SearchPlaceholder />
+            <span className="text-small text-muted-foreground">Disabled until the command palette (S12).</span>
+          </div>
+        </Card>
       </Entry>
 
       <Entry id="toast" title="Toast with Undo" note="The outcome of an action, with Undo where it can be reversed. A failed save stays until dismissed, with Retry. Pauses on hover and focus; F8 moves to it.">

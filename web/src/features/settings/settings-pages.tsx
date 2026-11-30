@@ -7,6 +7,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { useDeploymentSettings, useSettingsList } from './api'
 import { GROUPS } from './registry'
 import { ApplyBadge, SOURCE_LABEL } from './shared'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /** The settings areas the caller can read, each with whether it is in force and whether configuration pins anything in it. */
 export function SettingsIndexPage() {
@@ -20,6 +21,7 @@ export function SettingsIndexPage() {
         Runtime settings are stored in Ledger and apply without a restart. A value set by a flag, the environment, a .env file or the YAML file is
         <em> pinned</em>: it wins over a stored value and cannot be changed here.
       </p>
+      <AfterTitle />
       <QueryState query={q} label="settings">
         {(items) => {
           const shown = GROUPS.filter((g) => items.some((i) => i.group === g.name))
@@ -90,6 +92,7 @@ export function DeploymentSettingsPage() {
         These keys are set only by flags, the environment, a .env file or the YAML file, and need a restart to change. They cannot be changed here or through the API.
         Secrets, secret-file paths and application identifiers show only whether they are set.
       </p>
+      <AfterTitle />
       <QueryState query={q} label="deployment settings">
         {(items) => (
           <div role="region" aria-label="Deployment settings table" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">

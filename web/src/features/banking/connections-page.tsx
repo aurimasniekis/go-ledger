@@ -7,6 +7,7 @@ import { Notice } from '@/components/notice'
 import { useConnections } from './api'
 import { ConnectDialog } from './connect-dialog'
 import { ConnectionCard } from './connection-card'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /** Bank connections (B4): what is connected, what needs the user, and how fresh each account's data is. */
 export function ConnectionsPage() {
@@ -28,6 +29,7 @@ export function ConnectionsPage() {
         Balances and transactions come from your bank as of the times shown on each account; Ledger cannot show anything newer, and a failed refresh never
         replaces data with zeros. You approve access at your bank: Ledger never asks for your bank login.
       </p>
+      <AfterTitle />
       {!canWrite && me.data && <Notice>Your role can see connections but not change them.</Notice>}
       <QueryState query={list} label="bank connections">
         {(items) => (
