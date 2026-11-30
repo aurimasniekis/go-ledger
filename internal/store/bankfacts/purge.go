@@ -69,7 +69,7 @@ var purgeReferences = map[string]string{
 	"payment_matches":            "derived suggestions deleted; every other match detached and kept with an evidence snapshot (ADR-0082)",
 	"merchant_reviews":           "user decision: removed and counted in the audit entry (ADR-0082)",
 	"bucket_members":             "user decision: removed and counted in the audit entry (ADR-0082)",
-	"transaction_transfer_marks": "user decision: removed and counted in the audit entry (ADR-0082, ADR-0087)",
+	"transaction_transfer_marks": "user decision: removed and counted in the audit entry (ADR-0082, ADR-0088)",
 }
 
 // purgeCounts are the plan's counting queries; the only argument is the

@@ -1,4 +1,4 @@
-# ADR-0087: Cash flow per currency and own-transfer marks
+# ADR-0088: Cash flow per currency and own-transfer marks
 
 Status: accepted
 

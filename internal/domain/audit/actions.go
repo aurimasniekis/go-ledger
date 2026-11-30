@@ -107,7 +107,7 @@ const (
 	MerchantRejected      Action = "merchant.rejected"
 	MerchantReviewCleared Action = "merchant.review_cleared"
 
-	// Transfer marks (task B6a, ADR-0087). The target is the bank transaction
+	// Transfer marks (task B6a, ADR-0088). The target is the bank transaction
 	// (target type "transaction"). Details: mark (own_transfer or
 	// not_own_transfer) and previous (the mark it replaced, or none) when
 	// set; previous (the mark removed) when cleared; and via. Never an

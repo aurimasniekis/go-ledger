@@ -5,7 +5,7 @@ import (
 	"net/url"
 )
 
-// Transfer marks (ADR-0087): the person's decision on whether a bank
+// Transfer marks (ADR-0088): the person's decision on whether a bank
 // transaction moved money between their own accounts.
 const (
 	TransferMarkOwn    = "own_transfer"
@@ -90,7 +90,7 @@ type CashFlowCurrency struct {
 	Coverage                 CashFlowCoverage `json:"coverage"`
 }
 
-// CashFlow is money in and money out of one month per currency (ADR-0087):
+// CashFlow is money in and money out of one month per currency (ADR-0088):
 // never converted, never added across currencies, never money that is safe
 // to spend (show Notice with it).
 type CashFlow struct {

@@ -1,5 +1,5 @@
 // Package cashflow reads the bank transactions the cash flow counts and keeps
-// the person's transfer marks (task B6a, ADR-0087) in the table of migration
+// the person's transfer marks (task B6a, ADR-0088) in the table of migration
 // 0040_transaction_transfer_marks.
 //
 // It never writes a bank transaction's own columns: a mark is a correction

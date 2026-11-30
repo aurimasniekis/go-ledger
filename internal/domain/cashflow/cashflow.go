@@ -1,9 +1,9 @@
 // Package cashflow derives money in and money out per currency for a month
-// from booked bank transactions (task B6a, ADR-0087). It never converts and
+// from booked bank transactions (task B6a, ADR-0088). It never converts and
 // never adds amounts of different currencies. Transfers between the person's
 // own accounts are removed only where the person marked them: Ledger cannot
 // recognise them automatically, because the providers' counterparty account
-// identifiers are not imported (ADR-0087 point 2). A pairing heuristic finds
+// identifiers are not imported (ADR-0088 point 2). A pairing heuristic finds
 // possible transfers for the person to check; it never removes anything.
 package cashflow
 
@@ -163,14 +163,16 @@ func Spans(m calendar.YearMonth, today calendar.Date) (period, compare Span, par
 }
 
 // Window is the date range whose rows [Compute] needs: both spans, widened by
-// [PairWindowDays] on each side so a possible transfer whose other side lies
-// just outside the period is still found.
+// [PairWindowDays] below the comparison span and twice that above the period:
+// a pair side just after the period end must still be checked against every
+// candidate within [PairWindowDays] of it, or "ambiguous makes no pair" would
+// give a different answer than over all rows.
 func Window(period, compare Span) (Span, error) {
 	from, err := compare.From.AddDays(-PairWindowDays)
 	if err != nil {
 		return Span{}, err
 	}
-	to, err := period.To.AddDays(PairWindowDays)
+	to, err := period.To.AddDays(2 * PairWindowDays)
 	if err != nil {
 		return Span{}, err
 	}
@@ -221,7 +223,7 @@ type Coverage struct {
 	Stale    int
 	// WithoutCounterpartyIDs are the accounts whose transactions carry no
 	// counterparty account identifier, so own transfers cannot be recognised
-	// automatically: today, every account (ADR-0087).
+	// automatically: today, every account (ADR-0088).
 	WithoutCounterpartyIDs int
 	// HistoryStartsAfterPeriodStart and HistoryStartsAfterCompareStart are the
 	// accounts whose earliest imported transaction is after the start of the

@@ -101,6 +101,9 @@ type Deps struct {
 	Suggestions       SuggestionReader
 	SuggestionActions SuggestionActions
 	Alerts            AlertStore
+	// Attention counts what needs attention for GET /attention; nil in tests
+	// that never call it.
+	Attention AttentionSource
 	// Deferrals stores deferral plans (DF1, ADR-0050); nil leaves the
 	// monthly view without plans (the plan routes are registered regardless,
 	// like the other stores').
@@ -112,7 +115,7 @@ type Deps struct {
 	// for the bank-data lists (ADR-0081); nil in tests that never call them.
 	BankFacts banking.Reader
 	// CashFlow reads the facts of the cash flow and keeps transfer marks
-	// (task B6a, ADR-0087); nil in tests that never call its routes.
+	// (task B6a, ADR-0088); nil in tests that never call its routes.
 	CashFlow cashflow.Store
 	// BankApplications serves the bank-application routes (task S7, ADR-0066
 	// point 8); nil in tests that do not wire it.
@@ -232,10 +235,16 @@ func RegisterAPI(s *Server, d Deps) {
 	// The base Today is not dead: outlook.Service.Build refuses a nil Today, and
 	// registerOutlook replaces it with the request-pinned zone only when d.Zone
 	// is set. Without a zone function it is the only source of today.
-	registerOutlook(s, outlook.Service{
+	olSvc := outlook.Service{
 		Months:      monthview.Service{Occurrences: d.Occurrences, Payments: d.Payments, Grace: d.Grace, Deferrals: plans},
 		Commitments: d.Commitments, Banks: d.Banks, Buckets: d.Organisation, Rates: d.Rates, ConvertTimeout: d.ConvertTimeout, Today: func() (calendar.Date, error) { return todayFn(context.Background()) }, Now: d.Now, BankStaleAfter: d.BankStaleAfter, BankStaleAfterFunc: d.BankStaleAfterFunc,
-	}, d.Zone, d.ReportingCurrency, d.Now)
+	}
+	registerOutlook(s, olSvc, d.Zone, d.ReportingCurrency, d.Now)
+	// Attention reads overdue through a copy of the outlook builder that is
+	// given no balances and no rates.
+	attSvc := olSvc
+	attSvc.Banks, attSvc.Rates = nil, nil
+	registerAttention(s, d.Attention, attSvc, d.Banking, d.Zone, d.Now)
 	registerMCP(s, d.MCP)
 }
 

@@ -229,7 +229,7 @@ type PurgeRemovals struct {
 	Assignments int
 	// BucketMembers: purged accounts in a person's buckets (ADR-0053).
 	BucketMembers int
-	// TransferMarks: own-transfer marks of a purged transaction (ADR-0087).
+	// TransferMarks: own-transfer marks of a purged transaction (ADR-0088).
 	TransferMarks int
 }
 

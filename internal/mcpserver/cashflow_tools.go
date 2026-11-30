@@ -3,7 +3,7 @@ package mcpserver
 import "github.com/aurimasniekis/go-ledger/internal/domain/cashflow"
 
 // cashFlowTools are the cash flow and the person's own-transfer marks (task
-// B6a, ADR-0087). The cash flow is a read of booked bank transactions under
+// B6a, ADR-0088). The cash flow is a read of booked bank transactions under
 // connections:read; a mark is the person's correction of how a transaction
 // counts, under connections:write, and is never decided on the person's
 // behalf from a similar amount or a possible-transfer pair.

@@ -8,7 +8,9 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Added
 
-- **Cash flow:** `GET /cash-flow` gives money in and money out of a month per currency from booked transactions, compared with the same days of the previous month, with coverage (stale accounts, history that starts late) and the transactions it leaves out. Transfers between your own accounts are not recognised automatically, because the banks' counterparty account numbers are not imported: mark them with `PUT /transactions/{id}/transfer-mark` and possible transfers are listed for you to check. Go client methods and MCP tools for both ([ADR-0087](docs/decisions/0087-cash-flow-and-transfer-marks.md)).
+- `GET /api/v1/attention` (and the MCP tool `get_attention`): exact counts of matches awaiting a decision, matches resting on a changed bank transaction, pending suggestions, open alerts, connections needing action, unmatched outgoing transactions and overdue per currency, each only for the grants the caller holds ([ADR-0087](docs/decisions/0087-attention-counts.md)).
+- `needs_review` filter on `GET /payment-matches` and `direction` filter on `GET /transactions`; the Go client has `GetAttention` and the matching filter fields.
+- **Cash flow:** `GET /cash-flow` gives money in and money out of a month per currency from booked transactions, compared with the same days of the previous month, with coverage (stale accounts, history that starts late) and the transactions it leaves out. Transfers between your own accounts are not recognised automatically, because the banks' counterparty account numbers are not imported: mark them with `PUT /transactions/{id}/transfer-mark` and possible transfers are listed for you to check. Go client methods and MCP tools for both ([ADR-0088](docs/decisions/0088-cash-flow-and-transfer-marks.md)).
 
 ### Fixed
 

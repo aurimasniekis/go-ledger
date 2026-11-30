@@ -1,6 +1,6 @@
 # ADR-0082: Explicit purge of a connection's bank facts: evidence snapshot, then purge
 
-Status: Accepted (2026-11-29); amended (own-transfer marks are removed and counted, ADR-0087). The data policy of points 3 to 6 is **the operator's decision** ("evidence snapshot, then
+Status: Accepted (2026-11-29); amended (own-transfer marks are removed and counted, ADR-0088). The data policy of points 3 to 6 is **the operator's decision** ("evidence snapshot, then
 purge", option (b) of the question this ADR first asked). It amends [ADR-0035](0035-payment-matches-and-corrections.md)
 (a match may lose its transaction reference, once, to a purge) and [ADR-0049](0049-confirm-match-replacing-manual-payments.md)
 (a replacing match keeps replacing on its snapshot); those ADRs are not rewritten. Numbered 0082 because the bank-data
@@ -167,7 +167,7 @@ event.
   counting; the CLI journey compares the month view's figures and the outlook before and after; migration 0039 on a
   populated fixture; no API route or MCP tool.
 
-## Amendment: own-transfer marks (task B6a, ADR-0087)
+## Amendment: own-transfer marks (task B6a, ADR-0088)
 
 Own-transfer marks (`transaction_transfer_marks`) are the person's decisions on bank transactions, like merchant
 decisions: a purge removes the marks of the purged transactions and counts them. The plan, the dry run ("transfer

@@ -313,7 +313,7 @@ func TestTransferMarkLifecycle(t *testing.T) {
 }
 
 // TestPurgeRemovesTransferMarks: a mark on a purged transaction goes with it
-// and is counted (ADR-0082, ADR-0087).
+// and is counted (ADR-0082, ADR-0088).
 func TestPurgeRemovesTransferMarks(t *testing.T) {
 	f := newFixture(t, banking.ModeApp)
 	if _, err := f.cs.SetMark(f.ctx, alice, f.tx("TRANSFER TO SAVINGS").ID, cashflow.MarkOwnTransfer, 0); err != nil {

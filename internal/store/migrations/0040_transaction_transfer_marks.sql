@@ -1,4 +1,4 @@
--- Transfer marks (task B6a, ADR-0087): the person's decision that a booked
+-- Transfer marks (task B6a, ADR-0088): the person's decision that a booked
 -- bank transaction moved money between two of their own accounts
 -- (own_transfer), or that it did not (not_own_transfer). The cash flow
 -- (GET /cash-flow) leaves a transaction marked own_transfer out of money in
@@ -14,7 +14,7 @@
 --
 -- No counterparty account identifier is stored: the providers' counterparty
 -- account fields are not imported, so own transfers are never recognised
--- automatically (ADR-0087 point 2).
+-- automatically (ADR-0088 point 2).
 CREATE TABLE transaction_transfer_marks (
     transaction_id TEXT PRIMARY KEY REFERENCES bank_transactions (id) ON DELETE RESTRICT,
     mark           TEXT NOT NULL CHECK (mark IN ('own_transfer', 'not_own_transfer')),

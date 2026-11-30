@@ -102,7 +102,7 @@ the API routes, so filters and cursors behave as in the API. Rules a client must
 ### Cash flow and own-transfer marks
 
 `get_cash_flow` reads money in and money out of a month per currency from the booked transactions
-([ADR-0087](decisions/0087-cash-flow-and-transfer-marks.md)); `get_transaction_transfer_mark` reads the person's mark on a
+([ADR-0088](decisions/0088-cash-flow-and-transfer-marks.md)); `get_transaction_transfer_mark` reads the person's mark on a
 transaction. Both need `connections:read`. `set_transaction_transfer_mark` and `clear_transaction_transfer_mark` change a
 mark and need `connections:write`. Rules a client must keep:
 
@@ -165,7 +165,7 @@ test, `TestMCPHTTPGrantParity`, requires every tool to map to a registered route
 | Payment matches and matching run | partly covered | the match tools above; `run_payment_matching` (the run-status read is added with task X2e) |
 | Deferral plans and their fees | covered | the deferral tools |
 | Bank applications and connections: reads, refresh | covered | the bank tools; starting, renewing and disconnecting a connection and changing applications are not tools (the person must be at the bank's consent page, or it ends access to bank data) |
-| Cash flow and own-transfer marks | covered | `get_cash_flow`, `get_transaction_transfer_mark` (`connections:read`); `set_transaction_transfer_mark`, `clear_transaction_transfer_mark` (`connections:write`; clearing is destructive; on the person's instruction only; ADR-0087) |
+| Cash flow and own-transfer marks | covered | `get_cash_flow`, `get_transaction_transfer_mark` (`connections:read`); `set_transaction_transfer_mark`, `clear_transaction_transfer_mark` (`connections:write`; clearing is destructive; on the person's instruction only; ADR-0088) |
 | Exchange rates: cached rates and status | covered | `list_exchange_rates`, `get_exchange_rate_status`; refreshing rates (`POST /rates/refreshes`) calls the provider and is an administrator action for the CLI or web UI, so it is not a tool |
 | Categories, labels, buckets, assignments | covered | the organisation tools |
 | Model suggestions and alerts | covered | the suggestion and alert tools |
@@ -417,6 +417,26 @@ The monthly view: every occurrence of the month with its payment state, and exac
   "required": [
     "month"
   ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_attention`
+
+Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested) and open matches whose bank transaction can no longer back them (matches.needs_review), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.
+
+- Kind: read
+- Operation: `GET /api/v1/attention`
+- Grant: `commitments:read` or `decisions:read` or `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
   "type": "object"
 }
 ```
@@ -1052,6 +1072,10 @@ List links between bank transactions and commitment occurrences, one page at a t
       "maximum": 200,
       "minimum": 1,
       "type": "integer"
+    },
+    "needs_review": {
+      "description": "true lists open (suggested or confirmed) matches whose bank transaction can no longer back them (no longer reported, superseded, or neither booked nor pending); false lists the others. A fresh suggestion is not one of them.",
+      "type": "boolean"
     },
     "occurrence_id": {
       "description": "Only matches of these occurrences.",
@@ -2660,6 +2684,14 @@ List imported bank transactions, newest first by date (booking date, else value 
       "description": "Only transactions placed on or before this date (YYYY-MM-DD).",
       "format": "date",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "direction": {
+      "description": "in lists incoming transactions (source amount zero or more), out outgoing ones (negative source amount).",
+      "enum": [
+        "in",
+        "out"
+      ],
       "type": "string"
     },
     "limit": {

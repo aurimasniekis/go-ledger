@@ -15,11 +15,11 @@ import (
 )
 
 // CashFlowPath is money in and money out per currency for a month (task B6a,
-// ADR-0087).
+// ADR-0088).
 const CashFlowPath = APIPrefix + "/cash-flow"
 
 // CodeTransactionNotBooked (409): only a booked transaction counts as money
-// moved, so only a booked one can be marked as an own transfer (ADR-0087).
+// moved, so only a booked one can be marked as an own transfer (ADR-0088).
 const CodeTransactionNotBooked Code = "transaction_not_booked"
 
 type cashFlowSpanJSON struct {
@@ -158,7 +158,7 @@ func transferMarkError(err error) error {
 }
 
 // registerCashFlow registers GET /cash-flow and the transfer-mark routes
-// (task B6a, ADR-0087). The cash flow reads bank facts, so it needs
+// (task B6a, ADR-0088). The cash flow reads bank facts, so it needs
 // connections:read like the transaction list; a mark is the person's
 // correction of how a bank fact counts, so changing one needs
 // connections:write.

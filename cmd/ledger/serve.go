@@ -41,6 +41,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/reporting"
 	"github.com/aurimasniekis/go-ledger/internal/settings"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	attentionstore "github.com/aurimasniekis/go-ledger/internal/store/attention"
 	bankappsstore "github.com/aurimasniekis/go-ledger/internal/store/bankapps"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 	cashflowstore "github.com/aurimasniekis/go-ledger/internal/store/cashflow"
@@ -742,6 +743,7 @@ func registerAPI(srv *httpapi.Server, al auditLog, parts apiParts, zone calendar
 		Suggestions:         parts.suggestions,
 		SuggestionActions:   parts.suggestionTasks,
 		Alerts:              parts.alerts,
+		Attention:           attentionstore.New(parts.db),
 		Deferrals:           deferralsDep(parts.deferrals),
 		Banking:             parts.banking,
 		BankFacts:           banks,

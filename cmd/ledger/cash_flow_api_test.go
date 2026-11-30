@@ -9,7 +9,7 @@ import (
 )
 
 // TestCashFlowAPI drives GET /cash-flow and the transfer-mark routes (task
-// B6a, ADR-0087) as ledger serve wires them, over the fake bank's October
+// B6a, ADR-0088) as ledger serve wires them, over the fake bank's October
 // data: booked transactions only, per currency, the same-span comparison,
 // coverage, user marks in both directions, versions, grants and audit.
 func TestCashFlowAPI(t *testing.T) {
