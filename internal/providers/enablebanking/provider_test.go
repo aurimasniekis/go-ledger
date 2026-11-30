@@ -148,6 +148,16 @@ func TestConsentAndFetchBothModes(t *testing.T) {
 				t.Fatalf("eur account %+v / %s / %s", eur, eur.Identifiers.IBAN.Reveal(), eur.Identifiers.MaskedPAN.Reveal())
 			}
 
+			// The account type is stored as the bank reported it, with its kind.
+			if eur.TypeCode != "CACC" || eur.Purpose != banking.PurposeDayToDay {
+				t.Fatalf("eur account type %q kind %q", eur.TypeCode, eur.Purpose)
+			}
+			if mode == banking.ModeApp {
+				if gbp := accs[1]; gbp.TypeCode != "SVGS" || gbp.Purpose != banking.PurposeSavings {
+					t.Fatalf("gbp account type %q kind %q", gbp.TypeCode, gbp.Purpose)
+				}
+			}
+
 			bals, err := e.p.Balances(e.ctx, s.Reference, eur.Handle)
 			if err != nil {
 				t.Fatal(err)

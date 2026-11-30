@@ -147,6 +147,29 @@ var fixtureChecks = map[string]func(t *testing.T, db *DB){
 			t.Fatal(err)
 		}
 	},
+	// Migration 0041 adds the account purpose (B8a): existing accounts have no
+	// stored provider code and read not_read (no default purpose stored) until their next refresh, and no
+	// account carries a person's correction.
+	"0040_transaction_transfer_marks.sql": func(t *testing.T, db *DB) {
+		err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			if n := queryInt(t, tx, "SELECT count(*) FROM bank_accounts"); n == 0 {
+				t.Error("the fixture has no bank accounts to check")
+			}
+			if n := queryInt(t, tx, "SELECT count(*) FROM bank_accounts WHERE provider_account_type IS NOT NULL OR default_purpose IS NOT NULL"); n != 0 {
+				t.Errorf("%d accounts have a purpose after the migration, want none (not read) until the next refresh", n)
+			}
+			if n := queryInt(t, tx, "SELECT count(*) FROM bank_account_purposes"); n != 0 {
+				t.Errorf("%d purpose choices after the migration, want none", n)
+			}
+			if n := queryInt(t, tx, "SELECT count(*) FROM account_purpose_settings"); n != 0 {
+				t.Errorf("%d purpose settings after the migration, want none (the defaults apply)", n)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 	// Migration 0039 rebuilds payment_matches (nullable transaction reference
 	// and evidence snapshot, ADR-0082): every match keeps its transaction, its
 	// history, its rule link and its manual payment replacements, and none has
