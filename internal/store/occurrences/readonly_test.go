@@ -30,6 +30,28 @@ func (f *fixture) rowCounts(t *testing.T) string {
 // TestReadOnlyListWritesNothingAndEqualsList: the read-only reader returns the
 // same occurrences (apart from their IDs, which are not stored yet) that List
 // returns after it has materialised them, and leaves the database untouched.
+// TestReadOnlyPendingCursorIsGoneOnceStored is the store-level repro of the
+// month read failing under a concurrent materialisation: a pending: cursor
+// stops existing the moment List stores the month (the caller restarts the
+// month, see monthview.MonthScoped).
+func TestReadOnlyPendingCursorIsGoneOnceStored(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.create(t, commitments.Monthly(1, 20), "2026-01-01", "1.00")
+	f.create(t, commitments.Monthly(1, 5), "2026-01-01", "2.00")
+	ro := f.occ.ReadOnly()
+	page, err := ro.List(ctx, occurrences.ListFilter{Month: ym("2026-03"), Limit: 1})
+	if err != nil || len(page) != 2 || !strings.HasPrefix(page[0].ID, "pending:") {
+		t.Fatalf("page: %+v %v", page, err)
+	}
+	if _, err := f.occ.List(ctx, occurrences.ListFilter{Month: ym("2026-03"), Limit: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ro.List(ctx, occurrences.ListFilter{Month: ym("2026-03"), Limit: 1, After: page[0].ID}); !errors.Is(err, occurrences.ErrCursorGone) {
+		t.Fatalf("stale pending cursor: %v", err)
+	}
+}
+
 func TestReadOnlyListWritesNothingAndEqualsList(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)

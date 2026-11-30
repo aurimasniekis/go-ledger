@@ -49,8 +49,17 @@ func (r ReadOnly) List(ctx context.Context, f occurrences.ListFilter) ([]occurre
 		if err != nil {
 			return err
 		}
+		// A cancelled occurrence is still stored: it must not be planned again.
+		haveRows := stored
+		if !f.IncludeCancelled {
+			withCancelled := all
+			withCancelled.IncludeCancelled = true
+			if haveRows, err = listMonth(ctx, tx, withCancelled); err != nil {
+				return err
+			}
+		}
 		have := map[string]bool{}
-		for _, o := range stored {
+		for _, o := range haveRows {
 			have[o.CommitmentID+"|"+o.Month.String()] = true
 		}
 		want := map[string]bool{}

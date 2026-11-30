@@ -3,6 +3,7 @@ package monthview_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,6 +124,43 @@ func TestMonthReadsEveryPage(t *testing.T) {
 	s, err := monthview.Service{Occurrences: fakeOcc{items: occ}, Payments: facts{}}.Month(context.Background(), month, date(t, "2026-11-10"))
 	if err != nil || len(s.Rows) != 450 || s.Totals[0].Due.String() != "450.00 EUR" {
 		t.Fatalf("%d %v %v", len(s.Rows), s.Totals, err)
+	}
+}
+
+// goneOcc fails the first page after a cursor with ErrCursorGone for the first
+// gone reads, as a concurrent materialisation does to a pending: cursor.
+type goneOcc struct {
+	fakeOcc
+	gone, calls *int
+}
+
+func (g goneOcc) List(ctx context.Context, fl occurrences.ListFilter) ([]occurrences.Occurrence, error) {
+	if fl.After != "" && *g.calls < *g.gone {
+		*g.calls++
+		return nil, occurrences.ErrCursorGone
+	}
+	return g.fakeOcc.List(ctx, fl)
+}
+
+// TestMonthRestartsWhenTheCursorIsGone: a page cursor that vanished mid-read
+// restarts the month, bounded; a month that never settles is a clear error.
+func TestMonthRestartsWhenTheCursorIsGone(t *testing.T) {
+	month, _ := calendar.ParseYearMonth("2026-11")
+	var occ []occurrences.Occurrence
+	for i := 0; i < 450; i++ {
+		id := string(rune('a'+i/26/26%26)) + string(rune('a'+i/26%26)) + string(rune('a'+i%26))
+		occ = append(occ, occurrences.Occurrence{ID: id, Month: month, DueDate: date(t, "2026-11-20"), Amount: mustMoney(t, "1.00", "EUR")})
+	}
+	run := func(gone int) (monthview.Summary, error) {
+		calls := 0
+		return monthview.Service{Occurrences: goneOcc{fakeOcc{items: occ}, &gone, &calls}, Payments: facts{}}.Month(context.Background(), month, date(t, "2026-11-10"))
+	}
+	s, err := run(2)
+	if err != nil || len(s.Rows) != 450 || s.Totals[0].Due.String() != "450.00 EUR" {
+		t.Fatalf("two restarts: %d rows, %v", len(s.Rows), err)
+	}
+	if _, err := run(100); !errors.Is(err, occurrences.ErrCursorGone) || !strings.Contains(err.Error(), "changed under the read") {
+		t.Fatalf("never settling: %v", err)
 	}
 }
 
