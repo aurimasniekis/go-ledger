@@ -6,9 +6,11 @@ import { expect, test } from './fixtures'
 import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
-// Home at "/" (spec v2 5, slice S1a) against the real binary, seeded with the documentation's demo data (the seed of
-// site/scripts/screenshots.mjs): one simulated bank, commitments overdue from last month, upcoming ones next month, a
-// deferral plan, a recorded payment and a matching run. Its own server instance (playwright.config.ts, port 18105).
+// Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
+// seed of site/scripts/screenshots.mjs): one simulated bank, commitments overdue from last month, upcoming ones next
+// month, a deferral plan, a recorded payment and a matching run. The bank runs the "home" scenario of journey-server.mjs:
+// six invented accounts (day-to-day, one without a bank type, savings, an emergency fund, a card, a GBP account) with
+// this month's salary, spending, a pending payment and two transfers between the accounts. Its own server instance (playwright.config.ts, port 18105).
 // What needs fixtures the demo seed cannot make (failures, a read-only role, null attention members, a 30-day-old bank
 // date) is covered by the unit tests in src/features/home.
 test.use({ baseURL: `http://127.0.0.1:${HOME_LEDGER_PORT}`, timezoneId: 'UTC' })
@@ -21,6 +23,19 @@ const NNBSP = String.fromCharCode(0x202f)
 const shown = (m: { amount: string; currency: string }) => {
   const [int, frac] = m.amount.split('.')
   return int!.replace(/\B(?=(\d{3})+$)/g, NNBSP) + (frac !== undefined ? '.' + frac : '') + NNBSP + m.currency
+}
+
+/** The id of the imported account with this name (the simulated bank's account details). */
+async function accountNamed(page: Page, name: string): Promise<string> {
+  const items = (await (await page.request.get('/api/v1/bank-accounts?limit=50')).json()).items as { id: string; name?: string; details?: string }[]
+  const a = items.find((i) => i.name === name || i.details === name)
+  if (!a) throw new Error('no account named ' + name)
+  return a.id
+}
+
+type M = { amount: string; currency: string }
+interface OutlookBody {
+  currencies: { currency: string; balance: M | null; by_purpose: { purpose: string; counts_toward_balance: boolean; owed: boolean; total: M }[] }[]
 }
 
 async function signIn(page: Page) {
@@ -66,7 +81,7 @@ test('seed: connect the simulated bank, record the demo commitments, a plan and 
   await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Example Bank is connected' })).toBeVisible()
   await page.getByRole('button', { name: 'Fetch accounts now' }).click()
-  await expect(page.getByText('Fetched 1 account(s).')).toBeVisible()
+  await expect(page.getByText('Fetched 6 account(s).')).toBeVisible()
   const session = await (await page.request.get('/api/v1/auth/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token }
   const make = async (data: object) => {
@@ -99,6 +114,14 @@ test('seed: connect the simulated bank, record the demo commitments, a plan and 
   })
   expect(paid.status()).toBe(201)
   expect((await page.request.post('/api/v1/payment-matching/runs', { headers })).status()).toBe(200)
+  // S1b: the person sets the second savings account's purpose to Emergency fund, and marks the 250.00 transfer to savings
+  // as an own transfer on both sides. The 100.00 transfer stays a possible pair.
+  const emergency = await accountNamed(page, 'Emergency fund')
+  expect((await page.request.put('/api/v1/bank-accounts/' + emergency + '/purpose', { headers, data: { purpose: 'emergency_fund' } })).status()).toBe(200)
+  const txs = (await (await page.request.get('/api/v1/transactions?limit=100')).json()).items as { id: string; amount: { amount: string } }[]
+  const transfer = txs.filter((t) => t.amount.amount === '250.00' || t.amount.amount === '-250.00')
+  expect(transfer).toHaveLength(2)
+  for (const t of transfer) expect((await page.request.put('/api/v1/transactions/' + t.id + '/transfer-mark', { headers, data: { mark: 'own_transfer' } })).status()).toBe(200)
 })
 
 test('at 1440x900 the balance, its caveat, the attention strip, the first rows and the outlook caveat are above the fold', async ({ page }) => {
@@ -131,7 +154,9 @@ test('the Balance is the outlook balance of each currency, with the caveat under
   for (const c of withBalance) expect(amounts).toContain(shown(c.balance!))
   await expect(balance.getByTestId('balance-caveat')).toHaveText('As each bank last reported · not money that is safe to spend')
   await expect(balance.getByTestId('balance-meta')).toContainText('bank date')
-  await expect(balance.getByTestId('balance-counted')).toHaveText('Counts Day to day accounts')
+  // W1 final wording (S1b): the caption from the counted purposes, the foot names what is left out.
+  await expect(balance.getByText('day-to-day accounts')).toBeVisible()
+  await expect(balance.getByTestId('balance-uncounted')).toHaveText('Savings, emergency fund and cards are not counted. See what counts')
   await expect(balance).not.toContainText('every account')
   // The overdue chip and the month card's Overdue figure are the same outlook figure.
   const overdueChip = page.getByTestId('attention-strip').getByRole('link', { name: /overdue · / })
@@ -144,6 +169,63 @@ test('the Balance is the outlook balance of each currency, with the caveat under
   // A solid overdue row with the server's amount for that month, never a dashed (correction or suggestion) outline.
   await expect(earlier).toContainText('65.00')
   await expect(earlier).toHaveCSS('border-top-width', '0px')
+})
+
+test('Savings shows Savings and Emergency fund apart, and the card only as owed, as the server grouped them', async ({ page }) => {
+  await signIn(page)
+  const outlook = (await (await page.request.get('/api/v1/outlook')).json()) as OutlookBody
+  const eur = outlook.currencies.find((c) => c.currency === 'EUR')!
+  const group = (p: string) => eur.by_purpose.find((g) => g.purpose === p)!
+  const savings = page.getByRole('region', { name: 'Savings', exact: true })
+  await expect(savings.getByTestId('savings-savings').locator('[data-amount=visual]')).toHaveText(shown(group('savings').total))
+  await expect(savings.getByTestId('savings-emergency_fund').locator('[data-amount=visual]')).toHaveText(shown(group('emergency_fund').total))
+  // The card keeps the bank's sign (spec 10.3) and is never inside Balance.
+  const card = group('credit_card')
+  expect(card.owed).toBe(true)
+  await expect(savings.getByTestId('owed-credit_card').locator('[data-amount=visual]')).toHaveText(shown(card.total))
+  await expect(savings).toContainText('As your bank reports it')
+  const balance = page.getByRole('region', { name: /^Balance/ })
+  expect(await balance.locator('[data-amount=visual]').allTextContents()).not.toContain(shown(card.total))
+  // Accounts by purpose: the day-to-day row counts in Balance and names the account whose bank gave no type.
+  const day = page.getByTestId('purpose-day_to_day')
+  await expect(day).toContainText('Counts in Balance')
+  await expect(day).toContainText('bank gave no type')
+  await expect(page.getByTestId('purpose-savings')).not.toContainText('Counts in Balance')
+})
+
+test('Money in and Money out are the cash-flow figures: marked transfers out, the possible one counted and linked, pending not counted', async ({ page }) => {
+  await signIn(page)
+  type Flow = { count: number }
+  const cf = (await (await page.request.get('/api/v1/cash-flow')).json()) as {
+    compare_to: { from: string; to: string }
+    currencies: { currency: string; money_in: M; money_out: M; previous_money_in: M; previous_money_out: M; own_transfers_excluded: Flow; excluded: { pending: number }
+      possible_own_transfers: Flow & { pairs: { out: { transaction_id: string } }[] } }[]
+  }
+  const eur = cf.currencies.find((c) => c.currency === 'EUR')!
+  const gbp = cf.currencies.find((c) => c.currency === 'GBP')!
+  const moneyIn = page.getByRole('region', { name: /^Money in/ })
+  const moneyOut = page.getByRole('region', { name: /^Money out/ })
+  await expect(moneyIn.locator('[data-amount=visual]').first()).toHaveText(shown(eur.money_in))
+  await expect(moneyOut.locator('[data-amount=visual]').first()).toHaveText(shown(eur.money_out))
+  // The comparison is the server's figure for compare_to, labelled with that span ("1-18 Oct").
+  const from = Number(cf.compare_to.from.slice(8))
+  const to = Number(cf.compare_to.to.slice(8))
+  const mon = new Date(cf.compare_to.from + 'T00:00:00Z').toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })
+  const span = (from === to ? String(from) : from + '-' + to) + ' ' + mon
+  await expect(moneyIn.getByTestId('flow-in-compare')).toContainText(span + ': ')
+  await expect(moneyIn.getByTestId('flow-in-compare').locator('[data-amount=visual]')).toHaveText(shown(eur.previous_money_in))
+  // Two currencies, two figures: GBP is its own line.
+  await expect(moneyOut.getByTestId('flow-out-others').locator('[data-amount=visual]').first()).toHaveText(shown(gbp.money_out))
+  // The marked 250.00 pair is left out of both; the 100.00 pair still counts and links to its outgoing transaction.
+  expect(eur.own_transfers_excluded.count).toBe(2)
+  await expect(moneyIn.getByTestId('flow-in-note-marked')).toHaveText('2 transactions you marked as own transfers left out')
+  expect(eur.possible_own_transfers.pairs).toHaveLength(1)
+  const possible = moneyOut.getByTestId('flow-out-note-possible')
+  await expect(possible).toContainText('1 possible own transfer still counted')
+  await expect(possible.getByRole('link')).toHaveAttribute('href', '/transactions/' + eur.possible_own_transfers.pairs[0]!.out.transaction_id)
+  // The pending card payment is not counted.
+  expect(eur.excluded.pending).toBe(1)
+  await expect(moneyIn.getByTestId('flow-in-note-booked')).toHaveText('Booked only · 1 pending not counted')
 })
 
 test('records a payment from a Next due row in a sheet, then Undo brings the row back', async ({ page }) => {
@@ -180,9 +262,13 @@ test('on a phone the parts follow the agreed order, and nothing scrolls sideways
   await signIn(page)
   const order = [
     page.getByRole('region', { name: /^Balance/ }),
+    page.getByRole('region', { name: 'Savings', exact: true }),
     page.getByTestId('attention-strip'),
     page.getByRole('region', { name: /commitments$/ }),
+    page.getByRole('region', { name: /^Money in/ }),
+    page.getByRole('region', { name: /^Money out/ }),
     page.getByRole('region', { name: /^Outlook/ }),
+    page.getByRole('region', { name: 'Accounts by purpose' }),
     page.getByRole('region', { name: 'Latest bank transactions' }),
   ]
   const tops: number[] = []
@@ -199,3 +285,39 @@ for (const theme of reflowThemes) {
     await expectNoSideways(page, '/')
   })
 }
+
+// Last: it changes the seed. An account's purpose moves its balance out of Balance and into Savings once the server
+// confirms, and back when the person's choice is removed.
+test('setting an account to Savings moves its balance from Balance into Savings after the server confirms', async ({ page }) => {
+  await signIn(page)
+  const session = await (await page.request.get('/api/v1/auth/session')).json()
+  const headers = { 'X-CSRF-Token': session.csrf_token }
+  const read = async () => (await (await page.request.get('/api/v1/outlook')).json()) as OutlookBody
+  const eurOf = (o: OutlookBody) => o.currencies.find((c) => c.currency === 'EUR')!
+  const savingsOf = (o: OutlookBody) => eurOf(o).by_purpose.find((g) => g.purpose === 'savings')!.total
+  const balance = page.getByRole('region', { name: /^Balance/ })
+  const lead = balance.locator('[data-amount=visual]').first()
+  const savingsRow = page.getByTestId('savings-savings').locator('[data-amount=visual]')
+  const before = await read()
+  await expect(lead).toHaveText(shown(eurOf(before).balance!))
+  await expect(savingsRow).toHaveText(shown(savingsOf(before)))
+
+  const bills = await accountNamed(page, 'Bills account')
+  const set = await page.request.put('/api/v1/bank-accounts/' + bills + '/purpose', { headers, data: { purpose: 'savings' } })
+  expect(set.status()).toBe(200)
+  const after = await read()
+  expect(eurOf(after).balance!.amount).not.toBe(eurOf(before).balance!.amount)
+  expect(savingsOf(after).amount).not.toBe(savingsOf(before).amount)
+  // Home shows the server's new figures after a refetch, never a figure worked out in the browser.
+  await page.getByRole('button', { name: 'Refresh' }).click()
+  await expect(lead).toHaveText(shown(eurOf(after).balance!))
+  await expect(savingsRow).toHaveText(shown(savingsOf(after)))
+  await expect(page.getByTestId('savings-savings')).toContainText('2 accounts')
+
+  // Back to the bank default (Bills has no bank type, so day-to-day): the figures return.
+  const reset = await page.request.delete('/api/v1/bank-accounts/' + bills + '/purpose', { headers: { ...headers, 'If-Match': set.headers()['etag']! } })
+  expect(reset.status()).toBe(200)
+  await page.getByRole('button', { name: 'Refresh' }).click()
+  await expect(lead).toHaveText(shown(eurOf(before).balance!))
+  await expect(savingsRow).toHaveText(shown(savingsOf(before)))
+})

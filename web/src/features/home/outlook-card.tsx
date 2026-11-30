@@ -73,7 +73,8 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
       {all.length === 0 ? (
         <p className="text-small text-muted-foreground">No recorded commitment is still due in this window.</p>
       ) : (
-        <div className="-mx-1 overflow-x-auto px-1">
+        // relative: the table's sr-only currency names are absolutely positioned, and would escape a static scroll box.
+        <div className="relative -mx-1 overflow-x-auto px-1">
           <table className="w-full text-small" data-testid="home-outlook-table">
             <caption className="sr-only">{title}, per currency</caption>
             <thead>

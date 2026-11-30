@@ -16,6 +16,21 @@ Operator feedback on v0.1.0 (C-UI-HOME): the landing page should show balances, 
 7. **Wording.** The Balance foot names the counted purposes from `balances.counted_purposes` (superseded wording: it once said "Counts every account the bank reports", before ADR-0093); the short caveat sits directly under the figure. A copy-lint unit test fails on "safe to spend"-style wording outside the exact caveat sentences on Home, Outlook and Accounts.
 8. **Layout until S1b and S2b.** Home is built inside the current shell. On desktop the latest transactions hold the slot of the S1b tiles beside the Balance; on phones the order is Balance, Needs attention, commitments, outlook, transactions (spec 5.2 without the S1b parts).
 
+## S1b: Savings, Money in and Money out, accounts by purpose (amendment)
+
+S1b (spec v2 5.3 W1 final wording, W2, W3/W4, W7) adds to the decisions above:
+
+9. **Savings and purposes read the outlook's `by_purpose` groups** (ADR-0093), per currency and never summed in the client: Savings and Emergency fund are separate rows; cards and loans appear only as "Owed on cards"/"Owed on loans", with the bank's sign (spec 10.3: the sign is unverified, so nothing is flipped) and "As your bank reports it", never inside Balance. Accounts by purpose lists every purpose with balances, so no uncounted money is hidden (C-UI-B8B), and says "bank gave no type" or "type not read yet" where the purpose is a default the bank did not state (C-UI-B8B-2, C-UI-PURPOSE-REVIEW).
+10. **Money in and Money out read `GET /cash-flow`** (ADR-0088) under the `cash-flow` query prefix, which Refresh invalidates. The tiles show only server fields: the period figure, the `previous_*` figure labelled with the `compare_to` span, one line per further currency. Pending transactions are named as not counted; marked own transfers are named as left out; possible pairs are named as still counted, each linked to its outgoing transaction.
+11. **Balance wording (final).** The caption names the counted purposes, the foot names the uncounted ones ("Savings, emergency fund and cards are not counted.") with "See what counts".
+
+Deviations from the spec, recorded rather than invented:
+
+- **No weekly bars.** The spec draws 8 weekly bars under each cash-flow figure, but `GET /cash-flow` returns no weekly series, and summing transactions per week in the browser would be a client money sum. The tiles draw two thin bars instead: the period's figure and the comparison figure, geometry only. Weekly bars need a server series (a backend gap).
+- **Possible-transfer links go to each transaction.** The spec links "/transactions?transfer=possible", but the transaction list has no transfer filter yet (S5). Each pair links to its outgoing transaction's detail (at most three).
+- **"See what counts" links to the Outlook**, which lists the accounts it counts, until Settings › Purposes exists (S4); the spec's "Change what counts" names an action Home cannot offer yet. The Savings empty state likewise links to Accounts without "Mark an account as Savings", since the purpose control comes in S4.
+- **History coverage is a count.** `coverage.history_starts_after_month_start` counts accounts and gives no date, so the note reads "1 account has no transactions before 1 Nov, so its part may be missing" rather than "History starts 2026-11-09".
+
 ## Limitations (left for S5/S6)
 
 From the S1a code review, recorded rather than fixed in S1a:
@@ -26,4 +41,4 @@ From the S1a code review, recorded rather than fixed in S1a:
 
 ## Consequences
 
-The e2e specs that signed in at "/" and expected the monthly view now start at `/month`; `home.spec.ts` covers Home against the demo seed (a server instance of its own on port 18105). The rail and tab bar (S2b) add the Home navigation item; S1b replaces the Balance wording and adds its tiles. Plan a later date from a Home row opens the Monthly view, where the plan form lives, rather than a form on Home.
+The e2e specs that signed in at "/" and expected the monthly view now start at `/month`; `home.spec.ts` covers Home against the demo seed (a server instance of its own on port 18105). The rail and tab bar (S2b) add the Home navigation item; S1b replaced the Balance wording and added its tiles (points 9 to 11); `home.spec.ts` runs the simulated bank's "home" scenario (six invented accounts in two currencies, transfers and a pending payment) and moves an account into Savings and back. Plan a later date from a Home row opens the Monthly view, where the plan form lives, rather than a form on Home.

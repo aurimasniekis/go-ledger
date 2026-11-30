@@ -92,6 +92,8 @@ export default defineConfig({
         JOURNEY_LEDGER_PORT: String(homePort),
         JOURNEY_BANK_PORT: String(homePort + 1),
         JOURNEY_BALANCE_DATE: process.env.E2E_HOME_BALANCE_DATE,
+        // Six accounts in two currencies, transfers and a pending payment (S1b: savings, money in and out, purposes).
+        JOURNEY_SCENARIO: 'home',
         TMPDIR: process.env.E2E_HOME_TMP,
       },
       url: `http://127.0.0.1:${homePort}/`,

@@ -45,6 +45,26 @@ export function Spark({
   )
 }
 
+/**
+ * Two horizontal bars comparing a figure with the server's figure for an earlier span (Money in "Nov so far" against
+ * "1-18 Oct"). Geometry only: the longer bar fills the width, the other is scaled to it, and both amounts are shown as
+ * text beside the chart. No difference or percentage is drawn or written.
+ */
+export function CompareBars({ current, previous, className }: { current: number; previous: number; className?: string }) {
+  const max = Math.max(Math.abs(current), Math.abs(previous)) || 1
+  const width = (v: number) => `${Math.max(2, (Math.abs(v) / max) * 100)}%`
+  return (
+    <div aria-hidden data-chart="compare" className={cn('space-y-1', className)}>
+      <div className="h-1.5 rounded-full bg-chart-track">
+        <div className="h-full rounded-full bg-chart-1" style={{ width: width(current) }} />
+      </div>
+      <div className="h-1.5 rounded-full bg-chart-track">
+        <div className="h-full rounded-full bg-muted-foreground/45" style={{ width: width(previous) }} />
+      </div>
+    </div>
+  )
+}
+
 /** Vertical bars (e.g. weekly money in), the last one highlighted. Every bar is at least 6% tall so a zero still shows. */
 export function Bars({ values, className }: { values: number[]; className?: string }) {
   const max = Math.max(...values.map((v) => Math.abs(v)), 0) || 1

@@ -6,10 +6,10 @@ import { fail, installApi, ok, renderApp, signedIn, admin, type Handler, type Re
 import { formatAmount, GROUP_SEPARATOR } from '@/lib/format'
 import { tx } from '@/features/bank-data/fixtures'
 import { makeQueryClient } from '@/lib/query'
-import { TODAY, acct, electricity, gym, homeAttention, homeOutlook, homeSummary, streaming } from './fixtures'
+import { TODAY, acct, electricity, flowCurrency, gym, homeAttention, homeCashFlow, homeOutlook, homeSummary, streaming } from './fixtures'
 
 const READ_ONLY = ['commitments:read', 'decisions:read', 'merchants:read', 'organisation:read', 'rates:read']
-const BANK_PATHS = ['/api/v1/transactions', '/api/v1/bank-connections', '/api/v1/bank-accounts']
+const BANK_PATHS = ['/api/v1/transactions', '/api/v1/bank-connections', '/api/v1/bank-accounts', '/api/v1/cash-flow']
 const QUIET = homeAttention({ matches: { suggested: 0, needs_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: { needs_action: 0, consent_expiring: 0 },
   unmatched_outgoing: { count: 0, since: '2026-10-19' }, overdue: [] })
 
@@ -23,6 +23,7 @@ function routes(over: Record<string, Handler> = {}, grants?: string[]): Record<s
     'GET /api/v1/occurrences': ok({ items: [electricity, streaming, gym], next_cursor: null }),
     'GET /api/v1/transactions': ok({ items: [tx('t1', { counterparty: 'Corner Grocer', amount: { amount: '-23.40', currency: 'EUR' }, booking_status: 'pending', account_id: 'a1' })], next_cursor: null }),
     'GET /api/v1/payment-matches': ok({ items: [], next_cursor: null }),
+    'GET /api/v1/cash-flow': ok(homeCashFlow()),
     ...over,
   }
 }
@@ -55,41 +56,51 @@ describe('Home', () => {
     expect(within(balance).getByText(/not money that is safe to spend/)).toBeInTheDocument()
     expect(within(balance).getByTestId('balance-meta')).toHaveTextContent(/2 accounts · fetched .* · oldest bank date 2026-11-16 · Fresh/)
     expect(within(within(balance).getByTestId('balance-GBP')).getAllByText(/Stale/).length).toBeGreaterThan(0)
-    expect(within(balance).getByText('Counts Day to day accounts')).toBeInTheDocument()
-    expect(within(balance).queryByTestId('balance-uncounted')).not.toBeInTheDocument()
+    // W1 final wording: the caption names the counted purposes, the foot the ones left out (server purposes and groups).
+    expect(within(balance).getByText('day-to-day accounts')).toBeInTheDocument()
+    expect(within(balance).getByTestId('balance-uncounted')).toHaveTextContent('Savings, emergency fund and cards are not counted. See what counts')
+    expect(within(balance).getByRole('link', { name: 'See what counts' })).toHaveAttribute('href', '/outlook')
     expect(balance.textContent).not.toMatch(/every account|all accounts/i)
+    // Cards are only "Owed", never inside Balance; savings are not in it either.
+    expect(amountText(balance)).not.toMatch(/412\.37|14.590\.55|5.000\.00/)
   })
 
   it('names the several counted purposes from balances.counted_purposes', async () => {
     const o = homeOutlook()
     o.balances = { ...o.balances, counted_purposes: ['day_to_day', 'savings'] }
+    o.accounts = o.accounts.filter((a) => !a.not_counted_reason)
+    o.currencies = o.currencies.map((c) => ({ ...c, by_purpose: c.by_purpose?.filter((g) => g.counts_toward_balance) }))
     calls = installApi(routes({ 'GET /api/v1/outlook': ok(o) }))
     renderApp('/')
     const balance = await screen.findByRole('region', { name: /Balance/ })
     expect(await within(balance).findByText('Counts Day to day and Savings accounts')).toBeInTheDocument()
+    expect(within(balance).getByText('day-to-day and savings accounts')).toBeInTheDocument()
+    expect(within(balance).queryByTestId('balance-uncounted')).toBeNull()
   })
 
   it('names the purposes left out of the balance and links to the outlook', async () => {
     const o = homeOutlook()
-    o.accounts = [...o.accounts,
+    o.accounts = [...o.accounts.filter((a) => !a.not_counted_reason),
       acct('a4', { purpose: 'savings', counted: false, not_counted_reason: 'purpose_not_counted' }),
       acct('a5', { purpose: 'credit_card', counted: false, not_counted_reason: 'owed' }),
       acct('a6', { purpose: 'loan', counted: false, not_counted_reason: 'owed' })]
+    o.currencies = o.currencies.map((c) => ({ ...c, by_purpose: c.by_purpose?.filter((g) => g.counts_toward_balance) }))
     calls = installApi(routes({ 'GET /api/v1/outlook': ok(o) }))
     renderApp('/')
     const balance = await screen.findByRole('region', { name: /Balance/ })
-    const link = await within(balance).findByRole('link', { name: 'Savings, Credit card and others not counted' })
-    expect(link).toHaveAttribute('href', '/outlook')
-    expect(within(balance).getByText('Counts Day to day accounts')).toBeInTheDocument()
+    expect(await within(balance).findByTestId('balance-uncounted')).toHaveTextContent(/^Savings, cards and loans are not counted\./)
+    expect(within(balance).getByRole('link', { name: 'See what counts' })).toHaveAttribute('href', '/outlook')
   })
 
   it('names a single uncounted purpose from an uncounted by_purpose group', async () => {
     const o = homeOutlook()
+    o.accounts = o.accounts.filter((a) => !a.not_counted_reason)
+    o.currencies[1]!.by_purpose = []
     o.currencies[0]!.by_purpose = [{ purpose: 'savings', counts_toward_balance: false, owed: false, total: { amount: '500.00', currency: 'EUR' }, account_count: 1, stale_account_count: 0,
       balance_as_of: '2026-11-16', oldest_balance_obtained_at: '2026-11-17T15:00:00Z' }]
     calls = installApi(routes({ 'GET /api/v1/outlook': ok(o) }))
     renderApp('/')
-    expect(await screen.findByRole('link', { name: 'Savings not counted' })).toHaveAttribute('href', '/outlook')
+    expect(await screen.findByTestId('balance-uncounted')).toHaveTextContent(/^Savings are not counted\./)
   })
 
   it('withholds "Fresh" and names the age of a bank date 30 days older than the fetch', async () => {
@@ -308,5 +319,100 @@ describe('Home', () => {
     await user.click(screen.getByRole('button', { name: 'Refresh' }))
     await waitFor(() => expect(document.querySelector('[data-announcer=polite]')!.textContent).toMatch(/^Home refreshed/))
     expect(calls.filter((c) => c.path === '/api/v1/outlook').length).toBeGreaterThan(before)
+  })
+  it('shows Savings and Emergency fund as separate rows from by_purpose, and cards only as Owed with the bank sign', async () => {
+    calls = installApi(routes())
+    renderApp('/')
+    const tile = await screen.findByRole('region', { name: 'Savings' })
+    const savings = await within(tile).findByTestId('savings-savings')
+    expect(amountText(savings)).toBe(shown({ amount: '14590.55', currency: 'EUR' }))
+    expect(savings).toHaveTextContent('2 accounts')
+    expect(amountText(within(tile).getByTestId('savings-emergency_fund'))).toBe(shown({ amount: '5000.00', currency: 'EUR' }))
+    const owed = within(tile).getByTestId('owed-credit_card')
+    expect(owed).toHaveTextContent('Owed on cards')
+    // The bank's sign as it came, with the note; nothing flipped (spec 10.3).
+    expect(amountText(owed)).toBe(shown({ amount: '-412.37', currency: 'EUR' }))
+    expect(within(tile).getByText(/As your bank reports it/)).toBeInTheDocument()
+    expect(within(tile).getByTestId('savings-meta')).toHaveTextContent(/oldest bank date 2026-11-17 · Fresh · not in Balance/)
+  })
+
+  it('says when no account is savings, and links to Accounts', async () => {
+    const o = homeOutlook()
+    o.currencies = o.currencies.map((c) => ({ ...c, by_purpose: c.by_purpose?.filter((g) => g.purpose === 'day_to_day') }))
+    calls = installApi(routes({ 'GET /api/v1/outlook': ok(o) }))
+    renderApp('/')
+    const tile = await screen.findByRole('region', { name: 'Savings' })
+    expect(await within(tile).findByTestId('savings-empty')).toHaveTextContent('No account has the Savings or Emergency fund purpose.')
+    expect(within(within(tile).getByTestId('savings-empty')).getByRole('link', { name: 'Accounts' })).toHaveAttribute('href', '/accounts')
+  })
+
+  it('shows Money in and Money out as the cash-flow figures, compared with the server span, per currency', async () => {
+    calls = installApi(routes())
+    renderApp('/')
+    const moneyIn = await screen.findByRole('region', { name: /^Money in/ })
+    const moneyOut = screen.getByRole('region', { name: /^Money out/ })
+    const cf = homeCashFlow()
+    await waitFor(() => expect(amountText(moneyIn)).toContain(shown(cf.currencies[0]!.money_in)))
+    expect(within(moneyIn).getByText('Nov so far')).toBeInTheDocument()
+    expect(within(moneyIn).getByTestId('flow-in-compare').textContent).toContain('1-18 Oct: ' + shown(cf.currencies[0]!.previous_money_in))
+    expect(within(moneyOut).getByTestId('flow-out-compare').textContent).toContain('1-18 Oct: ' + shown(cf.currencies[0]!.previous_money_out))
+    // Two currencies give two figures: GBP is its own row, never added to EUR.
+    expect(amountText(within(moneyOut).getByTestId('flow-out-others'))).toContain(shown(cf.currencies[1]!.money_out))
+    // Pending is not counted, marked own transfers are left out, possible ones still count and link to their transaction.
+    expect(within(moneyIn).getByTestId('flow-in-note-booked')).toHaveTextContent('Booked only · 1 pending not counted')
+    expect(within(moneyIn).getByTestId('flow-in-note-marked')).toHaveTextContent('2 transactions you marked as own transfers left out')
+    const possible = within(moneyOut).getByTestId('flow-out-note-possible')
+    expect(possible).toHaveTextContent('1 possible own transfer still counted')
+    expect(within(possible).getByRole('link', { name: '16 Nov · 100.00 EUR' })).toHaveAttribute('href', '/transactions/t-out')
+    // No change chip, percentage or difference anywhere in the tiles.
+    for (const t of [moneyIn, moneyOut]) expect(t.textContent).not.toMatch(/%|vs |\bnet\b|\+\s?\d|−/)
+  })
+
+  it('says transfers count until marked when nothing is marked, and names a completed month', async () => {
+    const cf = homeCashFlow({ partial_month: false, month: '2026-10', period: { from: '2026-10-01', to: '2026-10-31' }, compare_to: { from: '2026-09-01', to: '2026-09-30' },
+      currencies: [flowCurrency('EUR', { money_in: { amount: '10.00', currency: 'EUR' } })] })
+    calls = installApi(routes({ 'GET /api/v1/cash-flow': ok(cf) }))
+    renderApp('/')
+    const moneyIn = await screen.findByRole('region', { name: /^Money in/ })
+    expect(await within(moneyIn).findByTestId('flow-in-note-booked')).toHaveTextContent(/^Booked only$/)
+    expect(within(moneyIn).getByTestId('flow-in-note-marked')).toHaveTextContent('Transfers between your accounts count until you mark them')
+    expect(within(moneyIn).getByText('October')).toBeInTheDocument()
+    expect(within(moneyIn).getByTestId('flow-in-compare')).toHaveTextContent(/^September: /)
+  })
+
+  it('keeps the rest of Home when the cash flow fails', async () => {
+    calls = installApi(routes({ 'GET /api/v1/cash-flow': fail(500, 'internal', 'Cash flow broke') }))
+    renderApp('/', new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+    const moneyIn = await screen.findByRole('region', { name: /^Money in/ })
+    expect(await within(moneyIn).findByText('Money in not loaded')).toBeInTheDocument()
+    expect(await within(screen.getByRole('region', { name: /^Money out/ })).findByText('Money out not loaded')).toBeInTheDocument()
+    const balance = screen.getByRole('region', { name: /^Balance/ })
+    await waitFor(() => expect(amountText(balance)).toContain(shown({ amount: '3295.38', currency: 'EUR' })))
+  })
+
+  it('lists the accounts by purpose with the server totals, the counting chip and "bank gave no type"', async () => {
+    calls = installApi(routes())
+    renderApp('/')
+    const card = await screen.findByRole('region', { name: 'Accounts by purpose' })
+    const rows = await within(card).findAllByRole('listitem')
+    expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['purpose-day_to_day', 'purpose-savings', 'purpose-emergency_fund', 'purpose-credit_card'])
+    const day = within(card).getByTestId('purpose-day_to_day')
+    expect(within(day).getByText('Counts in Balance')).toBeInTheDocument()
+    expect(amountText(day)).toBe(shown({ amount: '3295.38', currency: 'EUR' }) + ' | ' + shown({ amount: '1284.90', currency: 'GBP' }))
+    expect(day).toHaveTextContent('3 accounts · 1 of them: bank gave no type')
+    expect(within(within(card).getByTestId('purpose-savings')).queryByText('Counts in Balance')).toBeNull()
+    expect(within(card).getByTestId('purpose-credit_card')).toHaveTextContent(/Owed on cards.*as your bank reports it/)
+  })
+
+  it('disables Refresh offline', async () => {
+    const spy = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      calls = installApi(routes())
+      renderApp('/')
+      await screen.findByRole('region', { name: 'November commitments' })
+      expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled()
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

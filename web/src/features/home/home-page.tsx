@@ -24,12 +24,16 @@ import { BalanceTile } from './balance-tile'
 import { CommitmentsCard } from './commitments-card'
 import { OutlookCard } from './outlook-card'
 import { LatestTransactions } from './latest-transactions'
+import { SavingsTile } from './savings-tile'
+import { MoneyFlowTile } from './money-flow-tile'
+import { PurposesCard } from './purposes-card'
+import { useCashFlow } from '@/features/cash-flow/api'
 
 /**
  * Home at "/" (spec v2 5, slice S1a): what needs attention, the bank balance as each bank reported it, this month's
- * commitments, the outlook and the latest bank transactions. Each part loads and fails on its own (a failed outlook
- * leaves the rest working), and each is shown only with the grant it needs, so a read-only session never asks for
- * what it may not read. Savings, Money in and Money out (S1b) take the slot the latest transactions hold for now.
+ * commitments, the outlook and the latest bank transactions, and (S1b) savings and what is owed, money in and money out,
+ * and the accounts by purpose. Each part loads and fails on its own (a failed outlook leaves the rest working), and each
+ * is shown only with the grant it needs, so a read-only session never asks for what it may not read.
  */
 export function HomePage() {
   const me = useMe()
@@ -68,6 +72,8 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
   const summary = useMonthSummary(month, {}, canCommitments)
   const range = useDueRange(today, endOfNextMonth(today), canCommitments)
   const latest = useLatestTransactions(canBank)
+  // GET /cash-flow needs connections:read; the current month is the server's (its reporting day), like /me's.
+  const cashFlow = useCashFlow(undefined, canBank)
   // GET /payment-matches needs commitments:read; without it the request would be a 403.
   const waiting = useWaitingSuggestions(canCommitments)
 
@@ -119,7 +125,7 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
         description={description}
         actions={
           <>
-            <Button variant="outline" onClick={() => void refresh()} disabled={refreshing}>
+            <Button variant="outline" onClick={() => void refresh()} disabled={refreshing || !online} title={!online ? 'Not available offline' : undefined}>
               <RefreshCw aria-hidden className={'size-4' + (refreshing ? ' motion-safe:animate-spin' : '')} />
               {refreshing ? 'Refreshing…' : 'Refresh'}
             </Button>
@@ -138,7 +144,7 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {canAttention && (
           <AttentionStrip
-            className="max-lg:order-2 lg:col-span-12"
+            className="max-lg:order-3 lg:col-span-12"
             chips={chips}
             loading={attention.isPending}
             failed={
@@ -148,12 +154,18 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
             }
           />
         )}
-        {canBank && canCommitments && <BalanceTile className="max-lg:order-1 lg:col-span-5" query={outlook} reporting={reporting} canConnect={holds(grants, 'connections:write')} />}
-        {/* S1b: Savings (3) · Money in (2) · Money out (2) take this slot; the latest transactions then move to the row under the outlook. */}
-        {canBank && <LatestTransactions className="max-lg:order-5 lg:col-span-7" query={latest} outlook={outlook.data} />}
+        {/* Desktop rows (spec v2 5.2): Balance 5 · Savings 3 · Money in 2 · Money out 2, then commitments 7 · outlook 5, then
+            accounts by purpose 5 · latest transactions 7. Between lg and xl the tiles take two rows (7 · 5, 6 · 6). Phones
+            use the agreed order: Balance, Savings, attention, commitments, money in, money out, outlook, purposes, transactions. */}
+        {canBank && canCommitments && (
+          <BalanceTile className="max-lg:order-1 lg:col-span-7 xl:col-span-5" query={outlook} reporting={reporting} canConnect={holds(grants, 'connections:write')} />
+        )}
+        {canBank && canCommitments && <SavingsTile className="max-lg:order-2 lg:col-span-5 xl:col-span-3" query={outlook} reporting={reporting} />}
+        {canBank && <MoneyFlowTile kind="in" className="max-lg:order-5 lg:col-span-6 xl:col-span-2" query={cashFlow} reporting={reporting} />}
+        {canBank && <MoneyFlowTile kind="out" className="max-lg:order-6 lg:col-span-6 xl:col-span-2" query={cashFlow} reporting={reporting} />}
         {canCommitments && (
           <CommitmentsCard
-            className="max-lg:order-3 lg:col-span-7"
+            className="max-lg:order-4 lg:col-span-7"
             month={month}
             summary={summary}
             outlook={outlook}
@@ -165,7 +177,9 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
             onRecord={(item, trigger) => setSheet({ item, chooser: false, trigger })}
           />
         )}
-        {canCommitments && <OutlookCard className="max-lg:order-4 lg:col-span-5" query={outlook} reporting={reporting} showBalances={canBank} />}
+        {canCommitments && <OutlookCard className="max-lg:order-7 lg:col-span-5" query={outlook} reporting={reporting} showBalances={canBank} />}
+        {canBank && canCommitments && <PurposesCard className="max-lg:order-8 lg:col-span-5" query={outlook} reporting={reporting} />}
+        {canBank && <LatestTransactions className="max-lg:order-9 lg:col-span-7" query={latest} outlook={outlook.data} />}
       </div>
       <Sheet open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
         {sheet && (
