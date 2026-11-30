@@ -7821,6 +7821,18 @@ components:
         unconverted_evidence_count:
           type: integer
           description: Occurrences with payment evidence in another currency, which no total includes.
+        planned:
+          $ref: "#/components/schemas/Money"
+          description: "What is planned to be paid this month: outstanding - deferred_out + carried_in + adjustments (ADR-0050)."
+        deferred_out:
+          $ref: "#/components/schemas/Money"
+          description: Outstanding of this month's occurrences planned into a later month.
+        carried_in:
+          $ref: "#/components/schemas/Money"
+          description: Outstanding of earlier months' occurrences planned into this month.
+        adjustments:
+          $ref: "#/components/schemas/Money"
+          description: Fees and charges still planned this month (not removed, not marked paid).
     DeferralPlanType:
       type: string
       enum: [personal, creditor_agreed, documented_grace]
