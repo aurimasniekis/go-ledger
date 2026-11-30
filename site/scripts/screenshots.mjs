@@ -7,7 +7,7 @@
 // Usage (from the repository root, after `make build-full` and `cd web && pnpm exec playwright install chromium`):
 //   node site/scripts/screenshots.mjs [path to the ledger binary]      or: make docs-screenshots
 //
-// Output: <name>-hero-light.webp and -dark for the landscape crops (1440x900 at 2x, the top of the page, not clipped), <name>-light.webp and <name>-dark.webp for each desktop screen (1100 px wide at 2x, clipped to the content height), and month-mobile and sign-in-mobile in light and dark (390 px wide at 2x).
+// Output: <name>-hero-light.webp and -dark for the landscape crops (1440x900 at 2x, not clipped; from the top of the page, or from the frame element where a screen has one), <name>-light.webp and <name>-dark.webp for each desktop screen (1100 px wide at 2x, clipped to the content height), and month-mobile and sign-in-mobile in light and dark (390 px wide at 2x).
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -85,7 +85,7 @@ const screens = [
   { name: 'sign-in', path: '/sign-in', signedOut: true, ready: (p) => p.getByRole('button', { name: 'Sign in' }) },
   // The month and the outlook look at the next month: its occurrences are upcoming whatever day the script runs, and one is paid (see seed()).
   // clipTo: the capture ends above this element (a clean boundary for the phone image).
-  // frame: the landscape crop starts with this element at the top of the 1440x900 frame (the Occurrences heading, so the occurrence rows are in view; a page too short to scroll there stays at the top).
+  // frame: the landscape crop scrolls this element to 16 px below the top of the 1440x900 frame (the Occurrences heading, so the occurrence rows are in view). A page too short to scroll that far is scrolled to its end, so the crop shows its last 900 px; a page no taller than the frame is not scrolled and shows its top.
   // mobileFrom/mobileThrough: the phone image runs from the top of one element to the bottom of another, rows included.
   { name: 'month', path: '/month?month=' + d.nextMonth, ready: (p) => p.getByRole('main').getByText('Streaming service').first(), frame: monthFrame, mobileFrom: monthFrame, mobileThrough: (p) => p.getByTestId('carried-in').getByRole('listitem').first() },
   { name: 'month-past', path: '/month?month=' + d.prevMonth, ready: (p) => p.getByRole('main').getByText('Rent').first(), frame: monthFrame },
@@ -106,7 +106,7 @@ const screens = [
 ]
 const desktop = { width: 1100, height: 800 }
 const mobile = { width: 390, height: 844 }
-// The landscape crops (name-hero): one 1440x900 viewport from the top of the page, the same 16:10 on every gallery.
+// The landscape crops (name-hero): one 1440x900 viewport, the same 16:10 on every gallery. Without a frame element it starts at the top of the page.
 const wide = { width: 1440, height: 900 }
 // These screens appear on the site only as the landscape crop (the full-page capture of each would be unused).
 const heroScreens = ['month', 'month-past', 'outlook', 'matches', 'commitments', 'transactions']
