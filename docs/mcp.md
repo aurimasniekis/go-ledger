@@ -99,6 +99,21 @@ the API routes, so filters and cursors behave as in the API. Rules a client must
 - Check `freshness` on accounts and transactions: a stale or failed account keeps its stored data and says so.
 - The bank's `description` and `counterparty` are `null` (`bank_text_redacted`) unless the token also holds `banking:read`.
 
+### Cash flow and own-transfer marks
+
+`get_cash_flow` reads money in and money out of a month per currency from the booked transactions
+([ADR-0088](decisions/0088-cash-flow-and-transfer-marks.md)); `get_transaction_transfer_mark` reads the person's mark on a
+transaction. Both need `connections:read`. `set_transaction_transfer_mark` and `clear_transaction_transfer_mark` change a
+mark and need `connections:write`. Rules a client must keep:
+
+- Amounts are never converted or added across currencies, and the cash flow is never money that is safe to spend: show its
+  `notice`.
+- Own transfers are not recognised automatically (`transfer_detection.automatic` is `false`). `possible_own_transfers` are
+  suggestions that still count; mark a transaction only on the person's instruction, never because of a pair, a similar
+  amount or similar text.
+- Read `coverage` before comparing figures: stale accounts and a history that starts after the month or comparison start
+  make a figure incomplete.
+
 ## Settings and rules tools
 
 Task S10 ([ADR-0066](decisions/0066-runtime-settings-api.md) point 25, [ADR-0072](decisions/0072-matching-rules.md)). Each tool is a typed call of
@@ -150,6 +165,7 @@ test, `TestMCPHTTPGrantParity`, requires every tool to map to a registered route
 | Payment matches and matching run | partly covered | the match tools above; `run_payment_matching` (the run-status read is added with task X2e) |
 | Deferral plans and their fees | covered | the deferral tools |
 | Bank applications and connections: reads, refresh | covered | the bank tools; starting, renewing and disconnecting a connection and changing applications are not tools (the person must be at the bank's consent page, or it ends access to bank data) |
+| Cash flow and own-transfer marks | covered | `get_cash_flow`, `get_transaction_transfer_mark` (`connections:read`); `set_transaction_transfer_mark`, `clear_transaction_transfer_mark` (`connections:write`; clearing is destructive; on the person's instruction only; ADR-0088) |
 | Exchange rates: cached rates and status | covered | `list_exchange_rates`, `get_exchange_rate_status`; refreshing rates (`POST /rates/refreshes`) calls the provider and is an administrator action for the CLI or web UI, so it is not a tool |
 | Categories, labels, buckets, assignments | covered | the organisation tools |
 | Model suggestions and alerts | covered | the suggestion and alert tools |
@@ -2754,6 +2770,139 @@ Get one imported bank transaction with its provenance, freshness, payment matche
   },
   "required": [
     "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_cash_flow`
+
+Money in and money out of one month per currency, from the booked bank transactions as imported: exact source amounts, never converted and never added across currencies. The current month (the default) counts through today and is compared with the same days of the previous month (compare_to, 'vs same point last month'); a completed month is compared with the whole previous month. Pending, cancelled, superseded and no-longer-reported transactions do not count and are counted in excluded. Transfers between the person's own accounts are NOT recognised automatically (transfer_detection.automatic is false): only transactions the person marked own_transfer are left out (own_transfers_excluded). possible_own_transfers lists pairs that look like one; they still count until the person marks them. Read coverage before relying on a figure: stale accounts and accounts whose imported history starts after the month or comparison start make it incomplete. Never present it as money that is safe to spend; show notice with it.
+
+- Kind: read
+- Operation: `GET /api/v1/cash-flow`
+- Grant: `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "month": {
+      "description": "The month, YYYY-MM; the current month in the reporting time zone when absent. A future month is refused.",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_transaction_transfer_mark`
+
+Get the person's mark on a bank transaction: own_transfer (left out of money in and money out) or not_own_transfer (counted, never offered as a possible transfer), with who decided it and its version. Not found when the transaction has no mark.
+
+- Kind: read
+- Operation: `GET /api/v1/transactions/{id}/transfer-mark`
+- Grant: `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The bank transaction identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `set_transaction_transfer_mark`
+
+Record the person's decision that a booked bank transaction moved money between two of their own accounts (own_transfer: left out of money in and money out) or did not (not_own_transfer). The bank's transaction never changes. Only booked transactions can be marked (transaction_not_booked). A new mark takes no version; replacing an existing one needs its version (precondition_required without it, version_conflict when stale). Mark each side of a transfer separately. Use it only on the person's instruction: a possible transfer pair, a similar amount or a similar text proves nothing.
+
+- Kind: write
+- Operation: `PUT /api/v1/transactions/{id}/transfer-mark`
+- Grant: `connections:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The bank transaction identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "mark": {
+      "description": "own_transfer or not_own_transfer, as the person decided.",
+      "enum": [
+        "own_transfer",
+        "not_own_transfer"
+      ],
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the transfer mark (only when replacing one) this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "mark"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `clear_transaction_transfer_mark`
+
+Remove the person's own-transfer mark, so the transaction counts as the bank reported it again. The mark cannot be restored except by marking again. Confirm with the person first. Use it only on the person's instruction: a possible transfer pair, a similar amount or a similar text proves nothing.
+
+- Kind: destructive
+- Operation: `DELETE /api/v1/transactions/{id}/transfer-mark`
+- Grant: `connections:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The bank transaction identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the transfer mark this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
   ],
   "type": "object"
 }

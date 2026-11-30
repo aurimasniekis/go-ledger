@@ -152,6 +152,7 @@ var unversionedTables = map[string]string{
 	"occurrence_status_overrides":    "append-only override history (ADR-0031); rows only change state, and concurrency is the occurrence's version, which every override change increases",
 	"payment_match_events":           "append-only payment match history (ADR-0035); a trigger refuses updates, and concurrency is the match's version",
 	"merchant_enrichments":           "lookup answers of merchant sources (ADR-0051), keyed by transaction and written only by the enrichment path; a later answer replaces an earlier one and never edits it through the API",
+	"transaction_transfer_marks":     "one own-transfer mark per transaction (ADR-0088), keyed by transaction like merchant decisions; it carries its own version, checked on replace and clear, and the audit log keeps the history",
 	"merchant_reviews":               "one merchant decision per transaction (ADR-0051), keyed by transaction and set or cleared through the review routes; it carries its own version, and a decision replaces the earlier one",
 	"category_assignments":           "one category (or the person's explicit none) per object (ADR-0053), keyed by object and last-write-wins like merchant decisions; the audit log keeps the history, and definitions carry the versions",
 	"label_assignments":              "labels on objects and the person's removals (ADR-0053), keyed by object and label and set or cleared through the assignment routes; definitions carry the versions, the audit log the history",

@@ -1703,6 +1703,64 @@ paths:
                 $ref: "#/components/schemas/Occurrence"
         default:
           $ref: "#/components/responses/Error"
+  /cash-flow:
+    get:
+      operationId: getCashFlow
+      x-ledger-access: connections:read
+      summary: Get money in and money out per currency for a month
+      description: |
+        Money in and money out of one month, per currency, from the booked bank
+        transactions as imported (ADR-0088). It is a record of booked
+        transactions, never a statement of money that is safe to spend (see
+        notice, which every presentation should show).
+
+        Each transaction counts in the month of the date that places it (the
+        booking date, else the value date, else the transaction date: the
+        bank's calendar date, not shifted to the reporting time zone), with
+        its source amount and currency exactly as the bank reported it: never
+        the instructed amount, never converted, never added across
+        currencies. money_in is the sum of the positive amounts, money_out the
+        sum of the negative ones as a positive amount. Only countable
+        transactions count (booked, still reported, not superseded); the
+        others of the period are counted in excluded.
+
+        The current month (the default; partial_month true) counts from its
+        first day through as_of, today in the reporting time zone, and is
+        compared with the same days of the previous month (compare_to, the
+        day clamped to that month's length), labelled "vs same point last
+        month"; a completed month is compared with the whole previous month.
+        A month after the current one is refused (400).
+
+        Transfers between the person's own accounts are not recognised
+        automatically (transfer_detection.automatic is false): the banks'
+        counterparty account numbers are not imported. A transaction the
+        person marked own_transfer (PUT /transactions/{id}/transfer-mark) is
+        left out of both spans and counted in own_transfers_excluded.
+        possible_own_transfers lists pairs that look like one (an amount
+        leaving one account and the same amount in the same currency
+        arriving in another within 3 days, each the other's only candidate,
+        neither marked); they still count. coverage says how complete each
+        currency's figures can be: the accounts in it, how many are stale,
+        how many have no counterparty identifiers (every account, today), and
+        how many have no imported transaction before the start of the month
+        or of the comparison span (their part may be missing).
+      tags: [cash-flow]
+      parameters:
+        - name: month
+          in: query
+          required: false
+          description: The month, YYYY-MM; the current month in the reporting time zone when absent.
+          schema:
+            $ref: "#/components/schemas/YearMonth"
+      responses:
+        "200":
+          description: The cash flow of the month.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CashFlow"
+        default:
+          $ref: "#/components/responses/Error"
   /outlook:
     get:
       operationId: getOutlook
@@ -3816,6 +3874,95 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Merchant"
+        default:
+          $ref: "#/components/responses/Error"
+  /transactions/{id}/transfer-mark:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The bank transaction's ID.
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getTransactionTransferMark
+      x-ledger-access: connections:read
+      summary: Get a transaction's transfer mark
+      description: |
+        The person's decision on whether the transaction moved money between
+        two of their own accounts (ADR-0088), with its version as the ETag.
+        404 when the transaction has none.
+      tags: [cash-flow]
+      responses:
+        "200":
+          description: The transfer mark.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferMark"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setTransactionTransferMark
+      x-ledger-access: connections:write
+      summary: Mark a transaction as an own transfer, or as not one
+      description: |
+        Records the person's decision: own_transfer leaves the transaction out
+        of money in and money out (GET /cash-flow); not_own_transfer keeps it
+        counted and stops it being offered as a possible transfer. The mark is
+        a correction kept apart from the bank fact, which never changes.
+        Only a booked transaction can be marked (409 transaction_not_booked).
+        A new mark needs no version; replacing one needs its version in
+        If-Match or the body (428 without, 409 version_conflict when stale,
+        404 when a version is given and there is no mark). The version
+        increases with every change. Audited as
+        transaction.transfer_mark_set (the mark and the one it replaced).
+      tags: [cash-flow]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mark]
+              properties:
+                mark:
+                  $ref: "#/components/schemas/TransferMarkValue"
+                version:
+                  $ref: "#/components/schemas/Version"
+      responses:
+        "200":
+          description: The transfer mark after the change.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferMark"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: clearTransactionTransferMark
+      x-ledger-access: connections:write
+      summary: Remove a transaction's transfer mark
+      description: |
+        Removes the person's mark, so the transaction counts as the bank
+        reported it again (and may be offered as a possible transfer).
+        Requires the mark's version in If-Match; 404 when there is no mark.
+        Audited as transaction.transfer_mark_cleared.
+      tags: [cash-flow]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: The mark was removed.
         default:
           $ref: "#/components/responses/Error"
   /merchants:
@@ -7337,6 +7484,8 @@ tags:
     description: Dated occurrences generated from commitment definitions, their payment state, manual payments and status overrides.
   - name: bank-connections
     description: Connecting banks, consent, reconnecting, refreshing on request, and each account's freshness.
+  - name: cash-flow
+    description: Money in and money out per currency per month from booked bank transactions, and the person's own-transfer marks.
   - name: bank-data
     description: Imported bank accounts, their balance snapshots and freshness, and bank transactions, read-only, with the bank text behind banking:read.
   - name: merchants
@@ -8960,6 +9109,188 @@ components:
         last_failed_at:
           type: [string, "null"]
           format: date-time
+    CashFlow:
+      type: object
+      description: Money in and money out of one month per currency (ADR-0088). Never converted, never added across currencies, never money that is safe to spend.
+      additionalProperties: false
+      required: [month, as_of, partial_month, period, compare_to, transfer_detection, currencies, notice]
+      properties:
+        month:
+          $ref: "#/components/schemas/YearMonth"
+        as_of:
+          $ref: "#/components/schemas/Date"
+          description: Today in the reporting time zone when the cash flow was computed.
+        partial_month:
+          type: boolean
+          description: true for the current month, counted only through as_of.
+        period:
+          $ref: "#/components/schemas/DateSpan"
+          description: The days counted (the month, or its first day through as_of).
+        compare_to:
+          $ref: "#/components/schemas/DateSpan"
+          description: The days of the previous month the previous_* figures count; the same day span for the current month.
+        transfer_detection:
+          type: object
+          additionalProperties: false
+          required: [automatic, note]
+          properties:
+            automatic:
+              type: boolean
+              description: Whether own transfers are recognised without the person's mark. Always false today.
+            note:
+              type: string
+        currencies:
+          type: array
+          description: One entry per currency of an account or of a transaction in either span, ordered by currency code.
+          items:
+            $ref: "#/components/schemas/CashFlowCurrency"
+        notice:
+          type: string
+          description: What every presentation of the cash flow should show with it.
+    DateSpan:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from:
+          $ref: "#/components/schemas/Date"
+        to:
+          $ref: "#/components/schemas/Date"
+          description: Inclusive.
+    CashFlowFlow:
+      type: object
+      description: A number of transactions and the money they moved, both amounts zero or more.
+      additionalProperties: false
+      required: [count, money_in, money_out]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        money_in:
+          $ref: "#/components/schemas/Money"
+        money_out:
+          $ref: "#/components/schemas/Money"
+    CashFlowPairSide:
+      type: object
+      additionalProperties: false
+      required: [transaction_id, account_id, date]
+      properties:
+        transaction_id:
+          $ref: "#/components/schemas/ID"
+        account_id:
+          $ref: "#/components/schemas/ID"
+        date:
+          $ref: "#/components/schemas/Date"
+    CashFlowCurrency:
+      type: object
+      additionalProperties: false
+      required: [currency, money_in, money_out, transaction_count, previous_money_in, previous_money_out, previous_transaction_count,
+        own_transfers_excluded, possible_own_transfers, excluded, coverage]
+      properties:
+        currency:
+          $ref: "#/components/schemas/Currency"
+        money_in:
+          $ref: "#/components/schemas/Money"
+          description: The sum of the positive booked amounts of the period, own transfers left out.
+        money_out:
+          $ref: "#/components/schemas/Money"
+          description: The sum of the negative booked amounts of the period as a positive amount, own transfers left out.
+        transaction_count:
+          type: integer
+          minimum: 0
+        previous_money_in:
+          $ref: "#/components/schemas/Money"
+          description: money_in of compare_to.
+        previous_money_out:
+          $ref: "#/components/schemas/Money"
+          description: money_out of compare_to.
+        previous_transaction_count:
+          type: integer
+          minimum: 0
+        own_transfers_excluded:
+          $ref: "#/components/schemas/CashFlowFlow"
+          description: The period's transactions the person marked own_transfer, left out of money_in and money_out.
+        possible_own_transfers:
+          description: The period's transactions in a possible transfer pair. A suggestion only, so they still count in money_in and money_out until the person marks them.
+          allOf:
+            - $ref: "#/components/schemas/CashFlowFlow"
+            - type: object
+              required: [pairs]
+              properties:
+                pairs:
+                  type: array
+                  description: Every pair with a side in the period, by the outgoing side's date.
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [amount, out, in]
+                    properties:
+                      amount:
+                        $ref: "#/components/schemas/Money"
+                      out:
+                        $ref: "#/components/schemas/CashFlowPairSide"
+                      in:
+                        $ref: "#/components/schemas/CashFlowPairSide"
+        excluded:
+          type: object
+          description: Transactions of the period kept as facts that do not count, by reason (superseded first, then no longer reported, then status).
+          additionalProperties: false
+          required: [pending, cancelled, other, superseded, no_longer_reported]
+          properties:
+            pending: {type: integer, minimum: 0}
+            cancelled: {type: integer, minimum: 0}
+            other: {type: integer, minimum: 0}
+            superseded: {type: integer, minimum: 0}
+            no_longer_reported: {type: integer, minimum: 0}
+        coverage:
+          type: object
+          description: How complete the figures can be.
+          additionalProperties: false
+          required: [accounts, stale_accounts, accounts_without_counterparty_ids, history_starts_after_month_start, history_starts_after_compare_start]
+          properties:
+            accounts:
+              type: integer
+              minimum: 0
+              description: Accounts in this currency or with a transaction in it in either span.
+            stale_accounts:
+              type: integer
+              minimum: 0
+              description: Of those, accounts whose data is not fresh.
+            accounts_without_counterparty_ids:
+              type: integer
+              minimum: 0
+              description: Accounts whose transactions carry no counterparty account identifier, so own transfers cannot be recognised automatically (every account today).
+            history_starts_after_month_start:
+              type: integer
+              minimum: 0
+              description: Accounts with no imported transaction on or before the period's first day; their part of the period may be missing.
+            history_starts_after_compare_start:
+              type: integer
+              minimum: 0
+              description: The same for compare_to.
+    TransferMarkValue:
+      type: string
+      enum: [own_transfer, not_own_transfer]
+      description: own_transfer leaves the transaction out of money in and money out; not_own_transfer keeps it counted and never offers it as a possible transfer.
+    TransferMark:
+      type: object
+      description: The person's decision on whether a bank transaction moved money between their own accounts (ADR-0088), kept apart from the bank fact.
+      additionalProperties: false
+      required: [transaction_id, mark, by, decided_at, version]
+      properties:
+        transaction_id:
+          $ref: "#/components/schemas/ID"
+        mark:
+          $ref: "#/components/schemas/TransferMarkValue"
+        by:
+          $ref: "#/components/schemas/MatchActor"
+        decided_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+          minimum: 1
     MerchantReview:
       type: object
       description: The person's decision about the merchant. For confirmed, name is the enrichment name that was confirmed.
@@ -10808,6 +11139,7 @@ components:
             - manual_payment_not_replaceable
             - nothing_to_confirm
             - review_inherited
+            - transaction_not_booked
             - password_sign_in_disabled
             - rates_refresh_unavailable
             - nothing_outstanding
