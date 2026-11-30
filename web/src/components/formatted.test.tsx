@@ -12,7 +12,7 @@ describe('formatting (display only)', () => {
     expect(formatAmount('999.99')).toBe('999.99')
     expect(formatAmount('40')).toBe('40')
     expect(formatAmount('0.10')).toBe('0.10')
-    expect(formatAmount('-5000.50')).toBe(`-5${NNBSP}000.50`)
+    expect(formatAmount('-5000.50')).toBe(`−5${NNBSP}000.50`)
     // More digits than a double holds: nothing is rounded.
     expect(formatAmount('12345678901234567890.123456789').replace(/\D/g, '')).toBe('12345678901234567890123456789')
   })

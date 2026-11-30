@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import { currencyName, formatAmount, GROUP_SEPARATOR } from '@/lib/format'
+import { currencyName, formatAmount, GROUP_SEPARATOR, MINUS_SIGN } from '@/lib/format'
 
 export type MoneySize = 'hero' | 'tile' | 'stat' | 'row' | 'inline'
 
@@ -18,7 +18,7 @@ const SIZE: Record<MoneySize, { value: string; code: string }> = {
  * never parsed into a number. The sighted text is "17 473.56 EUR"; the spoken text is "17 473.56 Euro".
  *
  * - `size`: hero (the Balance), tile (stat tiles), stat (inline stats such as Paid / Upcoming), row (lists), inline (in a sentence).
- * - `signed`: show "+" before a positive amount (money in). A negative amount keeps the sign the server sent.
+ * - `signed`: show "+" before a positive amount (money in). A negative amount is shown with U+2212 and spoken as "minus".
  * - `direction`: tint incoming amounts in the paid colour, for transaction lists only. Outgoing amounts are never
  *   coloured as an error: money direction is not good or bad.
  * Amounts in different currencies are never combined here.
@@ -41,6 +41,8 @@ export function Money({
   const negative = amount.trim().startsWith('-')
   const zero = /^[-+]?0*(\.0*)?$/.test(amount.trim())
   const shown = (signed && !negative && !zero ? '+' : '') + formatAmount(amount.trim().replace(/^\+/, ''))
+  // Screen readers get the word, not the glyph, so every reader says "minus".
+  const spoken = shown.startsWith(MINUS_SIGN) ? `minus ${shown.slice(1)}` : shown
   const s = SIZE[size]
   return (
     <span className={cn('whitespace-nowrap tabular-nums', s.value, direction && !negative && !zero && 'text-status-paid', className)}>
@@ -52,7 +54,7 @@ export function Money({
         </span>
       </span>
       <span className="sr-only">
-        {shown} {currencyName(currency)}
+        {spoken} {currencyName(currency)}
       </span>
     </span>
   )
