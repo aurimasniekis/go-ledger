@@ -3384,8 +3384,9 @@ paths:
         bank reported with when Ledger obtained it. A balance is absent, never
         zero, when the bank reported none. A stale, failed or disconnected account
         keeps its last stored data and says so in freshness.state. Filters:
-        connection_id, provider, currency and no_longer_reported (repeat connection_id,
-        provider or currency for any of several values). Only the last four
+        connection_id, provider, currency, kind and no_longer_reported (repeat connection_id,
+        provider, currency or kind for any of several values). provider_account_type is
+        the bank's own account-type code; kind is the effective kind (see AccountKind). Only the last four
         characters of an account number are returned (identifier_hint); provider
         handles, session references and full account numbers never are.
       tags: [bank-data]
@@ -3404,6 +3405,11 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/Currency"
+        - name: kind
+          in: query
+          description: Only accounts of this effective kind (repeat for any of several).
+          schema:
+            $ref: "#/components/schemas/AccountKind"
         - name: no_longer_reported
           in: query
           description: true for accounts the provider stopped returning, false for the others.
@@ -3441,6 +3447,65 @@ paths:
       responses:
         "200":
           description: The account with its latest balances and freshness.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankAccountEntry"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-accounts/{id}/kind:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    put:
+      operationId: setBankAccountKind
+      x-ledger-access: connections:write
+      summary: Correct an account's kind
+      description: |
+        Records the person's word for what sort of account this is (task B8a).
+        It is kept apart from the bank's fact: provider_account_type is never
+        changed, an import never touches the correction, and it follows the
+        account across a reconnect. Last write wins, like the other per-object
+        choices; the audit log keeps the history (bank_account.kind_set, with
+        the new and previous kind). The kind changes no total. Returns the
+        account.
+      tags: [bank-data]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind]
+              properties:
+                kind:
+                  $ref: "#/components/schemas/AccountKind"
+      responses:
+        "200":
+          description: The account with its new effective kind (kind_source user).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankAccountEntry"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetBankAccountKind
+      x-ledger-access: connections:write
+      summary: Hand an account's kind back to the bank's value
+      description: |
+        Removes the person's correction, so the kind is what the bank's
+        account-type code maps to again. Idempotent: an account without a
+        correction is returned as it is, with no audit entry. Audited as
+        bank_account.kind_reset. Returns the account.
+      tags: [bank-data]
+      responses:
+        "200":
+          description: The account with the provider's kind (kind_source provider).
           content:
             application/json:
               schema:
@@ -8217,7 +8282,7 @@ components:
       type: object
       description: A bank account, the balances the outlook counts for it (one per currency) and its data freshness.
       additionalProperties: false
-      required: [id, connection_id, name, institution, currency, balances, counted, not_counted_reason, freshness]
+      required: [id, connection_id, name, institution, currency, kind, balances, counted, not_counted_reason, freshness]
       properties:
         id:
           $ref: "#/components/schemas/ID"
@@ -8229,6 +8294,9 @@ components:
           type: string
         currency:
           $ref: "#/components/schemas/Currency"
+        kind:
+          description: "The effective account kind. Shown only; it does not change which balances are counted."
+          $ref: "#/components/schemas/AccountKind"
         balances:
           type: array
           items:
@@ -10431,7 +10499,7 @@ components:
           description: A note about the last refresh, such as transactions_rejected.
     BankAccount:
       type: object
-      required: [id, name, product, currency, identifier_hint, no_longer_reported, transactions_through, freshness, balances]
+      required: [id, name, product, currency, identifier_hint, provider_account_type, kind, kind_source, no_longer_reported, transactions_through, freshness, balances]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         name: {type: string}
@@ -10440,6 +10508,11 @@ components:
         identifier_hint:
           type: [string, "null"]
           description: The last four characters of the account number; never the whole number.
+        provider_account_type:
+          type: [string, "null"]
+          description: The bank's own account-type code as reported (for Enable Banking, cash_account_type, an ISO 20022 code such as CACC); null when the bank reported none. A bank fact, never changed by a correction.
+        kind: {$ref: "#/components/schemas/AccountKind"}
+        kind_source: {$ref: "#/components/schemas/AccountKindSource"}
         no_longer_reported: {type: boolean}
         transactions_through: {type: [string, "null"], format: date}
         freshness: {$ref: "#/components/schemas/BankFreshness"}
@@ -10892,10 +10965,24 @@ components:
       type: string
       enum: [confirmed, suggested, unmatched]
       description: Derived from the transaction's payment matches. confirmed when any is confirmed, else suggested when any is suggested, else unmatched (rejected and reversed matches do not count).
+    AccountKind:
+      type: string
+      enum: [current, savings, credit, loan, other]
+      description: |
+        What sort of account this is, for grouping and display only: no total
+        depends on it (which kinds the outlook counts is a separate decision).
+        It is the person's correction when kind_source is user, else what the
+        provider's account-type code maps to. Of the codes Ledger has verified,
+        CACC maps to current and SVGS to savings; every other code, and a
+        missing one, is other until a correction says otherwise.
+    AccountKindSource:
+      type: string
+      enum: [provider, user]
+      description: Whose word the kind is. user is a correction kept apart from the bank's fact (provider_account_type), which an import never changes.
     BankAccountEntry:
       type: object
       description: An imported account with where it comes from, its freshness and its latest balances.
-      required: [id, name, product, currency, identifier_hint, no_longer_reported, transactions_through, freshness, balances, connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
+      required: [id, name, product, currency, identifier_hint, provider_account_type, kind, kind_source, no_longer_reported, transactions_through, freshness, balances, connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         name: {type: string}
@@ -10904,6 +10991,11 @@ components:
         identifier_hint:
           type: [string, "null"]
           description: The last four characters of the account number; never the whole number.
+        provider_account_type:
+          type: [string, "null"]
+          description: The bank's own account-type code as reported (for Enable Banking, cash_account_type, an ISO 20022 code such as CACC); null when the bank reported none. A bank fact, never changed by a correction.
+        kind: {$ref: "#/components/schemas/AccountKind"}
+        kind_source: {$ref: "#/components/schemas/AccountKindSource"}
         no_longer_reported: {type: boolean}
         transactions_through: {type: [string, "null"], format: date}
         freshness: {$ref: "#/components/schemas/BankFreshness"}

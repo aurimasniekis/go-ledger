@@ -144,6 +144,8 @@ var permissionMatrix = map[string]string{
 	"POST /api/v1/bank-connections/{id}/disconnect":                           "connections:write",
 	"GET /api/v1/bank-accounts":                                               "connections:read",
 	"GET /api/v1/bank-accounts/{id}":                                          "connections:read",
+	"PUT /api/v1/bank-accounts/{id}/kind":                                     "connections:write",
+	"DELETE /api/v1/bank-accounts/{id}/kind":                                  "connections:write",
 	"GET /api/v1/bank-accounts/{id}/balances":                                 "connections:read",
 	"GET /api/v1/transactions":                                                "connections:read",
 	"GET /api/v1/transactions/{id}":                                           "connections:read",

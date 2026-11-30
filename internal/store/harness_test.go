@@ -131,6 +131,26 @@ func upgradeFixture(t *testing.T, fx fixture, known []Migration) *DB {
 // fixtureChecks holds data assertions for fixtures of the real schema, by
 // fixture file name. Add one whenever a migration moves or reshapes data.
 var fixtureChecks = map[string]func(t *testing.T, db *DB){
+	// Migration 0040 adds the account kind (B8a): existing accounts have no
+	// stored provider code and read other until their next refresh, and no
+	// account carries a person's correction.
+	"0039_purged_match_evidence.sql": func(t *testing.T, db *DB) {
+		err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			if n := queryInt(t, tx, "SELECT count(*) FROM bank_accounts"); n == 0 {
+				t.Error("the fixture has no bank accounts to check")
+			}
+			if n := queryInt(t, tx, "SELECT count(*) FROM bank_accounts WHERE provider_account_type IS NOT NULL OR provider_kind <> 'other'"); n != 0 {
+				t.Errorf("%d accounts have a kind after the migration, want none until the next refresh", n)
+			}
+			if n := queryInt(t, tx, "SELECT count(*) FROM bank_account_kinds"); n != 0 {
+				t.Errorf("%d kind corrections after the migration, want none", n)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 	// Migration 0039 rebuilds payment_matches (nullable transaction reference
 	// and evidence snapshot, ADR-0082): every match keeps its transaction, its
 	// history, its rule link and its manual payment replacements, and none has

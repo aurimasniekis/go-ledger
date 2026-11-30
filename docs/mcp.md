@@ -2450,7 +2450,7 @@ Fetch the connection's accounts, balances and transactions from the bank now, on
 
 ### `list_bank_accounts`
 
-List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint.
+List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint. Each account has a kind (current, savings, credit, loan or other) with kind_source (user when the person corrected it, else provider) and the bank's own provider_account_type code; the kind is for grouping and display and changes no total.
 
 - Kind: read
 - Operation: `GET /api/v1/bank-accounts`
@@ -2482,6 +2482,20 @@ List the accounts imported from the bank connections, in ID order, one page at a
     "cursor": {
       "description": "The next_cursor of the previous page; valid only with the same filters.",
       "type": "string"
+    },
+    "kind": {
+      "description": "Only accounts of these effective kinds (the person's correction, else the bank's).",
+      "items": {
+        "enum": [
+          "current",
+          "savings",
+          "credit",
+          "loan",
+          "other"
+        ],
+        "type": "string"
+      },
+      "type": "array"
     },
     "limit": {
       "description": "Page size (default 50).",
@@ -2712,6 +2726,76 @@ Get one imported bank transaction with its provenance, freshness, payment matche
   "properties": {
     "id": {
       "description": "The bank transaction identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `set_bank_account_kind`
+
+Record the person's word for what sort of account an imported account is: current, savings, credit, loan or other. It is kept apart from the bank's own account-type code (provider_account_type), which it never changes, and no import replaces it. The kind is for grouping and display only and changes no total. Last write wins; the audit log keeps the history (bank_account.kind_set).
+
+- Kind: write
+- Operation: `PUT /api/v1/bank-accounts/{id}/kind`
+- Grant: `connections:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The bank account identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "kind": {
+      "description": "The kind to record.",
+      "enum": [
+        "current",
+        "savings",
+        "credit",
+        "loan",
+        "other"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "kind"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `reset_bank_account_kind`
+
+Remove the person's correction of an imported account's kind, so the kind is what the bank's account-type code maps to again. Idempotent. Audited as bank_account.kind_reset.
+
+- Kind: destructive
+- Operation: `DELETE /api/v1/bank-accounts/{id}/kind`
+- Grant: `connections:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The bank account identifier (26 upper-case characters).",
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "type": "string"
     }

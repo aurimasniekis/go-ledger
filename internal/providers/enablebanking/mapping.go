@@ -15,6 +15,25 @@ var unknownCurrency = money.MustParseCurrency("XXX")
 // (stable across sessions, R1 section 4), never the per-session uid. The
 // AccountResource "name" field is the account holder's name, so the account's
 // display name is the PSU or bank description ("details"), else the product.
+// accountKinds maps the cash_account_type codes seen in the repository's
+// fixtures (ISO 20022 ExternalCashAccountType1Code values) to a kind. The
+// other codes of that list (TRAN, SLRY, LLSV, CARD, LOAN and the rest) are
+// deliberately absent: no Enable Banking documentation is in the repository to
+// verify them against, so they map to other until it is imported. The raw code
+// is stored either way, so the mapping can widen later without a new import.
+var accountKinds = map[string]banking.AccountKind{
+	"CACC": banking.KindCurrent,
+	"SVGS": banking.KindSavings,
+}
+
+// accountKind is the kind of a type code: other for an unlisted or absent one.
+func accountKind(code string) banking.AccountKind {
+	if k, ok := accountKinds[code]; ok {
+		return k
+	}
+	return banking.KindOther
+}
+
 func mapAccount(a wireAccountResource, fallbackHash string) banking.Account {
 	acc := banking.Account{
 		ExternalID: a.IdentificationHash,
@@ -23,6 +42,8 @@ func mapAccount(a wireAccountResource, fallbackHash string) banking.Account {
 		Product:    strings.TrimSpace(a.Product),
 		Currency:   unknownCurrency,
 	}
+	acc.TypeCode = strings.ToUpper(strings.TrimSpace(a.CashAccountType))
+	acc.Kind = accountKind(acc.TypeCode)
 	if acc.ExternalID == "" {
 		acc.ExternalID = fallbackHash
 	}

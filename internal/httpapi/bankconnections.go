@@ -109,15 +109,23 @@ type bankBalanceJSON struct {
 }
 
 type bankAccountJSON struct {
-	ID                  banking.AccountID `json:"id"`
-	Name                string            `json:"name"`
-	Product             string            `json:"product"`
-	Currency            string            `json:"currency"`
-	IDHint              *string           `json:"identifier_hint"`
-	NoLongerReported    bool              `json:"no_longer_reported"`
-	TransactionsThrough *string           `json:"transactions_through"`
-	Freshness           bankFreshnessJSON `json:"freshness"`
-	Balances            []bankBalanceJSON `json:"balances"`
+	ID       banking.AccountID `json:"id"`
+	Name     string            `json:"name"`
+	Product  string            `json:"product"`
+	Currency string            `json:"currency"`
+	IDHint   *string           `json:"identifier_hint"`
+	// ProviderAccountType is the bank's own account-type code as reported
+	// (for example CACC); null when it reported none. Kind is the effective
+	// kind: the person's correction when there is one (KindSource user), else
+	// what the provider's code maps to. The code is the bank's fact; the
+	// correction is stored apart and never changes it.
+	ProviderAccountType *string             `json:"provider_account_type"`
+	Kind                banking.AccountKind `json:"kind"`
+	KindSource          banking.KindSource  `json:"kind_source"`
+	NoLongerReported    bool                `json:"no_longer_reported"`
+	TransactionsThrough *string             `json:"transactions_through"`
+	Freshness           bankFreshnessJSON   `json:"freshness"`
+	Balances            []bankBalanceJSON   `json:"balances"`
 }
 
 type bankRunJSON struct {
@@ -241,6 +249,7 @@ func toBankConnectionJSON(v bankconnect.View) bankConnectionJSON {
 	}
 	for _, a := range v.Accounts {
 		aj := bankAccountJSON{ID: a.Account.ID, Name: a.Account.Name, Product: a.Account.Product, Currency: a.Account.Currency.String(), NoLongerReported: a.NoLonger,
+			Kind: a.Account.EffectiveKind(), KindSource: a.Account.KindSource(), ProviderAccountType: strPtr(a.Account.TypeCode),
 			Balances: []bankBalanceJSON{},
 			Freshness: bankFreshnessJSON{State: a.Freshness.State, Stale: a.Freshness.Stale, LastSuccessAt: timePtr(a.Freshness.LastSuccessAt), LastAttemptAt: timePtr(a.Freshness.LastAttemptAt),
 				LastError: bankErr(a.Freshness.LastErrorKind, a.Freshness.LastErrorCode)}}

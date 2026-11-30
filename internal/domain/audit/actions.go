@@ -182,6 +182,13 @@ const (
 	// snapshot, person decisions removed): never an account, a description or
 	// an amount.
 	BankConnectionPurged Action = "bank_connection.purged"
+	// A person corrected an imported account's kind, or handed it back to the
+	// provider's value (B8a). The target is the account (target type
+	// "bank_account"). Details: kind (the new effective kind; the provider's
+	// for a reset), previous (the effective kind before) and provider_kind
+	// (what the provider's code maps to). Never an account number or name.
+	BankAccountKindSet   Action = "bank_account.kind_set"
+	BankAccountKindReset Action = "bank_account.kind_reset"
 	PaymentMatchingRun   Action = "payment_matching.run" // Details: confirmed, suggested, dropped, skipped, rules_incomplete (true/false; counts only, no bank text)
 	// A person asked for an exchange-rate refresh through the API (FX2c,
 	// ADR-0048). The target is the refresh (target type "rates", ID "refresh").
@@ -232,6 +239,7 @@ var (
 	sessionEndReasons = []string{"signed_out", "terminated"}
 	passwordChangedBy = []string{"self", "administrator", "host"}
 	correctionKinds   = []string{"match", "unmatch", "payment_status", "categorisation", "other"}
+	accountKinds      = []string{"current", "savings", "credit", "loan", "other"}
 	overrideStatuses  = []string{"paid", "unpaid"}
 	overrideOrNone    = []string{"none", "paid", "unpaid"}
 	refreshOutcomes   = []string{"running", "succeeded", "partial", "failed", "interrupted"}
@@ -274,6 +282,10 @@ func merchantFields() []Field {
 type Field struct {
 	Name string
 	Enum []string
+}
+
+func accountKindFields() []Field {
+	return []Field{f("kind", accountKinds...), f("previous", accountKinds...), f("provider_kind", accountKinds...)}
 }
 
 func f(name string, enum ...string) Field { return Field{Name: name, Enum: enum} }
@@ -400,7 +412,9 @@ var Definitions = map[Action][]Field{
 	BankConnectionPurged: {f("provider"), f("application"), f("by", "host"), f("accounts"), f("balances"), f("transactions"), f("refresh_runs"),
 		f("enrichments"), f("derived_assignments"), f("derived_matches"), f("suggestions_superseded"), f("alerts_resolved"),
 		f("snapshots_paid"), f("snapshots_tolerance"), f("snapshots_replacing"), f("snapshots_history"), f("suggestions_closed"), f("occurrences"),
-		f("merchant_decisions_removed"), f("assignments_removed"), f("bucket_members_removed")},
+		f("merchant_decisions_removed"), f("assignments_removed"), f("bucket_members_removed"), f("account_kinds_removed")},
+	BankAccountKindSet:            accountKindFields(),
+	BankAccountKindReset:          accountKindFields(),
 	PaymentMatchingRun:            {f("confirmed"), f("suggested"), f("dropped"), f("skipped"), f("rules_incomplete", "true", "false")},
 	DecisionConsentGranted:        {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
 	DecisionConsentRevoked:        {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},

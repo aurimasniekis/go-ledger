@@ -84,6 +84,59 @@ type StoredAccount struct {
 	// account (B2); zero otherwise. Accounts are never hard-deleted except by
 	// purge.
 	NoLongerReportedAt time.Time
+	// KindOverride is the person's correction of the account's kind, or nil.
+	// It is stored apart from the bank's facts above, so an import never
+	// touches it.
+	KindOverride *AccountKindOverride
+}
+
+// AccountKindOverride is the person's correction of an account's kind. It is
+// kept apart from the bank's fact and survives every import.
+type AccountKindOverride struct {
+	Kind  AccountKind
+	SetBy audit.Actor
+	SetAt time.Time
+}
+
+// ProviderKind is the kind the provider's type code maps to; [KindOther] when
+// the provider reported none.
+func (a StoredAccount) ProviderKind() AccountKind {
+	if a.Kind == "" {
+		return KindOther
+	}
+	return a.Kind
+}
+
+// EffectiveKind is the kind to show and group by: the person's correction when
+// there is one, else the provider's.
+func (a StoredAccount) EffectiveKind() AccountKind {
+	if a.KindOverride != nil {
+		return a.KindOverride.Kind
+	}
+	return a.ProviderKind()
+}
+
+// KindSource says whether [StoredAccount.EffectiveKind] is the person's word
+// or the provider's.
+func (a StoredAccount) KindSource() KindSource {
+	if a.KindOverride != nil {
+		return KindSourceUser
+	}
+	return KindSourceProvider
+}
+
+// AccountKindStore records the person's correction of an account's kind
+// (task B8a). The bank facts are never changed by it. Both calls are
+// last-write-wins like the other per-object choices, are audited in the same
+// transaction (bank_account.kind_set, bank_account.kind_reset), and fail with
+// [ErrNotFound] for an unknown account. internal/store/bankfacts implements it.
+type AccountKindStore interface {
+	// SetAccountKind records kind (which must be valid) as the person's word.
+	SetAccountKind(ctx context.Context, actor audit.Actor, id AccountID, kind AccountKind, at time.Time) error
+	// ResetAccountKind hands the kind back to the provider's value. It is
+	// idempotent: an account without a correction is left as it is, with no
+	// audit entry.
+	ResetAccountKind(ctx context.Context, actor audit.Actor, id AccountID, at time.Time) error
 }
 
 // StoredBalance is one balance observation. Balances are append-only: every
@@ -229,10 +282,14 @@ type PurgeRemovals struct {
 	Assignments int
 	// BucketMembers: purged accounts in a person's buckets (ADR-0053).
 	BucketMembers int
+	// AccountKinds: the person's kind corrections of purged accounts (B8a).
+	AccountKinds int
 }
 
 // Total is the number of removed decisions.
-func (r PurgeRemovals) Total() int { return r.MerchantDecisions + r.Assignments + r.BucketMembers }
+func (r PurgeRemovals) Total() int {
+	return r.MerchantDecisions + r.Assignments + r.BucketMembers + r.AccountKinds
+}
 
 // Refusal is why the plan cannot be carried out, or nil: the connection is
 // not disconnected ([ErrPurgeConnected]) or a refresh is running
@@ -264,7 +321,7 @@ func PurgeAudit(plan PurgePlan, actor audit.Actor, by string, at time.Time) audi
 			"snapshots_replacing": n(plan.Snapshots.Replacing), "snapshots_history": n(plan.Snapshots.History),
 			"suggestions_closed": n(plan.Snapshots.ClosedSuggestions), "occurrences": n(plan.Occurrences),
 			"merchant_decisions_removed": n(plan.Removed.MerchantDecisions), "assignments_removed": n(plan.Removed.Assignments),
-			"bucket_members_removed": n(plan.Removed.BucketMembers),
+			"bucket_members_removed": n(plan.Removed.BucketMembers), "account_kinds_removed": n(plan.Removed.AccountKinds),
 		}}
 }
 

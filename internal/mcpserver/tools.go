@@ -198,7 +198,7 @@ func withProps(props, extra map[string]any) map[string]any {
 }
 
 func registry() []Tool {
-	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), bankDataTools(), rateTools(), merchantTools(), merchantWriteTools(), organisationTools(), decisionTools(), settingsTools())
+	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), bankDataTools(), bankDataWriteTools(), rateTools(), merchantTools(), merchantWriteTools(), organisationTools(), decisionTools(), settingsTools())
 }
 
 func commitmentProps() map[string]any {

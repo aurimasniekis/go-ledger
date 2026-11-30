@@ -572,6 +572,9 @@ type BankAccount struct {
 	Product             string        `json:"product"`
 	Currency            string        `json:"currency"`
 	IdentifierHint      *string       `json:"identifier_hint"`
+	ProviderAccountType *string       `json:"provider_account_type"`
+	Kind                string        `json:"kind"`
+	KindSource          string        `json:"kind_source"`
 	NoLongerReported    bool          `json:"no_longer_reported"`
 	TransactionsThrough *string       `json:"transactions_through"`
 	Freshness           BankFreshness `json:"freshness"`

@@ -72,8 +72,10 @@ var (
 	opUpdateBankApp           = operation{ID: "updateBankApplication", Method: http.MethodPatch, Path: "/bank-applications/{application}"}
 	opDeleteBankApp           = operation{ID: "deleteBankApplication", Method: http.MethodDelete, Path: "/bank-applications/{application}"}
 	opListBankInstitutions    = operation{ID: "listBankInstitutions", Method: http.MethodGet, Path: "/bank-applications/{application}/institutions", Query: []string{"country"}}
-	opListBankAccounts        = operation{ID: "listBankAccounts", Method: http.MethodGet, Path: "/bank-accounts", Query: []string{"limit", "cursor", "connection_id", "provider", "currency", "no_longer_reported"}}
+	opListBankAccounts        = operation{ID: "listBankAccounts", Method: http.MethodGet, Path: "/bank-accounts", Query: []string{"limit", "cursor", "connection_id", "provider", "currency", "kind", "no_longer_reported"}}
 	opGetBankAccount          = operation{ID: "getBankAccount", Method: http.MethodGet, Path: "/bank-accounts/{id}"}
+	opSetBankAccountKind      = operation{ID: "setBankAccountKind", Method: http.MethodPut, Path: "/bank-accounts/{id}/kind"}
+	opResetBankAccountKind    = operation{ID: "resetBankAccountKind", Method: http.MethodDelete, Path: "/bank-accounts/{id}/kind"}
 	opListBankAccountBalances = operation{ID: "listBankAccountBalances", Method: http.MethodGet, Path: "/bank-accounts/{id}/balances", Query: []string{"limit", "cursor", "order", "type", "obtained_at[gte]", "obtained_at[lt]"}}
 	opListTransactions        = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "match_state"}}
 	opGetTransaction          = operation{ID: "getTransaction", Method: http.MethodGet, Path: "/transactions/{id}"}
@@ -192,7 +194,7 @@ var operations = []operation{
 	opRunMatching,
 	opLatestMatching,
 	opListDeferrals, opCreateDeferral, opGetDeferral, opReviseDeferral, opUndoDeferral, opDeferralHistory, opAddDeferralAdjust, opRemoveDeferralAdjust, opMarkAdjustmentPaid, opUnmarkAdjustmentPaid,
-	opListBankApps, opCreateBankApp, opGetBankApp, opUpdateBankApp, opDeleteBankApp, opListBankInstitutions, opListBankConns, opStartBankConn, opGetBankConn, opListBankAccounts, opGetBankAccount, opListBankAccountBalances, opListTransactions, opGetTransaction, opReconnectBankConn, opRefreshBankConn, opDisconnectBankConn,
+	opListBankApps, opCreateBankApp, opGetBankApp, opUpdateBankApp, opDeleteBankApp, opListBankInstitutions, opListBankConns, opStartBankConn, opGetBankConn, opListBankAccounts, opGetBankAccount, opSetBankAccountKind, opResetBankAccountKind, opListBankAccountBalances, opListTransactions, opGetTransaction, opReconnectBankConn, opRefreshBankConn, opDisconnectBankConn,
 	opListRates, opRatesStatus, opRefreshRates,
 	opListSettings, opGetDeploymentSetting, opGetSettingsGroup, opUpdateSettingsGroup, opResetSettingsGroup,
 	opListDecisionProviders, opGetDecisionProvider, opUpdateDecisionProvider, opResetDecisionProvider,

@@ -106,11 +106,13 @@ type outlookFreshnessJSON struct {
 }
 
 type outlookAccountJSON struct {
-	ID               banking.AccountID    `json:"id"`
-	ConnectionID     banking.ConnectionID `json:"connection_id"`
-	Name             string               `json:"name"`
-	Institution      string               `json:"institution"`
-	Currency         money.Currency       `json:"currency"`
+	ID           banking.AccountID    `json:"id"`
+	ConnectionID banking.ConnectionID `json:"connection_id"`
+	Name         string               `json:"name"`
+	Institution  string               `json:"institution"`
+	Currency     money.Currency       `json:"currency"`
+	// Kind is the effective account kind, shown only: no total depends on it.
+	Kind             banking.AccountKind  `json:"kind"`
 	Balances         []outlookBalanceJSON `json:"balances"`
 	Counted          bool                 `json:"counted"`
 	NotCountedReason *outlook.NotCounted  `json:"not_counted_reason"`
@@ -252,7 +254,7 @@ func toOutlookJSON(o outlook.Outlook, balancesAllowed, balancesAvailable bool, n
 		out.Balances.Note = outlookBalancesSourceNote
 	}
 	for i, a := range o.Accounts {
-		aj := outlookAccountJSON{ID: a.ID, ConnectionID: a.ConnectionID, Name: a.Name, Institution: a.Institution, Currency: a.Currency,
+		aj := outlookAccountJSON{ID: a.ID, ConnectionID: a.ConnectionID, Name: a.Name, Institution: a.Institution, Currency: a.Currency, Kind: a.Kind,
 			Balances: make([]outlookBalanceJSON, len(a.Balances)), Counted: a.NotCounted == "",
 			Freshness: outlookFreshnessJSON{State: a.Freshness.State, Stale: a.Freshness.Stale, LastSuccessAt: optTime(a.Freshness.LastSuccessAt),
 				LastAttemptAt: optTime(a.Freshness.LastAttemptAt), LastErrorKind: optString(string(a.Freshness.LastErrorKind)),

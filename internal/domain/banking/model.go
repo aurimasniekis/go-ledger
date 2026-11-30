@@ -179,7 +179,53 @@ type Account struct {
 	// Currency is the account currency. XXX means the provider reports none
 	// or several (multi-currency account).
 	Currency money.Currency
+	// TypeCode is the provider's account-type code as reported (for Enable
+	// Banking cash_account_type, an ISO 20022 code such as CACC), trimmed and
+	// upper-cased; empty when the provider reported none. A bank fact.
+	TypeCode string
+	// Kind is what the provider adapter maps TypeCode to. It is the bank's
+	// word only: the person's correction is stored apart (see
+	// [AccountKindOverride]). Empty is read as [KindOther].
+	Kind AccountKind
 }
+
+// AccountKind is what sort of account an account is, for grouping and display.
+// It changes no total: which kinds the outlook counts is a separate decision.
+type AccountKind string
+
+// Account kinds.
+const (
+	KindCurrent AccountKind = "current"
+	KindSavings AccountKind = "savings"
+	KindCredit  AccountKind = "credit"
+	KindLoan    AccountKind = "loan"
+	// KindOther is every account the adapter cannot place, and the value when
+	// the provider reported no type.
+	KindOther AccountKind = "other"
+)
+
+// AccountKinds lists the kinds in display order.
+func AccountKinds() []AccountKind {
+	return []AccountKind{KindCurrent, KindSavings, KindCredit, KindLoan, KindOther}
+}
+
+// Valid reports whether k is one of [AccountKinds].
+func (k AccountKind) Valid() bool {
+	switch k {
+	case KindCurrent, KindSavings, KindCredit, KindLoan, KindOther:
+		return true
+	}
+	return false
+}
+
+// KindSource says where an effective kind comes from.
+type KindSource string
+
+// Kind sources.
+const (
+	KindSourceProvider KindSource = "provider"
+	KindSourceUser     KindSource = "user"
+)
 
 // Validate checks the fields the store relies on.
 func (a Account) Validate() error {

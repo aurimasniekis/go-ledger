@@ -812,6 +812,10 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"get_bank_connection":   func() (string, string, string) { return "GET", "/bank-connections/" + fakeID, "" },
 		"list_bank_accounts":    func() (string, string, string) { return "GET", "/bank-accounts", "" },
 		"get_bank_account":      func() (string, string, string) { return "GET", "/bank-accounts/" + fakeID, "" },
+		"set_bank_account_kind": func() (string, string, string) {
+			return "PUT", "/bank-accounts/" + fakeID + "/kind", `{"kind":"savings"}`
+		},
+		"reset_bank_account_kind": func() (string, string, string) { return "DELETE", "/bank-accounts/" + fakeID + "/kind", "" },
 		"list_bank_account_balances": func() (string, string, string) {
 			return "GET", "/bank-accounts/" + fakeID + "/balances", ""
 		},
@@ -991,6 +995,8 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"get_bank_connection":        {"id": fakeID},
 		"list_bank_accounts":         nil,
 		"get_bank_account":           {"id": fakeID},
+		"set_bank_account_kind":      {"id": fakeID, "kind": "savings"},
+		"reset_bank_account_kind":    {"id": fakeID},
 		"list_bank_account_balances": {"id": fakeID},
 		"list_bank_transactions":     nil,
 		"get_bank_transaction":       {"id": fakeID},

@@ -12,6 +12,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankconnect"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 )
@@ -218,9 +219,15 @@ func checkInstant(v string) error {
 
 var (
 	bankAccountsListSpec = ListSpec{Filters: map[string]FilterSpec{
-		"connection_id":      {Ops: []FilterOp{OpEq}, Check: checkID("connection_id must be a bank connection identifier")},
-		"provider":           {Ops: []FilterOp{OpEq}},
-		"currency":           {Ops: []FilterOp{OpEq}, Check: func(v string) error { _, err := money.ParseCurrency(v); return err }},
+		"connection_id": {Ops: []FilterOp{OpEq}, Check: checkID("connection_id must be a bank connection identifier")},
+		"provider":      {Ops: []FilterOp{OpEq}},
+		"currency":      {Ops: []FilterOp{OpEq}, Check: func(v string) error { _, err := money.ParseCurrency(v); return err }},
+		"kind": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+			if !banking.AccountKind(v).Valid() {
+				return errors.New("kind must be current, savings, credit, loan or other")
+			}
+			return nil
+		}},
 		"no_longer_reported": {Ops: []FilterOp{OpEq}, Check: checkBool("no_longer_reported")},
 	}}
 	balancesListSpec = ListSpec{
@@ -289,7 +296,11 @@ func parseDateFilter(vals []string) calendar.Date {
 // registerBankData registers the bank-data read routes (ADR-0081). They need
 // connections:read, like the connection cards they extend; banking:read adds
 // the bank's own text, as in the match responses (ADR-0043).
-func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader) {
+func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader, now func() time.Time) {
+	kinds, _ := facts.(banking.AccountKindStore)
+	if now == nil {
+		now = time.Now
+	}
 	bankText := func(r *http.Request) bool {
 		p, _ := authz.FromContext(r.Context())
 		return p.Allows(grantBankingRead)
@@ -339,7 +350,7 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader)
 			WriteError(w, r, bankError(w, err))
 			return
 		}
-		conns, provs, curs := q.Filter("connection_id", OpEq), q.Filter("provider", OpEq), q.Filter("currency", OpEq)
+		conns, provs, curs, kindFilter := q.Filter("connection_id", OpEq), q.Filter("provider", OpEq), q.Filter("currency", OpEq), q.Filter("kind", OpEq)
 		out := []bankAccountEntryJSON{}
 		for _, a := range all {
 			switch {
@@ -347,6 +358,7 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader)
 				len(conns) > 0 && !slices.Contains(conns, string(a.ConnectionID)),
 				len(provs) > 0 && !slices.Contains(provs, a.Provider),
 				len(curs) > 0 && !slices.Contains(curs, a.Currency),
+				len(kindFilter) > 0 && !slices.Contains(kindFilter, string(a.Kind)),
 				gone != nil && a.NoLongerReported != *gone:
 				continue
 			}
@@ -373,6 +385,64 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader)
 		}
 		WriteError(w, r, notFound("bank account"))
 	}))
+
+	// The person's correction of an account's kind (task B8a). The bank's fact
+	// (provider_account_type) is never changed by it. Last write wins, like the
+	// other per-object choices; the audit log keeps the history.
+	kindChange := func(set bool) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			id := r.PathValue("id")
+			if !resource.ValidID(id) {
+				WriteError(w, r, notFound("bank account"))
+				return
+			}
+			if kinds == nil {
+				WriteError(w, r, Unavailable("account kinds cannot be changed on this server", nil))
+				return
+			}
+			var kind banking.AccountKind
+			if set {
+				doc, errs, err := decodeStrictObject(r, "kind")
+				if err != nil {
+					WriteError(w, r, err)
+					return
+				}
+				name, ferrs := stringMember(doc, "kind")
+				if errs = append(errs, ferrs...); len(errs) == 0 && !banking.AccountKind(name).Valid() {
+					errs = append(errs, commitments.FieldError{Field: "kind", Message: "kind must be current, savings, credit, loan or other"})
+				}
+				if len(errs) > 0 {
+					WriteError(w, r, fieldErrors(errs))
+					return
+				}
+				kind = banking.AccountKind(name)
+			}
+			var err error
+			if set {
+				err = kinds.SetAccountKind(r.Context(), matchActor(r), banking.AccountID(id), kind, now().UTC())
+			} else {
+				err = kinds.ResetAccountKind(r.Context(), matchActor(r), banking.AccountID(id), now().UTC())
+			}
+			if err != nil {
+				WriteError(w, r, factsError("bank account", err))
+				return
+			}
+			all, _, err := accounts(r.Context())
+			if err != nil {
+				WriteError(w, r, bankError(w, err))
+				return
+			}
+			for _, a := range all {
+				if string(a.ID) == id {
+					WriteJSON(w, http.StatusOK, a)
+					return
+				}
+			}
+			WriteError(w, r, notFound("bank account"))
+		})
+	}
+	s.HandleAPI("PUT "+BankAccountsPath+"/{id}/kind", Requires(grantConnectionsWrite), kindChange(true))
+	s.HandleAPI("DELETE "+BankAccountsPath+"/{id}/kind", Requires(grantConnectionsWrite), kindChange(false))
 
 	s.HandleAPI("GET "+BankAccountsPath+"/{id}/balances", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The cursor is bound to this account, so one from another is refused.

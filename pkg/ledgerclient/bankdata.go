@@ -28,6 +28,9 @@ type BankAccountEntry struct {
 	Product             string                      `json:"product"`
 	Currency            string                      `json:"currency"`
 	IdentifierHint      *string                     `json:"identifier_hint"`
+	ProviderAccountType *string                     `json:"provider_account_type"`
+	Kind                string                      `json:"kind"`
+	KindSource          string                      `json:"kind_source"`
 	NoLongerReported    bool                        `json:"no_longer_reported"`
 	TransactionsThrough *string                     `json:"transactions_through"`
 	Freshness           BankFreshness               `json:"freshness"`
@@ -140,6 +143,9 @@ type BankAccountFilter struct {
 	ConnectionIDs []string
 	Providers     []string
 	Currencies    []string
+	// Kinds keeps the accounts of any of these effective kinds (current,
+	// savings, credit, loan, other).
+	Kinds []string
 	// NoLongerReported keeps the accounts the provider stopped returning (true)
 	// or the others (false); nil keeps both.
 	NoLongerReported *bool
@@ -153,6 +159,7 @@ func (c *Client) ListBankAccounts(ctx context.Context, f BankAccountFilter) (Pag
 	addAll(q, "connection_id", f.ConnectionIDs)
 	addAll(q, "provider", f.Providers)
 	addAll(q, "currency", f.Currencies)
+	addAll(q, "kind", f.Kinds)
 	addBool(q, "no_longer_reported", f.NoLongerReported)
 	err := c.do(ctx, request{op: opListBankAccounts, query: q}, &p)
 	return p, err
@@ -170,6 +177,29 @@ func (c *Client) AllBankAccounts(ctx context.Context, f BankAccountFilter) iter.
 func (c *Client) GetBankAccount(ctx context.Context, id string) (*BankAccountEntry, error) {
 	var a BankAccountEntry
 	if err := c.do(ctx, request{op: opGetBankAccount, pathID: id}, &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// SetBankAccountKind records the person's word for what sort of account this
+// is (current, savings, credit, loan or other). The bank's own account-type
+// code is never changed by it, and no total depends on the kind.
+func (c *Client) SetBankAccountKind(ctx context.Context, id, kind string) (*BankAccountEntry, error) {
+	var a BankAccountEntry
+	body := struct {
+		Kind string `json:"kind"`
+	}{kind}
+	if err := c.do(ctx, request{op: opSetBankAccountKind, pathID: id, body: body}, &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// ResetBankAccountKind hands the kind back to the bank's value.
+func (c *Client) ResetBankAccountKind(ctx context.Context, id string) (*BankAccountEntry, error) {
+	var a BankAccountEntry
+	if err := c.do(ctx, request{op: opResetBankAccountKind, pathID: id}, &a); err != nil {
 		return nil, err
 	}
 	return &a, nil

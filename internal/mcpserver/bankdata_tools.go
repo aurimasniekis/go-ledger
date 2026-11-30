@@ -2,6 +2,36 @@ package mcpserver
 
 import "github.com/aurimasniekis/go-ledger/internal/domain/banking"
 
+func accountKindEnum() []any {
+	var out []any
+	for _, k := range banking.AccountKinds() {
+		out = append(out, string(k))
+	}
+	return out
+}
+
+// bankDataWriteTools are the person's correction of an account's kind (task
+// B8a): a typed call of the Management API route, needing connections:write.
+// The bank's own account-type code is never changed, and no total depends on
+// the kind.
+func bankDataWriteTools() []Tool {
+	return []Tool{
+		{
+			Name: "set_bank_account_kind", Title: "Correct an account's kind", Method: "PUT", Path: "/bank-accounts/{id}/kind",
+			Grant: grantConnectionsWrite, Kind: KindWrite,
+			Description: "Record the person's word for what sort of account an imported account is: current, savings, credit, loan or other. It is kept apart from the bank's own account-type code (provider_account_type), which it never changes, and no import replaces it. The kind is for grouping and display only and changes no total. Last write wins; the audit log keeps the history (bank_account.kind_set).",
+			Schema: object(map[string]any{"id": idArg("bank account"),
+				"kind": map[string]any{"type": "string", "enum": accountKindEnum(), "description": "The kind to record."}}, "id", "kind"),
+		},
+		{
+			Name: "reset_bank_account_kind", Title: "Hand an account's kind back to the bank's value", Method: "DELETE", Path: "/bank-accounts/{id}/kind",
+			Grant: grantConnectionsWrite, Kind: KindDestructive,
+			Description: "Remove the person's correction of an imported account's kind, so the kind is what the bank's account-type code maps to again. Idempotent. Audited as bank_account.kind_reset.",
+			Schema:      object(map[string]any{"id": idArg("bank account")}, "id"),
+		},
+	}
+}
+
 // bankDataTools are the reads of imported bank data (ADR-0081): accounts with
 // their latest balances and freshness, balance snapshots and transactions. Reads
 // only; each is a typed call of the Management API route and needs
@@ -15,11 +45,12 @@ func bankDataTools() []Tool {
 		{
 			Name: "list_bank_accounts", Title: "List imported bank accounts", Method: "GET", Path: "/bank-accounts",
 			Grant: grantConnectionsRead, Kind: KindRead,
-			Description: "List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint.",
+			Description: "List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint. Each account has a kind (current, savings, credit, loan or other) with kind_source (user when the person corrected it, else provider) and the bank's own provider_account_type code; the kind is for grouping and display and changes no total.",
 			Schema: object(pagingArgs(map[string]any{
 				"connection_id":      map[string]any{"type": "array", "items": idArg("bank connection"), "description": "Only accounts of these connections."},
 				"provider":           map[string]any{"type": "array", "items": str("A provider name."), "description": "Only accounts of these providers."},
 				"currency":           map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": "^[A-Z]{3}$"}, "description": "Only accounts in these currencies (XXX: reported in several)."},
+				"kind":               map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": accountKindEnum()}, "description": "Only accounts of these effective kinds (the person's correction, else the bank's)."},
 				"no_longer_reported": map[string]any{"type": "boolean", "description": "true lists only accounts the provider stopped returning, false only the others."},
 			})),
 		},

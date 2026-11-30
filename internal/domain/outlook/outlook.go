@@ -337,8 +337,11 @@ type Account struct {
 	Name         string
 	Institution  string
 	Currency     money.Currency
-	Balances     []Balance
-	Freshness    banking.Freshness
+	// Kind is the account's effective kind (the person's correction, else the
+	// provider's). It is shown only: no total depends on it.
+	Kind      banking.AccountKind
+	Balances  []Balance
+	Freshness banking.Freshness
 	// NotCounted is empty when Balances are counted.
 	NotCounted NotCounted
 }
@@ -740,7 +743,7 @@ func (s Service) accounts(ctx context.Context, only map[banking.AccountID]struct
 			if err != nil {
 				return nil, fmt.Errorf("outlook: reading refresh state: %w", err)
 			}
-			a := Account{ID: sa.ID, ConnectionID: c.ID, Name: sa.Name, Institution: c.Institution.Name, Currency: sa.Currency,
+			a := Account{ID: sa.ID, ConnectionID: c.ID, Name: sa.Name, Institution: c.Institution.Name, Currency: sa.Currency, Kind: sa.EffectiveKind(),
 				Balances: Latest(bals), Freshness: banking.AccountFreshness(c.Status, sync, at, staleAfter)}
 			switch {
 			case !sa.NoLongerReportedAt.IsZero():
