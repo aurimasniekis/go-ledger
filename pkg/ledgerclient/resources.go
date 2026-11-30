@@ -172,11 +172,14 @@ func (c *Client) DeleteCommitment(ctx context.Context, id string, version int64)
 	return c.do(ctx, request{op: opDeleteCommit, pathID: id, version: version}, nil)
 }
 
-// OccurrenceFilter filters ListOccurrences. Month (YYYY-MM) is required.
+// OccurrenceFilter filters ListOccurrences. Give either Month (YYYY-MM) or
+// both DueFrom and DueTo (YYYY-MM-DD, inclusive, at most 366 days apart);
+// the server refuses both or neither.
 type OccurrenceFilter struct {
 	ListOptions
-	Month         string
-	CommitmentIDs []string
+	Month          string
+	DueFrom, DueTo string
+	CommitmentIDs  []string
 	// CategoryIDs and LabelIDs keep the occurrences of commitments in any of
 	// those categories (or their children) with any of those labels; they
 	// need the organisation:read grant too.
@@ -192,6 +195,8 @@ func (f OccurrenceFilter) query() url.Values {
 	addAll(q, "category_id", f.CategoryIDs)
 	addAll(q, "label_id", f.LabelIDs)
 	setIf(q, "month", f.Month)
+	setIf(q, "due_date[gte]", f.DueFrom)
+	setIf(q, "due_date[lte]", f.DueTo)
 	addAll(q, "commitment_id", f.CommitmentIDs)
 	if f.IncludeCancelled {
 		q.Set("include_cancelled", "true")
@@ -199,16 +204,17 @@ func (f OccurrenceFilter) query() url.Values {
 	return q
 }
 
-// ListOccurrences returns one page of a reporting month's occurrences.
-func (c *Client) ListOccurrences(ctx context.Context, f OccurrenceFilter) (Page[Occurrence], error) {
-	var p Page[Occurrence]
+// ListOccurrences returns one page of a reporting month's occurrences, or of
+// those due in a date range.
+func (c *Client) ListOccurrences(ctx context.Context, f OccurrenceFilter) (Page[ListedOccurrence], error) {
+	var p Page[ListedOccurrence]
 	err := c.do(ctx, request{op: opListOccur, query: f.query()}, &p)
 	return p, err
 }
 
 // AllOccurrences walks every occurrence of the month (Cursor is ignored).
-func (c *Client) AllOccurrences(ctx context.Context, f OccurrenceFilter) iter.Seq2[Occurrence, error] {
-	return Walk(ctx, func(ctx context.Context, cur string) (Page[Occurrence], error) {
+func (c *Client) AllOccurrences(ctx context.Context, f OccurrenceFilter) iter.Seq2[ListedOccurrence, error] {
+	return Walk(ctx, func(ctx context.Context, cur string) (Page[ListedOccurrence], error) {
 		f.Cursor = cur
 		return c.ListOccurrences(ctx, f)
 	})

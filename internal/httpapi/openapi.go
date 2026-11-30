@@ -191,7 +191,7 @@ func RegisterAPI(s *Server, d Deps) {
 	s.HandleAPI("GET "+APIPrefix+"/openapi.yaml", Public(), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeDoc(w, "application/yaml", OpenAPIYAML())
 	}))
-	registerAuthz(s)
+	registerAuthz(s, d.Users, d.Zone, d.ReportingCurrency, d.Now)
 	registerUsers(s, d.Users)
 	registerUserPassword(s, d.Auth)
 	registerSessions(s, d.Auth)

@@ -106,6 +106,12 @@ func schemaProps(doc node, s node) (props, required map[string]bool) {
 func jsonTags(t reflect.Type) map[string]bool {
 	out := map[string]bool{}
 	for i := range t.NumField() {
+		if f := t.Field(i); f.Anonymous && f.Tag.Get("json") == "" { // an embedded struct is flattened
+			for k := range jsonTags(f.Type) {
+				out[k] = true
+			}
+			continue
+		}
 		tag := t.Field(i).Tag.Get("json")
 		name, _, _ := strings.Cut(tag, ",")
 		if name != "" && name != "-" {
@@ -119,6 +125,12 @@ func jsonTags(t reflect.Type) map[string]bool {
 func alwaysSent(t reflect.Type) map[string]bool {
 	out := map[string]bool{}
 	for i := range t.NumField() {
+		if f := t.Field(i); f.Anonymous && f.Tag.Get("json") == "" {
+			for k := range alwaysSent(f.Type) {
+				out[k] = true
+			}
+			continue
+		}
 		name, opts, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
 		if name != "" && name != "-" && !strings.Contains(opts, "omitempty") {
 			out[name] = true
@@ -249,6 +261,7 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"User", reflect.TypeFor[User](), ref("User"), false},
 		{"Commitment", reflect.TypeFor[Commitment](), ref("Commitment"), false},
 		{"Occurrence", reflect.TypeFor[Occurrence](), ref("Occurrence"), false},
+		{"ListedOccurrence", reflect.TypeFor[ListedOccurrence](), get(doc, "paths", "/occurrences", "get", "responses", "200", "content", "application/json", "schema", "properties", "items", "items").(node), false},
 		{"AuditEntry", reflect.TypeFor[AuditEntry](), ref("AuditEntry"), false},
 		{"PaymentState", reflect.TypeFor[PaymentState](), ref("PaymentState"), false},
 		{"PaymentOverride", reflect.TypeFor[PaymentOverride](), get(ref("PaymentState"), "properties", "override", "oneOf").([]any)[1].(node), false},
