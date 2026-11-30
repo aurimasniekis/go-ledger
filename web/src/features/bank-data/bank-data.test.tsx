@@ -109,7 +109,7 @@ describe('transactions', () => {
     const rows = within(table).getAllByRole('row')
     expect(rows).toHaveLength(4)
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Date', 'Bank text', 'Account', 'Amount', 'Status', 'Matching', 'Merchant'])
-    expect(rows[1]).toHaveTextContent(/-1 250\.50 EUR/)
+    expect(rows[1]).toHaveTextContent(/−1 250\.50 EUR/)
     expect(rows[1]).toHaveTextContent('Booked')
     expect(rows[1]).toHaveTextContent('Main account')
     expect(rows[2]).toHaveTextContent('Pending')
@@ -128,7 +128,7 @@ describe('transactions', () => {
     expect(row).toHaveTextContent('Hidden: needs banking:read')
     expect(row).toHaveTextContent('Hidden: needs commitments:read')
     expect(row).not.toHaveTextContent('RENT NOVEMBER')
-    expect(row).toHaveTextContent(/-1 250\.50/) // amounts are bank facts and stay visible
+    expect(row).toHaveTextContent(/−1 250\.50/) // amounts are bank facts and stay visible
     expect(screen.queryByLabelText('Match state')).toBeNull()
     expect(list()[0]!.query.has('match_state')).toBe(false)
     expect(screen.queryByRole('button', { name: /Merchant of/ })).toBeNull() // merchants:read is not held
@@ -215,7 +215,7 @@ describe('transaction detail', () => {
     })
     await screen.findByRole('heading', { level: 1, name: 'Transaction of 2026-11-18' }, T)
     const fact = screen.getByRole('region', { name: 'What the bank reported' })
-    expect(fact).toHaveTextContent(/-1 250\.50 EUR/)
+    expect(fact).toHaveTextContent(/−1 250\.50 EUR/)
     expect(fact).toHaveTextContent(/1 400\.00 USD/)
     const prov = screen.getByRole('region', { name: 'Where it came from' })
     expect(prov).toHaveTextContent('enable_banking')

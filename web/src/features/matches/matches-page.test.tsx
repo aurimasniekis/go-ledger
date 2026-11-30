@@ -1346,6 +1346,21 @@ describe('the Closed list: rejected and reversed matches, read only', () => {
     expect(get.query.get('order')).toBe('-updated_at') // newest closed first, the server's order
   })
 
+  it('names the bank transaction in its disclosure labels with a formatted, spoken amount (never U+2212 first, never a raw decimal)', async () => {
+    const nnbsp = String.fromCharCode(0x202f)
+    store = [match('a', { state: 'rejected', version: 2, transaction: { ...match('a').transaction!, amount: { amount: '-1234.50', currency: 'EUR' } } })]
+    extra['GET /api/v1/payment-matches'] = (r) => ok({ items: store.filter((m) => r.query.getAll('state').includes(m.state)), next_cursor: null })
+    start()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Closed' }))
+    const list = await screen.findByRole('list', { name: 'Closed matches' })
+    await within(list).findByRole('article', { name: 'Rent' })
+    const labels = within(list).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? '')
+    expect(labels.find((n) => n.startsWith('Organise'))).toBe(`Organise the minus 1${nnbsp}234.50 Euro bank transaction of 2026-11-24 matched to Rent`)
+    expect(labels).toContain(`Merchant of the minus 1${nnbsp}234.50 Euro bank transaction of 2026-11-24`)
+    expect(labels.some((n) => n.includes(String.fromCharCode(0x2212)) || n.includes('-1234.50'))).toBe(false)
+  })
+
   it('filters by outcome and origin on the server, and pages with Load more', async () => {
     store = closed()
     const seen: string[] = []

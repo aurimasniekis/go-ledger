@@ -1,4 +1,4 @@
-import { currencyName, formatAmount, formatDate, formatInstantUtc } from '@/lib/format'
+import { formatAmount, formatDate, formatInstantUtc, spokenAmount } from '@/lib/format'
 
 /**
  * A money amount: the sighted text is "1 124.19 EUR" (fixed narrow no-break space grouping, D38-3a) and the spoken text
@@ -13,7 +13,7 @@ export function Amount({ amount, currency, className }: { amount: string; curren
         {shown}&nbsp;{currency}
       </span>
       <span className="sr-only">
-        {shown} {currencyName(currency)}
+        {spokenAmount(amount, currency)}
       </span>
     </span>
   )

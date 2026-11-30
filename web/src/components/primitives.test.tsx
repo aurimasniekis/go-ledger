@@ -25,7 +25,7 @@ const NNBSP = String.fromCharCode(0x202f)
 describe('Money', () => {
   // Spec v2 S0 done-when: tabular figures, and the decimal text is shown as sent, never parsed.
   it.each([
-    ['-0.10', '-0.10'],
+    ['-0.10', '−0.10'],
     ['1234567.891', '1' + NNBSP + '234' + NNBSP + '567.891'],
     ['0.00', '0.00'],
     ['12345678901234567890.12', '12' + NNBSP + '345' + NNBSP + '678' + NNBSP + '901' + NNBSP + '234' + NNBSP + '567' + NNBSP + '890.12'],
@@ -47,9 +47,15 @@ describe('Money', () => {
     const { container: a } = render(<Money amount="250.00" currency="EUR" signed />)
     expect(a.querySelector('[data-amount]')!.textContent).toMatch(/^\+250\.00/)
     const { container: b } = render(<Money amount="-23.40" currency="EUR" signed />)
-    expect(b.querySelector('[data-amount]')!.textContent).toMatch(/^-23\.40/)
+    expect(b.querySelector('[data-amount]')!.textContent).toMatch(/^−23\.40/)
     const { container: c } = render(<Money amount="0.00" currency="EUR" signed />)
     expect(c.querySelector('[data-amount]')!.textContent).toMatch(/^0\.00/)
+  })
+  it('speaks a negative as "minus" and shows U+2212, never a hyphen', () => {
+    const { container } = render(<Money amount="-23.40" currency="EUR" />)
+    expect(container.querySelector('[data-amount]')!.textContent).toBe('−23.40' + NNBSP + 'EUR')
+    expect(container.querySelector('.sr-only')!.textContent).toBe('minus 23.40 Euro')
+    expect(container.textContent).not.toContain('-')
   })
   it('tints only incoming amounts when direction is on', () => {
     const { container: a } = render(<Money amount="250.00" currency="EUR" direction />)
