@@ -118,6 +118,11 @@ describe('theme tokens meet WCAG 2.2 AA', () => {
         }
       }
     })
+    // A status must not read as secondary text: the dark deferred once sat at delta-E 1.1 from muted-foreground, so the
+    // Deferred pill looked like "Not recorded" or a plain caption. Light deferred is 7.9, the closest that is accepted.
+    it(`${name}: status hues stay apart from secondary text (muted-foreground)`, () => {
+      for (const s of [...STATUS, ...WARNING]) expect(deltaE(t[s]!, t['muted-foreground']!), `${s} vs muted-foreground`).toBeGreaterThanOrEqual(7.5)
+    })
     it(`${name}: status hues are distinct from each other, overdue and error clearly apart`, () => {
       for (const a of [...STATUS, ...WARNING]) for (const b of [...STATUS, ...WARNING]) if (a < b) expect(deltaE(t[a]!, t[b]!), `${a} vs ${b}`).toBeGreaterThanOrEqual(20)
       expect(deltaE(t['status-overdue']!, t['status-error']!)).toBeGreaterThanOrEqual(35)
@@ -137,7 +142,7 @@ describe('theme tokens meet WCAG 2.2 AA', () => {
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration: 0\.01ms !important/)
   })
 
-  it('keeps the B radius scale: 4 badges, 6 controls, 8 icon tiles, 12 inner tiles, 16 cards', () => {
+  it('keeps the B radius scale: 4 small, 6 badges, 8 icon tiles, 12 controls, wells and inner tiles, 16 cards', () => {
     const px = Object.fromEntries([...css.matchAll(/--radius(-[a-z]+)?: (\d+)px;/g)].map((m) => [m[1] ?? '', Number(m[2])]))
     expect(px).toEqual({ '-small': 4, '': 6, '-large': 8, '-tile': 12, '-panel': 16 })
   })

@@ -121,11 +121,11 @@
   --manual-bg: #2c2444;
   --status-paid: #a6d977;
   --status-paid-bg: #17342a;
-  --status-upcoming: #8090f8;
+  --status-upcoming: #6894ff;
   --status-upcoming-bg: #142f55;
   --status-overdue: #ffa552;
   --status-overdue-bg: #43290f;
-  --status-deferred: #a9b6c9;
+  --status-deferred: #a49ab8;
   --status-deferred-bg: #1f3248;
   --status-stale: #eee173;
   --status-stale-bg: #36330f;
@@ -171,11 +171,11 @@
     --manual-bg: #2c2444;
     --status-paid: #a6d977;
     --status-paid-bg: #17342a;
-    --status-upcoming: #8090f8;
+    --status-upcoming: #6894ff;
     --status-upcoming-bg: #142f55;
     --status-overdue: #ffa552;
     --status-overdue-bg: #43290f;
-    --status-deferred: #a9b6c9;
+    --status-deferred: #a49ab8;
     --status-deferred-bg: #1f3248;
     --status-stale: #eee173;
     --status-stale-bg: #36330f;

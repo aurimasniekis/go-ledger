@@ -1,6 +1,7 @@
 import { useId, type ComponentType, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { IconBox } from '@/components/card'
+import { STATUSES } from '@/components/status-badge'
 
 export type Tone = 'neutral' | 'primary' | 'paid' | 'upcoming' | 'overdue' | 'stale' | 'error'
 
@@ -25,6 +26,16 @@ const TONE_DOT: Record<Tone, string> = {
 }
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
+
+// A status tone takes its icon from the status map the chips and badges use, so the shapes cannot drift apart
+// (Overdue a triangle, Stale History, Error OctagonX). An explicit icon (Money in's arrow) still wins.
+const TONE_ICON: Partial<Record<Tone, IconType>> = {
+  paid: STATUSES.paid.Icon,
+  upcoming: STATUSES.upcoming.Icon,
+  overdue: STATUSES.overdue.Icon,
+  stale: STATUSES.stale.Icon,
+  error: STATUSES.error.Icon,
+}
 
 /**
  * A KPI tile (spec v2 2.4). `hero` is the Balance card: a card-title heading with an optional caption ("day-to-day
@@ -54,6 +65,7 @@ export function StatTile({
   label: ReactNode
   /** A short qualifier under or after the label ("Nov so far", "day-to-day accounts"). */
   caption?: ReactNode
+  /** The icon in the box. Defaults to the status icon for a status tone; neutral and primary tones need one to show a box. */
   icon?: IconType
   /** An 8 px status dot before the label, instead of an icon box. Pair it with words in the label. */
   dot?: boolean
@@ -72,13 +84,14 @@ export function StatTile({
   const id = useId()
   const H = level === 2 ? 'h2' : 'h3'
   const hero = variant === 'hero'
+  const Icon = icon ?? TONE_ICON[tone]
   return (
     <section
       aria-labelledby={id}
       className={cn('flex min-w-0 flex-col rounded-card border border-border bg-surface p-4 shadow-card sm:p-5', className)}
     >
       <div className="mb-3 flex min-w-0 items-center gap-2.5">
-        {icon && !dot && <IconBox icon={icon} className={TONE_BOX[tone]} />}
+        {Icon && !dot && <IconBox icon={Icon} className={TONE_BOX[tone]} />}
         {dot && <span aria-hidden className={cn('size-2 shrink-0 rounded-full', TONE_DOT[tone])} />}
         <div className={cn('min-w-0', hero && 'flex flex-wrap items-baseline gap-x-2')}>
           <H id={id} className={hero ? 'text-heading font-semibold' : 'text-small font-medium text-muted-foreground'}>
@@ -92,7 +105,8 @@ export function StatTile({
       {sub && <div className={cn('text-xs text-muted-foreground', hero ? 'mt-2 space-y-1' : 'mt-1 space-y-0.5')}>{sub}</div>}
       {children}
       {footer && (
-        <div className={cn('mt-auto text-xs text-muted-foreground', hero ? 'pt-4' : 'pt-3')}>
+        // The footer follows the sub-line (16 px) and any spare height falls below it; only the hero pins its note to the bottom.
+        <div className={cn('text-xs text-muted-foreground', hero ? 'mt-auto pt-4' : 'mt-4')}>
           <div className={hero ? undefined : 'border-t border-border pt-3'}>{footer}</div>
         </div>
       )}

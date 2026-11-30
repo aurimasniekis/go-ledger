@@ -34,6 +34,19 @@ interface Item extends ToastInput {
 }
 
 type Show = (t: ToastInput) => void
+
+/**
+ * At most three toasts on screen; the oldest goes first. A failed save (a toast with Retry) is never evicted: it stays
+ * until it is dismissed or retried, so only toasts without Retry make room, and with several open failures the stack
+ * may hold more than three.
+ */
+export function capToasts<T extends { open: boolean; retry?: unknown }>(all: T[], added: T, max = 3): T[] {
+  const open = all.filter((i) => i.open)
+  const room = Math.max(0, max - 1 - open.filter((i) => i.retry).length)
+  const evictable = open.filter((i) => !i.retry)
+  const keep = new Set(room ? evictable.slice(-room) : [])
+  return [...open.filter((i) => i.retry || keep.has(i)), added]
+}
 const ToastContext = createContext<Show>(() => {})
 
 /**
@@ -47,8 +60,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const next = useRef(1)
   const show = useCallback<Show>((t) => {
     const id = next.current++
-    // At most three on screen; the oldest goes first.
-    setItems((all) => [...all.filter((i) => i.open).slice(-2), { ...t, id, open: true }])
+    setItems((all) => capToasts(all, { ...t, id, open: true }))
   }, [])
   const close = (id: number) => setItems((all) => all.map((i) => (i.id === id ? { ...i, open: false } : i)))
   const remove = (id: number) => setItems((all) => all.filter((i) => i.id !== id))
@@ -60,6 +72,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <ToastView
             key={i.id}
             item={i}
+            show={show}
             onOpenChange={(open) => {
               if (!open) {
                 close(i.id)
@@ -74,10 +87,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   )
 }
 
+// Targets are 44 px below lg (touch), 32 px from lg up.
 const ACTION =
-  'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold text-link hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60'
+  'inline-flex h-11 lg:h-8 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold text-link hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60'
 
-function ToastView({ item, onOpenChange }: { item: Item; onOpenChange: (open: boolean) => void }) {
+function ToastView({ item, show, onOpenChange }: { item: Item; show: Show; onOpenChange: (open: boolean) => void }) {
   const error = item.tone === 'error'
   const Icon = error ? OctagonX : CircleCheck
   const [busy, setBusy] = useState(false)
@@ -112,6 +126,9 @@ function ToastView({ item, onOpenChange }: { item: Item; onOpenChange: (open: bo
               try {
                 await item.retry?.()
                 onOpenChange(false)
+              } catch {
+                // The failed-save toast stays with its Retry; the new failure is said, never swallowed.
+                show({ title: 'Retry failed', description: 'Still not saved. Try again, or dismiss to leave it.', tone: 'error' })
               } finally {
                 setBusy(false)
               }
@@ -135,6 +152,9 @@ function ToastView({ item, onOpenChange }: { item: Item; onOpenChange: (open: bo
               try {
                 await item.undo?.()
                 onOpenChange(false)
+              } catch {
+                // The change still stands; say so next to the toast instead of swallowing the failure.
+                show({ title: 'Could not undo', description: 'The change still stands. Try Undo again.', tone: 'error' })
               } finally {
                 setBusy(false)
               }
@@ -148,7 +168,7 @@ function ToastView({ item, onOpenChange }: { item: Item; onOpenChange: (open: bo
       )}
       <T.Close
         aria-label="Dismiss notification"
-        className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="grid size-11 shrink-0 place-items-center lg:size-8 rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <X aria-hidden className="size-4" />
       </T.Close>

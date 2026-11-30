@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -9,9 +10,9 @@ import { StatTile } from '@/components/stat-tile'
 import { Section } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
 import { Skeleton } from '@/components/skeleton'
-import { ToastProvider, useToast } from '@/components/toast'
+import { capToasts, ToastProvider, useToast, type ToastInput } from '@/components/toast'
 import { relativeTime, relativeTimeSpoken } from '@/lib/relative-time'
-import { bankDateLagDays, isFresh } from '@/lib/freshness'
+import { bankDateLagDays, isFresh, readFreshness } from '@/lib/freshness'
 import { CorrectionChip, FreshnessChip, FreshnessLine, StatusPill, SuggestionChip } from '@/components/chips'
 import { CAVEAT, Caveat } from '@/components/caveat'
 import { cn } from '@/lib/utils'
@@ -122,6 +123,17 @@ describe('StatTile, Section and PageHeader', () => {
     expect(region).not.toHaveTextContent('%')
     expect(region.querySelector('[data-amount]')!.parentElement!.className).not.toMatch(/status-overdue/)
   })
+  it('a status tone takes its icon from the status map; an explicit icon still wins', () => {
+    const icon = (tone: 'overdue' | 'stale' | 'error') => {
+      const { container } = render(<StatTile label={tone} tone={tone} value="x" />)
+      return container.querySelector('svg')!.getAttribute('class')
+    }
+    expect(icon('overdue')).toMatch(/lucide-triangle-alert/)
+    expect(icon('stale')).toMatch(/lucide-history/)
+    expect(icon('error')).toMatch(/lucide-octagon-x/)
+    const { container } = render(<StatTile label="Money in" tone="paid" icon={Landmark} value="x" />)
+    expect(container.querySelector('svg')!.getAttribute('class')).toMatch(/lucide-landmark/)
+  })
   it('a section is named by its heading at the requested level', () => {
     render(<Section title="Needs your attention" count={5} level={3}>x</Section>)
     expect(screen.getByRole('heading', { level: 3, name: 'Needs your attention 5' })).toBeInTheDocument()
@@ -131,6 +143,11 @@ describe('StatTile, Section and PageHeader', () => {
     render(<PageHeader title="Accounts" description="What the bank reported." />)
     expect(screen.getByRole('heading', { level: 1, name: 'Accounts' })).toBeInTheDocument()
     expect(screen.getByText('What the bank reported.')).toBeInTheDocument()
+  })
+  it('below lg the page header actions take their own row and are at least 44 px tall', () => {
+    const { container } = render(<PageHeader title="Accounts" description="d" actions={<button>Connect a bank</button>} />)
+    expect(container.firstElementChild!.className).toMatch(/flex-col.*lg:flex-row/)
+    expect(screen.getByRole('button', { name: 'Connect a bank' }).parentElement!.className).toMatch(/max-lg:\*:min-h-11/)
   })
   it('a skeleton is hidden from assistive technology and pulses only without reduced motion', () => {
     const { container } = render(<Skeleton className="h-4" />)
@@ -204,6 +221,37 @@ describe('freshness: two clocks', () => {
     expect(isFresh('fresh', fetched(18), '2026-11-13')).toBe(false)
     expect(isFresh('stale', fetched(18), '2026-11-17')).toBe(false)
   })
+  it.each([
+    ['not a time', '2026-11-17'],
+    ['', '2026-11-17'],
+    [undefined, '2026-11-17'],
+    ['2026-11-18T09:00:00Z', 'yesterday'],
+    ['2026-11-18T09:00:00Z', '2026-02-30'],
+    ['2026-11-18T09:00:00Z', '2026-11-17T00:00:00Z'],
+    ['2026-11-18T09:00:00Z', ''],
+  ])('fails closed on invalid input (fetchedAt %j, bankDate %j): no crash, never fresh', (fetchedAt, bankDate) => {
+    expect(() => bankDateLagDays(fetchedAt, bankDate)).not.toThrow()
+    expect(bankDateLagDays(fetchedAt, bankDate)).toBeUndefined()
+    expect(isFresh('fresh', fetchedAt, bankDate)).toBe(false)
+    const { container } = render(<FreshnessLine state="fresh" fetchedAt={fetchedAt} bankDate={bankDate} now={now} />)
+    expect(container).not.toHaveTextContent('Fresh')
+    expect(container).toHaveTextContent(/fetch time unknown|bank date unknown/)
+    const chip = render(<FreshnessChip state="fresh" fetchedAt={fetchedAt} bankDate={bankDate} now={now} />)
+    expect(chip.container).not.toHaveTextContent('Fresh')
+    expect(chip.container).not.toHaveTextContent('Old bank date')
+  })
+  it('names why a fresh fetch is not Fresh', () => {
+    expect(readFreshness(undefined, '2026-11-17')).toBe('no-fetch-time')
+    expect(readFreshness('2026-11-18T09:00:00Z', 'nope')).toBe('bad-bank-date')
+    expect(readFreshness('2026-11-18T09:00:00Z', '2026-10-19')).toBe('old-bank-date')
+    expect(readFreshness('2026-11-18T09:00:00Z', undefined)).toBe('fresh')
+    render(<FreshnessChip state="fresh" bankDate="2026-11-17" now={now} />)
+    expect(screen.getByText('Fetch time unknown')).toBeInTheDocument()
+  })
+  it('a stale chip with an invalid fetch time does not crash and leaves the time out', () => {
+    const { container } = render(<FreshnessChip state="stale" fetchedAt="nope" now={now} />)
+    expect(container).toHaveTextContent(/^Stale$/)
+  })
   it('a fresh fetch of a 30-day-old bank date shows its age and no "Fresh"', () => {
     const { container } = render(<FreshnessLine state="fresh" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
     expect(container).toHaveTextContent('bank date 2026-10-19')
@@ -263,6 +311,86 @@ describe('Toast failure', () => {
     const toast = useToast()
     return <button onClick={() => toast({ title: 'Could not save', tone: 'error', retry })}>Fail</button>
   }
+  function Many() {
+    const toast = useToast()
+    const [n, setN] = useState(0)
+    return (
+      <>
+        <button onClick={() => toast({ title: 'Could not save Rent', tone: 'error', retry: () => undefined })}>Fail</button>
+        <button
+          onClick={() => {
+            setN(n + 1)
+            toast({ title: 'Done ' + (n + 1) })
+          }}
+        >
+          Done
+        </button>
+      </>
+    )
+  }
+  it('the three-toast cap never evicts a failed save with Retry', async () => {
+    render(
+      <ToastProvider>
+        <Many />
+      </ToastProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Fail' }))
+    for (let i = 0; i < 4; i++) await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.getByText('Could not save Rent')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.queryByText('Done 1')).not.toBeInTheDocument()
+    expect(screen.queryByText('Done 2')).not.toBeInTheDocument()
+    expect(screen.getByText('Done 3')).toBeInTheDocument()
+    expect(screen.getByText('Done 4')).toBeInTheDocument()
+  })
+  it('capToasts keeps every open Retry toast and drops the oldest others', () => {
+    type I = ToastInput & { id: number; open: boolean }
+    const mk = (id: number, retry = false): I => ({ id, open: true, title: String(id), ...(retry ? { retry: () => undefined } : {}) })
+    const ids = (xs: I[]) => xs.map((x) => x.id)
+    expect(ids(capToasts([mk(1), mk(2), mk(3)], mk(4)))).toEqual([2, 3, 4])
+    expect(ids(capToasts([mk(1, true), mk(2), mk(3)], mk(4)))).toEqual([1, 3, 4])
+    expect(ids(capToasts([mk(1, true), mk(2, true), mk(3, true)], mk(4)))).toEqual([1, 2, 3, 4])
+    expect(ids(capToasts([mk(1), mk(2, true), mk(3, true)], mk(4, true)))).toEqual([2, 3, 4])
+    expect(ids(capToasts([{ ...mk(1), open: false }, mk(2)], mk(3)))).toEqual([2, 3])
+  })
+  it('a rejected Retry keeps the failed save and says the retry failed', async () => {
+    const retry = vi.fn().mockRejectedValue(new Error('offline'))
+    render(
+      <ToastProvider>
+        <Fail retry={retry} />
+      </ToastProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Fail' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Retry failed')).toBeInTheDocument()
+    expect(screen.getByText('Could not save')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+  })
+  it('a rejected Undo is reported, not swallowed', async () => {
+    function U() {
+      const toast = useToast()
+      return <button onClick={() => toast({ title: 'Marked Rent as paid', undo: () => Promise.reject(new Error('offline')) })}>Do it</button>
+    }
+    render(
+      <ToastProvider>
+        <U />
+      </ToastProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Do it' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await screen.findByText('Could not undo')).toBeInTheDocument()
+    expect(screen.getByText('Marked Rent as paid')).toBeInTheDocument()
+  })
+  it('the toast action and close targets are 44 px below lg', async () => {
+    render(
+      <ToastProvider>
+        <Fail retry={() => undefined} />
+      </ToastProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Fail' }))
+    expect((await screen.findByRole('button', { name: 'Retry' })).className).toMatch(/(^| )h-11 .*lg:h-8/)
+    expect(screen.getByRole('button', { name: 'Dismiss notification' }).className).toMatch(/(^| )size-11 .*lg:size-8/)
+  })
   it('a failed save offers Retry and stays until it is dismissed', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const retry = vi.fn()

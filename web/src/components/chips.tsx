@@ -5,7 +5,7 @@ import { STATUSES, type Status } from '@/components/status-badge'
 import { RelativeTime } from '@/components/relative-time'
 import { DateText } from '@/components/formatted'
 import { formatAmount } from '@/lib/format'
-import { bankDateLagDays, BANK_DATE_LAG_DAYS, isFresh, type FetchState } from '@/lib/freshness'
+import { bankDateLagDays, parseBankDate, parseFetchedAt, readFreshness, type FetchState, type FreshReading } from '@/lib/freshness'
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
 
@@ -91,13 +91,22 @@ const FETCH: Record<Exclude<FetchState, 'fresh'>, { label: string; Icon: IconTyp
   never: { label: 'Not fetched yet', Icon: CircleHelp, tone: TINT.none! },
 }
 
+// A fetch in the fresh state that is still not shown as Fresh, and why (fail closed: unknown is never Fresh).
+const NOT_FRESH: Record<Exclude<FreshReading, 'fresh'>, { label: string; Icon: IconType }> = {
+  'old-bank-date': { label: 'Old bank date', Icon: History },
+  'no-fetch-time': { label: 'Fetch time unknown', Icon: CircleHelp },
+  'bad-bank-date': { label: 'Bank date unknown', Icon: CircleHelp },
+}
+
 /**
  * Our fetch state as a pill: "Fresh" (only when the bank date is also recent), "Stale · fetched 3 days ago", "Refresh
- * failed", "Reconnect needed", "Disconnected" or "Not fetched yet". The bank's own date is never folded into it.
+ * failed", "Reconnect needed", "Disconnected" or "Not fetched yet"; a fresh fetch that cannot be shown as Fresh says
+ * why ("Old bank date", "Fetch time unknown", "Bank date unknown"). The bank's own date is never folded into it.
  */
 export function FreshnessChip({ state, fetchedAt, bankDate, now }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number }) {
   if (state === 'fresh') {
-    if (isFresh(state, fetchedAt, bankDate)) {
+    const reading = readFreshness(fetchedAt, bankDate)
+    if (reading === 'fresh') {
       return (
         <span className={cn(PILL, TINT.paid)}>
           <CircleCheck aria-hidden className="size-3.5" />
@@ -105,10 +114,11 @@ export function FreshnessChip({ state, fetchedAt, bankDate, now }: { state: Fetc
         </span>
       )
     }
+    const n = NOT_FRESH[reading]
     return (
       <span className={cn(PILL, TINT.stale)}>
-        <History aria-hidden className="size-3.5" />
-        Old bank date
+        <n.Icon aria-hidden className="size-3.5" />
+        {n.label}
       </span>
     )
   }
@@ -117,10 +127,10 @@ export function FreshnessChip({ state, fetchedAt, bankDate, now }: { state: Fetc
     <span className={cn(PILL, f.tone)}>
       <f.Icon aria-hidden className="size-3.5" />
       {f.label}
-      {state === 'stale' && fetchedAt && (
+      {state === 'stale' && parseFetchedAt(fetchedAt) !== undefined && (
         <>
           {' · fetched '}
-          <RelativeTime value={fetchedAt} now={now} />
+          <RelativeTime value={fetchedAt!} now={now} />
         </>
       )}
     </span>
@@ -133,20 +143,29 @@ export function FreshnessChip({ state, fetchedAt, bankDate, now }: { state: Fetc
  * with no "Fresh". A non-fresh fetch shows its state in words instead.
  */
 export function FreshnessLine({ state, fetchedAt, bankDate, now, className }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number; className?: string }) {
-  const lag = fetchedAt && bankDate ? bankDateLagDays(fetchedAt, bankDate) : 0
+  const validFetch = parseFetchedAt(fetchedAt) !== undefined
+  const validBank = parseBankDate(bankDate) !== undefined
+  const reading = readFreshness(fetchedAt, bankDate)
   const parts: ReactNode[] = []
-  if (fetchedAt) parts.push(<span key="f" className="whitespace-nowrap">fetched <RelativeTime value={fetchedAt} now={now} /></span>)
-  if (bankDate) parts.push(<span key="b" className="whitespace-nowrap">bank date <DateText value={bankDate} /></span>)
-  if (isFresh(state, fetchedAt, bankDate)) {
+  if (validFetch) parts.push(<span key="f" className="whitespace-nowrap">fetched <RelativeTime value={fetchedAt!} now={now} /></span>)
+  if (validBank) parts.push(<span key="b" className="whitespace-nowrap">bank date <DateText value={bankDate!} /></span>)
+  if (state === 'fresh' && reading === 'fresh') {
     parts.push(
       <span key="s" className="whitespace-nowrap text-status-paid">
         <CircleCheck aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
         Fresh
       </span>,
     )
-  } else if (state === 'fresh' && lag > BANK_DATE_LAG_DAYS) {
-    parts.push(<span key="s">{formatAmount(String(lag))} days old</span>)
-  } else if (state !== 'fresh') {
+  } else if (state === 'fresh' && reading === 'old-bank-date') {
+    parts.push(<span key="s" className="whitespace-nowrap">{formatAmount(String(bankDateLagDays(fetchedAt, bankDate)))} days old</span>)
+  } else if (state === 'fresh') {
+    parts.push(
+      <span key="s" className="whitespace-nowrap text-status-stale">
+        <CircleHelp aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
+        {reading === 'no-fetch-time' ? 'fetch time unknown' : 'bank date unknown'}
+      </span>,
+    )
+  } else {
     const f = FETCH[state]
     parts.push(
       <span key="s" className={cn('whitespace-nowrap', state === 'never' ? '' : state === 'stale' ? 'text-status-stale' : 'text-status-error')}>

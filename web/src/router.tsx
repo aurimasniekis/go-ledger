@@ -6,9 +6,9 @@ import {
   Link,
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
+import { lazy, Suspense } from 'react'
 import { Button } from '@/components/ui/button'
 import { AppShell } from '@/components/app-shell'
-import { DesignPage } from '@/routes-design'
 import { MonthPage } from '@/features/month/month-page'
 import { MatchesPage } from '@/features/matches/matches-page'
 import { SuggestionsPage } from '@/features/decisions/suggestions-page'
@@ -81,7 +81,19 @@ const signInRoute = createRoute({
 // Everything below needs a session.
 const appRoute = createRoute({ getParentRoute: () => rootRoute, id: 'app', component: RequireSession })
 // The design-system gallery: demo components only, no user data, no navigation link; signed-in users only (C-UI-S0).
-const designRoute = createRoute({ getParentRoute: () => appRoute, path: '/design', component: DesignPage })
+// Loaded on demand, so the gallery stays out of the main chunk.
+const DesignPage = lazy(() => import('@/routes-design').then((m) => ({ default: m.DesignPage })))
+const designRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/design',
+  component: function DesignRoute() {
+    return (
+      <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading the design system…</p>}>
+        <DesignPage />
+      </Suspense>
+    )
+  },
+})
 const child = <P extends string>(path: P, component: () => React.JSX.Element) =>
   createRoute({ getParentRoute: () => appRoute, path, component })
 

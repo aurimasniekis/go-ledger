@@ -51,9 +51,9 @@ Each has an entry on `/design`. Screens adopt them in later slices.
 
 | Primitive | File | Use |
 | --- | --- | --- |
-| `PageHeader` | `components/page-header.tsx` | the page's h1, one sub-line, actions on the right |
+| `PageHeader` | `components/page-header.tsx` | the page's h1, one sub-line, actions on the right from lg; below lg the actions take their own row under the description, at least 44px tall |
 | `Card`, `Section`, `IconBox`, `CardLink` | `components/card.tsx` | the 16px surface; a named region with heading, optional icon box (32/36px, radius 12) and count, and a "View all ›" link |
-| `StatTile` | `components/stat-tile.tsx` | hero (Balance) and small tiles: label with caption, an icon box or an 8px status dot, the figure, a sub-line, a footer. The tone colours the box or dot only. **No client-computed change chips**: a comparison is the server's previous-period figure as text ("1-18 Oct: 3 342.00 EUR") |
+| `StatTile` | `components/stat-tile.tsx` | hero (Balance) and small tiles: label with caption, an icon box or an 8px status dot, the figure, a sub-line, a footer straight after the sub-line (16px; spare height falls below it, only the hero pins its note to the bottom). The tone colours the box or dot only; a status tone takes its icon from the status map (`STATUSES`), so tiles, pills and badges share one shape per status. **No client-computed change chips**: a comparison is the server's previous-period figure as text ("1-18 Oct: 3 342.00 EUR") |
 | `Money` | `components/money.tsx` | sizes hero, tile, stat, row, inline; exact decimal text, NNBSP grouping, ISO code after at about 0.4x in muted; `signed` adds "+"; `direction` tints incoming amounts (transaction lists only); spoken with the currency name |
 | `Chip`, `StatusPill` | `components/chips.tsx` | h-6 pills; StatusPill is a status on its tint with the status icon and words (cards and feeds; `StatusBadge` stays for dense tables) |
 | `CorrectionChip`, `SuggestionChip` | `components/chips.tsx` | your change: dashed `manual` violet, pen or hand, sr-only "(set by you)", the bank value in the tooltip; a suggestion: dashed upcoming blue, Sparkles, "Review: …?" |
@@ -65,15 +65,19 @@ Each has an entry on `/design`. Screens adopt them in later slices.
 | `Kbd` | `components/kbd.tsx` | 20px key caps for shortcut hints |
 | `EmptyState` | `components/state-panels.tsx` | centred icon well, title, one line, one action; `bare` inside a Section |
 | `Skeleton` | `components/skeleton.tsx` | decorative `bg-muted` loading shapes, paired with a status text; pulse only without reduced motion |
-| `Toast`, `useToast` | `components/toast.tsx` | outcome of an action, with Undo when reversible; a failed save (`retry`) stays until dismissed and offers Retry; Radix Toast (polite, assertive for failures, pauses on hover and focus, F8); mounted in `AppShell` |
+| `Toast`, `useToast` | `components/toast.tsx` | outcome of an action, with Undo when reversible; a failed save (`retry`) stays until dismissed and offers Retry; at most three on screen, but a failed save is never evicted to make room; an Undo or Retry that fails shows an error toast ("Could not undo", "Retry failed") and leaves the original toast in place; action and close targets 44px below lg, 32px from lg; Radix Toast (polite, assertive for failures, pauses on hover and focus, F8); mounted in `AppShell` |
 
 Placement of the other spec v2 2.4 components (C-UI-S0): `Rail`, `TabBar`, `MoreSheet`, `TopBar` and `FreshnessPill` in S2b (shell); `AttentionStrip` in S1a (Home); `PurposeControl` in S4 (accounts); `DataTable`, `DetailPanel`, `Sheet`, `SegmentedControl` and `FilterPills` in the first slice that uses them. Each slice adds its components to `/design`.
 
-`/design` is for signed-in users only and has no navigation link; it shows demo components and no user data.
+`/design` is for signed-in users only and has no navigation link; it shows demo components and no user data. It is loaded on demand (`React.lazy` in `router.tsx`), so the gallery is not in the main chunk.
+
+Dates in list-row meta and sub-lines use `DateText`, so an ISO date never breaks at a hyphen on phones; "N days old" is kept on one line too.
+
+**Transitional (until S2b/S3):** existing screens keep their own markup and only pick up the tokens and font, so older panels (8px radius, flat) can sit next to new 16px shadowed cards, as on the Monthly view's "Statuses as of" panel. "Own transfer" is shown as a neutral `Chip` in the gallery; that is right for a transfer Ledger detected, while a transfer mark the person set is a correction and takes the dashed-violet `CorrectionChip` when screens adopt it.
 
 ## Freshness: two clocks
 
-Our fetch (when Ledger last asked the bank) and the bank's own date for a figure are always worded apart: "fetched 18 h ago · bank date 2026-11-17 · ✓ Fresh". **Fresh** appears only when the fetch is fresh and the bank date is at most three days behind the fetch; otherwise the age is named ("bank date 2020-07-07 · 2 325 days old") and the pill says "Old bank date". The lag compares UTC calendar dates until the reporting time zone is decided (`lib/freshness.ts`). A non-fresh fetch says its state in words: Stale (with the fetch age), Refresh failed, Reconnect needed, Disconnected, Not fetched yet.
+Our fetch (when Ledger last asked the bank) and the bank's own date for a figure are always worded apart: "fetched 18 h ago · bank date 2026-11-17 · ✓ Fresh". **Fresh** appears only when the fetch is fresh and the bank date is at most three days behind the fetch; otherwise the age is named ("bank date 2020-07-07 · 2 325 days old") and the pill says "Old bank date". The lag compares UTC calendar dates until the reporting time zone is decided (`lib/freshness.ts`). Both values are validated and fail closed: a fetch time that does not parse, or a bank date that is not a real `YYYY-MM-DD` date, never throws and is never Fresh; the line says "fetch time unknown" or "bank date unknown" and the pill "Fetch time unknown" or "Bank date unknown" (never "Old bank date", which needs both dates). A non-fresh fetch says its state in words: Stale (with the fetch age), Refresh failed, Reconnect needed, Disconnected, Not fetched yet.
 
 ## Status is never colour alone
 
@@ -136,7 +140,7 @@ Headings: one h1 per page, sections h2, members h3. Navigation group labels are 
 - `border-control`, `ring`, `chart-1` and `chart-2`: at least 3:1 against the same surfaces (WCAG 1.4.11);
 - the radius scale (4, 6, 8, 12, 16);
 - the solid-badge label (`status-strong-foreground`) on `status-overdue` and `status-error`;
-- status hues distinct from accents, ring, `link`, `manual` and each other (delta-E);
+- status hues distinct from accents, ring, `link`, `manual` and each other (delta-E at least 20), and at least 7.5 from `muted-foreground`, so a status never reads as secondary text;
 - every colour token must be covered or listed in an explicit exemption with a reason (`border` is decorative);
 - both themes define the same tokens and the OS-dark media block matches the dark block.
 
@@ -146,7 +150,7 @@ Three layers: the cleared Tailwind palette; an ESLint `no-restricted-syntax` rul
 
 ## Where B was adjusted
 
-The accessibility and distinctness checks win over the mock values (control decision C-UI-S0); the product-designer's visual check confirms these values or picks others that still pass. Spec v2 2.1 (B's values) is used as given except where they fail the rules above: dark `status-upcoming` is `#8090f8` (B used its primary, `#8fb4ff`), dark `status-deferred` is `#a9b6c9` (too close to the focus ring), and light `chart-2` is `#278a7d` (3:1). `StatusBadge` keeps its bordered tiers for dense tables, with `StatusPill` as B's tinted pill; the minus sign stays as the server sends it (U+2212 is a separate change).
+The accessibility and distinctness checks win over the mock values (control decision C-UI-S0); the product-designer's visual check confirms these values or picks others that still pass. Spec v2 2.1 (B's values) is used as given except where they fail the rules above: dark `status-upcoming` is `#6894ff` (B used its primary, `#8fb4ff`; a first replacement, `#8090f8`, read lavender next to the manual violet), dark `status-deferred` is `#a49ab8` (B's value was too close to the focus ring and a first replacement, `#a9b6c9`, was the grey of secondary text), and light `chart-2` is `#278a7d` (3:1). The product-designer's visual check chose these values and spec v2 2.1 now carries them. `StatusBadge` keeps its bordered tiers for dense tables, with `StatusPill` as B's tinted pill; the minus sign stays as the server sends it (U+2212 is a separate change).
 
 ## Open
 

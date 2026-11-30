@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowDownLeft, ArrowUpRight, Landmark, PiggyBank, Plus, Repeat, Server, ShieldCheck, Zap, TriangleAlert, Wallet } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Landmark, PiggyBank, Plus, Repeat, Server, ShieldCheck, Zap, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Mono } from '@/components/mono'
 import { COMMITMENT_STATUSES, DATA_STATES, STATUSES, StatusBadge, type Status } from '@/components/status-badge'
@@ -132,9 +132,17 @@ function BentoSample() {
         <ul className="space-y-2">
           {(
             [
-              ['Server hosting', 'Due 12 Nov · suggestion waiting', '20.00', 'overdue', Server],
-              ['Home insurance', 'From October · planned 2026-11-25', '45.00', 'overdue', ShieldCheck],
-              ['Electricity', 'Due 22 Nov', '64.30', 'upcoming', Zap],
+              ['Server hosting', <>Due 12 Nov · suggestion waiting</>, '20.00', 'overdue', Server],
+              [
+                'Home insurance',
+                <>
+                  From October · planned <DateText value="2026-11-25" />
+                </>,
+                '45.00',
+                'overdue',
+                ShieldCheck,
+              ],
+              ['Electricity', <>Due 22 Nov</>, '64.30', 'upcoming', Zap],
             ] as const
           ).map(([name, sub, amount, status, icon]) => (
             <li key={name} className={`flex items-center gap-3 rounded-xl p-2.5 ${status === 'overdue' ? 'bg-status-overdue-bg' : 'bg-muted'}`}>
@@ -172,8 +180,8 @@ function ToastDemo() {
   const [paid, setPaid] = useState(false)
   return (
     <Card className="flex flex-wrap items-center gap-3 p-4">
-      <p className="min-w-0 flex-1 text-sm">
-        Rent, 2026-11-01: <StatusPill status={paid ? 'paid' : 'upcoming'} />
+      <p className="min-w-0 flex-1 basis-48 text-sm">
+        Rent, <DateText value="2026-11-01" />: <StatusPill status={paid ? 'paid' : 'upcoming'} />
       </p>
       <Button
         disabled={paid}
@@ -202,7 +210,7 @@ export function DesignPage() {
         description={
           <>
             Spec v2, direction B (Bento): tokens, type and primitives in the active theme. Switch the theme in the header; every sample follows it.
-            See <Mono>docs/design-system.md</Mono>. Demo data only.
+            See <Mono className="whitespace-nowrap">docs/design-system.md</Mono>. Demo data only.
           </>
         }
       />
@@ -240,7 +248,7 @@ export function DesignPage() {
             <Money amount="250.00" currency="EUR" signed direction />
           </span>
           <span className="text-sm">
-            Inline: you paid <Money amount="1200.00" currency="EUR" size="inline" /> on 2026-11-01.
+            Inline: you paid <Money amount="1200.00" currency="EUR" size="inline" /> on <DateText value="2026-11-01" />.
           </span>
         </Card>
       </Entry>
@@ -320,24 +328,30 @@ export function DesignPage() {
         </div>
       </Entry>
 
-      <Entry id="stat-tile" title="StatTile" note="Hero and small. The tone colours the icon box or the 8 px dot only, never the figure. No percentage chips: a comparison is the server's previous-period figure.">
+      <Entry id="stat-tile" title="StatTile" note="Hero and small. The tone colours the icon box or the 8 px dot only, never the figure; a status tone takes the status icon. No percentage chips: a comparison is the server's previous-period figure.">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {TONES.map(([tone, name]) => (
             <StatTile
               key={tone}
               level={3}
               tone={tone}
-              icon={tone === 'overdue' || tone === 'stale' || tone === 'error' ? TriangleAlert : PiggyBank}
+              // Status tones take their icon from the status map (Overdue a triangle, Stale History, Error OctagonX).
+              icon={tone === 'primary' || tone === 'neutral' ? PiggyBank : undefined}
               label={name + ' tone'}
               value={<Money amount="14590.55" currency="EUR" size="tile" />}
               sub="2 savings accounts"
             />
           ))}
-          <StatTile level={3} dot tone="overdue" label="Overdue" value={<Money amount="65.00" currency="EUR" size="stat" />} sub="2 · since 2026-10-15" />
+          <StatTile level={3} dot tone="overdue" label="Overdue" value={<Money amount="65.00" currency="EUR" size="stat" />} sub={
+              <>
+                2 · since <DateText value="2026-10-15" />
+              </>
+            }
+          />
         </div>
       </Entry>
 
-      <Entry id="page-header" title="PageHeader" note="Title (26 px, 22 px on phones), one quiet sub-line, actions on the right. Shown here as h2; on a page it is the h1.">
+      <Entry id="page-header" title="PageHeader" note="Title (26 px, 22 px on phones), one quiet sub-line, actions on the right; below lg the actions take their own row, 44 px tall. Shown here as h2; on a page it is the h1.">
         <Card className="p-5">
           <PageHeader
             level={2}
