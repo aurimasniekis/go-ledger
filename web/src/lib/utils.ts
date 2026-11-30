@@ -5,7 +5,7 @@ import { extendTailwindMerge } from 'tailwind-merge'
 // colour and drops it when a text colour such as text-muted-foreground follows.
 const twMerge = extendTailwindMerge({
   extend: {
-    theme: { text: ['display', 'figure', 'figure-sm', 'page', 'page-sm', 'heading', 'small', 'label'] },
+    theme: { text: ['hero', 'hero-sm', 'tile', 'tile-sm', 'stat', 'page', 'page-sm', 'heading', 'small', 'label'] },
   },
 })
 

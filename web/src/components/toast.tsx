@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
 import { Toast as T } from 'radix-ui'
-import { CircleCheck, OctagonX, Undo2, X } from 'lucide-react'
+import { CircleCheck, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export interface ToastInput {
@@ -14,7 +14,12 @@ export interface ToastInput {
    * to the notifications). The reversal goes through the same audited path as any other change.
    */
   undo?: () => void | Promise<void>
-  /** Milliseconds before it closes; paused while hovered or focused. Default 8 s with Undo, 5 s without. */
+  /**
+   * For a failed save: tries again. A toast with Retry stays until it is dismissed (spec v2 2.4), so the failure cannot
+   * time out unseen. Keep the failure on the page as well where the user has to act.
+   */
+  retry?: () => void | Promise<void>
+  /** Milliseconds before it closes; paused while hovered or focused. Default 8 s with Undo, 5 s without, never with Retry. */
   duration?: number
   /**
    * For screen readers, another way to undo when the toast is out of reach (Radix announces it with the toast).
@@ -69,15 +74,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   )
 }
 
+const ACTION =
+  'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold text-link hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60'
+
 function ToastView({ item, onOpenChange }: { item: Item; onOpenChange: (open: boolean) => void }) {
   const error = item.tone === 'error'
   const Icon = error ? OctagonX : CircleCheck
-  const [undoing, setUndoing] = useState(false)
+  const [busy, setBusy] = useState(false)
   return (
     <T.Root
       open={item.open}
       onOpenChange={onOpenChange}
-      duration={item.duration ?? (item.undo ? 8000 : 5000)}
+      duration={item.retry ? Infinity : (item.duration ?? (item.undo ? 8000 : 5000))}
       type={error ? 'foreground' : 'background'}
       className={cn(
         'flex items-start gap-3 rounded-xl border border-border bg-surface-raised p-3 text-foreground shadow-card',
@@ -93,26 +101,48 @@ function ToastView({ item, onOpenChange }: { item: Item; onOpenChange: (open: bo
         </T.Title>
         {item.description && <T.Description className="mt-0.5 text-small text-muted-foreground">{item.description}</T.Description>}
       </div>
+      {item.retry && (
+        <T.Action altText="Press F8 to move to the notifications, then choose Retry." asChild>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async (e) => {
+              e.preventDefault()
+              setBusy(true)
+              try {
+                await item.retry?.()
+                onOpenChange(false)
+              } finally {
+                setBusy(false)
+              }
+            }}
+            className={ACTION}
+          >
+            <RotateCw aria-hidden className="size-4" />
+            {busy ? 'Retrying…' : 'Retry'}
+          </button>
+        </T.Action>
+      )}
       {item.undo && (
         <T.Action altText={item.undoHint ?? 'Press F8 to move to the notifications, then choose Undo.'} asChild>
           <button
             type="button"
-            disabled={undoing}
+            disabled={busy}
             onClick={async (e) => {
               // Keep the toast until the undo has run, so a failure can be reported next to it.
               e.preventDefault()
-              setUndoing(true)
+              setBusy(true)
               try {
                 await item.undo?.()
                 onOpenChange(false)
               } finally {
-                setUndoing(false)
+                setBusy(false)
               }
             }}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm font-semibold text-link hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60"
+            className={ACTION}
           >
             <Undo2 aria-hidden className="size-4" />
-            {undoing ? 'Undoing…' : 'Undo'}
+            {busy ? 'Undoing…' : 'Undo'}
           </button>
         </T.Action>
       )}

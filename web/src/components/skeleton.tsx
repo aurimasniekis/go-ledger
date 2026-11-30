@@ -6,5 +6,5 @@ import { cn } from '@/lib/utils'
  * when the user has not asked for reduced motion.
  */
 export function Skeleton({ className }: { className?: string }) {
-  return <span aria-hidden data-skeleton className={cn('block rounded-md bg-chart-track motion-safe:animate-pulse', className)} />
+  return <span aria-hidden data-skeleton className={cn('block rounded-md bg-muted motion-safe:animate-pulse', className)} />
 }

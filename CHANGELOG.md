@@ -9,6 +9,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 ### Added
 
 - `GET /api/v1/attention` (and the MCP tool `get_attention`): exact counts of matches awaiting a decision, matches resting on a changed bank transaction, pending suggestions, open alerts, connections needing action, unmatched outgoing transactions and overdue per currency, each only for the grants the caller holds ([ADR-0087](docs/decisions/0087-attention-counts.md)).
+- **Web UI design foundation (direction B, Bento):** new light and dark tokens, Inter Variable (self-hosted, latin and latin-ext) with tabular figures, larger radii and a card shadow, and shared primitives (page header, cards, stat tiles, money, chips for status, corrections, suggestions and the two freshness clocks, relative time, progress split, sparkline and bars, caveat, key caps, skeleton, toast with Undo and Retry) shown on `/design`, now for signed-in users only ([ADR-0090](docs/decisions/0090-bento-design-foundation.md)). Screens pick up the colours and font; their redesign follows.
 - `needs_review` filter on `GET /payment-matches` and `direction` filter on `GET /transactions`; the Go client has `GetAttention` and the matching filter fields.
 
 ### Fixed

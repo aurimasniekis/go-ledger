@@ -1,0 +1,163 @@
+import type { ComponentType, ReactNode } from 'react'
+import { CircleCheck, Hand, History, Link2Off, OctagonX, PenLine, Sparkles, CircleHelp, Unplug } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { STATUSES, type Status } from '@/components/status-badge'
+import { RelativeTime } from '@/components/relative-time'
+import { DateText } from '@/components/formatted'
+import { formatAmount } from '@/lib/format'
+import { bankDateLagDays, BANK_DATE_LAG_DAYS, isFresh, type FetchState } from '@/lib/freshness'
+
+type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
+
+const PILL = 'inline-flex h-6 max-w-full items-center gap-1 rounded-full px-2 text-label font-semibold whitespace-nowrap'
+
+/** A neutral pill (h-6, fully rounded): a count, a filter value, "Own transfer". Optional icon before the words. */
+export function Chip({ icon: Icon, className, children }: { icon?: IconType; className?: string; children: ReactNode }) {
+  return (
+    <span className={cn(PILL, 'bg-muted text-muted-foreground', className)}>
+      {Icon && <Icon aria-hidden className="size-3" />}
+      {children}
+    </span>
+  )
+}
+
+const TINT: Record<string, string> = {
+  paid: 'bg-status-paid-bg text-status-paid',
+  upcoming: 'bg-status-upcoming-bg text-status-upcoming',
+  overdue: 'bg-status-overdue-bg text-status-overdue',
+  deferred: 'bg-status-deferred-bg text-status-deferred',
+  stale: 'bg-status-stale-bg text-status-stale',
+  error: 'bg-status-error-bg text-status-error',
+  none: 'bg-muted text-muted-foreground',
+}
+
+/**
+ * A commitment status or data state as B's tinted pill: the same icon and words as StatusBadge, on the status tint.
+ * Use it in cards and feeds; StatusBadge (bordered tiers) stays for dense tables. Never colour alone.
+ */
+export function StatusPill({ status, label, size = 'sm', className }: { status: Status; label?: string; size?: 'xs' | 'sm'; className?: string }) {
+  const { label: fallback, Icon, color } = STATUSES[status] as { label: string; Icon: IconType; color: string }
+  return (
+    <span data-status={status} className={cn(PILL, size === 'xs' && 'h-5 px-1.5', TINT[color], className)}>
+      <Icon aria-hidden className="size-3.5" />
+      {label ?? fallback}
+    </span>
+  )
+}
+
+/**
+ * A change you made (manual payment, override, category, purpose, transfer mark): dashed violet with a pen (set) or
+ * a hand (recorded by you). It sits beside the bank value, never in its place; `bankValue` goes in the tooltip.
+ */
+export function CorrectionChip({
+  children,
+  kind = 'set',
+  bankValue,
+  className,
+}: {
+  children: ReactNode
+  kind?: 'set' | 'recorded'
+  bankValue?: string
+  className?: string
+}) {
+  const Icon = kind === 'set' ? PenLine : Hand
+  return (
+    <span
+      title={bankValue ? `Set by you; the bank reported ${bankValue}` : undefined}
+      className={cn(PILL, 'border border-dashed border-manual bg-transparent text-manual', className)}
+    >
+      <Icon aria-hidden className="size-3" />
+      {children}
+      <span className="sr-only">{kind === 'set' ? ' (set by you)' : ' (recorded by you)'}</span>
+    </span>
+  )
+}
+
+/** A suggestion that is not a payment until you confirm it: dashed blue, Sparkles, phrased as a question. */
+export function SuggestionChip({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <span className={cn(PILL, 'border border-dashed border-status-upcoming bg-transparent text-status-upcoming', className)}>
+      <Sparkles aria-hidden className="size-3" />
+      Review: {children}?
+    </span>
+  )
+}
+
+const FETCH: Record<Exclude<FetchState, 'fresh'>, { label: string; Icon: IconType; tone: string }> = {
+  stale: { label: 'Stale', Icon: History, tone: TINT.stale! },
+  failed: { label: 'Refresh failed', Icon: OctagonX, tone: TINT.error! },
+  reconnect: { label: 'Reconnect needed', Icon: Link2Off, tone: TINT.error! },
+  disconnected: { label: 'Disconnected', Icon: Unplug, tone: TINT.error! },
+  never: { label: 'Not fetched yet', Icon: CircleHelp, tone: TINT.none! },
+}
+
+/**
+ * Our fetch state as a pill: "Fresh" (only when the bank date is also recent), "Stale · fetched 3 days ago", "Refresh
+ * failed", "Reconnect needed", "Disconnected" or "Not fetched yet". The bank's own date is never folded into it.
+ */
+export function FreshnessChip({ state, fetchedAt, bankDate, now }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number }) {
+  if (state === 'fresh') {
+    if (isFresh(state, fetchedAt, bankDate)) {
+      return (
+        <span className={cn(PILL, TINT.paid)}>
+          <CircleCheck aria-hidden className="size-3.5" />
+          Fresh
+        </span>
+      )
+    }
+    return (
+      <span className={cn(PILL, TINT.stale)}>
+        <History aria-hidden className="size-3.5" />
+        Old bank date
+      </span>
+    )
+  }
+  const f = FETCH[state]
+  return (
+    <span className={cn(PILL, f.tone)}>
+      <f.Icon aria-hidden className="size-3.5" />
+      {f.label}
+      {state === 'stale' && fetchedAt && (
+        <>
+          {' · fetched '}
+          <RelativeTime value={fetchedAt} now={now} />
+        </>
+      )}
+    </span>
+  )
+}
+
+/**
+ * The two clocks as one quiet line (spec v2 3.3): "fetched 18 h ago · bank date 2026-11-17 · ✓ Fresh", or, when the
+ * bank date is more than three days behind the fetch, "fetched 12 min ago · bank date 2020-07-07 · 1 607 days old"
+ * with no "Fresh". A non-fresh fetch shows its state in words instead.
+ */
+export function FreshnessLine({ state, fetchedAt, bankDate, now, className }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number; className?: string }) {
+  const lag = fetchedAt && bankDate ? bankDateLagDays(fetchedAt, bankDate) : 0
+  const parts: ReactNode[] = []
+  if (fetchedAt) parts.push(<span key="f" className="whitespace-nowrap">fetched <RelativeTime value={fetchedAt} now={now} /></span>)
+  if (bankDate) parts.push(<span key="b" className="whitespace-nowrap">bank date <DateText value={bankDate} /></span>)
+  if (isFresh(state, fetchedAt, bankDate)) {
+    parts.push(
+      <span key="s" className="whitespace-nowrap text-status-paid">
+        <CircleCheck aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
+        Fresh
+      </span>,
+    )
+  } else if (state === 'fresh' && lag > BANK_DATE_LAG_DAYS) {
+    parts.push(<span key="s">{formatAmount(String(lag))} days old</span>)
+  } else if (state !== 'fresh') {
+    const f = FETCH[state]
+    parts.push(
+      <span key="s" className={cn('whitespace-nowrap', state === 'never' ? '' : state === 'stale' ? 'text-status-stale' : 'text-status-error')}>
+        <f.Icon aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
+        {f.label}
+      </span>,
+    )
+  }
+  return (
+    <span className={className}>
+      {parts.flatMap((p, i) => (i ? [<span key={'d' + i} aria-hidden>{' · '}</span>, p] : [p]))}
+    </span>
+  )
+}

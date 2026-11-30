@@ -1,6 +1,6 @@
 # Ledger design system
 
-Semantic tokens and shared primitives for the web UI ([ADR-0014](decisions/0014-design-tokens-and-theme-system.md), [ADR-0088](decisions/0088-bento-design-foundation.md)). The source of truth is `web/src/index.css`; the `/design` route renders every token and primitive in the active theme, with demo data only.
+Semantic tokens and shared primitives for the web UI ([ADR-0014](decisions/0014-design-tokens-and-theme-system.md), [ADR-0090](decisions/0090-bento-design-foundation.md)). The source of truth is `web/src/index.css`; the `/design` route renders every token and primitive in the active theme, with demo data only.
 
 ## Direction
 
@@ -23,7 +23,7 @@ Three choices: **System** (follows the OS), **Light**, **Dark**. The choice is c
 | Provenance | `manual`, `manual-bg` | "changed or recorded by you", always with a pen or hand icon and words |
 | Status | `status-paid`, `-upcoming`, `-overdue`, `-deferred`, `-stale`, `-error`, each with a `-bg` tint | commitment and data state |
 | Warning | `warning`, `warning-bg` | caution notes on security and account screens (two-factor required, root tokens, show-once secrets); not a status |
-| Radius | `rounded-sm` 4px badges, `rounded-md` 6px controls, `rounded-lg` 8px icon tiles, `rounded-xl` 12px inner tiles and pills, `rounded-card` (= `rounded-2xl`) 16px cards | `rounded-full` for dots, chips and avatars |
+| Radius | `rounded-md` 6px small badges, `rounded-xl` 12px wells, list rows, icon boxes and controls (buttons, inputs), `rounded-card` (= `rounded-2xl`) 16px cards; `rounded-sm` 4px and `rounded-lg` 8px remain for older markup | `rounded-full` for dots, chips, pills and avatars |
 | Elevation | `shadow-card` (cards), `shadow-sm`, `shadow-md` | the card shadow is soft; nothing else floats |
 | Type | `font-sans` (Inter Variable), `font-mono` | `<Mono>` for IDs, codes, references |
 
@@ -33,36 +33,47 @@ Inter Variable is self-hosted from `@fontsource-variable/inter` (SIL OFL 1.1, li
 
 | Role | Utility | Size / line |
 | --- | --- | --- |
-| Hero money | `text-display` | 44 / 1.1, 600 |
-| Tile money | `text-figure` | 30 / 1.1, 600 |
-| Secondary money | `text-figure-sm` | 22 / 1.15, 600 |
+| Hero money (Balance) | `text-hero-sm lg:text-hero` | 40/48 on phones, 44/48 from lg, 600 |
+| Tile money | `text-tile-sm lg:text-tile` | 22/28 on phones, 30/36 from lg, 600 |
+| Inline stat money | `text-stat` | 20 / 28, 600 |
 | Page title | `text-page-sm lg:text-page` | 22/28 on phones, 26/32 from lg, 600 |
 | Card title | `text-heading` | 15 / 20, 600 |
 | Body, table cells | `text-sm` | 14 / 20 |
 | Secondary text | `text-small` | 13 / 18 |
-| Caption, timestamps | `text-xs` | 12 / 16 |
-| Label | `text-label` | 11 / 16 |
+| Sub-line, meta, timestamps | `text-xs` | 12 / 16 |
+| Group label, table header, pill | `text-label` | 11 / 16 |
 
 `cn()` (`lib/utils.ts`) knows these names; without that, tailwind-merge reads `text-small` as a colour and drops it next to `text-muted-foreground`.
 
-## Primitives (S0)
+## Primitives (S0, spec v2 2.4)
 
 Each has an entry on `/design`. Screens adopt them in later slices.
 
 | Primitive | File | Use |
 | --- | --- | --- |
 | `PageHeader` | `components/page-header.tsx` | the page's h1, one sub-line, actions on the right |
-| `Card`, `Section`, `IconTile`, `CardLink` | `components/card.tsx` | the 16px surface; a named region with heading, optional icon and count, and a "View all" slot |
-| `StatTile`, `DeltaChip` | `components/stat-tile.tsx` | hero (balance) and small (figure) tiles; the tone colours the icon tile only; the change chip is neutral |
-| `Money` | `components/money.tsx` | sizes hero, figure, figure-sm, row, inline; exact decimal text, NNBSP grouping, ISO code after; `signed` adds "+"; `direction` tints incoming amounts (transaction lists only); spoken with the currency name |
-| `RelativeTime` | `components/relative-time.tsx`, `lib/relative-time.ts` | our fetch clock as "12 min ago", one shared 30 s timer, exact UTC instant as tooltip and in speech; the bank date stays a separate `DateText` |
+| `Card`, `Section`, `IconBox`, `CardLink` | `components/card.tsx` | the 16px surface; a named region with heading, optional icon box (32/36px, radius 12) and count, and a "View all ›" link |
+| `StatTile` | `components/stat-tile.tsx` | hero (Balance) and small tiles: label with caption, an icon box or an 8px status dot, the figure, a sub-line, a footer. The tone colours the box or dot only. **No client-computed change chips**: a comparison is the server's previous-period figure as text ("1-18 Oct: 3 342.00 EUR") |
+| `Money` | `components/money.tsx` | sizes hero, tile, stat, row, inline; exact decimal text, NNBSP grouping, ISO code after at about 0.4x in muted; `signed` adds "+"; `direction` tints incoming amounts (transaction lists only); spoken with the currency name |
+| `Chip`, `StatusPill` | `components/chips.tsx` | h-6 pills; StatusPill is a status on its tint with the status icon and words (cards and feeds; `StatusBadge` stays for dense tables) |
+| `CorrectionChip`, `SuggestionChip` | `components/chips.tsx` | your change: dashed `manual` violet, pen or hand, sr-only "(set by you)", the bank value in the tooltip; a suggestion: dashed upcoming blue, Sparkles, "Review: …?" |
+| `FreshnessChip`, `FreshnessLine` | `components/chips.tsx`, `lib/freshness.ts` | the two clocks (below) |
+| `RelativeTime` | `components/relative-time.tsx`, `lib/relative-time.ts` | our fetch clock as "12 min ago", one shared 30 s timer, exact UTC instant as tooltip and in speech |
 | `ProgressSplit` | `components/progress-split.tsx` | paid / overdue / upcoming for one currency; geometry only from `Number`, values in the image name and a legend; non-zero parts at least 2px |
+| `Spark`, `Bars` | `components/charts.tsx` | hand-drawn SVG and bars, `aria-hidden`; numbers for geometry only, the values beside them as text |
+| `Caveat` | `components/caveat.tsx` | the exact caveat sentence with its Info icon; `short` for next to the Balance |
+| `Kbd` | `components/kbd.tsx` | 20px key caps for shortcut hints |
 | `EmptyState` | `components/state-panels.tsx` | centred icon well, title, one line, one action; `bare` inside a Section |
-| `Skeleton` | `components/skeleton.tsx` | decorative loading shapes, paired with a status text; pulse only without reduced motion |
-| `Toast`, `useToast` | `components/toast.tsx` | outcome of an action, with Undo when reversible; Radix Toast (polite, assertive for failures, pauses on hover and focus, F8); mounted in `AppShell` |
+| `Skeleton` | `components/skeleton.tsx` | decorative `bg-muted` loading shapes, paired with a status text; pulse only without reduced motion |
+| `Toast`, `useToast` | `components/toast.tsx` | outcome of an action, with Undo when reversible; a failed save (`retry`) stays until dismissed and offers Retry; Radix Toast (polite, assertive for failures, pauses on hover and focus, F8); mounted in `AppShell` |
 
+Placement of the other spec v2 2.4 components (C-UI-S0): `Rail`, `TabBar`, `MoreSheet`, `TopBar` and `FreshnessPill` in S2b (shell); `AttentionStrip` in S1a (Home); `PurposeControl` in S4 (accounts); `DataTable`, `DetailPanel`, `Sheet`, `SegmentedControl` and `FilterPills` in the first slice that uses them. Each slice adds its components to `/design`.
 
-Use them as Tailwind utilities: `bg-surface text-foreground border-border-control`. The Tailwind default palette, shadows and radii are cleared (`--color-*: initial`), so `bg-red-500` or `bg-white` generate nothing.
+`/design` is for signed-in users only and has no navigation link; it shows demo components and no user data.
+
+## Freshness: two clocks
+
+Our fetch (when Ledger last asked the bank) and the bank's own date for a figure are always worded apart: "fetched 18 h ago · bank date 2026-11-17 · ✓ Fresh". **Fresh** appears only when the fetch is fresh and the bank date is at most three days behind the fetch; otherwise the age is named ("bank date 2020-07-07 · 2 325 days old") and the pill says "Old bank date". The lag compares UTC calendar dates until the reporting time zone is decided (`lib/freshness.ts`). A non-fresh fetch says its state in words: Stale (with the fetch age), Refresh failed, Reconnect needed, Disconnected, Not fetched yet.
 
 ## Status is never colour alone
 
@@ -135,7 +146,7 @@ Three layers: the cleared Tailwind palette; an ESLint `no-restricted-syntax` rul
 
 ## Where B was adjusted
 
-The B prototype's values are used as given except where they fail the rules above: dark `status-upcoming` is `#8090f8` (B used its primary, `#8fb4ff`), dark `status-deferred` is `#a9b6c9` (too close to the focus ring), and light `chart-2` is `#278a7d` (3:1). `StatusBadge` keeps its bordered tiers rather than B's borderless pills; the minus sign stays as the server sends it (U+2212 is a separate change).
+The accessibility and distinctness checks win over the mock values (control decision C-UI-S0); the product-designer's visual check confirms these values or picks others that still pass. Spec v2 2.1 (B's values) is used as given except where they fail the rules above: dark `status-upcoming` is `#8090f8` (B used its primary, `#8fb4ff`), dark `status-deferred` is `#a9b6c9` (too close to the focus ring), and light `chart-2` is `#278a7d` (3:1). `StatusBadge` keeps its bordered tiers for dense tables, with `StatusPill` as B's tinted pill; the minus sign stays as the server sends it (U+2212 is a separate change).
 
 ## Open
 

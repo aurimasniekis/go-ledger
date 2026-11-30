@@ -1,13 +1,14 @@
 import { cn } from '@/lib/utils'
 import { currencyName, formatAmount, GROUP_SEPARATOR } from '@/lib/format'
 
-export type MoneySize = 'hero' | 'figure' | 'figure-sm' | 'row' | 'inline'
+export type MoneySize = 'hero' | 'tile' | 'stat' | 'row' | 'inline'
 
-// Number and currency-code sizes per use (B): the code is smaller, lighter and muted, after a narrow no-break space.
+// Number and currency-code sizes per use (spec v2 2.2): the code is about 0.4x the number, medium weight and muted,
+// after a narrow no-break space. Hero 40 px on phones and 44 px from lg; tile 22 px on phones and 30 px from lg.
 const SIZE: Record<MoneySize, { value: string; code: string }> = {
-  hero: { value: 'text-display font-semibold tracking-tight', code: 'text-lg font-medium' },
-  figure: { value: 'text-figure font-semibold tracking-tight', code: 'text-small font-medium' },
-  'figure-sm': { value: 'text-figure-sm font-semibold tracking-tight', code: 'text-label font-medium' },
+  hero: { value: 'text-hero-sm lg:text-hero font-semibold tracking-tight', code: 'text-base lg:text-lg font-medium' },
+  tile: { value: 'text-tile-sm lg:text-tile font-semibold tracking-tight', code: 'text-label lg:text-xs font-medium' },
+  stat: { value: 'text-stat font-semibold tracking-tight', code: 'text-label font-medium' },
   row: { value: 'font-semibold', code: 'text-label font-medium' },
   inline: { value: '', code: '' },
 }
@@ -16,7 +17,7 @@ const SIZE: Record<MoneySize, { value: string; code: string }> = {
  * A money amount in one currency, with tabular figures. The server's exact decimal string is grouped as text and
  * never parsed into a number. The sighted text is "17 473.56 EUR"; the spoken text is "17 473.56 Euro".
  *
- * - `size`: hero (balance card), figure (tiles), figure-sm (secondary figures), row (lists), inline (in a sentence).
+ * - `size`: hero (the Balance), tile (stat tiles), stat (inline stats such as Paid / Upcoming), row (lists), inline (in a sentence).
  * - `signed`: show "+" before a positive amount (money in). A negative amount keeps the sign the server sent.
  * - `direction`: tint incoming amounts in the paid colour, for transaction lists only. Outgoing amounts are never
  *   coloured as an error: money direction is not good or bad.

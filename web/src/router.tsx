@@ -78,10 +78,10 @@ const signInRoute = createRoute({
     return <SignInPage redirect={s.redirect} oidcError={s.oidc_error} recoveryError={s.recovery_error} notice={s.notice} />
   },
 })
-const designRoute = createRoute({ getParentRoute: () => rootRoute, path: '/design', component: DesignPage })
-
 // Everything below needs a session.
 const appRoute = createRoute({ getParentRoute: () => rootRoute, id: 'app', component: RequireSession })
+// The design-system gallery: demo components only, no user data, no navigation link; signed-in users only (C-UI-S0).
+const designRoute = createRoute({ getParentRoute: () => appRoute, path: '/design', component: DesignPage })
 const child = <P extends string>(path: P, component: () => React.JSX.Element) =>
   createRoute({ getParentRoute: () => appRoute, path, component })
 
@@ -211,9 +211,9 @@ const ruleEditRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   signInRoute,
-  designRoute,
   appRoute.addChildren([
     indexRoute,
+    designRoute,
     monthRoute,
     child('/matches', MatchesPage),
     child('/suggestions', SuggestionsPage),

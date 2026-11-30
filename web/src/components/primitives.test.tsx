@@ -11,11 +11,25 @@ import { PageHeader } from '@/components/page-header'
 import { Skeleton } from '@/components/skeleton'
 import { ToastProvider, useToast } from '@/components/toast'
 import { relativeTime, relativeTimeSpoken } from '@/lib/relative-time'
+import { bankDateLagDays, isFresh } from '@/lib/freshness'
+import { CorrectionChip, FreshnessChip, FreshnessLine, StatusPill, SuggestionChip } from '@/components/chips'
+import { CAVEAT, Caveat } from '@/components/caveat'
 import { cn } from '@/lib/utils'
 
 const NNBSP = String.fromCharCode(0x202f)
 
 describe('Money', () => {
+  // Spec v2 S0 done-when: tabular figures, and the decimal text is shown as sent, never parsed.
+  it.each([
+    ['-0.10', '-0.10'],
+    ['1234567.891', '1' + NNBSP + '234' + NNBSP + '567.891'],
+    ['0.00', '0.00'],
+    ['12345678901234567890.12', '12' + NNBSP + '345' + NNBSP + '678' + NNBSP + '901' + NNBSP + '234' + NNBSP + '567' + NNBSP + '890.12'],
+  ])('shows %s exactly as %s, in tabular figures', (amount, shown) => {
+    const { container } = render(<Money amount={amount} currency="EUR" />)
+    expect(container.querySelector('[data-amount]')!.textContent).toBe(shown + NNBSP + 'EUR')
+    expect(container.firstElementChild).toHaveClass('tabular-nums')
+  })
   it('groups the exact decimal text and keeps the code after it', () => {
     const { container } = render(<Money amount="17473.56" currency="EUR" size="hero" />)
     expect(container.querySelector('[data-amount="visual"]')).toHaveTextContent('17' + NNBSP + '473.56' + NNBSP + 'EUR', { normalizeWhitespace: false })
@@ -40,10 +54,11 @@ describe('Money', () => {
     expect(b.firstElementChild).not.toHaveClass('text-status-paid')
   })
   it('keeps the small code size next to a muted colour (named sizes survive class merging)', () => {
-    const { container } = render(<Money amount="3412.00" currency="EUR" size="figure" />)
+    const { container } = render(<Money amount="969.99" currency="EUR" size="stat" />)
     const code = container.querySelector('[data-amount] > span')!
-    expect(code).toHaveClass('text-small')
+    expect(code).toHaveClass('text-label')
     expect(code).toHaveClass('text-muted-foreground')
+    expect(container.firstElementChild).toHaveClass('text-stat')
     expect(cn('text-label', 'text-muted-foreground')).toBe('text-label text-muted-foreground')
     expect(cn('text-small', 'text-label')).toBe('text-label')
   })
@@ -100,9 +115,11 @@ describe('ProgressSplit', () => {
 
 describe('StatTile, Section and PageHeader', () => {
   it('a tile is a region named by its label, and the tone never colours the figure', () => {
-    render(<StatTile label="Bank balances" icon={Landmark} tone="overdue" value={<Money amount="1.00" currency="EUR" size="figure" />} delta={{ direction: 'down', value: '8.4%', detail: 'vs same point last month' }} />)
-    const region = screen.getByRole('region', { name: 'Bank balances' })
-    expect(region).toHaveTextContent('down 8.4%')
+    render(<StatTile label="Money in" caption="Nov so far" icon={Landmark} tone="overdue" value={<Money amount="1.00" currency="EUR" size="tile" />} sub="1-18 Oct: 3 342.00 EUR" />)
+    const region = screen.getByRole('region', { name: 'Money in' })
+    expect(region).toHaveTextContent('Nov so far')
+    expect(region).toHaveTextContent('1-18 Oct: 3 342.00 EUR')
+    expect(region).not.toHaveTextContent('%')
     expect(region.querySelector('[data-amount]')!.parentElement!.className).not.toMatch(/status-overdue/)
   })
   it('a section is named by its heading at the requested level', () => {
@@ -169,5 +186,99 @@ describe('Toast', () => {
     render(<Trigger />)
     await userEvent.click(screen.getByRole('button', { name: 'Do it' }))
     expect(screen.queryByText('Marked Rent as paid')).not.toBeInTheDocument()
+  })
+})
+
+describe('freshness: two clocks', () => {
+  const now = Date.parse('2026-11-18T09:00:00Z')
+  const fetched = (h: number) => new Date(now - h * 3_600_000).toISOString()
+  it('counts the bank-date lag in whole UTC days and never below zero', () => {
+    expect(bankDateLagDays('2026-11-18T09:00:00Z', '2026-11-17')).toBe(1)
+    expect(bankDateLagDays('2026-11-18T00:30:00Z', '2026-11-18')).toBe(0)
+    expect(bankDateLagDays('2026-11-18T09:00:00Z', '2026-11-20')).toBe(0)
+    expect(bankDateLagDays('2026-11-18T09:00:00Z', '2026-10-19')).toBe(30)
+  })
+  it('says Fresh only when the fetch is fresh and the bank date is within 3 days', () => {
+    // fetched(18) is 2026-11-17 15:00 UTC: three days after 2026-11-14 is still fresh, four is not.
+    expect(isFresh('fresh', fetched(18), '2026-11-14')).toBe(true)
+    expect(isFresh('fresh', fetched(18), '2026-11-13')).toBe(false)
+    expect(isFresh('stale', fetched(18), '2026-11-17')).toBe(false)
+  })
+  it('a fresh fetch of a 30-day-old bank date shows its age and no "Fresh"', () => {
+    const { container } = render(<FreshnessLine state="fresh" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
+    expect(container).toHaveTextContent('bank date 2026-10-19')
+    expect(container).toHaveTextContent('30 days old')
+    expect(container).not.toHaveTextContent('Fresh')
+    render(<FreshnessChip state="fresh" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
+    expect(screen.queryByText('Fresh')).not.toBeInTheDocument()
+  })
+  it('words both clocks separately when fresh', () => {
+    const { container } = render(<FreshnessLine state="fresh" fetchedAt={fetched(18)} bankDate="2026-11-17" now={now} />)
+    expect(container).toHaveTextContent(/fetched 18 h ago.*bank date 2026-11-17.*Fresh/)
+  })
+  it.each([
+    ['stale', 'Stale'],
+    ['failed', 'Refresh failed'],
+    ['reconnect', 'Reconnect needed'],
+    ['disconnected', 'Disconnected'],
+    ['never', 'Not fetched yet'],
+  ] as const)('a %s fetch says %s, never Fresh', (state, words) => {
+    const { container } = render(<FreshnessChip state={state} fetchedAt={fetched(72)} now={now} />)
+    expect(container).toHaveTextContent(words)
+    expect(container).not.toHaveTextContent('Fresh')
+  })
+})
+
+describe('chips', () => {
+  it('a correction says it was set by you and keeps the bank value in the tooltip', () => {
+    const { container } = render(<CorrectionChip bankValue="Software">Health</CorrectionChip>)
+    expect(container).toHaveTextContent('Health (set by you)')
+    expect(container.firstElementChild).toHaveAttribute('title', 'Set by you; the bank reported Software')
+    expect(container.firstElementChild!.className).toMatch(/border-dashed/)
+  })
+  it('a suggestion is a question, dashed', () => {
+    const { container } = render(<SuggestionChip>Server hosting</SuggestionChip>)
+    expect(container).toHaveTextContent('Review: Server hosting?')
+    expect(container.firstElementChild!.className).toMatch(/border-dashed/)
+  })
+  it('a status pill carries the status words, not colour alone', () => {
+    render(<StatusPill status="overdue" />)
+    expect(screen.getByText('Overdue')).toBeInTheDocument()
+  })
+  it('the caveat is the exact sentence', () => {
+    render(<Caveat />)
+    expect(screen.getByText(CAVEAT)).toBeInTheDocument()
+    expect(CAVEAT).toBe('Recorded commitments only. Not a forecast, and not money that is safe to spend.')
+  })
+})
+
+describe('Toast failure', () => {
+  beforeAll(() => {
+    const p = Element.prototype as unknown as Record<string, unknown>
+    p.hasPointerCapture ??= () => false
+    p.setPointerCapture ??= () => {}
+    p.releasePointerCapture ??= () => {}
+  })
+  function Fail({ retry }: { retry: () => void }) {
+    const toast = useToast()
+    return <button onClick={() => toast({ title: 'Could not save', tone: 'error', retry })}>Fail</button>
+  }
+  it('a failed save offers Retry and stays until it is dismissed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const retry = vi.fn()
+    render(
+      <ToastProvider>
+        <Fail retry={retry} />
+      </ToastProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Fail' }))
+    expect(await screen.findByText('Could not save')).toBeInTheDocument()
+    await act(async () => {
+      vi.advanceTimersByTime(60_000)
+    })
+    expect(screen.getByText('Could not save')).toBeInTheDocument()
+    vi.useRealTimers()
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalledOnce()
   })
 })

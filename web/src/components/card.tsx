@@ -1,4 +1,5 @@
 import { useId, type ComponentProps, type ComponentType, type ReactNode } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /** The B card: a white (navy in dark) surface with a 16 px radius, a hairline border and a soft shadow. */
@@ -12,10 +13,13 @@ export function Card({ className, children, ...rest }: ComponentProps<'div'>) {
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
 
-/** A small rounded square holding a 16 px icon, as in front of B's card and tile titles. Decorative. */
-export function IconTile({ icon: Icon, className }: { icon: IconType; className?: string }) {
+/** A rounded box (32 or 36 px, radius 12) holding a 16 px icon, in front of card and tile titles and list rows. Decorative. */
+export function IconBox({ icon: Icon, size = 'sm', className }: { icon: IconType; size?: 'sm' | 'md'; className?: string }) {
   return (
-    <span aria-hidden className={cn('grid size-8 shrink-0 place-items-center rounded-lg bg-secondary text-secondary-foreground', className)}>
+    <span
+      aria-hidden
+      className={cn('grid shrink-0 place-items-center rounded-xl bg-secondary text-secondary-foreground', size === 'sm' ? 'size-8' : 'size-9', className)}
+    >
       <Icon aria-hidden className="size-4" />
     </span>
   )
@@ -52,7 +56,7 @@ export function Section({
   return (
     <section aria-labelledby={id} className={cn('min-w-0 rounded-card border border-border bg-surface shadow-card', !flush && 'p-4 sm:p-5', className)}>
       <div className={cn('mb-3 flex items-center gap-2', flush && 'px-4 pt-4 sm:px-5 sm:pt-5')}>
-        {icon && <IconTile icon={icon} />}
+        {icon && <IconBox icon={icon} />}
         <H id={id} className="text-heading font-semibold">
           {title}
           {count !== undefined && (
@@ -69,9 +73,14 @@ export function Section({
   )
 }
 
-/** The quiet text link in a card header ("View all", "Accounts"); for a router Link, use `cardLinkClass`. */
+/** The quiet text link in a card header ("View all ›", "Accounts ›"); for a router Link, use `cardLinkClass` and add the chevron. */
 export const cardLinkClass =
-  'rounded-sm font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
-export function CardLink({ className, ...rest }: ComponentProps<'a'>) {
-  return <a className={cn(cardLinkClass, className)} {...rest} />
+  'inline-flex items-center gap-0.5 rounded-sm font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+export function CardLink({ className, children, ...rest }: ComponentProps<'a'>) {
+  return (
+    <a className={cn(cardLinkClass, className)} {...rest}>
+      {children}
+      <ChevronRight aria-hidden className="size-3.5" />
+    </a>
+  )
 }

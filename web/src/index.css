@@ -251,13 +251,17 @@
   --shadow-card: var(--elevation-card);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
-  /* Type scale (B). Amounts add tabular-nums; see Money. */
-  --text-display: 44px;
-  --text-display--line-height: 1.1;
-  --text-figure: 30px;
-  --text-figure--line-height: 1.1;
-  --text-figure-sm: 22px;
-  --text-figure-sm--line-height: 1.15;
+  /* Type scale (spec v2 2.2). Amounts add tabular-nums; see Money. */
+  --text-hero: 44px;
+  --text-hero--line-height: 48px;
+  --text-hero-sm: 40px;
+  --text-hero-sm--line-height: 48px;
+  --text-tile: 30px;
+  --text-tile--line-height: 36px;
+  --text-tile-sm: 22px;
+  --text-tile-sm--line-height: 28px;
+  --text-stat: 20px;
+  --text-stat--line-height: 28px;
   --text-page: 26px;
   --text-page--line-height: 32px;
   --text-page-sm: 22px;

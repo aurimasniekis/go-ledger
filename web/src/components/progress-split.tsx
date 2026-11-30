@@ -53,8 +53,8 @@ export function ProgressSplit({
                 <span aria-hidden className={cn('size-2 shrink-0 rounded-full', p.dot)} />
                 {p.label}
               </dt>
-              <dd className="mt-0.5 text-[17px] leading-6">
-                <Money amount={p.amount} currency={currency} size="row" />
+              <dd className="mt-0.5">
+                <Money amount={p.amount} currency={currency} size="stat" />
               </dd>
             </div>
           ))}

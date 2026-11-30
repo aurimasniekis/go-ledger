@@ -1,12 +1,11 @@
 import { useId, type ComponentType, type ReactNode } from 'react'
-import { ArrowDown, ArrowRight, ArrowUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { IconTile } from '@/components/card'
+import { IconBox } from '@/components/card'
 
 export type Tone = 'neutral' | 'primary' | 'paid' | 'upcoming' | 'overdue' | 'stale' | 'error'
 
-// The tone colours only the icon tile, never the number (spec 2.4): a figure is not good or bad by colour.
-const TONE: Record<Tone, string> = {
+// The tone colours only the icon box or the dot, never the number (spec v2 2.4): a figure is not good or bad by colour.
+const TONE_BOX: Record<Tone, string> = {
   neutral: 'bg-muted text-foreground',
   primary: 'bg-secondary text-secondary-foreground',
   paid: 'bg-status-paid-bg text-status-paid',
@@ -15,50 +14,36 @@ const TONE: Record<Tone, string> = {
   stale: 'bg-status-stale-bg text-status-stale',
   error: 'bg-status-error-bg text-status-error',
 }
+const TONE_DOT: Record<Tone, string> = {
+  neutral: 'bg-muted-foreground',
+  primary: 'bg-primary',
+  paid: 'bg-status-paid',
+  upcoming: 'bg-chart-1',
+  overdue: 'bg-status-overdue',
+  stale: 'bg-status-stale',
+  error: 'bg-status-error',
+}
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
 
-export interface Delta {
-  /** Which way the figure moved. Shown with an arrow in neutral colours: more money out is not an error. */
-  direction: 'up' | 'down' | 'flat'
-  /** The change, as text from the server or a decimal helper ("+2.1%", "+70.00 EUR"). */
-  value: string
-  /** What it is compared with ("vs same point last month"). */
-  detail?: ReactNode
-}
-
-const ARROW = { up: ArrowUp, down: ArrowDown, flat: ArrowRight }
-const SPOKEN = { up: 'up', down: 'down', flat: 'unchanged' }
-
-/** The change chip under a tile figure: an arrow and the value on a neutral pill, then the comparison in muted text. */
-export function DeltaChip({ delta }: { delta: Delta }) {
-  const Arrow = ARROW[delta.direction]
-  return (
-    <span className="flex flex-wrap items-center gap-2 text-xs">
-      <span className="inline-flex h-6 items-center gap-1 rounded-full bg-muted px-2 text-label font-semibold whitespace-nowrap text-foreground">
-        <Arrow aria-hidden className="size-3" />
-        <span className="sr-only">{SPOKEN[delta.direction]} </span>
-        {delta.value}
-      </span>
-      {delta.detail && <span className="text-muted-foreground">{delta.detail}</span>}
-    </span>
-  )
-}
-
 /**
- * A KPI tile (B). `hero` is the balance card: card-title heading, a hero Money figure, a meta line (freshness, bank
- * date, account count) and room for a chart or sub-tiles below. `small` is a figure tile: a muted label with a toned
- * icon, a figure, an optional change chip and a footer row under a hairline.
+ * A KPI tile (spec v2 2.4). `hero` is the Balance card: a card-title heading with an optional caption ("day-to-day
+ * accounts"), a hero Money figure, then its caveat and the two-clock freshness line, and room for sub-wells.
+ * `small` is a figure tile: an icon box (or an 8 px dot) with a 13 px muted label and caption, a tile Money figure,
+ * a sub-line and an optional footer (bars, a second currency) under a hairline.
+ * There is no client-computed change chip: a comparison is the server's own previous-period figure, shown as the
+ * sub-line ("1-18 Oct: 3 342.00 EUR"), never a percentage or difference worked out here.
  * The label is the region's heading, so each tile is reachable by heading and landmark navigation.
  */
 export function StatTile({
   variant = 'small',
   label,
+  caption,
   icon,
+  dot,
   tone = 'primary',
   value,
-  meta,
-  delta,
+  sub,
   action,
   footer,
   children,
@@ -67,13 +52,17 @@ export function StatTile({
 }: {
   variant?: 'hero' | 'small'
   label: ReactNode
+  /** A short qualifier under or after the label ("Nov so far", "day-to-day accounts"). */
+  caption?: ReactNode
   icon?: IconType
+  /** An 8 px status dot before the label, instead of an icon box. Pair it with words in the label. */
+  dot?: boolean
   tone?: Tone
-  /** The figure, usually a <Money size="hero"> or <Money size="figure">. */
+  /** The figure, usually a <Money size="hero"> or <Money size="tile">. */
   value: ReactNode
-  meta?: ReactNode
-  delta?: Delta
-  /** A link or control in the top-right corner ("Accounts"). */
+  /** Lines under the figure: caveat, freshness, the server's previous-period figure. */
+  sub?: ReactNode
+  /** A link or control in the top-right corner ("Accounts ›"). */
   action?: ReactNode
   footer?: ReactNode
   children?: ReactNode
@@ -88,23 +77,19 @@ export function StatTile({
       aria-labelledby={id}
       className={cn('flex min-w-0 flex-col rounded-card border border-border bg-surface p-4 shadow-card sm:p-5', className)}
     >
-      <div className={cn('flex items-center gap-2', hero ? 'mb-3' : 'mb-3 text-small text-muted-foreground')}>
-        {icon && <IconTile icon={icon} className={TONE[tone]} />}
-        <H id={id} className={hero ? 'text-heading font-semibold' : 'text-small font-normal'}>
-          {label}
-        </H>
-        {action && <div className="ml-auto flex items-center gap-2 text-xs">{action}</div>}
-      </div>
-      <div className="flex min-w-0 flex-wrap items-end gap-x-4 gap-y-1">
-        <div className="max-w-full min-w-0">{value}</div>
-        {hero && meta && <div className="mb-1.5 text-xs text-muted-foreground">{meta}</div>}
-      </div>
-      {!hero && meta && <div className="mt-1 text-xs text-muted-foreground">{meta}</div>}
-      {delta && (
-        <div className="mt-2">
-          <DeltaChip delta={delta} />
+      <div className="mb-3 flex min-w-0 items-center gap-2.5">
+        {icon && !dot && <IconBox icon={icon} className={TONE_BOX[tone]} />}
+        {dot && <span aria-hidden className={cn('size-2 shrink-0 rounded-full', TONE_DOT[tone])} />}
+        <div className={cn('min-w-0', hero && 'flex flex-wrap items-baseline gap-x-2')}>
+          <H id={id} className={hero ? 'text-heading font-semibold' : 'text-small font-medium text-muted-foreground'}>
+            {label}
+          </H>
+          {caption && <div className={cn('text-muted-foreground', hero ? 'text-xs' : 'text-label')}>{caption}</div>}
         </div>
-      )}
+        {action && <div className="ml-auto flex shrink-0 items-center gap-2 text-xs">{action}</div>}
+      </div>
+      <div className="max-w-full min-w-0">{value}</div>
+      {sub && <div className={cn('text-xs text-muted-foreground', hero ? 'mt-2 space-y-1' : 'mt-1 space-y-0.5')}>{sub}</div>}
       {children}
       {footer && (
         <div className={cn('mt-auto text-xs text-muted-foreground', hero ? 'pt-4' : 'pt-3')}>
