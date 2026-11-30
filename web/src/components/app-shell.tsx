@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, Outlet, useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
 import { AnnouncerProvider, useAnnounce } from '@/components/announcer'
+import { ToastProvider } from '@/components/toast'
 import { ThemeSelect } from '@/components/theme-select'
 import { DisconnectedState } from '@/components/state-panels'
 import { PrimaryNav, AccountMenu } from '@/components/nav'
@@ -18,6 +19,7 @@ import { FormError } from '@/components/form-error'
 export function AppShell() {
   return (
     <AnnouncerProvider>
+      <ToastProvider>
       <div className="min-h-screen">
         <a
           href="#main"
@@ -41,6 +43,7 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
+      </ToastProvider>
     </AnnouncerProvider>
   )
 }

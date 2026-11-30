@@ -1,0 +1,46 @@
+import { useSyncExternalStore } from 'react'
+import { formatInstantUtc } from '@/lib/format'
+import { relativeTime, relativeTimeSpoken } from '@/lib/relative-time'
+
+// One shared 30-second clock for every RelativeTime on the page, so a list of fifty rows sets one timer, not fifty.
+const listeners = new Set<() => void>()
+let now = Date.now()
+let timer: ReturnType<typeof setInterval> | undefined
+function subscribe(fn: () => void) {
+  listeners.add(fn)
+  // React reads the snapshot again after subscribing, so a page opened long after this module loaded starts current.
+  now = Date.now()
+  if (!timer) {
+    timer = setInterval(() => {
+      now = Date.now()
+      listeners.forEach((l) => l())
+    }, 30_000)
+  }
+  return () => {
+    listeners.delete(fn)
+    if (listeners.size === 0 && timer) {
+      clearInterval(timer)
+      timer = undefined
+    }
+  }
+}
+const snapshot = () => now
+
+/**
+ * An instant as relative text ("12 min ago"), refreshed every 30 seconds, in a <time> element carrying the instant.
+ * The exact UTC instant is the tooltip, and screen readers hear both: "12 minutes ago, 2026-11-30 06:50 UTC".
+ * Use it for our own fetch clock in lists and pills; detail views show the absolute instant (InstantText).
+ */
+export function RelativeTime({ value, className, now: fixedNow }: { value: string; className?: string; now?: number }) {
+  const live = useSyncExternalStore(subscribe, snapshot, snapshot)
+  const at = fixedNow ?? live
+  const exact = formatInstantUtc(value)
+  return (
+    <time dateTime={value} title={exact} className={`whitespace-nowrap ${className ?? ''}`.trim()}>
+      <span aria-hidden>{relativeTime(value, at)}</span>
+      <span className="sr-only">
+        {relativeTimeSpoken(value, at)}, {exact}
+      </span>
+    </time>
+  )
+}

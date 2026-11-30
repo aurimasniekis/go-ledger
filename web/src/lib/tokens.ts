@@ -31,11 +31,31 @@ export const TOKEN_GROUPS: { id: string; title: string; tokens: TokenInfo[] }[] 
     id: 'accents',
     title: 'Accents',
     tokens: [
-      { name: 'primary', swatch: 'bg-primary', note: 'Primary actions (teal)' },
+      { name: 'primary', swatch: 'bg-primary', note: 'Primary actions, active navigation (navy; periwinkle in dark)' },
+      { name: 'link', swatch: 'bg-link', note: 'Text links such as "View all"' },
       { name: 'accent-teal', swatch: 'bg-accent-teal', note: 'Teal' },
       { name: 'accent-cyan', swatch: 'bg-accent-cyan', note: 'Cyan' },
       { name: 'accent-violet', swatch: 'bg-accent-violet', note: 'Violet' },
       { name: 'accent-warm', swatch: 'bg-accent-warm', note: 'Warm' },
+    ],
+  },
+  {
+    id: 'navigation',
+    title: 'Navigation',
+    tokens: [
+      { name: 'sidebar', swatch: 'bg-sidebar', note: 'Icon rail and tab bar surface' },
+      { name: 'sidebar-active', swatch: 'bg-sidebar-active', note: 'Active rail item fill' },
+      { name: 'sidebar-active-foreground', swatch: 'bg-sidebar-active-foreground', note: 'Label and icon on the active rail item' },
+    ],
+  },
+  {
+    id: 'charts',
+    title: 'Charts and provenance',
+    tokens: [
+      { name: 'chart-1', swatch: 'bg-chart-1', note: 'Main series and the upcoming part of a split, at least 3:1' },
+      { name: 'chart-2', swatch: 'bg-chart-2', note: 'Second series, at least 3:1' },
+      { name: 'chart-track', swatch: 'bg-chart-track', note: 'Empty track behind bars (decorative)' },
+      { name: 'manual', swatch: 'bg-manual', note: 'Changed or recorded by you (pen, hand); pair with an icon and words' },
     ],
   },
   {

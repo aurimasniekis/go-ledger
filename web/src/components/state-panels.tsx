@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
-import { RefreshCw } from 'lucide-react'
+import type { ComponentType, ReactNode } from 'react'
+import { Inbox, RefreshCw } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError } from '@/lib/api'
@@ -22,28 +23,45 @@ export function LoadingState({ label, className = '' }: { label: string; classNa
   )
 }
 
-/** Nothing to show yet. The heading level fits the page (h2 under the page title, h3 inside a section). */
+/**
+ * Nothing to show yet, with the next step (B, spec 2.4): centred, a muted icon in a round well, a short title, one
+ * line of explanation and one primary action. The heading level fits the page (h2 under the page title, h3 inside a
+ * section). `bare` drops the card chrome when it already sits inside a Section.
+ */
 export function EmptyState({
   title,
   children,
   action,
   level = 3,
   id,
+  icon: Icon = Inbox,
+  bare = false,
 }: {
   title: ReactNode
   children?: ReactNode
   action?: ReactNode
   level?: 2 | 3
   id: string
+  icon?: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
+  bare?: boolean
 }) {
   const H = level === 2 ? 'h2' : 'h3'
   return (
-    <section aria-labelledby={id} className="space-y-1 rounded-md border border-border bg-surface p-4">
-      <H id={id} className="font-semibold">
+    <section
+      aria-labelledby={id}
+      className={cn(
+        'flex flex-col items-center px-4 py-8 text-center',
+        !bare && 'rounded-card border border-border bg-surface shadow-card',
+      )}
+    >
+      <span aria-hidden className="mb-3 grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+        <Icon aria-hidden className="size-6" />
+      </span>
+      <H id={id} className="text-sm font-semibold">
         {title}
       </H>
-      {children && <div className="text-sm text-muted-foreground">{children}</div>}
-      {action}
+      {children && <div className="mt-1 max-w-prose text-small text-muted-foreground">{children}</div>}
+      {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </section>
   )
 }

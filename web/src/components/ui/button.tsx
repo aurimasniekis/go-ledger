@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 
 // shadcn/ui Button, customised to Ledger's semantic tokens (no raw colours).
 const buttonVariants = cva(
-  'inline-flex max-w-full items-center justify-center gap-2 rounded-md text-center text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex max-w-full items-center justify-center gap-2 rounded-xl text-center text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {
