@@ -573,8 +573,9 @@ type BankAccount struct {
 	Currency            string        `json:"currency"`
 	IdentifierHint      *string       `json:"identifier_hint"`
 	ProviderAccountType *string       `json:"provider_account_type"`
-	Kind                string        `json:"kind"`
-	KindSource          string        `json:"kind_source"`
+	Purpose             string        `json:"purpose"`
+	PurposeSource       string        `json:"purpose_source"`
+	DefaultPurpose      string        `json:"default_purpose"`
 	NoLongerReported    bool          `json:"no_longer_reported"`
 	TransactionsThrough *string       `json:"transactions_through"`
 	Freshness           BankFreshness `json:"freshness"`
@@ -827,6 +828,42 @@ type NewDeferralAdjustment struct {
 // DeferralUndo is the optional reason for undoing a plan.
 type DeferralUndo struct {
 	Reason *string `json:"reason,omitempty"`
+}
+
+// Attention is GET /attention (ADR-0087): exact counts of what needs the
+// person's attention. A nil member means the token lacks its grant; a zero
+// count means nothing waits.
+type Attention struct {
+	AsOf string `json:"as_of"`
+	// Matches needs commitments:read.
+	Matches *struct {
+		// Suggested are the matches awaiting a decision; NeedsReview the open
+		// matches whose bank transaction can no longer back them.
+		Suggested   int `json:"suggested"`
+		NeedsReview int `json:"needs_review"`
+	} `json:"matches"`
+	// SuggestionsPending and AlertsOpen need decisions:read.
+	SuggestionsPending *int `json:"suggestions_pending"`
+	AlertsOpen         *[]struct {
+		Kind  string `json:"kind"`
+		Count int    `json:"count"`
+	} `json:"alerts_open"`
+	// Connections needs connections:read.
+	Connections *struct {
+		NeedsAction     int `json:"needs_action"`
+		ConsentExpiring int `json:"consent_expiring"`
+	} `json:"connections"`
+	// UnmatchedOutgoing needs connections:read and commitments:read.
+	UnmatchedOutgoing *struct {
+		Count int    `json:"count"`
+		Since string `json:"since"`
+	} `json:"unmatched_outgoing"`
+	// Overdue is per currency, never summed (commitments:read).
+	Overdue *[]struct {
+		Currency string `json:"currency"`
+		Count    int    `json:"count"`
+		Amount   Money  `json:"amount"`
+	} `json:"overdue"`
 }
 
 // Outlook is the outlook against recorded commitments (ADR-0044). Every

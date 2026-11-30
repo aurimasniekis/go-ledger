@@ -407,6 +407,26 @@ The monthly view: every occurrence of the month with its payment state, and exac
 
 </details>
 
+### `get_attention`
+
+Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested) and open matches whose bank transaction can no longer back them (matches.needs_review), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.
+
+- Kind: read
+- Operation: `GET /api/v1/attention`
+- Grant: `commitments:read` or `decisions:read` or `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
 ### `get_outlook`
 
 Compare bank balances with the commitments Ledger has recorded as still due, per currency (never summed across currencies), with an optional secondary total converted into one reporting currency only where an acceptable rate exists (excluded currencies are listed with the reason). It is an outlook against recorded commitments: not a forecast and never a statement of money that is safe to spend. Balances and each account's data freshness need the connections:read grant too; without it only commitments are compared. With bucket the outlook is a slice: only the commitments and accounts in that bucket are counted, the slice member says so, and a balance is still the whole balance of an account in the bucket because a bucket allocates no money. Slicing needs the organisation:read grant too.
@@ -1036,6 +1056,10 @@ List links between bank transactions and commitment occurrences, one page at a t
       "maximum": 200,
       "minimum": 1,
       "type": "integer"
+    },
+    "needs_review": {
+      "description": "true lists open (suggested or confirmed) matches whose bank transaction can no longer back them (no longer reported, superseded, or neither booked nor pending); false lists the others. A fresh suggestion is not one of them.",
+      "type": "boolean"
     },
     "occurrence_id": {
       "description": "Only matches of these occurrences.",
@@ -2450,7 +2474,7 @@ Fetch the connection's accounts, balances and transactions from the bank now, on
 
 ### `list_bank_accounts`
 
-List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint. Each account has a kind (current, savings, credit, loan or other) with kind_source (user when the person corrected it, else provider) and the bank's own provider_account_type code; the kind is for grouping and display and changes no total.
+List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint. Each account has a purpose (day_to_day, savings, emergency_fund, credit_card, loan, investment or other) with purpose_source (user when the person set it, else provider: a default from the bank's own provider_account_type code); the purpose is for grouping and display and changes no total yet.
 
 - Kind: read
 - Operation: `GET /api/v1/bank-accounts`
@@ -2483,20 +2507,6 @@ List the accounts imported from the bank connections, in ID order, one page at a
       "description": "The next_cursor of the previous page; valid only with the same filters.",
       "type": "string"
     },
-    "kind": {
-      "description": "Only accounts of these effective kinds (the person's correction, else the bank's).",
-      "items": {
-        "enum": [
-          "current",
-          "savings",
-          "credit",
-          "loan",
-          "other"
-        ],
-        "type": "string"
-      },
-      "type": "array"
-    },
     "limit": {
       "description": "Page size (default 50).",
       "maximum": 200,
@@ -2511,6 +2521,22 @@ List the accounts imported from the bank connections, in ID order, one page at a
       "description": "Only accounts of these providers.",
       "items": {
         "description": "A provider name.",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "purpose": {
+      "description": "Only accounts of these effective purposes (the person's choice, else the default from the bank's account type).",
+      "items": {
+        "enum": [
+          "day_to_day",
+          "savings",
+          "emergency_fund",
+          "credit_card",
+          "loan",
+          "investment",
+          "other"
+        ],
         "type": "string"
       },
       "type": "array"
@@ -2660,6 +2686,14 @@ List imported bank transactions, newest first by date (booking date, else value 
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
       "type": "string"
     },
+    "direction": {
+      "description": "in lists incoming transactions (source amount zero or more), out outgoing ones (negative source amount).",
+      "enum": [
+        "in",
+        "out"
+      ],
+      "type": "string"
+    },
     "limit": {
       "description": "Page size (default 50).",
       "maximum": 200,
@@ -2739,12 +2773,12 @@ Get one imported bank transaction with its provenance, freshness, payment matche
 
 </details>
 
-### `set_bank_account_kind`
+### `set_bank_account_purpose`
 
-Record the person's word for what sort of account an imported account is: current, savings, credit, loan or other. It is kept apart from the bank's own account-type code (provider_account_type), which it never changes, and no import replaces it. The kind is for grouping and display only and changes no total. Last write wins; the audit log keeps the history (bank_account.kind_set).
+Record what an imported account is for, as the person's choice: day_to_day, savings, emergency_fund, credit_card, loan, investment or other. It is kept apart from the bank's own account-type code (provider_account_type), which it never changes, and no import replaces it. The purpose is for grouping and display and changes no total yet. Last write wins; the audit log keeps the history (bank_account.purpose_set).
 
 - Kind: write
-- Operation: `PUT /api/v1/bank-accounts/{id}/kind`
+- Operation: `PUT /api/v1/bank-accounts/{id}/purpose`
 - Grant: `connections:write`
 
 <details><summary>Input schema</summary>
@@ -2758,13 +2792,15 @@ Record the person's word for what sort of account an imported account is: curren
       "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
       "type": "string"
     },
-    "kind": {
-      "description": "The kind to record.",
+    "purpose": {
+      "description": "The purpose to record.",
       "enum": [
-        "current",
+        "day_to_day",
         "savings",
-        "credit",
+        "emergency_fund",
+        "credit_card",
         "loan",
+        "investment",
         "other"
       ],
       "type": "string"
@@ -2772,7 +2808,7 @@ Record the person's word for what sort of account an imported account is: curren
   },
   "required": [
     "id",
-    "kind"
+    "purpose"
   ],
   "type": "object"
 }
@@ -2780,12 +2816,12 @@ Record the person's word for what sort of account an imported account is: curren
 
 </details>
 
-### `reset_bank_account_kind`
+### `reset_bank_account_purpose`
 
-Remove the person's correction of an imported account's kind, so the kind is what the bank's account-type code maps to again. Idempotent. Audited as bank_account.kind_reset.
+Remove the person's choice of an imported account's purpose, so it is the default from the bank's account type again. Idempotent. Audited as bank_account.purpose_reset.
 
 - Kind: destructive
-- Operation: `DELETE /api/v1/bank-accounts/{id}/kind`
+- Operation: `DELETE /api/v1/bank-accounts/{id}/purpose`
 - Grant: `connections:write`
 
 <details><summary>Input schema</summary>
@@ -2802,6 +2838,68 @@ Remove the person's correction of an imported account's kind, so the kind is wha
   },
   "required": [
     "id"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `list_bank_account_purposes`
+
+List every account purpose with whether its accounts count toward the balance (only day_to_day by default) and whether that is the default. The setting is stored and shown only: no balance or outlook total reads it yet.
+
+- Kind: read
+- Operation: `GET /api/v1/bank-account-purposes`
+- Grant: `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
+### `set_bank_account_purpose_counting`
+
+Record whether accounts of a purpose count toward the balance. It is stored and audited (account_purpose.counting_set) but changes no total yet. Last write wins.
+
+- Kind: write
+- Operation: `PUT /api/v1/bank-account-purposes/{purpose}`
+- Grant: `connections:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "counts_toward_balance": {
+      "description": "Whether its accounts count toward the balance.",
+      "type": "boolean"
+    },
+    "purpose": {
+      "description": "The purpose.",
+      "enum": [
+        "day_to_day",
+        "savings",
+        "emergency_fund",
+        "credit_card",
+        "loan",
+        "investment",
+        "other"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "purpose",
+    "counts_toward_balance"
   ],
   "type": "object"
 }

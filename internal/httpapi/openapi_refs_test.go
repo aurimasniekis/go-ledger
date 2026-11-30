@@ -3,6 +3,7 @@ package httpapi
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
@@ -131,5 +132,49 @@ func TestLeewayInputMatchesServer(t *testing.T) {
 	patch := obj(leeway("/commitments/{id}", "patch", "application/merge-patch+json")["oneOf"].([]any)[0], "patch leeway")
 	if patch["$ref"] != ref {
 		t.Errorf("patch leeway = %v, want %s", patch, ref)
+	}
+}
+
+// TestMonthTotalsMatchesServer pins the MonthTotals schema to the struct the
+// monthly summary serialises: every JSON member of monthTotalsJSON is a
+// documented, required property, and the schema defines no other property.
+func TestMonthTotalsMatchesServer(t *testing.T) {
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Required   []string             `yaml:"required"`
+				Properties map[string]yaml.Node `yaml:"properties"`
+			} `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(OpenAPIYAML(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	schema, ok := doc.Components.Schemas["MonthTotals"]
+	if !ok {
+		t.Fatal("MonthTotals is not documented")
+	}
+	var serialised []string
+	typ := reflect.TypeOf(monthTotalsJSON{})
+	for i := range typ.NumField() {
+		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		if name == "" || name == "-" {
+			t.Fatalf("field %s has no JSON name", typ.Field(i).Name)
+		}
+		serialised = append(serialised, name)
+	}
+	var properties []string
+	for name := range schema.Properties {
+		properties = append(properties, name)
+	}
+	slices.Sort(serialised)
+	slices.Sort(properties)
+	if !slices.Equal(properties, serialised) {
+		t.Errorf("MonthTotals properties %v, server serialises %v", properties, serialised)
+	}
+	required := slices.Clone(schema.Required)
+	slices.Sort(required)
+	if !slices.Equal(required, serialised) {
+		t.Errorf("MonthTotals required %v, server serialises %v", required, serialised)
 	}
 }

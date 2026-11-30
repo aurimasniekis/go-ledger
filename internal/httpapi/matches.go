@@ -284,6 +284,7 @@ var matchesListSpec = withOrgFilters(ListSpec{
 			}
 			return nil
 		}},
+		"needs_review": {Ops: []FilterOp{OpEq}, Check: checkBool("needs_review")},
 		"origin": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
 			if !matches.Origin(v).Valid() {
 				return errors.New("origin must be auto_rule, model_suggestion or user")
@@ -440,6 +441,12 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 		for _, v := range q.Filter("origin", OpEq) {
 			f.Origins = append(f.Origins, matches.Origin(v))
 		}
+		review, err := boolFilter(q, "needs_review")
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		f.NeedsReview = review
 		// The category and label filters are those of the transaction.
 		if ids, active, err := selectOrganised(r, org, organisation.ObjectTransaction, q.Filter("category_id", OpEq), q.Filter("label_id", OpEq)); err != nil {
 			WriteError(w, r, err)

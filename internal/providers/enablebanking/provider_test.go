@@ -149,12 +149,12 @@ func TestConsentAndFetchBothModes(t *testing.T) {
 			}
 
 			// The account type is stored as the bank reported it, with its kind.
-			if eur.TypeCode != "CACC" || eur.Kind != banking.KindCurrent {
-				t.Fatalf("eur account type %q kind %q", eur.TypeCode, eur.Kind)
+			if eur.TypeCode != "CACC" || eur.Purpose != banking.PurposeDayToDay {
+				t.Fatalf("eur account type %q kind %q", eur.TypeCode, eur.Purpose)
 			}
 			if mode == banking.ModeApp {
-				if gbp := accs[1]; gbp.TypeCode != "SVGS" || gbp.Kind != banking.KindSavings {
-					t.Fatalf("gbp account type %q kind %q", gbp.TypeCode, gbp.Kind)
+				if gbp := accs[1]; gbp.TypeCode != "SVGS" || gbp.Purpose != banking.PurposeSavings {
+					t.Fatalf("gbp account type %q kind %q", gbp.TypeCode, gbp.Purpose)
 				}
 			}
 

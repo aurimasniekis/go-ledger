@@ -3,30 +3,60 @@ layout: home
 title: Ledger
 hero:
   name: Ledger
-  text: A trustworthy monthly view of what is paid, upcoming and overdue
-  tagline: A personal finance application for one technically comfortable person, running on their own machine. One Go binary, SQLite storage, the web UI embedded.
+  text: Paid, upcoming and overdue, every month
+  tagline: >-
+    Record your recurring commitments once. Ledger imports your bank accounts, matches payments to bills only when it
+    can explain why, and shows each month against your balances.
+  image:
+    src: /logo.svg
+    alt: Ledger
   actions:
     - theme: brand
       text: Get started
-      link: /guide/getting-started
+      link: /guide/what-is-ledger
     - theme: alt
       text: Install
       link: /guide/install
     - theme: alt
-      text: Source on GitHub
-      link: https://github.com/aurimasniekis/go-ledger
+      text: Known limitations
+      link: /development/limitations
+
 features:
-  - title: Import accounts
-    details: Connect bank accounts through Enable Banking and import balances and transactions. Bank facts are kept exactly as the provider sent them, with their source and freshness.
-  - title: Recurring commitments
-    details: Record services, servers, domains, subscriptions and debt repayments once. Ledger shows each month's occurrences as paid, upcoming or overdue.
-  - title: Monthly view and outlook
-    details: See the month and compare the commitments still due with the balances Ledger last fetched, per currency, with every figure labelled with its age.
-  - title: Payment matching and corrections
-    details: Payments are matched to occurrences by strict, explainable rules. Ambiguous matches wait for you, and every confirmation can be corrected and undone.
+  - title: Bank data as received
+    details: >-
+      Accounts, balances and transactions are imported through Enable Banking and kept read-only, with the
+      provider's identifiers, the source amounts and the time they were fetched. Importing the same data again does not duplicate it.
+  - title: Commitments recorded once
+    details: >-
+      Services, servers, domains, subscriptions and debt repayments, each with an amount, a currency and a
+      schedule. Ledger builds every month's occurrences, and a late one can be planned for a later date.
+  - title: The month at a glance
+    details: >-
+      Each occurrence is paid, upcoming or overdue, with where its status came from: the bank, a manual payment or
+      your override. Unpaid items planned for this month are carried in from their own month.
+  - title: An outlook, never a promise
+    details: >-
+      The commitments still due, compared with each balance and its date, per currency. It is never a guarantee of
+      money that is safe to spend.
+  - title: Matching you can check and correct
+    details: >-
+      Ledger auto-confirms only an exact amount (or your tolerance, short only) in the same currency, on a booked transaction
+      within three days, with no other candidate. Everything else waits for you, and a wrong decision can be corrected.
+  - title: Freshness you can see
+    details: >-
+      Every figure says how old it is. When a bank or rate service is down, Ledger keeps working from its own data
+      and marks it stale, disconnected or failed.
+  - title: Built for automation
+    details: >-
+      A versioned Management API with OpenAPI, a command-line client, a Terraform provider and an MCP server, all
+      with the same permissions. Optional Pulse events. One Go binary, SQLite, the web UI embedded.
+  - title: Honest about its limits
+    details: >-
+      Matching safeguards are not proof of payment, and bank access was tested only with fixtures. The limitations
+      page lists what Ledger does not do, and what is still undecided.
 ---
 
-<div class="vp-doc" style="max-width: 960px; margin: 0 auto; padding: 0 24px 48px;">
+<div class="vp-doc ld-home">
 
 ## What the outlook means
 
@@ -36,14 +66,34 @@ Ledger shows an **outlook against recorded commitments**. It compares bank balan
 Balances can be stale. Transactions can be pending or missing. A commitment that was never recorded is not counted. Amounts are combined only within one currency, or through an explicit conversion with its rate and date shown. Every figure carries its currency and the time it was last refreshed.
 :::
 
-<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid, two marked Upcoming and a carried-in overdue occurrence with a plan, with totals per currency" caption="The monthly view with synthetic data: a domain renewal recorded as paid by hand, two upcoming occurrences, and a hosting payment from an earlier month that is still overdue and planned for this month. Every total is per currency and says it is not a measure of money that is safe to spend." />
+## How it works
 
-The [outlook guide](/guide/outlook) shows the next step: the commitments still due, compared with each bank balance and its date.
+<Flow />
 
-## How the pieces fit
+1. **Connect a bank.** You authorise at your bank through Enable Banking; Ledger never sees your bank credentials. See [connect a bank](/guide/enable-banking).
+2. **Record commitments** with an amount, a currency and a schedule ([commitments](/guide/commitments)).
+3. **Ledger imports and matches.** It confirms only exact, unambiguous matches. Everything else waits for review ([payment matches](/guide/payment-matches)).
+4. **Read the month and the outlook**, and correct anything, reversibly ([the monthly view](/guide/monthly-view), [the outlook](/guide/outlook)).
 
-- **Bank facts stay separate from your corrections.** Imported accounts, balances and transactions are read-only copies of what the provider said. Matches, manual payments and status overrides are yours, stored beside them and never written over them.
-- **Local data stays when the outside world fails.** Everything shown comes from Ledger's own database. A bank outage, an expired consent or an unreachable rate service changes labels (stale, failed, disconnected), never the data. See [operations](/operators/operations).
-- **Nothing is hidden.** What Ledger cannot do, and what is still undecided, is on the [known limitations](/development/limitations) page.
+## See it
+
+<Shot name="month-hero" full="month" alt="The monthly view for next month, from the occurrences down: a domain renewal marked Paid (a manual payment), two payments marked Upcoming, and under Carried in from earlier months an overdue hosting payment with a planned date" caption="The monthly view (invented data)" />
+
+<div class="ld-gallery">
+<Shot name="outlook-hero" alt="The outlook through next month: each balance with its date, the commitments still due and the planned outflows" caption="The outlook against recorded commitments" />
+<Shot name="matches-hero" alt="The payment matches review queue: two identical bank payments offered for one hosting occurrence, waiting for a decision" caption="Payment matches waiting for review" />
+<Shot name="month-past-hero" full="month-past" alt="The previous month: the rent marked Paid with a bank match, an overdue hosting payment with a planned later date, and an overdue insurance premium, below the overdue and deferred totals" caption="Last month: paid, overdue, deferred" />
+<Shot name="transactions-hero" alt="Imported bank transactions with amount, currency and match state" caption="Bank transactions and their match state" />
+</div>
+
+<Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone: a paid domain renewal, two upcoming payments and the overdue hosting payment carried in" :width="390" caption="On a phone" />
+
+Screenshots are the real UI from the offline test harness: the real binary, a simulated bank and invented data.
+
+## Where to go next
+
+- **New here?** [What is Ledger?](/guide/what-is-ledger) and [Concepts](/guide/concepts).
+- **Ready to install?** [Install](/guide/install), then [First run](/guide/getting-started).
+- **Automating it?** [API and OpenAPI](/reference/api), [Terraform provider](/reference/terraform) and [MCP server](/reference/mcp).
 
 </div>

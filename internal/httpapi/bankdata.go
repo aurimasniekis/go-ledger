@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -222,9 +223,9 @@ var (
 		"connection_id": {Ops: []FilterOp{OpEq}, Check: checkID("connection_id must be a bank connection identifier")},
 		"provider":      {Ops: []FilterOp{OpEq}},
 		"currency":      {Ops: []FilterOp{OpEq}, Check: func(v string) error { _, err := money.ParseCurrency(v); return err }},
-		"kind": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
-			if !banking.AccountKind(v).Valid() {
-				return errors.New("kind must be current, savings, credit, loan or other")
+		"purpose": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+			if !banking.AccountPurpose(v).Valid() {
+				return errors.New("purpose must be one of " + purposeList)
 			}
 			return nil
 		}},
@@ -254,6 +255,12 @@ var (
 				return nil
 			}},
 			"reported": {Ops: []FilterOp{OpEq}, Check: checkBool("reported")},
+			"direction": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+				if !banking.TransactionDirection(v).Valid() {
+					return errors.New("direction must be in or out")
+				}
+				return nil
+			}},
 			"match_state": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
 				if !banking.TransactionMatchState(v).Valid() {
 					return errors.New("match_state must be confirmed, suggested or unmatched")
@@ -296,8 +303,40 @@ func parseDateFilter(vals []string) calendar.Date {
 // registerBankData registers the bank-data read routes (ADR-0081). They need
 // connections:read, like the connection cards they extend; banking:read adds
 // the bank's own text, as in the match responses (ADR-0043).
+// purposeList names the purposes in validation messages.
+var purposeList = func() string {
+	var names []string
+	for _, p := range banking.AccountPurposes() {
+		names = append(names, string(p))
+	}
+	return strings.Join(names, ", ")
+}()
+
+type purposeSettingJSON struct {
+	Purpose             banking.AccountPurpose `json:"purpose"`
+	CountsTowardBalance bool                   `json:"counts_toward_balance"`
+	// Default is true while the person has not set it.
+	Default bool       `json:"default"`
+	SetAt   *time.Time `json:"set_at"`
+}
+
+func toPurposeSettingJSON(s banking.PurposeSetting) purposeSettingJSON {
+	return purposeSettingJSON{Purpose: s.Purpose, CountsTowardBalance: s.CountsTowardBalance, Default: s.Default, SetAt: timePtr(s.SetAt)}
+}
+
+// BankAccountPurposesPath lists the account purposes with their counting settings.
+const BankAccountPurposesPath = APIPrefix + "/bank-account-purposes"
+
+type accountPurposeJSON struct {
+	AccountID           banking.AccountID      `json:"account_id"`
+	Purpose             banking.AccountPurpose `json:"purpose"`
+	PurposeSource       banking.PurposeSource  `json:"purpose_source"`
+	DefaultPurpose      banking.AccountPurpose `json:"default_purpose"`
+	ProviderAccountType *string                `json:"provider_account_type"`
+}
+
 func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader, now func() time.Time) {
-	kinds, _ := facts.(banking.AccountKindStore)
+	purposes, _ := facts.(banking.AccountPurposeStore)
 	if now == nil {
 		now = time.Now
 	}
@@ -350,7 +389,7 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 			WriteError(w, r, bankError(w, err))
 			return
 		}
-		conns, provs, curs, kindFilter := q.Filter("connection_id", OpEq), q.Filter("provider", OpEq), q.Filter("currency", OpEq), q.Filter("kind", OpEq)
+		conns, provs, curs, purposeFilter := q.Filter("connection_id", OpEq), q.Filter("provider", OpEq), q.Filter("currency", OpEq), q.Filter("purpose", OpEq)
 		out := []bankAccountEntryJSON{}
 		for _, a := range all {
 			switch {
@@ -358,7 +397,7 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 				len(conns) > 0 && !slices.Contains(conns, string(a.ConnectionID)),
 				len(provs) > 0 && !slices.Contains(provs, a.Provider),
 				len(curs) > 0 && !slices.Contains(curs, a.Currency),
-				len(kindFilter) > 0 && !slices.Contains(kindFilter, string(a.Kind)),
+				len(purposeFilter) > 0 && !slices.Contains(purposeFilter, string(a.Purpose)),
 				gone != nil && a.NoLongerReported != *gone:
 				continue
 			}
@@ -386,42 +425,42 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 		WriteError(w, r, notFound("bank account"))
 	}))
 
-	// The person's correction of an account's kind (task B8a). The bank's fact
+	// The person's choice of an account's purpose (task B8a). The bank's fact
 	// (provider_account_type) is never changed by it. Last write wins, like the
 	// other per-object choices; the audit log keeps the history.
-	kindChange := func(set bool) http.Handler {
+	purposeChange := func(set bool) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id := r.PathValue("id")
 			if !resource.ValidID(id) {
 				WriteError(w, r, notFound("bank account"))
 				return
 			}
-			if kinds == nil {
-				WriteError(w, r, Unavailable("account kinds cannot be changed on this server", nil))
+			if purposes == nil {
+				WriteError(w, r, Unavailable("account purposes cannot be changed on this server", nil))
 				return
 			}
-			var kind banking.AccountKind
+			var purpose banking.AccountPurpose
 			if set {
-				doc, errs, err := decodeStrictObject(r, "kind")
+				doc, errs, err := decodeStrictObject(r, "purpose")
 				if err != nil {
 					WriteError(w, r, err)
 					return
 				}
-				name, ferrs := stringMember(doc, "kind")
-				if errs = append(errs, ferrs...); len(errs) == 0 && !banking.AccountKind(name).Valid() {
-					errs = append(errs, commitments.FieldError{Field: "kind", Message: "kind must be current, savings, credit, loan or other"})
+				name, ferrs := stringMember(doc, "purpose")
+				if errs = append(errs, ferrs...); len(errs) == 0 && !banking.AccountPurpose(name).Valid() {
+					errs = append(errs, commitments.FieldError{Field: "purpose", Message: "purpose must be one of " + purposeList})
 				}
 				if len(errs) > 0 {
 					WriteError(w, r, fieldErrors(errs))
 					return
 				}
-				kind = banking.AccountKind(name)
+				purpose = banking.AccountPurpose(name)
 			}
 			var err error
 			if set {
-				err = kinds.SetAccountKind(r.Context(), matchActor(r), banking.AccountID(id), kind, now().UTC())
+				err = purposes.SetAccountPurpose(r.Context(), matchActor(r), banking.AccountID(id), purpose, now().UTC())
 			} else {
-				err = kinds.ResetAccountKind(r.Context(), matchActor(r), banking.AccountID(id), now().UTC())
+				err = purposes.ResetAccountPurpose(r.Context(), matchActor(r), banking.AccountID(id), now().UTC())
 			}
 			if err != nil {
 				WriteError(w, r, factsError("bank account", err))
@@ -441,8 +480,78 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 			WriteError(w, r, notFound("bank account"))
 		})
 	}
-	s.HandleAPI("PUT "+BankAccountsPath+"/{id}/kind", Requires(grantConnectionsWrite), kindChange(true))
-	s.HandleAPI("DELETE "+BankAccountsPath+"/{id}/kind", Requires(grantConnectionsWrite), kindChange(false))
+	s.HandleAPI("GET "+BankAccountsPath+"/{id}/purpose", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		all, _, err := accounts(r.Context())
+		if err != nil {
+			WriteError(w, r, bankError(w, err))
+			return
+		}
+		for _, a := range all {
+			if string(a.ID) == id {
+				WriteJSON(w, http.StatusOK, accountPurposeJSON{AccountID: a.ID, Purpose: a.Purpose, PurposeSource: a.PurposeSource, DefaultPurpose: a.DefaultPurpose, ProviderAccountType: a.ProviderAccountType})
+				return
+			}
+		}
+		WriteError(w, r, notFound("bank account"))
+	}))
+	s.HandleAPI("GET "+BankAccountPurposesPath, Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if purposes == nil {
+			WriteError(w, r, Unavailable("account purposes are not available on this server", nil))
+			return
+		}
+		list, err := purposes.PurposeSettings(r.Context())
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		out := make([]purposeSettingJSON, len(list))
+		for i, p := range list {
+			out[i] = toPurposeSettingJSON(p)
+		}
+		WriteJSON(w, http.StatusOK, map[string]any{"items": out})
+	}))
+	s.HandleAPI("PUT "+BankAccountPurposesPath+"/{purpose}", Requires(grantConnectionsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := banking.AccountPurpose(r.PathValue("purpose"))
+		if !p.Valid() {
+			WriteError(w, r, notFound("account purpose"))
+			return
+		}
+		if purposes == nil {
+			WriteError(w, r, Unavailable("account purposes are not available on this server", nil))
+			return
+		}
+		doc, errs, err := decodeStrictObject(r, "counts_toward_balance")
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		var counts bool
+		if raw, ok := doc["counts_toward_balance"]; !ok || json.Unmarshal(raw, &counts) != nil || isJSONNull(raw) {
+			errs = append(errs, commitments.FieldError{Field: "counts_toward_balance", Message: "counts_toward_balance is required and must be true or false"})
+		}
+		if len(errs) > 0 {
+			WriteError(w, r, fieldErrors(errs))
+			return
+		}
+		if err := purposes.SetPurposeCounting(r.Context(), matchActor(r), p, counts, now().UTC()); err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		list, err := purposes.PurposeSettings(r.Context())
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		for _, s := range list {
+			if s.Purpose == p {
+				WriteJSON(w, http.StatusOK, toPurposeSettingJSON(s))
+				return
+			}
+		}
+	}))
+	s.HandleAPI("PUT "+BankAccountsPath+"/{id}/purpose", Requires(grantConnectionsWrite), purposeChange(true))
+	s.HandleAPI("DELETE "+BankAccountsPath+"/{id}/purpose", Requires(grantConnectionsWrite), purposeChange(false))
 
 	s.HandleAPI("GET "+BankAccountsPath+"/{id}/balances", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The cursor is bound to this account, so one from another is refused.
@@ -515,6 +624,12 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 		}
 		for _, v := range q.Filter("status", OpEq) {
 			tq.Statuses = append(tq.Statuses, banking.BookingStatus(v))
+		}
+		if dirs := q.Filter("direction", OpEq); len(dirs) > 1 {
+			WriteError(w, r, Validation("direction", "direction must be given once"))
+			return
+		} else if len(dirs) == 1 {
+			tq.Direction = banking.TransactionDirection(dirs[0])
 		}
 		for _, v := range q.Filter("match_state", OpEq) {
 			tq.MatchStates = append(tq.MatchStates, banking.TransactionMatchState(v))

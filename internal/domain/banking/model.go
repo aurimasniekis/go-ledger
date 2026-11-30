@@ -2,6 +2,7 @@ package banking
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -183,48 +184,52 @@ type Account struct {
 	// Banking cash_account_type, an ISO 20022 code such as CACC), trimmed and
 	// upper-cased; empty when the provider reported none. A bank fact.
 	TypeCode string
-	// Kind is what the provider adapter maps TypeCode to. It is the bank's
-	// word only: the person's correction is stored apart (see
-	// [AccountKindOverride]). Empty is read as [KindOther].
-	Kind AccountKind
+	// Purpose is the default purpose the provider adapter maps TypeCode to. It
+	// is the bank-derived default only: the person's choice is stored apart
+	// (see [AccountPurposeOverride]). Empty is read as [PurposeOther].
+	Purpose AccountPurpose
 }
 
-// AccountKind is what sort of account an account is, for grouping and display.
-// It changes no total: which kinds the outlook counts is a separate decision.
-type AccountKind string
+// AccountPurpose is what an account is for, in the person's words (day to day
+// money, savings, an emergency fund, ...), for grouping and display. It
+// defaults from the provider's account type and is changed by the person. By
+// itself it changes no total.
+type AccountPurpose string
 
-// Account kinds.
+// Account purposes.
 const (
-	KindCurrent AccountKind = "current"
-	KindSavings AccountKind = "savings"
-	KindCredit  AccountKind = "credit"
-	KindLoan    AccountKind = "loan"
-	// KindOther is every account the adapter cannot place, and the value when
-	// the provider reported no type.
-	KindOther AccountKind = "other"
+	PurposeDayToDay      AccountPurpose = "day_to_day"
+	PurposeSavings       AccountPurpose = "savings"
+	PurposeEmergencyFund AccountPurpose = "emergency_fund"
+	PurposeCreditCard    AccountPurpose = "credit_card"
+	PurposeLoan          AccountPurpose = "loan"
+	PurposeInvestment    AccountPurpose = "investment"
+	// PurposeOther is every account the adapter cannot place, and the value
+	// when the provider reported no type.
+	PurposeOther AccountPurpose = "other"
 )
 
-// AccountKinds lists the kinds in display order.
-func AccountKinds() []AccountKind {
-	return []AccountKind{KindCurrent, KindSavings, KindCredit, KindLoan, KindOther}
+// AccountPurposes lists the purposes in display order.
+func AccountPurposes() []AccountPurpose {
+	return []AccountPurpose{PurposeDayToDay, PurposeSavings, PurposeEmergencyFund, PurposeCreditCard, PurposeLoan, PurposeInvestment, PurposeOther}
 }
 
-// Valid reports whether k is one of [AccountKinds].
-func (k AccountKind) Valid() bool {
-	switch k {
-	case KindCurrent, KindSavings, KindCredit, KindLoan, KindOther:
-		return true
-	}
-	return false
+// Valid reports whether p is one of [AccountPurposes].
+func (p AccountPurpose) Valid() bool {
+	return slices.Contains(AccountPurposes(), p)
 }
 
-// KindSource says where an effective kind comes from.
-type KindSource string
+// DefaultCountsTowardBalance is whether accounts of the purpose count toward
+// the balance until the person says otherwise: only day-to-day money does.
+func (p AccountPurpose) DefaultCountsTowardBalance() bool { return p == PurposeDayToDay }
 
-// Kind sources.
+// PurposeSource says where an effective purpose comes from.
+type PurposeSource string
+
+// Purpose sources.
 const (
-	KindSourceProvider KindSource = "provider"
-	KindSourceUser     KindSource = "user"
+	PurposeSourceProvider PurposeSource = "provider"
+	PurposeSourceUser     PurposeSource = "user"
 )
 
 // Validate checks the fields the store relies on.

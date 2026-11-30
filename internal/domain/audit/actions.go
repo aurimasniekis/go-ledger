@@ -182,14 +182,18 @@ const (
 	// snapshot, person decisions removed): never an account, a description or
 	// an amount.
 	BankConnectionPurged Action = "bank_connection.purged"
-	// A person corrected an imported account's kind, or handed it back to the
-	// provider's value (B8a). The target is the account (target type
-	// "bank_account"). Details: kind (the new effective kind; the provider's
-	// for a reset), previous (the effective kind before) and provider_kind
-	// (what the provider's code maps to). Never an account number or name.
-	BankAccountKindSet   Action = "bank_account.kind_set"
-	BankAccountKindReset Action = "bank_account.kind_reset"
-	PaymentMatchingRun   Action = "payment_matching.run" // Details: confirmed, suggested, dropped, skipped, rules_incomplete (true/false; counts only, no bank text)
+	// A person set an imported account's purpose, or handed it back to the
+	// default (B8a). The target is the account (target type "bank_account").
+	// Details: purpose (the new effective purpose; the default for a reset),
+	// previous (the effective purpose before) and default_purpose (what the
+	// bank's account type defaults to). Never an account number or name.
+	BankAccountPurposeSet   Action = "bank_account.purpose_set"
+	BankAccountPurposeReset Action = "bank_account.purpose_reset"
+	// A person changed whether accounts of a purpose count toward the balance
+	// (B8a). The target is the purpose (target type "account_purpose").
+	// Details: counts (true or false) and previous (true, false or default).
+	AccountPurposeCountingSet Action = "account_purpose.counting_set"
+	PaymentMatchingRun        Action = "payment_matching.run" // Details: confirmed, suggested, dropped, skipped, rules_incomplete (true/false; counts only, no bank text)
 	// A person asked for an exchange-rate refresh through the API (FX2c,
 	// ADR-0048). The target is the refresh (target type "rates", ID "refresh").
 	// Details: the outcome, the number of currencies refreshed and, on failure,
@@ -239,7 +243,7 @@ var (
 	sessionEndReasons = []string{"signed_out", "terminated"}
 	passwordChangedBy = []string{"self", "administrator", "host"}
 	correctionKinds   = []string{"match", "unmatch", "payment_status", "categorisation", "other"}
-	accountKinds      = []string{"current", "savings", "credit", "loan", "other"}
+	accountPurposes   = []string{"day_to_day", "savings", "emergency_fund", "credit_card", "loan", "investment", "other"}
 	overrideStatuses  = []string{"paid", "unpaid"}
 	overrideOrNone    = []string{"none", "paid", "unpaid"}
 	refreshOutcomes   = []string{"running", "succeeded", "partial", "failed", "interrupted"}
@@ -284,8 +288,8 @@ type Field struct {
 	Enum []string
 }
 
-func accountKindFields() []Field {
-	return []Field{f("kind", accountKinds...), f("previous", accountKinds...), f("provider_kind", accountKinds...)}
+func accountPurposeFields() []Field {
+	return []Field{f("purpose", accountPurposes...), f("previous", accountPurposes...), f("default_purpose", accountPurposes...)}
 }
 
 func f(name string, enum ...string) Field { return Field{Name: name, Enum: enum} }
@@ -412,9 +416,10 @@ var Definitions = map[Action][]Field{
 	BankConnectionPurged: {f("provider"), f("application"), f("by", "host"), f("accounts"), f("balances"), f("transactions"), f("refresh_runs"),
 		f("enrichments"), f("derived_assignments"), f("derived_matches"), f("suggestions_superseded"), f("alerts_resolved"),
 		f("snapshots_paid"), f("snapshots_tolerance"), f("snapshots_replacing"), f("snapshots_history"), f("suggestions_closed"), f("occurrences"),
-		f("merchant_decisions_removed"), f("assignments_removed"), f("bucket_members_removed"), f("account_kinds_removed")},
-	BankAccountKindSet:            accountKindFields(),
-	BankAccountKindReset:          accountKindFields(),
+		f("merchant_decisions_removed"), f("assignments_removed"), f("bucket_members_removed"), f("account_purposes_removed")},
+	BankAccountPurposeSet:         accountPurposeFields(),
+	BankAccountPurposeReset:       accountPurposeFields(),
+	AccountPurposeCountingSet:     {f("counts", "true", "false"), f("previous", "true", "false", "default")},
 	PaymentMatchingRun:            {f("confirmed"), f("suggested"), f("dropped"), f("skipped"), f("rules_incomplete", "true", "false")},
 	DecisionConsentGranted:        {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},
 	DecisionConsentRevoked:        {f("provider", decisionProviders...), f("purpose", decisionPurposes...), f("fields"), f("attestations"), f("via", matchVias...)},

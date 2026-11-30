@@ -29,8 +29,9 @@ type BankAccountEntry struct {
 	Currency            string                      `json:"currency"`
 	IdentifierHint      *string                     `json:"identifier_hint"`
 	ProviderAccountType *string                     `json:"provider_account_type"`
-	Kind                string                      `json:"kind"`
-	KindSource          string                      `json:"kind_source"`
+	Purpose             string                      `json:"purpose"`
+	PurposeSource       string                      `json:"purpose_source"`
+	DefaultPurpose      string                      `json:"default_purpose"`
 	NoLongerReported    bool                        `json:"no_longer_reported"`
 	TransactionsThrough *string                     `json:"transactions_through"`
 	Freshness           BankFreshness               `json:"freshness"`
@@ -143,9 +144,9 @@ type BankAccountFilter struct {
 	ConnectionIDs []string
 	Providers     []string
 	Currencies    []string
-	// Kinds keeps the accounts of any of these effective kinds (current,
-	// savings, credit, loan, other).
-	Kinds []string
+	// Purposes keeps the accounts of any of these effective purposes
+	// (day_to_day, savings, emergency_fund, credit_card, loan, investment, other).
+	Purposes []string
 	// NoLongerReported keeps the accounts the provider stopped returning (true)
 	// or the others (false); nil keeps both.
 	NoLongerReported *bool
@@ -159,7 +160,7 @@ func (c *Client) ListBankAccounts(ctx context.Context, f BankAccountFilter) (Pag
 	addAll(q, "connection_id", f.ConnectionIDs)
 	addAll(q, "provider", f.Providers)
 	addAll(q, "currency", f.Currencies)
-	addAll(q, "kind", f.Kinds)
+	addAll(q, "purpose", f.Purposes)
 	addBool(q, "no_longer_reported", f.NoLongerReported)
 	err := c.do(ctx, request{op: opListBankAccounts, query: q}, &p)
 	return p, err
@@ -182,27 +183,78 @@ func (c *Client) GetBankAccount(ctx context.Context, id string) (*BankAccountEnt
 	return &a, nil
 }
 
-// SetBankAccountKind records the person's word for what sort of account this
-// is (current, savings, credit, loan or other). The bank's own account-type
-// code is never changed by it, and no total depends on the kind.
-func (c *Client) SetBankAccountKind(ctx context.Context, id, kind string) (*BankAccountEntry, error) {
+// SetBankAccountPurpose records the person's word for what the account is for.
+// The bank's own account-type code is never changed by it, and no total
+// depends on the purpose.
+func (c *Client) SetBankAccountPurpose(ctx context.Context, id, purpose string) (*BankAccountEntry, error) {
 	var a BankAccountEntry
 	body := struct {
-		Kind string `json:"kind"`
-	}{kind}
-	if err := c.do(ctx, request{op: opSetBankAccountKind, pathID: id, body: body}, &a); err != nil {
+		Purpose string `json:"purpose"`
+	}{purpose}
+	if err := c.do(ctx, request{op: opSetBankAccountPurpose, pathID: id, body: body}, &a); err != nil {
 		return nil, err
 	}
 	return &a, nil
 }
 
-// ResetBankAccountKind hands the kind back to the bank's value.
-func (c *Client) ResetBankAccountKind(ctx context.Context, id string) (*BankAccountEntry, error) {
+// ResetBankAccountPurpose falls back to the default purpose.
+func (c *Client) ResetBankAccountPurpose(ctx context.Context, id string) (*BankAccountEntry, error) {
 	var a BankAccountEntry
-	if err := c.do(ctx, request{op: opResetBankAccountKind, pathID: id}, &a); err != nil {
+	if err := c.do(ctx, request{op: opResetBankAccountPurpose, pathID: id}, &a); err != nil {
 		return nil, err
 	}
 	return &a, nil
+}
+
+// AccountPurposeDetail is an account's purpose with where it comes from.
+type AccountPurposeDetail struct {
+	AccountID           string  `json:"account_id"`
+	Purpose             string  `json:"purpose"`
+	PurposeSource       string  `json:"purpose_source"`
+	DefaultPurpose      string  `json:"default_purpose"`
+	ProviderAccountType *string `json:"provider_account_type"`
+}
+
+// GetBankAccountPurpose returns an account's purpose.
+func (c *Client) GetBankAccountPurpose(ctx context.Context, id string) (*AccountPurposeDetail, error) {
+	var d AccountPurposeDetail
+	if err := c.do(ctx, request{op: opGetBankAccountPurpose, pathID: id}, &d); err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+// AccountPurposeSetting says whether accounts of a purpose count toward the
+// balance (nothing reads it for a total yet). Default is true until it is set.
+type AccountPurposeSetting struct {
+	Purpose             string  `json:"purpose"`
+	CountsTowardBalance bool    `json:"counts_toward_balance"`
+	Default             bool    `json:"default"`
+	SetAt               *string `json:"set_at"`
+}
+
+// ListBankAccountPurposes returns every purpose with its counting setting.
+func (c *Client) ListBankAccountPurposes(ctx context.Context) ([]AccountPurposeSetting, error) {
+	var out struct {
+		Items []AccountPurposeSetting `json:"items"`
+	}
+	if err := c.do(ctx, request{op: opListBankAccountPurposes}, &out); err != nil {
+		return nil, err
+	}
+	return out.Items, nil
+}
+
+// SetBankAccountPurposeCounting sets whether accounts of a purpose count
+// toward the balance.
+func (c *Client) SetBankAccountPurposeCounting(ctx context.Context, purpose string, counts bool) (*AccountPurposeSetting, error) {
+	var s AccountPurposeSetting
+	body := struct {
+		Counts bool `json:"counts_toward_balance"`
+	}{counts}
+	if err := c.do(ctx, request{op: opSetBankAccountPurposeCounting, params: map[string]string{"purpose": purpose}, body: body}, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
 }
 
 // BalanceSnapshotFilter filters ListBankAccountBalances.
@@ -257,6 +309,9 @@ type BankTransactionFilter struct {
 	// Reported keeps the transactions the provider still reports (true) or
 	// stopped returning (false); nil keeps both.
 	Reported *bool
+	// Direction keeps incoming ("in") or outgoing ("out") transactions, by the
+	// sign of the source amount; empty keeps both.
+	Direction string
 	// MatchStates keeps confirmed, suggested or unmatched transactions.
 	MatchStates []string
 }
@@ -275,6 +330,7 @@ func (c *Client) ListBankTransactions(ctx context.Context, f BankTransactionFilt
 	setIf(q, "date[lte]", f.To)
 	addAll(q, "status", f.Statuses)
 	addBool(q, "reported", f.Reported)
+	setIf(q, "direction", f.Direction)
 	addAll(q, "match_state", f.MatchStates)
 	err := c.do(ctx, request{op: opListTransactions, query: q}, &p)
 	return p, err

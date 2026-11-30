@@ -1,4 +1,4 @@
-# Getting started
+# First run
 
 This walks through the main journey with a fresh install: sign in, connect a bank, record commitments, read the monthly view and review matches. It assumes you have [installed](/guide/install) Ledger.
 
@@ -47,7 +47,7 @@ The [monthly view](/guide/monthly-view) shows each occurrence as paid, upcoming 
 
 The [outlook](/guide/outlook) compares what is still due with the balances Ledger last fetched, and says when those balances are not fresh.
 
-<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid, two marked Upcoming and a carried-in overdue occurrence with a plan, with totals per currency" />
+<Shot name="month-hero" full="month" alt="The monthly view for next month, from the occurrences down: a domain renewal marked Paid (a manual payment), two payments marked Upcoming, and under Carried in from earlier months an overdue hosting payment with a planned date" />
 
 ## 6. Review matches and correct mistakes
 
@@ -56,3 +56,5 @@ Ledger matches imported payments to occurrences. It confirms only an exact, unam
 ::: tip Try it without a bank
 The screenshots on this site come from the repository's offline end-to-end harness: the real binary against a simulated bank with invented data. You can run the same thing locally; see the site's README in the repository.
 :::
+
+Next: [Connect a bank](/guide/enable-banking).

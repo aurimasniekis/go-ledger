@@ -669,6 +669,7 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"list_occurrences":  func() (string, string, string) { return "GET", "/occurrences?month=2026-11", "" },
 		"get_month_summary": func() (string, string, string) { return "GET", "/occurrences/summary?month=2026-11", "" },
 		"get_outlook":       func() (string, string, string) { return "GET", "/outlook", "" },
+		"get_attention":     func() (string, string, string) { return "GET", "/attention", "" },
 		"get_occurrence":    func() (string, string, string) { return "GET", "/occurrences/" + occ.Items[0].ID, "" },
 		"create_commitment": func() (string, string, string) {
 			b, _ := json.Marshal(newCommitmentArgs("Parity 2"))
@@ -812,10 +813,14 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"get_bank_connection":   func() (string, string, string) { return "GET", "/bank-connections/" + fakeID, "" },
 		"list_bank_accounts":    func() (string, string, string) { return "GET", "/bank-accounts", "" },
 		"get_bank_account":      func() (string, string, string) { return "GET", "/bank-accounts/" + fakeID, "" },
-		"set_bank_account_kind": func() (string, string, string) {
-			return "PUT", "/bank-accounts/" + fakeID + "/kind", `{"kind":"savings"}`
+		"set_bank_account_purpose": func() (string, string, string) {
+			return "PUT", "/bank-accounts/" + fakeID + "/purpose", `{"purpose":"savings"}`
 		},
-		"reset_bank_account_kind": func() (string, string, string) { return "DELETE", "/bank-accounts/" + fakeID + "/kind", "" },
+		"list_bank_account_purposes": func() (string, string, string) { return "GET", "/bank-account-purposes", "" },
+		"set_bank_account_purpose_counting": func() (string, string, string) {
+			return "PUT", "/bank-account-purposes/savings", `{"counts_toward_balance":true}`
+		},
+		"reset_bank_account_purpose": func() (string, string, string) { return "DELETE", "/bank-accounts/" + fakeID + "/purpose", "" },
 		"list_bank_account_balances": func() (string, string, string) {
 			return "GET", "/bank-accounts/" + fakeID + "/balances", ""
 		},
@@ -916,6 +921,7 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"list_occurrences":  {"month": "2026-11"},
 		"get_month_summary": {"month": "2026-11"},
 		"get_outlook":       nil,
+		"get_attention":     nil,
 		"get_occurrence":    {"id": occ.Items[0].ID},
 		"create_commitment": newCommitmentArgs("Parity 2"),
 		"delete_commitment": {"id": "01JD3Y4C8V9M2Q7W5R6T0XZBNT", "version": 1},
@@ -989,18 +995,20 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"delete_rule":               {"id": fakeID, "version": 1},
 		"evaluate_rule":             {"expression": "true"},
 
-		"list_bank_applications":     nil,
-		"list_bank_institutions":     {"application": "fake-app", "country": "FI"},
-		"list_bank_connections":      nil,
-		"get_bank_connection":        {"id": fakeID},
-		"list_bank_accounts":         nil,
-		"get_bank_account":           {"id": fakeID},
-		"set_bank_account_kind":      {"id": fakeID, "kind": "savings"},
-		"reset_bank_account_kind":    {"id": fakeID},
-		"list_bank_account_balances": {"id": fakeID},
-		"list_bank_transactions":     nil,
-		"get_bank_transaction":       {"id": fakeID},
-		"refresh_bank_connection":    {"id": fakeID},
+		"list_bank_applications":            nil,
+		"list_bank_institutions":            {"application": "fake-app", "country": "FI"},
+		"list_bank_connections":             nil,
+		"get_bank_connection":               {"id": fakeID},
+		"list_bank_accounts":                nil,
+		"get_bank_account":                  {"id": fakeID},
+		"set_bank_account_purpose":          {"id": fakeID, "purpose": "savings"},
+		"list_bank_account_purposes":        nil,
+		"set_bank_account_purpose_counting": {"purpose": "savings", "counts_toward_balance": true},
+		"reset_bank_account_purpose":        {"id": fakeID},
+		"list_bank_account_balances":        {"id": fakeID},
+		"list_bank_transactions":            nil,
+		"get_bank_transaction":              {"id": fakeID},
+		"refresh_bank_connection":           {"id": fakeID},
 
 		"list_exchange_rates":      nil,
 		"get_exchange_rate_status": nil,

@@ -312,6 +312,14 @@ func (s *Store) Get(ctx context.Context, id string) (matches.Match, error) {
 	return m, err
 }
 
+// NeedsReviewSQL is the SQL form of [matches.Match.NeedsReview] over the
+// aliases of selectMatches (m for the match, t for its transaction): an open
+// match whose transaction is no longer reported, was superseded, or is neither
+// booked nor pending. A purged match has no transaction row and never needs
+// review. A test runs both forms over every branch so they cannot drift.
+const NeedsReviewSQL = "(m.state IN ('suggested', 'confirmed') AND t.id IS NOT NULL AND" +
+	" (t.no_longer_reported_at IS NOT NULL OR t.superseded_by IS NOT NULL OR t.booking_status NOT IN ('booked', 'pending')))"
+
 func inList[T ~string](col string, vals []T, where *[]string, args *[]any) {
 	if len(vals) == 0 {
 		return
@@ -330,6 +338,13 @@ func (s *Store) List(ctx context.Context, f matches.ListFilter) ([]matches.Match
 	inList("m.occurrence_id", f.OccurrenceIDs, &where, &args)
 	inList("m.state", f.States, &where, &args)
 	inList("m.origin", f.Origins, &where, &args)
+	if f.NeedsReview != nil {
+		if *f.NeedsReview {
+			where = append(where, NeedsReviewSQL)
+		} else {
+			where = append(where, "NOT "+NeedsReviewSQL)
+		}
+	}
 	orderBy := "m.id"
 	switch f.Order {
 	case matches.OrderUpdatedAsc, matches.OrderUpdatedDesc:

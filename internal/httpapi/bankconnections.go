@@ -115,17 +115,18 @@ type bankAccountJSON struct {
 	Currency string            `json:"currency"`
 	IDHint   *string           `json:"identifier_hint"`
 	// ProviderAccountType is the bank's own account-type code as reported
-	// (for example CACC); null when it reported none. Kind is the effective
-	// kind: the person's correction when there is one (KindSource user), else
-	// what the provider's code maps to. The code is the bank's fact; the
-	// correction is stored apart and never changes it.
-	ProviderAccountType *string             `json:"provider_account_type"`
-	Kind                banking.AccountKind `json:"kind"`
-	KindSource          banking.KindSource  `json:"kind_source"`
-	NoLongerReported    bool                `json:"no_longer_reported"`
-	TransactionsThrough *string             `json:"transactions_through"`
-	Freshness           bankFreshnessJSON   `json:"freshness"`
-	Balances            []bankBalanceJSON   `json:"balances"`
+	// (for example CACC); null when it reported none. Purpose is the effective
+	// purpose: the person's choice when there is one (purpose_source user), else
+	// the default the code maps to (default_purpose). The code is the bank's
+	// fact; the choice is stored apart and never changes it.
+	Purpose             banking.AccountPurpose `json:"purpose"`
+	PurposeSource       banking.PurposeSource  `json:"purpose_source"`
+	DefaultPurpose      banking.AccountPurpose `json:"default_purpose"`
+	ProviderAccountType *string                `json:"provider_account_type"`
+	NoLongerReported    bool                   `json:"no_longer_reported"`
+	TransactionsThrough *string                `json:"transactions_through"`
+	Freshness           bankFreshnessJSON      `json:"freshness"`
+	Balances            []bankBalanceJSON      `json:"balances"`
 }
 
 type bankRunJSON struct {
@@ -249,7 +250,7 @@ func toBankConnectionJSON(v bankconnect.View) bankConnectionJSON {
 	}
 	for _, a := range v.Accounts {
 		aj := bankAccountJSON{ID: a.Account.ID, Name: a.Account.Name, Product: a.Account.Product, Currency: a.Account.Currency.String(), NoLongerReported: a.NoLonger,
-			Kind: a.Account.EffectiveKind(), KindSource: a.Account.KindSource(), ProviderAccountType: strPtr(a.Account.TypeCode),
+			Purpose: a.Account.EffectivePurpose(), PurposeSource: a.Account.PurposeSource(), DefaultPurpose: a.Account.DefaultPurpose(), ProviderAccountType: strPtr(a.Account.TypeCode),
 			Balances: []bankBalanceJSON{},
 			Freshness: bankFreshnessJSON{State: a.Freshness.State, Stale: a.Freshness.Stale, LastSuccessAt: timePtr(a.Freshness.LastSuccessAt), LastAttemptAt: timePtr(a.Freshness.LastAttemptAt),
 				LastError: bankErr(a.Freshness.LastErrorKind, a.Freshness.LastErrorCode)}}

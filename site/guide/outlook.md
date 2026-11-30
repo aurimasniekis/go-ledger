@@ -6,7 +6,9 @@ The outlook compares the commitments **still due** with the **bank balances Ledg
 The outlook is an outlook against recorded commitments. It is **not** a statement of money that is safe to spend. Balances can be stale, transactions can be pending or missing, and a commitment that was never recorded is not counted.
 :::
 
-<Shot name="outlook" alt="The outlook through next month: each balance with its date, the commitments still due and the planned outflows" caption="Outlook through next month (synthetic data). The amount still due is subtracted from a balance that is as of a past date, so the last line is a comparison against recorded commitments, not money that is safe to spend. The balance is dated a few days before the capture, and the one payment noted as recorded after it is the sample domain renewal, paid by hand. Two earlier occurrences are overdue, one of them with a plan that moves it into next month and is shown separately as deferred in." />
+<Shot name="outlook-hero" alt="The outlook through next month: each balance with its date, the commitments still due and the planned outflows" caption="Outlook through next month (invented data)" />
+
+The amount still due is subtracted from a balance that is as of a past date, so the last line is a comparison against recorded commitments, not money that is safe to spend. The balance is dated a few days before the capture, and the one payment noted as recorded after it is the sample domain renewal, paid by hand. Two earlier occurrences are overdue; one has a plan that moves it into next month and is shown separately as deferred in.
 
 What it shows, and how to read it:
 

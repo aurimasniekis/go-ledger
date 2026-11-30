@@ -283,6 +283,12 @@ func coreTools() []Tool {
 			Schema:      object(organisedFilterArgs(map[string]any{"month": monthArg("The reporting month, such as 2026-11.")}, "occurrences of commitments"), "month"),
 		},
 		{
+			Name: "get_attention", Title: "Get the counts of what needs attention", Method: "GET", Path: "/attention",
+			AnyGrants: []authz.Grant{grantCommitmentsRead, grantDecisionsRead, grantConnectionsRead}, Kind: KindRead,
+			Description: "Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested) and open matches whose bank transaction can no longer back them (matches.needs_review), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.",
+			Schema:      object(map[string]any{}),
+		},
+		{
 			Name: "get_outlook", Title: "Get the outlook against recorded commitments", Method: "GET", Path: "/outlook",
 			Grant: grantCommitmentsRead, Kind: KindRead,
 			Description: "Compare bank balances with the commitments Ledger has recorded as still due, per currency (never summed across currencies), with an optional secondary total converted into one reporting currency only where an acceptable rate exists (excluded currencies are listed with the reason). It is an outlook against recorded commitments: not a forecast and never a statement of money that is safe to spend. Balances and each account's data freshness need the connections:read grant too; without it only commitments are compared. With bucket the outlook is a slice: only the commitments and accounts in that bucket are counted, the slice member says so, and a balance is still the whole balance of an account in the bucket because a bucket allocates no money. Slicing needs the organisation:read grant too.",
@@ -348,6 +354,7 @@ func matchTools() []Tool {
 				"origin":         map[string]any{"type": "array", "items": enum("", matches.Origins()), "description": "Only these origins."},
 				"occurrence_id":  map[string]any{"type": "array", "items": idArg("occurrence"), "description": "Only matches of these occurrences."},
 				"transaction_id": map[string]any{"type": "array", "items": idArg("bank transaction"), "description": "Only matches of these bank transactions."},
+				"needs_review":   map[string]any{"type": "boolean", "description": "true lists open (suggested or confirmed) matches whose bank transaction can no longer back them (no longer reported, superseded, or neither booked nor pending); false lists the others. A fresh suggestion is not one of them."},
 				"order":          map[string]any{"type": "string", "enum": []any{"id", string(matches.OrderUpdatedAsc), string(matches.OrderUpdatedDesc)}, "description": "id (default): creation order, oldest first. -updated_at: most recently decided or changed first (newest closed first for rejected and reversed). updated_at: least recent first. A cursor is valid only with the same order."},
 			}), "matches whose bank transaction is")),
 		},

@@ -399,7 +399,7 @@ func (s *Store) SetConnectionStatusForSession(ctx context.Context, id banking.Co
 
 // ---- accounts ----
 
-const accountColumns = "id, connection_id, provider, external_id, provider_handle, iban, bban, masked_pan, other_identifier, name, product, currency, first_seen_at, last_seen_at, no_longer_reported_at, provider_account_type, provider_kind"
+const accountColumns = "id, connection_id, provider, external_id, provider_handle, iban, bban, masked_pan, other_identifier, name, product, currency, first_seen_at, last_seen_at, no_longer_reported_at, provider_account_type, default_purpose"
 
 func scanAccount(r rowScanner) (banking.StoredAccount, error) {
 	var a banking.StoredAccount
@@ -409,7 +409,7 @@ func scanAccount(r rowScanner) (banking.StoredAccount, error) {
 	var gone sql.Null[store.Timestamp]
 	var typeCode sql.Null[string]
 	err := r.Scan(&a.ID, &a.ConnectionID, &a.Provider, &a.ExternalID, &handle, &iban, &bban, &pan, &other,
-		&a.Name, &a.Product, &cur, &first, &last, &gone, &typeCode, &a.Kind)
+		&a.Name, &a.Product, &cur, &first, &last, &gone, &typeCode, &a.Purpose)
 	if err != nil {
 		return banking.StoredAccount{}, err
 	}
@@ -424,12 +424,12 @@ func scanAccount(r rowScanner) (banking.StoredAccount, error) {
 	return a, nil
 }
 
-// providerKind is the kind to store for a reported account: its own, else other.
-func providerKind(a banking.Account) banking.AccountKind {
-	if a.Kind == "" {
-		return banking.KindOther
+// defaultPurpose is the kind to store for a reported account: its own, else other.
+func defaultPurpose(a banking.Account) banking.AccountPurpose {
+	if a.Purpose == "" {
+		return banking.PurposeOther
 	}
-	return a.Kind
+	return a.Purpose
 }
 
 func sameAccountFacts(old banking.StoredAccount, a banking.Account) bool {
@@ -437,7 +437,7 @@ func sameAccountFacts(old banking.StoredAccount, a banking.Account) bool {
 		old.Identifiers.BBAN.Equal(a.Identifiers.BBAN) && old.Identifiers.MaskedPAN.Equal(a.Identifiers.MaskedPAN) &&
 		old.Identifiers.Other.Equal(a.Identifiers.Other) && old.Name == a.Name && old.Product == a.Product &&
 		old.Currency == a.Currency && old.NoLongerReportedAt.IsZero() &&
-		old.TypeCode == a.TypeCode && old.ProviderKind() == providerKind(a)
+		old.TypeCode == a.TypeCode && old.DefaultPurpose() == defaultPurpose(a)
 }
 
 // UpsertAccounts implements [banking.FactStore]. Accounts are matched by
@@ -468,9 +468,9 @@ func (s *Store) UpsertAccounts(ctx context.Context, id banking.ConnectionID, acc
 			switch {
 			case errors.Is(err, sql.ErrNoRows):
 				aid := banking.AccountID(s.newID())
-				_, err = tx.ExecContext(ctx, "INSERT INTO bank_accounts (id, connection_id, provider, external_id, provider_handle, iban, bban, masked_pan, other_identifier, name, product, currency, first_seen_at, last_seen_at, provider_account_type, provider_kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+				_, err = tx.ExecContext(ctx, "INSERT INTO bank_accounts (id, connection_id, provider, external_id, provider_handle, iban, bban, masked_pan, other_identifier, name, product, currency, first_seen_at, last_seen_at, provider_account_type, default_purpose) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 					aid, id, conn.Provider, a.ExternalID, nullText(a.Handle.Reveal()), nullText(a.Identifiers.IBAN.Reveal()), nullText(a.Identifiers.BBAN.Reveal()),
-					nullText(a.Identifiers.MaskedPAN.Reveal()), nullText(a.Identifiers.Other.Reveal()), a.Name, a.Product, sqlvalue.Currency{Currency: a.Currency}, ts(seenAt), ts(seenAt), nullText(a.TypeCode), string(providerKind(a)))
+					nullText(a.Identifiers.MaskedPAN.Reveal()), nullText(a.Identifiers.Other.Reveal()), a.Name, a.Product, sqlvalue.Currency{Currency: a.Currency}, ts(seenAt), ts(seenAt), nullText(a.TypeCode), string(defaultPurpose(a)))
 				if err != nil {
 					return fmt.Errorf("bankfacts: insert account %d: %w", i, err)
 				}
@@ -486,9 +486,9 @@ func (s *Store) UpsertAccounts(ctx context.Context, id banking.ConnectionID, acc
 			case !sameAccountFacts(old, a):
 				outcome = banking.OutcomeUpdated
 			}
-			_, err = tx.ExecContext(ctx, "UPDATE bank_accounts SET connection_id = ?, provider_handle = ?, iban = ?, bban = ?, masked_pan = ?, other_identifier = ?, name = ?, product = ?, currency = ?, last_seen_at = ?, no_longer_reported_at = NULL, provider_account_type = ?, provider_kind = ? WHERE id = ?",
+			_, err = tx.ExecContext(ctx, "UPDATE bank_accounts SET connection_id = ?, provider_handle = ?, iban = ?, bban = ?, masked_pan = ?, other_identifier = ?, name = ?, product = ?, currency = ?, last_seen_at = ?, no_longer_reported_at = NULL, provider_account_type = ?, default_purpose = ? WHERE id = ?",
 				id, nullText(a.Handle.Reveal()), nullText(a.Identifiers.IBAN.Reveal()), nullText(a.Identifiers.BBAN.Reveal()),
-				nullText(a.Identifiers.MaskedPAN.Reveal()), nullText(a.Identifiers.Other.Reveal()), a.Name, a.Product, sqlvalue.Currency{Currency: a.Currency}, ts(seenAt), nullText(a.TypeCode), string(providerKind(a)), old.ID)
+				nullText(a.Identifiers.MaskedPAN.Reveal()), nullText(a.Identifiers.Other.Reveal()), a.Name, a.Product, sqlvalue.Currency{Currency: a.Currency}, ts(seenAt), nullText(a.TypeCode), string(defaultPurpose(a)), old.ID)
 			if err != nil {
 				return fmt.Errorf("bankfacts: update account %s: %w", old.ID, err)
 			}
@@ -524,7 +524,7 @@ func (s *Store) Accounts(ctx context.Context, id banking.ConnectionID) ([]bankin
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		return attachKindOverrides(ctx, tx, id, out)
+		return attachPurposeOverrides(ctx, tx, id, out)
 	})
 	return out, err
 }
