@@ -1,4 +1,4 @@
-# Getting started
+# First run
 
 This walks through the main journey with a fresh install: sign in, connect a bank, record commitments, read the monthly view and review matches. It assumes you have [installed](/guide/install) Ledger.
 
@@ -56,3 +56,5 @@ Ledger matches imported payments to occurrences. It confirms only an exact, unam
 ::: tip Try it without a bank
 The screenshots on this site come from the repository's offline end-to-end harness: the real binary against a simulated bank with invented data. You can run the same thing locally; see the site's README in the repository.
 :::
+
+Next: [Connect a bank](/guide/enable-banking).
