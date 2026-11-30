@@ -20,6 +20,7 @@ import { DryRun } from './dry-run'
 import { compilePosition, isConflict, isSensitive, offsetOf, ruleProblem } from './problems'
 import { NoRulesAccess } from './rules-page'
 import { MAX_EXPRESSION, MAX_NAME, MAX_PRIORITY, type MatchingRule } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 const SENSITIVE =
   'This change is sensitive. A rule that confirms can pay an occurrence without you (still only through every safeguard), so making a rule confirming, changing a confirming rule\'s expression or priority, enabling it and unarchiving it need a recent sign-in: you will be asked for your password if you have not signed in lately. An API token needs the root token instead.'
@@ -56,6 +57,7 @@ export function NewRulePage() {
     <section className="space-y-4" aria-labelledby="rule-title">
       <Back />
       <h1 id="rule-title" className="text-2xl font-semibold">New matching rule</h1>
+      <AfterTitle />
       {holds(me.data?.grants, 'rules:write') ? <RuleForm rule={null} /> : <p role="status" className="text-sm">Your token or role can read rules but not create them: it lacks rules:write.</p>}
     </section>
   )
@@ -72,6 +74,7 @@ export function EditRulePage({ id, created }: { id: string; created?: boolean })
         <Back />
         <h1 id="rule-title" className="text-2xl font-semibold">Rule not found</h1>
         <p className="text-sm text-muted-foreground">No rule has this identifier. It may have been deleted.</p>
+        <AfterTitle />
       </section>
     )
   }
@@ -231,6 +234,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
             <p className="text-xs text-muted-foreground">
               Identifier <Mono>{base.id}</Mono> · created <InstantText value={base.created_at} wrap /> · changed <InstantText value={base.updated_at} wrap /> · version {base.version}
             </p>
+            <AfterTitle />
           </>
         ) : null}
         <p className="text-sm text-muted-foreground">

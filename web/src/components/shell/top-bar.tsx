@@ -6,7 +6,6 @@ import { apiFetch, setCsrfToken } from '@/lib/api'
 import { api, useMe, useSession } from '@/lib/auth'
 import { cn } from '@/lib/utils'
 import { nextTheme, setThemePreference, useThemePreference, type ThemePreference } from '@/lib/theme'
-import { Kbd } from '@/components/kbd'
 import { ACCOUNT_PAGES } from './nav-model'
 
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
@@ -14,21 +13,30 @@ const THEME_LABEL: Record<ThemePreference, string> = { light: 'Light', dark: 'Da
 const THEME_ICON = { light: Sun, dark: Moon, system: Monitor } as const
 
 /**
- * "Search or jump to · Ctrl K" (spec v2 3.1). The command palette behind it is slice S12; until then the field is shown
- * disabled with a tooltip saying so, so it never looks like a control that silently does nothing.
+ * "Search or jump to" (spec v2 3.1). The command palette behind it is slice S12; until then the field is visibly
+ * disabled (C-UI-S2B, C-UI-S2B-2): muted surface, dashed border, no shadow, dimmed text and no shortcut hint, with the
+ * tooltip "Search comes later". aria-disabled rather than disabled, so it stays focusable and the reason can be read.
  */
 export function SearchPlaceholder({ className }: { className?: string }) {
+  const hint = useId()
   return (
     <button
       type="button"
-      disabled
-      title="Search and jump arrive with the command palette"
-      className={cn('flex h-10 w-66 max-w-full shrink items-center gap-2 rounded-xl border border-border bg-surface px-3 text-small text-muted-foreground shadow-card', className)}
+      aria-disabled="true"
+      aria-describedby={hint}
+      title="Search comes later"
+      onClick={(e) => e.preventDefault()}
+      className={cn(
+        'flex h-10 w-48 max-w-full shrink cursor-not-allowed items-center gap-2 rounded-xl border border-dashed border-border bg-muted px-3 text-small text-muted-foreground/70 xl:w-66',
+        FOCUS,
+        className,
+      )}
     >
       <Search aria-hidden className="size-4 shrink-0" />
       <span className="flex-1 truncate text-left">Search or jump to</span>
-      <span className="sr-only">(not available yet)</span>
-      <Kbd>Ctrl K</Kbd>
+      <span id={hint} className="sr-only">
+        Search comes later
+      </span>
     </button>
   )
 }

@@ -11,6 +11,7 @@ import { LoadingState } from '@/components/state-panels'
 import { Notice } from '@/components/notice'
 import { useRates, useRatesStatus, useRefreshRates } from './api'
 import type { CachedRate, RatesRun, RatesStatus } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 const STALE_REASON: Record<NonNullable<CachedRate['stale_reason']>, string> = {
   not_retrieved_recently: 'not retrieved recently',
@@ -180,6 +181,7 @@ export function RatesPage() {
         <h1 id="rates-title" className="text-xl font-semibold">
           Exchange rates
         </h1>
+        <AfterTitle />
         <Notice role="alert">
           You are not permitted to see this page: the cached exchange rates are for administrators. Converted totals in the outlook and month views are not affected and still show the rate each one used.
         </Notice>
@@ -197,6 +199,7 @@ function RatesContent({ canRefresh }: { canRefresh: boolean }) {
       <h1 id="rates-title" className="text-xl font-semibold">
         Exchange rates
       </h1>
+      <AfterTitle />
       <p className="rounded-md border border-border bg-surface p-3 text-sm">
         These are the published reference rates Ledger converts with in the outlook's secondary totals. They are not what a bank or card would charge, and each shows the day it is for and when Ledger last retrieved it.
       </p>

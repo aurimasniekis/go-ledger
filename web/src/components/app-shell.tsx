@@ -15,12 +15,13 @@ import { FormError } from '@/components/form-error'
 import { AreaNav, Rail, TabBar } from '@/components/shell/navigation'
 import { AccountMenu, SearchPlaceholder, ThemeToggle } from '@/components/shell/top-bar'
 import { FreshnessPill } from '@/components/shell/freshness-pill'
-import { HeaderSlotsContext, type HeaderSlots } from '@/components/shell/header-slots'
+import { ShellSlotsContext, type ShellSlots } from '@/components/shell/header-slots'
 import { documentTitle } from '@/components/shell/nav-model'
 
 /**
- * The app shell (spec v2 3, ADR-0091): the icon rail on desktop, the tab bar and More sheet on phones, and the top-bar
- * tools (search, FreshnessPill, theme, avatar) on the page title's row. Nobody signed out sees navigation (the links
+ * The app shell (spec v2 3, ADR-0091): the icon rail on desktop, the tab bar and More sheet on phones, and the top bar
+ * (search, FreshnessPill, theme, avatar) beside the page title on every page (C-UI-S2B-2). Under the title, in the
+ * page's AfterTitle slot, go the compact pill on a phone and the area's pages row. Nobody signed out sees navigation (the links
  * would only bounce back to sign-in): the sign-in page gets the brand and the theme toggle only. It also holds the
  * live-region announcer, the toasts, the reporting time zone, the document title, focus on the new page's h1, and the
  * offline states, which keep the last data on screen.
@@ -31,14 +32,21 @@ export function AppShell() {
   const signedIn = !!session.data
   const navigable = signedIn && !session.data?.two_factor.enrollment_required
   const zone = me.data?.reporting?.timezone || 'UTC'
-  const [tools, setTools] = useState<HTMLElement | null>(null)
-  const [pill, setPill] = useState<HTMLElement | null>(null)
-  const slots = useMemo<HeaderSlots>(() => ({ setTools, setPill }), [])
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const slots = useMemo<ShellSlots>(
+    () => ({
+      register: (el) => {
+        setSlot(el)
+        return () => setSlot((cur) => (cur === el ? null : cur))
+      },
+    }),
+    [],
+  )
   usePageTitleAndFocus()
   return (
     <AnnouncerProvider>
       <ReportingZoneContext.Provider value={zone}>
-        <HeaderSlotsContext.Provider value={signedIn ? slots : null}>
+        <ShellSlotsContext.Provider value={navigable ? slots : null}>
           <ToastProvider>
             <div className="min-h-screen">
               <a
@@ -50,20 +58,25 @@ export function AppShell() {
               {navigable && <Rail />}
               <div className={navigable ? 'lg:pr-3 lg:pl-[108px]' : undefined}>
                 <div className={navigable ? 'mx-auto max-w-[1320px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-5xl px-4 pt-4 pb-8'}>
-                  {signedIn ? <SignedInTools navigable={navigable} tools={tools} pill={pill} /> : <SignedOutHeader />}
+                  {signedIn ? <TopBar navigable={navigable} /> : <SignedOutHeader />}
                   <OfflineBanner />
                   <OidcOutcome />
                   <main id="main" tabIndex={-1} className="focus:outline-none">
                     {navigable && <OfflineUnavailable />}
-                    {navigable && <AreaNav />}
+                    {navigable && !slot && (
+                      <div data-shell-after-title className="mb-4 flex flex-col items-start gap-3 empty:hidden lg:[&:not(:has(>nav))]:hidden">
+                        <UnderTitle />
+                      </div>
+                    )}
                     <Outlet />
                   </main>
+                  {navigable && slot && createPortal(<UnderTitle />, slot)}
                 </div>
               </div>
               {navigable && <TabBar />}
             </div>
           </ToastProvider>
-        </HeaderSlotsContext.Provider>
+        </ShellSlotsContext.Provider>
       </ReportingZoneContext.Provider>
     </AnnouncerProvider>
   )
@@ -84,32 +97,28 @@ function SignedOutHeader() {
 }
 
 /**
- * The top-bar tools. A page with a PageHeader gives the shell two slots (header-slots.tsx) and the tools go there, on the
- * title's row as in spec v2 3.1 and 3.2; any other page gets them in a row of their own above it.
+ * The top bar (spec v2 3.1, C-UI-S2B-2), the same on every page and never a row of its own: it floats at the top right
+ * of the content column, so the page's h1 and description sit on its left. On desktop it holds the search field, the
+ * FreshnessPill, the theme toggle and the avatar; on a phone only the avatar, to the right of the h1 (3.2).
  */
-function SignedInTools({ navigable, tools, pill }: { navigable: boolean; tools: HTMLElement | null; pill: HTMLElement | null }) {
-  const desktop = (
-    <>
+function TopBar({ navigable }: { navigable: boolean }) {
+  return (
+    <header data-shell-topbar className="float-right mb-2 ml-3 flex items-center gap-2 lg:ml-6">
       {navigable && <SearchPlaceholder className="max-lg:hidden" />}
-      {navigable && <FreshnessPill className="max-lg:hidden" />}
+      {navigable && <FreshnessPill className="max-w-96 max-lg:hidden" />}
       <ThemeToggle className="max-lg:hidden" />
       <AccountMenu />
-    </>
-  )
-  const compact = navigable ? <FreshnessPill compact className="lg:hidden" /> : null
-  if (tools) {
-    return (
-      <>
-        {createPortal(desktop, tools)}
-        {pill && compact && createPortal(compact, pill)}
-      </>
-    )
-  }
-  return (
-    <header className="mb-4 flex flex-wrap items-center justify-end gap-2" data-shell-tools>
-      {compact && <div className="mr-auto min-w-0 lg:hidden">{compact}</div>}
-      {desktop}
     </header>
+  )
+}
+
+/** What the shell puts under the page title: the compact pill (phones only) and the area's pages row. */
+function UnderTitle() {
+  return (
+    <>
+      <FreshnessPill compact className="lg:hidden" />
+      <AreaNav />
+    </>
   )
 }
 
@@ -140,7 +149,9 @@ function usePageTitleAndFocus() {
       const h1 = main.querySelector('h1')
       if (!h1) return false
       const active = document.activeElement
-      if (active && active !== main && main.contains(active)) return true
+      // Focus the page put inside itself stays; focus on the shell's own links under the title (the area's pages row,
+      // the pill) does not count: they persist across pages, so the new page's h1 takes it (S2b code review).
+      if (active && active !== main && main.contains(active) && !active.closest('[data-shell-after-title]')) return true
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return true
       if (!h1.hasAttribute('tabindex')) {
         h1.setAttribute('tabindex', '-1')
@@ -184,7 +195,7 @@ function OidcOutcome() {
   const dismiss = () =>
     void navigate({ to: '.', search: ((prev: Record<string, unknown>) => ({ ...prev, oidc: undefined, oidc_error: undefined })) as never, replace: true })
   return (
-    <div className="mb-4 flex flex-wrap items-start gap-2">
+    <div className="clear-both mb-4 flex flex-wrap items-start gap-2">
       <div className="min-w-0 flex-1">
         {error ? (
           <FormError message={error} />
@@ -215,7 +226,7 @@ function OfflineBanner() {
   }, [online, announce])
   if (online) return null
   return (
-    <div className="mb-4">
+    <div className="clear-both mb-4">
       <DisconnectedState what="the network">
         You are offline. Pages keep the data they last loaded, with its age; nothing can be saved until the connection is back.
       </DisconnectedState>
@@ -238,7 +249,7 @@ function OfflineUnavailable() {
   )
   if (online || !waiting) return null
   return (
-    <section aria-labelledby="offline-unavailable" role="status" className="mb-4 flex items-start gap-3 rounded-card border border-border bg-surface p-4 shadow-card">
+    <section aria-labelledby="offline-unavailable" role="status" className="clear-both mb-4 flex items-start gap-3 rounded-card border border-border bg-surface p-4 shadow-card">
       <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
         <WifiOff className="size-5" />
       </span>

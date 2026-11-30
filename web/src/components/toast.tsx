@@ -95,6 +95,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   )
 }
 
+/**
+ * "Never closes by itself": the longest timer a browser keeps (about 24.8 days). Not Infinity: Radix Toast 1.3 returns
+ * early for Infinity before clearing the running timer, so a toast switched from 8 s to Infinity (a failed Undo)
+ * would still close at the old 8 s. A finite duration replaces that timer.
+ */
+const STICKY = 2 ** 31 - 1
+
 // Targets are 44 px below lg (touch), 32 px from lg up.
 const ACTION =
   'inline-flex h-11 lg:h-8 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold text-link hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60'
@@ -107,7 +114,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
     <T.Root
       open={item.open}
       onOpenChange={onOpenChange}
-      duration={item.retry || item.failed ? Infinity : (item.duration ?? (item.undo ? 8000 : 5000))}
+      duration={item.retry || item.failed ? STICKY : (item.duration ?? (item.undo ? 8000 : 5000))}
       type={error ? 'foreground' : 'background'}
       className={cn(
         'flex items-start gap-3 rounded-xl border border-border bg-surface-raised p-3 text-foreground shadow-card',

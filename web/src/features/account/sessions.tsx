@@ -8,6 +8,7 @@ import { formatInstant } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { QueryState } from '@/components/query-state'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 export function SessionsPage() {
   const qc = useQueryClient()
@@ -24,6 +25,7 @@ export function SessionsPage() {
       <p className="text-sm text-muted-foreground">
         Where you are signed in. Ending a session signs that browser out on its next request.
       </p>
+      <AfterTitle />
       <QueryState query={q} label="your sessions">
         {(sessions) => (
           <ul className="space-y-3">

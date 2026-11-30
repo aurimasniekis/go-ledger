@@ -1,10 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import { Dialog } from 'radix-ui'
 import { CalendarCheck, ChevronRight, Menu, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useMe } from '@/lib/auth'
-import { reviewCount, useAttention } from '@/lib/attention'
+import { reviewCount, useAttention, type Attention } from '@/lib/attention'
 import { ACCOUNT_PAGES, activeArea, moreAreas, phoneTabs, visibleAreas, type AreaPage, type VisibleArea } from './nav-model'
 
 const clean = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p)
@@ -26,7 +26,22 @@ export function useNavigation() {
   const grants = me.data?.grants
   const attention = useAttention(grants)
   const review = reviewCount(attention.data)
-  return { areas: visibleAreas(grants), review }
+  return { areas: visibleAreas(grants), review, attention: attention.data }
+}
+
+/**
+ * The count on each Review page's segment (spec v2 6.5, C-UI-S2B-2), from the same members as the rail badge, so a
+ * reader sees which page the badge's number is on: matches (suggested and needs review) on Payment matches, pending
+ * suggestions and open alerts on Suggestions and alerts. Undefined when the member is absent (no grant) or nothing waits.
+ */
+export function reviewPageCount(to: string, a: Attention | undefined): number | undefined {
+  if (!a) return undefined
+  let n: number | undefined
+  if (to === '/matches' && a.matches) n = a.matches.suggested + a.matches.needs_review
+  if (to === '/suggestions' && (a.suggestions_pending !== null || a.alerts_open !== null)) {
+    n = (a.suggestions_pending ?? 0) + (a.alerts_open ?? []).reduce((s, x) => s + x.count, 0)
+  }
+  return n && n > 0 ? n : undefined
 }
 
 function ReviewBadge({ count, urgent, className }: { count: number; urgent: boolean; className?: string }) {
@@ -103,7 +118,9 @@ export function Rail() {
   )
 }
 
-const TAB = 'relative flex min-h-14 flex-col items-center justify-center gap-0.5 py-1 text-label focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring'
+// Rounded and inset like the rail items, so the ring is never a square cut off by the screen edge (S2b visual review).
+const TAB =
+  'relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-2xl py-1 text-label focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring'
 
 /**
  * The phone tab bar (spec v2 1.2): Home, Accounts, Transactions, Month and More, each at least 44 px tall (56 here),
@@ -120,9 +137,10 @@ export function TabBar() {
     <nav
       aria-label="Main"
       data-shell="tabs"
-      className="fixed inset-x-0 bottom-0 z-20 grid border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
-      style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
+      {/* At most 480 px wide and centred, so on a tablet the five labels do not drift apart. */}
+      <div className="mx-auto grid max-w-120" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
       {tabs.map((a) => {
         const on = a.key === current
         return (
@@ -133,6 +151,7 @@ export function TabBar() {
         )
       })}
       <MoreSheet areas={more} review={review} current={moreCurrent} />
+      </div>
     </nav>
   )
 }
@@ -140,21 +159,18 @@ export function TabBar() {
 const SHEET_ROW =
   'flex min-h-13 items-center gap-3 rounded-xl px-3 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring'
 
-function SheetLink({ page, current: on, icon: Icon, badge, onPick }: { page: AreaPage | { to: string; label: string }; current: boolean; icon?: VisibleArea['icon']; badge?: { count: number; urgent: boolean }; onPick: () => void }) {
+function SheetLink({ page, current: on, icon: Icon, badge, onPick }: { page: AreaPage | { to: string; label: string }; current: boolean; icon?: VisibleArea['icon']; badge?: { count: number; urgent: boolean }; onPick: (to: string) => void }) {
   return (
     <li className="relative">
       <Link
         to={page.to}
-        onClick={onPick}
+        onClick={() => onPick(page.to)}
         aria-current={on ? 'page' : undefined}
         aria-label={badge && badge.count > 0 ? page.label + waiting(badge.count) : undefined}
         className={cn(SHEET_ROW, on ? 'bg-secondary font-semibold text-secondary-foreground' : 'hover:bg-muted')}
       >
-        {Icon && (
-          <span className="relative grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground">
-            <Icon aria-hidden className="size-5" />
-          </span>
-        )}
+        {/* One row style throughout (S2b visual review): an area row carries its icon inline, like the group headings. */}
+        {Icon && <Icon aria-hidden className={cn('size-5 shrink-0', on ? 'text-secondary-foreground' : 'text-muted-foreground')} />}
         <span className="min-w-0 flex-1">{page.label}</span>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </Link>
@@ -176,7 +192,7 @@ function SheetLink({ page, current: on, icon: Icon, badge, onPick }: { page: Are
 /**
  * The More sheet (spec v2 1.2): a bottom sheet (Radix Dialog) with every area that is not a tab, the pages of
  * Organise and Settings, and the account pages. It traps focus, closes on Escape (focus back on More) and on choosing
- * a page (focus then goes to the new page's title).
+ * a page (focus then goes to the new page's title; choosing the page already shown returns it to More).
  */
 export function MoreSheet({ areas, review, current }: { areas: VisibleArea[]; review: { count: number; urgent: boolean }; current: boolean }) {
   const pathname = usePathname()
@@ -184,8 +200,9 @@ export function MoreSheet({ areas, review, current }: { areas: VisibleArea[]; re
   const [openAt, setOpenAt] = useState<string | null>(null)
   const open = openAt === pathname
   const navigating = useRef(false)
-  const pick = () => {
-    navigating.current = true
+  const pick = (to: string) => {
+    // Only a real navigation hands focus to the new page's h1; the same page would leave it on <body> (S2b code review).
+    navigating.current = clean(to) !== clean(pathname)
     setOpenAt(null)
   }
   const single = areas.filter((a) => a.visiblePages.length === 1 || a.key === 'review')
@@ -231,7 +248,7 @@ export function MoreSheet({ areas, review, current }: { areas: VisibleArea[]; re
               </ul>
             )}
             {grouped.map((a) => (
-              <SheetGroup key={a.key} label={a.label}>
+              <SheetGroup key={a.key} label={a.label} icon={a.icon}>
                 {a.visiblePages.map((p) => (
                   <SheetLink key={p.to} page={p} current={pageCurrent(p.to, pathname)} onPick={pick} />
                 ))}
@@ -249,11 +266,12 @@ export function MoreSheet({ areas, review, current }: { areas: VisibleArea[]; re
   )
 }
 
-function SheetGroup({ label, children }: { label: string; children: ReactNode }) {
+function SheetGroup({ label, icon: Icon, children }: { label: string; icon?: VisibleArea['icon']; children: ReactNode }) {
   const id = `more-${label.replace(/\W+/g, '-').toLowerCase()}`
   return (
     <div>
-      <h3 id={id} className="px-3 pb-1 text-label font-semibold tracking-wider text-muted-foreground uppercase">
+      <h3 id={id} className="flex items-center gap-2 px-3 pb-1 text-label font-semibold tracking-wider text-muted-foreground uppercase">
+        {Icon && <Icon aria-hidden className="size-4" />}
         {label}
       </h3>
       <ul aria-labelledby={id} className="space-y-1">
@@ -264,32 +282,67 @@ function SheetGroup({ label, children }: { label: string; children: ReactNode })
 }
 
 /**
- * The pages of the current area when it has more than one (Review, Organise, Settings) as a segmented row of links at
- * the top of the page, so each stays one step away on every screen size. Scrolls sideways on a phone; items never shrink.
+ * The pages of the current area when it has more than one (Review, Organise, Settings) as a segmented row of links under
+ * the page title (C-UI-S2B-2: the shell puts it in the page's AfterTitle slot), so each stays one step away on every
+ * screen size. Review's segments carry their counts. On a phone the row scrolls sideways, items never shrink, the
+ * current one is scrolled into view and a fade at the edge shows there is more.
  */
 export function AreaNav() {
-  const { areas } = useNavigation()
+  const { areas, attention } = useNavigation()
   const pathname = usePathname()
   const key = activeArea(pathname)
   const area = areas.find((a) => a.key === key)
-  if (!area || area.visiblePages.length < 2) return null
+  const scroller = useRef<HTMLElement>(null)
+  const [more, setMore] = useState(false)
+  const pages = area && area.visiblePages.length > 1 ? area.visiblePages : null
+  const pageKey = pages?.map((p) => p.to).join(' ')
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const update = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
+    const current = el.querySelector<HTMLElement>('[aria-current="page"]')
+    if (current && el.scrollWidth > el.clientWidth) el.scrollLeft = Math.max(0, current.offsetLeft - (el.clientWidth - current.offsetWidth) / 2)
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      el.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [pathname, pageKey])
+  if (!area || !pages) return null
   return (
-    <nav aria-label={`${area.label} pages`} className="mb-4 -mx-1 overflow-x-auto px-1 pb-1">
+    <nav
+      ref={scroller}
+      aria-label={`${area.label} pages`}
+      data-overflow={more ? 'more' : undefined}
+      className="-mx-1 max-w-[calc(100%+0.5rem)] overflow-x-auto px-1 pb-1 data-[overflow=more]:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
+    >
       <ul className="inline-flex gap-1 rounded-xl border border-border bg-surface p-1 shadow-card">
-        {area.visiblePages.map((p) => {
+        {pages.map((p) => {
           const on = pageCurrent(p.to, pathname)
+          const count = area.key === 'review' ? reviewPageCount(p.to, attention) : undefined
           return (
             <li key={p.to} className="shrink-0">
               <Link
                 to={p.to}
                 aria-current={on ? 'page' : undefined}
                 className={cn(
-                  'flex min-h-11 items-center rounded-lg px-3 text-sm whitespace-nowrap lg:min-h-8',
-                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                  'flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm whitespace-nowrap lg:min-h-8',
+                  'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
                   on ? 'bg-secondary font-semibold text-secondary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                 )}
               >
                 {p.label}
+                {/* The count is part of the visible label, so the name reads "Payment matches 3 waiting" (WCAG 2.5.3). */}
+                {count !== undefined && (
+                  <>
+                    {' '}
+                    <span className="text-small font-semibold tabular-nums opacity-80">{count > 99 ? '99+' : count}</span>
+                    {' '}
+                    <span className="sr-only">waiting</span>
+                  </>
+                )}
               </Link>
             </li>
           )

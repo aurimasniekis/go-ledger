@@ -109,6 +109,57 @@ describe('shell while signed in', () => {
     expect(within(rail()).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
   })
 
+  it('puts the area pages row and the phone pill under the h1, and the top bar beside it, never in a row of its own', async () => {
+    await open(ADMIN, '/admin/roles', { 'GET /api/v1/bank-connections': ok({ items: [] }) })
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Roles' })
+    const area = await screen.findByRole('navigation', { name: 'Settings pages' })
+    const after = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(after(h1, area)).toBe(true)
+    expect(area.closest('[data-shell-after-title]')).not.toBeNull()
+    // The compact pill (phones) is in the same slot, after the h1 (C-UI-S2B-2).
+    const compact = await waitFor(() => {
+      const link = document.querySelector<HTMLElement>('[data-shell-after-title] [data-freshness]')
+      expect(link).not.toBeNull()
+      return link!
+    })
+    expect(after(h1, compact)).toBe(true)
+    // The top bar is the shell's, the same on every page: no tools row, no tools inside the page.
+    expect(document.querySelector('[data-shell-tools]')).toBeNull()
+    const bar = document.querySelector<HTMLElement>('[data-shell-topbar]')!
+    expect(within(bar).getByRole('button', { name: 'Account menu' })).toBeInTheDocument()
+    expect(document.getElementById('main')!.contains(bar)).toBe(false)
+  })
+
+  it('shows each Review page\'s count on its segment, from the same members as the badge', async () => {
+    await open(ADMIN, '/matches', {
+      'GET /api/v1/attention': ok({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 1 }, suggestions_pending: 1, alerts_open: [{ kind: 'category', count: 1 }], connections: null, unmatched_outgoing: null, overdue: null }),
+    })
+    const area = await screen.findByRole('navigation', { name: 'Review pages' })
+    await waitFor(() => expect(within(area).getAllByRole('link').map((l) => l.textContent)).toContain('Payment matches 3 waiting'))
+    expect(within(area).getByRole('link', { name: 'Payment matches 3 waiting' })).toHaveAttribute('aria-current', 'page')
+    expect(within(area).getByRole('link', { name: 'Suggestions and alerts 2 waiting' })).toBeInTheDocument()
+  })
+
+  it('moves focus to the new page\'s h1 after navigating with the area pages row (S2b code review)', async () => {
+    await open(ADMIN, '/admin/users')
+    await screen.findByRole('heading', { level: 1, name: 'Users' })
+    const area = await screen.findByRole('navigation', { name: 'Settings pages' })
+    await userEvent.click(within(area).getByRole('link', { name: 'Roles' }))
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Roles' })
+    await waitFor(() => expect(h1).toHaveFocus())
+  })
+
+  it('choosing the page already shown in the More sheet returns focus to More, not to the page body (S2b code review)', async () => {
+    await open(ADMIN, '/account/sessions')
+    await screen.findByRole('heading', { level: 1, name: 'Sessions' })
+    const more = within(tabs()).getByRole('button', { name: /^More/ })
+    await userEvent.click(more)
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'More' })).getByRole('link', { name: 'Sessions' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull())
+    await waitFor(() => expect(more).toHaveFocus())
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
   it('moves focus to the new page\'s h1 after a navigation, and sets its title', async () => {
     const button = await open()
     await screen.findByRole('heading', { level: 1, name: 'November 2026' })
@@ -160,9 +211,26 @@ describe('shell while signed in', () => {
     expect(button).toHaveFocus()
   })
 
+  it('the search placeholder is visibly disabled and says search comes later', async () => {
+    await open()
+    const search = screen.getByRole('button', { name: /Search or jump to/ })
+    expect(search).toHaveAttribute('aria-disabled', 'true')
+    expect(search).toHaveAttribute('title', 'Search comes later')
+    expect(search).toHaveAccessibleDescription('Search comes later')
+    expect(search.className).toMatch(/(^|\s)border-dashed(\s|$)/)
+    expect(search.className).toMatch(/(^|\s)cursor-not-allowed(\s|$)/)
+    expect(search.className).not.toMatch(/shadow-card/)
+    expect(search).not.toHaveTextContent('Ctrl K')
+  })
+
   it('the theme toggle cycles light, dark, system and names the current state', async () => {
     await open()
     const toggle = screen.getByRole('button', { name: 'Theme: System' })
+    // A bordered control with a visible focus ring, as the select it replaced had (S2b code review). The border is the
+    // soft one of the pill and avatar beside it (spec v2 3.1); the icon identifies the control (WCAG 1.4.11).
+    expect(toggle.className).toMatch(/(^|\s)border(\s|$)/)
+    expect(toggle.className).toMatch(/(^|\s)border-border(\s|$)/)
+    expect(toggle.className).toMatch(/(^|\s)focus-visible:outline-ring(\s|$)/)
     await userEvent.click(toggle)
     expect(document.documentElement.dataset.theme).toBe('light')
     await userEvent.click(screen.getByRole('button', { name: 'Theme: Light' }))

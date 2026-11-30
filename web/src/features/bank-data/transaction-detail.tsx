@@ -8,6 +8,7 @@ import { useBankAccounts, useTransaction } from './api'
 import { accountTitle } from './accounts-page'
 import { FreshnessBadge, freshnessNote } from './freshness'
 import { BankText, bookingLabel, MATCH_HIDDEN, MatchCell, matchStateLabel, TEXT_HIDDEN, TransactionBadges } from './transactions-page'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 function Item({ term, children }: { term: string; children: ReactNode }) {
   return (
@@ -28,6 +29,7 @@ export function TransactionDetailPage({ id }: { id: string }) {
     <section className="space-y-4">
       <p className="text-sm"><Link to="/transactions" search={q.data ? { account: q.data.account_id } : {}} className="underline underline-offset-4">← Transactions</Link></p>
       <h1 className="text-2xl font-semibold break-words">Transaction{q.data ? ` of ${q.data.date}` : ''}</h1>
+      <AfterTitle />
       <QueryState query={q} label="the transaction">
         {(t) => {
           const account = accounts.data?.find((a) => a.id === t.account_id)

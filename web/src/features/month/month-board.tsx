@@ -11,6 +11,7 @@ import { ReplacedRecords } from './replaced-records'
 import { PlanSummary } from '@/features/deferrals/plan-summary'
 import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from './month'
 import type { Money, MonthItem, MonthSummary, MonthTotals, PaymentStatus } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 export const OFFLINE_NOTE_ID = 'record-offline-note'
 export const REFRESH_OFFLINE_ID = 'refresh-offline-note'
@@ -85,6 +86,7 @@ export function MonthBoard({ titleRef, ...p }: MonthBoardProps) {
           <ChevronRight aria-hidden className="size-4" />
         </Button>
       </div>
+      <AfterTitle />
 
       {p.notice}
 

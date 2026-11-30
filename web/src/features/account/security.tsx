@@ -16,6 +16,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { QueryState } from '@/components/query-state'
 import { ShowOnceDialog } from '@/components/show-once-dialog'
 import { Notice } from '@/components/notice'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /**
  * Account security: two-factor enrolment, recovery codes, disabling, password change. Under required
@@ -33,6 +34,7 @@ export function SecurityPage() {
   return (
     <section className="space-y-8">
       <h1 id="security-heading" tabIndex={-1} className="text-2xl font-semibold focus:outline-none">Account security</h1>
+      <AfterTitle />
       {confined && (
         <Notice>
           This Ledger requires two-factor authentication. Set up an authenticator below to continue; nothing else is

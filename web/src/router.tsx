@@ -42,6 +42,7 @@ import { TransactionsPage } from '@/features/bank-data/transactions-page'
 import { TransactionDetailPage } from '@/features/bank-data/transaction-detail'
 import { isIsoDate } from '@/lib/format'
 import type { TxSearch } from '@/features/bank-data/types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 export interface RouterContext {
   queryClient: QueryClient
@@ -52,6 +53,7 @@ function NotFound() {
     <section className="space-y-3">
       <h1 className="text-2xl font-semibold">Page not found</h1>
       <p className="text-muted-foreground">This address does not match any page in Ledger.</p>
+      <AfterTitle />
       <Button asChild>
         <Link to="/month">Go to the monthly view</Link>
       </Button>

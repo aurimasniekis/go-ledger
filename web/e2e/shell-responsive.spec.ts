@@ -178,7 +178,9 @@ test.describe('1440 CSS px wide: the rail', () => {
   test('the top bar: search placeholder, freshness pill, theme toggle and avatar menu', async ({ page }) => {
     await signedIn(page)
     await page.goto('/month?month=2026-11')
-    await expect(page.getByRole('button', { name: /Search or jump to/ })).toBeDisabled()
+    const search = page.getByRole('button', { name: /Search or jump to/ })
+    await expect(search).toHaveAttribute('aria-disabled', 'true')
+    await expect(search).toHaveAttribute('title', 'Search comes later')
     await expect(page.getByRole('link', { name: 'No bank connected' })).toBeVisible()
     const toggle = page.getByRole('button', { name: 'Theme: System' })
     await toggle.click()
@@ -285,7 +287,8 @@ test.describe('375 CSS px wide', () => {
 
 // No horizontal scroll at the widths of the S2b done-when, on every route of the rail (stubbed: most pages show their
 // empty or failed state here; the accessibility checks sweep the populated screens against the seeded server).
-for (const width of [1440, 1024, 768, 390, 320]) {
+// 1023 is the last width with the tab bar, 1024 the first with the rail (S2b code review).
+for (const width of [1440, 1024, 1023, 768, 390, 320]) {
   test.describe(width + ' CSS px wide, every route', () => {
     test.use({ viewport: { width, height: 800 } })
     test('nothing scrolls sideways', async ({ page }) => {
@@ -371,3 +374,40 @@ for (const s of sizes) {
     })
   })
 }
+
+// C-UI-S2B-2: the top bar is never a row of its own. On desktop the h1 sits on the top bar's row; on a phone the h1
+// comes before the compact pill, and the area's pages row sits under the h1.
+test.describe('the page title and the top bar', () => {
+  test('desktop: the h1 is on the row of the search field and the pill', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await signedIn(page)
+    await page.goto('/account/sessions')
+    const h1 = await page.getByRole('heading', { level: 1, name: 'Sessions' }).boundingBox()
+    const search = await page.getByRole('button', { name: /Search or jump to/ }).boundingBox()
+    const pill = await page.getByRole('link', { name: 'No bank connected' }).boundingBox()
+    expect(h1 && search && pill).toBeTruthy()
+    expect(h1!.y).toBeLessThan(search!.y + search!.height)
+    expect(search!.y).toBeLessThan(h1!.y + h1!.height)
+    expect(h1!.x + h1!.width).toBeLessThanOrEqual(search!.x)
+  })
+
+  test('phone: the h1 comes before the pill, and the area pages row is under the h1', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await signedIn(page)
+    await page.goto('/admin/roles')
+    const h1 = page.getByRole('heading', { level: 1, name: 'Roles' })
+    const pill = page.getByRole('link', { name: 'No bank connected' })
+    await expect(pill).toBeVisible()
+    const [hb, pb, ab] = await Promise.all([h1.boundingBox(), pill.boundingBox(), page.getByRole('navigation', { name: 'Settings pages' }).boundingBox()])
+    expect(pb!.y).toBeGreaterThan(hb!.y + hb!.height - 1)
+    expect(ab!.y).toBeGreaterThan(hb!.y + hb!.height - 1)
+  })
+
+  test('navigating with the area pages row moves focus to the new h1', async ({ page }) => {
+    await signedIn(page)
+    await page.goto('/admin/users')
+    await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible()
+    await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Roles' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Roles' })).toBeFocused()
+  })
+})

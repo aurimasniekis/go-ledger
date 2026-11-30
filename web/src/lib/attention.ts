@@ -22,8 +22,22 @@ export function canReadAttention(grants: readonly string[] | undefined): boolean
   return holds(grants, 'commitments:read') || holds(grants, 'decisions:read') || holds(grants, 'connections:read')
 }
 
+/**
+ * How long the counts are reused (C-UI-S2B-3): 5 min, and not refetched when the window regains focus, because every
+ * signed-in page shows them and GET /attention builds the outlook (a server write, tracked separately). They stay
+ * current anyway: every successful write invalidates them (makeQueryClient in lib/query.ts), which covers the writes
+ * they count (matches, suggestions and alerts, bank connections, payments and commitments).
+ */
+export const ATTENTION_STALE_MS = 5 * 60_000
+
 export function useAttention(grants: readonly string[] | undefined) {
-  return useQuery({ queryKey: attentionKey, queryFn: () => apiFetch<Attention>('/api/v1/attention'), enabled: canReadAttention(grants), staleTime: 60_000 })
+  return useQuery({
+    queryKey: attentionKey,
+    queryFn: ({ signal }) => apiFetch<Attention>('/api/v1/attention', { signal }),
+    enabled: canReadAttention(grants),
+    staleTime: ATTENTION_STALE_MS,
+    refetchOnWindowFocus: false,
+  })
 }
 
 /**

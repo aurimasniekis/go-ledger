@@ -18,6 +18,7 @@ import type { SettingsSource } from '@/features/settings/types'
 import { ApplicationDialog } from './application-dialog'
 import { deleteApplication, managedKey, updateApplication, useManagedApplications } from './api'
 import type { ManagedApplication } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /** The list key of an application: stored ones have an id, and a stored one can share its name with a configured slot. */
 const keyOf = (a: ManagedApplication) => a.id ?? a.name
@@ -113,6 +114,7 @@ export function BankApplicationsPage() {
         The Enable Banking applications Ledger connects banks through. Ledger never collects a bank login: the only secret here is the application’s own private key, which is sealed, never shown again
         and never sent anywhere but to the provider as a signature. App mode and developer mode are Ledger’s names for an unrestricted and a restricted production application; neither means sandbox.
       </p>
+      <AfterTitle />
       {!canWrite && <p className="text-sm text-muted-foreground">You can read the applications but not change them.</p>}
       {canWrite && (
         <p className="text-xs text-muted-foreground">Adding, changing and deleting asks you to confirm it is you again if you have not signed in recently.</p>

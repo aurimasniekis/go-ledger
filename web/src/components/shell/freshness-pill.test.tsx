@@ -65,14 +65,62 @@ describe('FreshnessPill', () => {
     expect(pillReading([never], opts)).toMatchObject({ state: 'never', tone: 'neutral', short: 'Not fetched yet' })
   })
 
-  it('old bank date with a fresh fetch: the fetch time and the oldest bank date, never "Fresh"', async () => {
-    // A fetch from today of a balance whose bank date is 30 days old (the S2b fixture).
+  it('old bank date with a fresh fetch: leads with the bank date, the fetch time after it, never "Fresh"', async () => {
+    // A fetch from today of a balance whose bank date is 30 days old (the S2b fixture). C-UI-S2B-2: the short clause,
+    // all a phone shows, is the warning; the fetch time moves to the detail.
     const r = pillReading([fresh({}, '2026-10-22')], opts)
-    expect(r).toMatchObject({ state: 'old-bank-date', tone: 'stale', short: 'Fetched 2 h ago', detail: 'oldest bank date 2026-10-22' })
+    expect(r).toMatchObject({ state: 'old-bank-date', tone: 'stale', short: 'Bank date 2026-10-22', detail: 'fetched 2 h ago' })
     const { container } = renderPill(r)
-    expect(await screen.findByText('Fetched 2 h ago')).toBeInTheDocument()
+    expect(await screen.findByText('Bank date 2026-10-22')).toBeInTheDocument()
     expect(container).not.toHaveTextContent(/fresh/i)
     expect(screen.getByRole('link')).not.toHaveAccessibleName(/fresh/i)
+  })
+
+  it('old bank date, compact on a phone: the visible clause is the bank date, not the fetch', async () => {
+    renderPill(pillReading([fresh({}, '2026-10-22')], opts), true)
+    const link = await screen.findByRole('link', { name: /^Bank date 2026-10-22\s*· fetched 2 h ago$/ })
+    expect(link.querySelector('.sr-only')).toHaveTextContent('fetched 2 h ago')
+    expect(screen.getByText('Bank date 2026-10-22')).not.toHaveClass('sr-only')
+  })
+
+  it('old bank date with more than one account says "Oldest bank date"', () => {
+    const two = connection({
+      accounts: [
+        account({ id: 'a1', balances: [{ type: 'booked', amount: { amount: '1.00', currency: 'EUR' }, reference_date: '2026-10-22', obtained_at: fetchedAt }] }),
+        account({ id: 'a2', balances: [{ type: 'booked', amount: { amount: '1.00', currency: 'EUR' }, reference_date: '2026-11-20', obtained_at: fetchedAt }] }),
+      ],
+    })
+    expect(pillReading([two], opts)).toMatchObject({ state: 'old-bank-date', short: 'Oldest bank date 2026-10-22' })
+  })
+
+  // C-UI-S2B-3: a bank date that cannot be read fails closed: "Bank date unknown" in the stale tone, never fresh.
+  it.each([
+    ['does not parse (2026-02-30)', [{ type: 'booked' as const, amount: { amount: '1.00', currency: 'EUR' }, reference_date: '2026-02-30', obtained_at: fetchedAt }]],
+    ['is null', [{ type: 'booked' as const, amount: { amount: '1.00', currency: 'EUR' }, reference_date: null, obtained_at: fetchedAt }]],
+    ['is missing (no balance at all)', []],
+  ])('bank date unknown when it %s', async (_name, balances) => {
+    const r = pillReading([connection({ accounts: [account({ balances })] })], opts)
+    expect(r).toMatchObject({ state: 'bank-date-unknown', tone: 'stale', short: 'Bank date unknown', detail: 'fetched 2 h ago' })
+    const { container } = renderPill(r)
+    const link = await screen.findByRole('link', { name: /^Bank date unknown/ })
+    expect(link).toHaveAttribute('data-freshness', 'bank-date-unknown')
+    expect(link.querySelector('svg')).toHaveClass('text-status-stale')
+    expect(container).not.toHaveTextContent(/fresh/i)
+  })
+
+  it('an unreadable date on one balance makes the account unknown even when another balance has a date', () => {
+    const acc = account({
+      balances: [
+        { type: 'booked', amount: { amount: '1.00', currency: 'EUR' }, reference_date: '2026-11-20', obtained_at: fetchedAt },
+        { type: 'available', amount: { amount: '1.00', currency: 'EUR' }, reference_date: '2026-13-01', obtained_at: fetchedAt },
+      ],
+    })
+    expect(pillReading([connection({ accounts: [acc] })], opts).state).toBe('bank-date-unknown')
+  })
+
+  it('names how many accounts have no bank date when there are several', () => {
+    const two = connection({ accounts: [account({ id: 'a1', balances: [] }), account({ id: 'a2' })] })
+    expect(pillReading([two], opts)).toMatchObject({ state: 'bank-date-unknown', detail: '1 of 2 accounts · fetched 2 h ago' })
   })
 
   it('offline: says so, with the age of the data it has', () => {

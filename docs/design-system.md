@@ -51,7 +51,7 @@ Each has an entry on `/design`. Screens adopt them in later slices.
 
 | Primitive | File | Use |
 | --- | --- | --- |
-| `PageHeader` | `components/page-header.tsx` | the page's h1, one sub-line, actions on the right from lg; below lg the actions take their own row under the description, at least 44px tall |
+| `PageHeader` | `components/page-header.tsx` | the page's h1, one sub-line and the actions row under them (at least 44px tall below lg); the shell's top bar sits beside it and its `AfterTitle` slot under the description |
 | `Card`, `Section`, `IconBox`, `CardLink` | `components/card.tsx` | the 16px surface; a named region with heading, optional icon box (32/36px, radius 12) and count, and a "View all ›" link |
 | `StatTile` | `components/stat-tile.tsx` | hero (Balance) and small tiles: label with caption, an icon box or an 8px status dot, the figure, a sub-line, a footer straight after the sub-line (16px; spare height falls below it, only the hero pins its note to the bottom). The tone colours the box or dot only; a status tone takes its icon from the status map (`STATUSES`), so tiles, pills and badges share one shape per status. **No client-computed change chips**: a comparison is the server's previous-period figure as text ("1-18 Oct: 3 342.00 EUR") |
 | `Money` | `components/money.tsx` | sizes hero, tile, stat, row, inline; exact decimal text, NNBSP grouping, ISO code after at about 0.4x in muted; `signed` adds "+"; `direction` tints incoming amounts (transaction lists only); spoken with the currency name |
@@ -124,10 +124,10 @@ Two separate axes, separate types (`CommitmentStatus`, `DataState`), so a data s
 | Areas, routes, titles | `nav-model.ts` | one place for which area is current on which route, which grants show which page, and each route's "<Page> - Ledger" title; unit-tested per role |
 | `Rail` | `navigation.tsx` | from lg: a card 88 px wide, 12 px from the edges, content from 108 px; 20 px icon over an 11 px label; current area filled with `primary` and `aria-current="page"`; Settings at the foot |
 | `TabBar`, `MoreSheet` | `navigation.tsx` | below lg: Home, Accounts, Transactions, Month, More; 56 px tabs; More is a bottom sheet (focus trap, Escape, closes on navigation) |
-| `AreaNav` | `navigation.tsx` | the pages of Review, Organise and Settings as a segmented row of links at the top of their pages |
+| `AreaNav` | `navigation.tsx` | the pages of Review, Organise and Settings as a segmented row of links under the page title (in the `AfterTitle` slot); Review's segments carry their counts; on a phone it scrolls, the current page is scrolled into view and a fade shows there is more |
 | `FreshnessPill` | `freshness-pill.tsx` | worst state first, two clocks, never the word Fresh; compact on phones (first clause visible, the rest visually hidden but in the name) |
-| `SearchPlaceholder`, `ThemeToggle`, `AccountMenu` | `top-bar.tsx` | search is disabled until S12; the toggle cycles light, dark, system and names the current state; the avatar menu has the account pages, the theme and sign out |
-| Header slots | `header-slots.tsx`, `PageHeader` | a level-1 `PageHeader` hosts the tools on its title row and the compact pill under its description; page actions sit in a row under the description |
+| `SearchPlaceholder`, `ThemeToggle`, `AccountMenu` | `top-bar.tsx` | search is visibly disabled until S12 (`aria-disabled`, dashed muted field, "Search comes later"); the toggle cycles light, dark, system and names the current state; the avatar menu has the account pages, the theme and sign out |
+| Top bar, `AfterTitle` | `app-shell.tsx`, `header-slots.tsx` | the top bar (search, pill, theme, avatar; only the avatar on phones) floats at the top right of every page, beside the h1, never a row of its own; each page renders `<AfterTitle />` under its title and description, where the shell puts the compact pill (phones) and the area's pages row |
 
 A count badge sits beside its link, never inside it: the link's name starts with its visible label ("Review, 4 waiting", WCAG 2.5.3). Buttons and inputs are 44 px tall below lg (`max-lg:min-h-11`, which a caller's `min-h-8` does not remove). After a navigation the shell moves focus to the page's h1 and sets the document title; a page opened offline with nothing cached says "Not available offline".
 
@@ -144,7 +144,7 @@ Reuse these before writing screen-specific markup.
 | Give focus back | `useFocusRestore` (`lib/focus.ts`); dialogs do it themselves | falls back to the main region, never BODY |
 | Amounts and dates for display | `Amount`, `DateText`, `formatAmount`, `formatDate` | the server's decimal strings are grouped as text; nothing is parsed into a number |
 
-Layout rules the shell checks (Playwright, `e2e/shell-responsive.spec.ts`): no horizontal scrolling on any route at 1440, 1024, 768, 390 and 320 CSS px, and the tools, tab bar, avatar menu and More sheet inside the viewport at 320 CSS px, at 200% page zoom and at 320 px with 200% text size. Fixed widths need `max-w-full` (and flex items `min-w-0`), long labels need to wrap (`whitespace-normal`), and a menu panel is anchored to its corner and capped at the viewport width.
+Layout rules the shell checks (Playwright, `e2e/shell-responsive.spec.ts`): no horizontal scrolling on any route at 1440, 1024, 1023, 768, 390 and 320 CSS px; the h1 on the top bar's row on desktop and before the pill on a phone, and the tools, tab bar, avatar menu and More sheet inside the viewport at 320 CSS px, at 200% page zoom and at 320 px with 200% text size. Fixed widths need `max-w-full` (and flex items `min-w-0`), long labels need to wrap (`whitespace-normal`), and a menu panel is anchored to its corner and capped at the viewport width.
 
 Headings: one h1 per page, sections h2, members h3. Navigation group labels are not headings.
 

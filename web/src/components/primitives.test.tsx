@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Landmark } from 'lucide-react'
@@ -9,7 +9,7 @@ import { RelativeTime } from '@/components/relative-time'
 import { StatTile } from '@/components/stat-tile'
 import { Section } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
-import { HeaderSlotsContext } from '@/components/shell/header-slots'
+import { ShellSlotsContext } from '@/components/shell/header-slots'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { Skeleton } from '@/components/skeleton'
@@ -152,7 +152,7 @@ describe('StatTile, Section and PageHeader', () => {
     const row = screen.getByRole('button', { name: 'Connect a bank' }).parentElement!
     expect(row.className).toMatch(/max-lg:\*:min-h-11/)
     // The row follows the title block: it is never on the title's line, where the shell's tools go.
-    expect(screen.getByRole('heading', { level: 1, name: 'Accounts' }).closest('div')!.parentElement!.nextElementSibling).toBe(row)
+    expect(screen.getByRole('heading', { level: 1, name: 'Accounts' }).closest('div')!.nextElementSibling).toBe(row)
   })
   it('buttons and inputs are 44 px below lg, even where a caller sets a compact height (S0 review)', () => {
     render(
@@ -169,24 +169,27 @@ describe('StatTile, Section and PageHeader', () => {
     expect(screen.getByRole('textbox', { name: 'Field' }).className).toMatch(/(^|\s)max-lg:h-11(\s|$)/)
     expect(screen.getByRole('combobox', { name: 'Choice' }).className).toMatch(/(^|\s)max-lg:h-11(\s|$)/)
   })
-  it('as the h1 it hosts the shell tools: a slot on the title row and one for the phone pill', () => {
-    const tools: (HTMLElement | null)[] = []
-    const pill: (HTMLElement | null)[] = []
-    render(
-      <HeaderSlotsContext.Provider value={{ setTools: (el) => tools.push(el), setPill: (el) => pill.push(el) }}>
-        <PageHeader title="Home" description="d" />
-      </HeaderSlotsContext.Provider>,
+  it('holds the title, description and actions only, and leaves the shell a slot under them (C-UI-S2B-2)', () => {
+    const slots: HTMLElement[] = []
+    const { container } = render(
+      <ShellSlotsContext.Provider value={{ register: (el) => (slots.push(el), () => {}) }}>
+        <PageHeader title="Home" description="d" actions={<Button>Act</Button>} />
+      </ShellSlotsContext.Provider>,
     )
-    expect(tools.at(-1)).toBeInstanceOf(HTMLElement)
-    expect(pill.at(-1)).toBeInstanceOf(HTMLElement)
-    // A sample header (level 2) never takes the shell's tools.
-    tools.length = 0
+    expect(slots).toHaveLength(1)
+    expect(slots[0]).toHaveAttribute('data-shell-after-title')
+    expect(container.querySelector('[data-shell-tools]')).toBeNull()
+    // The slot comes after the description and before the actions: on a phone the h1 is read before the pill.
+    const order = [screen.getByRole('heading', { level: 1 }), screen.getByText('d'), slots[0]!, screen.getByRole('button', { name: 'Act' })]
+    for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // A sample header (level 2) never takes the slot.
+    slots.length = 0
     render(
-      <HeaderSlotsContext.Provider value={{ setTools: (el) => tools.push(el), setPill: () => {} }}>
+      <ShellSlotsContext.Provider value={{ register: (el) => (slots.push(el), () => {}) }}>
         <PageHeader title="Sample" level={2} />
-      </HeaderSlotsContext.Provider>,
+      </ShellSlotsContext.Provider>,
     )
-    expect(tools).toEqual([])
+    expect(slots).toEqual([])
   })
   it('a skeleton is hidden from assistive technology and pulses only without reduced motion', () => {
     const { container } = render(<Skeleton className="h-4" />)
@@ -283,6 +286,32 @@ describe('Toast', () => {
       await new Promise((r) => setTimeout(r, 300))
     })
     expect(screen.queryByText('Could not undo')).not.toBeInTheDocument()
+  })
+  it('a toast whose Undo failed stays past its original 8 s timer (Radix ignores a switch to Infinity, S2b code review)', async () => {
+    vi.useFakeTimers()
+    try {
+      const undo = vi.fn(async () => {
+        throw new Error('409')
+      })
+      render(
+        <ToastProvider>
+          <Trigger undo={undo} />
+        </ToastProvider>,
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Do it' }))
+      await act(async () => {})
+      // A click that neither focuses nor hovers the toast (a touch tap): its 8 s timer is running, not paused.
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+      await act(async () => {})
+      expect(screen.getByText('Could not undo')).toBeInTheDocument()
+      await act(async () => {
+        vi.advanceTimersByTime(20_000)
+      })
+      expect(screen.getAllByText('Marked Rent as paid').length).toBeGreaterThan(0)
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
   it('capToasts never evicts a toast whose own Undo or Retry failed', () => {
     const t = (id: number, extra: { retry?: () => void; failed?: { title: string; description: string } } = {}) => ({ id, open: true, ...extra })

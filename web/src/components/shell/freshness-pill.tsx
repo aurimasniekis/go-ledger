@@ -19,7 +19,7 @@ export type PillTone = 'fresh' | 'stale' | 'error' | 'neutral'
 
 export interface PillReading {
   /** Which rule chose the wording; tests and the data attribute use it. */
-  state: 'fresh' | 'stale' | 'old-bank-date' | 'failed' | 'reconnect' | 'disconnected' | 'never' | 'offline' | 'none' | 'unknown'
+  state: 'fresh' | 'stale' | 'old-bank-date' | 'bank-date-unknown' | 'failed' | 'reconnect' | 'disconnected' | 'never' | 'offline' | 'none' | 'unknown'
   tone: PillTone
   /** The first clause: all a phone shows. */
   short: string
@@ -31,12 +31,18 @@ export interface PillReading {
 
 const counted = (c: BankConnection) => c.accounts.filter((a) => !a.no_longer_reported)
 
-/** The bank's own date for an account: the latest reference date among its balances (booked first when it has one). */
+/**
+ * The bank's own date for an account: the latest reference date among its balances (booked first when it has one).
+ * Fails closed (C-UI-S2B-3): undefined, meaning unknown, when no balance has a date or any date does not parse
+ * ("2026-02-30"), so an account whose bank date cannot be read never counts as fresh.
+ */
 export function accountBankDate(a: BankAccount): string | undefined {
-  const dates = a.balances.map((b) => b.reference_date).filter((d): d is string => !!d && parseBankDate(d) !== undefined)
-  const booked = a.balances.filter((b) => b.type === 'booked').map((b) => b.reference_date).filter((d): d is string => !!d && parseBankDate(d) !== undefined)
+  const balances = a.balances ?? []
+  if (balances.some((b) => !!b.reference_date && parseBankDate(b.reference_date) === undefined)) return undefined
+  const dates = balances.map((b) => b.reference_date).filter((d): d is string => !!d)
+  const booked = balances.filter((b) => b.type === 'booked').map((b) => b.reference_date).filter((d): d is string => !!d)
   const pick = booked.length ? booked : dates
-  return pick.length ? pick.sort().at(-1) : undefined
+  return pick.length ? [...pick].sort().at(-1) : undefined
 }
 
 const oldest = (xs: string[]) => (xs.length ? [...xs].sort()[0] : undefined)
@@ -45,7 +51,8 @@ const ofBanks = (n: number, total: number) => (total > 1 ? `${n} of ${total} ban
 /**
  * Reads the connections into the pill's wording. Pure: the clock, the zone and the network state are arguments.
  * Worst first: offline, then reconnect needed (reconnect_required, or disconnected), then a failed refresh, then stale,
- * then a fresh fetch with a bank date more than 3 days behind it, then never fetched, then fresh.
+ * then a fresh fetch with a bank date more than 3 days behind it, then an account whose bank date is missing or cannot be
+ * read (never fresh: it fails closed), then never fetched, then fresh.
  */
 export function pillReading(connections: BankConnection[], { online, now, timeZone }: { online: boolean; now: number; timeZone: string }): PillReading {
   const fetches = connections.flatMap((c) => counted(c).map((a) => a.freshness.last_success_at)).filter((t): t is string => parseFetchedAt(t ?? undefined) !== undefined)
@@ -81,19 +88,34 @@ export function pillReading(connections: BankConnection[], { online, now, timeZo
   }
   const never = connections.filter((c) => c.freshness === 'never_refreshed')
   const oldestFetch = oldest(fetches)
-  // Each account's bank date against its own fetch, in the reporting zone; unknown dates never count as fresh.
+  // Each account's bank date against its own fetch, in the reporting zone. An unknown date is handled below: never fresh.
   const lagging = accounts.filter((a) => {
     const date = accountBankDate(a)
     return date !== undefined && readFreshness(a.freshness.last_success_at ?? undefined, date, timeZone) !== 'fresh'
   })
   if (lagging.length && oldestFetch) {
+    // The warning leads (C-UI-S2B-2): a phone shows only this clause, so it must never be the reassuring fetch time.
     const old = oldest(lagging.map(accountBankDate).filter((d): d is string => !!d))!
+    const short = `${accounts.length > 1 ? 'Oldest bank date' : 'Bank date'} ${old}`
     return {
       state: 'old-bank-date',
       tone: 'stale',
-      short: `Fetched ${relativeTime(oldestFetch, now)}`,
-      detail: `oldest bank date ${old}`,
-      spoken: `Bank data fetched ${relativeTimeSpoken(oldestFetch, now)}, but the oldest bank date is ${old}`,
+      short,
+      detail: `fetched ${relativeTime(oldestFetch, now)}`,
+      spoken: `${short}. Bank data fetched ${relativeTimeSpoken(oldestFetch, now)}`,
+    }
+  }
+  // Fail closed (C-UI-S2B-3): a fetched account with no bank date, or one that does not parse, is not fresh.
+  const fetched = new Set(connections.filter((c) => c.freshness !== 'never_refreshed'))
+  const unknownDate = connections.filter((c) => fetched.has(c)).flatMap(counted).filter((a) => accountBankDate(a) === undefined)
+  if (unknownDate.length && oldestFetch) {
+    const detail = `${accounts.length > 1 ? `${unknownDate.length} of ${accounts.length} accounts · ` : ''}fetched ${relativeTime(oldestFetch, now)}`
+    return {
+      state: 'bank-date-unknown',
+      tone: 'stale',
+      short: 'Bank date unknown',
+      detail,
+      spoken: `Bank date unknown${accounts.length > 1 ? ` for ${unknownDate.length} of ${accounts.length} accounts` : ''}. Bank data fetched ${relativeTimeSpoken(oldestFetch, now)}`,
     }
   }
   if (never.length === total || !oldestFetch) return { state: 'never', tone: 'neutral', short: 'Not fetched yet', spoken: 'Bank data not fetched yet' }
@@ -109,6 +131,7 @@ const ICON: Record<PillReading['state'], ComponentType<{ className?: string; 'ar
   fresh: CircleCheck,
   stale: History,
   'old-bank-date': History,
+  'bank-date-unknown': CircleHelp,
   failed: OctagonX,
   reconnect: OctagonX,
   disconnected: OctagonX,
