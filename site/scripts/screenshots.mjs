@@ -85,7 +85,7 @@ const screens = [
   { name: 'sign-in', path: '/sign-in', signedOut: true, ready: (p) => p.getByRole('button', { name: 'Sign in' }) },
   // The month and the outlook look at the next month: its occurrences are upcoming whatever day the script runs, and one is paid (see seed()).
   // clipTo: the capture ends above this element (a clean boundary for the phone image).
-  // frame: the landscape crop starts with this element at the top of the 1440x900 frame (the month nav row, so the occurrence rows are in view).
+  // frame: the landscape crop starts with this element at the top of the 1440x900 frame (the Occurrences heading, so the occurrence rows are in view).
   // mobileFrom/mobileThrough: the phone image runs from the top of one element to the bottom of another, rows included.
   { name: 'month', path: '/month?month=' + d.nextMonth, ready: (p) => p.getByRole('main').getByText('Streaming service').first(), frame: monthFrame, mobileFrom: monthFrame, mobileThrough: (p) => p.getByTestId('carried-in').getByRole('listitem').first() },
   { name: 'month-past', path: '/month?month=' + d.prevMonth, ready: (p) => p.getByRole('main').getByText('Rent').first(), frame: monthFrame },

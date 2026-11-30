@@ -4,7 +4,7 @@ The monthly view is the main screen: a month of your commitments, each occurrenc
 
 ## The month at a glance
 
-The frames below start at the occurrence list. Select an image to open the whole page, including the freshness notice and the totals per currency, which say they are not a forecast.
+The frames below start at the Occurrences heading, so the rows are in view; the totals sit above it and are not in the frame. Select an image to open the whole page, including the freshness notice and the totals per currency, which say they are not a forecast.
 
 <Shot name="month-hero" full="month" alt="The monthly view for next month, from the occurrences down: a domain renewal marked Paid (a manual payment), two payments marked Upcoming, and under Carried in from earlier months an overdue hosting payment with a planned date" caption="Next month, with invented data (select for the full page)" />
 
@@ -12,7 +12,7 @@ From the top: a domain renewal recorded as paid by hand, two upcoming payments w
 
 ## A past month
 
-<Shot name="month-past-hero" full="month-past" alt="The previous month: the rent marked Paid with a bank match, an overdue hosting payment with a planned later date, and an overdue insurance premium, below the overdue and deferred totals" caption="The previous month: paid, overdue, deferred (select for the full page)" />
+<Shot name="month-past-hero" full="month-past" alt="The previous month from the occurrences down: the rent marked Paid with a bank match, an overdue hosting payment with a planned later date, and an overdue insurance premium" caption="The previous month: paid, overdue, deferred (select for the full page)" />
 
 The rent was matched to an imported bank payment and confirmed automatically (marked Paid, with a Bank match). The hosting is overdue with a plan for a later date, and is still owed from its original due date. The insurance premium is plainly overdue. The note under the hosting row says a bank suggestion is waiting for review before a payment is recorded by hand. An occurrence that fell due before its commitment was recorded shows as Not recorded instead.
 
