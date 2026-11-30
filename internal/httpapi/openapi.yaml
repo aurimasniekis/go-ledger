@@ -1803,9 +1803,13 @@ paths:
         placed on or after since (as_of minus 30 days) that have no open
         payment match; a transaction with only rejected or reversed matches
         counts. It is a count of bank facts to look at, not a statement that a
-        payment is missing. overdue (commitments:read) is per currency, never
-        summed, and equals overdue_count and overdue of GET /outlook for the
-        same moment.
+        payment is missing. overdue (commitments:read) has one line per currency that has a
+        commitment still due, never summed. Each line equals overdue_count and
+        overdue of that currency's line in GET /outlook for the same moment.
+        Attention builds the outlook without balances, so a currency that only
+        has a balance has no line here (GET /outlook still lists it). Building
+        the outlook materialises occurrences, so the call writes, as GET
+        /outlook does.
 
         as_of is today in the reporting time zone.
       tags: [attention]
