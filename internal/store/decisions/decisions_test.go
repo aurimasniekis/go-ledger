@@ -225,7 +225,15 @@ func TestOutageLeavesTheDatabaseUnchanged(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := decisionstest.NewProvider("openai", reply, reply, reply)
 			tc := cfg("openai")
-			tc.Timeout = 50 * time.Millisecond
+			// Only the hung provider needs a short limit. The others keep a
+			// generous one: the retry loop gives up early when the time left
+			// is below the wait (the 1ms Retry-After), so a 50ms limit made
+			// the retried case lose attempts when a loaded machine was slow.
+			if name == "hung" {
+				tc.Timeout = 50 * time.Millisecond
+			} else {
+				tc.Timeout = time.Minute
+			}
 			res, err := f.service(p, decisions.TaskCategorisation, tc).Run(f.ctx, decisions.TaskCategorisation, f.input())
 			if err != nil || res.Suggestion != nil || res.Reason == "" {
 				t.Fatalf("%+v %v", res, err)
