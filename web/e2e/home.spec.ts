@@ -136,7 +136,12 @@ test('the Balance is the outlook balance of each currency, with the caveat under
   await expect(overdueChip).toContainText('2 overdue · 65.00 EUR')
   await expect(page.getByTestId('figure-overdue')).toContainText('65.00')
   // Last month's overdue occurrences have no row on Home (no plan brings them into this month): a line links to that month (F1).
-  await expect(page.getByTestId('overdue-list').getByRole('link', { name: new RegExp('overdue from ' + d.prevMonth) })).toBeVisible()
+  const prevName = new Date(d.prevMonth + '-01T00:00:00Z').toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const earlier = page.getByTestId('overdue-list').getByRole('link', { name: `2 overdue from ${prevName}, open in Monthly view` })
+  await expect(earlier).toBeVisible()
+  // A solid overdue row with the server's amount for that month, never a dashed (correction or suggestion) outline.
+  await expect(earlier).toContainText('65.00')
+  await expect(earlier).toHaveCSS('border-style', 'none')
 })
 
 test('records a payment from a Next due row in a sheet, then Undo brings the row back', async ({ page }) => {

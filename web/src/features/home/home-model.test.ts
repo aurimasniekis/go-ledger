@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { MonthTotals } from '@/features/month/types'
 import type { OutlookCurrency } from '@/features/outlook/types'
 import { attentionChips, balanceLines, commitmentFigures, earlierOverdue, endOfNextMonth, longDate, nextDue, shortDay } from './home-model'
-import { acct, electricity, gym, homeAttention, homeOutlook, streaming } from './fixtures'
+import { acct, electricity, gym, homeAttention, homeOutlook, hosting, streaming } from './fixtures'
 
 const m = (amount: string) => ({ amount, currency: 'EUR' })
 
@@ -52,9 +52,29 @@ describe('attentionChips (W0)', () => {
 })
 
 describe('the month helpers', () => {
-  it('lists an earlier month with overdue occurrences and no row (F1)', () => {
-    expect(earlierOverdue(homeOutlook(), '2026-11', [])).toEqual([{ month: '2026-10', count: 1 }])
-    expect(earlierOverdue(homeOutlook(), '2026-11', [{ ...electricity, month: '2026-10' }])).toEqual([])
+  it('lists a month with overdue occurrences and no row, with the server amount (F1)', () => {
+    // November's one overdue occurrence (Server hosting) has its row; October's has none.
+    expect(earlierOverdue(homeOutlook(), '2026-11', [hosting])).toEqual([{ month: '2026-10', count: 1, more: false, amounts: [m('45.00')] }])
+    const octRow = { ...hosting, id: 'o-oct', month: '2026-10', due_date: '2026-10-12' }
+    expect(earlierOverdue(homeOutlook(), '2026-11', [hosting, octRow])).toEqual([])
+    // A row that is not overdue (planned, paid) does not stand for an overdue occurrence.
+    expect(earlierOverdue(homeOutlook(), '2026-11', [hosting, { ...electricity, month: '2026-10' }])).toEqual([{ month: '2026-10', count: 1, more: false, amounts: [m('45.00')] }])
+  })
+  it('keeps the rest of a month whose first overdue row is shown: count minus rows, no client-subtracted amount (C2)', () => {
+    const o = homeOutlook()
+    o.currencies[0] = { ...o.currencies[0]!, overdue_months: [{ month: '2026-10', count: 3, amount: m('89.90') }] }
+    const octRow = { ...hosting, id: 'o-oct', month: '2026-10', due_date: '2026-10-12' }
+    expect(earlierOverdue(o, '2026-11', [octRow])).toEqual([{ month: '2026-10', count: 2, more: true, amounts: [] }])
+    expect(earlierOverdue(o, '2026-11', [])).toEqual([{ month: '2026-10', count: 3, more: false, amounts: [m('89.90')] }])
+    // Counts add across currencies, amounts stay per currency; this month's overdue without a row is never dropped.
+    o.currencies[1] = { ...o.currencies[1]!, overdue_months: [{ month: '2026-10', count: 1, amount: { amount: '5.00', currency: 'GBP' } }, { month: '2026-11', count: 1, amount: { amount: '7.00', currency: 'GBP' } }] }
+    expect(earlierOverdue(o, '2026-11', [])).toEqual([
+      { month: '2026-10', count: 4, more: false, amounts: [m('89.90'), { amount: '5.00', currency: 'GBP' }] },
+      { month: '2026-11', count: 1, more: false, amounts: [{ amount: '7.00', currency: 'GBP' }] },
+    ])
+    // Future months are never overdue.
+    o.currencies[1] = { ...o.currencies[1]!, overdue_months: [{ month: '2026-12', count: 1, amount: { amount: '7.00', currency: 'GBP' } }] }
+    expect(earlierOverdue(o, '2026-11', [octRow]).map((r) => r.month)).toEqual(['2026-10'])
   })
   it('takes the next three not-yet-due occurrences by date, across the month boundary', () => {
     expect(nextDue([gym, streaming, electricity]).map((i) => i.id)).toEqual(['o-elec', 'o-stream', 'o-gym'])

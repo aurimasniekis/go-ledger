@@ -41,7 +41,7 @@ export function LatestTransactions({ query, outlook, className }: { query: UseQu
           ))}
         </div>
       ) : !query.data ? (
-        <FailedState title="Transactions not loaded" error={query.error} onRetry={() => void query.refetch()} />
+        <FailedState bare title="Transactions not loaded" error={query.error} onRetry={() => void query.refetch()} />
       ) : query.data.length === 0 ? (
         <p className="text-small text-muted-foreground">No bank transactions imported yet.</p>
       ) : (
@@ -50,11 +50,13 @@ export function LatestTransactions({ query, outlook, className }: { query: UseQu
             const name = payee(t)
             const meta = [shortDay(t.date), accountName(t.account_id), t.booking_status === 'pending' ? 'Pending' : null].filter(Boolean).join(' · ')
             return (
-              <li key={t.id} className="flex min-h-13 items-center gap-3 py-2">
-                <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
+              // One chip in the DOM: on phones it sits on its own line under the payee and the date (spec v2 2.4 feed), from
+              // sm up beside the amount. The match state is never hidden.
+              <li key={t.id} className="grid min-h-13 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]">
+                <span aria-hidden className="row-span-2 grid size-9 sm:row-span-1 shrink-0 place-items-center self-start rounded-full bg-secondary text-label font-semibold text-secondary-foreground sm:self-center">
                   {initials(name)}
                 </span>
-                <div className="min-w-0 flex-1 basis-28">
+                <div className="col-start-2 row-start-1 min-w-0">
                   <Link
                     to="/transactions/$id"
                     params={{ id: t.id }}
@@ -65,7 +67,13 @@ export function LatestTransactions({ query, outlook, className }: { query: UseQu
                   <p className="truncate text-label text-muted-foreground">{meta}</p>
                 </div>
                 <MatchChip t={t} />
-                <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="shrink-0 text-small" />
+                <Money
+                  amount={t.amount.amount}
+                  currency={t.amount.currency}
+                  signed
+                  direction
+                  className="col-start-3 row-start-1 shrink-0 self-start text-small sm:col-start-4 sm:self-center"
+                />
               </li>
             )
           })}
@@ -76,7 +84,7 @@ export function LatestTransactions({ query, outlook, className }: { query: UseQu
 }
 
 function MatchChip({ t }: { t: BankTransaction }) {
-  const cls = 'hidden shrink-0 sm:inline-flex'
+  const cls = 'col-start-2 row-start-2 w-fit shrink-0 sm:col-start-3 sm:row-start-1'
   if (t.match_state === 'suggested') return <SuggestionChip className={cls}>payment match</SuggestionChip>
   if (t.match_state === 'confirmed') return <Chip icon={CircleCheck} className={cls}>Matched</Chip>
   if (t.match_state === 'unmatched' && t.amount.amount.startsWith('-')) return <Chip icon={Minus} className={cls}>Not matched</Chip>

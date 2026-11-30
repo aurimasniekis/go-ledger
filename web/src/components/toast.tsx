@@ -6,7 +6,8 @@ import { cn } from '@/lib/utils'
 export interface ToastInput {
   /** What happened, in a few words ("Marked Rent as paid"). */
   title: string
-  description?: string
+  /** Plain text, or text with a <DateText> so an ISO date never breaks at its hyphen. */
+  description?: ReactNode
   /** 'error' for a failure; the icon and words say so, never the colour alone. */
   tone?: 'success' | 'error'
   /**
@@ -102,7 +103,7 @@ function ToastView({ item, show, onOpenChange }: { item: Item; show: Show; onOpe
       duration={item.retry ? Infinity : (item.duration ?? (item.undo ? 8000 : 5000))}
       type={error ? 'foreground' : 'background'}
       className={cn(
-        'flex items-start gap-3 rounded-xl border border-border bg-surface-raised p-3 text-foreground shadow-card',
+        'flex items-start gap-3 rounded-xl border border-border bg-surface-raised py-3 pr-1.5 pl-3 text-foreground shadow-card lg:pr-2',
         'data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=end]:translate-x-full',
         'motion-safe:transition-transform',
       )}
@@ -114,7 +115,8 @@ function ToastView({ item, show, onOpenChange }: { item: Item; show: Show; onOpe
           {item.title}
         </T.Title>
         {item.description && <T.Description className="mt-0.5 text-small text-muted-foreground">{item.description}</T.Description>}
-      </div>
+        {/* The actions sit under the text, so the text keeps the toast's full width (no four-line squeeze beside the buttons). */}
+        {(item.retry || item.undo) && <div className="-ml-2.5 mt-1.5 flex flex-wrap gap-1">
       {item.retry && (
         <T.Action altText="Press F8 to move to the notifications, then choose Retry." asChild>
           <button
@@ -166,6 +168,8 @@ function ToastView({ item, show, onOpenChange }: { item: Item; show: Show; onOpe
           </button>
         </T.Action>
       )}
+        </div>}
+      </div>
       <T.Close
         aria-label="Dismiss notification"
         className="grid size-11 shrink-0 place-items-center lg:size-8 rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"

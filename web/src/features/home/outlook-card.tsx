@@ -43,7 +43,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
   if (!query.data) {
     return (
       <Section title={title} action={action} className={className}>
-        <FailedState title="Outlook not loaded" error={query.error} onRetry={() => void query.refetch()} />
+        <FailedState bare title="Outlook not loaded" error={query.error} onRetry={() => void query.refetch()} />
       </Section>
     )
   }

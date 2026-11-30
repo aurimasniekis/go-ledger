@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthSummary, Money as MoneyT } from '@/features/month/types'
 import type { Outlook } from '@/features/outlook/types'
-import { commitmentFigures, earlierOverdue, isNotYetDue, leadCurrency, monthName, nextDue, overdueRows, shortDay } from './home-model'
+import { commitmentFigures, earlierOverdue, isNotYetDue, leadCurrency, monthName, monthYear, nextDue, overdueRows, shortDay, type OverdueRemainder } from './home-model'
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
 const isZero = (a: string) => /^-?0*(\.0*)?$/.test(a)
@@ -64,7 +64,7 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
   if (!p.summary.data) {
     return (
       <Section title={title} action={action} className={p.className}>
-        <FailedState title="Commitments not loaded" error={p.summary.error} onRetry={() => void p.summary.refetch()} />
+        <FailedState bare title="Commitments not loaded" error={p.summary.error} onRetry={() => void p.summary.refetch()} />
       </Section>
     )
   }
@@ -81,7 +81,10 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
   const paidCount = live.filter((i) => i.payment.status === 'paid').length
   const notYet = live.filter(isNotYetDue)
   const nextInMonth = notYet.map((i) => i.due_date).sort()[0]
-  const empty = s.items.length === 0 && overdue.length === 0 && earlier.length === 0 && next.length === 0 && !(oc && !isZero(oc.still_due.amount))
+  // "Nothing overdue" is a statement about every month, so it waits for the outlook: never shown before its data arrives.
+  const outlookPending = !o && p.outlook.isPending
+  const outlookFailed = !o && !outlookPending
+  const empty = !!o && s.items.length === 0 && overdue.length === 0 && earlier.length === 0 && next.length === 0 && !(oc && !isZero(oc.still_due.amount))
   if (empty) {
     return (
       <Section title={title} action={action} className={p.className}>
@@ -137,7 +140,8 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
           money={fig.upcoming}
           sub={notYet.length ? `${notYet.length} not yet due${nextInMonth ? ' · next ' + shortDay(nextInMonth) : ''}` : 'Nothing left this month'}
           testId="figure-upcoming"
-          missing={p.outlook.isError && !o}
+          pending={outlookPending}
+          missing={outlookFailed}
         />
         <Figure
           label="Overdue"
@@ -145,7 +149,8 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
           money={fig.overdue}
           sub={oc && oc.overdue_count > 0 ? `${oc.overdue_count}${since ? ' · since ' + since : ''}` : 'Nothing overdue'}
           testId="figure-overdue"
-          missing={p.outlook.isError && !o}
+          pending={outlookPending}
+          missing={outlookFailed}
         />
       </dl>
       {cur && fig.paid && fig.upcoming && fig.overdue && (
@@ -163,21 +168,20 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
           rows={overdue}
           tone="overdue"
           {...p}
-          empty={earlier.length ? null : 'Nothing overdue.'}
-          after={earlier.map((e) => (
-            <li key={e.month}>
-              <Link
-                to="/month"
-                search={{ month: e.month }}
-                className="flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-status-overdue px-3 py-2 text-small font-medium text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                <TriangleAlert aria-hidden className="size-4 shrink-0 text-status-overdue" />
-                <span className="min-w-0 flex-1">
-                  {e.count} overdue from {e.month} <span className="text-muted-foreground">→ Monthly view {e.month}</span>
-                </span>
-              </Link>
-            </li>
-          ))}
+          empty={o && !earlier.length ? 'Nothing overdue.' : null}
+          after={
+            <>
+              {earlier.map((e) => (
+                <RemainderRow key={e.month} r={e} />
+              ))}
+              {/* Without the outlook, overdue occurrences of earlier months may be missing from the rows above: say so. */}
+              {!o && (
+                <li data-testid="overdue-unchecked" className="rounded-xl bg-muted px-3 py-3 text-small text-muted-foreground">
+                  {outlookPending ? 'Checking earlier months…' : 'Earlier months not checked: the outlook did not load.'}
+                </li>
+              )}
+            </>
+          }
         />
         <RowList
           title="Next due"
@@ -192,7 +196,41 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
   )
 }
 
-function Figure({ label, dot, money, sub, testId, missing, none = '—' }: { label: string; dot: string; money?: MoneyT; sub: string; testId: string; missing?: boolean; none?: string }) {
+function Figure({
+  label,
+  dot,
+  money,
+  sub,
+  testId,
+  pending,
+  missing,
+  none = '—',
+}: {
+  label: string
+  dot: string
+  money?: MoneyT
+  sub: string
+  testId: string
+  /** The server figure is still on its way (or being retried): a skeleton and "Checking…", never a reassuring sub-line. */
+  pending?: boolean
+  /** The server figure did not load: "—" with "Outlook not loaded" (FailedState in the outlook card says why). */
+  missing?: boolean
+  none?: string
+}) {
+  if (!money && pending) {
+    return (
+      <div data-testid={testId} className="min-w-0" aria-busy="true">
+        <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span aria-hidden className={cn('size-2 shrink-0 rounded-full', dot)} />
+          {label}
+        </dt>
+        <dd className="mt-1">
+          <Skeleton className="h-7 w-24" />
+        </dd>
+        <dd className="mt-0.5 text-label text-muted-foreground">Checking…</dd>
+      </div>
+    )
+  }
   return (
     <div data-testid={testId} className="min-w-0">
       <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -200,10 +238,45 @@ function Figure({ label, dot, money, sub, testId, missing, none = '—' }: { lab
         {label}
       </dt>
       <dd className="mt-0.5">
-        {money ? <Money amount={money.amount} currency={money.currency} size="stat" /> : <span className="text-stat font-semibold text-muted-foreground">{missing ? 'Not loaded' : none}</span>}
+        {money ? <Money amount={money.amount} currency={money.currency} size="stat" /> : <span className="text-stat font-semibold text-muted-foreground">{missing ? '—' : none}</span>}
       </dd>
-      <dd className="text-label text-muted-foreground">{money || !missing ? sub : 'The outlook did not load.'}</dd>
+      <dd className="text-label text-muted-foreground">{money || !missing ? sub : 'Outlook not loaded'}</dd>
     </div>
+  )
+}
+
+/**
+ * Overdue occurrences of a month that have no row on Home (F1), as an ordinary overdue row: solid tinted surface (a
+ * dashed outline means your change or a suggestion), the count, a link to that month and the server's amount per
+ * currency when it describes exactly these occurrences.
+ */
+function RemainderRow({ r }: { r: OverdueRemainder }) {
+  const label = `${r.count}${r.more ? ' more' : ''} overdue from ${monthYear(r.month)}`
+  return (
+    <li data-testid={'overdue-month-' + r.month}>
+      <Link
+        to="/month"
+        search={{ month: r.month }}
+        aria-label={`${label}, open in Monthly view`}
+        className="flex min-h-14 items-center gap-2.5 rounded-xl bg-status-overdue-bg py-2 pr-2 pl-3 hover:bg-status-overdue-bg/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <span aria-hidden className="hidden size-8 shrink-0 place-items-center rounded-lg bg-surface text-status-overdue @[22rem]:grid">
+          <TriangleAlert aria-hidden className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-small font-semibold">{label}</span>
+          <span className="block text-label text-muted-foreground">Open in Monthly view</span>
+        </span>
+        {r.amounts.length > 0 && (
+          <span className="flex shrink-0 flex-col items-end">
+            {r.amounts.map((m) => (
+              <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" className="text-small" />
+            ))}
+          </span>
+        )}
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      </Link>
+    </li>
   )
 }
 

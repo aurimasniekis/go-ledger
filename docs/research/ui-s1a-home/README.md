@@ -5,8 +5,10 @@ month's commitments, the outlook summary and the latest bank transactions. Captu
 signed in to a throwaway instance of the offline journey harness seeded as `site/scripts/screenshots.mjs` seeds it
 (invented data only: one simulated bank, commitments overdue from last month, upcoming ones next month, a deferral plan,
 a recorded payment and a matching run). 1440x900 at 1x and 390x844 at 2x, light and dark. The capture date was the last
-day of a month, so this month has no occurrence of its own: Paid reads "None", last month's overdue occurrences show as
-the "overdue from <month>" line and Next due lists next month's.
+day of a month; the seed also adds three of this month's own commitments (one paid, one overdue, one due on the last
+day) so the Paid figure, the progress bar and a tinted overdue row of this month appear. Last month's two overdue
+occurrences have no row on Home, so they show as one solid overdue row "2 overdue from <month>" with the server's
+amount, and Next due lists what falls due today and next month.
 
 Built inside the current shell (top bar, 1024 px content column); the rail, tab bar and the 1320 px content width come
 with S2b. Savings, Money in and Money out come with S1b; until then the latest transactions hold their slot beside the
@@ -35,10 +37,47 @@ Balance.
 | 1440 | ![](sheet-1440-light.png) | ![](sheet-1440-dark.png) |
 | 390 | ![](sheet-390-light.png) | ![](sheet-390-dark.png) |
 
+## Record a payment: the toast after the server confirms
+
+The Undo action sits on its own row under the text, so the description keeps the toast's width and the ISO date stays whole.
+
+| Width | Light | Dark |
+| --- | --- | --- |
+| 1440 | ![](toast-1440-light.png) | ![](toast-1440-dark.png) |
+| 390 | ![](toast-390-light.png) | ![](toast-390-dark.png) |
+
+## The outlook still loading or retrying
+
+`GET /outlook` held back for 30 s: Upcoming and Overdue show a skeleton and "Checking…" (never "Nothing overdue"), and the
+Overdue list says it is still checking earlier months.
+
+| Width | Light | Dark |
+| --- | --- | --- |
+| 1440 | ![](outlook-pending-1440-light.png) | ![](outlook-pending-1440-dark.png) |
+| 390 | ![](outlook-pending-390-light.png) | ![](outlook-pending-390-dark.png) |
+
+## The outlook failing
+
+`GET /outlook` answered 500 on every try, captured after the retries gave up. Balance and Outlook show the quiet
+FailedState (the human title first, the server's message small and muted, Try again); the month figures read "—" with
+"Outlook not loaded", and the Overdue list says earlier months were not checked. The attention strip, the month's rows
+and the latest transactions keep working.
+
+| Width | Light | Dark |
+| --- | --- | --- |
+| 1440 | ![](outlook-failed-1440-light.png) | ![](outlook-failed-1440-dark.png) |
+| 390 | ![](outlook-failed-390-light.png) | ![](outlook-failed-390-dark.png) |
+| 1440, full page | [outlook-failed-1440-light-full.png](outlook-failed-1440-light-full.png) | [outlook-failed-1440-dark-full.png](outlook-failed-1440-dark-full.png) |
+| 390, full page | [outlook-failed-390-light-full.png](outlook-failed-390-light-full.png) | [outlook-failed-390-dark-full.png](outlook-failed-390-dark-full.png) |
+
+The loading and failing states are the real binary with that one response held back or replaced in the browser; the
+rest of the data is the seed's.
+
 ## What differs from the render, and why
 
 - Shell: the render has the S2b rail, top bar with search, FreshnessPill and avatar, and the phone tab bar; this is the current shell.
 - Savings, Money in, Money out (S1b) are not built; the latest transactions sit in their slot. Accounts by purpose (S1b) is absent.
 - The Balance says "all accounts" and "Counts every account the bank reports" (the outlook does not count by purpose yet, B8b).
 - The demo seed has one bank and one currency, so there is no second-currency well, no converted line and no stale chip in these captures; the unit tests cover them with fixtures.
+- The latest transactions keep their match chip on phones, on its own line under the payee and the date.
 - Commitment rows show their kind icon only when the list is at least 22rem wide; in the current 1024 px column it is narrower.

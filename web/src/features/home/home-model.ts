@@ -156,19 +156,52 @@ export function overdueRows(items: MonthItem[] | undefined, carried: MonthItem[]
   return [...earlier, ...own].sort((a, b) => a.due_date.localeCompare(b.due_date))
 }
 
+/** "October 2026" from YYYY-MM or YYYY-MM-DD. */
+export function monthYear(m: string): string {
+  return `${monthName(m)} ${m.slice(0, 4)}`
+}
+
+/** One line per month for the overdue occurrences Home has no row for (F1). */
+export interface OverdueRemainder {
+  month: string
+  /** Overdue occurrences of that month without a row on Home: the outlook's count minus the rows shown. */
+  count: number
+  /** Some of that month's overdue occurrences already have a row, so this is "N more". */
+  more: boolean
+  /**
+   * The server's overdue amount per currency, only when it describes exactly these occurrences (no row of that month is
+   * shown); otherwise empty, and the line shows the count and the link only (money is never subtracted on the client).
+   */
+  amounts: Money[]
+}
+
 /**
- * Earlier months with overdue occurrences that have no row on Home (F1): "2 overdue from 2026-10". The counts are the
- * outlook's overdue_months, added across currencies (counts, never amounts).
+ * Overdue occurrences of this month and earlier ones that have no row on Home (F1). Per month and currency, the
+ * outlook's overdue_months count minus the overdue rows shown for it, so no overdue occurrence ever vanishes from Home:
+ * a month with three overdue and one row shown still gets "2 more overdue from October 2026". Counts are added across
+ * currencies; amounts never are.
  */
-export function earlierOverdue(o: Outlook | undefined, month: string, shown: MonthItem[]): { month: string; count: number }[] {
-  const byMonth = new Map<string, number>()
+export function earlierOverdue(o: Outlook | undefined, month: string, shown: MonthItem[]): OverdueRemainder[] {
+  const byMonth = new Map<string, { count: number; more: boolean; amounts: Money[]; partial: boolean }>()
   for (const c of o?.currencies ?? []) {
     for (const m of c.overdue_months) {
-      if (m.month >= month || m.count === 0 || shown.some((r) => r.month === m.month)) continue
-      byMonth.set(m.month, (byMonth.get(m.month) ?? 0) + m.count)
+      if (m.month > month || m.count <= 0) continue
+      const rows = shown.filter((r) => r.month === m.month && r.amount.currency === c.currency && r.payment.status === 'overdue').length
+      const left = m.count - rows
+      const e = byMonth.get(m.month) ?? { count: 0, more: false, amounts: [], partial: false }
+      e.more ||= rows > 0
+      if (left > 0) {
+        e.count += left
+        if (rows === 0) e.amounts.push(m.amount)
+        else e.partial = true
+      }
+      byMonth.set(m.month, e)
     }
   }
-  return [...byMonth].sort(([a], [b]) => a.localeCompare(b)).map(([m, count]) => ({ month: m, count }))
+  return [...byMonth]
+    .filter(([, e]) => e.count > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([m, e]) => ({ month: m, count: e.count, more: e.more, amounts: e.partial ? [] : e.amounts }))
 }
 
 // ---- the attention strip (W0) ----

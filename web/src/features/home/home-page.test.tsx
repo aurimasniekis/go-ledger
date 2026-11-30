@@ -83,7 +83,12 @@ describe('Home', () => {
     expect(within(card).getByText('Also 34.00 GBP upcoming. Currencies are never added together.')).toBeInTheDocument()
     // October has an overdue occurrence and no row on Home (no plan brings it into November): a line links to that month.
     const overdue = within(within(card).getByTestId('overdue-list'))
-    expect(overdue.getByRole('link', { name: /1 overdue from 2026-10 → Monthly view 2026-10/ })).toHaveAttribute('href', '/month?month=2026-10')
+    const october = overdue.getByRole('link', { name: '1 overdue from October 2026, open in Monthly view' })
+    expect(october).toHaveAttribute('href', '/month?month=2026-10')
+    // An ordinary overdue row (solid tint, never the dashed outline of a correction or suggestion) with the server's amount.
+    expect(amountText(october)).toBe(shown({ amount: '45.00', currency: 'EUR' }))
+    expect(october.className).not.toMatch(/dashed/)
+    expect(october.className).toMatch(/bg-status-overdue-bg/)
     expect(overdue.getByText('Server hosting')).toBeInTheDocument()
     const next = within(within(card).getByTestId('next-due-list'))
     await waitFor(() => expect(next.getAllByRole('link').map((l) => l.textContent)).toEqual(['Electricity', 'Streaming service', 'Gym membership']))
@@ -112,16 +117,47 @@ describe('Home', () => {
     expect(within(strip).queryAllByRole('link')).toHaveLength(0)
   })
 
+  it('never says "Nothing overdue" while the outlook is still loading or retrying (V1)', async () => {
+    calls = installApi(routes({ 'GET /api/v1/outlook': () => new Promise(() => {}) }))
+    renderApp('/')
+    const card = await screen.findByRole('region', { name: 'November commitments' })
+    expect(await within(card).findByText('Server hosting')).toBeInTheDocument()
+    const fig = within(card).getByTestId('figure-overdue')
+    expect(fig).toHaveTextContent('Checking…')
+    expect(fig).toHaveAttribute('aria-busy', 'true')
+    expect(within(card).getByTestId('figure-upcoming')).toHaveTextContent('Checking…')
+    expect(within(card).queryByText(/Nothing overdue/)).toBeNull()
+    expect(within(card).getByTestId('overdue-unchecked')).toHaveTextContent('Checking earlier months…')
+  })
+
+  it('says "Checking earlier months" in an empty Overdue list until the outlook arrives (V1)', async () => {
+    calls = installApi(routes({ 'GET /api/v1/outlook': () => new Promise(() => {}), 'GET /api/v1/occurrences/summary': ok(homeSummary([electricity, streaming])) }))
+    renderApp('/')
+    const card = await screen.findByRole('region', { name: 'November commitments' })
+    const list = await within(card).findByTestId('overdue-list')
+    expect(list).toHaveTextContent('Checking earlier months…')
+    expect(within(card).queryByText(/Nothing overdue/)).toBeNull()
+    expect(within(card).queryByText(/Nothing due in/)).toBeNull()
+  })
+
   it('keeps the other parts working when the outlook fails', async () => {
     calls = installApi(routes({ 'GET /api/v1/outlook': fail(500, 'internal', 'The outlook broke') }))
     renderApp('/', new QueryClient({ defaultOptions: { queries: { retry: false } } }))
     const balance = await screen.findByRole('region', { name: /Balance/ })
-    expect(await within(balance).findByRole('alert')).toHaveTextContent('Balance not loaded')
+    const alert = await within(balance).findByRole('alert')
+    // The human title leads; the server's message is small and muted under it (V4).
+    expect(within(alert).getByText('Balance not loaded')).toHaveClass('font-semibold')
+    expect(within(alert).getByText(/The outlook broke/)).toHaveClass('text-xs', 'text-muted-foreground')
     expect(within(balance).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: /payment matches to review/ })).toBeInTheDocument()
     const card = screen.getByRole('region', { name: 'November commitments' })
     expect(await within(card).findByText('Electricity')).toBeInTheDocument()
     expect(amountText(within(card).getByTestId('figure-paid'))).toBe(shown({ amount: '969.99', currency: 'EUR' }))
+    // The outlook's figures read "—" with "Outlook not loaded", never "Not loaded" set as a value, nor "Nothing overdue".
+    await waitFor(() => expect(within(card).getByTestId('figure-overdue')).toHaveTextContent('—Outlook not loaded'))
+    expect(within(card).queryByText(/Nothing overdue/)).toBeNull()
+    // Server hosting has its row, but earlier months could not be checked: the list says so instead of looking complete.
+    expect(within(card).getByTestId('overdue-unchecked')).toHaveTextContent('Earlier months not checked: the outlook did not load.')
     expect(await screen.findByText('Corner Grocer')).toBeInTheDocument()
   })
 
@@ -139,6 +175,38 @@ describe('Home', () => {
     expect(screen.queryByRole('region', { name: 'Latest bank transactions' })).toBeNull()
     expect(screen.queryByText('Bank balance')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Record a payment' })).toBeNull()
+  })
+
+  for (const [who, grants] of [
+    ['connections-only', ['connections:read']],
+    ['decisions-only', ['decisions:read']],
+  ] as const) {
+    it(`asks a ${who} session for nothing it may not read (C1)`, async () => {
+      const COMMITMENT_PATHS = ['/api/v1/outlook', '/api/v1/occurrences/summary', '/api/v1/occurrences', '/api/v1/payment-matches']
+      const forbidden: Record<string, Handler> = Object.fromEntries(
+        [...COMMITMENT_PATHS, ...(who === 'decisions-only' ? BANK_PATHS : [])].map((p) => ['GET ' + p, fail(403, 'forbidden', 'no')]),
+      )
+      calls = installApi(routes(forbidden, [...grants]))
+      renderApp('/')
+      await screen.findByRole('region', { name: /Needs attention/ })
+      await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/attention')).toBe(true))
+      if (who === 'connections-only') expect(await screen.findByText('Corner Grocer')).toBeInTheDocument()
+      expect(calls.filter((c) => COMMITMENT_PATHS.includes(c.path))).toEqual([])
+      if (who === 'decisions-only') expect(calls.filter((c) => BANK_PATHS.includes(c.path))).toEqual([])
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.queryByRole('region', { name: 'November commitments' })).toBeNull()
+    })
+  }
+
+  it('keeps the match chip of the latest transactions on every width (V5)', async () => {
+    calls = installApi(routes({
+      'GET /api/v1/transactions': ok({ items: [tx('t1', { counterparty: 'Corner Grocer', amount: { amount: '-23.40', currency: 'EUR' }, account_id: 'a1', match_state: 'unmatched' })], next_cursor: null }),
+    }))
+    renderApp('/')
+    const chip = await screen.findByText('Not matched')
+    // No breakpoint hides it: below sm it moves under the payee instead.
+    expect(chip.className).not.toMatch(/(^|\s)hidden(\s|$)/)
+    expect(chip.className).toMatch(/row-start-2/)
   })
 
   it('records a payment from a row in a sheet: pending, then the figures, then Undo restores them', async () => {
@@ -180,6 +248,10 @@ describe('Home', () => {
     release()
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record a payment' })).toBeNull())
     await waitFor(() => expect(upcoming()).toBe(shown({ amount: '28.00', currency: 'EUR' })))
+    // The toast keeps the ISO date whole (V3): a <time> that never breaks at its hyphen.
+    const date = document.querySelector(`time[datetime="${TODAY}"]`)
+    expect(date).toHaveClass('whitespace-nowrap')
+    expect(date).toHaveTextContent(TODAY)
     // The save refetched the keys Home reads (F6): the month, the outlook and the attention counts.
     const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey))
     expect(keys).toContain(JSON.stringify(['outlook']))

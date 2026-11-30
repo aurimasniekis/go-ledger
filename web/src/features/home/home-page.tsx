@@ -4,6 +4,7 @@ import { RefreshCw } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import { AttentionStrip } from '@/components/attention-strip'
 import { FailedState } from '@/components/state-panels'
+import { DateText } from '@/components/formatted'
 import { Sheet, SheetContent } from '@/components/sheet'
 import { Button } from '@/components/ui/button'
 import { useAnnounce } from '@/components/announcer'
@@ -66,7 +67,8 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
   const summary = useMonthSummary(month, {}, canCommitments)
   const range = useDueRange(today, endOfNextMonth(today), canCommitments)
   const latest = useLatestTransactions(canBank)
-  const waiting = useWaitingSuggestions()
+  // GET /payment-matches needs commitments:read; without it the request would be a 403.
+  const waiting = useWaitingSuggestions(canCommitments)
 
   const [refreshing, setRefreshing] = useState(false)
   const refresh = async () => {
@@ -93,7 +95,14 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
     setSheet(null)
     toast({
       title: `Payment recorded for ${item.commitment_name || 'the commitment'}`,
-      description: `${formatAmount(payment.amount.amount)} ${payment.amount.currency} paid on ${payment.paid_on}. Home shows it now.`,
+      description: (
+        <>
+          <span className="whitespace-nowrap">
+            {formatAmount(payment.amount.amount)} {payment.amount.currency}
+          </span>{' '}
+          paid on <DateText value={payment.paid_on} />. Home shows it now.
+        </>
+      ),
       undo: () => undo(payment),
     })
   }

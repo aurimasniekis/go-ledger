@@ -44,7 +44,7 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
   }
   if (!query.data) {
     return frame(
-      <FailedState title="Balance not loaded" error={query.error} onRetry={() => void query.refetch()}>
+      <FailedState bare title="Balance not loaded" error={query.error} onRetry={() => void query.refetch()}>
         The other parts of Home are not affected.
       </FailedState>,
     )
