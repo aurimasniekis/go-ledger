@@ -261,6 +261,7 @@ test.describe('390 CSS px wide: the tab bar and More', () => {
   test('read-only: the tab bar keeps four tabs and More holds Review and Organise', async ({ page }) => {
     await signedIn(page, ['commitments:read', 'organisation:read'])
     await page.goto('/month?month=2026-11')
+    await expect(main(page).getByRole('link', { name: 'Commitments' })).toBeVisible() // the grants have loaded
     const names = await main(page).getByRole('link').evaluateAll((ls) => ls.map((l) => l.textContent))
     expect(names).toEqual(['Home', 'Month', 'Outlook', 'Commitments'])
     await expect(main(page).getByRole('link', { name: /Accounts|Transactions|Settings/ })).toHaveCount(0)
