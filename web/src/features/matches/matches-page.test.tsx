@@ -1675,3 +1675,141 @@ describe('the review queue keys and the lost match (S6, spec v2 6.5)', () => {
     expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/b/confirm'])
   })
 })
+
+describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', () => {
+  const lostMatch = () =>
+    match('lost', { occurrence_id: 'occ-a', state: 'confirmed', version: 2, needs_review: true, counts_as_evidence: false, transaction: { ...match('a').transaction!, id: 'tx-lost', countable: false, no_longer_reported_at: '2026-11-25T00:00:00Z' } })
+  const writer = () => ({ 'GET /api/v1/me': ok({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'commitments:write', 'connections:read'] }) })
+  const keeps = () => calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/occurrences/occ-a/manual-payments')
+
+  it('ignores the radios, the arrow keys, X and "Reject both" while Confirm selected is saving', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    store = [match('a'), match('b', { occurrence_id: 'occ-a' })]
+    extra['POST /api/v1/payment-matches/a/confirm'] = async () => {
+      await gate
+      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true }), match('b', { occurrence_id: 'occ-a' })]
+      return ok(store[0])
+    }
+    start()
+    const user = userEvent.setup()
+    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    await user.click(within(card).getByRole('button', { name: 'Confirm selected' }))
+    expect(await within(card).findAllByText('Not saved yet')).not.toHaveLength(0)
+    expect(card).toHaveAttribute('aria-busy', 'true')
+    const [ra, rb] = within(card).getAllByRole('radio') as [HTMLInputElement, HTMLInputElement]
+    expect(rb).toBeDisabled()
+    await user.click(rb)
+    expect(ra).toBeChecked()
+    card.focus()
+    await user.keyboard('{ArrowDown}')
+    expect(ra).toBeChecked()
+    await user.keyboard('x')
+    const rejectAll = within(card).getByRole('button', { name: 'Reject both…' })
+    expect(rejectAll).toHaveAttribute('aria-disabled', 'true')
+    await user.click(rejectAll)
+    expect(within(card).queryByRole('form', { name: 'Reject both' })).not.toBeInTheDocument()
+    // The card still shows its own save: the selection change did not remount it.
+    expect(within(card).getByRole('button', { name: 'Saving…' })).toBeInTheDocument()
+    await act(async () => release())
+    await screen.findByText(/Confirmed: Rent paid by/)
+    expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/confirm'])
+  })
+
+  it('a "Reject both" form opened before a Confirm cannot send while the Confirm is saving', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    store = [match('a'), match('b', { occurrence_id: 'occ-a' })]
+    extra['POST /api/v1/payment-matches/a/confirm'] = async () => {
+      await gate
+      return ok(match('a', { state: 'confirmed', version: 2, counts_as_evidence: true }))
+    }
+    start()
+    const user = userEvent.setup()
+    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    await user.click(within(card).getByRole('button', { name: 'Reject both…' }))
+    const form = within(card).getByRole('form', { name: 'Reject both' })
+    await user.click(within(card).getByRole('button', { name: 'Confirm selected' }))
+    expect(await within(card).findAllByText('Not saved yet')).not.toHaveLength(0)
+    await user.click(within(form).getByRole('button', { name: 'Reject both now' }))
+    expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/confirm'])
+    await act(async () => release())
+  })
+
+  it('Keep records the payment once: a second press before the occurrence reloads sends nothing, and the POST names the occurrence version', async () => {
+    let paid = false
+    let releaseOcc: (() => void) | null = null
+    let held: Promise<void> | null = null
+    store = [lostMatch()]
+    Object.assign(extra, writer())
+    extra['GET /api/v1/occurrences/occ-a'] = async () => {
+      if (held) await held
+      return ok({ ...occurrence('a'), version: paid ? 2 : 1, payment: paid ? { status: 'paid', manual_evidence_count: 1, bank_evidence_count: 0 } : { status: 'unpaid', manual_evidence_count: 0, bank_evidence_count: 0 } })
+    }
+    extra['POST /api/v1/occurrences/occ-a/manual-payments'] = () => {
+      // The occurrence's refetch is held back: the card has to stay safe in the gap.
+      held = new Promise<void>((r) => (releaseOcc = r))
+      paid = true
+      return ok({ id: 'mp1', occurrence_id: 'occ-a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-24', note: null, version: 1, replaced_by_match_id: null }, 201)
+    }
+    start()
+    const user = userEvent.setup()
+    const card = (await within(await screen.findByRole('list', { name: 'To review' }, { timeout: 5000 })).findAllByRole('article'))[0]!
+    await user.click(await within(card).findByRole('button', { name: 'Keep, it was paid' }))
+    expect((await screen.findAllByText(/Recorded: Rent, November 2026 paid/))[0]).toBeInTheDocument()
+    const again = within(card).queryByRole('button', { name: 'Keep, it was paid' })
+    if (again) await user.click(again)
+    expect(keeps()).toHaveLength(1)
+    expect(keeps()[0]!.headers['If-Match']).toBe('"1"')
+    await act(async () => releaseOcc?.())
+    await waitFor(() => expect(card).toHaveTextContent('your manual record of the payment does'))
+    expect(within(card).queryByRole('button', { name: 'Keep, it was paid' })).not.toBeInTheDocument()
+    expect(keeps()).toHaveLength(1)
+  })
+
+  it('does not offer Keep when the occurrence is already paid', async () => {
+    store = [lostMatch()]
+    Object.assign(extra, writer())
+    extra['GET /api/v1/occurrences/occ-a'] = ok({ ...occurrence('a'), payment: { status: 'paid', manual_evidence_count: 0, bank_evidence_count: 1 } })
+    start()
+    const card = (await within(await screen.findByRole('list', { name: 'To review' }, { timeout: 5000 })).findAllByRole('article'))[0]!
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Unmatch…' })).toBeInTheDocument())
+    await waitFor(() => expect(card).toHaveTextContent('Rent · confirmed match lost'))
+    expect(within(card).queryByRole('button', { name: 'Keep, it was paid' })).not.toBeInTheDocument()
+  })
+
+  it('never adds Keep on top of a partial manual record: it points to that record instead', async () => {
+    store = [lostMatch()]
+    Object.assign(extra, writer())
+    extra['GET /api/v1/occurrences/occ-a'] = ok({ ...occurrence('a'), payment: { status: 'partially_paid', manual_evidence_count: 1, bank_evidence_count: 0 } })
+    start()
+    const card = (await within(await screen.findByRole('list', { name: 'To review' }, { timeout: 5000 })).findAllByRole('article'))[0]!
+    const note = await within(card).findByTestId('keep-partial')
+    expect(note).toHaveTextContent('already has a manual record')
+    expect(within(note).getByRole('link', { name: /Monthly view/ })).toHaveAttribute('href', expect.stringContaining('/month'))
+    expect(within(card).queryByRole('button', { name: 'Keep, it was paid' })).not.toBeInTheDocument()
+    expect(card).not.toHaveTextContent('your manual record of the payment does')
+  })
+
+  it("Keep's Undo deletes exactly the saved record, and a refusal that can never succeed drops the Undo", async () => {
+    store = [lostMatch()]
+    Object.assign(extra, writer())
+    extra['POST /api/v1/occurrences/occ-a/manual-payments'] = ok({ id: 'mp7', occurrence_id: 'occ-a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-24', note: null, version: 3, replaced_by_match_id: null }, 201)
+    extra['DELETE /api/v1/occurrences/occ-a/manual-payments/mp7'] = fail(404, 'not_found', 'raw server text')
+    start()
+    const user = userEvent.setup()
+    const card = (await within(await screen.findByRole('list', { name: 'To review' }, { timeout: 5000 })).findAllByRole('article'))[0]!
+    await user.click(await within(card).findByRole('button', { name: 'Keep, it was paid' }))
+    await clickWhenClickable('Undo')
+    const del = await waitFor(() => {
+      const d = calls.filter((c) => c.method === 'DELETE')
+      expect(d).toHaveLength(1)
+      return d[0]!
+    })
+    expect(del.path).toBe('/api/v1/occurrences/occ-a/manual-payments/mp7')
+    expect(del.headers['If-Match']).toBe('"3"')
+    expect((await screen.findAllByText(/no longer there/))[0]).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Try Undo again/)).not.toBeInTheDocument()
+  })
+})
