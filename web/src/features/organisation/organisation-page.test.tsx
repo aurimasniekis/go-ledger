@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, setCsrfToken } from '@/lib/api'
+import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, installApi, none, ok, renderApp, signedIn } from '@/test/fake-api'
 import { def } from './fixtures'
 import { problemText } from './organisation-page'
@@ -143,7 +144,9 @@ describe('organisation page', () => {
     await user.click(await screen.findByRole('button', { name: 'Archive Tax' }))
     expect(await screen.findByText(/Tax is archived\. Everything assigned to it is kept/)).toBeInTheDocument()
     expect(calls.find((c) => c.path.endsWith('/archive'))!.headers['If-Match']).toBe('"1"')
-    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    const undoButton = screen.getByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     expect(await screen.findByText('Tax is active again.')).toBeInTheDocument()
     expect(calls.find((c) => c.path.endsWith('/unarchive'))!.headers['If-Match']).toBe('"2"')
     refuse = true
@@ -174,7 +177,9 @@ describe('organisation page', () => {
     await waitFor(() => expect(notice).toHaveFocus())
     expect(within(notice).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
     refuseUndo = true
-    await user.click(within(notice).getByRole('button', { name: 'Undo' }))
+    const undoButton = within(notice).getByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('cannot undo right now')
     await waitFor(() => expect(alert).toHaveFocus())
