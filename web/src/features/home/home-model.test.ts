@@ -142,8 +142,41 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
   it('names pending transactions on both tiles without claiming a direction (the server counts them per currency only)', () => {
     const cf = homeCashFlow({ currencies: [flowCurrency('EUR', { excluded: { pending: 2, cancelled: 0, other: 0, superseded: 0, no_longer_reported: 0 } })] })
     for (const kind of ['in', 'out'] as const) {
-      expect(flowTileProps(cf, kind).notes[0]).toEqual({ key: 'booked', text: '2 pending transactions not counted' })
+      expect(flowTileProps(cf, kind).notes[0]).toEqual({ key: 'booked', text: '2 pending EUR transactions not counted' })
     }
+  })
+
+  it('keeps the pending count per currency and names each currency, never one total across them (C-UI-S1B-2)', () => {
+    const ex = (pending: number) => ({ pending, cancelled: 0, other: 0, superseded: 0, no_longer_reported: 0 })
+    const two = homeCashFlow({ currencies: [flowCurrency('EUR', { excluded: ex(1) }), flowCurrency('GBP', { excluded: ex(3) })] })
+    // The reporting currency first, as the rows are ordered.
+    expect(flowTileProps(two, 'in', 'GBP').notes[0]!.text).toBe('3 pending GBP transactions and 1 pending EUR transaction not counted')
+    expect(flowTileProps(two, 'out', 'EUR').notes[0]!.text).toBe('1 pending EUR transaction and 3 pending GBP transactions not counted')
+    // A currency with nothing pending is not named.
+    const one = homeCashFlow({ currencies: [flowCurrency('EUR', { excluded: ex(1) }), flowCurrency('GBP')] })
+    expect(flowTileProps(one, 'in', 'EUR').notes[0]!.text).toBe('1 pending EUR transaction not counted')
+  })
+
+  it('counts and links only the pairs whose side for this direction is in the period (a 30 Nov to 1 Dec transfer)', () => {
+    const e = (amount: string) => ({ amount, currency: 'EUR' })
+    const straddling = { amount: e('100.00'), out: { transaction_id: 'a-out', account_id: 'a1', date: '2026-11-30' }, in: { transaction_id: 'a-in', account_id: 'a2', date: '2026-12-01' } }
+    const inside = { amount: e('40.00'), out: { transaction_id: 'b-out', account_id: 'a1', date: '2026-12-01' }, in: { transaction_id: 'b-in', account_id: 'a2', date: '2026-12-02' } }
+    const december = { month: '2026-12', as_of: '2026-12-02', period: { from: '2026-12-01', to: '2026-12-02' }, compare_to: { from: '2026-11-01', to: '2026-11-02' } }
+    // The server lists every pair with a side in the period, and adds a side to money_in or money_out only when that side
+    // is in the period: the 30 Nov outgoing side is not in December's money_out.
+    const cf = homeCashFlow({ ...december, currencies: [flowCurrency('EUR', { possible_own_transfers: { count: 4, money_in: e('140.00'), money_out: e('40.00'), pairs: [straddling, inside] } })] })
+    const out = flowTileProps(cf, 'out').notes.find((n) => n.key === 'possible')!
+    expect(out.text).toBe('May include transfers between your accounts: 1 possible, 40.00 EUR')
+    expect(out.links).toEqual([{ id: 'b-out', label: 'Check the 40.00 EUR transfer, 1 Dec' }])
+    const inn = flowTileProps(cf, 'in').notes.find((n) => n.key === 'possible')!
+    expect(inn.text).toBe('May include transfers between your accounts: 2 possible, 140.00 EUR')
+    expect(inn.links!.map((l) => l.id)).toEqual(['a-in', 'b-in'])
+    // With only the straddling pair, Money out has no possible pair of its own and says transfers may still be included.
+    const only = homeCashFlow({ ...december, currencies: [flowCurrency('EUR', { possible_own_transfers: { count: 2, money_in: e('100.00'), money_out: e('0.00'), pairs: [straddling] } })] })
+    const notes = flowTileProps(only, 'out').notes
+    expect(notes.find((n) => n.key === 'possible')).toBeUndefined()
+    expect(notes.find((n) => n.key === 'transfers')!.text).toBe('May include transfers between your accounts until you mark them')
+    expect(flowTileProps(only, 'in').notes.find((n) => n.key === 'possible')!.links!.map((l) => l.id)).toEqual(['a-in'])
   })
 
   it('notes each direction from its own server amounts: marked transfers left out, possible ones still counted and linked', () => {

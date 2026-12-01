@@ -130,8 +130,25 @@ test('seed: connect the simulated bank, record the demo commitments, a plan and 
 })
 
 test('at 1440x900 the balance, its caveat, the attention strip, the first rows and the outlook caveat are above the fold', async ({ page }) => {
+  // The comparison span's wording depends on today's date ("1 Nov" on the 1st, "1–30 Oct" late in the month), and the
+  // longest one wraps the tiles one line further. Pin /cash-flow's compare_to to the longest span (day 1 to day 30, or
+  // the month's last day) of the month before the period, so this guard does not depend on the date it runs on. It holds
+  // for the seed's notes only (ADR-0092, the fold limit): more pairs or stale accounts push the first rows down.
+  await page.route('**/api/v1/cash-flow*', async (route) => {
+    const res = await route.fetch()
+    const body = (await res.json()) as { partial_month: boolean; period: { from: string }; compare_to: { from: string; to: string } }
+    const y = Number(body.period.from.slice(0, 4))
+    const m = Number(body.period.from.slice(5, 7)) // 1-based month of the period; the comparison is the month before it.
+    const prev = new Date(Date.UTC(y, m - 2, 1))
+    const last = new Date(Date.UTC(y, m - 1, 0)).getUTCDate()
+    const ym = prev.toISOString().slice(0, 7)
+    body.partial_month = true
+    body.compare_to = { from: ym + '-01', to: ym + '-' + String(Math.min(30, last)).padStart(2, '0') }
+    await route.fulfill({ response: res, json: body })
+  })
   await page.setViewportSize({ width: 1440, height: 900 })
   await signIn(page)
+  await expect(page.getByTestId('flow-in-compare')).toContainText(/Same days last month \(1–(28|29|30) /)
   const balance = page.getByRole('region', { name: /^Balance/ })
   const parts = {
     'Balance amount': balance.locator('[data-amount=visual]').first(),
@@ -243,7 +260,11 @@ test('Money in and Money out are the cash-flow figures: marked transfers out, th
   // The pending card payment is not counted.
   expect(eur.excluded.pending).toBe(1)
   // /cash-flow counts pending per currency, not per direction: both tiles say so without claiming a direction.
-  for (const t of [moneyIn, moneyOut]) await expect(t.getByTestId(/^flow-(in|out)-note-booked$/)).toHaveText('1 pending transaction not counted')
+  // It names its currency (C-UI-S1B-2), and the notes that cover the whole tile sit apart from the GBP row.
+  for (const t of [moneyIn, moneyOut]) {
+    await expect(t.getByTestId(/^flow-(in|out)-note-booked$/)).toHaveText('1 pending EUR transaction not counted')
+    await expect(t.getByTestId(/^flow-(in|out)-others$/).getByTestId(/^flow-(in|out)-note-/)).toHaveCount(0)
+  }
 })
 
 test('records a payment from a Next due row in a sheet, then Undo brings the row back', async ({ page }) => {
@@ -306,6 +327,17 @@ for (const theme of reflowThemes) {
     const payees = page.getByTestId('latest-transactions').locator('li a[href^="/transactions/"]')
     await expect(payees.first()).toBeVisible()
     for (const w of await payees.evaluateAll((as) => as.map((a) => a.getBoundingClientRect().width))) expect(w).toBeGreaterThan(48)
+    // The outlook table may scroll inside its card here, but never without a sign: when it is wider than its box, the
+    // box fades at the edge, says so in words and takes focus (no hidden cut).
+    const scroller = page.getByTestId('home-outlook-scroll')
+    const { sw, cw } = await scroller.evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth }))
+    if (sw > cw + 1) {
+      await expect(page.getByTestId('home-outlook-scroll-cue')).toBeVisible()
+      await expect(scroller).toHaveAttribute('tabindex', '0')
+      await expect(scroller).toHaveAttribute('data-overflow', 'more')
+    } else {
+      await expect(page.getByTestId('home-outlook-scroll-cue')).toHaveCount(0)
+    }
   })
 }
 

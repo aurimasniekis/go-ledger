@@ -381,7 +381,14 @@ describe('Home', () => {
     // Pending is not counted, marked own transfers are left out, possible ones still count and link to their transaction.
     // Each tile notes its own direction from the server's per-direction amounts; pending has no direction in /cash-flow.
     for (const [tile, kind] of [[moneyIn, 'in'], [moneyOut, 'out']] as const) {
-      expect(within(tile).getByTestId('flow-' + kind + '-note-booked')).toHaveTextContent('1 pending transaction not counted')
+      expect(within(tile).getByTestId('flow-' + kind + '-note-booked')).toHaveTextContent('1 pending EUR transaction not counted')
+      // The notes cover the whole tile: they come after the GBP row, outside it, behind a rule (design re-review A).
+      const others = within(tile).getByTestId('flow-' + kind + '-others')
+      const notes = within(tile).getByTestId('flow-' + kind + '-notes')
+      expect(others.contains(notes)).toBe(false)
+      expect(others.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(notes).toHaveClass('border-t')
+      expect(within(notes).getByTestId('flow-' + kind + '-note-booked')).toBeInTheDocument()
     }
     for (const [tile, kind, side] of [[moneyIn, 'in', 't-in'], [moneyOut, 'out', 't-out']] as const) {
       expect(within(tile).getByTestId('flow-' + kind + '-note-marked')).toHaveTextContent('250.00 EUR marked as own transfers left out')
@@ -404,6 +411,68 @@ describe('Home', () => {
     expect(within(screen.getByRole('region', { name: /^Money out/ })).getByTestId('flow-out-note-transfers')).toBeInTheDocument()
     expect(within(moneyIn).getByText('all accounts · October')).toBeInTheDocument()
     expect(within(moneyIn).getByTestId('flow-in-compare')).toHaveTextContent(/^Previous month \(September\): /)
+    // One currency: no further row, so no rule between the figure and the notes.
+    expect(within(moneyIn).getByTestId('flow-in-notes')).not.toHaveClass('border-t')
+  })
+
+  it("chips the lead Balance's old bank date as each further currency's well does, and never chips a fresh one (C-UI-S1B-2)", async () => {
+    const fresh = homeOutlook().accounts.map((a) => ({ ...a, freshness: { ...a.freshness, state: 'fresh' as const, stale: false } }))
+    // A fresh fetch whose bank date is a month behind it: "Old bank date", in the lead's own place beside the figure.
+    const old = homeOutlook({ accounts: fresh })
+    old.currencies[0] = { ...old.currencies[0]!, balance_as_of: '2026-10-17' }
+    calls = installApi(routes({ 'GET /api/v1/outlook': ok(old) }))
+    const view = renderApp('/')
+    const balance = await screen.findByRole('region', { name: /Balance/ })
+    await waitFor(() => expect(amountText(balance)).toContain(shown(old.currencies[0]!.balance!)))
+    const chips = within(balance).getAllByText('Old bank date')
+    expect(chips).toHaveLength(1)
+    expect(within(balance).getByTestId('balance-GBP').contains(chips[0]!)).toBe(false)
+    view.unmount()
+    // A fresh lead says Fresh once, in its line, with no chip.
+    calls = installApi(routes({ 'GET /api/v1/outlook': ok(homeOutlook({ accounts: fresh })) }))
+    renderApp('/')
+    const again = await screen.findByRole('region', { name: /Balance/ })
+    await waitFor(() => expect(within(again).getByTestId('balance-meta')).toHaveTextContent(/Fresh/))
+    expect(within(again).queryByText('Old bank date')).toBeNull()
+    // The GBP well has its own chip; outside it, Fresh is said once.
+    const gbpWell = within(again).getByTestId('balance-GBP')
+    expect(within(again).getAllByText(/^Fresh$/).filter((e) => !gbpWell.contains(e))).toHaveLength(1)
+  })
+
+  it('shows that the outlook table scrolls sideways when its columns are wider than the card, and lets the keyboard reach it', async () => {
+    // jsdom lays nothing out: give the table's box the widths of a 320 px phone (the table 400 px inside 256 px).
+    const box = (el: HTMLElement) => el.dataset.testid === 'home-outlook-scroll'
+    const sw = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) { return box(this) ? 400 : 0 })
+    const cw = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return box(this) ? 256 : 0 })
+    try {
+      calls = installApi(routes())
+      renderApp('/')
+      const card = await screen.findByRole('region', { name: 'Outlook through November' })
+      await within(card).findByTestId('home-outlook-table')
+      const scroller = within(card).getByTestId('home-outlook-scroll')
+      await waitFor(() => expect(scroller).toHaveAttribute('data-overflow', 'more'))
+      expect(within(card).getByTestId('home-outlook-scroll-cue')).toHaveTextContent('Scroll sideways for every currency')
+      expect(scroller).toHaveAttribute('tabindex', '0')
+      expect(within(card).getByRole('region', { name: 'Outlook through November, scrolls sideways' })).toBe(scroller)
+      // Scrolled to the end, the fade goes; the words stay, so the layout does not jump.
+      scroller.scrollLeft = 144
+      scroller.dispatchEvent(new Event('scroll'))
+      await waitFor(() => expect(scroller).not.toHaveAttribute('data-overflow'))
+      expect(within(card).getByTestId('home-outlook-scroll-cue')).toBeInTheDocument()
+    } finally {
+      sw.mockRestore()
+      cw.mockRestore()
+    }
+  })
+
+  it('shows no scroll cue when the outlook table fits', async () => {
+    calls = installApi(routes())
+    renderApp('/')
+    const card = await screen.findByRole('region', { name: /Outlook through November/ })
+    const scroller = await within(card).findByTestId('home-outlook-scroll')
+    expect(within(card).queryByTestId('home-outlook-scroll-cue')).toBeNull()
+    expect(scroller).not.toHaveAttribute('tabindex')
+    expect(scroller).not.toHaveAttribute('data-overflow')
   })
 
   it('puts a caveat on a comparison whose history starts after the comparison span, per currency', async () => {

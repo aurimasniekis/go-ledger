@@ -102,22 +102,26 @@ export function FlowTileView({ kind, caption, compareWords, compareSpan, compare
               ))}
             </ul>
           )}
-          {notes.map((n) => (
-            <div key={n.key} data-testid={'flow-' + kind + '-note-' + n.key}>
-              <p>{n.text}</p>
-              {n.links && (
-                <ul className="mt-0.5 space-y-0.5">
-                  {n.links.map((l) => (
-                    <li key={l.id}>
-                      <Link to="/transactions/$id" params={{ id: l.id }} className="text-link underline underline-offset-4">
-                        {l.label}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ))}
+          {/* The notes cover the whole tile: under a further currency's row a rule sets them apart, so they never read as
+              that currency's notes (S1b design re-review, A). */}
+          <div data-testid={'flow-' + kind + '-notes'} className={cn('space-y-0.5', others.length > 0 && 'border-t border-border pt-1.5')}>
+            {notes.map((n) => (
+              <div key={n.key} data-testid={'flow-' + kind + '-note-' + n.key}>
+                <p>{n.text}</p>
+                {n.links && (
+                  <ul className="mt-0.5 space-y-0.5">
+                    {n.links.map((l) => (
+                      <li key={l.id}>
+                        <Link to="/transactions/$id" params={{ id: l.id }} className="text-link underline underline-offset-4">
+                          {l.label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       }
     >

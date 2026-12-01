@@ -104,11 +104,13 @@ const NOT_FRESH: Record<Exclude<FreshReading, 'fresh'>, { label: string; Icon: I
  * failed", "Reconnect needed", "Disconnected" or "Not fetched yet"; a fresh fetch that cannot be shown as Fresh says
  * why ("Old bank date", "Fetch time unknown", "Bank date unknown"). The bank's own date is never folded into it.
  */
-export function FreshnessChip({ state, fetchedAt, bankDate, now, timeZone }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number; timeZone?: string }) {
+export function FreshnessChip({ state, fetchedAt, bankDate, now, timeZone, hideFresh }: { state: FetchState; fetchedAt?: string; bankDate?: string; now?: number; timeZone?: string; hideFresh?: boolean }) {
   const ctxZone = useReportingZone()
   if (state === 'fresh') {
     const reading = readFreshness(fetchedAt, bankDate, timeZone ?? ctxZone)
     if (reading === 'fresh') {
+      // hideFresh: a line beside the chip already says Fresh, so only a state that is not fresh needs the chip.
+      if (hideFresh) return null
       return (
         <span className={cn(PILL, TINT.paid)}>
           <CircleCheck aria-hidden className="size-3.5" />

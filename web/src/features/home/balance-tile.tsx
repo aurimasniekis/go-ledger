@@ -89,7 +89,9 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
       value={
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Money amount={lead!.balance.amount} currency={lead!.currency} size="hero" />
-          {lead!.fetch !== 'fresh' && <FreshnessChip state={lead!.fetch} fetchedAt={lead!.fetchedAt} bankDate={lead!.bankDate} />}
+          {/* Any state but a fresh fetch with a recent bank date gets its chip, an old bank date included ("Old bank date"),
+              as on every further currency's well (C-UI-S1B-2); a fresh one says Fresh once, in the line below. */}
+          <FreshnessChip state={lead!.fetch} fetchedAt={lead!.fetchedAt} bankDate={lead!.bankDate} hideFresh />
         </div>
       }
       sub={
