@@ -16,6 +16,7 @@ type attentionDoc struct {
 	Matches *struct {
 		Suggested   int `json:"suggested"`
 		NeedsReview int `json:"needs_review"`
+		ToReview    int `json:"to_review"`
 	} `json:"matches"`
 	SuggestionsPending *int `json:"suggestions_pending"`
 	AlertsOpen         *[]struct {
