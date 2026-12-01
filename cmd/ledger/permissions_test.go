@@ -153,6 +153,7 @@ var permissionMatrix = map[string]string{
 	"DELETE /api/v1/bank-account-purposes/{purpose}":                          "settings:write",
 	"GET /api/v1/bank-accounts/{id}/balances":                                 "connections:read",
 	"GET /api/v1/transactions":                                                "connections:read",
+	"GET /api/v1/transactions/counts":                                         "connections:read",
 	"GET /api/v1/transactions/{id}":                                           "connections:read",
 	"GET /api/v1/transactions/{id}/transfer-mark":                             "connections:read",
 	"PUT /api/v1/transactions/{id}/transfer-mark":                             "connections:write",

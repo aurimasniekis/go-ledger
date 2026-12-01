@@ -827,9 +827,10 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"list_bank_account_balances": func() (string, string, string) {
 			return "GET", "/bank-accounts/" + fakeID + "/balances", ""
 		},
-		"list_bank_transactions": func() (string, string, string) { return "GET", "/transactions", "" },
-		"get_bank_transaction":   func() (string, string, string) { return "GET", "/transactions/" + fakeID, "" },
-		"get_cash_flow":          func() (string, string, string) { return "GET", "/cash-flow", "" },
+		"list_bank_transactions":  func() (string, string, string) { return "GET", "/transactions", "" },
+		"count_bank_transactions": func() (string, string, string) { return "GET", "/transactions/counts", "" },
+		"get_bank_transaction":    func() (string, string, string) { return "GET", "/transactions/" + fakeID, "" },
+		"get_cash_flow":           func() (string, string, string) { return "GET", "/cash-flow", "" },
 		"get_transaction_transfer_mark": func() (string, string, string) {
 			return "GET", "/transactions/" + fakeID + "/transfer-mark", ""
 		},
@@ -1021,6 +1022,7 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"reset_bank_account_purpose_counting": {"purpose": "savings", "version": 1},
 		"list_bank_account_balances":          {"id": fakeID},
 		"list_bank_transactions":              nil,
+		"count_bank_transactions":             nil,
 		"get_bank_transaction":                {"id": fakeID},
 		"get_cash_flow":                       nil,
 		"get_transaction_transfer_mark":       {"id": fakeID},

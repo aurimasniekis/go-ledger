@@ -97,5 +97,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0093: The outlook's balance counts by account purpose](0093-outlook-balance-by-purpose.md)
 - [ADR-0094: Weekly series in the cash flow](0094-weekly-cash-flow-series.md)
 - [ADR-0096: Monthly view: commitment kind, paid date and evidence, upcoming total](0096-month-summary-kind-paid-date-upcoming.md)
+- [ADR-0099: Transactions list: transfer marks, category, search, counts and amount order](0099-transactions-list-transfers-search-counts.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

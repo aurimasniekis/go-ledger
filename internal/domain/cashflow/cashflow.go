@@ -474,17 +474,30 @@ func (f *Flow) add(m money.Money) error {
 // outgoing row and an incoming one on another account, same currency and
 // absolute amount, at most PairWindowDays apart, each the other's only
 // candidate. Ambiguous candidates make no pair: the person decides.
+//
+// Rows are grouped by currency and absolute amount first (equal values of
+// different scales share a group), so the work grows with the rows of one
+// amount, not with all rows: [PossibleTransfers] runs it over a whole
+// transaction history.
 func pairs(rows []Row) []Pair {
-	var outs, ins []Row
+	type group struct{ outs, ins []Row }
+	groups := map[string]*group{}
+	var keys []string
 	for _, r := range rows {
-		if !countable(r) || r.Mark != "" {
+		if !countable(r) || r.Mark != "" || r.Amount.Sign() == 0 {
 			continue
 		}
-		switch r.Amount.Sign() {
-		case -1:
-			outs = append(outs, r)
-		case 1:
-			ins = append(ins, r)
+		k := r.Amount.Currency().Code() + " " + r.Amount.Amount().Abs().SortKey()
+		g := groups[k]
+		if g == nil {
+			g = &group{}
+			groups[k] = g
+			keys = append(keys, k)
+		}
+		if r.Amount.Sign() < 0 {
+			g.outs = append(g.outs, r)
+		} else {
+			g.ins = append(g.ins, r)
 		}
 	}
 	candidates := func(r Row, others []Row) []Row {
@@ -502,18 +515,21 @@ func pairs(rows []Row) []Pair {
 		return out
 	}
 	var found []Pair
-	for _, o := range outs {
-		c := candidates(o, ins)
-		if len(c) != 1 {
-			continue
+	for _, k := range keys {
+		g := groups[k]
+		for _, o := range g.outs {
+			c := candidates(o, g.ins)
+			if len(c) != 1 {
+				continue
+			}
+			in := c[0]
+			if len(candidates(in, g.outs)) != 1 {
+				continue
+			}
+			found = append(found, Pair{Amount: in.Amount.Abs(),
+				Out: PairSide{TransactionID: o.ID, AccountID: o.AccountID, Date: o.Date},
+				In:  PairSide{TransactionID: in.ID, AccountID: in.AccountID, Date: in.Date}})
 		}
-		in := c[0]
-		if len(candidates(in, outs)) != 1 {
-			continue
-		}
-		found = append(found, Pair{Amount: in.Amount.Abs(),
-			Out: PairSide{TransactionID: o.ID, AccountID: o.AccountID, Date: o.Date},
-			In:  PairSide{TransactionID: in.ID, AccountID: in.AccountID, Date: in.Date}})
 	}
 	slices.SortFunc(found, func(a, b Pair) int {
 		if c := a.Out.Date.Compare(b.Out.Date); c != 0 {
@@ -522,6 +538,40 @@ func pairs(rows []Row) []Pair {
 		return strings.Compare(string(a.Out.TransactionID), string(b.Out.TransactionID))
 	})
 	return found
+}
+
+// PossibleTransfers returns the transactions that are one side of a possible
+// transfer among rows: the same pairs the cash flow lists (an outgoing and an
+// incoming countable, unmarked transaction of the same currency and amount on
+// two accounts, at most [PairWindowDays] apart, each the other's only
+// candidate). Whether a row pairs depends on rows up to twice
+// [PairWindowDays] away from it, so the answer is exact for the rows placed in
+// a span when rows covers [PairSpan] of it. It is a suggestion only.
+func PossibleTransfers(rows []Row) map[banking.TransactionID]bool {
+	out := map[banking.TransactionID]bool{}
+	for _, p := range pairs(rows) {
+		out[p.Out.TransactionID], out[p.In.TransactionID] = true, true
+	}
+	return out
+}
+
+// PairSpan widens s by twice [PairWindowDays] on both sides: the rows
+// [PossibleTransfers] needs to decide every row placed in s. A zero end stays
+// zero (unbounded).
+func PairSpan(s Span) (Span, error) {
+	out := s
+	var err error
+	if !s.From.IsZero() {
+		if out.From, err = s.From.AddDays(-2 * PairWindowDays); err != nil {
+			return Span{}, err
+		}
+	}
+	if !s.To.IsZero() {
+		if out.To, err = s.To.AddDays(2 * PairWindowDays); err != nil {
+			return Span{}, err
+		}
+	}
+	return out, nil
 }
 
 // sameAmount is equal amounts in the same currency (1.5 and 1.50 are equal).

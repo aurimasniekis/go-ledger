@@ -17,7 +17,7 @@ func TestMCPBankDataTools(t *testing.T) {
 	bank := importFakeBankInto(t, f.db)
 	rent := bank.tx(t, "RENT 2026-10")
 
-	want := []string{"list_bank_accounts", "get_bank_account", "list_bank_account_balances", "list_bank_transactions", "get_bank_transaction"}
+	want := []string{"list_bank_accounts", "get_bank_account", "list_bank_account_balances", "list_bank_transactions", "count_bank_transactions", "get_bank_transaction"}
 	found := map[string]mcpserver.Tool{}
 	for _, tl := range mcpserver.Tools() {
 		found[tl.Name] = tl
