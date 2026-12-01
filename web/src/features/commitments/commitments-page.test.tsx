@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
-import { findRail, ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
+import { admin, findRail, ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
 import { assignments, def } from '@/features/organisation/fixtures'
 import { item, payment, summary } from '@/features/month/fixtures'
 import { commitment } from './fixtures'
@@ -102,6 +102,96 @@ describe('commitments list (spec v2 6.7)', () => {
     await waitFor(() => expect(pill(/^All/)).toHaveTextContent('All 4'))
   })
 
+it('shows an ended commitment that still owes this month with that pill, and "Ended" under it (C-UI-S8-2)', async () => {
+    const lapsed = commitment({ id: 'c-lap', name: 'Lapsed loan', kind: 'debt_repayment', start_date: '2025-01-01', end_date: '2026-11-20' })
+    const settled = commitment({ id: 'c-set', name: 'Settled plan', kind: 'service', start_date: '2025-01-01', end_date: '2026-11-25' })
+    installApi(
+      routes({
+        'GET /api/v1/commitments': page([...LIST, lapsed, settled]),
+        'GET /api/v1/occurrences/summary': ok(
+          summary(
+            [
+              item('o-lap', { commitment_id: 'c-lap', due_date: '2026-11-10', payment: payment({ status: 'overdue' }) }),
+              item('o-set', { commitment_id: 'c-set', due_date: '2026-11-05', payment: payment({ status: 'paid' }) }),
+            ],
+            { month: '2026-11' },
+          ),
+        ),
+      }),
+    )
+    renderApp('/commitments?show=ended')
+    const t = await table()
+    const lap = row(t, 'Lapsed loan')
+    // The unpaid occurrence is never hidden behind "Ended".
+    await waitFor(() => expect(within(lap).getByText('Overdue')).toBeInTheDocument())
+    expect(within(lap).getByTestId('ended-secondary')).toHaveTextContent('Ended 2026-11-20')
+    // Paid this month: nothing is owed, so "Ended" alone.
+    const set = row(t, 'Settled plan')
+    expect(within(set).queryByText('Paid')).toBeNull()
+    expect(set).toHaveTextContent('Ended 2026-11-25')
+    expect(within(set).queryByTestId('ended-secondary')).toBeNull()
+    // Nothing this month at all: "Ended" alone too.
+    expect(row(t, 'Old gym')).toHaveTextContent('Ended 2026-10-31')
+  })
+
+  it('waits for the reporting today before counting or splitting: a loading state, never "Ended 0" (C-UI-S8-2)', async () => {
+    let release: () => void = () => {}
+    const meLoaded = new Promise<void>((r) => (release = r))
+    installApi(
+      routes({
+        'GET /api/v1/me': async () => {
+          await meLoaded
+          return ok(admin(ALL_GRANTS))
+        },
+      }),
+    )
+    renderApp('/commitments?show=ended')
+    expect(await screen.findByText(/Loading the commitments' status/)).toBeInTheDocument()
+    expect(screen.queryByText('No ended commitments')).toBeNull()
+    expect(pill(/^Ended/)).toHaveTextContent(/^Ended$/)
+    expect(screen.getByRole('group', { name: 'Show commitments' })).toHaveAttribute('aria-busy', 'true')
+    release()
+    await waitFor(() => expect(pill(/^Ended/)).toHaveTextContent('Ended 1'))
+    expect(within(await table()).getByRole('link', { name: 'Old gym' })).toBeInTheDocument()
+  })
+
+  it('lists every commitment, uncounted, when GET /me has no reporting today', async () => {
+    const me = admin(ALL_GRANTS) as unknown as Record<string, unknown>
+    installApi(routes({ 'GET /api/v1/me': ok({ ...me, reporting: undefined }) }))
+    renderApp('/commitments?show=ended')
+    expect(await screen.findByTestId('commitments-no-today')).toBeInTheDocument()
+    const t = await table()
+    expect(within(t).getAllByRole('row')).toHaveLength(5)
+    expect(pill(/^Ended/)).toHaveTextContent(/^Ended$/)
+  })
+
+  it('orders by next due by default (nothing due in the window after), and sorts by name from its header', async () => {
+    const user = userEvent.setup()
+    const soon = commitment({ id: 'c-soon', name: 'Água', start_date: '2026-01-01' })
+    installApi(
+      routes({
+        'GET /api/v1/commitments': page([...LIST, soon]),
+        'GET /api/v1/occurrences': page([
+          item('o-rent-12', { commitment_id: 'c-rent', due_date: '2026-12-02', payment: payment({ status: 'upcoming' }) }),
+          item('o-soon', { commitment_id: 'c-soon', due_date: '2026-11-30', payment: payment({ status: 'due' }) }),
+        ]),
+      }),
+    )
+    renderApp('/commitments')
+    const t = await table()
+    const names = () => within(screen.getByRole('table', { name: /^Commitments/ })).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('link')[0]!.textContent)
+    await waitFor(() => expect(names()).toEqual(['Água', 'Rent', 'Insurance', 'Domain']))
+    expect(t).toHaveAccessibleName(/by next due date, soonest first/)
+    expect(within(t).getByRole('columnheader', { name: /Next due/ })).toHaveAttribute('aria-sort', 'ascending')
+    await user.click(within(t).getByRole('button', { name: /^Name/ }))
+    expect(names()).toEqual(['Água', 'Domain', 'Insurance', 'Rent'])
+    expect(within(t).getByRole('columnheader', { name: /^Name/ })).toHaveAttribute('aria-sort', 'ascending')
+    expect(within(t).getByRole('columnheader', { name: /Next due/ })).not.toHaveAttribute('aria-sort')
+    await user.click(within(t).getByRole('button', { name: /^Name/ }))
+    expect(names()).toEqual(['Rent', 'Insurance', 'Domain', 'Água'])
+    expect(within(t).getByRole('columnheader', { name: /^Name/ })).toHaveAttribute('aria-sort', 'descending')
+  })
+
   it('opens the address on the Ended pill', async () => {
     installApi(routes())
     renderApp('/commitments?show=ended')
@@ -152,6 +242,9 @@ describe('commitments list (spec v2 6.7)', () => {
     expect(screen.queryByRole('table')).toBeNull()
     const r = within(list).getByRole('link', { name: 'Rent' }).closest('li')!
     await waitFor(() => expect(r).toHaveTextContent('Next 2026-12-02'))
+    // Next due is its own line, apart from the schedule sentence.
+    expect(within(r).getByText(/^Next/).tagName).toBe('P')
+    expect(within(list).getByRole('link', { name: 'Insurance' }).closest('li')).toHaveTextContent('Not before 2026-12-31')
     expect(r).toHaveTextContent('Monthly on the 2nd')
     expect(within(r).getByText('Paid')).toBeInTheDocument()
   })

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Undo2 } from 'lucide-react'
@@ -10,7 +10,8 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { StatusBadge } from '@/components/status-badge'
 import { DisconnectedState, FailedState, LoadingState } from '@/components/state-panels'
-import { Amount, DateText } from '@/components/formatted'
+import { DateText } from '@/components/formatted'
+import { Money } from '@/components/money'
 import { useAnnounce } from '@/components/announcer'
 import { ApiError, NetworkError } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
@@ -22,6 +23,7 @@ import { kindLabel, type Commitment } from './types'
 import { AfterTitle } from '@/components/shell/header-slots'
 import { PageHeader } from '@/components/page-header'
 import { Section } from '@/components/card'
+import { cn } from '@/lib/utils'
 
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
@@ -89,12 +91,28 @@ export function occurrenceNote(c: Commitment, v: FormValues): string {
   return `A changed amount or schedule applies from the date below forward (today by default). Occurrences already marked paid never change. Unpaid ones due before that date keep their old terms, overdue ones included. Unpaid ones on or after it are rewritten to the new terms, or removed when the new terms schedule nothing that month; months with none get the new occurrence.${dates ? ' A changed start or end date is different: whatever the date below, unpaid occurrences due before the new start date or after the new end date are removed (or cancelled when only deleted payments refer to them), overdue ones too. Occurrences with a payment or a status override you set stay.' : ''} Payment records and bank matches stay as they are.`
 }
 
-function SavedNote({ children }: { children: string }) {
+/** A notice card in the form column (B card styling: rounded, hairline border, the card shadow). */
+// scroll-mb keeps a notice brought into view clear of the phone's fixed tab bar.
+const NOTICE = 'scroll-mt-4 scroll-mb-24 rounded-card border border-border bg-surface p-3 text-small shadow-card sm:px-4 lg:scroll-mb-4'
+
+function SavedNote({ children, id }: { children: ReactNode; id?: string }) {
   return (
-    <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-border-control bg-surface p-3 text-sm">
+    <p id={id} tabIndex={id ? -1 : undefined} role="status" className={cn('flex flex-wrap items-center gap-2 focus:outline-none focus-visible:outline-2 focus-visible:outline-ring', NOTICE)}>
       <StatusBadge status="paid" label="Saved" /> {children}
     </p>
   )
+}
+
+const ENDED_NOTICE_ID = 'commitment-ended-notice'
+const RESTORED_ID = 'commitment-end-restored'
+
+/** Focuses a notice the page just rendered and brings it into view (it is where the action happened, C-UI-S8-1 in-page Undo). */
+function focusNotice(id: string): boolean {
+  const el = document.getElementById(id)
+  if (!el) return false
+  el.focus({ preventScroll: true })
+  el.scrollIntoView?.({ block: 'nearest' })
+  return true
 }
 
 export function EditCommitmentPage({ id, created }: { id: string; created?: boolean }) {
@@ -108,14 +126,23 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
   const [reloadKey, setReloadKey] = useState(0)
   const [saved, setSaved] = useState<string | null>(created ? 'Commitment created.' : null)
   const [ended, setEnded] = useState<{ previous: string | null; on: string } | null>(null)
+  // "End date restored." after an Undo: shown in the Stop card, where the Undo was pressed.
+  const [restored, setRestored] = useState(false)
   const [endOpen, setEndOpen] = useState(false)
   const [delOpen, setDelOpen] = useState(false)
   const [dirty, setDirty] = useState(false)
   // Typing again means the "Saved" note no longer describes what is on screen.
   const onDirty = useCallback((d: boolean) => {
     setDirty(d)
-    if (d) setSaved(null)
+    if (d) {
+      setSaved(null)
+      setRestored(false)
+    }
   }, [])
+  // The Undo button goes away with the notice, so focus moves to what replaced it.
+  useEffect(() => {
+    if (restored) focusNotice(RESTORED_ID)
+  }, [restored])
 
   if (q.isPending) return <LoadingState label="the commitment" />
   if (q.isError && !q.data) {
@@ -149,7 +176,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
             <strong>End it</strong> sets its end date: unpaid occurrences due after it are removed, or cancelled when only deleted payments refer to them, even when they are overdue. Occurrences with a payment or a status override you set stay. Undo restores the earlier end date and regenerates occurrences only from today on. <strong>Delete it</strong> removes the commitment, its unpaid occurrences and its category, label and bucket assignments; the server refuses when any occurrence has payment evidence, and there is no undo.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" disabled={dirty} onClick={() => setEndOpen(true)}>
+            <Button id="commitment-end-button" variant="outline" disabled={dirty} onClick={() => setEndOpen(true)}>
               End commitment
             </Button>
             <Button variant="outline" disabled={dirty} onClick={() => setDelOpen(true)}>
@@ -157,6 +184,24 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
             </Button>
           </div>
           {dirty && <p role="status" className="text-small">{UNSAVED}</p>}
+          {ended && (
+            <EndedNotice
+              key={ended.on + ended.previous}
+              ended={ended}
+              commitment={c}
+              blocked={dirty}
+              onUndone={async (u) => {
+                await apply(u)
+                setEnded(null)
+                setRestored(true)
+              }}
+              onDismiss={() => {
+                setEnded(null)
+                document.getElementById('commitment-end-button')?.focus()
+              }}
+            />
+          )}
+          {restored && <SavedNote id={RESTORED_ID}>End date restored.</SavedNote>}
         </Section>
       )
   )
@@ -171,48 +216,51 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
           <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1" data-testid="commitment-summary">
             <span>{kindLabel(c.kind)}</span>
             <span aria-hidden>·</span>
-            <Amount amount={c.amount.amount} currency={c.amount.currency} />
+            <Money amount={c.amount.amount} currency={c.amount.currency} />
             <span aria-hidden>·</span>
             <span>{describeSchedule(c.schedule)}</span>
             <span aria-hidden>·</span>
             <span>
-              from <DateText value={c.start_date} />
+              from{' '}
+              <span className="whitespace-nowrap">
+                <DateText value={c.start_date} />
+              </span>
               {c.end_date && (
                 <>
                   {' '}
-                  to <DateText value={c.end_date} />
+                  to{' '}
+                  <span className="whitespace-nowrap">
+                    <DateText value={c.end_date} />
+                  </span>
                 </>
               )}
             </span>
           </span>
         }
       />
-      <div className="mb-4 space-y-3 empty:hidden">
-      {q.isError && <StatusBadge status="stale" label="Could not refresh; showing the last loaded version" />}
-      {saved && <SavedNote>{saved}</SavedNote>}
-      {saved === 'Commitment created.' && (
-        <p className="text-sm">
-          Its occurrences are on the <Link to="/month" search={{ month: c.start_date.slice(0, 7) }} className="underline">monthly view</Link> from the start date.
-        </p>
-      )}
-      {ended && (
-        <EndedNotice
-          key={ended.on + ended.previous}
-          ended={ended}
-          commitment={c}
-          blocked={dirty}
-          onUndone={async (u) => {
-            await apply(u)
-            setEnded(null)
-            setSaved('End date restored.')
-          }}
-          onDismiss={() => setEnded(null)}
-        />
-      )}
-      {me.data && !canWrite && <p role="status" className="text-small">{NO_WRITE}</p>}
-      </div>
-
       <CommitmentForm
+        before={
+          q.isError || saved || (me.data && !canWrite) ? (
+            <>
+              {q.isError && <StatusBadge status="stale" label="Could not refresh; showing the last loaded version" />}
+              {saved && <SavedNote>{saved}</SavedNote>}
+              {saved === 'Commitment created.' && (
+                <p className="text-small">
+                  Its occurrences are on the{' '}
+                  <Link to="/month" search={{ month: c.start_date.slice(0, 7) }} className="underline">
+                    monthly view
+                  </Link>{' '}
+                  from the start date.
+                </p>
+              )}
+              {me.data && !canWrite && (
+                <p role="status" className="text-small">
+                  {NO_WRITE}
+                </p>
+              )}
+            </>
+          ) : undefined
+        }
         key={`${c.id}:${c.version}:${reloadKey}`}
         mode="edit"
         initial={toValues(c)}
@@ -232,6 +280,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
           announce('Changes saved.')
           setSaved('Changes saved.')
           setEnded(null)
+          setRestored(false)
           await apply(updated)
         }}
       />
@@ -244,6 +293,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
           const updated = await patchCommitment(id, c.version, { end_date: on })
           setEnded({ previous: c.end_date, on })
           setSaved(null)
+          setRestored(false)
           announce(`${c.name} ends on ${on}.`)
           await apply(updated)
         }}
@@ -270,6 +320,8 @@ function EndDialog({ open, onOpenChange, commitment, onEnd }: { open: boolean; o
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        // After an End, focus goes to the notice with its Undo in the Stop card (in view), not back to the End button.
+        focusInstead={() => focusNotice(ENDED_NOTICE_ID)}
         title={`End ${commitment.name}`}
         description="The last day the commitment applies, inclusive. Unpaid occurrences due after it are removed, or cancelled when only deleted payments refer to them, even when they are overdue. Occurrences with a payment or a status override you set stay."
       >
@@ -347,7 +399,7 @@ function EndedNotice({ ended, commitment, blocked, onUndone, onDismiss }: { ende
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
   return (
-    <div role="status" className="space-y-2 rounded-md border border-border-control bg-surface p-3 text-sm">
+    <div id={ENDED_NOTICE_ID} tabIndex={-1} role="status" className={cn('space-y-2 focus:outline-none focus-visible:outline-2 focus-visible:outline-ring', NOTICE)}>
       <p>
         <StatusBadge status="paid" label="Saved" /> {commitment.name} now ends on <DateText value={ended.on} />. Unpaid occurrences due after it were removed, overdue ones included; occurrences with a payment or a status override you set stay. Undo restores the end date and regenerates occurrences only from today on, so an overdue one that was removed does not come back.
       </p>

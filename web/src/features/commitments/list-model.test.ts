@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { item, payment } from '@/features/month/fixtures'
-import { isEnded, nextDueBy, notStarted, showCounts, shown, thisMonthBy } from './list-model'
+import { isEnded, isUnpaid, nextDueBy, notStarted, showCounts, shown, sortCommitments, thisMonthBy } from './list-model'
 
 const today = '2026-11-30'
 
@@ -42,5 +42,33 @@ describe('commitments list model', () => {
       item('b', { commitment_id: 'c1', due_date: '2026-11-20', payment: payment({ status: 'overdue' }) }),
     ])
     expect(m.get('c1')?.id).toBe('b')
+  })
+
+  it('calls overdue, due, upcoming and partly paid occurrences unpaid, and nothing else', () => {
+    for (const s of ['overdue', 'due', 'upcoming', 'partially_paid'] as const) expect(isUnpaid(item('a', { payment: payment({ status: s }) }))).toBe(true)
+    for (const s of ['paid', 'cancelled', 'not_recorded'] as const) expect(isUnpaid(item('a', { payment: payment({ status: s }) }))).toBe(false)
+    expect(isUnpaid(undefined)).toBe(false)
+  })
+
+  it('orders by next due: dated first, then nothing in the window, then ended; ties keep the recorded order', () => {
+    const rows = [
+      { id: 'n1', name: 'No date one' },
+      { id: 'e', name: 'Ended', end_date: '2026-01-31' },
+      { id: 'late', name: 'Late' },
+      { id: 'n2', name: 'No date two' },
+      { id: 'early', name: 'Early' },
+    ]
+    const next = nextDueBy([
+      item('x', { commitment_id: 'late', due_date: '2026-12-20', payment: payment({ status: 'upcoming' }) }),
+      item('y', { commitment_id: 'early', due_date: '2026-12-01', payment: payment({ status: 'upcoming' }) }),
+    ])
+    const ids = (s: Parameters<typeof sortCommitments>[1], n = next as Map<string, never> | undefined) => sortCommitments(rows, s, n, today).map((r) => r.id)
+    expect(ids({ key: 'next', dir: 'asc' })).toEqual(['early', 'late', 'n1', 'n2', 'e'])
+    // Latest first reverses the dates only; "nothing in the window" and ended stay after them.
+    expect(ids({ key: 'next', dir: 'desc' })).toEqual(['late', 'early', 'n1', 'n2', 'e'])
+    // Without the next due dates: recorded order, ended last.
+    expect(sortCommitments(rows, { key: 'next', dir: 'asc' }, undefined, today).map((r) => r.id)).toEqual(['n1', 'late', 'n2', 'early', 'e'])
+    expect(ids({ key: 'name', dir: 'asc' })).toEqual(['early', 'e', 'late', 'n1', 'n2'])
+    expect(ids({ key: 'name', dir: 'desc' })).toEqual(['n2', 'n1', 'late', 'e', 'early'])
   })
 })

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { DropdownMenu } from 'radix-ui'
-import { Ellipsis, ListChecks, Plus } from 'lucide-react'
+import { ArrowDown, ArrowUp, Ellipsis, ListChecks, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
 import { Chip, StatusPill } from '@/components/chips'
@@ -10,7 +10,7 @@ import { Money } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
 import { Sheet, SheetContent } from '@/components/sheet'
-import { EmptyState } from '@/components/state-panels'
+import { EmptyState, LoadingState } from '@/components/state-panels'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { usePagedList } from '@/lib/paged'
@@ -24,7 +24,7 @@ import { useOrgFilters } from '@/features/organisation/org-filters'
 import { useAllDueRange } from './api'
 import { describeSchedule } from './form-model'
 import { kindIcon } from './kind-icon'
-import { isEnded, nextDueBy, notStarted, showCounts, shown, SHOWS, thisMonthBy, type Show } from './list-model'
+import { DEFAULT_SORT, isEnded, isUnpaid, nextDueBy, notStarted, showCounts, shown, SHOWS, sortCommitments, thisMonthBy, type Show, type Sort, type SortKey } from './list-model'
 import { kindLabel, type Commitment } from './types'
 
 type Row = Pick<Commitment, 'id' | 'name' | 'kind'> & Partial<Pick<Commitment, 'amount' | 'schedule' | 'start_date' | 'end_date'>>
@@ -45,7 +45,7 @@ const MENU_ITEM = 'flex min-h-11 cursor-default items-center rounded-lg px-3 out
 const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreground uppercase'
 
 /**
- * /commitments (spec v2 6.7, ADR-0100): every recorded commitment in one card. Desktop: a table with the name and kind
+ * /commitments (spec v2 6.7, ADR-0102): every recorded commitment in one card. Desktop: a table with the name and kind
  * icon, kind, schedule sentence, next due, this month's status, amount and a ⋯ menu. Phone: the same as a feed. The
  * Active / Ended / All pills split exactly the list GET /commitments returned, by the server's reporting today, so their
  * counts add up to it. A commitment is the person's definition; payments and bank matches live on the monthly view.
@@ -65,6 +65,7 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
   const summary = useMonthSummary(today?.slice(0, 7) ?? '', {}, !!today)
   const range = useAllDueRange(today, through)
   const [organise, setOrganise] = useState<{ id: string; name: string; trigger: HTMLElement | null } | null>(null)
+  const [sort, setSort] = useState<Sort>(DEFAULT_SORT)
 
   const facts: Facts = {
     today,
@@ -75,9 +76,12 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
     monthState: summary.data ? 'ok' : summary.isError || (me.data && !today) ? 'error' : 'pending',
   }
   const all = q.data ?? []
-  // Counts only once every page is in: a count of a part would not equal GET /commitments.
+  // Counts only once every page is in (a count of a part would not equal GET /commitments) and once the server's reporting
+  // today is known (C-UI-S8-2): without it nothing can be called ended, and "Ended 0" would state a guess as a fact.
   const complete = q.data !== undefined && !q.hasNextPage
-  const counts = complete ? showCounts(all, today) : undefined
+  const counts = complete && today ? showCounts(all, today) : undefined
+  // GET /me answered without a reporting today (or failed): the split cannot be made, so every commitment is listed.
+  const noToday = !today && (me.isError || !!me.data)
   const setShow = (s: Show) => void navigate({ to: '/commitments', search: s === 'active' ? {} : { show: s }, replace: true })
   const openOrganise = (r: Row, trigger: HTMLElement | null) => setOrganise({ id: r.id, name: r.name, trigger })
 
@@ -100,12 +104,17 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
       />
       <div className="space-y-3">
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-          <ShowPills show={show} counts={counts} onShow={setShow} />
+          <ShowPills show={show} counts={counts} busy={!counts && !noToday} onShow={setShow} />
           {orgFilters.control && <div className="min-w-0 lg:ml-auto">{orgFilters.control}</div>}
         </div>
         {orgFilters.active && (
           <p role="status" data-testid="commitments-filter-note" className="text-small text-muted-foreground">
             Showing only commitments with {orgFilters.describe}.
+          </p>
+        )}
+        {noToday && q.data && (
+          <p role="alert" data-testid="commitments-no-today" className="text-small">
+            Could not load the server's reporting date, so Active and Ended cannot be told apart: every commitment is listed.
           </p>
         )}
         {(facts.monthState === 'error' || facts.nextState === 'error') && q.data && (
@@ -115,7 +124,8 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
         )}
         <QueryState query={q} label="commitments">
           {(items) => {
-            const rows = shown(items, show, today)
+            if (items.length > 0 && !today && !noToday) return <LoadingState label="the commitments' status" />
+            const rows = sortCommitments(noToday ? items : shown(items, show, today), sort, facts.nextState === 'ok' ? facts.next : undefined, today)
             if (items.length === 0) {
               return (
                 <EmptyState
@@ -149,7 +159,7 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
                     .
                   </EmptyState>
                 ) : desktop ? (
-                  <CommitmentTable rows={rows} facts={facts} show={show} canOrganise={canOrganise} canWrite={canWrite} onOrganise={openOrganise} />
+                  <CommitmentTable rows={rows} facts={facts} show={noToday ? 'all' : show} sort={sort} onSort={setSort} canOrganise={canOrganise} canWrite={canWrite} onOrganise={openOrganise} />
                 ) : (
                   <CommitmentFeed rows={rows} facts={facts} canOrganise={canOrganise} canWrite={canWrite} onOrganise={openOrganise} />
                 )}
@@ -190,11 +200,12 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
 }
 
 /** Active / Ended / All with counts (spec v2 6.7); one row that scrolls sideways on a phone, never shrinking. */
-function ShowPills({ show, counts, onShow }: { show: Show; counts?: Record<Show, number>; onShow: (s: Show) => void }) {
+function ShowPills({ show, counts, busy, onShow }: { show: Show; counts?: Record<Show, number>; busy: boolean; onShow: (s: Show) => void }) {
   return (
     <div
       role="group"
       aria-label="Show commitments"
+      aria-busy={busy || undefined}
       data-testid="commitment-pills"
       className="flex min-w-0 gap-2 max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:[scrollbar-width:none] sm:flex-wrap"
     >
@@ -213,13 +224,16 @@ function ShowPills({ show, counts, onShow }: { show: Show; counts?: Record<Show,
             )}
           >
             {s.label}
-            {counts && (
+            {counts ? (
               <>
                 {' '}
                 <span className="tabular-nums" data-count>
                   {counts[s.key]}
                 </span>
               </>
+            ) : (
+              // Loading: a placeholder, never a number (C-UI-S8-2).
+              busy && <span aria-hidden data-count-pending className="inline-block h-2.5 w-4 animate-pulse rounded-full bg-current opacity-25 motion-reduce:animate-none" />
             )}
           </button>
         )
@@ -249,38 +263,56 @@ function NextDue({ r, facts }: { r: Row; facts: Facts }) {
   if (facts.nextState === 'pending') return <span className="text-muted-foreground">…</span>
   if (facts.nextState === 'error') return <Dash label="Not loaded" />
   const n = facts.next.get(r.id)
-  if (n) return <DateText value={n.due_date} />
+  if (n) return <Day value={n.due_date} />
   return (
     <span className="text-muted-foreground">
-      Not before{' '}
-      <span className="whitespace-nowrap">
-        <DateText value={facts.through!} />
-      </span>
+      Not before <Day value={facts.through!} />
     </span>
   )
 }
 
-/** This month's status, from the month summary; "Ended" or "Starts" from the definition's own dates. */
-function MonthStatus({ r, facts, size = 'sm' }: { r: Row; facts: Facts; size?: 'xs' | 'sm' }) {
-  if (isEnded(r, facts.today)) {
+/** A date that never breaks at its hyphens. */
+const Day = ({ value }: { value: string }) => (
+  <span className="whitespace-nowrap">
+    <DateText value={value} />
+  </span>
+)
+
+/**
+ * This month's status, from the month summary, and "Starts" or "Ended" from the definition's own dates. An ended
+ * commitment whose occurrence this month is still owed shows that occurrence's pill, with "Ended <date>" under it: an
+ * unpaid obligation is never hidden behind "Ended" (C-UI-S8-2). "Ended <date>" alone means nothing is owed this month.
+ */
+function MonthStatus({ r, facts, size = 'sm', align = 'start' }: { r: Row; facts: Facts; size?: 'xs' | 'sm'; align?: 'start' | 'end' }) {
+  const chip = size === 'xs' ? 'h-5 px-1.5' : undefined
+  const ended = isEnded(r, facts.today)
+  const m = facts.month.get(r.id)
+  let main: ReactNode
+  if (facts.monthState === 'pending') main = <span className="text-muted-foreground">…</span>
+  else if (facts.monthState === 'error') main = <Dash label="Not loaded" />
+  else if (ended && !isUnpaid(m)) {
     return (
-      <Chip className={size === 'xs' ? 'h-5 px-1.5' : undefined}>
+      <Chip className={chip}>
         Ended <DateText value={r.end_date!} />
       </Chip>
     )
-  }
-  if (facts.monthState === 'pending') return <span className="text-muted-foreground">…</span>
-  if (facts.monthState === 'error') return <Dash label="Not loaded" />
-  const m = facts.month.get(r.id)
-  if (m) return <StatusPill status={m.payment.status} size={size} />
-  if (notStarted(r, facts.today)) {
-    return (
-      <Chip className={size === 'xs' ? 'h-5 px-1.5' : undefined}>
+  } else if (m) main = <StatusPill status={m.payment.status} size={size} />
+  else if (notStarted(r, facts.today)) {
+    main = (
+      <Chip className={chip}>
         Starts <DateText value={r.start_date!} />
       </Chip>
     )
-  }
-  return <Chip className={size === 'xs' ? 'h-5 px-1.5' : undefined}>None this month</Chip>
+  } else main = <Chip className={chip}>None this month</Chip>
+  if (!ended) return main
+  return (
+    <span className={cn('flex min-w-0 flex-col gap-0.5', align === 'end' ? 'items-end' : 'items-start')}>
+      {main}
+      <span className="text-label whitespace-nowrap text-muted-foreground" data-testid="ended-secondary">
+        Ended <DateText value={r.end_date!} />
+      </span>
+    </span>
+  )
 }
 
 function RowMenu({ r, canOrganise, canWrite, onOrganise }: { r: Row } & Pick<ListProps, 'canOrganise' | 'canWrite' | 'onOrganise'>) {
@@ -315,42 +347,72 @@ function RowMenu({ r, canOrganise, canWrite, onOrganise }: { r: Row } & Pick<Lis
   )
 }
 
-function NameLink({ r, className }: { r: Row; className?: string }) {
+function NameLink({ r, wrap = false, className }: { r: Row; wrap?: boolean; className?: string }) {
   return (
     <Link
       to="/commitments/$id"
       params={{ id: r.id }}
-      className={cn('block truncate rounded-sm font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', className)}
+      className={cn(
+        'block rounded-sm font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        wrap ? 'line-clamp-2 [overflow-wrap:anywhere]' : 'truncate',
+        className,
+      )}
     >
       {r.name}
     </Link>
   )
 }
 
+const SORT_WORDS: Record<SortKey, Record<Sort['dir'], string>> = {
+  next: { asc: 'by next due date, soonest first', desc: 'by next due date, latest first' },
+  name: { asc: 'by name, A to Z', desc: 'by name, Z to A' },
+}
+
+/** A sortable column header (spec v2 2.4 DataTable): the button sorts, `aria-sort` says how the column is sorted now. */
+function SortHeader({ k, label, sort, onSort, className }: { k: SortKey; label: string; sort: Sort; onSort: (s: Sort) => void; className?: string }) {
+  const on = sort.key === k
+  const Arrow = sort.dir === 'asc' ? ArrowUp : ArrowDown
+  return (
+    <th scope="col" aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={className}>
+      <button
+        type="button"
+        data-sort={k}
+        onClick={() => onSort({ key: k, dir: on && sort.dir === 'asc' ? 'desc' : 'asc' })}
+        className={cn(
+          '-mx-1 inline-flex items-center gap-1 rounded-sm px-1 tracking-wider uppercase hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+          on && 'text-foreground',
+        )}
+      >
+        {label}
+        {on ? <Arrow aria-hidden className="size-3.5" /> : <span aria-hidden className="size-3.5" />}
+      </button>
+    </th>
+  )
+}
+
 /**
- * The desktop table (spec v2 6.7), 52 px rows. Columns follow the card's own width (container queries): below 60rem the
- * kind and below 44rem the schedule move under the name, so the name keeps its room at 1024 px.
+ * The desktop table (spec v2 6.7), 52 px rows, ordered by next due unless a header says otherwise. Columns follow the
+ * card's own width (container queries): below 60rem the kind and below 56rem the schedule move under the name, so the
+ * name keeps its room at 1024 px.
  */
-function CommitmentTable({ rows, facts, show, ...menu }: ListProps & { show: Show }) {
+function CommitmentTable({ rows, facts, show, sort, onSort, ...menu }: ListProps & { show: Show; sort: Sort; onSort: (s: Sort) => void }) {
   return (
     <div className="@container">
       <Card className="overflow-hidden">
         <table className="w-full table-fixed text-left text-small" data-testid="commitments-table">
-          <caption className="sr-only">Commitments, {SHOWS.find((s) => s.key === show)!.label.toLowerCase()}, in the order they were recorded</caption>
+          <caption className="sr-only">
+            Commitments, {SHOWS.find((s) => s.key === show)!.label.toLowerCase()}, {SORT_WORDS[sort.key][sort.dir]}
+          </caption>
           <thead className="border-b border-border">
             <tr>
-              <th scope="col" className={cn(TH, 'pl-4')}>
-                Name
-              </th>
+              <SortHeader k="name" label="Name" sort={sort} onSort={onSort} className={cn(TH, 'pl-4')} />
               <th scope="col" className={cn(TH, 'hidden w-36 @min-[60rem]:table-cell')}>
                 Kind
               </th>
-              <th scope="col" className={cn(TH, 'hidden w-52 @min-[44rem]:table-cell')}>
+              <th scope="col" className={cn(TH, 'hidden w-52 @min-[56rem]:table-cell')}>
                 Schedule
               </th>
-              <th scope="col" className={cn(TH, 'w-32')}>
-                Next due
-              </th>
+              <SortHeader k="next" label="Next due" sort={sort} onSort={onSort} className={cn(TH, 'w-44')} />
               <th scope="col" className={cn(TH, 'w-40')}>
                 This month
               </th>
@@ -375,7 +437,7 @@ function CommitmentTable({ rows, facts, show, ...menu }: ListProps & { show: Sho
                   </span>
                 </td>
                 <td className="hidden truncate px-3 py-2 text-muted-foreground @min-[60rem]:table-cell">{kindLabel(r.kind)}</td>
-                <td className="hidden px-3 py-2 text-muted-foreground @min-[44rem]:table-cell">{r.schedule ? describeSchedule(r.schedule) : '—'}</td>
+                <td className="hidden px-3 py-2 text-muted-foreground @min-[56rem]:table-cell">{r.schedule ? describeSchedule(r.schedule) : '—'}</td>
                 <td className="px-3 py-2">
                   <NextDue r={r} facts={facts} />
                 </td>
@@ -402,7 +464,7 @@ function CommitmentTable({ rows, facts, show, ...menu }: ListProps & { show: Sho
 /** The kind and schedule under the name, shown only where their own columns are hidden (container width). */
 function SubFacts({ r }: { r: Row }) {
   const parts: { text: ReactNode; className: string }[] = [{ text: kindLabel(r.kind), className: '@min-[60rem]:hidden' }]
-  if (r.schedule) parts.push({ text: describeSchedule(r.schedule), className: '@min-[44rem]:hidden' })
+  if (r.schedule) parts.push({ text: describeSchedule(r.schedule), className: '@min-[56rem]:hidden' })
   return (
     <span className="block truncate text-label text-muted-foreground @min-[60rem]:hidden">
       {parts.map((p, i) => (
@@ -415,37 +477,52 @@ function SubFacts({ r }: { r: Row }) {
   )
 }
 
-/** The phone feed (spec v2 2.4 DataTable below lg): icon · name · schedule and next due · amount and this month's pill · ⋯. */
+/**
+ * The phone feed (spec v2 2.4 DataTable below lg). Each row is its own container: the first line holds the name and the
+ * amount, the second the schedule and next due (each on its own line) and this month's pill; the ⋯ sits at the end of
+ * the first line. Both lines wrap rather than squeeze: when the text cannot keep about 6-7rem beside the amount or the
+ * pill (at 200 % text, or a very narrow screen), the amount or pill moves under it, so no name ever collapses and no
+ * text runs under the figures. The kind icon shows only where the row is at least 20rem wide.
+ */
 function CommitmentFeed({ rows, facts, ...menu }: ListProps) {
   return (
     <Card className="overflow-hidden py-1">
       <ul aria-label="Commitments" className="divide-y divide-border" data-testid="commitments-feed">
-        {rows.map((r) => (
-          <li key={r.id} data-commitment={r.id} className="flex min-h-16 items-center gap-3 py-2 pr-2 pl-4">
-            {/* Below 360 px the name needs the room more than the icon does (the kind is in the schedule line's place there too). */}
-            <IconBox icon={kindIcon(r.kind)} className="bg-muted text-muted-foreground max-[359px]:hidden" />
-            <div className="min-w-0 flex-1">
-              <NameLink r={r} className="text-small max-[359px]:line-clamp-2 max-[359px]:whitespace-normal max-[359px]:break-words" />
-              <p className="text-label text-muted-foreground">
-                {r.schedule ? describeSchedule(r.schedule) : kindLabel(r.kind)}
-                {!isEnded(r, facts.today) && (
-                  <>
-                    <span className="whitespace-nowrap">
-                      <span aria-hidden> · </span>
-                      {facts.next.get(r.id) ? 'Next ' : ''}
-                      <NextDue r={r} facts={facts} />
+        {rows.map((r) => {
+          const ended = isEnded(r, facts.today)
+          const next = facts.nextState === 'ok' ? facts.next.get(r.id) : undefined
+          return (
+            <li key={r.id} data-commitment={r.id} className="@container">
+              <div className="flex items-start gap-3 py-2.5 pr-2 pl-4">
+                <IconBox icon={kindIcon(r.kind)} className="mt-0.5 hidden bg-muted text-muted-foreground @min-[20rem]:grid" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+                      <NameLink r={r} wrap className="min-w-0 flex-[1_1_6rem] text-small" />
+                      {r.amount && (
+                        <span className="ml-auto max-w-full shrink-0 text-right" data-part="amount">
+                          <Money amount={r.amount.amount} currency={r.amount.currency} className="text-small" />
+                        </span>
+                      )}
+                    </div>
+                    <span className="-my-2.5 flex shrink-0">
+                      <RowMenu r={r} {...menu} />
                     </span>
-                  </>
-                )}
-              </p>
-            </div>
-            <div className="flex max-w-28 shrink-0 flex-col items-end gap-1 text-right">
-              {r.amount && <Money amount={r.amount.amount} currency={r.amount.currency} className="text-small" />}
-              <MonthStatus r={r} facts={facts} size="xs" />
-            </div>
-            <RowMenu r={r} {...menu} />
-          </li>
-        ))}
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-start gap-x-3 gap-y-1 @min-[20rem]:pr-12">
+                    <div className="min-w-0 flex-[1_1_7rem] text-label text-muted-foreground" data-part="meta">
+                      <p>{r.schedule ? describeSchedule(r.schedule) : kindLabel(r.kind)}</p>
+                      {!ended && <p>{next || facts.nextState !== 'ok' ? <>Next <NextDue r={r} facts={facts} /></> : <NextDue r={r} facts={facts} />}</p>}
+                    </div>
+                    <span className="ml-auto flex max-w-full min-w-0 justify-end" data-part="status">
+                      <MonthStatus r={r} facts={facts} size="xs" align="end" />
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </li>
+          )
+        })}
       </ul>
     </Card>
   )

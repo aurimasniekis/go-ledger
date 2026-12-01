@@ -241,8 +241,14 @@ describe('end and delete', () => {
     await user.click(within(dialog).getByRole('button', { name: 'End commitment' }))
     expect(await screen.findByText(/now ends on/)).toBeInTheDocument()
     expect(calls.filter((c) => c.method === 'PATCH')[0]!.body).toEqual({ end_date: '2026-12-31', version: 3 })
-    await user.click(screen.getByRole('button', { name: /Undo/ }))
-    expect((await screen.findAllByText('End date restored.')).length).toBeGreaterThan(0)
+    // The notice and its Undo are where End was pressed (the Stop card), and focus moves to them.
+    const stop = screen.getByRole('region', { name: 'Stop this commitment' })
+    const notice = within(stop).getByText(/now ends on/).closest('[role="status"]') as HTMLElement
+    await waitFor(() => expect(notice).toHaveFocus())
+    await user.click(within(stop).getByRole('button', { name: /Undo/ }))
+    // The card is drawn again for the new version: look it up afresh.
+    const done = await within(screen.getByRole('region', { name: 'Stop this commitment' })).findByText(/End date restored\./)
+    await waitFor(() => expect(done.closest('[role="status"]')).toHaveFocus())
     expect(calls.filter((c) => c.method === 'PATCH')[1]!.body).toEqual({ end_date: null, version: 4 })
   })
 

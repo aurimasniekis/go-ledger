@@ -49,6 +49,8 @@ export interface CommitmentFormProps {
   onCancel: () => void
   /** What the page shows under the form's cards (desktop) or after the Preview (phone): Stop this commitment. */
   after?: ReactNode
+  /** Notices the page shows above the cards, in the form column (Saved, read-only, could not refresh). */
+  before?: ReactNode
 }
 
 export function CommitmentForm(p: CommitmentFormProps) {
@@ -164,7 +166,9 @@ export function CommitmentForm(p: CommitmentFormProps) {
   return (
     // Phone: the two cards, the Preview with the buttons, then whatever the page adds (Stop this commitment).
     // Desktop: the cards on the left, the Preview sticky on the right with the buttons, the page's extra under the cards.
-    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+    // The form column stops at 45rem (about 720 px), so single fields read as a form rather than a stretched sheet at 1440.
+    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,45rem)_320px] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,45rem)_340px]">
+      {p.before && <div className="min-w-0 space-y-3 lg:col-start-1">{p.before}</div>}
       <form
         id={formId}
         ref={formEl}
@@ -326,7 +330,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
         )}
       </form>
 
-      <aside aria-labelledby={formId + '-preview'} className="min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+      <aside aria-labelledby={formId + '-preview'} className={cn('min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1', p.before ? 'lg:row-span-3' : 'lg:row-span-2')}>
         <div className={cn(card, 'space-y-3')}>
           <h2 id={formId + '-preview'} className="text-heading font-semibold">
             Preview
@@ -334,7 +338,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
           <form.Subscribe selector={(s) => scheduleSentence(s.values)}>
             {(sentence) => (
               <p className={cn('text-small', !sentence && 'text-muted-foreground')} data-testid="schedule-preview">
-                {sentence ?? 'The schedule appears here once it can be read: a day of the month, and how often it repeats.'}
+                {sentence ? keepDatesWhole(sentence) : 'The schedule appears here once it can be read: a day of the month, and how often it repeats.'}
               </p>
             )}
           </form.Subscribe>
@@ -358,6 +362,19 @@ export function CommitmentForm(p: CommitmentFormProps) {
       </aside>
       {p.after && <div className="min-w-0 space-y-4 lg:col-start-1">{p.after}</div>}
     </div>
+  )
+}
+
+/** The sentence with each YYYY-MM-DD date kept on one line (a narrow Preview would otherwise break it at a hyphen). */
+function keepDatesWhole(sentence: string): ReactNode[] {
+  return sentence.split(/(\d{4}-\d{2}-\d{2})/).map((part, i) =>
+    i % 2 === 1 ? (
+      <span key={i} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
   )
 }
 
