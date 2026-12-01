@@ -9,15 +9,13 @@ import { EmptyState } from '@/components/state-panels'
 import { UndoRefused, useToast, type ToastInput } from '@/components/toast'
 import { AfterTitle } from '@/components/shell/header-slots'
 import { ApiError } from '@/lib/api'
-import { useAttention, type Attention } from '@/lib/attention'
-import { useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { formatDate } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { usePagedList } from '@/lib/paged'
 import { cn } from '@/lib/utils'
 import { useOrgFilters } from '@/features/organisation/org-filters'
-import { matchAction, matchesKey, runMatching, useLatestRun } from './api'
+import { matchAction, matchesKey, runMatching, useLatestRun, useMatchCounts, type PaymentMatchCounts } from './api'
 import { ReplacedNotice } from './replace-manual'
 import { OFFLINE_NOTE_ID, subjectText, type Subject } from './match-card'
 import { ClosedList } from './closed-list'
@@ -88,12 +86,14 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
 }
 
 /**
- * The view pills' counts, in one place so a server count can replace them (C-UI-S6-1). Until then To review uses the
- * rail badge's formula, suggested + needs_review, which counts a suggestion on a lost transaction twice; Confirmed and
- * Closed have no server count and show none (the browser never counts pages).
+ * The view pills' counts: the server's GET /payment-matches/counts, the one source (C-UI-S6-1, the S6-API counts). To review is
+ * to_review (each match once, the number the rail badge and the Review pages row use too). The counts are for every
+ * match, so a list narrowed to one occurrence or by organisation filters shows none rather than numbers it does not
+ * hold; the browser never counts pages.
  */
-export function pillCounts(a: Attention | undefined): Partial<Record<View, number>> {
-  return a?.matches ? { suggested: a.matches.suggested + a.matches.needs_review } : {}
+export function pillCounts(c: PaymentMatchCounts | undefined, filtered: boolean): Partial<Record<View, number>> {
+  if (!c || filtered) return {}
+  return { suggested: c.to_review, confirmed: c.confirmed, closed: c.closed }
 }
 
 /** Asks the engine to run now. Its automatic confirmations follow the safeguards of ADR-0039; each can be corrected or unmatched from the Confirmed list. */
@@ -159,8 +159,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
   const online = useOnline()
   const qc = useQueryClient()
   const toast = useToast()
-  const me = useMe()
-  const attention = useAttention(me.data?.grants)
+  const matchCounts = useMatchCounts()
   const [state, setState] = useState<View>(initialView ?? 'suggested')
   const orgFilters = useOrgFilters('matches whose transaction is')
   const reviewing = state === 'suggested'
@@ -223,7 +222,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
     if (cards.length) cards[Math.min(lastIndex.current, cards.length - 1)]!.focus()
   }, [queueKey])
 
-  const counts = pillCounts(attention.data)
+  const counts = pillCounts(matchCounts.data, !!occurrence || orgFilters.active)
 
   const keptIn = (items: PaymentMatch[]) => {
     const ids = new Set(items.map((m) => m.id))

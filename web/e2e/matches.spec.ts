@@ -85,7 +85,7 @@ async function stub(page: Page, o: Opts = {}) {
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } }))
   await page.route('**/api/v1/me', (r) => json(r, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', username: 'alice', display_name: 'Alice Lindqvist', reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-18' },
     grants: o.grants ?? ['commitments:read', 'commitments:write', 'banking:read', 'connections:read', 'decisions:read'] }))
-  await page.route('**/api/v1/attention', (r) => json(r, { as_of: '2026-11-18', matches: { suggested: 3, needs_review: 1 }, suggestions_pending: 1, alerts_open: [{ kind: 'consent_expiring', count: 2 }], connections: null, unmatched_outgoing: null, overdue: null }))
+  await page.route('**/api/v1/attention', (r) => json(r, { as_of: '2026-11-18', matches: { suggested: 3, needs_review: 1, to_review: 4 }, suggestions_pending: 1, alerts_open: [{ kind: 'consent_expiring', count: 2 }], connections: null, unmatched_outgoing: null, overdue: null }))
   await page.route(/\/api\/v1\/bank-accounts(\?.*)?$/, (r) => json(r, { items: [account(BILLS, 'Bills account'), account(CARD, 'Example card')], next_cursor: null }))
   await page.route('**/api/v1/bank-connections*', (r) => json(r, { items: [], next_cursor: null }))
   await page.route('**/api/v1/payment-matching/runs/latest', (r) => json(r, { ran: true, failed: false, at: now, run: { candidates: 4, confirmed: 0, suggested: 3, dropped: 0, skipped: 0, rules_incomplete: false, rules_incomplete_reasons: [] } }))
@@ -128,6 +128,13 @@ async function stub(page: Page, o: Opts = {}) {
     if (q.get('order') === '-updated_at') items = [...items].sort((x, y) => String(y.updated_at).localeCompare(String(x.updated_at)))
     return json(r, { items: items.slice(0, Number(q.get('limit') ?? 50)), next_cursor: null })
   })
+  // GET /payment-matches/counts (#308), from the same state: to_review counts each match once.
+  await page.route(/\/api\/v1\/payment-matches\/counts$/, (r) =>
+    json(r, {
+      to_review: state.matches.filter((m) => m.state === 'suggested' || (m.state === 'confirmed' && m.needs_review)).length,
+      confirmed: state.matches.filter((m) => m.state === 'confirmed').length,
+      closed: state.matches.filter((m) => m.state === 'rejected' || m.state === 'reversed').length,
+    }))
   await page.route(/\/api\/v1\/payment-matches\/[a-z-]+\/(confirm|reject|unmatch|correct|reverse|unconfirm)$/, async (r) => {
     const [, id, action] = /payment-matches\/([a-z-]+)\/([a-z]+)$/.exec(r.request().url())!
     posts.push(action + ':' + id)
@@ -213,6 +220,9 @@ test.describe('desktop', () => {
       await expect(page.getByText('move').first()).toBeVisible()
       const pills = page.getByRole('group', { name: 'Show' })
       await expect(pills.getByRole('button', { name: 'To review 4' })).toHaveAttribute('aria-pressed', 'true')
+      // Every pill has the server's count now (GET /payment-matches/counts, #308).
+      await expect(pills.getByRole('button', { name: 'Confirmed 3' })).toBeVisible()
+      await expect(pills.getByRole('button', { name: 'Closed 1' })).toBeVisible()
       const recent = page.getByRole('region', { name: 'Recently decided' })
       await expect(recent.locator('[data-recent="gym"]')).toContainText('Confirmed by you')
       await expect(recent.locator('[data-recent="gym"]').getByRole('button', { name: 'Undo this confirmation' })).toBeVisible()

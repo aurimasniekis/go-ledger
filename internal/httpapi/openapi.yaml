@@ -1862,7 +1862,10 @@ paths:
         a decision; needs_review counts open (suggested or confirmed) matches
         whose bank transaction can no longer back them (see needs_review on a
         payment match). A fresh suggestion is not one of them. It is the same
-        set as GET /payment-matches?needs_review=true.
+        set as GET /payment-matches?needs_review=true. The two overlap (a
+        suggested match that needs review is in both), so do not add them:
+        to_review is their union, each match once, and equals to_review of
+        GET /payment-matches/counts.
         suggestions_pending and alerts_open (decisions:read) are the pending
         model suggestions and the open alerts per kind (kinds with none are
         left out). connections (connections:read): needs_action counts
@@ -2433,6 +2436,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PaymentMatch"
+        default:
+          $ref: "#/components/responses/Error"
+  /payment-matches/counts:
+    get:
+      operationId: getPaymentMatchCounts
+      x-ledger-access: commitments:read
+      summary: Count payment matches per review segment
+      description: |
+        Exact counts of payment matches, read on the server (never capped),
+        so a client does not count pages (decision C-UI-S6-1). to_review
+        counts every suggested match and every confirmed match that needs
+        review (its bank transaction can no longer back it), each match once:
+        a suggested match that needs review is counted once, not twice.
+        confirmed counts every confirmed match, the set of GET
+        /payment-matches?state=confirmed, so a confirmed match that needs
+        review is in to_review and in confirmed. closed counts the rejected
+        and reversed matches. Gated like GET /payment-matches. Takes no
+        parameters. The counts say what to look at; they are not amounts and
+        never a statement of money that is safe to spend.
+      tags: [payment-matches]
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMatchCounts"
         default:
           $ref: "#/components/responses/Error"
   /payment-matches/{id}:
@@ -8689,6 +8719,24 @@ components:
           $ref: "#/components/schemas/Decimal"
         currency:
           $ref: "#/components/schemas/Currency"
+    PaymentMatchCounts:
+      type: object
+      description: Exact payment match counts per review segment.
+      additionalProperties: false
+      required: [to_review, confirmed, closed]
+      properties:
+        to_review:
+          type: integer
+          minimum: 0
+          description: Suggested matches plus confirmed matches that need review, each match once.
+        confirmed:
+          type: integer
+          minimum: 0
+          description: Matches in state confirmed, including those that need review.
+        closed:
+          type: integer
+          minimum: 0
+          description: Matches in state rejected or reversed.
     Attention:
       type: object
       description: Counts of what needs attention. A member is null when the caller lacks its grant (not zero). Never a statement of money that is safe to spend.
@@ -8701,7 +8749,7 @@ components:
           type: [object, "null"]
           description: Needs commitments:read.
           additionalProperties: false
-          required: [suggested, needs_review]
+          required: [suggested, needs_review, to_review]
           properties:
             suggested:
               type: integer
@@ -8710,7 +8758,11 @@ components:
             needs_review:
               type: integer
               minimum: 0
-              description: Open (suggested or confirmed) matches whose bank transaction can no longer back them.
+              description: Open (suggested or confirmed) matches whose bank transaction can no longer back them. Overlaps suggested.
+            to_review:
+              type: integer
+              minimum: 0
+              description: Suggested matches plus confirmed matches that need review, each match once; the to_review of GET /payment-matches/counts.
         suggestions_pending:
           type: [integer, "null"]
           minimum: 0

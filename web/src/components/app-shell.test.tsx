@@ -94,12 +94,13 @@ describe('shell while signed in', () => {
   })
 
   it('shows the Review count from /attention in the name and a badge, in the overdue hue when a match needs review', async () => {
+    // The match that needs review is one of the two suggested: to_review counts it once (C-UI-S6-1), so 2 + 1 + 1.
     await open(ADMIN, '/month?month=2026-11', {
-      'GET /api/v1/attention': ok({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 1 }, suggestions_pending: 1, alerts_open: [{ kind: 'category', count: 1 }], connections: null, unmatched_outgoing: null, overdue: null }),
+      'GET /api/v1/attention': ok({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 1, to_review: 2 }, suggestions_pending: 1, alerts_open: [{ kind: 'category', count: 1 }], connections: null, unmatched_outgoing: null, overdue: null }),
     })
-    const review = await within(rail()).findByRole('link', { name: 'Review, 5 waiting' })
+    const review = await within(rail()).findByRole('link', { name: 'Review, 4 waiting' })
     expect(review.parentElement!.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'overdue')
-    expect(within(tabs()).getByRole('button', { name: 'More, 5 waiting' })).toBeInTheDocument()
+    expect(within(tabs()).getByRole('button', { name: 'More, 4 waiting' })).toBeInTheDocument()
   })
 
   it('shows the pages of a multi-page area as a row of links with the current one marked', async () => {
@@ -132,11 +133,12 @@ describe('shell while signed in', () => {
 
   it('shows each Review page\'s count on its segment, from the same members as the badge', async () => {
     await open(ADMIN, '/matches', {
-      'GET /api/v1/attention': ok({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 1 }, suggestions_pending: 1, alerts_open: [{ kind: 'category', count: 1 }], connections: null, unmatched_outgoing: null, overdue: null }),
+      'GET /api/v1/attention': ok({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 1, to_review: 2 }, suggestions_pending: 1, alerts_open: [{ kind: 'category', count: 1 }], connections: null, unmatched_outgoing: null, overdue: null }),
     })
     const area = await screen.findByRole('navigation', { name: 'Review pages' })
-    await waitFor(() => expect(within(area).getAllByRole('link').map((l) => l.textContent)).toContain('Payment matches 3 waiting'))
-    expect(within(area).getByRole('link', { name: 'Payment matches 3 waiting' })).toHaveAttribute('aria-current', 'page')
+    // Payment matches shows the server's to_review (each match once), not suggested + needs_review (#308).
+    await waitFor(() => expect(within(area).getAllByRole('link').map((l) => l.textContent)).toContain('Payment matches 2 waiting'))
+    expect(within(area).getByRole('link', { name: 'Payment matches 2 waiting' })).toHaveAttribute('aria-current', 'page')
     // Suggestions and Alerts are separate segments (spec v2 6.5), each with its own server count.
     expect(within(area).getByRole('link', { name: 'Suggestions 1 waiting' })).toBeInTheDocument()
     expect(within(area).getByRole('link', { name: 'Alerts 1 waiting' })).toHaveAttribute('href', '/suggestions?tab=alerts')

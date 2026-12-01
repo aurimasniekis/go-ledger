@@ -49,6 +49,18 @@ export function runMatching(): Promise<MatchingRunResult> {
 /** Same prefix as the matches, so a run (or any match change) reloads the latest-run state too. */
 export const latestRunKey = [...matchesKey, 'latest-run'] as const
 
+/** GET /payment-matches/counts: exact counts per review segment, each match once in to_review (C-UI-S6-1, the S6-API counts). */
+export interface PaymentMatchCounts {
+  to_review: number
+  confirmed: number
+  closed: number
+}
+
+/** The segment counts. Under matchesKey, so every action's invalidation reloads them with the lists. */
+export function useMatchCounts(enabled = true) {
+  return useQuery({ queryKey: [...matchesKey, 'counts'], enabled, queryFn: ({ signal }) => apiFetch<PaymentMatchCounts>('/api/v1/payment-matches/counts', { signal }) })
+}
+
 /** The outcome of the latest matching run, including whether every rule was evaluated (X2d). */
 export function useLatestRun() {
   return useQuery({ queryKey: latestRunKey, queryFn: () => apiFetch<LatestMatchingRun>('/api/v1/payment-matching/runs/latest') })
