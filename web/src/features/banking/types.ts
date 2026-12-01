@@ -1,4 +1,5 @@
 // The bank connection API (task B4, ADR-0040). Amounts arrive as exact decimal strings and are only displayed.
+import type { AccountPurpose } from '@/features/outlook/types'
 
 export type ConnectionStatus = 'pending' | 'active' | 'reconnect_required' | 'failed' | 'disconnected'
 export type FreshnessState = 'fresh' | 'stale' | 'failed' | 'reconnect_required' | 'disconnected' | 'never_refreshed'
@@ -29,6 +30,15 @@ export interface BankAccount {
   product: string
   currency: string
   identifier_hint: string | null
+  /** The bank's own account-type code as reported (CACC, SVGS, ...), a bank fact; null when the bank gave none (ADR-0089). Absent from older servers. */
+  provider_account_type?: string | null
+  /** The effective purpose: the person's choice when purpose_source is user, else default_purpose. Absent from older servers. */
+  purpose?: AccountPurpose
+  purpose_source?: 'provider' | 'user' | 'not_read'
+  /** What the bank's type maps to (day_to_day while the type is not read yet). */
+  default_purpose?: AccountPurpose
+  /** The version of the person's choice (If-Match of a replace or reset); null while there is none. */
+  purpose_version?: number | null
   no_longer_reported: boolean
   transactions_through: string | null
   freshness: BankFreshness

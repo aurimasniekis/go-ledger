@@ -31,7 +31,7 @@ const screens: [string, string, (page: Page) => Locator, string?][] = [
   ['monthly view, carried-in occurrence', '/month?month=' + deferred.laterMonth, (p) => p.locator('[data-testid="occurrence-row"][data-carried]').getByText('Gym', { exact: true }).first()],
   ['outlook', '/outlook', (p) => p.getByRole('main').getByTestId(/^account-/).first()],
   ['payment matches', '/matches', (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first()],
-  ['accounts', '/accounts', (p) => p.getByRole('main').getByRole('article').first()],
+  ['accounts', '/accounts', (p) => p.getByRole('main').getByTestId('account-row').first()],
   ['transactions', '/transactions', (p) => p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1)],
   ['commitments', '/commitments', (p) => p.getByRole('main').getByText('Rent').first()],
   ['new commitment', '/commitments/new', (p) => p.getByLabel('Name', { exact: true }), 'New commitment'],

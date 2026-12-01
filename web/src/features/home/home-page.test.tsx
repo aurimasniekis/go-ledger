@@ -59,7 +59,7 @@ describe('Home', () => {
     // W1 final wording: the caption names the counted purposes, the foot the ones left out (server purposes and groups).
     expect(within(balance).getByText('day-to-day accounts')).toBeInTheDocument()
     expect(within(balance).getByTestId('balance-uncounted')).toHaveTextContent('Savings, emergency fund and cards are not counted. See what counts')
-    expect(within(balance).getByRole('link', { name: 'See what counts' })).toHaveAttribute('href', '/outlook')
+    expect(within(balance).getByRole('link', { name: 'See what counts' })).toHaveAttribute('href', '/admin/settings/purposes')
     expect(balance.textContent).not.toMatch(/every account|all accounts/i)
     // Cards are only "Owed", never inside Balance; savings are not in it either.
     expect(amountText(balance)).not.toMatch(/412\.37|14.590\.55|5.000\.00/)
@@ -89,7 +89,7 @@ describe('Home', () => {
     renderApp('/')
     const balance = await screen.findByRole('region', { name: /Balance/ })
     expect(await within(balance).findByTestId('balance-uncounted')).toHaveTextContent(/^Savings, cards and loans are not counted\./)
-    expect(within(balance).getByRole('link', { name: 'See what counts' })).toHaveAttribute('href', '/outlook')
+    expect(within(balance).getByRole('link', { name: 'See what counts' })).toHaveAttribute('href', '/admin/settings/purposes')
   })
 
   it('names a single uncounted purpose from an uncounted by_purpose group', async () => {
