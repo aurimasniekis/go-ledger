@@ -56,7 +56,7 @@ test('choosing a bucket slices the outlook and labels it as a slice', async ({ p
   await page.goto('/outlook')
   await expect(page.getByTestId('outlook-notice')).toBeVisible()
   await expect(page.getByTestId('outlook-slice')).toHaveCount(0)
-  await page.getByLabel('Show only one bucket (a slice of the outlook)').selectOption({ label: 'Household' })
+  await page.getByLabel('Bucket', { exact: true }).selectOption({ label: 'Household' })
   const note = page.getByTestId('outlook-slice')
   await expect(note).toContainText('Only the bucket Household')
   await expect(note).toContainText('Not the whole outlook')

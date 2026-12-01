@@ -126,7 +126,7 @@ test('defer within a month, carry to the next, undo, re-import and match', async
   await test.step('the outlook shows what is still due and what is planned, with the deferred amount apart', async () => {
     await page.goto('/outlook?through=' + d.laterMonth)
     const card = page.getByTestId('outlook-EUR')
-    await expect(card.getByText('Recorded commitments still due', { exact: true }).locator('xpath=following-sibling::dd[1]')).toContainText('100.00 EUR')
+    await expect(card.getByText('Commitments still due through ' + d.laterMonthName, { exact: true }).locator('xpath=following-sibling::dd[1]')).toContainText('100.00 EUR')
     await expect(card.getByText('Planned to be paid through ' + d.laterMonthName).locator('xpath=following-sibling::dd[1]')).toContainText('100.00 EUR')
     await expect(card.getByTestId('outlook-planned-deferred-in')).toContainText('of which deferred in')
     await expect(card.getByTestId('outlook-planned-deferred-in').locator('xpath=following-sibling::dd[1]')).toContainText('50.00 EUR')
