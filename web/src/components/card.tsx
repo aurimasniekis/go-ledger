@@ -37,6 +37,7 @@ export function Section({
   action,
   level = 2,
   flush = false,
+  keepAction = false,
   className,
   bodyClassName,
   children,
@@ -47,6 +48,8 @@ export function Section({
   action?: ReactNode
   level?: 2 | 3
   flush?: boolean
+  /** Keep the action beside the title from 360 px, letting the title wrap instead (a phone chart's Chart/Table toggle). */
+  keepAction?: boolean
   className?: string
   bodyClassName?: string
   children?: ReactNode
@@ -56,9 +59,9 @@ export function Section({
   return (
     <section aria-labelledby={id} className={cn('min-w-0 rounded-card border border-border bg-surface shadow-card', !flush && 'p-4 sm:p-5', className)}>
       {/* The action wraps under the title when both do not fit (320 px at 200 % text); otherwise it sits on the right. */}
-      <div className={cn('mb-3 flex flex-wrap items-center gap-2', flush && 'px-4 pt-4 sm:px-5 sm:pt-5')}>
+      <div className={cn('mb-3 flex flex-wrap items-center gap-2', keepAction && 'min-[360px]:flex-nowrap', flush && 'px-4 pt-4 sm:px-5 sm:pt-5')}>
         {icon && <IconBox icon={icon} />}
-        <H id={id} className="text-heading font-semibold">
+        <H id={id} className={cn('text-heading font-semibold', keepAction && 'min-w-0')}>
           {title}
           {count !== undefined && (
             <>

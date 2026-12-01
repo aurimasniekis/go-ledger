@@ -599,6 +599,18 @@ describe('MonthBoard review round 3 (PR 293)', () => {
     expect(within(row('Mobile plan')).queryByTestId('row-free-text')).toBeNull()
   })
 
+  it('shows no bank description when the text is marked redacted, even if one is sent', () => {
+    const bank = { ...rentPaid.evidence![0]!.bank!, description: 'RENT NOVEMBER REF 2211', bank_text_redacted: true }
+    board({ data: summary([{ ...rentPaid, evidence: [{ ...rentPaid.evidence![0]!, bank }] }]) })
+    expect(within(row('Rent')).queryByTestId('row-free-text')).toBeNull()
+  })
+
+  it('shows no bank description once the bank evidence was purged, even if one is sent', () => {
+    const bank = { ...rentPaid.evidence![0]!.bank!, description: 'RENT NOVEMBER REF 2211', purged_at: '2026-11-20T10:00:00Z' }
+    board({ data: summary([{ ...rentPaid, evidence: [{ ...rentPaid.evidence![0]!, bank }] }]) })
+    expect(within(row('Rent')).queryByTestId('row-free-text')).toBeNull()
+  })
+
   it('shows no bank description when the server withholds it', () => {
     const redacted = { ...rentPaid, evidence: [{ ...rentPaid.evidence![0]!, bank: { ...rentPaid.evidence![0]!.bank!, description: null, bank_text_redacted: true } }] }
     board({ data: summary([redacted]) })
@@ -611,7 +623,7 @@ describe('MonthBoard review round 3 (PR 293)', () => {
     const usd = totals({ currency: 'USD', due: { amount: '34.00', currency: 'USD' }, paid: { amount: '10.00', currency: 'USD' }, outstanding: { amount: '24.00', currency: 'USD' }, overdue: { amount: '5.00', currency: 'USD' }, overpaid: { amount: '0.00', currency: 'USD' }, upcoming: { amount: '19.00', currency: 'USD' }, upcoming_count: 1, planned: undefined, deferred_out: undefined, carried_in: undefined, adjustments: undefined, occurrence_count: 2 })
     board({ data: summary([loan], { totals: [totals({ upcoming: eur('92.29'), upcoming_count: 4 }), gbp, usd] }) })
     expect(seen(screen.getByTestId('currency-GBP'))).toBe('GBP34.00 GBP upcoming · nothing paid yet')
-    expect(seen(screen.getByTestId('currency-USD'))).toBe('USD34.00 scheduled · 10.00 paid · 19.00 upcoming · includes 5.00 overdue')
+    expect(seen(screen.getByTestId('currency-USD'))).toBe('USD34.00 scheduled · 10.00 paid · 5.00 overdue · 19.00 upcoming')
     expect(within(screen.getByTestId('currency-EUR')).getByRole('img')).toHaveAccessibleName('EUR: paid 969.99, overdue 20.00, upcoming 92.29')
   })
 })

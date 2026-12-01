@@ -35,11 +35,15 @@ const BANK_TYPE_LONG: Record<string, string> = { CACC: 'current account', SVGS: 
 
 type Typed = Pick<BankAccountEntry, 'provider_account_type' | 'purpose_source'>
 
-/** The bank's type as a short fact: "bank type Current (CACC)", "bank type TRAN", "bank gave no type" or "type not read yet". */
+/**
+ * The bank's type as a short fact: "bank type Current (CACC)", "bank type TRAN", "type not read yet", or "bank gave no
+ * type · treated as day-to-day" (ADR-0093 point 10), which says why such an account is in the day-to-day group unless
+ * the person chose a purpose.
+ */
 export function bankTypeText(a: Typed): string {
   if (a.purpose_source === 'not_read') return 'type not read yet'
   const code = a.provider_account_type
-  if (!code) return 'bank gave no type'
+  if (!code) return a.purpose_source === 'user' ? 'bank gave no type' : 'bank gave no type · treated as day-to-day'
   const name = BANK_TYPE_NAME[code]
   return name ? `bank type ${name} (${code})` : `bank type ${code}`
 }

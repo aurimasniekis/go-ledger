@@ -298,7 +298,8 @@ export function AreaChart({ points, height = 180, className }: { points: { x: nu
   const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ')
   return (
     <svg aria-hidden data-chart="area" viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="none" className={cn('block text-chart-1', className)}>
-      <path d={`${d} L ${width - 1} ${height} L 1 ${height} Z`} fill="currentColor" opacity={0.12} />
+      {/* A fill reads as a quantity held: below zero (an owed balance) there is none, only the line. */}
+      {lo >= 0 && <path d={`${d} L ${width - 1} ${height} L 1 ${height} Z`} fill="currentColor" opacity={0.12} />}
       <path d={d} fill="none" stroke="currentColor" strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
     </svg>
   )

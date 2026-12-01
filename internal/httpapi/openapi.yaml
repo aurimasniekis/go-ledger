@@ -1663,7 +1663,7 @@ paths:
         records; a bank match keeps the bank's own facts (transaction, booking
         date, description) in its bank member, apart from the amount the match
         allocated. The bank's description needs banking:read as well: without
-        it the description is null and bank_text_redacted is true.
+        it the description is null and bank_text_redacted is true. On this response bank_text_redacted is true exactly when description is null; on payment matches and bank transactions it says only whether the caller lacks banking:read.
 
         freshness says how current the view is. Statuses are derived on every
         read (computed_at, as_of). occurrences_changed_at is when the month's
@@ -8448,10 +8448,10 @@ components:
           description: The transaction's booking date; null when the bank gave none. After a purge, the evidence snapshot's booking date.
         description:
           type: [string, "null"]
-          description: The bank's raw description, unchanged. Null without the banking:read grant (bank_text_redacted is then true) and once the transaction was purged (purged_at is then set).
+          description: "The bank's raw description, unchanged. Null whenever no bank text is shown: without the banking:read grant, once the transaction was purged (purged_at is then set), or when no bank facts were loaded. bank_text_redacted is then true."
         bank_text_redacted:
           type: boolean
-          description: "True exactly when description is null: the caller lacks banking:read, the transaction was purged (ADR-0082), or no bank facts were loaded. It is never false while no bank text is shown."
+          description: "True exactly when description is null, that is whenever no bank text is shown: the caller lacks banking:read, the transaction was purged (ADR-0082), or no bank facts were loaded. It is never false while no bank text is shown. Here it means description is null; on payment matches and bank transactions it only says whether the caller lacks banking:read."
         purged_at:
           type: [string, "null"]
           format: date-time
@@ -9849,7 +9849,8 @@ components:
             True when the caller lacks the banking:read grant, so
             transaction.description and transaction.counterparty are null.
             Everything else about the match stays visible under
-            commitments:read.
+            commitments:read. This is the grant alone: on the month summary
+            bank_text_redacted instead means that description is null.
         occurrence_version:
           type: integer
           format: int64
@@ -12068,7 +12069,7 @@ components:
         transaction_date: {type: [string, "null"], format: date}
         description: {type: [string, "null"], description: The bank's raw description; null without banking:read.}
         counterparty: {type: [string, "null"], description: The counterparty name as reported; null without banking:read.}
-        bank_text_redacted: {type: boolean, description: True when the caller lacks banking:read, so description and counterparty are null.}
+        bank_text_redacted: {type: boolean, description: "True when the caller lacks banking:read, so description and counterparty are null. This is the grant alone: on the month summary bank_text_redacted instead means that description is null."}
         countable: {type: boolean, description: "True when booked, still reported and not superseded, so it may count as money moved."}
         superseded_by:
           description: The booked transaction a pending one became.

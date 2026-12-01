@@ -9,7 +9,8 @@ import { useToast } from '@/components/toast'
 import { useAnnounce } from '@/components/announcer'
 import { RelativeTime } from '@/components/relative-time'
 import { DateText } from '@/components/formatted'
-import { formatAmount, SEP } from '@/lib/format'
+import { Money } from '@/components/money'
+import { SEP } from '@/lib/format'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { PAYMENT_KEYS } from '@/features/home/api'
@@ -129,7 +130,7 @@ export function MonthPage({ month }: { month: string }) {
       description: (
         <>
           <span className="whitespace-nowrap">
-            {formatAmount(payment.amount.amount)} {payment.amount.currency}
+            <Money amount={payment.amount.amount} currency={payment.amount.currency} size="inline" />
           </span>{' '}
           on <DateText value={payment.paid_on} />
         </>

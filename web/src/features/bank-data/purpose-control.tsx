@@ -12,6 +12,8 @@ import { apiFetch } from '@/lib/api'
 import { useOnline } from '@/lib/connection'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { cn } from '@/lib/utils'
+import { calendarDateIn } from '@/lib/zone'
+import { useReportingZone } from '@/lib/reporting-zone'
 import { PURPOSE_ICON } from '@/features/home/purpose-icons'
 import { bankDataKey } from './api'
 import {
@@ -41,14 +43,23 @@ interface AuditEntry {
   details: Record<string, string>
 }
 
-/** The audit entries of this account's purpose, oldest first (GET /audit, audit:read). */
+/** The audit entries of this account's purpose, oldest first (GET /audit, audit:read), every page of them. */
 function usePurposeHistory(id: string, enabled: boolean) {
   return useQuery({
     queryKey: [...bankDataKey, 'account', id, 'purpose-history'],
     enabled,
     queryFn: async ({ signal }) => {
-      const q = new URLSearchParams({ target_type: 'bank_account', target_id: id, 'action[prefix]': 'bank_account.purpose', limit: '100' })
-      return (await apiFetch<{ items: AuditEntry[] }>('/api/v1/audit?' + q.toString(), { signal })).items
+      const items: AuditEntry[] = []
+      let cursor: string | null = null
+      // The log is oldest first; the newest change (the one "You set … on" names) is on the last page, so follow them all.
+      do {
+        const q = new URLSearchParams({ target_type: 'bank_account', target_id: id, 'action[prefix]': 'bank_account.purpose', limit: '100' })
+        if (cursor) q.set('cursor', cursor)
+        const page: { items: AuditEntry[]; next_cursor: string | null } = await apiFetch<{ items: AuditEntry[]; next_cursor: string | null }>('/api/v1/audit?' + q.toString(), { signal })
+        items.push(...page.items)
+        cursor = page.next_cursor
+      } while (cursor)
+      return items
     },
   })
 }
@@ -90,6 +101,7 @@ export function PurposeControl({
   canAudit,
   bare = false,
   demo = false,
+  onSaved,
 }: {
   account: BankAccountEntry
   settings: PurposeSetting[] | undefined
@@ -99,10 +111,13 @@ export function PurposeControl({
   bare?: boolean
   /** The /design gallery: a choice is kept on the page only, nothing is sent. */
   demo?: boolean
+  /** After the server confirmed a choice (the phone sheet closes, so its Toast and Undo are on top). */
+  onSaved?: () => void
 }) {
   const qc = useQueryClient()
   const toast = useToast()
   const online = useOnline()
+  const zone = useReportingZone()
   const name = useId()
   const hintId = useId()
   const [history, setHistory] = useState(false)
@@ -131,6 +146,7 @@ export function PurposeControl({
         description: `${a.name || a.product || 'The account'} is now grouped under ${purposeLabel(a.purpose)}.`,
         undo,
       })
+      onSaved?.()
     },
   })
   // A 409: the hook has refetched the account; say why the choice did not stick (until the next choice).
@@ -173,7 +189,7 @@ export function PurposeControl({
             {setOn ? (
               <>
                 {' '}
-                on <DateText value={setOn.slice(0, 10)} />
+                on <DateText value={calendarDateIn(Date.parse(setOn), zone)} />
               </>
             ) : null}
             .
@@ -350,11 +366,12 @@ export function PurposeSummary({ account, settings, canWrite, canAudit, classNam
       )}
       {canWrite && (
         <Sheet open={open} onOpenChange={setOpen}>
+          {/* Closing the sheet once the server confirmed returns focus to Change and leaves the Toast with Undo on top. */}
           <Button variant="ghost" size="sm" className="ml-auto text-link" onClick={() => setOpen(true)} aria-haspopup="dialog">
             Change<span className="sr-only"> purpose</span>
           </Button>
           <SheetContent title="Purpose" description="What this account is for. It sets the group it appears in and whether it counts in Balance and the outlook.">
-            <PurposeControl account={account} settings={settings} canWrite={canWrite} canAudit={canAudit} bare />
+            <PurposeControl account={account} settings={settings} canWrite={canWrite} canAudit={canAudit} bare onSaved={() => setOpen(false)} />
           </SheetContent>
         </Sheet>
       )}

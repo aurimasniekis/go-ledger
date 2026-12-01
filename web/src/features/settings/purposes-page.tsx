@@ -31,8 +31,16 @@ function Switch({ checked, disabled, onChange, labelledBy, describedBy }: { chec
       onClick={() => onChange(!checked)}
       className="group grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-8"
     >
-      <span aria-hidden className={cn('relative h-6 w-10 rounded-full border transition-colors', checked ? 'border-primary bg-primary' : 'border-border-control bg-muted')}>
-        <span className={cn('absolute top-0.5 size-4.5 rounded-full shadow-card motion-safe:transition-transform', checked ? 'translate-x-4.5 bg-primary-foreground' : 'translate-x-0.5 bg-surface')} />
+      {/* The track's padding box is 38 x 22 px: the 18 px thumb sits at 2 px from the left when off and 18 px when on, so it
+          stays inside the track. The off thumb has a border-control edge (3:1 against the track in both themes). */}
+      <span aria-hidden data-switch-track className={cn('relative block h-6 w-10 rounded-full border transition-colors', checked ? 'border-primary bg-primary' : 'border-border-control bg-muted')}>
+        <span
+          data-switch-thumb
+          className={cn(
+            'absolute top-0.5 left-0 size-4.5 rounded-full shadow-card motion-safe:transition-transform',
+            checked ? 'translate-x-4.5 bg-primary-foreground' : 'translate-x-0.5 border border-border-control bg-surface',
+          )}
+        />
       </span>
     </button>
   )
@@ -85,7 +93,9 @@ export function PurposesSettingsPage() {
   const toast = useToast()
   const online = useOnline()
   const canWrite = holds(me.data?.grants, 'settings:write')
-  const settings = usePurposeSettings()
+  // GET /bank-account-purposes needs connections:read (bank data is administrator data): without it, say so.
+  const canRead = holds(me.data?.grants, 'connections:read')
+  const settings = usePurposeSettings(!!me.data && canRead)
   const save = useOptimisticSave<Vars, PurposeSetting>({
     queryKey: purposeSettingsKey,
     alsoInvalidate: PURPOSE_KEYS,
@@ -104,7 +114,13 @@ export function PurposesSettingsPage() {
   })
   const pending = save.phase === 'pending' ? save.vars : undefined
   let body
-  if (settings.isPending) body = <Skeleton className="h-64 w-full" />
+  if (me.data && !canRead)
+    body = (
+      <p className="text-small text-muted-foreground" data-testid="purposes-no-access">
+        Seeing what counts in Balance needs the connections:read grant, because purposes belong to the bank data. Ask an administrator if you need it.
+      </p>
+    )
+  else if (settings.isPending) body = <Skeleton className="h-64 w-full" />
   else if (!settings.data) body = <FailedState bare title="Purposes not loaded" error={settings.error} onRetry={() => void settings.refetch()} />
   else {
     const byPurpose = new Map(settings.data.map((s) => [s.purpose, s] as const))
