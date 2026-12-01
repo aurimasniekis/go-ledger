@@ -5,6 +5,8 @@ import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthTotals, Money } from '@/features/month/types'
 import type { AccountPurpose, FreshnessState, Outlook, OutlookCurrency } from '@/features/outlook/types'
 import type { Attention } from '@/lib/attention'
+import type { CashFlow, CashFlowCurrency, CashFlowFlow, DateSpan } from '@/features/cash-flow/types'
+import { isZeroAmount } from '@/features/month/month'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -289,6 +291,10 @@ const PURPOSE_LABEL: Record<AccountPurpose, string> = {
 const label = (p: AccountPurpose) => PURPOSE_LABEL[p] ?? p
 const joinNames = (names: string[]) => (names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1])
 
+/** The built-in purposes in display order (spec v2 4.1). */
+export const PURPOSE_ORDER: AccountPurpose[] = ['day_to_day', 'savings', 'emergency_fund', 'credit_card', 'loan', 'investment', 'other']
+const byOrder = (a: AccountPurpose, b: AccountPurpose) => PURPOSE_ORDER.indexOf(a) - PURPOSE_ORDER.indexOf(b)
+
 /** The Balance foot from the server's counted purposes (ADR-0093): "Counts Day to day accounts". Null from a server that does not say. */
 export function countedLine(o: Outlook): string | null {
   const p = o.balances.counted_purposes
@@ -296,14 +302,302 @@ export function countedLine(o: Outlook): string | null {
   return `Counts ${joinNames(p.map(label))} accounts`
 }
 
-/** The purposes the outlook reports but does not count (accounts not counted for their purpose or as owed, and uncounted groups), as a short line. Null when there are none. */
-export function uncountedLine(o: Outlook): string | null {
+// The words for a purpose inside a sentence: "day-to-day accounts", "savings and emergency fund accounts", "cards".
+const CAPTION_WORD: Record<AccountPurpose, string> = {
+  day_to_day: 'day-to-day', savings: 'savings', emergency_fund: 'emergency fund', credit_card: 'card', loan: 'loan', investment: 'investment', other: 'other',
+}
+const PLAIN: Record<AccountPurpose, { text: string; plural: boolean }> = {
+  day_to_day: { text: 'day-to-day accounts', plural: true },
+  savings: { text: 'savings', plural: true },
+  emergency_fund: { text: 'emergency fund', plural: false },
+  credit_card: { text: 'cards', plural: true },
+  loan: { text: 'loans', plural: true },
+  investment: { text: 'investments', plural: true },
+  other: { text: 'other accounts', plural: true },
+}
+
+/** The Balance tile's caption from the server's counted purposes: "day-to-day accounts". "counted accounts" from a server that does not say. */
+export function balanceCaption(o: Outlook | undefined): string {
+  const p = [...(o?.balances.counted_purposes ?? [])].sort(byOrder)
+  if (p.length === 0) return 'counted accounts'
+  return joinNames(p.map((x) => CAPTION_WORD[x] ?? x)) + ' accounts'
+}
+
+/**
+ * The Outlook card's balance row from the same counted purposes (spec v2 5.3 W6): "Balance, day-to-day". The figure is
+ * the counted balance, never the bank total, so the row never says "Bank balance".
+ */
+export function balanceRowLabel(o: Outlook | undefined): string {
+  const p = [...(o?.balances.counted_purposes ?? [])].sort(byOrder)
+  if (p.length === 0) return 'Balance, counted accounts'
+  return 'Balance, ' + joinNames(p.map((x) => CAPTION_WORD[x] ?? x))
+}
+
+/** The purposes the outlook reports but does not count: accounts not counted for their purpose or as owed, and uncounted by_purpose groups. */
+export function uncountedPurposes(o: Outlook): { purposes: AccountPurpose[]; any: boolean } {
   const found = new Set<AccountPurpose>()
   for (const a of o.accounts) if ((a.not_counted_reason === 'purpose_not_counted' || a.not_counted_reason === 'owed') && a.purpose) found.add(a.purpose)
   for (const c of o.currencies) for (const g of c.by_purpose ?? []) if (!g.counts_toward_balance) found.add(g.purpose)
-  const anyAccount = o.accounts.some((a) => a.not_counted_reason === 'purpose_not_counted' || a.not_counted_reason === 'owed')
-  if (found.size === 0 && !anyAccount) return null
-  const names = [...found].map(label)
-  if (names.length === 0) return 'Other accounts not counted'
-  return (names.length > 2 ? names.slice(0, 2).join(', ') + ' and others' : joinNames(names)) + ' not counted'
+  const any = found.size > 0 || o.accounts.some((a) => a.not_counted_reason === 'purpose_not_counted' || a.not_counted_reason === 'owed')
+  return { purposes: [...found].sort(byOrder), any }
+}
+
+/**
+ * The Balance foot (spec v2 5.3 W1): the purposes left out of it, by name, from the server's account purposes and
+ * by_purpose groups ("Savings, emergency fund and cards are not counted."). Null when nothing is left out.
+ */
+export function uncountedLine(o: Outlook): string | null {
+  const { purposes, any } = uncountedPurposes(o)
+  if (!any) return null
+  if (purposes.length === 0) return 'Some accounts are not counted.'
+  const words = purposes.map((p) => PLAIN[p] ?? { text: p, plural: true })
+  const text = joinNames(words.map((w) => w.text))
+  const verb = words.length === 1 && !words[0]!.plural ? 'is' : 'are'
+  return text.charAt(0).toUpperCase() + text.slice(1) + ` ${verb} not counted.`
+}
+
+// ---- account purposes (W2 Savings, W7 Accounts by purpose) ----
+
+const ROW_LABEL: Record<AccountPurpose, string> = {
+  day_to_day: 'Day-to-day', savings: 'Savings', emergency_fund: 'Emergency fund', credit_card: 'Owed on cards', loan: 'Owed on loans', investment: 'Investment', other: 'Other',
+}
+
+/** One purpose with balances, as the server grouped it (by_purpose): never a client sum. */
+export interface PurposeRow {
+  purpose: AccountPurpose
+  /** "Owed on cards" for credit cards and "Owed on loans" for loans. */
+  label: string
+  counts: boolean
+  owed: boolean
+  /** The accounts of the purpose's groups, at most the distinct accounts with that purpose (multi-currency accounts). */
+  accountCount: number
+  /** One server total per currency, the reporting currency first. Owed totals keep the bank's sign. */
+  totals: Money[]
+  fetch: FetchState
+  /** The oldest bank date and fetch instant among the purpose's groups. */
+  bankDate?: string
+  fetchedAt?: string
+  /** Accounts of the purpose whose bank gave no type (counted as day-to-day, C-UI-B8B) or whose type is not read yet. */
+  noType: number
+  notRead: number
+}
+
+const oldestOf = (xs: (string | null | undefined)[]) => xs.filter((x): x is string => !!x).sort()[0]
+
+/**
+ * The purposes that have balances, in display order, from the outlook's `currencies[].by_purpose` (ADR-0093). The
+ * totals are the server's own, per currency; purposes without a group (no account, or no usable balance) are left out.
+ */
+export function purposeRows(o: Outlook | undefined, reporting?: string | null): PurposeRow[] {
+  if (!o) return []
+  const currencies = [...o.currencies].sort((a, b) => (a.currency === reporting ? -1 : b.currency === reporting ? 1 : 0))
+  const rows = new Map<AccountPurpose, PurposeRow & { dates: string[]; instants: string[] }>()
+  for (const c of currencies) {
+    for (const g of c.by_purpose ?? []) {
+      const r = rows.get(g.purpose) ?? {
+        purpose: g.purpose, label: ROW_LABEL[g.purpose] ?? g.purpose, counts: g.counts_toward_balance, owed: g.owed, accountCount: 0, totals: [], fetch: 'never' as FetchState,
+        noType: 0, notRead: 0, dates: [], instants: [],
+      }
+      r.accountCount += g.account_count
+      r.totals.push(g.total)
+      r.dates.push(g.balance_as_of)
+      r.instants.push(g.oldest_balance_obtained_at)
+      rows.set(g.purpose, r)
+    }
+  }
+  return [...rows.values()]
+    .sort((a, b) => byOrder(a.purpose, b.purpose))
+    .map(({ dates, instants, ...r }) => {
+      const accounts = o.accounts.filter((a) => a.purpose === r.purpose && a.balances.length > 0)
+      return {
+        ...r,
+        // The groups' counts add up only while each account has one currency; an account reporting several is in several
+        // groups, so never more than the distinct accounts of the purpose (when the outlook lists them).
+        accountCount: accounts.length > 0 ? Math.min(r.accountCount, accounts.length) : r.accountCount,
+        fetch: accounts.length ? worstFetch(accounts.map((a) => a.freshness.state)) : 'never',
+        bankDate: oldestOf(dates),
+        fetchedAt: oldestOf(instants),
+        noType: o.accounts.filter((a) => a.purpose === r.purpose && a.purpose_source === 'provider' && a.provider_account_type === null).length,
+        notRead: o.accounts.filter((a) => a.purpose === r.purpose && a.purpose_source === 'not_read').length,
+      }
+    })
+}
+
+/** The rows of the Savings tile (savings, then emergency fund) and its owed foot (cards, then loans). */
+export function savingsParts(rows: PurposeRow[]): { saved: PurposeRow[]; owed: PurposeRow[] } {
+  return { saved: rows.filter((r) => r.purpose === 'savings' || r.purpose === 'emergency_fund'), owed: rows.filter((r) => r.owed) }
+}
+
+/** The oldest dates and the worst fetch over several purpose rows, for one freshness line. */
+export function rowsFreshness(rows: PurposeRow[]): { fetch: FetchState; bankDate?: string; fetchedAt?: string } {
+  return {
+    fetch: SEVERITY.find((s) => rows.some((r) => r.fetch === s)) ?? 'never',
+    bankDate: oldestOf(rows.map((r) => r.bankDate)),
+    fetchedAt: oldestOf(rows.map((r) => r.fetchedAt)),
+  }
+}
+
+// ---- money in and money out (W3, W4) ----
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const dayOf = (iso: string) => Number(iso.slice(8, 10))
+const shortMonth = (iso: string) => SHORT_MONTHS[Number(iso.slice(5, 7)) - 1] ?? iso.slice(0, 7)
+
+/**
+ * The server's comparison span as words (C-UI-PL Q3), with an en dash: "1–18 Oct" for a month so far, "1 Oct" for one
+ * day, the month's name ("October") for a completed month.
+ */
+export function spanLabel(span: DateSpan, partial: boolean): string {
+  if (!partial) return monthName(span.from)
+  const from = dayOf(span.from)
+  const to = dayOf(span.to)
+  if (span.from.slice(0, 7) !== span.to.slice(0, 7)) return `${from} ${shortMonth(span.from)}–${to} ${shortMonth(span.to)}`
+  return (from === to ? String(from) : `${from}–${to}`) + ' ' + shortMonth(span.from)
+}
+
+/**
+ * What the comparison is against, in words (design review of S1b, item 4): "Same days last month (1–18 Oct)", "Same day
+ * last month (1 Nov)", or "Previous month (September)" for a completed month.
+ */
+export function compareLabel(span: DateSpan, partial: boolean): string {
+  const p = compareParts(span, partial)
+  return `${p.words} (${p.span})`
+}
+
+/** compareLabel in its two parts, so a tile can keep the span on one line. */
+export function compareParts(span: DateSpan, partial: boolean): { words: string; span: string } {
+  const words = !partial ? 'Previous month' : span.from === span.to ? 'Same day last month' : 'Same days last month'
+  return { words, span: spanLabel(span, partial) }
+}
+
+/** One currency of a Money in or Money out tile: both amounts exactly as the server sent them. */
+export interface FlowLine {
+  currency: string
+  amount: Money
+  previous: Money
+  /**
+   * The currency's coverage.history_starts_after_compare_start: accounts with no transactions before the comparison
+   * span starts, so the previous figure may be incomplete. Zero when the comparison is whole.
+   */
+  incomplete: number
+}
+
+export interface FlowNote {
+  key: string
+  text: string
+  /** Links to the transactions a note is about (this direction's side of each possible own-transfer pair). */
+  links?: { id: string; label: string }[]
+}
+
+/**
+ * Everything a Money in or Money out tile shows, picked from `GET /cash-flow` fields and never computed: no sum,
+ * difference or percentage of money. The comparison is the server's previous_* figure with the compare_to span
+ * as its label. Counts of transactions and accounts are the only numbers worked out here.
+ */
+export interface FlowTileProps {
+  kind: 'in' | 'out'
+  /** "all accounts · Nov so far" for the current month, "all accounts · November" for a completed one. */
+  caption: string
+  /** "Same days last month (1–18 Oct)". */
+  compareLabel: string
+  /** compareLabel in two parts, so the span never breaks: "Same days last month" and "1–18 Oct". */
+  compareWords: string
+  compareSpan: string
+  /** The comparison span's first day ("1 Oct"), for the incomplete-history caveat. */
+  compareFrom: string
+  /** The two bars' names: the period's month and the comparison's ("Nov", "Oct"). */
+  barLabels: [string, string]
+  /** The reporting currency (or the first the server lists); null when the server lists no currency. */
+  lead: FlowLine | null
+  others: FlowLine[]
+  notes: FlowNote[]
+}
+
+const pick = (c: CashFlowCurrency, kind: 'in' | 'out'): FlowLine =>
+  kind === 'in'
+    ? { currency: c.currency, amount: c.money_in, previous: c.previous_money_in, incomplete: c.coverage.history_starts_after_compare_start }
+    : { currency: c.currency, amount: c.money_out, previous: c.previous_money_out, incomplete: c.coverage.history_starts_after_compare_start }
+
+/** This direction's server amount of a transfer group (own_transfers_excluded, possible_own_transfers). */
+const side = (f: CashFlowFlow, kind: 'in' | 'out') => (kind === 'in' ? f.money_in : f.money_out)
+
+const MAX_PAIR_LINKS = 3
+
+/**
+ * The caveat for a comparison whose history is incomplete (coverage.history_starts_after_compare_start above zero: the
+ * accounts' earliest imported transaction is after the span's first day, or they have none): "May be incomplete:
+ * 4 accounts' history starts after 1 Nov". Null when the comparison is whole.
+ */
+export function incompleteNote(line: FlowLine, compareFrom: string, short = false): string | null {
+  if (line.incomplete <= 0) return null
+  const n = line.incomplete
+  // Under a lead comparison that already says why, a further currency's line only says how many of its accounts.
+  if (short) return `May be incomplete (${plural(n, 'account')})`
+  return `May be incomplete: ${plural(n, 'account')}${n === 1 ? "'s" : "'"} history starts after ${compareFrom}`
+}
+
+/**
+ * Each tile notes its own direction (design review of S1b, item 3): the marked own transfers left out of it and the
+ * possible own transfers still counted in it, each as the server's per-direction amount (own_transfers_excluded.money_in
+ * or money_out, possible_own_transfers.money_in or money_out), per currency and never added across currencies.
+ */
+export function flowTileProps(cf: CashFlow, kind: 'in' | 'out', reporting?: string | null): FlowTileProps {
+  const all = [...cf.currencies].sort((a, b) => (a.currency === reporting ? -1 : b.currency === reporting ? 1 : 0))
+  const lines = all.map((c) => pick(c, kind))
+  const notes: FlowNote[] = []
+  const amounts = (ms: Money[]) => ms.map(money).join(', ')
+  const several = cf.currencies.length > 1
+  // A coverage count per currency (ADR-0088 §5), never the maximum across them: "1 EUR account and 1 GBP account".
+  const perCurrency = (f: (c: CashFlowCurrency) => number) => {
+    const parts = all.filter((c) => f(c) > 0).map((c) => ({ n: f(c), text: plural(f(c), several ? c.currency + ' account' : 'account') }))
+    return parts.length ? { text: joinNames(parts.map((p) => p.text)), one: parts.length === 1 && parts[0]!.n === 1 } : null
+  }
+  // /cash-flow counts pending transactions per currency, not per direction, so the note names no direction and sits on
+  // both tiles. It names each currency with its own count (C-UI-S1B-2): "1 pending EUR transaction not counted".
+  const pending = all.filter((c) => c.excluded.pending > 0).map((c) => plural(c.excluded.pending, `pending ${c.currency} transaction`))
+  notes.push({ key: 'booked', text: pending.length > 0 ? `${joinNames(pending)} not counted` : 'Booked only' })
+  const marked = all.filter((c) => c.own_transfers_excluded.count > 0 && !isZeroAmount(side(c.own_transfers_excluded, kind).amount)).map((c) => side(c.own_transfers_excluded, kind))
+  if (marked.length > 0) notes.push({ key: 'marked', text: `${amounts(marked)} marked as own transfers left out` })
+  // ADR-0088 §6: while transfers are not recognised automatically, both tiles say they may include them, with the
+  // possible pairs counted in this direction (each linked to its side here). The server lists every pair with either
+  // side in the period, but adds a side to money_in or money_out only when that side is in the period: a tile counts
+  // and links only the pairs whose own side is dated within cf.period (ISO dates compare as strings), so a transfer
+  // sent on 30 Nov and received on 1 Dec is in December's Money in and not in its Money out.
+  const inPeriod = (date: string) => cf.period.from <= date && date <= cf.period.to
+  const withPairs = all
+    .map((c) => ({ c, pairs: c.possible_own_transfers.pairs.filter((p) => inPeriod((kind === 'in' ? p.in : p.out).date)) }))
+    .filter((x) => x.pairs.length > 0 && !isZeroAmount(side(x.c.possible_own_transfers, kind).amount))
+  const pairs = withPairs.flatMap((x) => x.pairs)
+  if (pairs.length > 0) {
+    const sum = amounts(withPairs.map((x) => side(x.c.possible_own_transfers, kind)))
+    notes.push({
+      key: 'possible',
+      text: cf.transfer_detection.automatic
+        ? `${plural(pairs.length, 'possible own transfer')} still counted: ${sum}`
+        : `May include transfers between your accounts: ${plural(pairs.length, 'possible', 'possible')}, ${sum}`,
+      links: pairs.slice(0, MAX_PAIR_LINKS).map((p) => {
+        const s = kind === 'in' ? p.in : p.out
+        return { id: s.transaction_id, label: `Check the ${money(p.amount)} transfer, ${shortDay(s.date)}` }
+      }),
+    })
+  } else if (!cf.transfer_detection.automatic) {
+    notes.push({ key: 'transfers', text: 'May include transfers between your accounts until you mark them' })
+  }
+  const history = perCurrency((c) => c.coverage.history_starts_after_month_start)
+  if (history) notes.push({ key: 'history', text: `${history.text} ${history.one ? 'has' : 'have'} no history before ${shortDay(cf.period.from).replace(' ', String.fromCharCode(0xa0))}: ${history.one ? 'its' : 'their'} part may be missing` })
+  const stale = perCurrency((c) => c.coverage.stale_accounts)
+  if (stale) notes.push({ key: 'stale', text: `Includes ${stale.text} with stale bank data` })
+  return {
+    kind,
+    // No-break spaces keep "Nov so far" on one line in a narrow tile.
+    caption: 'all accounts · ' + (cf.partial_month ? `${shortMonth(cf.period.from)}\u00a0so\u00a0far` : monthName(cf.period.from)),
+    compareLabel: compareLabel(cf.compare_to, cf.partial_month),
+    compareWords: compareParts(cf.compare_to, cf.partial_month).words,
+    compareSpan: compareParts(cf.compare_to, cf.partial_month).span,
+    compareFrom: shortDay(cf.compare_to.from).replace(' ', String.fromCharCode(0xa0)),
+    barLabels: [shortMonth(cf.period.from), shortMonth(cf.compare_to.from)],
+    lead: lines[0] ?? null,
+    others: lines.slice(1),
+    notes,
+  }
 }
