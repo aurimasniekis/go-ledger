@@ -1,12 +1,22 @@
 import { QueryClient } from '@tanstack/react-query'
 import { screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { ALL_GRANTS, fail, installApi, none, ok, renderApp, signedIn } from '@/test/fake-api'
 import { item, summary } from '@/features/month/fixtures'
 import { assignments, catAssignment, def, labelAssignment } from './fixtures'
 import type { ObjectAssignments } from './types'
+
+// jsdom has no pointer capture; Radix Toast and DropdownMenu call it on pointer events (as in home-page.test).
+beforeAll(() => {
+  const p = Element.prototype as unknown as Record<string, unknown>
+  p.hasPointerCapture ??= () => false
+  p.setPointerCapture ??= () => {}
+  p.releasePointerCapture ??= () => {}
+  p.scrollIntoView ??= () => {}
+})
+
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -38,7 +48,9 @@ function start(state: { a: ObjectAssignments }, extra: Record<string, Parameters
 }
 
 async function openPanel(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: 'Organise Rent a' }))
+  // Since S3 the Monthly view's Organise is in the row's ⋯ menu and opens in a Sheet.
+  await user.click(await screen.findByRole('button', { name: /^Actions for Rent a/ }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Organise' }))
   return screen.findByRole('group', { name: 'Organisation of Rent a' })
 }
 
@@ -194,16 +206,16 @@ describe('Organise control', () => {
 
   it('is not offered without organisation:read', async () => {
     start({ a: assignments() }, {}, ['commitments:read'])
-    await screen.findByText('Rent a')
-    expect(screen.queryByRole('button', { name: /^Organise/ })).toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: /^Actions for Rent a/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Details' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Organise' })).toBeNull()
   })
 
   it('says it could not load, with a way to retry, and shows no assignments as if there were none', async () => {
     const user = userEvent.setup()
     let down = true
     start({ a: assignments() }, { ['GET ' + OBJ]: () => (down ? fail(500, 'internal', 'boom') : ok(assignments())) }, ALL_GRANTS, new QueryClient({ defaultOptions: { queries: { retry: false } } }))
-    await user.click(await screen.findByRole('button', { name: 'Organise Rent a' }))
-    const panel = await screen.findByRole('group', { name: 'Organisation of Rent a' })
+    const panel = await openPanel(user)
     expect(await within(panel).findByText(/Could not load/)).toBeInTheDocument()
     expect(within(panel).queryByText(/No category yet/)).toBeNull()
     down = false

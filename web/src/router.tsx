@@ -113,6 +113,21 @@ const monthRoute = createRoute({
   },
 })
 
+// Payment matches. ?occurrence=<id> (from the Monthly view) asks the server for that occurrence's matches only;
+// ?view=confirmed opens the Confirmed list (a row already paid by a bank match).
+const matchesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/matches',
+  validateSearch: (s: Record<string, unknown>): { occurrence?: string; view?: 'confirmed' } => ({
+    ...(typeof s.occurrence === 'string' && s.occurrence ? { occurrence: s.occurrence } : {}),
+    ...(s.view === 'confirmed' ? { view: 'confirmed' as const } : {}),
+  }),
+  component: function MatchesRoute() {
+    const { occurrence, view } = matchesRoute.useSearch()
+    return <MatchesPage key={(occurrence ?? '') + (view ?? '')} occurrence={occurrence} view={view} />
+  },
+})
+
 // Bank connections (B4). The callback is where a bank sends the user back after consent: its address carries a
 // single-use state and code, which the page uses once and removes from the address.
 const connectionsRoute = createRoute({ getParentRoute: () => appRoute, path: '/connections', component: ConnectionsPage })
@@ -223,7 +238,7 @@ const routeTree = rootRoute.addChildren([
     indexRoute,
     designRoute,
     monthRoute,
-    child('/matches', MatchesPage),
+    matchesRoute,
     child('/suggestions', SuggestionsPage),
     connectionsRoute,
     connectionsCallbackRoute,

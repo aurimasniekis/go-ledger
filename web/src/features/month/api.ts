@@ -42,6 +42,32 @@ export function recordPayment(occurrenceId: string, body: { amount: string; curr
   })
 }
 
+/** The occurrence as PUT/DELETE status-override answer it: only what the view reads back (its new version and state). */
+export interface OverrideResult {
+  id: string
+  version: number
+}
+
+/**
+ * Sets a status override with a reason (ADR-0031, D7). "paid" needs payment evidence: the server answers 409
+ * payment_evidence_required without it. The occurrence's version goes in If-Match.
+ */
+export function setStatusOverride(occurrenceId: string, version: number, body: { status: 'paid' | 'unpaid'; reason: string }): Promise<OverrideResult> {
+  return apiFetch<OverrideResult>(`/api/v1/occurrences/${encodeURIComponent(occurrenceId)}/status-override`, {
+    method: 'PUT',
+    headers: { 'If-Match': `"${version}"` },
+    json: body,
+  })
+}
+
+/** Undoes the active status override: the override it replaced, if any, is active again; otherwise the derived status applies. */
+export function undoStatusOverride(occurrenceId: string, version: number): Promise<OverrideResult> {
+  return apiFetch<OverrideResult>(`/api/v1/occurrences/${encodeURIComponent(occurrenceId)}/status-override`, {
+    method: 'DELETE',
+    headers: { 'If-Match': `"${version}"` },
+  })
+}
+
 /** Deletes a manual payment record: the undo of recordPayment. */
 export function deletePayment(p: Pick<ManualPayment, 'id' | 'occurrence_id' | 'version'>): Promise<void> {
   return apiFetch<void>(`/api/v1/occurrences/${encodeURIComponent(p.occurrence_id)}/manual-payments/${encodeURIComponent(p.id)}`, {

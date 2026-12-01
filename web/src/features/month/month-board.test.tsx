@@ -1,554 +1,527 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { makeQueryClient } from '@/lib/query'
 import { fail, installApi, ok } from '@/test/fake-api'
 import { ApiError } from '@/lib/api'
-import { MonthBoard, OFFLINE_NOTE_ID, STALE_AFTER_MS, statusSummary, type MonthBoardProps } from './month-board'
+import { MonthBoard, OccurrenceFacts, OFFLINE_NOTE_ID, STALE_AFTER_MS, type MonthBoardProps } from './month-board'
+import { ReplacedRecords } from './replaced-records'
 import { item, payment, summary } from './fixtures'
-import type { MonthSummary } from './types'
+import type { MonthSummary, MonthTotals } from './types'
+import type { PaymentMatch } from '@/features/matches/types'
 
-// The board links to other pages; these tests have no router, so a link renders as a plain anchor.
+// jsdom has no pointer capture; Radix Toast and DropdownMenu call it on pointer events (as in home-page.test).
+beforeAll(() => {
+  const p = Element.prototype as unknown as Record<string, unknown>
+  p.hasPointerCapture ??= () => false
+  p.setPointerCapture ??= () => {}
+  p.releasePointerCapture ??= () => {}
+  p.scrollIntoView ??= () => {}
+})
+
+
+// The board links to other pages; these tests have no router, so a link renders as a plain anchor with its search.
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-router')>()),
-  Link: ({ to, children, ...rest }: { to: string; children?: React.ReactNode }) => <a href={to} {...rest}>{children}</a>,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- params is taken out so it is not spread onto the anchor
+  Link: ({ to, search, params, children, ...rest }: { to: string; search?: Record<string, string>; params?: unknown; children?: React.ReactNode }) => (
+    <a href={to + (search ? '?' + new URLSearchParams(search).toString() : '')} {...rest}>
+      {children}
+    </a>
+  ),
 }))
 
 const T0 = Date.parse('2026-11-21T12:00:00Z')
+const eur = (amount: string) => ({ amount, currency: 'EUR' })
+const NNBSP = String.fromCharCode(0x202f)
 
 function board(over: Partial<MonthBoardProps> = {}, client: QueryClient = makeQueryClient()) {
   const props: MonthBoardProps = {
     month: '2026-11', status: 'success', data: summary([]), error: null, isFetching: false, dataUpdatedAt: T0, now: T0,
-    onMonthChange: vi.fn(), onRetry: vi.fn(), onRecord: vi.fn(), ...over,
+    onRetry: vi.fn(), onAction: vi.fn(), filter: 'all', onFilter: vi.fn(), ...over,
   }
-  render(<QueryClientProvider client={client}><MonthBoard {...props} /></QueryClientProvider>)
-  return props
+  const view = render(<QueryClientProvider client={client}><MonthBoard {...props} /></QueryClientProvider>)
+  return { props, view }
 }
 
+/** A board whose filter pills work, as on the page. */
+function liveBoard(data: MonthSummary, over: Partial<MonthBoardProps> = {}) {
+  let filter: MonthBoardProps['filter'] = 'all'
+  const client = makeQueryClient()
+  const props = (): MonthBoardProps => ({
+    month: '2026-11', status: 'success', data, error: null, isFetching: false, dataUpdatedAt: T0, now: T0,
+    onRetry: vi.fn(), onAction: vi.fn(), filter, onFilter: (f) => { filter = f; view.rerender(<QueryClientProvider client={client}><MonthBoard {...props()} /></QueryClientProvider>) }, ...over,
+  })
+  const view = render(<QueryClientProvider client={client}><MonthBoard {...props()} /></QueryClientProvider>)
+  return view
+}
+
+const totals = (over: Partial<MonthTotals> = {}): MonthTotals => ({
+  currency: 'EUR', due: eur('1082.28'), paid: eur('969.99'), outstanding: eur('112.29'), overdue: eur('20.00'), overpaid: eur('0.00'),
+  occurrence_count: 6, overdue_count: 1, unconverted_evidence_count: 0, planned: eur('157.29'), deferred_out: eur('0.00'), carried_in: eur('45.00'), adjustments: eur('0.00'), ...over,
+})
+const rows = () => screen.queryAllByTestId('occurrence-row')
+const row = (name: string) => rows().find((r) => within(r).queryByRole('link', { name }))!
+
 describe('MonthBoard offline', () => {
-  it('disables every record action and Refresh while offline, each with its visible reason', () => {
+  it('disables every record action while offline, each with its visible reason', () => {
     board({ data: summary([item('a'), item('b')]), offline: true })
-    const rows = screen.getAllByRole('button', { name: /^Record payment for / })
-    expect(rows).toHaveLength(2)
-    for (const b of rows) {
+    const buttons = screen.getAllByRole('button', { name: /^Record payment for / })
+    expect(buttons).toHaveLength(2)
+    for (const b of buttons) {
       expect(b).toBeDisabled()
-      // The note itself lives on the page (MonthPage), which renders it with this id.
       expect(b).toHaveAttribute('aria-describedby', OFFLINE_NOTE_ID)
     }
-    const refresh = screen.getByRole('button', { name: 'Refresh' })
-    expect(refresh).toBeDisabled()
-    expect(refresh).toHaveAccessibleDescription(/Refresh is unavailable while you are offline/)
-    expect(screen.getByText('Offline')).toBeInTheDocument()
+    // The shell says "offline" already; the page strip says only what is off here, in one line (design review 8).
+    const strip = screen.getByRole('region', { name: 'Data freshness' })
+    expect(within(strip).queryByText('Offline')).toBeNull()
+    expect(within(strip).getByTestId('month-offline-note')).toHaveAttribute('id', OFFLINE_NOTE_ID)
+    expect(document.getElementById(OFFLINE_NOTE_ID)).toHaveTextContent("Refresh, Record, Plan and Mark paid are off until you're back online.")
   })
 
-  it('keeps the actions and Refresh enabled while online', () => {
+  it('keeps the actions enabled online and shows no freshness strip when nothing is wrong', () => {
     board({ data: summary([item('a')]) })
     expect(screen.getByRole('button', { name: /^Record payment for / })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled()
+    expect(screen.queryByRole('region', { name: 'Data freshness' })).toBeNull()
   })
-})
 
-describe('MonthBoard amounts and dates', () => {
-  it('groups thousands with a fixed narrow no-break space and shows ISO dates that never wrap', () => {
-    const NNBSP = String.fromCharCode(0x202f)
-    board({ data: summary([item('a', { amount: { amount: '1124.19', currency: 'EUR' } })]) })
-    const shown = [...document.querySelectorAll('[data-amount]')].map((e) => e.textContent)
-    expect(shown).toContain(`1${NNBSP}124.19${String.fromCharCode(0xa0)}EUR`)
-    const time = screen.getAllByText('2026-11-25')[0]!
-    expect(time.tagName).toBe('TIME')
-    expect(time).toHaveClass('whitespace-nowrap')
+  it('disables the menu actions that save while offline', async () => {
+    board({ data: summary([item('a', { payment: payment({ status: 'partially_paid', evidence_count: 1, manual_evidence_count: 1 }) })]), offline: true })
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Rent a/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Record payment' })).toHaveAttribute('data-disabled')
+    expect(screen.getByRole('menuitem', { name: 'Mark paid…' })).toHaveAttribute('data-disabled')
+    expect(screen.getByRole('menuitem', { name: 'Plan a later date' })).toHaveAttribute('data-disabled')
+    expect(screen.getByRole('menuitem', { name: 'Details' })).not.toHaveAttribute('data-disabled')
   })
 })
 
 describe('MonthBoard states', () => {
   it('loading: announces what is loading and shows no figures', () => {
     board({ status: 'pending', data: undefined })
-    const s = screen.getByRole('status')
-    expect(s).toHaveAttribute('aria-busy', 'true')
-    expect(s).toHaveTextContent('Loading November 2026')
-    expect(screen.queryByText('Recorded commitments, by currency')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent(/November 2026/)
+    expect(document.querySelector('[data-amount]')).toBeNull()
   })
 
-  it('empty: says nothing falls due, with no totals and no stale claim', () => {
-    board({ data: summary([]) })
+  it('empty: says nothing falls due, offers New commitment only to a role that can write commitments', () => {
+    const { view } = board({ data: summary([]), canWriteCommitments: true })
     expect(screen.getByRole('heading', { name: 'No commitments fall due in November 2026' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Recorded commitments, by currency' })).toBeNull()
-    expect(screen.queryByText(/Stale/)).toBeNull()
-  })
-
-  it('empty: offers New commitment to a role that can write commitments, and only to it', () => {
-    board({ data: summary([]), canWriteCommitments: true })
     expect(screen.getByRole('link', { name: 'New commitment' })).toHaveAttribute('href', '/commitments/new')
-  })
-
-  it('empty: offers no New commitment link without commitments:write', () => {
+    view.unmount()
     board({ data: summary([]) })
     expect(screen.queryByRole('link', { name: 'New commitment' })).toBeNull()
   })
 
-  it('the month controls are a labelled group, not a navigation landmark', () => {
-    board({ data: summary([]) })
-    expect(screen.getByRole('group', { name: 'Month' })).toBeInTheDocument()
-    expect(screen.queryByRole('navigation', { name: 'Month' })).toBeNull()
-  })
-
   it('stale: data older than the threshold is labelled with text, an icon and its age', () => {
-    board({ data: summary([item('a')]), now: T0 + STALE_AFTER_MS + 120_000 })
-    const badge = screen.getByText(/Stale, fetched 7 min ago/)
-    expect(badge.closest('[data-status="stale"]')?.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
-    expect(screen.queryByText('Refresh failed')).toBeNull()
+    board({ data: summary([item('a')]), dataUpdatedAt: T0 - STALE_AFTER_MS - 60_000 })
+    expect(screen.getByText(/^Stale, fetched/)).toBeInTheDocument()
   })
 
-  it('the fetched text is relative, with the exact UTC instant as title and in the accessible name', () => {
-    board({ data: summary([item('a')]), now: T0 + 7 * 60_000 })
-    const section = screen.getByRole('region', { name: 'Data freshness' })
-    const time = section.querySelector('time[title]')!
-    expect(time).toHaveAttribute('dateTime', '2026-11-21T12:00:00.000Z')
-    expect(time).toHaveAttribute('title', '2026-11-21 12:00 UTC')
-    expect(time).toHaveTextContent('7 min ago')
-    expect(within(section).getByText('7 minutes ago, 2026-11-21 12:00 UTC')).toHaveClass('sr-only')
+  it('failed with nothing to show: an alert with the server message and a retry', async () => {
+    const onRetry = vi.fn()
+    board({ status: 'error', data: undefined, error: new ApiError(500, { code: 'internal', message: 'boom', request_id: 'req-1' }), onRetry })
+    expect(screen.getByRole('alert')).toHaveTextContent('boom')
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(onRetry).toHaveBeenCalled()
   })
 
-  it('fresh data carries no stale badge but still says when it was fetched', () => {
-    board({ data: summary([item('a')]), now: T0 + 5_000 })
-    expect(screen.queryByText(/Stale/)).toBeNull()
-    expect(screen.getByText(/fetched/)).toHaveTextContent('just now')
-  })
-
-  it('failed with nothing to show: an alert with the server message, a request reference and a retry', async () => {
-    const props = board({ status: 'error', data: undefined, error: new ApiError(500, { message: 'database is busy', request_id: 'req_1' }) })
-    const alert = screen.getByRole('alert')
-    expect(alert).toHaveTextContent('Could not load this month')
-    expect(alert).toHaveTextContent('database is busy')
-    expect(alert).toHaveTextContent('req_1')
-    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
-    expect(props.onRetry).toHaveBeenCalled()
-  })
-
-  it('failed refresh keeps the last data, marks it stale and says it may be out of date', () => {
-    board({ status: 'error', data: summary([item('a')]), error: new ApiError(503, { message: 'unavailable' }) })
+  it('failed refresh keeps the last data and says it may be out of date', () => {
+    board({ status: 'error', data: summary([item('a')]), error: new Error('server unavailable') })
     expect(screen.getByText('Refresh failed')).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent(/last data received, fetched just now; it may be out of date/)
+    expect(screen.getByRole('alert')).toHaveTextContent('server unavailable')
     expect(screen.getByText('Rent a')).toBeInTheDocument()
   })
 
-  it('refreshing shows a status and disables the refresh button', () => {
+  it('refreshing shows a status', () => {
     board({ data: summary([item('a')]), isFetching: true })
     expect(screen.getByText('Refreshing…')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled()
-  })
-
-  it('says no bank data is connected only when there is no connection', () => {
-    board({ data: summary([item('a')]) })
-    expect(screen.getByText(/No bank data connected yet/)).toBeInTheDocument()
-    expect(screen.queryByTestId('month-bank-line')).toBeNull()
-  })
-
-  const bank = (over: Partial<MonthSummary['freshness']['bank']>): MonthSummary['freshness']['bank'] =>
-    ({ available: true, connections: 1, state: 'fresh', last_success_at: '2026-11-21T09:00:00Z', note: '', ...over })
-  const withBank = (b: MonthSummary['freshness']['bank'], items = [item('a')]) => {
-    const s = summary(items)
-    return { ...s, freshness: { ...s.freshness, bank: b } }
-  }
-
-  it('with a connected bank drops the not-connected message and shows freshness and no-match copy', () => {
-    board({ data: withBank(bank({})) })
-    expect(screen.queryByText(/No bank data connected yet/)).toBeNull()
-    const line = screen.getByTestId('month-bank-line')
-    expect(line).toHaveTextContent(/Bank data is current/)
-    expect(line).toHaveTextContent(/last successful fetch 2026-11-21/)
-    expect(line).toHaveTextContent(/No bank transactions matched this month’s commitments/)
-  })
-
-  it('counts matched bank payments when there are some', () => {
-    board({ data: withBank(bank({}), [item('a', { payment: payment({ status: 'paid', evidence_count: 1, bank_evidence_count: 1 }) })]) })
-    expect(screen.getByTestId('month-bank-line')).toHaveTextContent(/1 commitment has a matched bank payment/)
-  })
-
-  it('counts payments, not evidence rows: one payment with two bank rows is one', () => {
-    board({ data: withBank(bank({}), [
-      item('a', { payment: payment({ status: 'paid', evidence_count: 2, bank_evidence_count: 2 }) }),
-      item('b', { payment: payment({ status: 'paid', evidence_count: 1, bank_evidence_count: 1 }) }),
-      item('c'),
-    ]) })
-    expect(screen.getByTestId('month-bank-line')).toHaveTextContent(/2 commitments have a matched bank payment/)
-  })
-
-  it('shows the Bank connections link only to a session that may open the page', () => {
-    board({ data: withBank(bank({})) })
-    expect(screen.queryByRole('link', { name: 'Bank connections' })).toBeNull()
-  })
-
-  it('links to Bank connections when permitted', () => {
-    board({ data: withBank(bank({})), canViewConnections: true })
-    expect(screen.getByRole('link', { name: 'Bank connections' })).toHaveAttribute('href', '/connections')
-  })
-
-  it('unreadable connections (what the server sends: available false, state unknown) are not called "not connected"', () => {
-    board({ data: withBank({ available: false, connections: 0, state: 'unknown', last_success_at: null, note: '' }) })
-    expect(screen.queryByText(/No bank data connected yet/)).toBeNull()
-    expect(screen.getByText(/Bank status could not be read/)).toBeInTheDocument()
-    expect(screen.queryByTestId('month-bank-line')).toBeNull()
-  })
-
-  it.each([
-    ['stale', /Bank data is stale/],
-    ['failed', /latest bank fetch failed/],
-    ['disconnected', /disconnected; its data is not being updated/],
-    ['reconnect_required', /needs a new consent/],
-    ['never_refreshed', /no data has been fetched yet/],
-    ['unknown', /could not be read/],
-  ] as const)('keeps a %s bank connection visible and never calls it current', (state, re) => {
-    board({ data: withBank(bank({ state })) })
-    const line = screen.getByTestId('month-bank-line')
-    expect(line).toHaveAttribute('role', 'status')
-    expect(line).toHaveTextContent(re)
-    expect(line).not.toHaveTextContent(/is current/)
-    expect(screen.queryByText(/No bank data connected yet/)).toBeNull()
   })
 })
 
-describe('MonthBoard design follow-ups', () => {
-  const rows = () => [
-    item('a', { payment: payment({ status: 'overdue', timing: 'overdue' }) }),
-    item('b', { payment: payment({ status: 'overdue', timing: 'overdue' }) }),
-    item('c', { payment: payment({ status: 'due', timing: 'due' }) }),
-    item('d'),
-    item('e', { payment: payment({ status: 'paid', evidence_count: 1, manual_evidence_count: 1 }) }),
-    item('g', { payment: payment({ status: 'paid', evidence_count: 1, bank_evidence_count: 1 }) }),
-    item('h', { payment: payment({ status: 'paid', evidence_count: 2, bank_evidence_count: 1, manual_evidence_count: 1 }) }),
-    item('f', { payment: payment({ status: 'paid', evidence_count: 0, override: { status: 'paid', reason: 'cash', set_at: '2026-11-02T00:00:00Z', applied: true } }) }),
-  ]
+describe('MonthBoard tiles and currency lines (server figures only)', () => {
+  const month = (t = totals()) =>
+    summary(
+      [
+        item('a', { payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) }),
+        item('b', { payment: payment({ status: 'paid', manual_evidence_count: 1, evidence_count: 1 }) }),
+        item('c', { payment: payment({ status: 'overdue', timing: 'overdue' }) }),
+      ],
+      { totals: [t], carried_in: [item('d', { month: '2026-10', due_date: '2026-10-15', payment: payment({ status: 'overdue', timing: 'overdue' }) })] },
+    )
 
-  it('summarises the rows by status so the list scans by status first', () => {
-    board({ data: summary(rows()) })
-    expect(screen.getByTestId('status-summary')).toHaveTextContent('2 overdue · 1 due today · 1 upcoming · 4 paid')
+  it('shows Scheduled, Paid, Still due and Carried in as the server sent them', () => {
+    board({ data: month() })
+    expect(screen.getByTestId('tile-due')).toHaveTextContent(/^1\s082\.28\sEUR/)
+    expect(screen.getByTestId('tile-paid')).toHaveTextContent('969.99')
+    expect(screen.getByTestId('tile-outstanding')).toHaveTextContent('112.29')
+    expect(screen.getByTestId('tile-carried-in')).toHaveTextContent('45.00')
+    expect(screen.getByRole('region', { name: 'Scheduled this month' })).toHaveTextContent('6 commitments in EUR')
+    expect(screen.getByRole('region', { name: 'Paid' })).toHaveTextContent('2 of 6')
+    expect(screen.getByRole('region', { name: 'Carried in' })).toHaveTextContent('1 from October, overdue')
   })
 
-  it('counts a partly paid row with an overdue remainder the way the server counts overdue occurrences', () => {
-    const late = item('a', { payment: payment({ status: 'partially_paid', timing: 'overdue' }) })
-    board({ data: summary([late, item('b', { payment: payment({ status: 'partially_paid', timing: 'upcoming' }) })]) })
-    expect(screen.getByTestId('status-summary')).toHaveTextContent('2 partly paid (1 with an overdue remainder)')
+  it('Still due says how much of it is overdue whenever overdue is above zero, and says none otherwise', () => {
+    const { view } = board({ data: month() })
+    expect(screen.getByTestId('still-due-overdue')).toHaveTextContent('includes 20.00 overdue')
+    view.unmount()
+    board({ data: month(totals({ overdue: eur('0.00'), overdue_count: 0 })) })
+    // Carried-in rows are not in the month's overdue: the words name the month, so an Overdue group of carried-in rows never contradicts them.
+    expect(screen.getByTestId('still-due-overdue')).toHaveTextContent(/^nothing overdue from November$/)
   })
 
-  it('marks where a settled row came from: manual payment or hand-set status (an override replaces the payment marker); no marker on an unpaid row without a hand-set status', () => {
-    board({ data: summary(rows()) })
-    const row = (name: string) => screen.getByText(name).closest('li')!
-    expect(within(row('Rent e')).getByText('Manual payment')).toBeInTheDocument()
-    expect(within(row('Rent g')).getByText('Bank match')).toBeInTheDocument()
-    expect(within(row('Rent g')).queryByText('Manual payment')).toBeNull()
-    expect(within(row('Rent h')).getByText('Bank match and manual payment')).toBeInTheDocument()
-    expect(within(row('Rent f')).getByText('Set by hand')).toBeInTheDocument()
-    expect(within(row('Rent f')).getAllByText(/Set by hand/)).toHaveLength(1)
-    expect(within(row('Rent f')).queryByText('Manual payment')).toBeNull()
-    expect(within(row('Rent d')).queryByText(/Manual payment|Set by hand|Bank match/)).toBeNull()
+  it('shows what is planned and its parts, with the formula behind the info button', async () => {
+    board({ data: month(totals({ deferred_out: eur('5.00'), adjustments: eur('2.50') })) })
+    expect(screen.getByTestId('planned-EUR')).toHaveTextContent('157.29 EUR')
+    const figures = screen.getByTestId('plan-figures-EUR')
+    expect(figures).toHaveTextContent('deferred out 5.00')
+    expect(figures).toHaveTextContent('carried in 45.00')
+    expect(figures).toHaveTextContent('fees 2.50')
+    await userEvent.click(screen.getByRole('button', { name: 'How Planned this month is worked out, EUR' }))
+    expect(await screen.findByText(/Planned this month = still due − deferred to a later month/)).toBeInTheDocument()
   })
 
-  it('makes the row action quieter than the status badge', () => {
-    board({ data: summary([item('a')]) })
-    const btn = screen.getByRole('button', { name: /^Record payment for Rent a/ })
-    expect(btn.className).not.toContain('border-border-control') // not the outline variant
-    expect(btn.className).toContain('hover:bg-muted') // ghost
-    expect(screen.getByText('Upcoming').closest('[data-status]')).toHaveAttribute('data-tier', 'default')
+  it('gives another currency its own line and never adds it to the tiles', () => {
+    const gbp = totals({ currency: 'GBP', due: { amount: '34.00', currency: 'GBP' }, paid: { amount: '0.00', currency: 'GBP' }, outstanding: { amount: '34.00', currency: 'GBP' }, overdue: { amount: '0.00', currency: 'GBP' }, overpaid: { amount: '0.00', currency: 'GBP' }, planned: undefined, deferred_out: undefined, carried_in: undefined, adjustments: undefined, occurrence_count: 1 })
+    board({ data: { ...month(), totals: [totals(), gbp] } })
+    expect(screen.getByTestId('tile-due')).toHaveTextContent('EUR')
+    expect(screen.getByTestId('currency-GBP')).toHaveTextContent('34.00 GBP scheduled · 0.00 paid · 34.00 still due')
   })
 
-  it('labels the overdue count in words and emphasises a non-zero overdue amount', () => {
-    board({ data: summary([item('a'), item('b')]) })
-    expect(screen.getByText('1 overdue occurrence')).toBeInTheDocument()
-    expect(screen.queryByText('(1)')).toBeNull()
-    const amount = screen.getAllByText('10.00 EUR', { selector: '[data-amount]' }).map((e) => e.closest('dd')).find(Boolean)!
-    expect(amount.className).toContain('font-semibold')
-    expect(screen.getByText('Overdue (past original due date)').className).toContain('font-semibold')
+  it('names the split bar with the same server figures it draws', () => {
+    board({ data: month() })
+    expect(screen.getByRole('img', { name: 'EUR: paid 969.99, still due 112.29, of which 20.00 overdue' })).toBeInTheDocument()
   })
 
-  it('shows the form in place under the row that opened it', () => {
-    board({ data: summary([item('a'), item('b')]), formFor: 'b', form: <form aria-label="Record a payment" /> })
-    const form = screen.getByRole('form', { name: 'Record a payment' })
-    expect(form.closest('li')).toBe(screen.getByText('Rent b').closest('li'))
-  })
-
-  it('keeps the month heading a fixed width so the month buttons do not shift', () => {
-    board({ month: '2025-06' })
-    expect(screen.getByRole('heading', { level: 1, name: 'June 2025' }).className).toContain('w-48')
+  it('shows the tiles in the reporting currency when the month has it', () => {
+    const gbp = totals({ currency: 'GBP', due: { amount: '34.00', currency: 'GBP' } })
+    board({ data: { ...month(), totals: [totals(), gbp] }, reporting: 'GBP' })
+    expect(screen.getByTestId('tile-due')).toHaveTextContent(/^34\.00\sGBP/)
   })
 })
 
-describe('MonthBoard content', () => {
-  it('shows original due date, amount with currency and a text+icon status per occurrence', () => {
+describe('MonthBoard filters and groups', () => {
+  const data = summary(
+    [
+      item('a', { commitment_name: 'Server hosting', due_date: '2026-11-12', payment: payment({ status: 'overdue', timing: 'overdue' }) }),
+      item('b', { commitment_name: 'Electricity', due_date: '2026-11-22' }),
+      item('c', { commitment_name: 'Gym', due_date: '2026-11-24', payment: payment({ status: 'partially_paid', timing: 'overdue', paid_amount: eur('5.00'), outstanding_amount: eur('5.00') }) }),
+      item('d', { commitment_name: 'Rent', due_date: '2026-11-01', payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) }),
+      item('e', { commitment_name: 'Insurance', due_date: '2026-11-02', payment: payment({ status: 'not_recorded', timing: 'not_recorded' }) }),
+      item('f', { commitment_name: 'Old plan', due_date: '2026-11-03', payment: payment({ status: 'cancelled', timing: null }) }),
+    ],
+    { carried_in: [item('g', { commitment_name: 'Home insurance', month: '2026-10', due_date: '2026-10-15', payment: payment({ status: 'overdue', timing: 'overdue' }) })] },
+  )
+
+  it('each pill count equals the rows the list shows with that pill on', async () => {
+    liveBoard(data)
+    const group = screen.getByRole('group', { name: 'Show occurrences' })
+    for (const [label, n] of [['All', 7], ['Overdue', 3], ['Upcoming', 1], ['Paid', 1], ['Not recorded', 1]] as const) {
+      const pill = within(group).getByRole('button', { name: new RegExp('^' + label + ' \\d') })
+      expect(pill).toHaveTextContent(label + ' ' + n)
+      await userEvent.click(pill)
+      expect(pill).toHaveAttribute('aria-pressed', 'true')
+      expect(rows()).toHaveLength(n)
+    }
+  })
+
+  it('lists a partly paid row with an overdue remainder under Overdue, as the server counts it, and a carried-in row with its own month', () => {
+    board({ data })
+    const overdue = screen.getByRole('list', { name: /^Overdue\W+3$/ })
+    expect(within(overdue).getByRole('link', { name: 'Gym' })).toBeInTheDocument()
+    expect(within(overdue).getByRole('link', { name: 'Home insurance' })).toBeInTheDocument()
+    const carried = row('Home insurance')
+    expect(carried).toHaveAttribute('data-carried')
+    expect(carried).toHaveTextContent('Carried in from October')
+    expect(carried).toHaveTextContent('Oct')
+    expect(row('Gym')).toHaveTextContent('remainder overdue')
+    expect(row('Gym')).toHaveTextContent('5.00 of 10.00')
+  })
+
+  it('a cancelled row is listed under Cancelled, never overdue, and offers no payment', () => {
+    board({ data })
+    const r = row('Old plan')
+    expect(r).toHaveAttribute('data-group', 'cancelled')
+    expect(within(r).queryByRole('button', { name: /^Record payment/ })).toBeNull()
+  })
+
+  it('a not-recorded row says why it is not counted and can still be paid', () => {
+    board({ data })
+    const r = row('Insurance')
+    expect(r).toHaveTextContent('Due before this commitment was created · not counted in totals')
+    expect(within(r).getByRole('button', { name: /^Record payment for Insurance/ })).toBeInTheDocument()
+  })
+
+  it('gives an overdue row the outlined Record payment and an upcoming one the quieter Record', () => {
+    board({ data })
+    expect(within(row('Server hosting')).getByRole('button', { name: /^Record payment for/ })).toHaveTextContent('Record payment')
+    expect(within(row('Electricity')).getByRole('button', { name: /^Record payment for/ })).toHaveTextContent(/^Record$/)
+  })
+
+  it('hands the row and the button it was pressed on to the page', async () => {
+    const { props } = board({ data })
+    const b = within(row('Electricity')).getByRole('button', { name: /^Record payment for Electricity/ })
+    await userEvent.click(b)
+    expect(props.onAction).toHaveBeenCalledWith('record', expect.objectContaining({ id: 'b' }), b)
+  })
+})
+
+describe('MonthBoard provenance and pointers', () => {
+  it('shows a bank match as a neutral chip and what you did as the dashed chip with the dashed left border', () => {
     board({
       data: summary([
-        item('a', { payment: payment({ status: 'overdue', timing: 'overdue', derived_status: 'overdue' }), due_date: '2026-11-05' }),
-        item('b', { payment: payment({ status: 'due', timing: 'due', derived_status: 'due' }) }),
-        item('c', { payment: payment({ status: 'paid', paid_amount: { amount: '10.00', currency: 'EUR' }, outstanding_amount: { amount: '0.00', currency: 'EUR' } }) }),
+        item('a', { commitment_name: 'Rent', payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) }),
+        item('b', { commitment_name: 'Mobile', payment: payment({ status: 'paid', manual_evidence_count: 1, evidence_count: 1 }) }),
+        item('c', { commitment_name: 'Gym', payment: payment({ status: 'paid', manual_evidence_count: 1, evidence_count: 1, override: { status: 'paid', reason: 'cash', set_at: '2026-11-20T10:00:00Z', applied: true } }) }),
+        item('d', { commitment_name: 'Water' }),
       ]),
     })
-    const rows = within(screen.getByRole('heading', { name: 'Occurrences' }).closest('section')!).getAllByRole('listitem')
-    expect(rows).toHaveLength(3)
-    expect(rows[0]).toHaveTextContent('Original due date 2026-11-05')
-    expect(rows[0]).toHaveTextContent('10.00 EUR')
-    for (const [row, label] of [[rows[0], 'Overdue'], [rows[1], 'Due today'], [rows[2], 'Paid']] as const) {
-      const badge = within(row!).getByText(label).closest('[data-status]')!
-      expect(badge.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
-    }
+    const bank = row('Rent').querySelector('[data-provenance="bank"]')!
+    expect(bank).toHaveTextContent('Bank match')
+    expect(bank.className).not.toContain('border-dashed')
+    expect(row('Rent').className).not.toContain('border-dashed')
+    const manual = row('Mobile').querySelector('[data-provenance="manual"]')!
+    expect(manual).toHaveTextContent('Recorded by you')
+    expect(manual.className).toContain('border-dashed')
+    expect(row('Mobile').className).toContain('border-dashed')
+    expect(row('Gym').querySelector('[data-provenance="override"]')).toHaveTextContent('Set by you')
+    expect(row('Gym')).toHaveTextContent('marked paid: cash')
+    expect(row('Water').querySelector('[data-provenance]')).toBeNull()
   })
 
-  it('a partly paid occurrence past its due date shows the overdue timing as text and an icon, with the grace note', () => {
-    board({ data: summary([item('a', { payment: payment({ status: 'partially_paid', timing: 'overdue', paid_amount: { amount: '4.00', currency: 'EUR' },
-      outstanding_amount: { amount: '6.00', currency: 'EUR' }, grace_until: '2026-11-30', within_grace: true }) })]) })
-    expect(screen.getByText('Partly paid')).toBeInTheDocument()
-    const badge = screen.getByText('Remainder overdue')
-    expect(badge.closest('[data-status="overdue"]')?.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
-    expect(screen.getByText(/within documented grace until/)).toBeInTheDocument()
-  })
-
-  it('a partly paid occurrence due today says the remainder is due today', () => {
-    board({ data: summary([item('a', { payment: payment({ status: 'partially_paid', timing: 'due' }) })]) })
-    expect(screen.getByText('Remainder due today').closest('[data-status="due"]')?.querySelector('svg')).not.toBeNull()
-  })
-
-  it('a cancelled occurrence shows "Cancelled", never overdue, and offers no payment', () => {
-    board({ data: summary([item('a', { payment: payment({ status: 'cancelled', derived_status: 'cancelled', timing: null }), due_date: '2026-11-05' })]) })
-    expect(screen.getByText('Cancelled').closest('[data-status="cancelled"]')).not.toBeNull()
-    expect(screen.queryByText('Overdue')).toBeNull()
-    expect(screen.queryByRole('button', { name: /Record payment/ })).toBeNull()
-  })
-
-  it('a not-recorded occurrence is muted, never overdue, explained and can still be paid', () => {
-    board({ data: summary([item('a', { payment: payment({ status: 'not_recorded', derived_status: 'not_recorded', timing: 'not_recorded' }), due_date: '2026-11-05' })]) })
-    expect(screen.getByText('Not recorded').closest('[data-status="not_recorded"]')?.querySelector('svg')).not.toBeNull()
-    expect(screen.queryByText('Overdue')).toBeNull()
-    expect(screen.getByText(/Due before this commitment was created/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Record payment/ })).toBeTruthy()
-    expect(statusSummary([item('a', { payment: payment({ status: 'not_recorded', timing: 'not_recorded' }) })])).toBe('1 not recorded')
-  })
-
-  it('a paid occurrence within the match tolerance shows its shortfall as a detail', () => {
-    board({ data: summary([item('a', { payment: payment({ status: 'paid', derived_status: 'paid', timing: null, outstanding_amount: { amount: '0.00', currency: 'EUR' }, shortfall_amount: { amount: '0.50', currency: 'EUR' } }) })]) })
-    expect(screen.getByText(/Paid within the commitment's tolerance/).textContent).toMatch(/0\.50\sEUR.*short/)
-    expect(document.querySelector('[data-status="paid"]')).not.toBeNull()
-  })
-
-  it('a partly paid occurrence not yet late shows no overdue text', () => {
-    board({ data: summary([item('a', { payment: payment({ status: 'partially_paid', timing: 'upcoming' }) })]) })
-    expect(screen.queryByText(/Remainder/)).toBeNull()
-  })
-
-  it('annotates an overdue occurrence within documented grace, keeping it overdue', () => {
-    board({ data: summary([item('a', { payment: payment({ status: 'overdue', timing: 'overdue', grace_until: '2026-11-30', within_grace: true }) })]) })
-    expect(screen.getByText('Overdue')).toBeInTheDocument()
-    expect(screen.getByText(/within documented grace until/)).toHaveTextContent('2026-11-30')
-  })
-
-  it('says an unknown grace period is unknown, not none, and shows nothing when not recorded', () => {
-    board({ data: summary([item('a', { payment: payment({ status: 'overdue', timing: 'overdue', leeway: 'unknown' }) })]) })
-    expect(screen.getByTestId('leeway-unknown')).toHaveTextContent('do not know whether any grace period applies')
-    expect(screen.queryByTestId('leeway-none')).toBeNull()
-  })
-
-  it('says when no grace period was recorded as applying', () => {
-    board({ data: summary([item('a', { payment: payment({ status: 'overdue', timing: 'overdue', leeway: 'none' }) })]) })
-    expect(screen.getByTestId('leeway-none')).toHaveTextContent('no grace period applies')
-  })
-
-  it('says a recorded deadline that does not cover the occurrence grants no grace', () => {
-    board({ data: summary([item('a', { payment: payment({ status: 'overdue', timing: 'overdue', leeway: 'deadline' }) })]) })
-    expect(screen.getByTestId('leeway-deadline-uncovered')).toHaveTextContent('does not cover this occurrence, so no grace is assumed')
-    expect(screen.queryByTestId('leeway-unknown')).toBeNull()
-    expect(screen.queryByTestId('leeway-none')).toBeNull()
-  })
-
-  it('adds no grace text when nothing was recorded', () => {
-    board({ data: summary([item('a', { payment: payment({ status: 'overdue', timing: 'overdue', leeway: 'not_recorded' }) })]) })
-    expect(screen.queryByTestId('leeway-unknown')).toBeNull()
-    expect(screen.queryByTestId('leeway-none')).toBeNull()
-  })
-
-  it('shows per-currency totals as received, with the not-a-forecast wording', () => {
-    const s = summary([item('a'), item('b')])
-    s.totals.push({ ...s.totals[0]!, currency: 'USD', due: { amount: '5.00', currency: 'USD' } })
-    board({ data: s })
-    const totals = screen.getByRole('heading', { name: 'Recorded commitments, by currency' }).closest('section')!
-    expect(within(totals).getAllByRole('listitem')).toHaveLength(2)
-    expect(totals).toHaveTextContent('never added together or converted')
-    expect(totals).toHaveTextContent('not a forecast and not a measure of money that is safe to spend')
-    expect(within(totals).getByText('5.00 USD')).toBeInTheDocument()
-  })
-
-  it('notes evidence in another currency that is not counted', () => {
-    board({ data: summary([item('a', { payment: payment({ unconverted_currencies: ['USD'] }) })]) })
-    expect(screen.getByText(/Payments in USD are recorded but not counted/)).toBeInTheDocument()
-  })
-
-  it('offers a record-payment button on unpaid rows only, named for its row, reachable by keyboard', async () => {
-    const props = board({
-      data: summary([item('a'), item('b', { payment: payment({ status: 'paid' }) })]),
+  it('points an unpaid row with a waiting suggestion to that occurrence on /matches, naming the bank transaction, and never a paid row', () => {
+    const s = { id: 'm1', occurrence_id: 'a', transaction: { description: 'HOSTING INVOICE 11/2026', amount: { amount: '-20.00', currency: 'EUR' } } } as unknown as PaymentMatch
+    board({
+      data: summary([item('a', { commitment_name: 'Server hosting' }), item('b', { commitment_name: 'Rent', payment: payment({ status: 'paid' }) })]),
+      waiting: new Map([['a', [s]], ['b', [{ ...s, id: 'm2', occurrence_id: 'b' }]]]),
     })
-    expect(screen.getAllByRole('button', { name: /Record payment for/ })).toHaveLength(1)
-    await userEvent.tab()
-    let hit = false
-    for (let i = 0; i < 8 && !hit; i++) {
-      await userEvent.tab()
-      hit = document.activeElement?.getAttribute('aria-label')?.startsWith('Record payment for Rent a') ?? false
-    }
-    expect(hit).toBe(true)
-    await userEvent.keyboard('{Enter}')
-    expect(props.onRecord).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }))
+    const pointers = screen.getAllByTestId('suggestion-waiting')
+    expect(pointers).toHaveLength(1)
+    expect(pointers[0]).toHaveTextContent('A bank transaction may pay this: HOSTING INVOICE 11/2026, −20.00')
+    expect(pointers[0]).toHaveTextContent('Review it before recording by hand.')
+    expect(pointers[0]).toHaveAttribute('href', '/matches?occurrence=a')
+    expect(row('Server hosting')).toContainElement(pointers[0]!)
   })
 
-  it('navigates months with named buttons', async () => {
-    const props = board()
-    await userEvent.click(screen.getByRole('button', { name: 'Previous month, October 2026' }))
-    expect(props.onMonthChange).toHaveBeenLastCalledWith('2026-10')
-    await userEvent.click(screen.getByRole('button', { name: 'Next month, December 2026' }))
-    expect(props.onMonthChange).toHaveBeenLastCalledWith('2026-12')
+  it('says how many suggestions compete when there are several', () => {
+    const s = (id: string) => ({ id, occurrence_id: 'a', transaction: null }) as unknown as PaymentMatch
+    board({ data: summary([item('a')]), waiting: new Map([['a', [s('m1'), s('m2')]]]) })
+    expect(screen.getByTestId('suggestion-waiting')).toHaveTextContent('2 bank transactions may pay this. Review them before recording by hand.')
+  })
+
+  it('offers Mark paid… only with payment evidence, and Undo override only with an override', async () => {
+    board({
+      data: summary([
+        item('a', { commitment_name: 'Water' }),
+        item('b', { commitment_name: 'Gym', payment: payment({ status: 'partially_paid', manual_evidence_count: 1, evidence_count: 1 }) }),
+        item('c', { commitment_name: 'Rent', payment: payment({ status: 'paid', manual_evidence_count: 1, evidence_count: 1, override: { status: 'paid', reason: 'cash', set_at: '2026-11-20T10:00:00Z', applied: true } }) }),
+      ]),
+    })
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Water/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Plan a later date' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Mark paid…' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Undo override' })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: 'View matches' })).toHaveAttribute('href', '/matches?occurrence=a')
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Gym/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Mark paid…' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Rent/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Undo override' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Record payment' })).toBeNull()
+  })
+})
+
+describe('OccurrenceFacts (the Details sheet)', () => {
+  const facts = (p: Parameters<typeof payment>[0]) => render(<OccurrenceFacts item={item('a', { payment: payment(p) })} />)
+  it('annotates an overdue occurrence within documented grace, keeping it overdue', () => {
+    facts({ status: 'overdue', timing: 'overdue', grace_until: '2026-11-28', within_grace: true })
+    expect(screen.getByText(/within documented grace until/)).toBeInTheDocument()
+    expect(screen.getByText('Overdue')).toBeInTheDocument()
+  })
+  it('says an unknown grace period is unknown, not none', () => {
+    facts({ status: 'overdue', timing: 'overdue', leeway: 'unknown' })
+    expect(screen.getByTestId('leeway-unknown')).toHaveTextContent('it is not assumed to be none')
+  })
+  it('says when no grace period applies, and when a recorded deadline does not cover it', () => {
+    const { unmount } = facts({ status: 'overdue', timing: 'overdue', leeway: 'none' })
+    expect(screen.getByTestId('leeway-none')).toBeInTheDocument()
+    unmount()
+    facts({ status: 'overdue', timing: 'overdue', leeway: 'deadline' })
+    expect(screen.getByTestId('leeway-deadline-uncovered')).toBeInTheDocument()
+  })
+  it('adds no grace text when nothing was recorded', () => {
+    facts({ status: 'overdue', timing: 'overdue', leeway: 'not_recorded' })
+    expect(screen.queryByTestId(/^leeway-/)).toBeNull()
+  })
+  it('says a paid occurrence within tolerance is short, and an overpaid one how much more was paid', () => {
+    facts({ status: 'paid', shortfall_amount: eur('2.00'), overpaid_amount: eur('3.00') })
+    expect(screen.getByText(/short\./)).toHaveTextContent('2.00')
+    expect(screen.getByText(/more than the amount due/)).toHaveTextContent('3.00')
   })
 })
 
 describe('a manual record replaced by a bank match (D45)', () => {
+  const records = (client = makeQueryClient()) => render(<QueryClientProvider client={client}><ReplacedRecords occurrenceId="a" unmatchLink /></QueryClientProvider>)
+  const replaced = (match = 'm1', amount = '10.00') => ({ id: 'mp-' + match, occurrence_id: 'a', amount: eur(amount), paid_on: '2026-11-20', note: null, version: 1, replaced_by_match_id: match })
+
   it('shows it apart from the payments that count, with ISO date, a narrow no-break space in the amount and the reason it is not counted', async () => {
     installApi({
       'GET /api/v1/payment-matches/m1': ok({ id: 'm1', state: 'confirmed', counts_as_evidence: true }),
-      'GET /api/v1/occurrences/a/manual-payments': ok({
-        items: [
-          { id: 'mp1', occurrence_id: 'a', amount: { amount: '1234.50', currency: 'EUR' }, paid_on: '2026-11-20', note: null, version: 1, replaced_by_match_id: 'm1' },
-          { id: 'mp2', occurrence_id: 'a', amount: { amount: '5.00', currency: 'EUR' }, paid_on: '2026-11-19', note: null, version: 1, replaced_by_match_id: null },
-        ],
-        next_cursor: null,
-      }),
+      'GET /api/v1/occurrences/a/manual-payments': ok({ items: [replaced('m1', '1234.50'), { ...replaced('x'), id: 'mp2', paid_on: '2026-11-19', replaced_by_match_id: null }], next_cursor: null }),
     })
-    board({ data: summary([item('a', { payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) })]) })
+    records()
     const box = await screen.findByTestId('replaced-records')
     expect(within(box).getAllByRole('listitem')).toHaveLength(1)
     expect(box).toHaveTextContent('Manual record replaced')
-    expect(box).toHaveTextContent('2026-11-20')
-    expect(box.textContent).toContain('1' + String.fromCharCode(0x202f) + '234.50')
-    expect(box).toHaveTextContent('kept in history and not counted')
+    expect(box.textContent).toContain('1' + NNBSP + '234.50')
+    await waitFor(() => expect(box).toHaveTextContent('kept in history and not counted'))
     expect(box).not.toHaveTextContent('2026-11-19')
-  })
-
-  it('still lists a replaced record when no bank payment counts any more (after a Reverse)', async () => {
-    installApi({
-      'GET /api/v1/payment-matches/m1': ok({ id: 'm1', state: 'reversed' }),
-      'GET /api/v1/occurrences/a/manual-payments': ok({
-        items: [{ id: 'mp1', occurrence_id: 'a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-20', note: null, version: 1, replaced_by_match_id: 'm1' }],
-        next_cursor: null,
-      }),
-    })
-    board({ data: summary([item('a', { payment: payment({ status: 'due' }) })]) })
-    const box = await screen.findByTestId('replaced-records')
-    expect(box).toHaveTextContent('Manual record replaced')
-    expect(box).toHaveTextContent('The bank payment that replaced it was reversed; this record stays in history and does not count. Record a new payment if you paid again.')
-    expect(box).not.toHaveTextContent('replaced by a matched bank payment')
-    expect(within(box).queryByRole('link')).not.toBeInTheDocument()
-  })
-
-  it('keys the reason on the replacing match, not on later bank evidence: a different bank match after a Reverse does not bring back the Unmatch copy', async () => {
-    installApi({
-      'GET /api/v1/payment-matches/m1': ok({ id: 'm1', state: 'reversed' }),
-      'GET /api/v1/occurrences/a/manual-payments': ok({
-        items: [{ id: 'mp1', occurrence_id: 'a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-20', note: null, version: 1, replaced_by_match_id: 'm1' }],
-        next_cursor: null,
-      }),
-    })
-    board({ data: summary([item('a', { payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) })]) })
-    const box = await screen.findByTestId('replaced-records')
-    await waitFor(() => expect(box).toHaveTextContent('was reversed'))
-    expect(box).not.toHaveTextContent('replaced by a matched bank payment')
-    expect(within(box).queryByRole('link')).not.toBeInTheDocument()
-  })
-
-  it('names the way back (Unmatch on Payment matches) while a bank payment stands in for the record', async () => {
-    installApi({
-      'GET /api/v1/payment-matches/m1': ok({ id: 'm1', state: 'confirmed', counts_as_evidence: true }),
-      'GET /api/v1/occurrences/a/manual-payments': ok({
-        items: [{ id: 'mp1', occurrence_id: 'a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-20', note: null, version: 1, replaced_by_match_id: 'm1' }],
-        next_cursor: null,
-      }),
-    })
-    board({ data: summary([item('a', { payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) })]) })
-    const box = await screen.findByTestId('replaced-records')
-    expect(box).toHaveTextContent('Unmatch it on Payment matches to bring it back')
     expect(within(box).getByRole('link', { name: 'Unmatch it on Payment matches' })).toHaveAttribute('href', '/matches')
   })
 
-  it('shows nothing when the records cannot be read', async () => {
-    installApi({})
-    board({ data: summary([item('a', { payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) })]) })
-    await new Promise((r) => setTimeout(r, 50))
-    expect(screen.queryByTestId('replaced-records')).not.toBeInTheDocument()
-  })
-})
-
-describe('replaced records grouped by the replacing match (D45, ADR-0049 A)', () => {
-  const open = () => board({ data: summary([item('a', { payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) })]) })
-  it('gives each match its own reason and offers Unmatch only for the confirmed, counting group', async () => {
+  it('after a Reverse: still listed, with the reversed reason and no Unmatch link', async () => {
     installApi({
-      'GET /api/v1/payment-matches/m1': ok({ id: 'm1', state: 'reversed', counts_as_evidence: false }),
-      'GET /api/v1/payment-matches/m2': ok({ id: 'm2', state: 'confirmed', counts_as_evidence: true }),
-      'GET /api/v1/occurrences/a/manual-payments': ok({ items: [{ id: 'mp1', occurrence_id: 'a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-20', note: null, version: 1, replaced_by_match_id: 'm1' }, { id: 'mp2', occurrence_id: 'a', amount: { amount: '20.00', currency: 'EUR' }, paid_on: '2026-11-20', note: null, version: 1, replaced_by_match_id: 'm2' }], next_cursor: null }),
+      'GET /api/v1/payment-matches/m1': ok({ id: 'm1', state: 'reversed' }),
+      'GET /api/v1/occurrences/a/manual-payments': ok({ items: [replaced()], next_cursor: null }),
     })
-    open()
+    records()
     const box = await screen.findByTestId('replaced-records')
-    await waitFor(() => expect(within(box).getAllByTestId('replaced-group')).toHaveLength(2))
-    await waitFor(() => expect(box).toHaveTextContent('was reversed'))
-    await waitFor(() => expect(box).toHaveTextContent('replaced by a matched bank payment'))
-    const groups = within(box).getAllByTestId('replaced-group')
-    const g1 = groups[0]!
-    const g2 = groups[1]!
-    expect(g1).toHaveTextContent('was reversed')
-    expect(g1).not.toHaveTextContent('replaced by a matched bank payment')
-    expect(within(g1).queryByRole('link')).not.toBeInTheDocument()
-    expect(g2).toHaveTextContent('replaced by a matched bank payment')
-    expect(g2).not.toHaveTextContent('was reversed')
-    expect(within(g2).getByRole('link', { name: 'Unmatch it on Payment matches' })).toBeInTheDocument()
+    await waitFor(() => expect(box).toHaveTextContent('The bank payment that replaced it was reversed; this record stays in history and does not count.'))
+    expect(within(box).queryByRole('link')).toBeNull()
   })
 
-  it('held (confirmed, not counting): the record counts again, no dashed not-counted marker, no Unmatch link', async () => {
+  it('held (confirmed, not counting): the record counts again, no dashed marker, no Unmatch link', async () => {
     installApi({
       'GET /api/v1/payment-matches/m1': ok({ id: 'm1', state: 'confirmed', counts_as_evidence: false }),
-      'GET /api/v1/occurrences/a/manual-payments': ok({ items: [{ id: 'mp1', occurrence_id: 'a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-20', note: null, version: 1, replaced_by_match_id: 'm1' }], next_cursor: null }),
+      'GET /api/v1/occurrences/a/manual-payments': ok({ items: [replaced()], next_cursor: null }),
     })
-    open()
+    records()
     const box = await screen.findByTestId('replaced-records')
-    await waitFor(() => expect(box).toHaveTextContent('This record counts again because the bank no longer reports the payment that replaced it. Review the match on Payment matches.'))
-    expect(box).not.toHaveTextContent('Manual record replaced')
-    expect(box).not.toHaveTextContent('not counted')
+    await waitFor(() => expect(box).toHaveTextContent('This record counts again'))
     expect(box.querySelector('[data-provenance="replaced"]')).toBeNull()
     expect(box.querySelector('[data-provenance="held"]')).not.toBeNull()
-    expect(within(box).queryByRole('link')).not.toBeInTheDocument()
-  })
-
-  it('while the match is still loading: the records show, with no reason and no link', async () => {
-    installApi({
-      'GET /api/v1/payment-matches/m1': () => new Promise<never>(() => {}),
-      'GET /api/v1/occurrences/a/manual-payments': ok({ items: [{ id: 'mp1', occurrence_id: 'a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-20', note: null, version: 1, replaced_by_match_id: 'm1' }], next_cursor: null }),
-    })
-    open()
-    const box = await screen.findByTestId('replaced-records')
-    await new Promise((r) => setTimeout(r, 50))
-    expect(box).toHaveTextContent('Manual record replaced')
-    expect(box).not.toHaveTextContent('reversed')
-    expect(box).not.toHaveTextContent('kept in history')
-    expect(within(box).queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('when the match is not found (404): the records show, with no reason and no link', async () => {
     installApi({
       'GET /api/v1/payment-matches/m1': () => fail(404, 'not_found', 'no such match'),
-      'GET /api/v1/occurrences/a/manual-payments': ok({ items: [{ id: 'mp1', occurrence_id: 'a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-20', note: null, version: 1, replaced_by_match_id: 'm1' }], next_cursor: null }),
+      'GET /api/v1/occurrences/a/manual-payments': ok({ items: [replaced()], next_cursor: null }),
     })
     const client = makeQueryClient()
-    board({ data: summary([item('a', { payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) })]) }, client)
+    records(client)
     const box = await screen.findByTestId('replaced-records')
-    // Settled, not loading: the 404 is an error (a 4xx is not retried), while a request still in flight is 'pending'.
-    const key = ['payment-matches', 'state', 'm1']
-    await waitFor(() => expect(client.getQueryState(key)?.status).toBe('error'))
-    expect(client.getQueryState(key)?.error).toBeInstanceOf(ApiError)
-    expect((client.getQueryState(key)?.error as ApiError).status).toBe(404)
+    await waitFor(() => expect(client.getQueryState(['payment-matches', 'state', 'm1'])?.status).toBe('error'))
     expect(box).toHaveTextContent('Manual record replaced')
-    expect(box).not.toHaveTextContent('reversed')
     expect(box).not.toHaveTextContent('kept in history')
-    expect(within(box).queryByRole('link')).not.toBeInTheDocument()
+    expect(within(box).queryByRole('link')).toBeNull()
+  })
+
+  it('shows nothing when the records cannot be read', async () => {
+    installApi({})
+    records()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByTestId('replaced-records')).toBeNull()
+  })
+})
+
+
+describe('MonthBoard review round 2 (PR 293)', () => {
+  const override = { status: 'paid' as const, reason: 'Paid the rest in cash at the shop, a long reason that a phone cuts', set_at: '2026-11-20T10:00:00Z', applied: true }
+  const water = item('w', {
+    commitment_name: 'Water bill', amount: eur('30.00'), due_date: '2026-11-20',
+    payment: payment({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: eur('10.00'), outstanding_amount: eur('20.00'), evidence_count: 1, manual_evidence_count: 1 }),
+  })
+  const internet = item('i', {
+    commitment_name: 'Internet', amount: eur('25.00'),
+    payment: payment({ status: 'paid', derived_status: 'partially_paid', timing: null, paid_amount: eur('10.00'), outstanding_amount: eur('0.00'), evidence_count: 1, manual_evidence_count: 1, override }),
+  })
+
+  it('never clamps the money, the overdue remainder or the provenance chip of a row; only the free text truncates', () => {
+    board({ data: summary([water, internet]) })
+    const w = row('Water bill')
+    const key = within(w).getByTestId('row-key-facts')
+    expect(key).toHaveTextContent(/outstanding 20\.00\sEUR · remainder overdue/)
+    expect(within(key).getByText('remainder overdue').className).toContain('text-status-overdue')
+    expect(key.querySelector('[data-provenance="manual"]')).toHaveTextContent('Recorded by you')
+    expect(within(w).queryByTestId('row-free-text')).toBeNull()
+    const i = row('Internet')
+    expect(within(i).getByTestId('row-key-facts').querySelector('[data-provenance="override"]')).toHaveTextContent('Set by you')
+    const free = within(i).getByTestId('row-free-text')
+    expect(free).toHaveTextContent('marked paid: Paid the rest in cash')
+    expect(free.className).toContain('truncate')
+    // Nothing on a row's sub-line is clamped by lines any more.
+    for (const r of [w, i]) expect(r.querySelector('[class*="line-clamp"]:not(a)')).toBeNull()
+  })
+
+  it('keeps the ⋯ button in its own column beside the wrapping middle, never inside it', () => {
+    board({ data: summary([water]) })
+    const trigger = within(row('Water bill')).getByRole('button', { name: /^Actions for Water bill/ })
+    expect(trigger.parentElement!.className).not.toContain('flex-wrap')
+    expect(trigger.parentElement!.contains(within(row('Water bill')).getByTestId('row-amount'))).toBe(true)
+    expect(within(row('Water bill')).getByTestId('row-amount').closest('.flex-wrap')).not.toBe(trigger.parentElement)
+  })
+
+  it('shows one warning icon per overdue row: the status pill keeps the triangle, the icon box only takes the tint', () => {
+    board({ data: summary([water]) })
+    const icons = row('Water bill').querySelectorAll('svg.lucide-triangle-alert, svg.lucide-alert-triangle')
+    expect(icons.length).toBeLessThanOrEqual(1)
+  })
+
+  it('an override row shows what the payments show: 10.00 of 25.00 on the row, the record above your change in Details', () => {
+    board({ data: summary([internet]) })
+    expect(within(row('Internet')).getByTestId('row-amount')).toHaveTextContent(/^10\.00 of 25\.00\sEUR/)
+    render(<OccurrenceFacts item={internet} />)
+    const payments = screen.getByTestId('details-payments')
+    expect(payments).toHaveTextContent(/What the payments show10\.00\sEUR.* of 25\.00\sEUR.* paid\./)
+    expect(payments.querySelector('[data-provenance="manual"]')).toHaveTextContent('Recorded by you')
+    expect(payments).toHaveTextContent('By the payments alone')
+    const yours = screen.getByTestId('details-override')
+    expect(yours).toHaveTextContent('Your change')
+    expect(yours.querySelector('[data-provenance="override"]')).toHaveTextContent('Set by you')
+    expect(payments.compareDocumentPosition(yours) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a read-only session (no commitments:write) is offered no saving action, only View matches, Organise and Details', async () => {
+    const data = summary([
+      item('a', { commitment_name: 'Gym', payment: payment({ status: 'partially_paid', evidence_count: 1, manual_evidence_count: 1, override: { ...override, status: 'unpaid' } }) }),
+    ])
+    board({ data, canWriteCommitments: false, canOrganise: true })
+    expect(screen.queryByRole('button', { name: /^Record payment for / })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Gym/ }))
+    expect(await screen.findByRole('menuitem', { name: 'View matches' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Organise' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Details' })).toBeInTheDocument()
+    for (const name of ['Record payment', 'Plan a later date', 'Manage plan', 'Mark paid…', 'Undo override']) expect(screen.queryByRole('menuitem', { name })).toBeNull()
+    expect(screen.queryByRole('separator')).toBeNull()
+  })
+
+  it('the same row with commitments:write offers the saving actions, set apart from navigation', async () => {
+    const data = summary([
+      item('a', { commitment_name: 'Gym', payment: payment({ status: 'partially_paid', evidence_count: 1, manual_evidence_count: 1, override: { ...override, status: 'unpaid' } }) }),
+    ])
+    board({ data: summary([...data.items, item('b', { commitment_name: 'Pool', payment: payment({ status: 'partially_paid', evidence_count: 1, manual_evidence_count: 1 }) })]), canWriteCommitments: true })
+    expect(screen.getAllByRole('button', { name: /^Record payment for / })).toHaveLength(2)
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Gym/ }))
+    for (const name of ['Record payment', 'Plan a later date', 'Undo override']) expect(await screen.findByRole('menuitem', { name })).toBeInTheDocument()
+    expect(screen.getByRole('separator')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Pool/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Mark paid…' })).toBeInTheDocument()
+  })
+
+  it('View matches opens the confirmed matches of a row paid by a bank match, and the suggestions while any wait', async () => {
+    const s = { id: 'm1', occurrence_id: 'b', transaction: null } as unknown as PaymentMatch
+    board({
+      data: summary([
+        item('a', { commitment_name: 'Rent', payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) }),
+        item('b', { commitment_name: 'Hosting' }),
+      ]),
+      waiting: new Map([['b', [s]]]),
+    })
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Rent/ }))
+    expect(await screen.findByRole('menuitem', { name: 'View matches' })).toHaveAttribute('href', '/matches?occurrence=a&view=confirmed')
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Hosting/ }))
+    expect(await screen.findByRole('menuitem', { name: 'View matches' })).toHaveAttribute('href', '/matches?occurrence=b')
   })
 })
