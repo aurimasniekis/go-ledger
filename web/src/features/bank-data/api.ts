@@ -25,27 +25,38 @@ export function useBalanceHistory(id: string) {
   return usePagedList<BalanceSnapshot>([...bankDataKey, 'balances', id], `${accountsPath}/${encodeURIComponent(id)}/balances`)
 }
 
-/** The server's query parameters for the address filters. match_state is sent only when the caller may use it (without commitments:read it is refused). */
-export function txParams(s: TxSearch, canFilterMatch: boolean): Record<string, string | string[] | undefined> {
+/**
+ * What this session may filter by: the match state needs commitments:read, the text search banking:read and the category
+ * filter organisation:read. The server refuses a filter sent without its grant (403), and a filter from the address
+ * (a shared link, an older bookmark) must not turn the whole list into that refusal, so it is left out instead.
+ */
+export interface TxGrants {
+  match: boolean
+  search: boolean
+  category: boolean
+}
+
+/** The server's query parameters for the address filters; a filter the session may not use is never sent (TxGrants). */
+export function txParams(s: TxSearch, can: TxGrants): Record<string, string | string[] | undefined> {
   return {
     account_id: s.account,
     'date[gte]': s.from,
     'date[lte]': s.to,
     status: s.status,
     reported: s.reported === 'yes' ? 'true' : s.reported === 'no' ? 'false' : undefined,
-    match_state: canFilterMatch ? s.match : undefined,
+    match_state: can.match ? s.match : undefined,
     direction: s.direction,
     // The transfer, category and text filters (ADR-0099).
     transfer: s.transfer,
-    category_id: s.category,
-    q: s.q,
+    category_id: can.category ? s.category : undefined,
+    q: can.search ? s.q : undefined,
     order: s.order,
   }
 }
 
-/** `ready` waits for the grants: a match filter is sent only to a session that may use it, and the first request already carries it. */
-export function useTransactions(s: TxSearch, canFilterMatch: boolean, ready = true) {
-  return usePagedList<BankTransaction>([...bankDataKey, 'transactions'], '/api/v1/transactions', txParams(s, canFilterMatch), { enabled: ready })
+/** `ready` waits for the grants: a filter is sent only to a session that may use it, and the first request already carries it. */
+export function useTransactions(s: TxSearch, can: TxGrants, ready = true) {
+  return usePagedList<BankTransaction>([...bankDataKey, 'transactions'], '/api/v1/transactions', txParams(s, can), { enabled: ready })
 }
 
 /** One transaction, read again from the server; `placeholder` (the list's copy) is shown meanwhile. */

@@ -169,6 +169,17 @@ describe('filters', () => {
     expect([...select.querySelectorAll('optgroup')].map((g) => g.label)).toEqual(['Day-to-day', 'Savings'])
   })
 
+it('never sends a text or category filter from the address without its grant (the server would refuse the whole list)', async () => {
+    start('/transactions?q=hosting&category=01JD3Y4C8V9M2Q7W5R6T0XZC01&match=suggested', { 'GET /api/v1/transactions': txRoute(three()), 'GET /api/v1/transactions/counts': ok({ total: 3, pending: 1, suggested: 1, unmatched: 1, matches_redacted: true, own_transfer: 0, possible_own_transfer: 0 }) }, ['connections:read'])
+    await table()
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/transactions/counts')).toBe(true))
+    for (const c of calls.filter((c) => c.path === '/api/v1/transactions' || c.path === '/api/v1/transactions/counts')) {
+      expect(c.query.get('q'), c.path).toBeNull()
+      expect(c.query.get('category_id'), c.path).toBeNull()
+      expect(c.query.get('match_state'), c.path).toBeNull()
+    }
+  })
+
   it('offers the search with banking:read and the category filter with organisation:read, and not without them', async () => {
     start('/transactions', { 'GET /api/v1/transactions': txRoute(three()), 'GET /api/v1/categories': ok({ items: [], next_cursor: null }) }, ['connections:read', 'commitments:read'])
     await table()
@@ -294,6 +305,85 @@ describe('transfer mark', () => {
     expect(put.headers['If-Match']).toBe('"3"')
   })
 
+it('Undo goes back to the previous mark with the version the save made (PUT with If-Match)', async () => {
+    const user = userEvent.setup()
+    let current = marked('own_transfer', 3)
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/t1': ok(tx('t1')),
+      'GET /api/v1/transactions/t1/transfer-mark': () => ok(current),
+      'PUT /api/v1/transactions/t1/transfer-mark': (r) => {
+        current = marked((r.body as { mark: 'own_transfer' | 'not_own_transfer' }).mark, current.version + 1)
+        return ok(current)
+      },
+      'GET /api/v1/cash-flow': ok({}),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    await user.click(await within(panel).findByRole('button', { name: 'Not a transfer' }, T))
+    const toast = await screen.findByText('Marked as not a transfer', { selector: '[data-toast] *' }, T)
+    await user.click(within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2))
+    const [first, undo] = calls.filter((c) => c.method === 'PUT')
+    expect(first!.body).toEqual({ mark: 'not_own_transfer', version: 3 })
+    expect(undo!.body).toEqual({ mark: 'own_transfer', version: 4 })
+    expect(undo!.headers['If-Match']).toBe('"4"')
+    await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Own transfer (set by you)'))
+  })
+
+  it('a failed Undo after the mark changed elsewhere (409) reads the mark again, says nothing was undone and never resends the old version', async () => {
+    const user = userEvent.setup()
+    let current: ReturnType<typeof marked> | null = null
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/t1': ok(tx('t1')),
+      'GET /api/v1/transactions/t1/transfer-mark': () => (current ? ok(current) : fail(404, 'not_found', 'no mark')),
+      'PUT /api/v1/transactions/t1/transfer-mark': () => {
+        current = marked('own_transfer', 1)
+        return ok(current)
+      },
+      'DELETE /api/v1/transactions/t1/transfer-mark': () => {
+        // Someone else changed it meanwhile: the server holds version 2 now.
+        current = marked('not_own_transfer', 2)
+        return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 2 } })
+      },
+      'GET /api/v1/cash-flow': ok({}),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    await user.click(await within(panel).findByRole('button', { name: 'Mark as own transfer' }, T))
+    const toast = await screen.findByText('Marked as own transfer', { selector: '[data-toast] *' }, T)
+    const markReads = calls.filter((c) => c.method === 'GET' && c.path.endsWith('/transfer-mark')).length
+    await user.click(within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ }))
+    expect(await screen.findByText('Could not undo', { selector: '[data-toast] *' }, T)).toBeInTheDocument()
+    expect(screen.getByText(/changed elsewhere; showing the latest\. Nothing was undone\./)).toBeInTheDocument()
+    // The latest mark was read again and is what the panel shows.
+    await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path.endsWith('/transfer-mark')).length).toBeGreaterThan(markReads))
+    await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Not a transfer (set by you)'))
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1)
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1)
+  })
+
+  it('offers "Not a transfer" only for a possible pair or a mark to reverse', async () => {
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1'), tx('t2', { possible_own_transfer: true })]),
+      'GET /api/v1/transactions/t1': ok(tx('t1', { transfer_mark: null, possible_own_transfer: false })),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    expect(await within(panel).findByRole('button', { name: 'Mark as own transfer' }, T)).toBeInTheDocument()
+    expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Not marked')
+    expect(within(panel).queryByRole('button', { name: 'Not a transfer' })).toBeNull()
+  })
+
+  it('offers "Not a transfer" beside the mark for a possible pair', async () => {
+    start('/transactions/t2', {
+      'GET /api/v1/transactions': txRoute([tx('t2', { transfer_mark: null, possible_own_transfer: true })]),
+      'GET /api/v1/transactions/t2': ok(tx('t2', { transfer_mark: null, possible_own_transfer: true })),
+      'GET /api/v1/organisation/transaction/t2': ok({ object_type: 'transaction', object_id: 't2', category: null, labels: [], removed_labels: [], buckets: [] }),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    expect(await within(panel).findByRole('button', { name: 'Not a transfer' }, T)).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Mark as own transfer' })).toBeInTheDocument()
+  })
+
   it('is disabled offline but not when the bank data is stale; a pending transaction cannot be marked', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     start('/transactions/t1', {
@@ -320,6 +410,33 @@ describe('transfer mark', () => {
     const panel = await screen.findByTestId('transaction-panel', {}, T)
     expect(await within(panel).findByText('Only a booked transaction can be marked.', {}, T)).toBeInTheDocument()
     expect(within(panel).queryByRole('button', { name: 'Mark as own transfer' })).toBeNull()
+  })
+})
+
+describe('category in the panel', () => {
+  it('a category set in the Organise sheet reads the list (its Category column, filter and counts) and the transaction again', async () => {
+    const user = userEvent.setup()
+    const soft = { id: '01JD3Y4C8V9M2Q7W5R6T0XZC01', kind: 'category', name: 'Software', parent_id: null, archived: false, archived_at: null, version: 1, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/counts': ok({ total: 1, pending: 0, suggested: 0, unmatched: 1, matches_redacted: false, own_transfer: 0, possible_own_transfer: 0 }),
+      'GET /api/v1/transactions/t1': ok(tx('t1')),
+      'GET /api/v1/transactions/t1/transfer-mark': fail(404, 'not_found', 'no mark'),
+      'GET /api/v1/categories': ok({ items: [soft], next_cursor: null }),
+      'GET /api/v1/labels': ok({ items: [], next_cursor: null }),
+      'PUT /api/v1/organisation/transaction/t1/category': ok({ object_type: 'transaction', object_id: 't1', category: { category: soft, origin: 'user', source: null, by: { kind: 'user', user_id: 'u', via: 'session' }, at: '2026-11-21T10:00:00Z', inherited: false }, labels: [], removed_labels: [], buckets: [] }),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    await user.click(await within(panel).findByRole('button', { name: /Change the category of/ }, T))
+    const sheet = await screen.findByRole('dialog', { name: 'Organise' }, T)
+    await user.selectOptions(await within(sheet).findByLabelText(/Category for/, {}, T), soft.id)
+    const lists = list().length
+    const counts = calls.filter((c) => c.path === '/api/v1/transactions/counts').length
+    const reads = calls.filter((c) => c.path === '/api/v1/transactions/t1').length
+    await user.click(within(sheet).getByRole('button', { name: 'Set category' }))
+    await waitFor(() => expect(list().length).toBeGreaterThan(lists))
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/transactions/counts').length).toBeGreaterThan(counts))
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/transactions/t1').length).toBeGreaterThan(reads))
   })
 })
 

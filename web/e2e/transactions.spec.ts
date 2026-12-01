@@ -183,6 +183,8 @@ async function axe(page: Page, label: string) {
 }
 const shot = async (page: Page, name: string, fullPage = false) => {
   const dir = process.env.TX_SHOTS_DIR
+  // Let colour transitions settle (the theme class lands after the first paint).
+  if (dir) await page.waitForTimeout(300)
   if (dir) await page.screenshot({ path: dir + '/' + name + '.png', fullPage })
 }
 const table = (page: Page) => page.getByRole('table', { name: /Bank transactions/ })
@@ -315,7 +317,6 @@ test.describe('desktop', () => {
     // The list (and with it the pill counts) was read again after the server confirmed.
     expect(requests.length).toBeGreaterThan(before)
     expect(writes[0]).toMatchObject({ method: 'PUT', body: { mark: 'own_transfer' } })
-    await shot(page, 'transactions-1440-light-toast')
     await toast.getByRole('button', { name: /Undo/ }).click()
     await expect(mark).not.toContainText('Own transfer')
     await expect(mark.getByRole('button', { name: 'Mark as own transfer' })).toBeEnabled()
@@ -426,6 +427,122 @@ test.describe('phone', () => {
   })
 })
 
+// Design review round 1 (PR #302): the payee keeps its room beside the open panel, the payment match is in view at
+// 1440x900 with the stale banner shown, and the Toast never covers the panel's change it confirms.
+for (const vp of [{ width: 1024, height: 768 }, { width: 1280, height: 800 }, { width: 1440, height: 900 }]) {
+  test.describe('transactions at ' + vp.width + ' with the panel open', () => {
+    test.use({ viewport: vp })
+    test('the Payee and bank text column is 200 px or wider and shows the payee', async ({ page }) => {
+      await stub(page)
+      await page.goto('/transactions/t02')
+      await expect(panel(page).getByRole('heading', { level: 2, name: 'Hosting Provider Ltd' })).toBeVisible()
+      const head = table(page).getByRole('columnheader', { name: 'Payee and bank text' })
+      const w = (await head.boundingBox())!.width
+      expect(w, 'payee column at ' + vp.width).toBeGreaterThanOrEqual(200)
+      // The header stays on one line and the payee's name is readable, not an ellipsis.
+      expect((await head.boundingBox())!.height).toBeLessThan(48)
+      await expect(row(page, 't02').getByRole('link', { name: 'Hosting Provider Ltd' })).toBeVisible()
+      // Below 40rem of list the matching chip leads the payee's second line; otherwise it has its column.
+      await expect(row(page, 't02')).toContainText('Review: Server hosting?')
+      for (const theme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: theme })
+        await shot(page, 'transactions-' + vp.width + '-' + theme)
+      }
+    })
+  })
+}
+
+test.describe('the DetailPanel at 1440x900', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('with the stale banner shown, the Payment match heading, the commitment, the hint line and Confirm are in view', async ({ page }) => {
+    await stub(page)
+    await page.goto('/transactions/t02')
+    await expect(page.getByTestId('freshness-summary')).toBeVisible()
+    const p = panel(page)
+    const block = p.getByTestId('match-block')
+    await expect(block).toContainText('Server hosting · due 2026-11-12')
+    const bottom = async (l: ReturnType<typeof page.locator>) => { const b = (await l.boundingBox())!; return b.y + b.height }
+    expect(await bottom(p.getByRole('heading', { name: 'Payment match' }))).toBeLessThanOrEqual(900)
+    expect(await bottom(block.getByText('Server hosting · due'))).toBeLessThanOrEqual(900)
+    expect(await bottom(block.getByText(/hint, never proof/))).toBeLessThanOrEqual(900)
+    expect(await bottom(block.getByRole('button', { name: 'Confirm' }))).toBeLessThanOrEqual(900)
+    // The stale banner is one line here; what it means is one click away.
+    const banner = page.getByTestId('freshness-summary')
+    expect((await banner.boundingBox())!.height).toBeLessThanOrEqual(46)
+    await banner.getByRole('button', { name: /^Details/ }).click()
+    await expect(banner).toContainText('may be out of date')
+    // Your changes: one line per row, the action on the label's line.
+    for (const term of ['Category', 'Merchant', 'Own transfer']) {
+      const dt = p.locator('dt', { hasText: term }).first()
+      const h = (await dt.locator('..').boundingBox())!.height
+      expect(h, term + ' row height').toBeLessThanOrEqual(40)
+    }
+    // Without merchants:write it says it shows the merchant; with it, "Set merchant".
+    await expect(p.getByRole('button', { name: /^Show merchant/ })).toBeVisible()
+  })
+
+  test('the Toast sits beside the panel, never over it; the count stays put when Clear appears; the payee link replaces the entry', async ({ page }) => {
+    await stub(page, { markDelay: 200 })
+    await page.goto('/transactions/t05')
+    const summary = page.getByTestId('tx-summary')
+    const y0 = (await summary.boundingBox())!.y
+    await panel(page).getByTestId('transfer-mark').getByRole('button', { name: 'Mark as own transfer' }).click()
+    const toast = page.locator('[data-toast]').filter({ hasText: 'Marked as own transfer' })
+    await expect(toast).toBeVisible()
+    const t = (await toast.boundingBox())!
+    const a = (await page.getByRole('complementary', { name: 'Transaction details' }).boundingBox())!
+    expect(t.x + t.width, 'the Toast ends left of the panel').toBeLessThanOrEqual(a.x)
+    await shot(page, 'transactions-1440-light-toast')
+    await toast.getByRole('button', { name: 'Dismiss notification' }).click()
+    await page.getByRole('combobox', { name: 'Direction' }).selectOption('out')
+    await expect(page.getByRole('button', { name: 'Clear', exact: true })).toBeVisible()
+    expect((await summary.boundingBox())!.y).toBe(y0)
+    const before = await page.evaluate(() => history.length)
+    await row(page, 't07').getByRole('link').click()
+    await expect(page).toHaveURL(/\/transactions\/t07\?/)
+    expect(await page.evaluate(() => history.length)).toBe(before)
+  })
+
+  test('the amount order says what it does: high to low, per currency', async ({ page }) => {
+    await stub(page)
+    await page.goto('/transactions?order=amount_desc')
+    await expect(page.getByTestId('tx-summary')).toHaveText('14 of 14 · amount high to low (money in first), per currency')
+    await expect(page.getByTestId('tx-summary')).not.toContainText('largest')
+  })
+})
+
+test.describe('phone round 1 fixes', () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+  test('the Toast on the transaction page is at the top, off Your changes; the stale banner is at most two lines', async ({ page }) => {
+    await stub(page, { markDelay: 200 })
+    await page.goto('/transactions')
+    expect((await page.getByTestId('freshness-summary').boundingBox())!.height).toBeLessThanOrEqual(60)
+    await page.goto('/transactions/t05')
+    const mine = page.getByRole('region', { name: 'Your changes' })
+    await mine.scrollIntoViewIfNeeded()
+    await mine.getByRole('button', { name: 'Mark as own transfer' }).click()
+    const toast = page.locator('[data-toast]').filter({ hasText: 'Marked as own transfer' })
+    await expect(toast).toBeVisible()
+    const t = (await toast.boundingBox())!
+    const m = (await mine.getByTestId('transfer-mark').boundingBox())!
+    expect(t.y + t.height <= m.y || t.y >= m.y + m.height, 'the Toast does not cover the Own transfer row').toBe(true)
+    await shot(page, 'transactions-390-light-toast')
+  })
+})
+
+test.describe('transactions at 320 (chip)', () => {
+  test.use({ viewport: { width: 320, height: 640 } })
+  test('the feed chip wraps the commitment name instead of cutting it', async ({ page }) => {
+    await stub(page)
+    await page.goto('/transactions')
+    const link = page.getByTestId('tx-feed').getByRole('link', { name: /Hosting Provider Ltd/ })
+    const chip = link.getByText('Review: Server hosting?')
+    await expect(chip).toBeVisible()
+    expect(await chip.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+  })
+})
+
 const sizes = [
   { name: '320 CSS px wide', viewport: { width: 320, height: 640 }, textScale: false },
   { name: '200% page zoom (640 CSS px)', viewport: { width: 640, height: 360 }, textScale: false },
@@ -443,7 +560,12 @@ for (const s of sizes) {
       await expect(page.locator('[data-transaction-id="t02"]').first()).toBeVisible()
       await noOverflow(page)
       await axe(page, 'transactions at ' + s.name)
-      if (s.name === '320 CSS px wide') await shot(page, 'transactions-320-light', true)
+      if (s.name === '320 CSS px wide') {
+        await shot(page, 'transactions-320-light', true)
+        await page.emulateMedia({ colorScheme: 'dark' })
+        await shot(page, 'transactions-320-dark', true)
+        await page.emulateMedia({ colorScheme: 'light' })
+      }
       await page.goto('/transactions/t02')
       if (s.textScale) await page.addStyleTag({ content: 'html { font-size: 200% }' })
       await expect(page.getByTestId('transaction-panel')).toBeVisible()

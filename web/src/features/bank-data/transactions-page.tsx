@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
@@ -14,13 +14,14 @@ import { Sheet, SheetContent } from '@/components/sheet'
 import { EmptyState } from '@/components/state-panels'
 import { QueryState } from '@/components/query-state'
 import { StatusBadge } from '@/components/status-badge'
+import { useToastPlacement } from '@/components/toast'
 import { apiFetch } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { isIsoDate } from '@/lib/format'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
 import { useAllDefinitions } from '@/features/organisation/api'
-import { bankDataKey, txParams, useBankAccounts, useTransactions } from './api'
+import { bankDataKey, txParams, useBankAccounts, useTransactions, type TxGrants } from './api'
 import { accountTitle } from './accounts-page'
 import { purposeOf } from './accounts-model'
 import { FreshnessBadge } from './freshness'
@@ -31,17 +32,11 @@ import type { BankAccountEntry, BankTransaction, TransactionCounts, TxSearch } f
 
 export { TEXT_HIDDEN, MATCH_HIDDEN, bookingLabel, matchStateLabel } from './transaction-panel'
 
-/** What the screen may offer this person: the text search needs banking:read, the category filter organisation:read. */
-interface TxCan {
-  search: boolean
-  category: boolean
-}
-
 /** GET /transactions/counts (ADR-0099), with the account, dates, direction, category and text applied, never the pill's own filter. */
-function useCounts(s: TxSearch, canMatch: boolean, enabled: boolean) {
+function useCounts(s: TxSearch, can: TxGrants, enabled: boolean) {
   const rest = withoutPill(s)
   delete rest.order
-  const params = txParams(rest, canMatch)
+  const params = txParams(rest, can)
   return useQuery({
     queryKey: [...bankDataKey, 'transactions', 'counts', params],
     enabled,
@@ -53,13 +48,19 @@ function useCounts(s: TxSearch, canMatch: boolean, enabled: boolean) {
   })
 }
 
-/** Accounts in scope that are not fresh, named in one line, so a stale list is never mistaken for a current one. */
+/**
+ * Accounts in scope that are not fresh, named on one line, so a stale list is never mistaken for a current one. What it
+ * means is behind "Details", so the banner stays one line on a laptop and two on a phone.
+ */
 function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccountEntry[]; scope?: string; complete: boolean }) {
+  const [open, setOpen] = useState(false)
+  const why = useId()
   const inScope = scope ? accounts.filter((a) => a.id === scope) : accounts
   const notFresh = inScope.filter((a) => a.freshness.state !== 'fresh' || a.no_longer_reported)
   if (inScope.length === 0 || notFresh.length === 0) return null
   return (
-    <div role="region" aria-label="Data freshness" data-testid="freshness-summary" className="rounded-xl border border-status-stale/40 bg-status-stale-bg px-3 py-1.5 text-small">
+    <div role="region" aria-label="Data freshness" data-testid="freshness-summary" className="rounded-xl border border-status-stale/40 bg-status-stale-bg px-3 py-1 text-small">
+      {/* Inline flow: the accounts, then Details, wrap as one sentence (one line on a laptop, two on a phone). */}
       <ul className="inline">
         {notFresh.map((a, i) => (
           <li key={a.id} className="inline">
@@ -74,15 +75,24 @@ function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccount
                 <StatusBadge status="stale" label="No longer reported by the bank" />
               </>
             )}{' '}
-            <span className="text-muted-foreground">last success {a.freshness.last_success_at ? <InstantText value={a.freshness.last_success_at} wrap /> : 'never'}</span>
+            <span className="text-muted-foreground">· last success {a.freshness.last_success_at ? <InstantText value={a.freshness.last_success_at} wrap /> : 'never'}</span>
           </li>
         ))}
-      </ul>
-      <span className="text-muted-foreground">
-        {' '}
-        · {notFresh.length} of {inScope.length} account{inScope.length === 1 ? '' : 's'} may be out of date: transactions are only as current as their account's last successful import.
+      </ul>{' '}
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={why}
+        onClick={() => setOpen(!open)}
+        className="ml-1 inline-flex min-h-11 items-center gap-1 rounded-sm align-middle font-medium whitespace-nowrap text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:-my-3 lg:-my-1 lg:min-h-7"
+      >
+        <ChevronDown aria-hidden className={cn('size-3.5 motion-safe:transition-transform', open && 'rotate-180')} />
+        Details<span className="sr-only"> about data freshness</span>
+      </button>
+      <p id={why} hidden={!open} className="pb-1 text-muted-foreground">
+        {notFresh.length} of {inScope.length} account{inScope.length === 1 ? '' : 's'} may be out of date: transactions are only as current as their account's last successful import.
         {!complete && !scope && ' More accounts have not loaded yet; others may be out of date too.'}
-      </span>
+      </p>
     </div>
   )
 }
@@ -185,8 +195,8 @@ function SearchBox({ s, set, className }: { s: TxSearch; set: (n: TxSearch) => v
   )
 }
 
-/** The desktop filter bar (spec v2 6.3): Account, Dates, [Category], Direction, Reporting, [search], Clear; the loaded count on the right. */
-function FilterBar({ s, set, accounts, features, summary, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxCan; summary: string; clear: (() => void) | null }) {
+/** The desktop filter bar (spec v2 6.3): Account, Dates, [Category], Direction, Reporting, [search], Clear. The count sits on the pills' row, so Clear never moves it. */
+function FilterBar({ s, set, accounts, features, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null }) {
   return (
     <div role="group" aria-label="Filter transactions" className="mb-4 flex flex-wrap items-center gap-2">
       <Select aria-label="Account" className={PILLISH + ' max-w-56'} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
@@ -219,7 +229,7 @@ function FilterBar({ s, set, accounts, features, summary, clear }: { s: TxSearch
         <option value="out">Out</option>
       </Select>
       <Select aria-label="Reporting" className={PILLISH} value={s.reported ?? ''} onChange={(e) => set({ ...s, reported: (e.target.value || undefined) as TxSearch['reported'] })}>
-        <option value="">Reported or not</option>
+        <option value="">Any reporting state</option>
         <option value="yes">Still reported</option>
         <option value="no">No longer reported</option>
       </Select>
@@ -229,15 +239,12 @@ function FilterBar({ s, set, accounts, features, summary, clear }: { s: TxSearch
           Clear
         </Button>
       )}
-      <p className="ml-auto text-small text-muted-foreground" data-testid="tx-summary">
-        {summary}
-      </p>
     </div>
   )
 }
 
 /** The phone's Filters button and bottom sheet with the same filters as fields. */
-function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxCan; clear: (() => void) | null }) {
+function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null }) {
   const [open, setOpen] = useState(false)
   const n = refinements(s)
   const catId = useId()
@@ -278,7 +285,7 @@ function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set:
           <Field label="Reporting" name="tx-reported">
             {(p) => (
               <Select {...p} value={s.reported ?? ''} onChange={(e) => set({ ...s, reported: (e.target.value || undefined) as TxSearch['reported'] })}>
-                <option value="">Reported or not</option>
+                <option value="">Any reporting state</option>
                 <option value="yes">Still reported</option>
                 <option value="no">No longer reported</option>
               </Select>
@@ -289,8 +296,8 @@ function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set:
               <Select {...p} value={s.order ?? ''} onChange={(e) => set({ ...s, order: (e.target.value || undefined) as TxSearch['order'] })}>
                 <option value="">Newest first</option>
                 <option value="oldest">Oldest first</option>
-                <option value="amount_desc">Largest amount first</option>
-                <option value="amount_asc">Smallest amount first</option>
+                <option value="amount_desc">Amount: high to low</option>
+                <option value="amount_asc">Amount: low to high</option>
               </Select>
             )}
           </Field>
@@ -309,7 +316,7 @@ function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set:
 }
 
 /** The status pills with the server's counts (spec v2 6.3); one row that scrolls sideways on a phone, never shrinking. */
-function Pills({ s, set, canMatch, counts, lead }: { s: TxSearch; set: (n: TxSearch) => void; canMatch: boolean; counts?: TransactionCounts; lead?: ReactNode }) {
+function Pills({ s, set, canMatch, counts, lead, trail }: { s: TxSearch; set: (n: TxSearch) => void; canMatch: boolean; counts?: TransactionCounts; lead?: ReactNode; trail?: ReactNode }) {
   const on = activePill(s)
   return (
     <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0">
@@ -341,6 +348,7 @@ function Pills({ s, set, canMatch, counts, lead }: { s: TxSearch; set: (n: TxSea
         )
       })}
       </div>
+      {trail}
     </div>
   )
 }
@@ -379,6 +387,10 @@ interface ListProps {
  * The desktop table (spec v2 6.3): 52 px rows; clicking a row selects it (secondary tint, 3 px primary bar,
  * aria-selected) and fills the DetailPanel; ↑/↓ move the selection, Home/End jump, Enter opens the panel. One row is
  * in the tab order (the selected one, else the first).
+ *
+ * The columns follow the list's own width (container queries on the list column), so the payee keeps 200 px or more
+ * beside the open panel: below 40rem the matching chip moves into the payee cell's second line, and Account and
+ * Category get their own columns only from 56rem (the account is named under the payee until then).
  */
 function TxTable({ items, accounts, selected, search, select, open, setOrder, tbody }: ListProps & { setOrder: (o: TxSearch['order']) => void; tbody: React.RefObject<HTMLTableSectionElement | null> }) {
   const hasCategory = items.some((t) => t.category !== undefined && !t.category_redacted)
@@ -404,22 +416,22 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
         <caption className="sr-only">Bank transactions, {orderWords(search)}. Select a row to see its details beside the list.</caption>
         <thead className="border-b border-border">
           <tr>
-            <SortHeader label="Date" dir={dateDir} onClick={() => setOrder(search.order === undefined ? 'oldest' : undefined)} className="w-28 pl-5" />
+            <SortHeader label="Date" dir={dateDir} onClick={() => setOrder(search.order === undefined ? 'oldest' : undefined)} className="w-[6.5rem] pr-2 pl-4" />
             <th scope="col" className={TH}>
               Payee and bank text
             </th>
-            <th scope="col" className={cn(TH, 'hidden w-36 xl:table-cell')}>
+            <th scope="col" className={cn(TH, 'hidden w-36 @min-[56rem]:table-cell')}>
               Account
             </th>
             {hasCategory && (
-              <th scope="col" className={cn(TH, 'hidden w-28 xl:table-cell')}>
+              <th scope="col" className={cn(TH, 'hidden w-28 @min-[56rem]:table-cell')}>
                 Category
               </th>
             )}
-            <th scope="col" className={cn(TH, 'w-48')}>
+            <th scope="col" className={cn(TH, 'hidden w-48 @min-[40rem]:table-cell')}>
               Matching
             </th>
-            <SortHeader label="Amount" dir={amountDir} onClick={() => setOrder(search.order === 'amount_desc' ? 'amount_asc' : 'amount_desc')} className="w-32 pr-5 text-right [&>button]:ml-auto [&>button]:flex" />
+            <SortHeader label="Amount" dir={amountDir} onClick={() => setOrder(search.order === 'amount_desc' ? 'amount_asc' : 'amount_desc')} className="w-28 pr-4 text-right [&>button]:ml-auto [&>button]:flex" />
           </tr>
         </thead>
         <tbody ref={tbody} className="divide-y divide-border">
@@ -441,7 +453,7 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                   on ? 'bg-secondary/60 [&>td:first-child]:shadow-[inset_3px_0_0_var(--color-primary)]' : 'hover:bg-muted/60',
                 )}
               >
-                <td className="py-2 pr-3 pl-5 whitespace-nowrap text-muted-foreground">
+                <td className="py-2 pr-2 pl-4 whitespace-nowrap text-muted-foreground">
                   <DateText value={t.date} />
                 </td>
                 <td className="px-3 py-2">
@@ -454,30 +466,37 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                         to="/transactions/$id"
                         params={{ id: t.id }}
                         search={search}
+                        replace
                         tabIndex={-1}
                         className={cn('block truncate font-semibold hover:underline', t.bank_text_redacted && 'font-medium text-muted-foreground')}
                       >
                         {name}
                       </Link>
-                      <span className="block truncate font-mono text-label text-muted-foreground">
-                        {t.bank_text_redacted ? '' : t.counterparty && t.description ? t.description : ''}
-                        <span className="xl:hidden">{account ? (t.counterparty && t.description && !t.bank_text_redacted ? ' · ' : '') + accountTitle(account) : ''}</span>
+                      <span className="flex min-w-0 items-center gap-2">
+                        {/* Below 40rem of list the matching chip leads the second line (its column is hidden). */}
+                        <span className="flex max-w-full min-w-0 shrink-0 empty:hidden @min-[40rem]:hidden">
+                          <MatchingChip t={t} compact />
+                        </span>
+                        <span className="min-w-0 truncate font-mono text-label text-muted-foreground">
+                          {t.bank_text_redacted ? '' : t.counterparty && t.description ? t.description : ''}
+                          <span className="@min-[56rem]:hidden">{account ? (t.counterparty && t.description && !t.bank_text_redacted ? ' · ' : '') + accountTitle(account) : ''}</span>
+                        </span>
                       </span>
                     </span>
                   </span>
                 </td>
-                <td className="hidden truncate px-3 py-2 text-muted-foreground xl:table-cell">{account ? accountTitle(account) : 'Unknown account'}</td>
+                <td className="hidden truncate px-3 py-2 text-muted-foreground @min-[56rem]:table-cell">{account ? accountTitle(account) : 'Unknown account'}</td>
                 {hasCategory && (
-                  <td className="hidden px-3 py-2 xl:table-cell">
+                  <td className="hidden px-3 py-2 @min-[56rem]:table-cell">
                     <CategoryCell t={t} />
                   </td>
                 )}
-                <td className="px-3 py-2">
+                <td className="hidden px-3 py-2 @min-[40rem]:table-cell">
                   <span className="flex min-w-0">
                     <MatchingChip t={t} />
                   </span>
                 </td>
-                <td className="py-2 pr-5 pl-3 text-right">
+                <td className="py-2 pr-4 pl-2 text-right">
                   <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="block" />
                   {t.booking_status !== 'booked' && <span className="block text-label font-semibold text-status-stale">{bookingLabel(t)}</span>}
                   {!t.freshness.reported && <span className="block text-label text-muted-foreground">No longer reported</span>}
@@ -559,6 +578,8 @@ function Listed<T>({ query, children }: { query: Parameters<typeof QueryState<T>
 
 /** /transactions/:id below lg: the panel's content as its own page, with the way back to the list and its filters. */
 function PhoneDetail({ id, search, accounts }: { id: string; search: TxSearch; accounts: BankAccountEntry[] }) {
+  // A Toast at the bottom would cover "Your changes", the row it confirms: on this page it shows at the top.
+  useToastPlacement(TOAST_TOP)
   return (
     <div className="space-y-4">
       <Link to="/transactions" search={search} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-small font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
@@ -570,6 +591,31 @@ function PhoneDetail({ id, search, accounts }: { id: string; search: TxSearch; a
       </Card>
     </div>
   )
+}
+
+const TOAST_TOP = { top: true } as const
+
+/**
+ * Keeps the Toast off the DetailPanel on desktop: the toasts sit at the bottom right of the list column, just left of
+ * the panel, so the change a Toast confirms (and its controls) stays in view beside it.
+ */
+function useToastBeside(aside: RefObject<HTMLElement | null>, on: boolean) {
+  const [right, setRight] = useState<number | null>(null)
+  useEffect(() => {
+    const el = aside.current
+    if (!on || !el) return
+    const measure = () => setRight(Math.max(0, Math.round(window.innerWidth - el.getBoundingClientRect().left)))
+    const frame = requestAnimationFrame(measure)
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    ro?.observe(el)
+    window.addEventListener('resize', measure)
+    return () => {
+      cancelAnimationFrame(frame)
+      ro?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [aside, on])
+  useToastPlacement(on && right !== null ? { right } : null)
 }
 
 /**
@@ -584,16 +630,19 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
   const me = useMe()
   const grants = me.data?.grants
   const canMatch = holds(grants, 'commitments:read')
-  // The text search needs banking:read and the category filter organisation:read (the server refuses them otherwise).
-  const features: TxCan = { search: holds(grants, 'banking:read'), category: holds(grants, 'organisation:read') }
+  // The match filter needs commitments:read, the text search banking:read and the category filter organisation:read
+  // (the server refuses them otherwise): one a session lacks is neither offered nor sent, even from the address.
+  const features: TxGrants = { match: canMatch, search: holds(grants, 'banking:read'), category: holds(grants, 'organisation:read') }
   const accounts = useBankAccounts()
   const all = useMemo(() => accounts.data ?? [], [accounts.data])
   const byId = useMemo(() => new Map(all.map((a) => [a.id, a])), [all])
-  const list = useTransactions(search, canMatch, !!me.data && (desktop || !id))
-  const counts = useCounts(search, canMatch, !!me.data && (desktop || !id))
+  const list = useTransactions(search, features, !!me.data && (desktop || !id))
+  const counts = useCounts(search, features, !!me.data && (desktop || !id))
   const tbody = useRef<HTMLTableSectionElement>(null)
   const feed = useRef<HTMLDivElement>(null)
   const panelHeading = useRef<HTMLHeadingElement>(null)
+  const aside = useRef<HTMLElement>(null)
+  useToastBeside(aside, desktop)
   const setSearch = (n: TxSearch) => void navigate({ to: id ? '/transactions/$id' : '/transactions', params: id ? { id } : {}, search: n, replace: true })
   const select = (to: string) => void navigate({ to: '/transactions/$id', params: { id: to }, search, replace: true })
   const open = (to: string) => {
@@ -638,20 +687,30 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
         title="Transactions"
         description={selectedAccount ? 'Exactly as ' + accountTitle(selectedAccount) + ' reported them, in its own currency.' : 'Exactly as each bank reported them, in their own currency.'}
       />
-      <Pills s={search} set={setSearch} canMatch={canMatch} counts={counts.data} lead={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} /> : undefined} />
-      {desktop && <FilterBar s={search} set={setSearch} accounts={all} features={features} summary={summary} clear={clear} />}
+      <Pills
+        s={search}
+        set={setSearch}
+        canMatch={canMatch}
+        counts={counts.data}
+        lead={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} /> : undefined}
+        trail={
+          desktop ? (
+            <p className="ml-auto self-center text-small whitespace-nowrap text-muted-foreground" data-testid="tx-summary">
+              {summary}
+            </p>
+          ) : undefined
+        }
+      />
+      {desktop && <FilterBar s={search} set={setSearch} accounts={all} features={features} clear={clear} />}
       {accounts.isError && (
         <p role="alert" className="mb-3 text-small">
           Could not load {accounts.data ? 'every one of the' : 'the'} accounts, so {accounts.data ? 'some' : ''} account names and freshness may be missing below.
         </p>
       )}
-      {accounts.data && (
-        <div className="mb-4 empty:hidden">
-          <FreshnessSummary accounts={accounts.data} scope={search.account} complete={!accounts.hasNextPage} />
-        </div>
-      )}
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="min-w-0 space-y-3">
+        <div className="@container min-w-0 space-y-3">
+          {/* Above the list it describes; the DetailPanel says its own account's freshness, so the panel starts level with the list. */}
+          {accounts.data && <FreshnessSummary accounts={accounts.data} scope={search.account} complete={!accounts.hasNextPage} />}
           <Listed query={list}>
             {(items) =>
               items.length === 0 ? (
@@ -708,6 +767,7 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
         </div>
         {desktop && (
           <aside
+            ref={aside}
             aria-label="Transaction details"
             className="sticky top-4 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-card"
             onKeyDown={(e) => {

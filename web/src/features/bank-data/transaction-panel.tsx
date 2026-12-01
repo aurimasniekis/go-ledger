@@ -90,9 +90,18 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
     },
     onSaved: (m, v) => {
       const undo = async () => {
-        // Back to what it was: the previous mark on the new version, or no mark at all.
-        if (v.previous) await putTransferMark(t.id, v.previous, m?.version ?? null)
-        else if (m) await deleteTransferMark(t.id, m.version)
+        // Back to what it was: the previous mark on the version this save made, or no mark at all.
+        try {
+          if (v.previous) await putTransferMark(t.id, v.previous, m?.version ?? null)
+          else if (m) await deleteTransferMark(t.id, m.version)
+        } catch (e) {
+          if (!isVersionConflict(e)) throw e
+          // The mark changed elsewhere after this save: the version this Toast holds is stale and is never sent again.
+          // Read the latest and say that nothing was undone (this Toast closes; its Undo is gone).
+          await reload()
+          toast({ tone: 'error', title: 'Could not undo', description: MARK_CONFLICT + ' Nothing was undone.', duration: 10000 })
+          return
+        }
         await reload()
       }
       toast({
@@ -139,27 +148,23 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
     </button>
   )
   const writable = canWrite && t.booking_status === 'booked'
+  // "Not a transfer" answers something: a mark to reverse or the cash flow's pairing suggestion. Otherwise it is not offered.
+  const offerNot = saved === 'own_transfer' || (saved === null && !!t.possible_own_transfer)
   return (
     <div className="space-y-1" data-testid="transfer-mark">
-      {/* With nothing marked and the actions offered, the actions are the value (as in the render); otherwise the value says it. */}
-      {(shown || !writable || pending) && (
-        <p className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
-          {shown ? <CorrectionChip>{MARK_WORDS[shown].chip}</CorrectionChip> : <span className="text-small text-muted-foreground">Not marked</span>}
-          {pending && (
-            <span role="status" className="text-label font-semibold text-muted-foreground">
-              Not saved yet
-            </span>
-          )}
-        </p>
-      )}
-      {writable && (
-        <p className="flex flex-wrap justify-end gap-x-3">
-          {/* The actions follow the saved mark, so the one pressed stays in place showing Saving… */}
-          {saved !== 'own_transfer' && action('own_transfer', 'Mark as own transfer')}
-          {saved !== 'not_own_transfer' && action('not_own_transfer', 'Not a transfer')}
-          {saved && action(null, 'Remove mark')}
-        </p>
-      )}
+      {/* One line: the state, then its actions. The actions follow the saved mark, so the one pressed stays in place showing Saving… */}
+      <p className="flex flex-wrap items-center justify-end gap-x-3">
+        {/* Unmarked with an action offered, the action is the visible value (as in the render) so the row stays one line; the state is still read out. */}
+        {shown ? <CorrectionChip>{MARK_WORDS[shown].chip}</CorrectionChip> : <span className={cn('text-small text-muted-foreground', writable && !pending && 'sr-only')}>Not marked</span>}
+        {pending && (
+          <span role="status" className="text-label font-semibold text-muted-foreground">
+            Not saved yet
+          </span>
+        )}
+        {writable && saved !== 'own_transfer' && action('own_transfer', 'Mark as own transfer')}
+        {writable && saved !== 'not_own_transfer' && offerNot && action('not_own_transfer', 'Not a transfer')}
+        {writable && saved && action(null, 'Remove mark')}
+      </p>
       {canWrite && t.booking_status !== 'booked' && <p className="text-right text-label text-muted-foreground">Only a booked transaction can be marked.</p>}
       {canWrite && !online && (
         <p id={hintId} className="flex items-center justify-end gap-1 text-label text-muted-foreground">
@@ -184,18 +189,19 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
 /** One fact of the bank's record: the term on the left, the value on the right (wrapping under it when narrow). */
 function Fact({ term, children, mono }: { term: string; children: ReactNode; mono?: boolean }) {
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-border py-2 last:border-b-0">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-border py-1.5 last:border-b-0">
       <dt className="text-small text-muted-foreground">{term}</dt>
       <dd className={cn('min-w-0 text-right text-small break-words', mono && 'font-mono text-label')}>{children}</dd>
     </div>
   )
 }
 
-// The value keeps its natural width (no flex-1), so at large text it wraps under the term rather than overflow.
+// One line per change: the term and the value with its action share a centre line. The value keeps its natural width (no
+// flex-1), so at large text it wraps under the term rather than overflow.
 function Mine({ term, children, wide }: { term: string; children: ReactNode; wide?: boolean }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-1.5">
-      <dt className="pt-0.5 text-small text-muted-foreground">{term}</dt>
+    <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 py-0.5">
+      <dt className="text-small text-muted-foreground">{term}</dt>
       <dd className={cn('ml-auto max-w-full min-w-0 text-right text-small', wide && 'w-full')}>{children}</dd>
     </div>
   )
@@ -222,7 +228,12 @@ function CategoryValue({ t }: { t: BankTransaction }) {
   const me = useMe()
   const canRead = holds(me.data?.grants, 'organisation:read')
   const q = useObjectOrganisation('transaction', t.id, canRead)
-  if (!canRead) return <span className="text-muted-foreground">Hidden: needs organisation:read</span>
+  if (!canRead)
+    return (
+      <span className="text-muted-foreground" title="Needs the organisation:read grant">
+        Hidden for your role
+      </span>
+    )
   if (q.isPending) return <Skeleton className="ml-auto h-4 w-24" />
   if (!q.data) return <span className="text-status-error">Not loaded</span>
   const a = q.data.category
@@ -408,8 +419,8 @@ export function TransactionPanel({
   const name = payee(t)
   const note = freshnessNote(t.freshness.state)
   return (
-    <article aria-labelledby={headingId} className="space-y-5" data-testid="transaction-panel" data-transaction-id={t.id}>
-      <header className="space-y-3">
+    <article aria-labelledby={headingId} className="space-y-3" data-testid="transaction-panel" data-transaction-id={t.id}>
+      <header className="space-y-2">
         <div className="flex items-start gap-3">
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
             {payeeInitials(t)}
@@ -471,9 +482,6 @@ export function TransactionPanel({
               </>
             )}
           </Fact>
-          <Fact term="Imported">
-            <RelativeTime value={t.provenance.imported_at} />
-          </Fact>
           {t.freshness.state !== 'fresh' && (
             <Fact term="Account data">
               <span className="inline-flex flex-col items-end gap-1">
@@ -483,39 +491,8 @@ export function TransactionPanel({
             </Fact>
           )}
         </dl>
+        <Origin t={t} account={account} />
         {t.bank_text_redacted && <p className="text-label text-muted-foreground">{TEXT_HIDDEN_WHY}. Amounts, dates and identifiers are bank facts and stay visible.</p>}
-        <details className="group rounded-xl text-small">
-          <summary className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-sm font-medium text-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-8">
-            <ChevronRight aria-hidden className="size-3.5 transition-transform group-open:rotate-90" />
-            Where it came from
-          </summary>
-          <dl className="pl-4">
-            <Fact term="Provider">
-              <Mono>{t.provenance.provider}</Mono>
-            </Fact>
-            <Fact term="Account">
-              {account ? (
-                <Link to="/accounts/$id" params={{ id: account.id }} className="font-medium text-link underline-offset-4 hover:underline">
-                  {accountTitle(account)} ({account.institution.name})
-                </Link>
-              ) : (
-                <Mono>{t.provenance.account_id}</Mono>
-              )}
-            </Fact>
-            <Fact term="Recognised by">{t.provenance.key_kind === 'entry_reference' ? 'the provider’s entry reference' : 'a reference from its content'}</Fact>
-            <Fact term="Entry reference">{t.provenance.entry_reference ? <Mono className="break-all">{t.provenance.entry_reference}</Mono> : '—'}</Fact>
-            <Fact term="Provider ID">{t.provenance.provider_transaction_id ? <Mono className="break-all">{t.provenance.provider_transaction_id}</Mono> : '—'}</Fact>
-            <Fact term="Ledger ID">
-              <Mono className="break-all">{t.id}</Mono>
-            </Fact>
-            <Fact term="First imported">
-              <InstantText value={t.provenance.imported_at} wrap />
-            </Fact>
-            <Fact term="Last reported">
-              <InstantText value={t.freshness.last_seen_at} wrap />
-            </Fact>
-          </dl>
-        </details>
       </section>
 
       <section aria-labelledby={headingId + '-mine'} className="space-y-2">
@@ -556,7 +533,67 @@ export function TransactionPanel({
   )
 }
 
-/** The merchant (merchants:read): a quiet "Show" that opens the existing merchant panel under the row. */
+/**
+ * The Imported row with "Where it came from" on the same line: a disclosure of the provider, the account, how the
+ * transaction is recognised and its identifiers. One row instead of two keeps the payment match in view on a laptop.
+ */
+function Origin({ t, account }: { t: BankTransaction; account?: BankAccountEntry }) {
+  const [open, setOpen] = useState(false)
+  const region = useId()
+  return (
+    <>
+      <dl className="border-t border-border">
+        <Fact term="Imported">
+          <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
+            <RelativeTime value={t.provenance.imported_at} />
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={region}
+              onClick={() => setOpen(!open)}
+              className="inline-flex min-h-11 items-center gap-0.5 rounded-sm font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-0"
+            >
+              <ChevronRight aria-hidden className={cn('size-3.5 motion-safe:transition-transform', open && 'rotate-90')} />
+              Where it came from
+            </button>
+          </span>
+        </Fact>
+      </dl>
+      <div id={region} hidden={!open} className="pb-1 pl-4">
+        {open && (
+          <dl>
+            <Fact term="Provider">
+              <Mono>{t.provenance.provider}</Mono>
+            </Fact>
+            <Fact term="Account">
+              {account ? (
+                <Link to="/accounts/$id" params={{ id: account.id }} className="font-medium text-link underline-offset-4 hover:underline">
+                  {accountTitle(account)} ({account.institution.name})
+                </Link>
+              ) : (
+                <Mono>{t.provenance.account_id}</Mono>
+              )}
+            </Fact>
+            <Fact term="Recognised by">{t.provenance.key_kind === 'entry_reference' ? 'the provider’s entry reference' : 'a reference from its content'}</Fact>
+            <Fact term="Entry reference">{t.provenance.entry_reference ? <Mono className="break-all">{t.provenance.entry_reference}</Mono> : '—'}</Fact>
+            <Fact term="Provider ID">{t.provenance.provider_transaction_id ? <Mono className="break-all">{t.provenance.provider_transaction_id}</Mono> : '—'}</Fact>
+            <Fact term="Ledger ID">
+              <Mono className="break-all">{t.id}</Mono>
+            </Fact>
+            <Fact term="First imported">
+              <InstantText value={t.provenance.imported_at} wrap />
+            </Fact>
+            <Fact term="Last reported">
+              <InstantText value={t.freshness.last_seen_at} wrap />
+            </Fact>
+          </dl>
+        )}
+      </div>
+    </>
+  )
+}
+
+/** The merchant (merchants:read): "Set merchant" (or "Show merchant" without merchants:write) opens the existing merchant panel under the row. */
 function MerchantRow({ id, name, canWrite }: { id: string; name: string; canWrite: boolean }) {
   const [open, setOpen] = useState(false)
   const panel = useId()
@@ -567,10 +604,10 @@ function MerchantRow({ id, name, canWrite }: { id: string; name: string; canWrit
           aria-expanded={open}
           aria-controls={panel}
           onClick={() => setOpen(!open)}
-          className="inline-flex min-h-11 items-center rounded-sm text-small font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-7"
+          className="inline-flex min-h-11 items-center rounded-sm text-small font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-8"
         >
-          {open ? 'Hide' : 'Show'}
-          <span className="sr-only"> the merchant of {name}</span>
+          {open ? 'Hide merchant' : canWrite ? 'Set merchant' : 'Show merchant'}
+          <span className="sr-only"> of {name}</span>
         </button>
         <div id={panel} hidden={!open} className="pt-1 pb-2 text-left">
           {open && <MerchantPanel transactionId={id} canWrite={canWrite} />}
@@ -581,6 +618,9 @@ function MerchantRow({ id, name, canWrite }: { id: string; name: string; canWrit
 
 function OrganiseButton({ t, name, canWrite }: { t: BankTransaction; name: string; canWrite: boolean }) {
   const [open, setOpen] = useState(false)
+  const qc = useQueryClient()
+  // A category change shows in the list's Category column, the category filter and the counts: read them again.
+  const changed = () => Promise.all([[...bankDataKey, 'transactions'], [...bankDataKey, 'transaction', t.id]].map((queryKey) => qc.invalidateQueries({ queryKey })))
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <button
@@ -593,7 +633,7 @@ function OrganiseButton({ t, name, canWrite }: { t: BankTransaction; name: strin
         <span className="sr-only">{canWrite ? 'Change the category' : 'Category details'} of {name}</span>
       </button>
       <SheetContent title="Organise" description={'Category and labels of ' + name + '. The bank’s record is never changed.'}>
-        <OrganisePanel objectType="transaction" objectId={t.id} subject={name} canWrite={canWrite} />
+        <OrganisePanel objectType="transaction" objectId={t.id} subject={name} canWrite={canWrite} onChanged={changed} />
       </SheetContent>
     </Sheet>
   )
@@ -609,17 +649,23 @@ export function MatchingChip({ t, compact = false }: { t: BankTransaction; compa
     )
   if (t.matches_redacted || t.match_state === null) return compact ? null : <span className="text-label text-muted-foreground">{MATCH_HIDDEN}</span>
   const link = t.matches?.find((m) => m.state === t.match_state)
+  // On the phone feed (compact) the commitment's name wraps rather than being cut: it is the row's one "matched?" fact.
   if (t.match_state === 'suggested')
     return (
-      <span className="inline-flex h-6 max-w-full min-w-0 items-center gap-1 rounded-full border border-dashed border-status-upcoming px-2 text-label font-semibold text-status-upcoming">
+      <span
+        className={cn(
+          'inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-dashed border-status-upcoming px-2 text-label font-semibold text-status-upcoming',
+          compact ? 'min-h-6 py-0.5' : 'h-6',
+        )}
+      >
         <Sparkles aria-hidden className="size-3 shrink-0" />
-        <span className="truncate">Review: {link?.commitment_name ?? 'payment match'}?</span>
+        <span className={compact ? 'break-words' : 'truncate'}>Review: {link?.commitment_name ?? 'payment match'}?</span>
       </span>
     )
   if (t.match_state === 'confirmed')
     return (
-      <Chip icon={CircleCheck} className="min-w-0 bg-status-paid-bg text-status-paid">
-        <span className="truncate">{link?.commitment_name ?? 'Matched'}</span>
+      <Chip icon={CircleCheck} className={cn('min-w-0 bg-status-paid-bg text-status-paid', compact && 'h-auto min-h-6 py-0.5 whitespace-normal')}>
+        <span className={compact ? 'break-words' : 'truncate'}>{link?.commitment_name ?? 'Matched'}</span>
         <span className="sr-only"> (confirmed payment)</span>
       </Chip>
     )

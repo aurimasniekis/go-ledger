@@ -90,15 +90,19 @@ export function byDay<T extends { date: string }>(items: readonly T[]): { date: 
   return out
 }
 
-/** The words of the list's order, for the caption and the "14 loaded · newest first" line. */
+/**
+ * The words of the list's order, for the caption and the "14 of 48 · newest first" line. The amount order is the signed
+ * amount within each currency (ADR-0099, C-UI-S5-SORT-1): high to low puts money in first and the largest payment last,
+ * so it is never called "largest first".
+ */
 export function orderWords(s: TxSearch): string {
   switch (s.order) {
     case 'oldest':
       return 'oldest first'
     case 'amount_asc':
-      return 'smallest amount first, per currency'
+      return 'amount low to high (money out first), per currency'
     case 'amount_desc':
-      return 'largest amount first, per currency'
+      return 'amount high to low (money in first), per currency'
     default:
       return 'newest first'
   }
