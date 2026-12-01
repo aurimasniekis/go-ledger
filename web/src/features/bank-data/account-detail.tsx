@@ -44,15 +44,16 @@ function useAccountTransactions(id: string) {
 const TILE_LABEL: Record<string, string> = { booked: 'Booked balance', available: 'Available', expected: 'Expected balance', other: 'Other balance' }
 
 /**
- * Where the Bank data tile goes in the row: beside the balance tiles from sm (640 px) up when the row has room for it,
- * otherwise across a row of its own, so no grid cell is left empty (one booked balance: two tiles side by side from sm,
- * never a third blank one). Below sm every tile stacks full width.
+ * Where the Bank data tile goes in the row: beside the balance tiles when the row has room for it, otherwise across a
+ * row of its own, so no grid cell is left empty (one booked balance: two tiles side by side, never a third blank one).
+ * A lone balance sits beside Bank data from sm (640 px) up; two or more balances sit side by side from 380 px (the 390
+ * render), so Booked and Available share a row on a phone. Below those breakpoints every tile stacks full width.
  */
 function tileGrid(balances: number) {
   const n = Math.max(1, balances)
   if (n === 1) return { grid: 'sm:grid-cols-2', bank: '' }
-  if (n === 2) return { grid: 'sm:grid-cols-2 xl:grid-cols-3', bank: 'sm:col-span-2 xl:col-span-1' }
-  return { grid: 'sm:grid-cols-2 xl:grid-cols-3', bank: cn(n % 2 === 0 && 'sm:col-span-2', n % 3 === 1 ? 'xl:col-span-2' : n % 3 === 0 ? 'xl:col-span-3' : 'xl:col-span-1') }
+  if (n === 2) return { grid: 'min-[380px]:grid-cols-2 xl:grid-cols-3', bank: 'min-[380px]:col-span-2 xl:col-span-1' }
+  return { grid: 'min-[380px]:grid-cols-2 xl:grid-cols-3', bank: cn(n % 2 === 0 && 'min-[380px]:col-span-2', n % 3 === 1 ? 'xl:col-span-2' : n % 3 === 0 ? 'xl:col-span-3' : 'xl:col-span-1') }
 }
 
 function BalanceTiles({ a }: { a: BankAccountEntry }) {
@@ -60,7 +61,7 @@ function BalanceTiles({ a }: { a: BankAccountEntry }) {
   const note = freshnessNote(f.state)
   const layout = tileGrid(a.balances.length)
   return (
-    // Side by side from sm (640 px); below it every tile stacks full width (a lone balance and Bank data at 390 stack). Bank data beside them at xl, or under them.
+    // A lone balance and Bank data side by side from sm (640 px); two or more balances side by side from 380 px. Bank data beside them at xl, or under them.
     <div className={cn('grid gap-4', layout.grid)} data-testid="account-tiles">
       {a.balances.length === 0 && (
         <StatTile label="Balance" value={<p className="text-small text-muted-foreground">The bank has not reported a balance for this account. Ledger does not guess one.</p>} />

@@ -255,6 +255,17 @@ for (const theme of ['light', 'dark'] as const) {
       await noSideways(page)
       await shot(page, 'purposes-390-' + theme)
     })
+    test('Booked and Available share a row above Bank data at 390 (' + theme + ')', async ({ page }) => {
+      await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/accounts/' + emergencyId)
+      await expect(page.getByTestId('balance-available')).toBeVisible()
+      const [booked, available, bank] = await tileBoxes(page)
+      expect(Math.abs(available!.top - booked!.top), 'Booked and Available share a row').toBeLessThan(1)
+      expect(available!.x, 'Available sits beside Booked').toBeGreaterThan(booked!.x + 50)
+      expect(bank!.top, 'Bank data sits below both balances').toBeGreaterThanOrEqual(Math.max(booked!.bottom, available!.bottom))
+      await noSideways(page)
+    })
     test('a lone balance stacks above Bank data at 390 (' + theme + ')', async ({ page }) => {
       await stub(page)
       await page.emulateMedia({ colorScheme: theme })
@@ -353,7 +364,7 @@ test.describe('the PurposeControl', () => {
     expect(seen.slice(-1)).toEqual(['DELETE "2"'])
   })
 
-  test('the chosen radio keeps keyboard focus through the save, so the next Tab starts from it', async ({ page }) => {
+  test('the chosen radio keeps keyboard focus through the save and after the Toast', async ({ page }) => {
     let release: () => void = () => {}
     const gate = new Promise<void>((r) => (release = r))
     await stub(page)

@@ -366,6 +366,18 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
     expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund.')
   })
 
+  it('shows the history alert when History is opened after the audit log repeated a cursor', async () => {
+    const user = userEvent.setup()
+    detail(emergency, {
+      'GET /api/v1/audit': () => ok({ items: [setEntry('au1', '2026-10-01T08:00:00Z', 'investment')], next_cursor: 'p2' }),
+    })
+    await screen.findByTestId('purpose-control', {}, T)
+    await user.click(await screen.findByRole('button', { name: 'History' }, T))
+    expect(await screen.findByText('The history could not be loaded.', {}, T)).toBeInTheDocument()
+    // The walk stopped at the repeat: one request per distinct cursor, no retry of the whole walk.
+    expect(calls.filter((c) => c.path === '/api/v1/audit').map((c) => c.query.get('cursor'))).toEqual([null, 'p2'])
+  })
+
   for (const state of ['stale', 'failed'] as const) {
     it(`still saves the purpose of a ${state} account (C-UI-STALE-SAVE-1)`, async () => {
       const user = userEvent.setup()

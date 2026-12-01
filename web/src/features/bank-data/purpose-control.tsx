@@ -48,6 +48,8 @@ function usePurposeHistory(id: string, enabled: boolean) {
   return useQuery({
     queryKey: [...bankDataKey, 'account', id, 'purpose-history'],
     enabled,
+    // A failed walk shows the alert at once: the default retry would repeat the whole walk before saying so.
+    retry: false,
     queryFn: async ({ signal }) => {
       const items: AuditEntry[] = []
       const seen = new Set<string>()
@@ -158,6 +160,11 @@ export function PurposeControl({
   // A 409: the hook has refetched the account; say why the choice did not stick (until the next choice).
   const notice = save.conflict ? PURPOSE_CONFLICT : null
 
+  const pending = save.phase === 'pending' ? save.vars : undefined
+  // While a save is pending the controls stay focusable (aria-disabled, not disabled): a disabled control drops keyboard
+  // focus to the page top. The handlers ignore a choice made meanwhile.
+  const busy = save.phase === 'pending'
+
   const choose = (p: AccountPurpose) => {
     if (demo) return setDemoPick(p)
     if (busy || p === current) return
@@ -166,10 +173,6 @@ export function PurposeControl({
     if (mine && p === bankDefault) save.save({ purpose: p, reset: true, version: account.purpose_version ?? null, previous })
     else save.save({ purpose: p, reset: false, version: account.purpose_version ?? null, previous })
   }
-  const pending = save.phase === 'pending' ? save.vars : undefined
-  // While a save is pending the controls stay focusable (aria-disabled, not disabled): a disabled control drops keyboard
-  // focus to the page top. The handlers ignore a choice made meanwhile.
-  const busy = save.phase === 'pending'
   const shown = pending?.purpose ?? current
   const type = bankTypeLong(account.provider_account_type)
   const setOn = canAudit ? [...(audit.data ?? [])].reverse().find((e) => e.action === 'bank_account.purpose_set' && e.details.purpose === current)?.at : undefined
