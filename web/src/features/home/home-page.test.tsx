@@ -381,12 +381,12 @@ describe('Home', () => {
     // Pending is not counted, marked own transfers are left out, possible ones still count and link to their transaction.
     // Each tile notes its own direction from the server's per-direction amounts; pending has no direction in /cash-flow.
     for (const [tile, kind] of [[moneyIn, 'in'], [moneyOut, 'out']] as const) {
-      expect(within(tile).getByTestId('flow-' + kind + '-note-booked')).toHaveTextContent('Booked only · 1 pending transaction, in or out, not counted')
+      expect(within(tile).getByTestId('flow-' + kind + '-note-booked')).toHaveTextContent('1 pending transaction not counted')
     }
     for (const [tile, kind, side] of [[moneyIn, 'in', 't-in'], [moneyOut, 'out', 't-out']] as const) {
-      expect(within(tile).getByTestId('flow-' + kind + '-note-marked')).toHaveTextContent('250.00 EUR you marked as own transfers left out')
+      expect(within(tile).getByTestId('flow-' + kind + '-note-marked')).toHaveTextContent('250.00 EUR marked as own transfers left out')
       const possible = within(tile).getByTestId('flow-' + kind + '-note-possible')
-      expect(possible).toHaveTextContent('May include transfers between your accounts: 1 possible own transfer (100.00 EUR) still counted')
+      expect(possible).toHaveTextContent('May include transfers between your accounts: 1 possible, 100.00 EUR')
       expect(within(possible).getByRole('link', { name: 'Check the 100.00 EUR transfer, 16 Nov' })).toHaveAttribute('href', '/transactions/' + side)
     }
     // No change chip, percentage or difference anywhere in the tiles.
@@ -414,7 +414,8 @@ describe('Home', () => {
     const moneyOut = await screen.findByRole('region', { name: /^Money out/ })
     expect(await within(moneyOut).findByTestId('flow-out-incomplete')).toHaveTextContent("May be incomplete: 4 accounts' history starts after 1 Oct")
     expect(within(screen.getByRole('region', { name: /^Money in/ })).getByTestId('flow-in-incomplete')).toBeInTheDocument()
-    expect(within(moneyOut).getByTestId('flow-out-incomplete-GBP')).toHaveTextContent("May be incomplete: 1 account's history starts after 1 Oct")
+    // Under the lead caveat, the GBP line says only how many of its accounts.
+    expect(within(moneyOut).getByTestId('flow-out-incomplete-GBP')).toHaveTextContent(/^May be incomplete \(1 account\)$/)
   })
 
   it('gives another currency its own caveat when the lead currency is complete', async () => {

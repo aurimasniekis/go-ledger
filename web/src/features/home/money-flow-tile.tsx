@@ -87,18 +87,17 @@ export function FlowTileView({ kind, caption, compareWords, compareSpan, compare
         ) : undefined
       }
       footer={
-        <div className="space-y-1.5">
+        <div className="space-y-1">
           {others.length > 0 && (
             <ul className="space-y-1" data-testid={'flow-' + kind + '-others'}>
               {others.map((l) => (
                 <li key={l.currency} className="flex flex-wrap items-baseline justify-between gap-x-2">
-                  <span>{l.currency}</span>
                   <Money amount={l.amount.amount} currency={l.amount.currency} size="row" className="text-foreground" />
-                  {/* The lead line already said what the span is: here the span alone ("1 Nov: 0.00 GBP"). */}
-                  <span className="w-full text-right">
+                  {/* The lead line already said what the span is: here the span alone ("1 Nov: 0.00 GBP"), on the same line when it fits. */}
+                  <span className="ml-auto text-right">
                     <span className="whitespace-nowrap">{compareSpan}:</span> <Money amount={l.previous.amount} currency={l.previous.currency} size="inline" />
                   </span>
-                  <Incomplete text={incompleteNote(l, compareFrom)} testId={'flow-' + kind + '-incomplete-' + l.currency} className="w-full" />
+                  <Incomplete text={incompleteNote(l, compareFrom, incompleteNote(lead!, compareFrom) !== null)} testId={'flow-' + kind + '-incomplete-' + l.currency} className="mt-0 w-full" />
                 </li>
               ))}
             </ul>
@@ -122,7 +121,7 @@ export function FlowTileView({ kind, caption, compareWords, compareSpan, compare
         </div>
       }
     >
-      {lead && <CompareBars current={Number(lead.amount.amount)} previous={Number(lead.previous.amount)} labels={barLabels} className="mt-3" />}
+      {lead && <CompareBars current={Number(lead.amount.amount)} previous={Number(lead.previous.amount)} labels={barLabels} className="mt-2" />}
     </StatTile>
   )
 }

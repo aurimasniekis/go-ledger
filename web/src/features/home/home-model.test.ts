@@ -122,10 +122,10 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
   it('names coverage gaps and stale accounts on both tiles', () => {
     const cf = homeCashFlow({ currencies: [flowCurrency('EUR', { coverage: { accounts: 2, stale_accounts: 1, accounts_without_counterparty_ids: 2, history_starts_after_month_start: 1, history_starts_after_compare_start: 1 } })] })
     for (const kind of ['in', 'out'] as const) {
-      expect(flowTileProps(cf, kind).notes.map((n) => n.text)).toEqual([
+      expect(flowTileProps(cf, kind).notes.map((n) => n.text.replace(/\s/g, ' '))).toEqual([
         'Booked only',
         'May include transfers between your accounts until you mark them',
-        '1 account has no transactions before 1 Nov, so its part may be missing',
+        '1 account has no history before 1 Nov: its part may be missing',
         'Includes 1 account with stale bank data',
       ])
     }
@@ -136,13 +136,13 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
     const cf = homeCashFlow({ currencies: [flowCurrency('EUR', { coverage: cov(2, 1) }), flowCurrency('GBP', { coverage: cov(1, 0) })] })
     const notes = flowTileProps(cf, 'in', 'EUR').notes
     expect(notes.find((n) => n.key === 'stale')!.text).toBe('Includes 2 EUR accounts and 1 GBP account with stale bank data')
-    expect(notes.find((n) => n.key === 'history')!.text).toBe('1 EUR account has no transactions before 1 Nov, so its part may be missing')
+    expect(notes.find((n) => n.key === 'history')!.text.replace(/\s/g, ' ')).toBe('1 EUR account has no history before 1 Nov: its part may be missing')
   })
 
   it('names pending transactions on both tiles without claiming a direction (the server counts them per currency only)', () => {
     const cf = homeCashFlow({ currencies: [flowCurrency('EUR', { excluded: { pending: 2, cancelled: 0, other: 0, superseded: 0, no_longer_reported: 0 } })] })
     for (const kind of ['in', 'out'] as const) {
-      expect(flowTileProps(cf, kind).notes[0]).toEqual({ key: 'booked', text: 'Booked only · 2 pending transactions, in or out, not counted' })
+      expect(flowTileProps(cf, kind).notes[0]).toEqual({ key: 'booked', text: '2 pending transactions not counted' })
     }
   })
 
@@ -161,13 +161,13 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
     const out = flowTileProps(cf, 'out')
     const inn = flowTileProps(cf, 'in')
     // Only the outgoing side was marked: Money out says so; Money in does not claim anything was left out of it.
-    expect(out.notes.find((n) => n.key === 'marked')!.text).toBe('75.00 EUR you marked as own transfers left out')
+    expect(out.notes.find((n) => n.key === 'marked')!.text).toBe('75.00 EUR marked as own transfers left out')
     expect(inn.notes.find((n) => n.key === 'marked')).toBeUndefined()
     // The possible pair counts in both directions, and each tile links to its own side, with a label saying what opens.
     for (const [p, id, day] of [[out, 't-out', '3 Nov'], [inn, 't-in', '4 Nov']] as const) {
       const possible = p.notes.find((n) => n.key === 'possible')!
       // ADR-0088 §6: transfers are not recognised automatically, so the tile says it may include them.
-      expect(possible.text).toBe('May include transfers between your accounts: 1 possible own transfer (40.00 EUR) still counted')
+      expect(possible.text).toBe('May include transfers between your accounts: 1 possible, 40.00 EUR')
       expect(possible.links).toEqual([{ id, label: 'Check the 40.00 EUR transfer, ' + day }])
     }
   })
@@ -178,9 +178,12 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
     const p = flowTileProps(cf, 'out', 'EUR')
     expect(p.lead!.incomplete).toBe(4)
     expect(p.others[0]!.incomplete).toBe(0)
-    expect(incompleteNote(p.lead!, p.compareFrom)).toBe("May be incomplete: 4 accounts' history starts after 1 Nov")
-    expect(incompleteNote({ ...p.lead!, incomplete: 1 }, p.compareFrom)).toBe("May be incomplete: 1 account's history starts after 1 Nov")
+    // "1 Nov" never breaks apart (a no-break space).
+    expect(incompleteNote(p.lead!, p.compareFrom)).toBe("May be incomplete: 4 accounts' history starts after 1" + String.fromCharCode(0xa0) + 'Nov')
+    expect(incompleteNote({ ...p.lead!, incomplete: 1 }, p.compareFrom)!.replace(/\s/g, ' ')).toBe("May be incomplete: 1 account's history starts after 1 Nov")
     expect(incompleteNote(p.others[0]!, p.compareFrom)).toBeNull()
+    // A further currency's line under a lead caveat says only how many of its accounts.
+    expect(incompleteNote({ ...p.others[0]!, incomplete: 1 }, p.compareFrom, true)).toBe('May be incomplete (1 account)')
   })
 
   it('says which accounts and which months the tile and its bars cover', () => {

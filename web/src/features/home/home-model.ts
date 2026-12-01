@@ -528,9 +528,11 @@ const MAX_PAIR_LINKS = 3
  * accounts' earliest imported transaction is after the span's first day, or they have none): "May be incomplete:
  * 4 accounts' history starts after 1 Nov". Null when the comparison is whole.
  */
-export function incompleteNote(line: FlowLine, compareFrom: string): string | null {
+export function incompleteNote(line: FlowLine, compareFrom: string, short = false): string | null {
   if (line.incomplete <= 0) return null
   const n = line.incomplete
+  // Under a lead comparison that already says why, a further currency's line only says how many of its accounts.
+  if (short) return `May be incomplete (${plural(n, 'account')})`
   return `May be incomplete: ${plural(n, 'account')}${n === 1 ? "'s" : "'"} history starts after ${compareFrom}`
 }
 
@@ -550,20 +552,23 @@ export function flowTileProps(cf: CashFlow, kind: 'in' | 'out', reporting?: stri
     const parts = all.filter((c) => f(c) > 0).map((c) => ({ n: f(c), text: plural(f(c), several ? c.currency + ' account' : 'account') }))
     return parts.length ? { text: joinNames(parts.map((p) => p.text)), one: parts.length === 1 && parts[0]!.n === 1 } : null
   }
-  // /cash-flow counts pending transactions per currency, not per direction, so the note says so and sits on both tiles.
+  // /cash-flow counts pending transactions per currency, not per direction, so the note names no direction and sits on
+  // both tiles (a count across currencies is a count, not money).
   const pending = cf.currencies.reduce((n, c) => n + c.excluded.pending, 0)
-  notes.push({ key: 'booked', text: 'Booked only' + (pending > 0 ? ` · ${plural(pending, 'pending transaction')}, in or out, not counted` : '') })
+  notes.push({ key: 'booked', text: pending > 0 ? `${plural(pending, 'pending transaction')} not counted` : 'Booked only' })
   const marked = all.filter((c) => c.own_transfers_excluded.count > 0 && !isZeroAmount(side(c.own_transfers_excluded, kind).amount)).map((c) => side(c.own_transfers_excluded, kind))
-  if (marked.length > 0) notes.push({ key: 'marked', text: `${amounts(marked)} you marked as own transfers left out` })
+  if (marked.length > 0) notes.push({ key: 'marked', text: `${amounts(marked)} marked as own transfers left out` })
   // ADR-0088 §6: while transfers are not recognised automatically, both tiles say they may include them, with the
   // possible pairs counted in this direction (each linked to its side here).
   const withPairs = all.filter((c) => c.possible_own_transfers.pairs.length > 0 && !isZeroAmount(side(c.possible_own_transfers, kind).amount))
   const pairs = withPairs.flatMap((c) => c.possible_own_transfers.pairs)
   if (pairs.length > 0) {
-    const what = `${plural(pairs.length, 'possible own transfer')} (${amounts(withPairs.map((c) => side(c.possible_own_transfers, kind)))}) still counted`
+    const sum = amounts(withPairs.map((c) => side(c.possible_own_transfers, kind)))
     notes.push({
       key: 'possible',
-      text: cf.transfer_detection.automatic ? what.charAt(0).toUpperCase() + what.slice(1) : `May include transfers between your accounts: ${what}`,
+      text: cf.transfer_detection.automatic
+        ? `${plural(pairs.length, 'possible own transfer')} still counted: ${sum}`
+        : `May include transfers between your accounts: ${plural(pairs.length, 'possible', 'possible')}, ${sum}`,
       links: pairs.slice(0, MAX_PAIR_LINKS).map((p) => {
         const s = kind === 'in' ? p.in : p.out
         return { id: s.transaction_id, label: `Check the ${money(p.amount)} transfer, ${shortDay(s.date)}` }
@@ -573,7 +578,7 @@ export function flowTileProps(cf: CashFlow, kind: 'in' | 'out', reporting?: stri
     notes.push({ key: 'transfers', text: 'May include transfers between your accounts until you mark them' })
   }
   const history = perCurrency((c) => c.coverage.history_starts_after_month_start)
-  if (history) notes.push({ key: 'history', text: `${history.text} ${history.one ? 'has' : 'have'} no transactions before ${shortDay(cf.period.from)}, so ${history.one ? 'its' : 'their'} part may be missing` })
+  if (history) notes.push({ key: 'history', text: `${history.text} ${history.one ? 'has' : 'have'} no history before ${shortDay(cf.period.from).replace(' ', String.fromCharCode(0xa0))}: ${history.one ? 'its' : 'their'} part may be missing` })
   const stale = perCurrency((c) => c.coverage.stale_accounts)
   if (stale) notes.push({ key: 'stale', text: `Includes ${stale.text} with stale bank data` })
   return {
@@ -583,7 +588,7 @@ export function flowTileProps(cf: CashFlow, kind: 'in' | 'out', reporting?: stri
     compareLabel: compareLabel(cf.compare_to, cf.partial_month),
     compareWords: compareParts(cf.compare_to, cf.partial_month).words,
     compareSpan: compareParts(cf.compare_to, cf.partial_month).span,
-    compareFrom: shortDay(cf.compare_to.from),
+    compareFrom: shortDay(cf.compare_to.from).replace(' ', String.fromCharCode(0xa0)),
     barLabels: [shortMonth(cf.period.from), shortMonth(cf.compare_to.from)],
     lead: lines[0] ?? null,
     others: lines.slice(1),

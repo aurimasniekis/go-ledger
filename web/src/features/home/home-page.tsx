@@ -141,10 +141,10 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
           </>
         }
       />
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 xl:grid-cols-24">
         {canAttention && (
           <AttentionStrip
-            className="max-lg:order-3 lg:col-span-12"
+            className="max-lg:order-3 lg:col-span-12 xl:col-span-24"
             chips={chips}
             loading={attention.isPending}
             failed={
@@ -154,18 +154,26 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
             }
           />
         )}
-        {/* Desktop rows (spec v2 5.2): Balance 5 · Savings 3 · Money in 2 · Money out 2, then commitments 7 · outlook 5, then
-            accounts by purpose 5 · latest transactions 7. Between lg and xl the tiles take two rows (7 · 5, 6 · 6). Phones
-            use the agreed order: Balance, Savings, attention, commitments, money in, money out, outlook, purposes, transactions. */}
+        {/* Desktop rows. Spec v2 5.2 draws Balance 5 · Savings 3 · Money in 2 · Money out 2 of 12; at xl the grid has 24
+            columns and the row is Balance 6 · Savings 6 · Money in and out 12 together, so the two flow tiles are wide enough
+            for their per-direction notes (C-UI-S1B-1) without pushing the commitments below the fold at 1440x900. Then
+            commitments 14 · outlook 10, then accounts by purpose 10 · latest transactions 14 (the spec's 7 · 5 and 5 · 7).
+            Between lg and xl the tiles take two rows of 12 (7 · 5, 6 · 6). Phones use the agreed order: Balance, Savings,
+            attention, commitments, money in, money out, outlook, purposes, transactions. */}
         {canBank && canCommitments && (
-          <BalanceTile className="max-lg:order-1 lg:col-span-7 xl:col-span-5" query={outlook} reporting={reporting} canConnect={holds(grants, 'connections:write')} />
+          <BalanceTile className="max-lg:order-1 lg:col-span-7 xl:col-span-6" query={outlook} reporting={reporting} canConnect={holds(grants, 'connections:write')} />
         )}
-        {canBank && canCommitments && <SavingsTile className="max-lg:order-2 lg:col-span-5 xl:col-span-3" query={outlook} reporting={reporting} />}
-        {canBank && <MoneyFlowTile kind="in" className="max-lg:order-5 lg:col-span-6 xl:col-span-2" query={cashFlow} reporting={reporting} />}
-        {canBank && <MoneyFlowTile kind="out" className="max-lg:order-6 lg:col-span-6 xl:col-span-2" query={cashFlow} reporting={reporting} />}
+        {canBank && canCommitments && <SavingsTile className="max-lg:order-2 lg:col-span-5 xl:col-span-6" query={outlook} reporting={reporting} />}
+        {canBank && (
+          // One grid cell for both flow tiles: on phones they stay next to each other in the agreed order (5, 6).
+          <div data-testid="flow-tiles" className="grid grid-cols-1 gap-4 max-lg:order-5 lg:col-span-12 lg:grid-cols-2 xl:col-span-12">
+            <MoneyFlowTile kind="in" query={cashFlow} reporting={reporting} />
+            <MoneyFlowTile kind="out" query={cashFlow} reporting={reporting} />
+          </div>
+        )}
         {canCommitments && (
           <CommitmentsCard
-            className="max-lg:order-4 lg:col-span-7"
+            className="max-lg:order-4 lg:col-span-7 xl:col-span-14"
             month={month}
             summary={summary}
             outlook={outlook}
@@ -177,9 +185,9 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
             onRecord={(item, trigger) => setSheet({ item, chooser: false, trigger })}
           />
         )}
-        {canCommitments && <OutlookCard className="max-lg:order-7 lg:col-span-5" query={outlook} reporting={reporting} showBalances={canBank} />}
-        {canBank && canCommitments && <PurposesCard className="max-lg:order-8 lg:col-span-5" query={outlook} reporting={reporting} />}
-        {canBank && <LatestTransactions className="max-lg:order-9 lg:col-span-7" query={latest} outlook={outlook.data} />}
+        {canCommitments && <OutlookCard className="max-lg:order-7 lg:col-span-5 xl:col-span-10" query={outlook} reporting={reporting} showBalances={canBank} />}
+        {canBank && canCommitments && <PurposesCard className="max-lg:order-8 lg:col-span-5 xl:col-span-10" query={outlook} reporting={reporting} />}
+        {canBank && <LatestTransactions className="max-lg:order-9 lg:col-span-7 xl:col-span-14" query={latest} outlook={outlook.data} />}
       </div>
       <Sheet open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
         {sheet && (

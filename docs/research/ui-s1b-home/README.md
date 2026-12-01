@@ -26,9 +26,11 @@ What to look for:
 - Money in and Money out are the server's figures for all accounts, compared with the same days last month; the GBP
   account has its own line. Each tile notes its own direction: the 250.00 marked transfer is left out of both, the 100.00
   possible transfer is still counted in both ("May include transfers between your accounts") and each tile links to its
-  own side ("Check the 100.00 EUR transfer, 1 Dec"), and the pending payment is named on both tiles as "in or out" (the
-  server does not say which direction a pending transaction has).
+  own side ("Check the 100.00 EUR transfer, 1 Dec"), and the pending payment is named on both tiles without a direction ("1 pending transaction not
+  counted": the server does not say which direction a pending transaction has).
 - Latest bank transactions at 320 px with 200 % text: the amount moves under the payee instead of squeezing it away.
 - Accounts by purpose lists every purpose with balances, "Counts in Balance" (neutral, not the freshness green) on the
   counting one, and "bank gave no type" for the bills account.
+- At 1440 the Balance, Savings and the two flow tiles take a quarter each (24-column grid, ADR-0092), so every note
+  fits and the first commitment rows and the outlook caveat stay above the fold.
 - The Outlook card's first row is "Balance, day-to-day", the counted figure, not the bank total.
