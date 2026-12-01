@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { ChevronRight, History, MoveRight } from 'lucide-react'
@@ -22,7 +22,8 @@ const MAX_COLUMNS = 2
  */
 export function OutlookCard({ query, reporting, showBalances, className }: { query: UseQueryResult<Outlook>; reporting?: string | null; showBalances: boolean; className?: string }) {
   const through = query.data?.window.through
-  const scroll = useScrollCue(query.data)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const scroll = useScrollCue(scrollRef, query.data)
   const title = through ? `Outlook through ${monthName(through)}` : 'Outlook'
   const action = (
     <Link to="/outlook" className={cardLinkClass}>
@@ -80,7 +81,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
         // that hides a column, says so in words and can take focus, so no column is cut off without a sign.
         <div>
           <div
-            ref={scroll.ref}
+            ref={scrollRef}
             data-testid="home-outlook-scroll"
             data-overflow={scroll.more ? 'more' : undefined}
             tabIndex={scroll.scrollable ? 0 : undefined}
@@ -154,8 +155,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
  * Whether the outlook table is wider than its box (scrollable) and still hides columns to the right (more), kept up to
  * date on scroll and resize, as the area navigation does for its row.
  */
-function useScrollCue(data: unknown) {
-  const ref = useRef<HTMLDivElement>(null)
+function useScrollCue(ref: RefObject<HTMLDivElement | null>, data: unknown) {
   const [state, setState] = useState({ scrollable: false, more: false })
   useEffect(() => {
     const el = ref.current
@@ -175,6 +175,6 @@ function useScrollCue(data: unknown) {
       window.removeEventListener('resize', update)
       ro?.disconnect()
     }
-  }, [data])
-  return { ref, ...state }
+  }, [ref, data])
+  return state
 }
