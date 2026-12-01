@@ -8,7 +8,7 @@ import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { cn } from '@/lib/utils'
 import type { CashFlow } from '@/features/cash-flow/types'
-import { flowTileProps, incompleteNote, type FlowTileProps } from './home-model'
+import { flowTileProps, incompleteNote, type FlowLine, type FlowTileProps } from './home-model'
 
 const TITLE = { in: 'Money in', out: 'Money out' } as const
 const ICON = { in: ArrowDownLeft, out: ArrowUpRight } as const
@@ -62,12 +62,64 @@ function Incomplete({ text, testId, className }: { text: string | null; testId: 
 }
 
 /**
+ * The weekly bars of one currency (spec W3/W4, ADR-0094): the period's weeks against compare_to's, from the server's
+ * weeks only. The bars are geometry (Number of the server's strings, for drawing only) and hidden from screen readers;
+ * the same weeks are an sr-only table with every amount as the server sent it. Nothing is drawn without weeks.
+ */
+function WeeklyBars({ kind, line, labels, periodLabel, compareLabel, size, className }: { kind: 'in' | 'out'; line: FlowLine; labels: [string, string]; periodLabel: string; compareLabel: string; size?: 'md' | 'sm'; className?: string }) {
+  if (line.weeks.length === 0 && line.previousWeeks.length === 0) return null
+  const geometry = (ws: FlowLine['weeks']) => ws.map((w) => Number(w.amount.amount))
+  const groups = [
+    { name: periodLabel, weeks: line.weeks },
+    { name: compareLabel, weeks: line.previousWeeks },
+  ]
+  return (
+    <div className={className} data-testid={'flow-' + kind + '-weeks-' + line.currency}>
+      <CompareBars weeks={[geometry(line.weeks), geometry(line.previousWeeks)]} size={size} labels={labels} />
+      {/* sr-only on the wrapper: a table ignores the 1 px width and would widen the page at 320 px. */}
+      <div className="sr-only">
+        <table>
+          <caption>
+            {TITLE[kind]} by week, {line.currency}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Week</th>
+              <th scope="col">{TITLE[kind]}</th>
+            </tr>
+          </thead>
+          {groups.map((g) => (
+            <tbody key={g.name}>
+              <tr>
+                <th scope="rowgroup" colSpan={2}>
+                  {g.name}
+                </th>
+              </tr>
+              {g.weeks.map((w) => (
+                <tr key={w.from}>
+                  <th scope="row">{w.label}</th>
+                  <td>
+                    <Money amount={w.amount.amount} currency={w.amount.currency} size="inline" />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </div>
+    </div>
+  )
+}
+
+/**
  * The tile itself, from FlowTileProps only. The comparison is the server's previous-span figure labelled with what it is
  * ("Same days last month (1–18 Oct): 3 342.00 EUR"), with a caveat when some accounts' history starts after that span:
- * no change chip, percentage, difference or net. Each further currency is its own row (never added together). The bars
- * are geometry from the two server figures, named by month, beside them as text.
+ * no change chip, percentage, difference or net. Each further currency is its own row (never added together), with its
+ * own weekly bars. The bars are the server's weeks, named by month, with the same weeks as a table for screen readers.
  */
-export function FlowTileView({ kind, caption, compareWords, compareSpan, compareFrom, barLabels, lead, others, notes, className }: FlowTileProps & { className?: string }) {
+export function FlowTileView({ kind, caption, compareLabel, compareWords, compareSpan, compareFrom, barLabels, periodLabel, lead, others, notes, className }: FlowTileProps & { className?: string }) {
+  // A further currency's bars are compact, so the tiles keep the 1440x900 fold (ADR-0092).
+  const weekly = (line: FlowLine, cls: string, size: 'md' | 'sm') => <WeeklyBars kind={kind} line={line} labels={barLabels} periodLabel={periodLabel} compareLabel={compareLabel} size={size} className={cls} />
   return (
     <StatTile
       label={TITLE[kind]}
@@ -98,6 +150,7 @@ export function FlowTileView({ kind, caption, compareWords, compareSpan, compare
                     <span className="whitespace-nowrap">{compareSpan}:</span> <Money amount={l.previous.amount} currency={l.previous.currency} size="inline" />
                   </span>
                   <Incomplete text={incompleteNote(l, compareFrom, incompleteNote(lead!, compareFrom) !== null)} testId={'flow-' + kind + '-incomplete-' + l.currency} className="mt-0 w-full" />
+                  {weekly(l, 'w-full', 'sm')}
                 </li>
               ))}
             </ul>
@@ -125,7 +178,7 @@ export function FlowTileView({ kind, caption, compareWords, compareSpan, compare
         </div>
       }
     >
-      {lead && <CompareBars current={Number(lead.amount.amount)} previous={Number(lead.previous.amount)} labels={barLabels} className="mt-2" />}
+      {lead && weekly(lead, 'mt-1.5', 'md')}
     </StatTile>
   )
 }

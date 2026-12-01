@@ -109,12 +109,24 @@ export function flowCurrency(currency: string, over: Partial<CashFlowCurrency> =
   const m = (amount: string) => ({ amount, currency })
   return {
     currency, money_in: m('0.00'), money_out: m('0.00'), transaction_count: 0, previous_money_in: m('0.00'), previous_money_out: m('0.00'), previous_transaction_count: 0,
+    weekly: [], previous_weekly: [],
     own_transfers_excluded: flow(0, currency), possible_own_transfers: { ...flow(0, currency), pairs: [] },
     excluded: { pending: 0, cancelled: 0, other: 0, superseded: 0, no_longer_reported: 0 },
     coverage: { accounts: 1, stale_accounts: 0, accounts_without_counterparty_ids: 1, history_starts_after_month_start: 0, history_starts_after_compare_start: 0 },
     ...over,
   }
 }
+
+/** A server week (ADR-0094): its dates, count and both directions' amounts in one currency. */
+export function flowWeek(from: string, to: string, currency: string, moneyIn: string, moneyOut: string, count = 1) {
+  return { from, to, count, money_in: { amount: moneyIn, currency }, money_out: { amount: moneyOut, currency } }
+}
+
+// Monday-start weeks cut at the spans' ends, as the server cuts them: 1 Nov is a Sunday, 1 Oct a Thursday. The amounts
+// add up to the fixture's totals (the server guarantees it; the UI never checks or relies on it).
+const NOV = [['2026-11-01', '2026-11-01'], ['2026-11-02', '2026-11-08'], ['2026-11-09', '2026-11-15'], ['2026-11-16', '2026-11-18']] as const
+const OCT = [['2026-10-01', '2026-10-04'], ['2026-10-05', '2026-10-11'], ['2026-10-12', '2026-10-18']] as const
+const weeksOf = (spans: typeof NOV | typeof OCT, currency: string, ins: string[], outs: string[]) => spans.map(([f, t], i) => flowWeek(f, t, currency, ins[i]!, outs[i]!))
 
 /** November so far (1-18) against 1-18 October: EUR with a marked transfer, a possible pair and a pending card payment, and GBP. */
 export function homeCashFlow(over: Partial<CashFlow> = {}): CashFlow {
@@ -124,12 +136,18 @@ export function homeCashFlow(over: Partial<CashFlow> = {}): CashFlow {
     currencies: [
       flowCurrency('EUR', {
         money_in: eur('3412.00'), money_out: eur('2186.45'), transaction_count: 14, previous_money_in: eur('3342.00'), previous_money_out: eur('2386.10'), previous_transaction_count: 12,
+        weekly: weeksOf(NOV, 'EUR', ['0.00', '1200.00', '2012.00', '200.00'], ['12.45', '900.00', '1000.00', '274.00']),
+        previous_weekly: weeksOf(OCT, 'EUR', ['1500.00', '1842.00', '0.00'], ['400.10', '986.00', '1000.00']),
         own_transfers_excluded: flow(2, 'EUR', '250.00', '250.00'),
         possible_own_transfers: { ...flow(2, 'EUR', '100.00', '100.00'), pairs: [{ amount: eur('100.00'), out: { transaction_id: 't-out', account_id: 'a1', date: '2026-11-16' }, in: { transaction_id: 't-in', account_id: 'a6', date: '2026-11-16' } }] },
         excluded: { pending: 1, cancelled: 0, other: 0, superseded: 0, no_longer_reported: 0 },
         coverage: { accounts: 6, stale_accounts: 0, accounts_without_counterparty_ids: 6, history_starts_after_month_start: 0, history_starts_after_compare_start: 0 },
       }),
-      flowCurrency('GBP', { money_out: gbp('118.40'), transaction_count: 2, previous_money_out: gbp('96.20'), previous_transaction_count: 1 }),
+      flowCurrency('GBP', {
+        money_out: gbp('118.40'), transaction_count: 2, previous_money_out: gbp('96.20'), previous_transaction_count: 1,
+        weekly: weeksOf(NOV, 'GBP', ['0.00', '0.00', '0.00', '0.00'], ['0.00', '0.00', '118.40', '0.00']),
+        previous_weekly: weeksOf(OCT, 'GBP', ['0.00', '0.00', '0.00'], ['96.20', '0.00', '0.00']),
+      }),
     ],
     notice: 'Booked transactions per currency; never money that is safe to spend.',
     ...over,

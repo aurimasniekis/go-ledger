@@ -13,4 +13,4 @@ Status: accepted. Backend for the Home "Money in" and "Money out" bars (spec W3/
 ## Consequences
 
 - The response grows by about five weeks per span per currency; no new query.
-- The Home tiles read the series in a later change; this one does not touch the UI.
+- The Home tiles read the series in a later change; this one does not touch the UI. That change is the ADR-0092 amendment "Weekly bars on Money in and Money out".

@@ -144,7 +144,7 @@ function BentoSample() {
           }
           footer={
             <>
-              <CompareBars current={3412} previous={3342} className="mb-3" />
+              <CompareBars weeks={[[0, 1200, 2012, 200], [1500, 1842, 0]]} labels={['Nov', 'Oct']} className="mb-3" />
               <span className="flex justify-between">
                 <span>GBP</span>
                 <Money amount="0.00" currency="GBP" className="text-foreground" />
@@ -166,7 +166,7 @@ function BentoSample() {
           }
           footer={
             <>
-              <CompareBars current={2186.45} previous={2386.1} className="mb-3" />
+              <CompareBars weeks={[[12.45, 900, 1000, 274], [400.1, 986, 1000]]} labels={['Nov', 'Oct']} className="mb-3" />
               <span className="flex justify-between">
                 <span>GBP</span>
                 <Money amount="118.40" currency="GBP" className="text-foreground" />
@@ -381,6 +381,8 @@ export function DesignPage() {
             <p className="mt-2 text-xs text-muted-foreground">
               CompareBars: Nov so far <Money amount="3412.00" currency="EUR" size="inline" />; 1-18 Oct <Money amount="3342.00" currency="EUR" size="inline" />.
             </p>
+            <CompareBars weeks={[[0, 1200, 2012, 200], [1500, 1842, 0]]} labels={['Nov', 'Oct']} className="mt-4" />
+            <p className="mt-2 text-xs text-muted-foreground">With weeks: the server's weeks of each span, named by month; a zero week is a 1 px line. The amounts go beside them as a table.</p>
           </Card>
         </div>
       </Entry>

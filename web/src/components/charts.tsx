@@ -49,8 +49,29 @@ export function Spark({
  * Two horizontal bars comparing a figure with the server's figure for an earlier span (Money in "Nov so far" against
  * "1-18 Oct"). Geometry only: the longer bar fills the width, the other is scaled to it, and both amounts are shown as
  * text beside the chart. No difference or percentage is drawn or written.
+ *
+ * With `weeks` it draws the two spans week by week instead (spec W3/W4, ADR-0094): the current span's weeks, then the
+ * earlier span's, each group named by its label, every bar scaled to the largest week of both. The weeks are the
+ * server's own, one bar each; `current` and `previous` are then unused. A week of zero is a 1 px line on the track
+ * colour and any other week is at least 3 px tall, so a small amount never reads as nothing, nor nothing as a small one.
  */
-export function CompareBars({ current, previous, labels, className }: { current: number; previous: number; labels?: [string, string]; className?: string }) {
+export function CompareBars({
+  current = 0,
+  previous = 0,
+  weeks,
+  size = 'md',
+  labels,
+  className,
+}: {
+  current?: number
+  previous?: number
+  weeks?: [number[], number[]]
+  /** Weekly bars only: 'sm' is the compact height for a further currency's row. */
+  size?: 'md' | 'sm'
+  labels?: [string, string]
+  className?: string
+}) {
+  if (weeks) return <WeekBars weeks={weeks} size={size} labels={labels} className={className} />
   const max = Math.max(Math.abs(current), Math.abs(previous)) || 1
   const width = (v: number) => `${Math.max(2, (Math.abs(v) / max) * 100)}%`
   const bars = [
@@ -71,6 +92,33 @@ export function CompareBars({ current, previous, labels, className }: { current:
           <div className={cn('h-full rounded-full', b.fill)} style={{ width: width(b.value) }} />
         </div>,
       ])}
+    </div>
+  )
+}
+
+const COMPARE_FILL = ['bg-chart-1', 'bg-muted-foreground/45'] as const
+
+function WeekBars({ weeks, size, labels, className }: { weeks: [number[], number[]]; size: 'md' | 'sm'; labels?: [string, string]; className?: string }) {
+  const max = Math.max(...weeks[0].map(Math.abs), ...weeks[1].map(Math.abs), 0) || 1
+  // The two groups sit side by side on one line, so the tile is no taller than with the two total bars. The names
+  // ("Nov", "Oct") tell the groups apart, not their colours; the amounts are in the tile's table for screen readers.
+  return (
+    <div aria-hidden data-chart="compare" data-variant="weeks" className={cn('grid grid-cols-2 gap-x-3', className)}>
+      {weeks.map((values, i) => (
+        <div key={i} data-weeks={i === 0 ? 'current' : 'previous'} className="flex min-w-0 items-end gap-1.5">
+          {labels && <span className="text-label leading-none text-muted-foreground">{labels[i]}</span>}
+          <div className={cn('flex min-w-0 flex-1 items-end gap-0.5', size === 'sm' ? 'h-3' : 'h-4')}>
+            {values.map((v, j) => (
+              <span
+                key={j}
+                data-bar
+                className={cn('max-w-3 flex-1 rounded-[2px]', v === 0 ? 'bg-chart-track' : COMPARE_FILL[i])}
+                style={{ height: v === 0 ? '1px' : `max(3px, ${(Math.abs(v) / max) * 100}%)` }}
+              />
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   )
 }
