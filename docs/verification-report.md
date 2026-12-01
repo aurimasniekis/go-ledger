@@ -4,7 +4,7 @@ Final verification report for Ledger's initial build, with the decision log. It 
 
 - Report date: 2026-11-29.
 - Code verified: `aurimasniekis/go-ledger` at `597f35e` (tip of the `work` branch; this report is documentation-only on top of it) and `aurimasniekis/terraform-provider-ledger` at `9a0c2f0` (tip of its `work` branch). The provider pins go-ledger `92a9c06`; `597f35e` adds only UI (the accounts and transactions screens) on top of that.
-- This report was written for v0.1.0. There is no separate verification record for v0.1.1, the current release; its additional limitations are in [its release notes](release-notes/v0.1.1.md).
+- This report was written for v0.1.0. There is no separate verification record for v0.1.1, the current published release, or for v0.1.2, which is being prepared. The additional limitations of each are in its release notes ([v0.1.1](release-notes/v0.1.1.md), [v0.1.2](release-notes/v0.1.2.md)).
 - Ledger is a record of commitments and balances. Its outlook is **never** a statement of money that is safe to spend, and nothing in this report says otherwise.
 
 ## Summary
@@ -167,7 +167,7 @@ From the ADRs and documentation; nothing here is hidden behind a claim of comple
 
 **Delivery**
 
-- Releases 0.1.0 and 0.1.1 are published on GitHub (archives, checksums and SBOMs) and as container images on Docker Hub; 0.1.1 is the current release. They are not signed or attested. The Terraform Registry listing of the provider is not done yet: the provider has a GitHub release, which `terraform init` cannot fetch from the Registry.
+- Releases 0.1.0 and 0.1.1 are published on GitHub (archives, checksums and SBOMs) and as container images on Docker Hub; 0.1.1 is the current published release, and 0.1.2 is being prepared. They are not signed or attested. The Terraform Registry listing of the provider is not done yet: the provider has a GitHub release, which `terraform init` cannot fetch from the Registry.
 - Accessibility: automated results only; the manual results are pending a person.
 - The ADR index in [decisions/README.md](decisions/README.md) previously missed ADR-0068 and ADR-0070; both lines were added with this report.
 - [docs/plan.md](plan.md) is the early delivery plan and is **badly out of date**: it was last updated on 2026-11-20 and lists only the repository skeleton as done. It now carries a banner pointing here. This report, the decision log below and the ADRs are the current record.
