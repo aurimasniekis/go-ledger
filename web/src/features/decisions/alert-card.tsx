@@ -26,8 +26,9 @@ const TONE: Record<AlertKind, { Icon: LucideIcon; tone: string }> = {
   unmatched_overdue: { Icon: CircleAlert, tone: 'bg-status-overdue-bg text-status-overdue' },
 }
 
-/** A fact key as words: "days_left" is "days left". */
-const factLabel = (k: string) => k.replace(/_/g, ' ')
+/** A fact as words: "days_left: 5" is "5 days left"; any other key is "its words: value". */
+const days = (v: string) => (v === '1' ? '1 day' : v + ' days')
+const factText = (k: string, v: string) => (k === 'days_left' ? days(v) + ' left' : k === 'days_overdue' ? days(v) + ' overdue' : k.replace(/_/g, ' ') + ': ' + v)
 
 /**
  * One in-app alert. The message is Ledger's own wording of the facts; wording a model added is kept apart, labelled
@@ -59,14 +60,9 @@ export function AlertCard({ alert: a, grants, offline, onSaved, onFailed }: { al
       </div>
       <p>{a.message}</p>
       {facts.length > 0 && (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-xs">
-          {facts.map(([k, v]) => (
-            <div key={k} className="contents">
-              <dt className="text-muted-foreground">{factLabel(k)}</dt>
-              <dd className="font-mono">{v}</dd>
-            </div>
-          ))}
-        </dl>
+        <p className="text-small text-muted-foreground" data-testid="alert-facts">
+          {facts.map(([k, v]) => factText(k, String(v))).join(' · ')}
+        </p>
       )}
       {a.model_text && (
         <blockquote className="space-y-1 border-l-2 border-border-control pl-3" data-testid="model-text">

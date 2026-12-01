@@ -209,6 +209,10 @@ describe('alerts', () => {
     const card = await screen.findByRole('article', { name: /Overdue with no matched payment/ }, T)
     expect(card).toHaveTextContent('Rent is 4 days overdue')
     expect(card).toHaveTextContent('120.00 EUR')
+    // The facts read as words, not as a key/value table (design review R1).
+    expect(within(card).getByTestId('alert-facts')).toHaveTextContent('amount: 120.00 EUR · 4 days overdue')
+    // The h1 names the Review segment.
+    expect(screen.getByRole('heading', { level: 1, name: 'Alerts' })).toBeInTheDocument()
     expect(within(card).getByTestId('model-text')).toHaveTextContent('worded by testprov/test-model')
     await user.click(within(card).getByRole('button', { name: 'Dismiss' }))
     expect(await screen.findByText(/Dismissed: "Overdue with no matched payment"/, undefined, T)).toBeInTheDocument()

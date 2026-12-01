@@ -54,14 +54,14 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
     const what = t ? (who ? who : 'the bank transaction of ' + formatDate(t.booking_date ?? t.date)) + ', ' + amountText(t.amount) : 'a purged bank transaction'
     return {
       title: 'Confirmed: ' + name + ' paid by ' + what,
-      description: (saved.counts_as_evidence ? 'It now counts as payment for ' + where + '.' : 'It does not count as payment right now.') + ' Undo puts it back as a suggestion while nothing else has changed it; Unmatch in the Confirmed list is final.',
+      description: saved.counts_as_evidence ? 'It now counts as payment for ' + where + '.' : 'It does not count as payment right now.',
       undo: async () => {
         try {
           await undoConfirmation(saved)
         } finally {
           reload()
         }
-        show({ title: 'Undone: ' + name + ' is a suggestion again', description: 'The confirmation for ' + where + ' was taken back. The match is a suggestion again under To review, and the occurrence is no longer paid by this transaction.' })
+        show({ title: 'Undone: ' + name + ' is a suggestion again', description: 'It waits under To review and no longer pays ' + where + '.' })
       },
     }
   }
@@ -81,9 +81,9 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
         show({ title: 'Undone: the amount for ' + where + ' is back to ' + amountText(before.amount) })
       },
     }
-  if (action === 'reject') return { title: 'Rejected: ' + where, description: 'This decision is final; the pair will not be suggested again.' }
-  if (action === 'unmatch') return { title: 'Unmatched: ' + where, description: 'This decision is final; the pair will not be suggested again. The occurrence is no longer paid by this transaction.' }
-  if (action === 'reverse') return { title: 'Reversed: ' + where, description: 'The payment bounced or was returned, so the occurrence reopens. This decision is final.' }
+  if (action === 'reject') return { title: 'Rejected: ' + where, description: 'Final: the pair will not be suggested again.' }
+  if (action === 'unmatch') return { title: 'Unmatched: ' + where, description: 'Final: the pair will not be suggested again, and the occurrence is no longer paid by it.' }
+  if (action === 'reverse') return { title: 'Reversed: ' + where, description: 'Final: the payment was returned, so the occurrence reopens.' }
   return { title: 'Saved: ' + where }
 }
 
@@ -110,10 +110,11 @@ function RunMatching({ offline, onResult, onFailed }: { offline?: boolean; onRes
   useEffect(() => onFailed(failed ? (error ?? new Error('The request failed.')) : null, () => run()), [failed, error, run, onFailed])
   return (
     <>
-      <Button variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal bg-surface py-1 text-left font-semibold aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-disabled={pending || undefined} disabled={!!offline} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
+      <Button variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal bg-surface py-1 text-left font-semibold aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:size-11 max-sm:p-0" aria-disabled={pending || undefined} disabled={!!offline} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
         onClick={() => { if (pending) return; onResult(null); save.save() }}>
         <RefreshCw aria-hidden className={cn('size-4', pending && 'motion-safe:animate-spin')} />
-        {pending ? 'Running…' : 'Run matching'}
+        {/* An icon button beside the pills on a phone (design review R1); the name stays the words. */}
+        <span className="max-sm:sr-only">{pending ? 'Running…' : 'Run matching'}</span>
       </Button>
       {pending && <span role="status" className="text-small text-muted-foreground">Running matching. Nothing has changed yet.</span>}
     </>
@@ -123,7 +124,7 @@ function RunMatching({ offline, onResult, onFailed }: { offline?: boolean; onRes
 /** The view pills with the server's counts where it has them (B1 /attention); a list without a server count shows none. */
 function ViewPills({ state, set, counts }: { state: View; set: (v: View) => void; counts: Partial<Record<View, number>> }) {
   return (
-    <div role="group" aria-label="Show" className="flex min-w-0 flex-wrap gap-2">
+    <div role="group" aria-label="Show" className="flex min-w-0 flex-wrap gap-1.5 sm:gap-2">
       {VIEWS.map((v) => {
         const on = v.state === state
         const n = counts[v.state]
@@ -135,7 +136,7 @@ function ViewPills({ state, set, counts }: { state: View; set: (v: View) => void
             data-pill={v.state}
             onClick={() => set(v.state)}
             className={cn(
-              'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-small font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-9',
+              'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-small font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:px-3.5 lg:h-9',
               on ? 'border-transparent bg-primary text-primary-foreground' : 'border-border bg-surface text-foreground hover:bg-muted',
             )}
           >
@@ -246,10 +247,13 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
           <div className="max-w-full min-w-0">
             <AfterTitle />
           </div>
-          <ViewPills state={state} set={setState} counts={counts} />
-          <div className="flex flex-wrap items-center gap-3 lg:ml-auto">
-            {reviewing && <KeyHints />}
-            {state !== 'closed' && <RunMatching offline={offline} onResult={setRunResult} onFailed={onRunFailed} />}
+          {/* The pills and Run matching share a row, also on a phone, where Run matching is an icon button. */}
+          <div className="flex min-w-0 flex-auto items-start gap-3">
+            <ViewPills state={state} set={setState} counts={counts} />
+            <div className="ml-auto flex shrink-0 flex-wrap items-center gap-3">
+              {reviewing && <KeyHints />}
+              {state !== 'closed' && <RunMatching offline={offline} onResult={setRunResult} onFailed={onRunFailed} />}
+            </div>
           </div>
         </div>
       </header>

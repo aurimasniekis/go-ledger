@@ -115,7 +115,7 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await expect(card.getByTestId('already-paid')).toBeVisible()
     await card.getByRole('button', { name: 'Reject…' }).click()
     await card.getByRole('button', { name: 'Reject now' }).click()
-    await expect(page.locator('[data-toast]').filter({ hasText: 'Rejected: Server hosting' })).toContainText('This decision is final')
+    await expect(page.locator('[data-toast]').filter({ hasText: 'Rejected: Server hosting' })).toContainText('Final: the pair will not be suggested again')
     await expect(page.getByRole('article')).toHaveCount(0)
   })
 

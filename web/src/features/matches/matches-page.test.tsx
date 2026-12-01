@@ -148,7 +148,7 @@ describe('confirming: nothing is shown as saved before the server confirms it', 
     await userEvent.click(within(await screen.findByRole('article', { name: 'Rent' })).getByRole('button', { name: 'Confirm' }))
     await clickWhenClickable('Undo')
     expect(await screen.findByText(/^Undone: Rent is a suggestion again/)).toBeInTheDocument()
-    expect((await screen.findAllByText(/The match is a suggestion again/))[0]).toHaveTextContent('Rent, November 2026')
+    expect((await screen.findAllByText(/It waits under To review and no longer pays/))[0]).toHaveTextContent('Rent, November 2026')
     expect(posts()[1]!.path).toMatch(/payment-matches\/a\/unconfirm$/)
     expect(posts()[1]!.headers['If-Match']).toBe('"2"')
     // The suggestion is back in the queue.
@@ -878,7 +878,9 @@ describe('the notice after a save names what changed and is honest about Unmatch
     const notice = (await screen.findByText(/Confirmed: Rent paid by/)).closest('[data-toast]')!
     expect(notice).toHaveTextContent('Confirmed: Rent paid by Landlord Ltd')
     expect(notice).toHaveTextContent('It now counts as payment for Rent, November 2026.')
-    expect(notice).toHaveTextContent('Unmatch in the Confirmed list is final')
+    // One sentence under the title (design review R1); the rules card on the page says Unmatch is final.
+    expect(notice).not.toHaveTextContent('Unmatch in the Confirmed list')
+    expect(screen.getByText(/Unmatch and Reject are final/)).toBeInTheDocument()
     expect(within(notice as HTMLElement).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
     expect(within(notice as HTMLElement).queryByRole('button', { name: /Unmatch/ })).not.toBeInTheDocument()
   })
@@ -900,7 +902,7 @@ describe('the notice after a save names what changed and is honest about Unmatch
     await user.click(within(await details('Rent')).getByRole('button', { name: 'Unmatch (final)' }))
     await user.click(await screen.findByRole('button', { name: 'Unmatch now' }))
     const saved = (await screen.findByText(/Unmatched: Rent, November 2026/)).closest('[data-toast]')!
-    expect(saved).toHaveTextContent('This decision is final; the pair will not be suggested again.')
+    expect(saved).toHaveTextContent('Final: the pair will not be suggested again, and the occurrence is no longer paid by it.')
     expect(within(saved as HTMLElement).queryByRole('button', { name: /Undo/ })).not.toBeInTheDocument()
   })
 })
@@ -1515,7 +1517,10 @@ describe('Undo after a refusal, and the Closed card wording', () => {
     extra['POST /api/v1/payment-matches/a/confirm'] = () => ok(match('a', { state: 'confirmed', version: 2, counts_as_evidence: true }))
     start()
     await userEvent.click(within(await screen.findByRole('article', { name: 'Rent' })).getByRole('button', { name: 'Confirm' }))
-    expect((await screen.findAllByText(/Undo puts it back as a suggestion while nothing else has changed it; Unmatch in the Confirmed list is final\./))[0]).toBeInTheDocument()
+    // One sentence under the title (design review R1): the toast stays short; the rules card says how Undo works.
+    expect((await screen.findAllByText('It now counts as payment for Rent, November 2026.'))[0]).toBeInTheDocument()
+    expect(screen.queryByText(/Undo puts it back/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Undo works while nothing later depends on it/)).toBeInTheDocument()
   })
 
   it('the Closed view has no Run matching button, and its cards say what did not count and when they closed', async () => {

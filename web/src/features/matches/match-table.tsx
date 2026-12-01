@@ -34,6 +34,8 @@ export function MatchTable({ items, label, offline, onSaved, onHold = noop, kept
   const me = useSession().data?.user_id
   const box = useRef<HTMLDivElement>(null)
   const narrow = useNarrow(box)
+  // Undo and Details sit on one line (design review R1): the actions column is as wide as they need, no wider.
+  const anyUndo = items.some((m) => mayUndo(m, me))
   if (narrow)
     return (
       <div ref={box} className="relative min-w-0 overflow-hidden rounded-card border border-border bg-surface shadow-card">
@@ -53,9 +55,9 @@ export function MatchTable({ items, label, offline, onSaved, onHold = noop, kept
             <th scope="col" className={TH}>Commitment</th>
             <th scope="col" className={cn(TH, 'hidden @min-[48rem]:table-cell')}>Bank transaction</th>
             <th scope="col" className={cn(TH, 'w-28 text-right')}>Amount</th>
-            <th scope="col" className={cn(TH, 'hidden w-24 @min-[56rem]:table-cell')}>Origin</th>
-            <th scope="col" className={cn(TH, 'hidden w-40 @min-[56rem]:table-cell')}>Decided</th>
-            <th scope="col" className={cn(TH, 'w-28 @min-[30rem]:w-40')}><span className="sr-only">Actions</span></th>
+            {/* Origin and who decided share a column, so the bank transaction gets the width (design review R1). */}
+            <th scope="col" className={cn(TH, 'hidden w-44 @min-[56rem]:table-cell')}>Decided</th>
+            <th scope="col" className={cn(TH, anyUndo ? 'w-52' : 'w-32')}><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -82,7 +84,7 @@ function useRow({ m, me, offline, onSaved, onHold, kept }: RowProps) {
   const bank = !t ? 'Bank evidence purged' : m.bank_text_redacted ? 'Bank description hidden' : [t.counterparty, t.description].filter(Boolean).join(' · ') || 'No description from the bank'
   const origin = originOf(m, me)
   const actions = (
-    <div className="flex flex-wrap justify-end gap-1">
+    <div className="flex flex-wrap justify-end gap-1 @min-[36rem]:flex-nowrap">
       {mayUndo(m, me) && (
         <Button size="sm" variant="ghost" className="text-link" disabled={offline} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
           onClick={async () => {
@@ -151,18 +153,18 @@ function MatchRow(p: RowProps) {
         </td>
         <td className={cn(TD, 'hidden min-w-0 text-muted-foreground @min-[48rem]:table-cell')}><span className="line-clamp-2 break-words">{bank}</span></td>
         <td className={cn(TD, 'text-right')}><Money amount={m.amount.amount} currency={m.amount.currency} /></td>
-        <td className={cn(TD, 'hidden @min-[56rem]:table-cell')}>
-          <span className="inline-flex items-center gap-1 text-small text-muted-foreground"><origin.Icon aria-hidden className="size-4" />{origin.label}</span>
-        </td>
         <td className={cn(TD, 'hidden text-small text-muted-foreground @min-[56rem]:table-cell')}>
           <span className="block break-words">{actorPhrase(m.decided_by, me)}</span>
-          {m.decided_at && <RelativeTime value={m.decided_at} />}
+          <span className="inline-flex flex-wrap items-center gap-x-1">
+            <span className="inline-flex items-center gap-1"><origin.Icon aria-hidden className="size-3.5" />{origin.label}</span>
+            {m.decided_at && <>· <RelativeTime value={m.decided_at} /></>}
+          </span>
         </td>
         <td className={cn(TD, 'text-right')}>{actions}</td>
       </tr>
       {card && (
         <tr id={uid} className="border-b border-border bg-background/40 last:border-b-0">
-          <td colSpan={7} className="p-3">
+          <td colSpan={6} className="p-3">
             {card}
           </td>
         </tr>

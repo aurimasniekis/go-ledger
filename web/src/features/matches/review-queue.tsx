@@ -69,7 +69,7 @@ function ReviewCard({ labelledBy, current, onFocus, tone, busy, attrs, children 
       aria-busy={busy || undefined}
       onFocus={onFocus}
       className={cn(
-        'min-w-0 scroll-mt-4 rounded-card border border-border bg-surface p-4 shadow-card outline-none sm:p-5',
+        'min-w-0 scroll-mt-4 rounded-card border border-border bg-surface p-4 shadow-card outline-none',
         tone === 'error' && 'border-l-4 border-l-status-error',
         current && 'ring-2 ring-primary',
       )}
@@ -160,9 +160,14 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
             )}
           </header>
           {n > 1 && (
-            <p className="-mt-2 text-small text-muted-foreground" data-testid="competing">
-              {numberWord(n)} bank transactions could pay this. The bank reported them separately, so Ledger cannot tell a second payment from a duplicate or a reversal: compare them, confirm the one that is the payment, and the others stay unmatched until you reject them.
-            </p>
+            // One line, as the render has it; the reasoning about duplicates and reversals is one click away (design review R1).
+            <div className="-mt-2 text-small text-muted-foreground" data-testid="competing">
+              <p className="inline">{numberWord(n)} bank transactions could pay this. Confirm the one that is the payment. </p>
+              <details className="inline group">
+                <summary className="inline cursor-pointer font-medium text-link underline-offset-4 hover:underline">Why?</summary>
+                <span className="block">The bank reported them separately, so Ledger cannot tell a second payment from a duplicate or a reversal. The others stay unmatched until you reject them.</span>
+              </details>
+            </div>
           )}
           {n > 1 ? (
             <fieldset className="min-w-0 space-y-2">
@@ -238,7 +243,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy }: { matches
     },
     onSuccess: (done) => {
       setOpen(false)
-      toast({ title: 'Rejected ' + done + ' suggestions for ' + where, description: 'Rejecting is final: these pairs will not be suggested again. The occurrence is not paid by any of them.' })
+      toast({ title: 'Rejected ' + done + ' suggestions for ' + where, description: 'Final: these pairs will not be suggested again.' })
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: matchesKey })
@@ -393,7 +398,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus }: { match: 
               </Button>
             )}
             {keep.isPending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
-            {!keep.isPending && !settled && <span role="status" className="text-small text-muted-foreground">Recorded. Loading the occurrence again…</span>}
+            {canKeep && !keep.isPending && !settled && <span role="status" className="text-small text-muted-foreground">Recorded. Loading the occurrence again…</span>}
           </div>
           {write && manual && !paid && !m.counts_as_evidence && occ.data && !occ.data.cancelled_at && (
             <p className="text-small text-muted-foreground" data-testid="keep-partial">
@@ -423,7 +428,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus }: { match: 
           } finally {
             invalidate()
           }
-          toast({ title: 'Unmatched: ' + where, description: 'Final: the pair will not be suggested again. Record a payment by hand in the Monthly view if it was paid.' })
+          toast({ title: 'Unmatched: ' + where, description: 'Final. If it was paid, record the payment in the Monthly view.' })
         }}
       />
     </ReviewCard>
@@ -452,11 +457,19 @@ export function mayUndo(m: PaymentMatch, me: string | undefined): boolean {
 
 const decidedVerb = (m: PaymentMatch) => (m.state === 'confirmed' ? 'Confirmed' : m.state === 'reversed' ? 'Reversed' : wasUnmatched(m) ? 'Unmatched' : 'Rejected')
 
-/** The commitment a decided match pays, by name. */
-export function MatchName({ m }: { m: PaymentMatch }) {
+/** "Oct 2026": a month in three letters, to tell two decisions on one commitment apart in a short list. */
+const shortMonth = (month: string) => monthLabel(month).replace(/^(\S{3})\S*/, '$1')
+
+/** The commitment a decided match pays, by name; withMonth adds the occurrence's month ("Rent · Oct 2026"). */
+export function MatchName({ m, withMonth }: { m: PaymentMatch; withMonth?: boolean }) {
   const occ = useOccurrence(m.occurrence_id)
   const name = useCommitmentName(occ.data?.commitment_id)
-  return <>{name.data ?? (occ.isError || name.isError ? 'Unnamed commitment' : 'Loading…')}</>
+  return (
+    <>
+      {name.data ?? (occ.isError || name.isError ? 'Unnamed commitment' : 'Loading…')}
+      {withMonth && occ.data && <span className="font-normal text-muted-foreground"> · {shortMonth(occ.data.month)}</span>}
+    </>
+  )
 }
 
 /**
@@ -483,7 +496,7 @@ export function RecentlyDecided({ offline, occurrence }: { offline: boolean; occ
           {items.map((m) => (
             <li key={m.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0" data-recent={m.id}>
               <div className="min-w-0 flex-1">
-                <p className="font-semibold break-words"><MatchName m={m} /></p>
+                <p className="font-semibold break-words"><MatchName m={m} withMonth /></p>
                 <p className="text-small text-muted-foreground">
                   {decidedVerb(m)} by {actorPhrase(m.decided_by, me)}
                   {m.decided_at && <> · <RelativeTime value={m.decided_at} /></>}

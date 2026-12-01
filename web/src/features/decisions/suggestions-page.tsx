@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bell, Inbox, X } from 'lucide-react'
+import { Bell, BellOff, Bot, Inbox, Landmark, Sparkles, X, type LucideIcon } from 'lucide-react'
+import { Section } from '@/components/card'
 import { Button } from '@/components/ui/button'
 import { QueryState } from '@/components/query-state'
 import { EmptyState } from '@/components/state-panels'
@@ -79,8 +80,9 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
     <section aria-labelledby="suggestions-title">
       <header className="mb-5 space-y-3">
         <div className="min-w-0">
+          {/* The h1 names the Review segment, as /matches does (design review R1, spec v2 6.8). */}
           <h1 id="suggestions-title" tabIndex={-1} className="text-page-sm font-semibold tracking-tight focus:outline-none lg:text-page">
-            Suggestions and alerts
+            {isAlerts ? 'Alerts' : 'Suggestions'}
           </h1>
           <p className="mt-0.5 text-small text-muted-foreground" data-testid="hint-line">
             {isAlerts
@@ -124,7 +126,8 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
           </div>
         </div>
       </header>
-      <div className="max-w-4xl space-y-3">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="min-w-0 space-y-3">
         {offline && <p role="status" className="text-small text-muted-foreground">You are offline. What is shown is the last data that loaded; every action is off until the connection is back.</p>}
         {names.unavailable && !isAlerts && (
           <p role="note" className="text-small text-muted-foreground">
@@ -169,6 +172,37 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
           }
         </QueryState>
       </div>
+      <aside aria-label={isAlerts ? 'About alerts' : 'About suggestions'} className="min-w-0">
+        <HowItWorks alerts={isAlerts} />
+      </aside>
+      </div>
     </section>
+  )
+}
+
+/** The rules of the segment (the right column, as on /matches): what a suggestion or an alert is, and is not. */
+function HowItWorks({ alerts }: { alerts: boolean }) {
+  const rules: [LucideIcon, string][] = alerts
+    ? [
+        [Bell, "An alert is Ledger's own notice about your data, worded from its facts."],
+        [Bot, 'Wording a model adds is labelled with its provider and model and never replaces the message.'],
+        [BellOff, 'An alert closes by itself once it is no longer true. Dismissing is final; it stays in Closed.'],
+      ]
+    : [
+        [Sparkles, "A suggestion is a model's proposal: nothing is assigned until you accept it or give your own answer."],
+        [Bot, 'Every suggestion names the provider and model that made it.'],
+        [Landmark, 'Categories and labels organise your data; the bank facts stay as the bank reported them.'],
+      ]
+  return (
+    <Section title={alerts ? 'How alerts work' : 'How suggestions work'} className="text-sm">
+      <ul className="space-y-2.5">
+        {rules.map(([Icon, text], i) => (
+          <li key={i} className="flex gap-2 text-small text-muted-foreground">
+            <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-link" />
+            <span>{text}</span>
+          </li>
+        ))}
+      </ul>
+    </Section>
   )
 }

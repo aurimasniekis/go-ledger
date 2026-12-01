@@ -20,6 +20,8 @@ async function stub(page: Page) {
   const alerts = [{ id: 'a1', kind: 'consent_expiring', object_type: 'bank_connection', object_id: 'bc1', facts: { days_left: '5' }, message: 'The consent for this bank connection ends in 5 days.', model_text: null, state: 'open', created_at: now, closed_at: null, version: 1 }]
   const posts: string[] = []
   const conflict = new Set<string>()
+  // The alerts' "Raised" time is relative to this clock, as it would be a moment after the stub's data was made.
+  await page.clock.setFixedTime(new Date(now))
   await page.route('**/api/v1/auth/session', (r) =>
     r.fulfill(json({ user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
@@ -64,7 +66,7 @@ async function noOverflow(page: Page) {
 test('review: provenance is visible, accept and reject by keyboard-reachable buttons, alerts dismiss', async ({ page }) => {
   const { posts } = await stub(page)
   await page.goto('/suggestions')
-  await expect(page.getByRole('heading', { level: 1, name: 'Suggestions and alerts' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Suggestions' })).toBeVisible()
   // Review holds both pages (spec v2 1.1): the rail item is current and the Review pages row marks this one.
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Review' })).toHaveAttribute('aria-current', 'page')
   const reviewPages = page.getByRole('navigation', { name: 'Review pages' })

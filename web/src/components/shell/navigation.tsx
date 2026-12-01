@@ -333,7 +333,8 @@ export function AreaNav() {
                 search={(p.search ?? {}) as never}
                 aria-current={on ? 'page' : undefined}
                 className={cn(
-                  'flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm whitespace-nowrap lg:min-h-8',
+                  // Tighter below sm, so a three-page row (Review) fits a 390 px phone without scrolling.
+                  'flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm whitespace-nowrap sm:gap-1.5 sm:px-3 lg:min-h-8',
                   'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
                   on ? 'bg-secondary font-semibold text-secondary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                 )}

@@ -76,7 +76,8 @@ const OCC: Record<string, { name: string; kind: string; due: string; amount: M; 
 interface Opts { delay?: number; grants?: string[] }
 async function stub(page: Page, o: Opts = {}) {
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
-  const state = { matches: renderData(), manual: [] as { id: string; occurrence_id: string; version: number }[] }
+  // occVersion: every manual record and its deletion move the occurrence's version on, as the server does.
+  const state = { matches: renderData(), manual: [] as { id: string; occurrence_id: string; version: number }[], occVersion: 1 }
   const posts: string[] = []
   await page.clock.setFixedTime(new Date(now))
   await page.route('**/api/v1/auth/session', (r) =>
@@ -93,7 +94,7 @@ async function stub(page: Page, o: Opts = {}) {
     const o = OCC[id]!
     const bank = state.matches.filter((m) => m.occurrence_id === id && m.state === 'confirmed' && m.counts_as_evidence).length
     const manual = state.manual.filter((p) => p.occurrence_id === id).length
-    return json(r, { id, commitment_id: 'c-' + id, month: o.month ?? '2026-11', due_date: o.due, amount: o.amount, version: 1, cancelled_at: null,
+    return json(r, { id, commitment_id: 'c-' + id, month: o.month ?? '2026-11', due_date: o.due, amount: o.amount, version: state.occVersion, cancelled_at: null,
       payment: { status: bank + manual > 0 ? 'paid' : 'unpaid', bank_evidence_count: bank, manual_evidence_count: manual, override: null } })
   })
   await page.route(/\/api\/v1\/occurrences\/occ-[a-z-]+\/manual-payments(\?.*)?$/, (r) => {
@@ -101,13 +102,15 @@ async function stub(page: Page, o: Opts = {}) {
     if (r.request().method() === 'POST') {
       const p = { id: 'mp1', occurrence_id: occ, version: 1, amount: eur('950.00'), paid_on: '2026-11-03', replaced_by_match_id: null, created_at: now }
       state.manual.push(p)
-      posts.push('record:' + occ)
+      state.occVersion++
+      posts.push('record:' + occ + ' if-match=' + (r.request().headers()['if-match'] ?? ''))
       return json(r, p, 201)
     }
     return json(r, { items: state.manual.filter((p) => p.occurrence_id === occ), next_cursor: null })
   })
   await page.route(/\/api\/v1\/occurrences\/occ-[a-z-]+\/manual-payments\/[^/]+$/, (r) => {
     state.manual = []
+    state.occVersion++
     posts.push('delete-record')
     return r.fulfill({ status: 204 })
   })
@@ -199,6 +202,14 @@ test.describe('desktop', () => {
       await expect(elec.getByRole('radio')).toHaveCount(0)
       await expect(elec.getByRole('button', { name: 'Confirm', exact: true })).toBeVisible()
       await expect(elec.getByRole('button', { name: 'Reject…' })).toBeVisible()
+      // Density (design review R1): the third card's actions are above the fold at 1440x900, as in the render.
+      expect((await elec.getByRole('button', { name: 'Confirm', exact: true }).boundingBox())!.y + 32).toBeLessThanOrEqual(900)
+      // One action order on every card: Confirm, Reject, Correct amount, then ⋯.
+      const order = async (c: ReturnType<typeof card>) => (await c.locator('[data-match-id] button:not(form button)').allInnerTexts()).map((t) => t.replace(/\s+[CX]$/, '').trim())
+      expect((await order(hosting)).slice(0, 3)).toEqual(['Confirm selected', 'Reject both…', 'Correct amount'])
+      expect((await order(elec)).slice(0, 3)).toEqual(['Confirm', 'Reject…', 'Correct amount'])
+      // Recently decided tells two Rent decisions apart by the occurrence's month.
+      await expect(page.locator('[data-recent="rent-oct"]')).toContainText('Rent · Oct 2026')
       await expect(page.getByText('move').first()).toBeVisible()
       const pills = page.getByRole('group', { name: 'Show' })
       await expect(pills.getByRole('button', { name: 'To review 4' })).toHaveAttribute('aria-pressed', 'true')
@@ -249,6 +260,37 @@ test.describe('desktop', () => {
     await expect(hosting).toContainText('2 compete')
   })
 
+  test('a pending card is inert: Reject both, X and ↑/↓ do nothing while Confirm selected is saving (C-UI-S6-2)', async ({ page }) => {
+    const { posts } = await stub(page)
+    // The confirm is held until the checks below are done; then it reaches the stub as usual.
+    let release!: () => void
+    const held = new Promise<void>((r) => (release = r))
+    await page.route(/\/api\/v1\/payment-matches\/a\/confirm$/, async (r) => {
+      await held
+      await r.fallback()
+    })
+    await page.goto('/matches')
+    const hosting = card(page, 'Server hosting')
+    await hosting.getByRole('button', { name: 'Confirm selected' }).click()
+    await expect(hosting.getByRole('button', { name: 'Saving…' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(hosting).toHaveAttribute('aria-busy', 'true')
+    const rejectBoth = hosting.getByRole('button', { name: 'Reject both…' })
+    await expect(rejectBoth).toHaveAttribute('aria-disabled', 'true')
+    // force: Playwright waits for an aria-disabled button to become enabled; the press itself must do nothing.
+    await rejectBoth.click({ force: true })
+    await expect(hosting.getByRole('form', { name: 'Reject both' })).toHaveCount(0)
+    await hosting.focus()
+    await page.keyboard.press('x')
+    await page.keyboard.press('ArrowDown')
+    await expect(hosting.getByRole('form', { name: 'Reject both' })).toHaveCount(0)
+    await expect(hosting.getByRole('radio').first()).toBeChecked()
+    await expect(hosting.getByRole('radio').nth(1)).toBeDisabled()
+    expect(posts).toEqual([])
+    release()
+    await expect(toast(page, 'Confirmed: Server hosting paid by')).toBeVisible()
+    expect(posts).toEqual(['confirm:a'])
+  })
+
   test('X opens the reject step on the focused card (a reject is final), Escape returns, and the saved reject says it is final', async ({ page }) => {
     const { posts } = await stub(page)
     await page.goto('/matches')
@@ -270,7 +312,7 @@ test.describe('desktop', () => {
     await expect(reason).toBeFocused()
     await elec.getByRole('button', { name: 'Reject now' }).click()
     const done = toast(page, 'Rejected: Electricity, November 2026')
-    await expect(done).toContainText('This decision is final')
+    await expect(done).toContainText('Final: the pair will not be suggested again')
     await expect(done.getByRole('button', { name: 'Undo' })).toHaveCount(0)
     expect(posts).toEqual(['reject:e'])
     await expect(elec).toHaveCount(0)
@@ -295,21 +337,22 @@ test.describe('desktop', () => {
     await lost.getByRole('button', { name: 'Keep, it was paid' }).click()
     const kept = toast(page, 'Recorded: Rent, November 2026 paid 950.00 EUR on 2026-11-03')
     await expect(kept).toBeVisible()
-    expect(posts).toEqual(['record:occ-rent'])
+    // The record names the occurrence version it is based on, so the server refuses a second one (C-UI-S6-2).
+    expect(posts).toEqual(['record:occ-rent if-match="1"'])
     await expect(lost).toContainText('your manual record of the payment does')
     await expect(lost.getByRole('button', { name: 'Keep, it was paid' })).toHaveCount(0)
     await clickInToast(page, kept, 'Undo')
     await expect(lost.getByRole('button', { name: 'Keep, it was paid' })).toBeVisible()
-    expect(posts).toEqual(['record:occ-rent', 'delete-record'])
+    expect(posts).toEqual(['record:occ-rent if-match="1"', 'delete-record'])
     await lost.getByRole('button', { name: 'Unmatch…' }).click()
     const dialog = page.getByRole('alertdialog', { name: 'Unmatch Rent?' })
     await expect(dialog).toContainText('This is final.')
     await dialog.getByRole('button', { name: 'Cancel' }).click()
-    expect(posts).toEqual(['record:occ-rent', 'delete-record'])
+    expect(posts).toEqual(['record:occ-rent if-match="1"', 'delete-record'])
     await lost.getByRole('button', { name: 'Unmatch…' }).click()
     await dialog.getByRole('button', { name: 'Unmatch now' }).click()
     await expect(toast(page, 'Unmatched: Rent, November 2026')).toBeVisible()
-    expect(posts).toEqual(['record:occ-rent', 'delete-record', 'unmatch:lost'])
+    expect(posts).toEqual(['record:occ-rent if-match="1"', 'delete-record', 'unmatch:lost'])
     await expect(queue(page).locator('[data-needs-review]')).toHaveCount(0)
   })
 
