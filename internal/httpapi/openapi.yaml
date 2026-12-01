@@ -9429,6 +9429,24 @@ components:
           $ref: "#/components/schemas/Money"
         money_out:
           $ref: "#/components/schemas/Money"
+    CashFlowWeek:
+      type: object
+      description: One calendar week (Monday through Sunday) of a span, cut at the span's first and last day, so the first and last week may be short.
+      additionalProperties: false
+      required: [from, to, count, money_in, money_out]
+      properties:
+        from:
+          $ref: "#/components/schemas/Date"
+        to:
+          $ref: "#/components/schemas/Date"
+          description: Inclusive.
+        count:
+          type: integer
+          minimum: 0
+        money_in:
+          $ref: "#/components/schemas/Money"
+        money_out:
+          $ref: "#/components/schemas/Money"
     CashFlowPairSide:
       type: object
       additionalProperties: false
@@ -9444,7 +9462,7 @@ components:
       type: object
       additionalProperties: false
       required: [currency, money_in, money_out, transaction_count, previous_money_in, previous_money_out, previous_transaction_count,
-        own_transfers_excluded, possible_own_transfers, excluded, coverage]
+        weekly, previous_weekly, own_transfers_excluded, possible_own_transfers, excluded, coverage]
       properties:
         currency:
           $ref: "#/components/schemas/Currency"
@@ -9466,6 +9484,16 @@ components:
         previous_transaction_count:
           type: integer
           minimum: 0
+        weekly:
+          type: array
+          description: The period split into Monday-start weeks, cut at the period's ends (ADR-0094), in date order. Counted exactly as money_in and money_out, so per currency the weeks add up to them.
+          items:
+            $ref: "#/components/schemas/CashFlowWeek"
+        previous_weekly:
+          type: array
+          description: The same for compare_to; the weeks add up to previous_money_in and previous_money_out.
+          items:
+            $ref: "#/components/schemas/CashFlowWeek"
         own_transfers_excluded:
           $ref: "#/components/schemas/CashFlowFlow"
           description: The period's transactions the person marked own_transfer, left out of money_in and money_out.

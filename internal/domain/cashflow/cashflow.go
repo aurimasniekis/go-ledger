@@ -233,6 +233,48 @@ type Coverage struct {
 	HistoryStartsAfterCompareStart int
 }
 
+// Week is the cash flow of one week of a span: Monday through Sunday, cut at
+// the span's ends, so the first and last week of a month may be short
+// (ADR-0094).
+type Week struct {
+	Span
+	Flow
+}
+
+// Weeks splits s into calendar weeks that start on Monday, cut at the span's
+// ends. They tile the span: every date of it is in exactly one week.
+func Weeks(s Span) ([]Week, error) {
+	var out []Week
+	for from := s.From; !from.After(s.To); {
+		// Days from from to the Sunday that ends its Monday-start week.
+		toSunday := (7 - int(from.Weekday()) + int(time.Sunday)) % 7
+		to, err := from.AddDays(toSunday)
+		if err != nil {
+			return nil, err
+		}
+		if to.After(s.To) {
+			to = s.To
+		}
+		out = append(out, Week{Span: Span{From: from, To: to}})
+		next, err := to.AddDays(1)
+		if err != nil {
+			return nil, err
+		}
+		from = next
+	}
+	return out, nil
+}
+
+// weekAt returns the index of the week holding d, or -1.
+func weekAt(ws []Week, d calendar.Date) int {
+	for i := range ws {
+		if ws[i].Contains(d) {
+			return i
+		}
+	}
+	return -1
+}
+
 // Line is the cash flow of one currency.
 type Line struct {
 	Currency money.Currency
@@ -240,6 +282,11 @@ type Line struct {
 	// transfers; Previous is the same for the comparison span.
 	Counted  Flow
 	Previous Flow
+	// Weeks and PreviousWeeks split Counted and Previous by week: the same
+	// transactions under the same rules, so their sums are exactly Counted
+	// and Previous.
+	Weeks         []Week
+	PreviousWeeks []Week
 	// OwnTransfers are the period's transactions marked as own transfers,
 	// removed from Counted.
 	OwnTransfers Flow
@@ -270,12 +317,21 @@ func Compute(m calendar.YearMonth, today calendar.Date, facts Facts, accounts []
 		return Result{}, err
 	}
 	res := Result{Month: m, AsOf: today, Partial: partial, Period: period, Compare: compare}
+	periodWeeks, err := Weeks(period)
+	if err != nil {
+		return Result{}, err
+	}
+	compareWeeks, err := Weeks(compare)
+	if err != nil {
+		return Result{}, err
+	}
 	lines := map[string]*Line{}
 	members := map[string]map[banking.AccountID]bool{}
 	line := func(c money.Currency) *Line {
 		l := lines[c.Code()]
 		if l == nil {
-			l = &Line{Currency: c, Counted: zeroFlow(c), Previous: zeroFlow(c), OwnTransfers: zeroFlow(c), Possible: zeroFlow(c), Pairs: []Pair{}}
+			l = &Line{Currency: c, Counted: zeroFlow(c), Previous: zeroFlow(c), OwnTransfers: zeroFlow(c), Possible: zeroFlow(c), Pairs: []Pair{},
+				Weeks: zeroWeeks(periodWeeks, c), PreviousWeeks: zeroWeeks(compareWeeks, c)}
 			lines[c.Code()] = l
 			members[c.Code()] = map[banking.AccountID]bool{}
 		}
@@ -306,9 +362,13 @@ func Compute(m calendar.YearMonth, today calendar.Date, facts Facts, accounts []
 			err = l.OwnTransfers.add(r.Amount)
 		case r.Mark == MarkOwnTransfer:
 		case inPeriod:
-			err = l.Counted.add(r.Amount)
+			if err = l.Counted.add(r.Amount); err == nil {
+				err = l.Weeks[weekAt(l.Weeks, r.Date)].add(r.Amount)
+			}
 		default:
-			err = l.Previous.add(r.Amount)
+			if err = l.Previous.add(r.Amount); err == nil {
+				err = l.PreviousWeeks[weekAt(l.PreviousWeeks, r.Date)].add(r.Amount)
+			}
 		}
 		if err != nil {
 			return Result{}, err
@@ -377,6 +437,14 @@ func exclude(e *Excluded, r Row) {
 	default:
 		e.Other++
 	}
+}
+
+func zeroWeeks(spans []Week, c money.Currency) []Week {
+	out := make([]Week, len(spans))
+	for i, w := range spans {
+		out[i] = Week{Span: w.Span, Flow: zeroFlow(c)}
+	}
+	return out
 }
 
 func zeroFlow(c money.Currency) Flow {
