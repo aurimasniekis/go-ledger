@@ -15,15 +15,18 @@ const SIZE: Record<MoneySize, { value: string; code: string }> = {
   inline: { value: '', code: '' },
 }
 
+// A U+202F separator in its own span: normal tracking, and 0.07em of space before it, so the separator reads apart when
+// the figure is tracked tight (tile and hero sizes). Used between groups and before the currency code. The characters
+// are unchanged; only the spacing differs.
+const SEPARATOR_CLASS = 'tracking-normal pl-[0.07em]'
+
 /**
- * The grouped figure text, with each U+202F group separator in its own span: normal tracking, and 0.07em of space
- * before the separator, so the groups read apart when the figure is tracked tight (tile and hero sizes). The characters
- * are unchanged; only the spacing differs.
+ * The grouped figure text, with each U+202F group separator in its own span (see SEPARATOR_CLASS).
  */
 function Grouped({ text }: { text: string }) {
   return text.split(GROUP_SEPARATOR).map((part, i) => (
     <Fragment key={i}>
-      {i > 0 && <span className="tracking-normal pl-[0.07em]">{GROUP_SEPARATOR}</span>}
+      {i > 0 && <span className={SEPARATOR_CLASS}>{GROUP_SEPARATOR}</span>}
       {part}
     </Fragment>
   ))
@@ -62,8 +65,8 @@ export function Money({
     <span className={cn('whitespace-nowrap tabular-nums', s.value, direction && !negative && !zero && 'text-status-paid', className)}>
       <span aria-hidden data-amount="visual">
         <Grouped text={shown} />
+        <span className={SEPARATOR_CLASS}>{GROUP_SEPARATOR}</span>
         <span className={cn('tracking-normal', s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
-          {GROUP_SEPARATOR}
           {currency}
         </span>
       </span>
