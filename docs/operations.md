@@ -143,6 +143,146 @@ delete one connection's facts for good, follow "Purge a bank connection's facts"
 (backup first, disconnect, serve stopped, dry run, then `--confirm`; ADR-0082). Payment matches on the purged
 transactions keep an evidence snapshot, so paid occurrences stay paid and show "bank evidence purged on `<date>`".
 
+## Host commands and the instance lock
+
+Ledger runs one process per database. `ledger serve` holds an exclusive lock on `<database>.lock` from start to exit (ADR-0019),
+so no second process can migrate or write the same database, publish the same events or run the same retention. Host
+commands that change the database take the same lock, so they **refuse while the server runs**, with
+`another Ledger process is using this database ...; stop it first`. That refusal is intended.
+
+| Needs `serve` stopped | Safe while `serve` runs |
+| --- | --- |
+| `auth set-password`, `auth reset-2fa`, `auth unlink-oidc`, `auth recovery-sign-in` | `backup` (read-only) |
+| `token create` | Client commands that call the running server's API (`commitments`, `occurrences`, `bank`, ...) |
+| `settings show`, `settings reset --host`, `settings reseal` | |
+| `purge connection`, `restore` | |
+
+The lock is released by the kernel when the process exits. Do not delete `<database>.lock` to get past the refusal: the
+file holds nothing, and removing it does not make the database safe to share.
+
+For every host command: stop the server, run the command with the same `LEDGER_*` configuration as the server, then start
+the server again. Three rules apply to every recipe:
+
+- **Stop with a long timeout.** `docker stop -t 60` (Docker's default is 10 s). On a stop the server closes its listeners
+  within 15 s and then waits up to about 35 s for background work (see [graceful shutdown](#graceful-shutdown)). A shorter
+  timeout kills it mid-work.
+- **Use the same image version for the one-shot as for the server.** Every start opens the database and applies pending
+  migrations, each after an automatic pre-migration backup. A command from another version can migrate the database to a
+  schema the server does not run, or meet a schema newer than its binary and refuse it (`schema is newer than this binary`).
+  Change the image tag in every command together.
+- **Keep secrets out of arguments and history.** A password goes on standard input only (`auth set-password` reads the first
+  line). A token goes to standard output only; the summary and the "shown once" notice go to standard error.
+
+### Containers
+
+The examples use the published image `docker.io/aurimasniekis/ledger:0.1.1` and a named volume `ledger-data` mounted at `/data`,
+with the key file from [install](https://aurimasniekis.github.io/go-ledger/guide/install). Use the names from your own `docker run`.
+
+**First administrator, before the first start.** Create the administrator with a one-shot container on the same volume, then
+start the server. Nothing is running yet, so there is no downtime:
+
+```sh
+docker volume create ledger-data
+printf 'administrator password: ' >&2; stty -echo; read -r PASSWORD; stty echo; echo >&2   # POSIX sh: nothing is echoed
+printf '%s\n' "$PASSWORD" | docker run --rm -i \
+  -v ledger-data:/data \
+  -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
+  -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
+  -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
+  docker.io/aurimasniekis/ledger:0.1.1 \
+  auth set-password --create administrator alice
+unset PASSWORD
+docker run -d --name ledger \
+  -p 127.0.0.1:8080:8080 \
+  -v ledger-data:/data \
+  -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
+  -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
+  -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
+  docker.io/aurimasniekis/ledger:0.1.1
+```
+
+**Later host commands** (break-glass, a token, settings): stop the server, run the one-shot against its volumes, then start it.
+`--volumes-from ledger` reuses the data volume and the key-file mount of the stopped server, so the key is not repeated.
+
+```sh
+docker stop -t 60 ledger
+docker run --rm -i --volumes-from ledger \
+  -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
+  -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
+  docker.io/aurimasniekis/ledger:0.1.1 \
+  auth reset-2fa alice
+docker start ledger
+```
+
+Add `-i` and pipe the password in only for `auth set-password`. Commands that print a token take no `-i`:
+
+```sh
+docker stop -t 60 ledger
+docker run --rm --volumes-from ledger \
+  -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
+  -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
+  docker.io/aurimasniekis/ledger:0.1.1 \
+  token create --grant commitments:read --expires 2160h alice | your-secret-store put ledger-token
+docker start ledger
+```
+
+The token is a secret. It goes to standard output alone, so pipe it straight into your secret store, and do not paste it into
+chat, an issue, a commit, a log or your shell history. If it leaks, revoke it as described in [authentication](auth.md).
+
+### Compose
+
+The same recipes with Docker Compose. The service is named `ledger`; this `compose.yaml` is an example, and the key file
+`ledger.kek` sits next to it:
+
+```yaml
+services:
+  ledger:
+    image: docker.io/aurimasniekis/ledger:0.1.1
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ledger-data:/data
+    environment:
+      LEDGER_REPORTING_TIMEZONE: Europe/Vilnius
+      LEDGER_KEK_FILE: /run/secrets/ledger-kek
+    secrets:
+      - ledger-kek
+
+secrets:
+  ledger-kek:
+    file: ./ledger.kek
+
+volumes:
+  ledger-data:
+```
+
+**Key file permissions.** A Compose file secret is a bind mount of the host file, so the container sees the host file's owner and
+mode. A `ledger.kek` you own at mode 0600 fails with `kek.file: cannot read the file: permission denied`. The image user (uid 65532)
+must be able to read it: on rootful Docker, `chown 65532 ledger.kek && chmod 400 ledger.kek` before the first `up`. On rootless Docker,
+run that `chown` and `chmod` in a helper container, as in [install](https://aurimasniekis.github.io/go-ledger/guide/install).
+
+`docker compose run` starts a one-off container from the service definition (its volumes, secrets and environment) and runs
+your arguments in place of `serve`. Use `-T` when you pipe input, because there is no terminal.
+
+```sh
+# first administrator, before the first `docker compose up`
+printf 'administrator password: ' >&2; stty -echo; read -r PASSWORD; stty echo; echo >&2
+printf '%s\n' "$PASSWORD" | docker compose run --rm -T ledger auth set-password --create administrator alice
+unset PASSWORD
+docker compose up -d
+
+# later: break-glass, then a token
+docker compose stop -t 60 ledger
+docker compose run --rm -T ledger auth reset-2fa alice
+docker compose run --rm -T ledger token create --grant commitments:read --expires 2160h alice | your-secret-store put ledger-token
+docker compose start ledger
+```
+
+### Binary
+
+With the binary, stop `ledger serve` (its service manager, or Ctrl+C in a terminal), run the host command with the same
+configuration, and start `ledger serve` again.
+
 ## Known limitations
 
 - The UI build uses pnpm 12.21.0 (`web/package.json`, `packageManager`).

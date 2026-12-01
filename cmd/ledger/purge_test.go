@@ -147,7 +147,7 @@ func TestPurgeCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errOut := purgeRun(t, f, "connection", "--confirm", id, id); code != 1 || !strings.Contains(errOut, "stop it first") {
+	if code, _, errOut := purgeRun(t, f, "connection", "--confirm", id, id); code != 1 || (!strings.Contains(errOut, "stop it first") || !strings.Contains(errOut, instanceLockDocs)) {
 		t.Errorf("purge while locked: %d %s", code, errOut)
 	}
 	_ = lock.Close()
