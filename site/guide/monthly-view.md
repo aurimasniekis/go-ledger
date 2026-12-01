@@ -4,17 +4,21 @@ The monthly view is the main screen: a month of your commitments, each occurrenc
 
 ## The month at a glance
 
-The first frame starts at the Occurrences heading, so the rows are in view; the totals sit above it and are not in the frame. The previous month's page is too short to scroll that far, so its frame also shows the bottom of the totals card. Select an image to open the whole page, including the freshness notice and the totals per currency, which say they are not a forecast.
+The top of the page gives the month's figures as the server worked them out, in the reporting currency: **Scheduled this month**, **Paid** ("2 of 6"), **Still due** (which says how much of it is overdue, "includes 20.00 overdue") and **Carried in** (amounts still owed from earlier months and planned in this one). Under them each currency has one line: a bar of paid and still due, and what is **planned this month**, with an ⓘ that explains the formula. Currencies are never added together. The line under the month name says what the statuses are based on: their date, how old the bank data is, and how many commitments a bank match paid.
 
-<Shot name="month-hero" full="month" alt="The monthly view for next month, from the occurrences down: a domain renewal marked Paid (a manual payment), two payments marked Upcoming, and under Carried in from earlier months an overdue hosting payment with a planned date" caption="Next month, with invented data (select for the full page)" />
+The filter pills (All, Overdue, Upcoming, Paid, Not recorded) narrow the list, and each count is the number of rows it shows. The list is grouped by status. An occurrence carried in from an earlier month sits in its status group with its own date and "Carried in from …".
 
-From the top: a domain renewal recorded as paid by hand, two upcoming payments with **Plan a later date** and **Record payment**, and below them, under "Carried in from earlier months", a hosting payment that is still overdue. It is carried in because its plan falls in this month, and its original due date and the plan are both shown.
+The first frame starts at the filter pills, so the rows are in view; the figures sit above it. The previous month's page is too short to scroll that far, so its frame shows the end of the page. Select an image to open the whole page.
+
+<Shot name="month-hero" full="month" alt="The monthly view for next month, from the filter pills down: under Overdue a hosting payment carried in from an earlier month with a planned date, under Upcoming two payments, and under Paid a domain renewal recorded by hand" caption="Next month, with invented data (select for the full page)" />
+
+From the top: a hosting payment that is still overdue, carried in because its plan falls in this month (its own due date and the plan are both shown); two upcoming payments with **Record**; and a domain renewal recorded as paid by hand, marked "Recorded by you" with a dashed edge so it never looks like a bank fact.
 
 ## A past month
 
-<Shot name="month-past-hero" full="month-past" alt="The previous month: the rent marked Paid with a bank match, an overdue hosting payment with a planned later date, and an overdue insurance premium, below the overdue and deferred totals" caption="The previous month: paid, overdue, deferred (select for the full page)" />
+<Shot name="month-past-hero" full="month-past" alt="The previous month: an overdue hosting payment with a planned later date and a pointer to a waiting bank suggestion, an overdue insurance premium, and the rent marked Paid with a bank match" caption="The previous month: paid, overdue, deferred (select for the full page)" />
 
-The rent was matched to an imported bank payment and confirmed automatically (marked Paid, with a Bank match). The hosting is overdue with a plan for a later date, and is still owed from its original due date. The insurance premium is plainly overdue. The note under the hosting row says a bank suggestion is waiting for review before a payment is recorded by hand. An occurrence that fell due before its commitment was recorded shows as Not recorded instead.
+The rent was matched to an imported bank payment and confirmed automatically (marked Paid, with a Bank match). The hosting is overdue with a plan for a later date, and is still owed from its original due date. The insurance premium is plainly overdue. The dashed line under the hosting row says a bank transaction may pay it and leads to its review on Payment matches; nothing is confirmed until you confirm it there. An occurrence that fell due before its commitment was recorded shows as Not recorded instead.
 
 ## Reading the view
 
@@ -26,16 +30,16 @@ The rent was matched to an imported bank payment and confirmed automatically (ma
 
 ## On a phone
 
-Use the month controls to move between months. The same view fits a phone:
+Use the month controls to move between months (Today goes back to the current one). On a phone the figures take two rows of two, each row keeps its date, the status sits under the amount, and the actions are in ⋯:
 
-<Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone: a paid domain renewal, two upcoming payments and the overdue hosting payment carried in" :width="390" />
+<Shot name="month-mobile" alt="The rows of the monthly view on a 390 pixel wide phone: the overdue hosting payment carried in, with its pointer to a bank suggestion, two upcoming payments and a paid domain renewal" :width="390" />
 
 ## Correcting an occurrence
 
-These actions are yours, never bank facts. Each can be undone, with one exception noted below.
+These actions are yours, never bank facts. They are in each row's ⋯ menu (Record payment is also a button on the row from a laptop width up) and open in a panel at the side. Each can be undone from the notification that confirms it, with one exception noted below. **Details** in the same menu shows everything about the occurrence: grace, the plan, replaced manual records.
 
 - **Defer.** An unpaid occurrence (upcoming or overdue) can be planned for a later date with **Plan a later date**, up to the materialisation horizon (60 months); the planned date must be after the due date. The plan is stored separately from what the bank shows, the original due date is kept, and a planned date is also used when matching. **Undo plan** is refused while a recorded fee is still planned.
 - **Record a payment.** For a payment Ledger cannot see (cash, a card that is not connected), record a manual payment on the occurrence or with **Record a payment**. It is marked as manual, and can be deleted.
-- **Override a status.** A status can be set by hand and undone later, but only through the API (`PUT` and `DELETE /api/v1/occurrences/{id}/status-override`) or the MCP tools; the monthly view displays an override and has no control to set one.
+- **Mark paid.** When an occurrence has a payment that does not cover it (a payment in another currency, say), **Mark paid…** settles it with a reason you give. It is shown as "Set by you", the payments stay as they are, and **Undo override** brings back the status they show. The API (`PUT` and `DELETE /api/v1/occurrences/{id}/status-override`) and the MCP tools can also set "unpaid".
 
 Payments that match imported bank transactions are handled in [payment matches and corrections](/guide/payment-matches).

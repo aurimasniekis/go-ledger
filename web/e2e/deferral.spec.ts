@@ -19,10 +19,22 @@ async function post(page: Page, path: string, data?: Record<string, unknown>) {
 
 test('defer within a month, carry to the next, undo, re-import and match', async ({ page }) => {
   test.setTimeout(120_000)
-  const row = () => page.getByRole('region', { name: 'Occurrences' }).getByRole('listitem').filter({ has: page.getByText('Gym', { exact: true }) })
-  const carried = () => page.getByTestId('carried-in').getByRole('listitem').filter({ has: page.getByText('Gym', { exact: true }) })
-  const totals = () => page.getByRole('heading', { level: 3, name: 'EUR' }).locator('..')
-  const value = (label: string) => totals().getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]')
+  // Since S3 carried-in rows share the list with the month's own rows, marked data-carried; the figures are the tiles and the
+  // currency line; row actions are in the row's ⋯ menu and open a Sheet; saved changes are confirmed in a Toast.
+  const row = () => page.locator('[data-testid="occurrence-row"]:not([data-carried])').filter({ has: page.getByText('Gym', { exact: true }) })
+  const carried = () => page.locator('[data-testid="occurrence-row"][data-carried]').filter({ has: page.getByText('Gym', { exact: true }) })
+  const value = (label: 'Planned this month' | 'Outstanding' | 'Scheduled this month') =>
+    page.getByTestId(label === 'Planned this month' ? 'planned-EUR' : label === 'Outstanding' ? 'tile-outstanding' : 'tile-due')
+  const toast = (text: string) => page.locator('[data-toast]').filter({ hasText: text })
+  const menu = async (r: ReturnType<typeof row>, item: string) => {
+    await r.getByRole('button', { name: /^Actions for Gym/ }).click()
+    await page.getByRole('menuitem', { name: item }).click()
+  }
+  const details = async (r: ReturnType<typeof row>) => {
+    await menu(r, 'Details')
+    return page.getByRole('dialog', { name: 'Gym' })
+  }
+  const ownMonthName = d.monthName.split(' ')[0]!
   const monthView = async (month: string) => {
     await page.goto('/month?month=' + month)
     await expect(page.getByRole('heading', { level: 1, name: new RegExp(month === d.month ? d.monthName : d.laterMonthName) })).toBeVisible()
@@ -58,12 +70,12 @@ test('defer within a month, carry to the next, undo, re-import and match', async
     expect(res.status(), await res.text()).toBe(201)
     await monthView(d.month)
     await expect(row()).toContainText('Upcoming')
-    await expect(row()).toContainText('Original due date ' + d.due)
+    await expect(row()).toContainText('Due ' + d.due)
     await expect(value('Planned this month')).toContainText('50.00 EUR')
   })
 
   await test.step('defer within the month: the plan is saved only when the server confirms, nothing is paid', async () => {
-    await row().getByRole('button', { name: /Plan a later date for Gym/ }).click()
+    await menu(row(), 'Plan a later date')
     const form = page.getByRole('form', { name: 'Plan a later payment date' })
     await expect(form).toContainText('does not mark anything paid')
     // A date that is not after the original due date is refused before anything is sent.
@@ -74,39 +86,40 @@ test('defer within a month, carry to the next, undo, re-import and match', async
     await expect(form.getByTestId('plan-effect')).toContainText('It stays planned in ' + d.monthName)
     await form.getByLabel(/Reason/).fill('paid on the 27th')
     await form.getByRole('button', { name: 'Save plan' }).click()
-    const notice = page.getByTestId('plan-notice')
-    await expect(notice).toContainText('Plan saved')
+    const notice = toast('Plan saved')
     await expect(notice).toContainText('is planned for ' + d.within)
     await expect(notice).toContainText('Nothing is marked paid')
-    // Original due date, status and planned catch-up date are three separate labelled facts.
-    const summary = row().getByTestId('plan-summary')
+    // Original due date, status and planned catch-up date are three separate labelled facts (in the row's Details).
+    await expect(row()).toContainText('Upcoming')
+    await expect(row()).toContainText('planned for ' + d.within)
+    const summary = (await details(row())).getByTestId('plan-summary')
     await expect(summary).toContainText('Original due date' + d.due)
     await expect(summary).toContainText('Planned catch-up date' + d.within)
-    await expect(row()).toContainText('Upcoming')
-    await expect(row()).toContainText('Planned for ' + d.within)
+    await page.keyboard.press('Escape')
     await expect(value('Planned this month')).toContainText('50.00 EUR')
-    await expect(page.getByTestId('carried-in')).toHaveCount(0)
+    await expect(page.locator('[data-carried]')).toHaveCount(0)
   })
 
   await test.step('carry it to the next month: still owed here, planned there, listed apart', async () => {
-    await row().getByRole('button', { name: /Manage plan for Gym/ }).click()
+    await menu(row(), 'Manage plan')
     await page.getByRole('button', { name: 'Change plan' }).click()
     const form = page.getByRole('form', { name: 'Change the plan' })
     await plan(form, d.carried)
     await expect(form.getByTestId('plan-effect')).toContainText('In ' + d.laterMonthName + ' it is planned')
     await form.getByRole('button', { name: 'Save changes' }).click()
-    await expect(page.getByTestId('plan-notice')).toContainText('Plan changed')
+    await expect(toast('Plan changed')).toBeVisible()
     await expect(value('Outstanding')).toContainText('50.00 EUR')
     await expect(value('Planned this month')).toContainText('0.00 EUR')
-    await expect(page.getByTestId('plan-figures-EUR')).toContainText('Deferred to a later month')
+    await expect(page.getByTestId('plan-figures-EUR')).toContainText('deferred out 50.00')
     await expect(row()).toContainText('Upcoming')
     await monthView(d.laterMonth)
     // Two outstanding 50.00 occurrences: planned 100.00 here, nothing counted twice.
-    await expect(carried()).toContainText('Original due date ' + d.due + ', in ' + d.monthName)
-    await expect(carried()).toContainText('Planned for ' + d.carried + ' in ' + d.laterMonthName)
+    await expect(carried()).toContainText('Carried in from ' + ownMonthName + ' · planned for ' + d.carried)
+    await expect(await details(carried())).toContainText('Original due date ' + d.due + ', in ' + d.monthName + '; carried into ' + d.laterMonthName)
+    await page.keyboard.press('Escape')
     await expect(value('Scheduled this month')).toContainText('50.00 EUR')
     await expect(value('Planned this month')).toContainText('100.00 EUR')
-    await expect(page.getByTestId('plan-figures-EUR')).toContainText('Carried in from earlier months')
+    await expect(page.getByTestId('plan-figures-EUR')).toContainText('carried in 50.00')
     await expect(row()).toHaveCount(1) // the month's own occurrence, never merged with the carried one
   })
 
@@ -123,26 +136,26 @@ test('defer within a month, carry to the next, undo, re-import and match', async
 
   await test.step('undo the plan from the carried-in row: the occurrence is planned in its own month again', async () => {
     await monthView(d.laterMonth)
-    await carried().getByRole('button', { name: /Manage plan for Gym/ }).click()
+    await menu(carried(), 'Manage plan')
     await page.getByRole('button', { name: 'Undo plan' }).click()
     const confirm = page.getByRole('group', { name: 'Undo this plan' })
     await expect(confirm).toContainText('Nothing is marked paid and the history of the plan is kept')
     await confirm.getByLabel('Reason (optional)').fill('changed my mind')
     await confirm.getByRole('button', { name: 'Undo plan' }).click()
-    await expect(page.getByTestId('plan-notice')).toContainText('Plan undone')
-    await expect(page.getByTestId('carried-in')).toHaveCount(0)
+    await expect(toast('Plan undone')).toBeVisible()
+    await expect(page.locator('[data-carried]')).toHaveCount(0)
     await expect(value('Planned this month')).toContainText('50.00 EUR')
     await monthView(d.month)
-    await expect(row().getByTestId('plan-summary')).toHaveCount(0)
+    await expect(row()).not.toContainText('planned for')
     await expect(value('Planned this month')).toContainText('50.00 EUR')
   })
 
   await test.step('plan it again to the later month, import again and let matching pay it from the planned date', async () => {
-    await row().getByRole('button', { name: /Plan a later date for Gym/ }).click()
+    await menu(row(), 'Plan a later date')
     const form = page.getByRole('form', { name: 'Plan a later payment date' })
     await plan(form, d.carried)
     await form.getByRole('button', { name: 'Save plan' }).click()
-    await expect(page.getByTestId('plan-notice')).toContainText('Plan saved')
+    await expect(toast('Plan saved')).toBeVisible()
     // Import again: the plan reads and writes no bank facts, and the import changes nothing about it.
     await page.goto('/connections')
     const refreshed = page.waitForResponse((r) => /\/bank-connections\/[^/]+\/refresh$/.test(r.url()) && r.request().method() === 'POST')
@@ -155,8 +168,10 @@ test('defer within a month, carry to the next, undo, re-import and match', async
     await expect(row()).toContainText('Bank match')
     await expect(value('Outstanding')).toContainText('0.00 EUR')
     // The plan stays as history on the paid occurrence; it was never what paid it.
-    await expect(row()).toContainText('Planned for ' + d.carried)
-    await expect(row().getByRole('button', { name: /Manage plan for Gym/ })).toBeVisible()
+    await expect(row()).toContainText('planned for ' + d.carried)
+    await row().getByRole('button', { name: /^Actions for Gym/ }).click()
+    await expect(page.getByRole('menuitem', { name: 'Manage plan' })).toBeVisible()
+    await page.keyboard.press('Escape')
     await page.goto('/matches')
     await page.getByRole('button', { name: 'Confirmed', exact: true }).click()
     await expect(page.getByRole('article').filter({ hasText: 'Gym' }).getByTestId('decision')).toContainText('Confirmed automatically by the matching engine')
@@ -165,7 +180,7 @@ test('defer within a month, carry to the next, undo, re-import and match', async
   await test.step('at 390 px the plan, its fees and the carried-in list reflow without sideways scrolling', async () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await monthView(d.month)
-    await row().getByRole('button', { name: /Manage plan for Gym/ }).click()
+    await menu(row(), 'Manage plan')
     await page.getByRole('button', { name: 'Record a fee or interest' }).click()
     await expect(page.getByRole('group', { name: 'Record a fee or interest' })).toBeVisible()
     const fit = async () => {
@@ -184,7 +199,7 @@ test('defer within a month, carry to the next, undo, re-import and match', async
   await test.step('a reload shows the same plan and totals', async () => {
     await monthView(d.month)
     await page.reload()
-    await expect(row().getByTestId('plan-summary')).toContainText('Planned catch-up date' + d.carried)
     await expect(row()).toContainText('Paid')
+    await expect((await details(row())).getByTestId('plan-summary')).toContainText('Planned catch-up date' + d.carried)
   })
 })

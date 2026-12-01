@@ -1,27 +1,36 @@
-import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
+import { Fragment, useId, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
+import { DropdownMenu, Popover } from 'radix-ui'
+import { ChevronRight, Ellipsis, Globe, HandCoins, Info, Repeat, Server, Sparkles, Wrench, type LucideIcon } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { StatusBadge, type Status } from '@/components/status-badge'
+import { Card, IconBox } from '@/components/card'
+import { StatTile } from '@/components/stat-tile'
+import { StatusPill } from '@/components/chips'
+import { StatusBadge } from '@/components/status-badge'
+import { Money } from '@/components/money'
+import { Caveat, CAVEAT } from '@/components/caveat'
 import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/components/state-panels'
 import { Amount, DateText } from '@/components/formatted'
-import { RelativeTime } from '@/components/relative-time'
+import { formatAmount } from '@/lib/format'
 import { isNetworkError } from '@/lib/connection'
-import { Fragment, type ReactNode, type Ref } from 'react'
-import { ProvenanceMarker, PurgedEvidenceNote, provenanceOf } from './provenance'
-import { ReplacedRecords } from './replaced-records'
-import { PlanSummary } from '@/features/deferrals/plan-summary'
-import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from './month'
-import type { Money, MonthItem, MonthSummary, MonthTotals, PaymentStatus } from './types'
-import { AfterTitle } from '@/components/shell/header-slots'
+import { ProvenanceChips, PurgedEvidenceNote, isManual, provenanceOf } from './provenance'
+import { ageLabel, isZeroAmount, monthLabel } from './month'
+import { carriedText, dateBlock, filterCounts, FILTERS, groupedRows, groupOf, monthNameOf, monthRows, paidOf, tileCurrency, type Filter, type MonthRow } from './month-model'
+import type { Money as MoneyT, MonthItem, MonthSummary, MonthTotals } from './types'
+import type { PaymentMatch } from '@/features/matches/types'
 
+/** The page's one offline sentence: every action that is off while offline points to it (aria-describedby). */
 export const OFFLINE_NOTE_ID = 'record-offline-note'
-export const REFRESH_OFFLINE_ID = 'refresh-offline-note'
 
 /**
  * How old fetched data may get before the view calls it stale. A placeholder:
  * the freshness thresholds are an unresolved product decision.
  */
 export const STALE_AFTER_MS = 5 * 60 * 1000
+
+/** What a row's button or ⋯ menu asks the page to open (a Sheet beside the row) or do. */
+export type RowAction = 'record' | 'plan' | 'mark-paid' | 'undo-override' | 'organise' | 'details'
 
 export interface MonthBoardProps {
   month: string
@@ -33,477 +42,808 @@ export interface MonthBoardProps {
   /** When the data was fetched (ms since epoch). */
   dataUpdatedAt: number
   now: number
-  onMonthChange: (month: string) => void
   onRetry: () => void
-  onRecord: (item: MonthItem) => void
-  /** The record-payment form, shown in place under the row with this id (the row that opened it). */
-  formFor?: string | null
-  form?: ReactNode
-  /** Whether the session may open the bank connections page (connections:read); the link is hidden otherwise. */
-  canViewConnections?: boolean
-  /** Whether the session may create commitments (commitments:write): the empty state then offers "New commitment". */
+  /** A row's action; trigger is the button the person used, where focus returns when the Sheet closes. */
+  onAction: (action: RowAction, item: MonthItem, trigger: HTMLElement | null) => void
+  /** The reporting currency (GET /me): the tiles show it when the month has it. */
+  reporting?: string | null
+  /**
+   * Whether the session may change commitments (commitments:write): the empty state then offers "New commitment", and
+   * only then do rows offer Record payment, Plan, Mark paid… and Undo override (the server refuses them otherwise).
+   * Unset counts as allowed only where no grants are known (component tests); the page always passes it.
+   */
   canWriteCommitments?: boolean
-  /** True while the browser reports no network: recording a payment cannot be saved then. */
+  /** Whether the session may read organisation (organisation:read): the ⋯ menu then offers Organise. */
+  canOrganise?: boolean
+  /** True while the browser reports no network: nothing can be saved then, so every action is off. */
   offline?: boolean
-  /** The Undo notice, placed right under the month navigation so it reads as part of the page, not of the title. */
-  notice?: ReactNode
-  /** Occurrences with a bank suggestion waiting for review: their rows point to /matches (unknown when it could not load). */
-  waiting?: ReadonlySet<string>
-  /** Renders the Organise control of a commitment (categories, labels, buckets) under its row. */
-  renderOrganise?: (commitmentId: string, name: string) => ReactNode
+  /** Suggestions waiting for review, by occurrence: their rows point to /matches (undefined when they could not load). */
+  waiting?: ReadonlyMap<string, PaymentMatch[]>
   /** Narrows the listed occurrences (a bucket filter). The totals above always cover the whole month. */
   visible?: (item: MonthItem) => boolean
   /** Says what the filter is hiding, shown above the list. */
   filterNote?: (shown: number, total: number) => ReactNode
-  /** Receives the page title (h1) so focus can fall back to it. */
-  titleRef?: Ref<HTMLHeadingElement>
-  /** Opens the plan form (no plan yet) or the plan's details (an active plan) in place under the row (task DF3). */
-  onPlan?: (item: MonthItem) => void
-  /** The plan panel, shown in place under the row with this id (own or carried-in), like the payment form. */
-  planFor?: string | null
-  planPanel?: ReactNode
+  filter: Filter
+  onFilter: (f: Filter) => void
 }
 
-/** A money amount: the amount with its currency, one line, never broken (the shared formatter for the month views). */
-export const money = (m: { amount: string; currency: string }) => <Amount amount={m.amount} currency={m.currency} />
-
-export function MonthBoard({ titleRef, ...p }: MonthBoardProps) {
+export function MonthBoard(p: MonthBoardProps) {
   const label = monthLabel(p.month)
-  const carried = p.data?.carried_in ?? []
+  if (p.status === 'pending') return <LoadingState label={label} />
+  if (!p.data) {
+    return isNetworkError(p.error) ? (
+      <DisconnectedState onRetry={p.onRetry}>No month has loaded yet, so there is nothing to show. Nothing was changed.</DisconnectedState>
+    ) : (
+      <FailedState title="Could not load this month" error={p.error} onRetry={p.onRetry}>
+        Another month may still load.
+      </FailedState>
+    )
+  }
+  const data = p.data
+  const carried = data.carried_in ?? []
+  const empty = data.items.length === 0 && carried.length === 0
+  const rows = monthRows(data.items, carried, p.visible)
   return (
     <div className="space-y-4">
-      <div role="group" aria-label="Month" className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" onClick={() => p.onMonthChange(shiftMonth(p.month, -1))}>
-          <ChevronLeft aria-hidden className="size-4" />
-          <span className="sr-only">Previous month, {monthLabel(shiftMonth(p.month, -1))}</span>
-          <span aria-hidden className="hidden sm:inline">Previous</span>
-        </Button>
-        <h1 id="month-title" ref={titleRef} tabIndex={-1} className="max-w-full grow basis-32 text-center text-xl font-semibold focus:outline-none sm:w-48 sm:grow-0 sm:basis-auto">
-          {label}
-        </h1>
-        <Button variant="outline" size="sm" onClick={() => p.onMonthChange(shiftMonth(p.month, 1))}>
-          <span aria-hidden className="hidden sm:inline">Next</span>
-          <span className="sr-only">Next month, {monthLabel(shiftMonth(p.month, 1))}</span>
-          <ChevronRight aria-hidden className="size-4" />
-        </Button>
-      </div>
-      <AfterTitle />
-
-      {p.notice}
-
-      {p.status === 'pending' && <LoadingState label={label} />}
-      {p.status === 'error' && !p.data && (
-        isNetworkError(p.error) ? (
-          <DisconnectedState onRetry={p.onRetry}>No month has loaded yet, so there is nothing to show. Nothing was changed.</DisconnectedState>
-        ) : (
-          <FailedState title="Could not load this month" error={p.error} onRetry={p.onRetry}>
-            Another month may still load.
-          </FailedState>
-        )
-      )}
-      {p.data && (
-        <>
-          <Freshness {...p} data={p.data} />
-          {/* The form opened from the header sits above the list; one opened from a row sits under that row. */}
-          {!p.formFor && p.form}
-          {p.data.items.length === 0 && carried.length === 0 && !(p.form && p.formFor) ? (
-            <EmptyState id="month-empty" level={2} title={`No commitments fall due in ${label}`}>
-              Nothing is scheduled for this month. A commitment shows here once its schedule has a due date in it; use the month buttons to look at another month.
-              {p.canWriteCommitments && (
-                <p className="mt-2">
-                  <Link to="/commitments/new" className="font-medium text-foreground underline">
-                    New commitment
-                  </Link>
-                </p>
-              )}
-            </EmptyState>
-          ) : (
-            <>
-              {p.data.items.length > 0 && <Totals totals={p.data.totals} />}
-              {p.filterNote?.(p.visible ? p.data.items.filter(p.visible).length : p.data.items.length, p.data.items.length)}
-              <Occurrences items={p.visible ? p.data.items.filter(p.visible) : p.data.items} renderOrganise={p.renderOrganise} onRecord={p.onRecord} offline={p.offline} formFor={p.formFor} form={p.form} waiting={p.waiting} onPlan={p.onPlan} planFor={p.planFor} planPanel={p.planPanel} />
-              {carried.length > 0 && <CarriedIn items={carried} month={p.month} onPlan={p.onPlan} planFor={p.planFor} planPanel={p.planPanel} offline={p.offline} />}
-            </>
+      <Freshness {...p} data={data} />
+      {empty ? (
+        <EmptyState id="month-empty" level={2} title={'No commitments fall due in ' + label}>
+          Nothing is scheduled for this month. A commitment shows here once its schedule has a due date in it; use the month buttons to look at another month.
+          {p.canWriteCommitments && (
+            <p className="mt-2">
+              <Link to="/commitments/new" className="font-medium text-foreground underline">
+                New commitment
+              </Link>
+            </p>
           )}
+        </EmptyState>
+      ) : (
+        <>
+          <Totals data={data} reporting={p.reporting} />
+          {p.filterNote?.(rows.length, data.items.length + carried.length)}
+          <Occurrences {...p} rows={rows} />
+          <Caveat />
         </>
       )}
     </div>
   )
 }
 
-/** What the view knows about the age of what it shows; stale, failed and limited states are all visible. */
+/**
+ * Shown only when what is on screen may be out of date or cannot change: offline, a failed refresh, a stale fetch or
+ * a refresh in flight. The normal case is said once, in the page description ("Statuses as of …"). Offline is already
+ * said by the shell (its banner and pill), so the strip adds only what is off on this page, in one line. Stale or
+ * failed data does not turn saving off: only offline does (C-UI-STALE-SAVE-1, ADR-0095).
+ */
 function Freshness(p: MonthBoardProps & { data: MonthSummary }) {
-  const { data } = p
   const fetchedAge = ageLabel(p.dataUpdatedAt, p.now)
   const failedRefresh = p.status === 'error'
   const stale = !failedRefresh && p.now - p.dataUpdatedAt > STALE_AFTER_MS
+  if (!p.offline && !failedRefresh && !stale && !p.isFetching) return null
   return (
-    <section aria-label="Data freshness" className="space-y-2 rounded-md border border-border bg-surface p-3 text-sm">
+    <section aria-label="Data freshness" className="space-y-1 rounded-card border border-border bg-surface px-4 py-3 text-small shadow-card">
       <div className="flex flex-wrap items-center gap-2">
         {p.offline ? (
-          <StatusBadge status="disconnected" label="Offline" />
+          <p id={OFFLINE_NOTE_ID} data-testid="month-offline-note">
+            Refresh, Record, Plan and Mark paid are off until you're back online.
+          </p>
         ) : failedRefresh ? (
           <StatusBadge status="error" label="Refresh failed" />
         ) : stale ? (
-          <StatusBadge status="stale" label={`Stale, fetched ${fetchedAge}`} />
+          <StatusBadge status="stale" label={'Stale, fetched ' + fetchedAge} />
         ) : null}
-        <span>
-          Statuses as of <DateText value={data.as_of} /> (reporting time zone); fetched{' '}
-          <RelativeTime value={new Date(p.dataUpdatedAt).toISOString()} now={p.now} />.
-        </span>
         {p.isFetching && <span role="status">Refreshing…</span>}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={p.onRetry}
-          disabled={p.isFetching || p.offline}
-          aria-describedby={p.offline ? REFRESH_OFFLINE_ID : undefined}
-        >
-          <RefreshCw aria-hidden className="size-4" />
-          Refresh
-        </Button>
       </div>
       {failedRefresh && (
         <p role="alert">
-          The latest refresh failed ({p.error?.message ?? 'request failed'}). You are looking at the last data received, fetched{' '}
-          {fetchedAge}; it may be out of date.
+          The latest refresh failed ({p.error?.message ?? 'request failed'}). You are looking at the last data received, fetched {fetchedAge}; it may be out of date.
         </p>
-      )}
-      {p.offline && (
-        <p id={REFRESH_OFFLINE_ID} className="text-muted-foreground">
-          Refresh is unavailable while you are offline; the data shown is what was last fetched.
-        </p>
-      )}
-      <p className="text-muted-foreground">
-        {data.freshness.occurrences_changed_at ? (
-          <>
-            Occurrences last changed{' '}
-            <time dateTime={data.freshness.occurrences_changed_at}>
-              {utcStamp(data.freshness.occurrences_changed_at)}
-            </time>
-            .{' '}
-          </>
-        ) : (
-          ''
-        )}
-        {data.freshness.bank.available ? '' : data.freshness.bank.state === 'unknown' ? 'Bank status could not be read just now, so bank data age is unknown.' : 'No bank data connected yet.'}
-      </p>
-      {data.freshness.bank.available && (
-        <BankLine
-          bank={data.freshness.bank}
-          matched={data.items.filter((i) => i.payment.bank_evidence_count > 0).length}
-          canViewConnections={p.canViewConnections ?? false}
-        />
       )}
     </section>
   )
 }
 
-const BANK_STATE_COPY: Record<string, string> = {
-  fresh: 'Bank data is current',
-  stale: 'Bank data is stale',
-  never_refreshed: 'A bank is connected but no data has been fetched yet',
-  failed: 'The latest bank fetch failed; bank data may be out of date',
-  disconnected: 'A bank connection is disconnected; its data is not being updated',
-  reconnect_required: 'A bank connection needs a new consent; its data is not being updated',
-  unknown: 'Bank connection status could not be read, so its data age is unknown',
-}
+const hasAmount = (m: MoneyT | undefined) => !!m && !isZeroAmount(m.amount)
 
-/** The bank half of the freshness: shown only when a connection exists, and never calls a non-fresh state fresh. */
-function BankLine({ bank, matched, canViewConnections }: { bank: MonthSummary['freshness']['bank']; matched: number; canViewConnections: boolean }) {
-  const ok = bank.state === 'fresh'
+/**
+ * The four tiles for one currency (the reporting one when the month has it) and a line per currency with the split
+ * bar and what is planned. Every figure is the server's (totals.due, paid, outstanding, overdue, carried_in, planned);
+ * currencies are never added together.
+ */
+function Totals({ data, reporting }: { data: MonthSummary; reporting?: string | null }) {
+  const cur = tileCurrency(reporting, data.totals)
+  const t = data.totals.find((x) => x.currency === cur)
+  if (!t) return null
+  const n = t.occurrence_count
   return (
-    <p data-testid="month-bank-line" className={ok ? 'text-muted-foreground' : undefined} role={ok ? undefined : 'status'}>
-      {BANK_STATE_COPY[bank.state] ?? 'Bank data state is unknown'}
-      {bank.last_success_at ? (
-        <>
-          {' '}(last successful fetch{' '}
-          <time dateTime={bank.last_success_at}>{utcStamp(bank.last_success_at)}</time>)
-        </>
-      ) : null}
-      . {matched === 0 ? 'No bank transactions matched this month’s commitments.' : `${matched} ${matched === 1 ? 'commitment has' : 'commitments have'} a matched bank payment this month.`}{' '}
-      {canViewConnections && <Link to="/connections" className="underline">Bank connections</Link>}
-    </p>
+    <section aria-labelledby="month-totals" className="space-y-4">
+      <h2 id="month-totals" className="sr-only">
+        Recorded commitments, {t.currency}
+      </h2>
+      {/* Two by two on a phone, four across from lg; one column when the text is large enough that two would not fit (10rem). */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] gap-3 lg:grid-cols-4 lg:gap-4">
+        <StatTile
+          level={3}
+          tone="neutral"
+          label="Scheduled this month"
+          value={<span data-testid="tile-due"><Money amount={t.due.amount} currency={t.due.currency} size="tile" /></span>}
+          sub={n + ' ' + (n === 1 ? 'commitment' : 'commitments') + ' in ' + t.currency}
+        />
+        <StatTile
+          level={3}
+          dot
+          tone="paid"
+          label="Paid"
+          value={<span data-testid="tile-paid"><Money amount={t.paid.amount} currency={t.paid.currency} size="tile" /></span>}
+          sub={paidOf(data.items, t)}
+        />
+        <StatTile
+          level={3}
+          dot
+          tone="upcoming"
+          label="Still due"
+          value={<span data-testid="tile-outstanding"><Money amount={t.outstanding.amount} currency={t.outstanding.currency} size="tile" /></span>}
+          sub={
+            <span data-testid="still-due-overdue">
+              {/* Carried-in rows are not in this month's overdue: name the month, so an Overdue group of carried-in rows below never contradicts it. */}
+              {hasAmount(t.overdue) ? (
+                <>
+                  includes <Money amount={t.overdue.amount} currency={t.overdue.currency} size="inline" code={false} /> overdue
+                </>
+              ) : (
+                'nothing overdue from ' + monthNameOf(data.month)
+              )}
+            </span>
+          }
+        />
+        <StatTile
+          level={3}
+          dot
+          tone="overdue"
+          label="Carried in"
+          value={
+            t.carried_in ? (
+              <span data-testid="tile-carried-in"><Money amount={t.carried_in.amount} currency={t.carried_in.currency} size="tile" /></span>
+            ) : (
+              <span className="text-tile-sm font-semibold text-muted-foreground lg:text-tile">—</span>
+            )
+          }
+          sub={t.carried_in ? carriedText(data.carried_in, t.currency) : 'Not reported by the server'}
+        />
+      </div>
+      <Card className="divide-y divide-border px-4 py-1 sm:px-5" data-testid="currency-lines">
+        {[t, ...data.totals.filter((x) => x !== t)].map((x) => (
+          <CurrencyLine key={x.currency} t={x} lead={x === t} />
+        ))}
+      </Card>
+    </section>
   )
 }
 
-/** A money amount in a totals list: one line, never broken, whatever the width. */
-const AMOUNT = 'mb-1 whitespace-nowrap font-mono sm:mb-0 sm:text-right'
-const hasOverdue = (t: MonthTotals) => !isZeroAmount(t.overdue.amount)
-
-function Totals({ totals }: { totals: MonthTotals[] }) {
+/** One currency: its split bar (paid, overdue, upcoming) or, for another currency, the same figures in words, and what is planned this month. */
+function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
+  // Inline Money without the code: the line starts with its currency.
+  const money = (m: MoneyT) => <Money amount={m.amount} currency={m.currency} size="inline" code={false} />
+  const nothingPaidOrOverdue = !hasAmount(t.paid) && !hasAmount(t.overdue)
   return (
-    <section aria-labelledby="month-totals" className="space-y-2">
-      <h2 id="month-totals" className="font-semibold">
-        Recorded commitments, by currency
-      </h2>
-      <p className="text-sm text-muted-foreground">
-        Each currency is totalled on its own; amounts in different currencies are never added together or converted. These
-        totals cover recorded commitments and recorded payments only. They are not a forecast and not a measure of money
-        that is safe to spend.
-      </p>
-      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {totals.map((t) => (
-          <li key={t.currency} className="min-w-0 rounded-md border border-border bg-surface p-3">
-            <h3 className="font-semibold">{t.currency}</h3>
-            {/* Below sm each label sits over its amount; from sm up label and amount share a row. Only labels wrap: an amount never breaks. */}
-            <dl className="mt-1 grid grid-cols-1 gap-x-4 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-y-0.5">
-              <dt>Scheduled this month</dt>
-              <dd data-total-amount className={AMOUNT}>{money(t.due)}</dd>
-              <dt>Paid</dt>
-              <dd data-total-amount className={AMOUNT}>{money(t.paid)}</dd>
-              <dt>Outstanding</dt>
-              <dd data-total-amount className={AMOUNT}>{money(t.outstanding)}</dd>
-              {t.planned && (
+    <div data-testid={'currency-' + t.currency} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-3 text-small">
+      <span className="w-10 shrink-0 font-semibold">{t.currency}</span>
+      {lead ? (
+        <SplitBar t={t} className="min-w-0 flex-1 basis-40" />
+      ) : t.upcoming && nothingPaidOrOverdue ? (
+        <span className="min-w-0 flex-1 basis-48 text-muted-foreground">
+          <span className="whitespace-nowrap">
+            <Money amount={t.upcoming.amount} currency={t.upcoming.currency} size="inline" /> upcoming
+          </span>
+          {' · '}
+          <span className="whitespace-nowrap">nothing paid yet</span>
+        </span>
+      ) : (
+        <span className="min-w-0 flex-1 basis-48 text-muted-foreground">
+          {/* The separators sit outside the no-wrap parts, so the line can break between them. */}
+          <span className="whitespace-nowrap">{money(t.due)} scheduled</span>
+          {' · '}
+          <span className="whitespace-nowrap">{money(t.paid)} paid</span>
+          {' · '}
+          {/* Upcoming excludes overdue (ADR-0096), so overdue is named before it, not as part of it. */}
+          {t.upcoming ? (
+            <>
+              {hasAmount(t.overdue) && (
                 <>
-                  <dt>Planned this month</dt>
-                  <dd data-total-amount data-testid={'planned-' + t.currency} className={AMOUNT}>{money(t.planned)}</dd>
+                  <span className="whitespace-nowrap">{money(t.overdue)} overdue</span>
+                  {' · '}
                 </>
               )}
-              <dt className={hasOverdue(t) ? 'font-semibold' : undefined}>Overdue (past original due date)</dt>
-              <dd data-total-amount className={hasOverdue(t) ? AMOUNT + ' font-semibold text-status-overdue' : AMOUNT}>
-                {money(t.overdue)}
-              </dd>
-              {t.overdue_count > 0 && (
-                <dd className="text-xs text-muted-foreground sm:col-span-2 sm:text-right">
-                  {t.overdue_count} overdue {t.overdue_count === 1 ? 'occurrence' : 'occurrences'}
-                </dd>
+              <span className="whitespace-nowrap">{money(t.upcoming)} upcoming</span>
+            </>
+          ) : (
+            <>
+              <span className="whitespace-nowrap">{money(t.outstanding)} still due</span>
+              {hasAmount(t.overdue) && (
+                <>
+                  {' · '}
+                  <span className="whitespace-nowrap">includes {money(t.overdue)} overdue</span>
+                </>
               )}
-            </dl>
-            <PlanFigures t={t} />
-            {!isZeroAmount(t.overpaid.amount) && (
-              <p className="mt-1 text-xs text-muted-foreground">Includes {money(t.overpaid)} paid above the amounts due.</p>
+            </>
+          )}
+        </span>
+      )}
+      {t.planned && (
+        <span className="flex min-w-0 basis-full items-start gap-2 text-muted-foreground sm:basis-auto">
+          <span data-testid={'plan-figures-' + t.currency} className="min-w-0">
+            Planned this month{' '}
+            <strong data-testid={'planned-' + t.currency} className="font-semibold whitespace-nowrap text-foreground">
+              <Money amount={t.planned.amount} currency={t.planned.currency} size="inline" />
+            </strong>
+            {t.deferred_out && (
+              <>
+                {' · '}
+                <span className="whitespace-nowrap">deferred out {money(t.deferred_out)}</span>
+              </>
             )}
-            {t.unconverted_evidence_count > 0 && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t.unconverted_evidence_count} occurrence(s) have payments in another currency, which are not counted here.
-              </p>
+            {hasAmount(t.carried_in) && (
+              <>
+                {' · '}
+                <span className="whitespace-nowrap">carried in {money(t.carried_in!)}</span>
+              </>
             )}
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-/** The parts of "Planned this month" that differ from "Outstanding": shown only when a deferral plan or a planned fee is involved. */
-function PlanFigures({ t }: { t: MonthTotals }) {
-  const parts: [string, Money | undefined, string][] = [
-    ['Deferred to a later month', t.deferred_out, 'still owed here, planned in the later month'],
-    ['Carried in from earlier months', t.carried_in, 'owed since an earlier month, planned this month'],
-    ['Fees and charges still planned', t.adjustments, 'recorded on a plan, not yet marked paid'],
-  ]
-  const shown = parts.filter(([, m]) => m && !isZeroAmount(m.amount))
-  if (shown.length === 0) return null
-  return (
-    <div data-testid={'plan-figures-' + t.currency} className="mt-1 space-y-1 text-xs">
-      <dl className="grid grid-cols-1 gap-x-4 sm:grid-cols-[minmax(0,1fr)_auto]">
-        {shown.map(([label, m, note]) => (
-          <Fragment key={label}>
-            <dt>
-              {label} <span className="text-muted-foreground">({note})</span>
-            </dt>
-            <dd className={AMOUNT}>{money(m!)}</dd>
-          </Fragment>
-        ))}
-      </dl>
-      <p className="text-muted-foreground">
-        Planned this month = outstanding − deferred to a later month + carried in + fees still planned. A plan changes when an amount is planned, not whether it is owed.
-      </p>
+            {hasAmount(t.adjustments) && (
+              <>
+                {' · '}
+                <span className="whitespace-nowrap">fees {money(t.adjustments!)}</span>
+              </>
+            )}
+          </span>
+          <PlannedHelp t={t} />
+        </span>
+      )}
+      {(hasAmount(t.overpaid) || t.unconverted_evidence_count > 0) && (
+        <p className="basis-full text-label text-muted-foreground">
+          {hasAmount(t.overpaid) && (
+            <>
+              Includes <Money amount={t.overpaid.amount} currency={t.overpaid.currency} size="inline" /> paid above the amounts due.{' '}
+            </>
+          )}
+          {t.unconverted_evidence_count > 0 && (
+            <>
+              {t.unconverted_evidence_count} {t.unconverted_evidence_count === 1 ? 'occurrence has' : 'occurrences have'} payments in another currency, which are not counted here.
+            </>
+          )}
+        </p>
+      )}
     </div>
   )
 }
 
-function Occurrences({
-  renderOrganise,
-  items,
-  onRecord,
-  offline,
-  formFor,
-  form,
-  waiting,
-  onPlan,
-  planFor,
-  planPanel,
-}: {
-  renderOrganise?: (commitmentId: string, name: string) => ReactNode
-  onPlan?: (i: MonthItem) => void
-  planFor?: string | null
-  planPanel?: ReactNode
-  waiting?: ReadonlySet<string>
-  items: MonthItem[]
-  onRecord: (i: MonthItem) => void
-  offline?: boolean
-  formFor?: string | null
-  form?: ReactNode
-}) {
-  const rows = items.map((i) => (
-    <OccurrenceRow key={i.id} item={i} onRecord={onRecord} offline={offline} form={i.id === formFor ? form : null} suggestionWaiting={waiting?.has(i.id)} onPlan={onPlan} planPanel={i.id === planFor ? planPanel : null} organise={renderOrganise?.(i.commitment_id, i.commitment_name || i.commitment_id)} />
-  ))
-  // The row that opened the form left the list (paid elsewhere): its place stays, in the same list under the
-  // same key, so the open form keeps what was typed and can say so.
-  if (form && formFor && !items.some((i) => i.id === formFor)) {
-    rows.push(<OccurrenceRow key={formFor} item={null} onRecord={onRecord} form={form} />)
-  }
-  return (
-    <section aria-labelledby="month-occurrences" className="space-y-2">
-      <h2 id="month-occurrences" className="font-semibold">
-        Occurrences
-      </h2>
-      {items.length > 0 && (
-        <p data-testid="status-summary" className="text-sm text-muted-foreground">
-          {statusSummary(items)}
-        </p>
-      )}
-      {items.length === 0 && <p className="text-sm text-muted-foreground">No commitments fall due this month; only occurrences carried in from earlier months are listed below.</p>}
-      <ul className="space-y-2">{rows}</ul>
-    </section>
-  )
-}
-
-/** Occurrences of earlier months planned into this month: kept apart from the month's own, with their own month and due date. */
-function CarriedIn({ items, month, onPlan, planFor, planPanel, offline }: { items: MonthItem[]; month: string; onPlan?: (i: MonthItem) => void; planFor?: string | null; planPanel?: ReactNode; offline?: boolean }) {
-  return (
-    <section aria-labelledby="month-carried-in" className="space-y-2" data-testid="carried-in">
-      <h2 id="month-carried-in" className="font-semibold">
-        Carried in from earlier months
-      </h2>
-      <p className="text-sm text-muted-foreground">
-        These fell due in an earlier month and are planned to be paid in {monthLabel(month)}. They are still owed from their original due date; they are not
-        this month's own occurrences and are not counted in its scheduled or outstanding totals.
-      </p>
-      <ul className="space-y-2">
-        {items.map((i) => (
-          <OccurrenceRow key={i.id} item={i} carriedInto={month} onRecord={() => undefined} offline={offline} onPlan={onPlan} planPanel={i.id === planFor ? planPanel : null} />
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-/** "2 overdue · 1 due today · 2 upcoming · 2 paid": a count per status, so the list can be read at a glance. */
-export function statusSummary(items: MonthItem[]): string {
-  const order: [PaymentStatus, string][] = [
-    ['overdue', 'overdue'],
-    ['due', 'due today'],
-    ['partially_paid', 'partly paid'],
-    ['upcoming', 'upcoming'],
-    ['paid', 'paid'],
-    ['not_recorded', 'not recorded'],
-  ]
-  return order
-    .map(([s, label]) => {
-      const rows = items.filter((i) => i.payment.status === s)
-      // The server's overdue_count counts every unpaid-or-partly-paid row whose timing is overdue: a partly paid
-      // row with an overdue remainder is one of them, so say so instead of hiding it under "partly paid".
-      const late = s === 'partially_paid' ? rows.filter((i) => i.payment.timing === 'overdue').length : 0
-      return [rows.length, late > 0 ? `${label} (${late} with an overdue remainder)` : label] as const
-    })
-    .filter(([n]) => n > 0)
-    .map(([n, label]) => `${n} ${label}`)
-    .join(' · ')
-}
-
-function statusOf(i: MonthItem): Status {
-  return i.payment.status
-}
-
-function OccurrenceRow({
-  item: i,
-  onRecord,
-  offline,
-  form,
-  suggestionWaiting,
-  onPlan,
-  planPanel,
-  carriedInto,
-  organise,
-}: {
-  organise?: ReactNode
-  item: MonthItem | null
-  onRecord: (i: MonthItem) => void
-  offline?: boolean
-  form?: ReactNode
-  suggestionWaiting?: boolean
-  onPlan?: (i: MonthItem) => void
-  planPanel?: ReactNode
-  /** Set for a row of the "carried in" list: the month it is planned in. Its payment is recorded from its own month. */
-  carriedInto?: string
-}) {
-  // No item: the occurrence the open form came from has left the list. Same component, same key, so the form stays mounted.
-  if (!i) {
+/**
+ * Paid, overdue, then upcoming, as one bar (the server's upcoming; an older server without it gets paid, then still due
+ * with its overdue part). The widths are geometry only (Number is used for nothing else); the image's name and the tiles
+ * carry the server's figures as text, so nothing depends on seeing the bar.
+ */
+function SplitBar({ t, className }: { t: MonthTotals; className?: string }) {
+  const w = (a: string) => Math.max(0, Math.abs(Number(a)) || 0)
+  const paid = w(t.paid.amount)
+  const overdue = w(t.overdue.amount)
+  const name =
+    t.currency +
+    ': paid ' +
+    formatAmount(t.paid.amount) +
+    (t.upcoming
+      ? (hasAmount(t.overdue) ? ', overdue ' + formatAmount(t.overdue.amount) : '') + ', upcoming ' + formatAmount(t.upcoming.amount)
+      : ', still due ' + formatAmount(t.outstanding.amount) + (hasAmount(t.overdue) ? ', of which ' + formatAmount(t.overdue.amount) + ' overdue' : ''))
+  if (t.upcoming) {
+    const upcoming = w(t.upcoming.amount)
     return (
-      <li className="space-y-2 rounded-md border border-border bg-surface p-3">
-        <div className="space-y-1">
-          <p className="text-sm text-muted-foreground">The occurrence this form was opened from is no longer in this month's list.</p>
-        </div>
-        {form}
-      </li>
+      <div role="img" aria-label={name} className={cn('flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-chart-track', className)}>
+        {paid > 0 && <span className="bg-status-paid" style={{ flexGrow: paid, flexBasis: 0, minWidth: 2 }} />}
+        {overdue > 0 && <span className="bg-status-overdue" style={{ flexGrow: overdue, flexBasis: 0, minWidth: 2 }} />}
+        {upcoming > 0 && <span className="bg-chart-1" style={{ flexGrow: upcoming, flexBasis: 0, minWidth: 2 }} />}
+      </div>
     )
   }
-  const p = i.payment
-  const settled = p.status === 'paid' || p.status === 'cancelled'
-  const provenance = provenanceOf(i)
+  const due = w(t.outstanding.amount)
+  const overdueShare = due > 0 ? Math.min(100, (overdue / due) * 100) : 0
   return (
-    <li className="space-y-2 rounded-md border border-border bg-surface p-3">
-      <div className="space-y-1">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <p className="font-medium break-words">{i.commitment_name || i.commitment_id}</p>
-          <p className="text-sm text-muted-foreground">
-            Original due date <DateText value={i.due_date} />
-            {carriedInto ? <>, in {monthLabel(i.month)}</> : null}
+    <div role="img" aria-label={name} className={cn('flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-chart-track', className)}>
+      {paid > 0 && <span className="bg-status-paid" style={{ flexGrow: paid, flexBasis: 0, minWidth: 2 }} />}
+      {due > 0 && (
+        <span className="flex gap-0.5 overflow-hidden" style={{ flexGrow: due, flexBasis: 0, minWidth: 2 }}>
+          {overdueShare > 0 && <span className="shrink-0 bg-status-overdue" style={{ width: overdueShare + '%', minWidth: 2 }} />}
+          {overdueShare < 100 && <span className="min-w-0.5 flex-1 bg-chart-1" />}
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** The ⓘ beside "Planned this month": the formula and each part by name, from the server's fields. */
+function PlannedHelp({ t }: { t: MonthTotals }) {
+  const parts: [string, MoneyT | undefined][] = [
+    ['Still due', t.outstanding],
+    ['Deferred to a later month (still owed here, planned later)', t.deferred_out],
+    ['Carried in from earlier months (owed since then, planned this month)', t.carried_in],
+    ['Fees and charges still planned', t.adjustments],
+  ]
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        aria-label={'How Planned this month is worked out, ' + t.currency}
+        className="-my-1 grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-6"
+      >
+        <Info aria-hidden className="size-3.5" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={6}
+          collisionPadding={12}
+          className="z-50 w-80 max-w-[calc(100vw-24px)] space-y-2 rounded-xl border border-border bg-surface-raised p-4 text-small text-foreground shadow-card"
+        >
+          <p className="font-semibold">Planned this month, {t.currency}</p>
+          <p className="text-muted-foreground">Planned this month = still due − deferred to a later month + carried in + fees still planned. A plan changes when an amount is planned, not whether it is owed.</p>
+          <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1">
+            {parts
+              .filter(([, m]) => m)
+              .map(([label, m]) => (
+                <div key={label} className="contents">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="text-right">
+                    <Amount amount={m!.amount} currency={m!.currency} />
+                  </dd>
+                </div>
+              ))}
+          </dl>
+          <p className="text-label text-muted-foreground">Each currency is totalled on its own; amounts in different currencies are never added together or converted. {CAVEAT}</p>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+function Occurrences(p: MonthBoardProps & { rows: MonthRow[] }) {
+  const counts = filterCounts(p.rows)
+  const groups = groupedRows(p.rows, p.filter)
+  const current = FILTERS.find((f) => f.filter === p.filter)!
+  return (
+    <section aria-labelledby="month-occurrences" className="space-y-3">
+      <h2 id="month-occurrences" className="sr-only">
+        Occurrences
+      </h2>
+      {/* One row: it scrolls sideways on a phone (pills never shrink or wrap), with a fade at the edge; wraps from sm. */}
+      <div
+        role="group"
+        aria-label="Show occurrences"
+        data-testid="status-filters"
+        className="flex gap-2 max-sm:overflow-x-auto max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)] max-sm:[scrollbar-width:none] sm:flex-wrap"
+      >
+        {FILTERS.map((f) => {
+          const on = f.filter === p.filter
+          return (
+            <button
+              key={f.filter}
+              type="button"
+              aria-pressed={on}
+              onClick={() => p.onFilter(f.filter)}
+              className={cn(
+                'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-small font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-9',
+                on ? 'border-transparent bg-primary text-primary-foreground' : 'border-border bg-surface text-foreground hover:bg-muted',
+              )}
+            >
+              {f.label} <span className="tabular-nums">{counts[f.filter]}</span>
+            </button>
+          )
+        })}
+      </div>
+      <Card className="overflow-hidden py-2">
+        {groups.length === 0 ? (
+          <p className="px-4 py-6 text-small text-muted-foreground sm:px-5">
+            {p.rows.length === 0 ? 'No occurrences are shown with this filter.' : 'Nothing is ' + current.label.toLowerCase() + ' this month.'}
           </p>
-        </div>
-        <p className="shrink-0 whitespace-nowrap font-mono">{money(i.amount)}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusBadge status={statusOf(i)} />
-        {p.status === 'partially_paid' && (p.timing === 'overdue' || p.timing === 'due') && (
-          <StatusBadge status={p.timing} label={p.timing === 'overdue' ? 'Remainder overdue' : 'Remainder due today'} />
+        ) : (
+          groups.map((g) => <GroupList key={g.group} {...p} label={g.label} rows={g.rows} />)
         )}
-        {i.deferral && <StatusBadge status="deferred" label={'Planned for ' + i.deferral.planned_date} />}
-        {provenance && <ProvenanceMarker kind={provenance} />}
-        {(p.purged_evidence_count ?? 0) > 0 && p.evidence_purged_at && <PurgedEvidenceNote at={p.evidence_purged_at} />}
-        {p.override?.applied && <span className="text-sm">Marked {p.override.status}: {p.override.reason}</span>}
-        {onPlan && (i.deferral || (!settled && !isZeroAmount(p.outstanding_amount.amount))) && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-auto h-auto min-h-8 whitespace-normal py-1 text-foreground underline underline-offset-4"
-            onClick={() => onPlan(i)}
-            aria-label={`${i.deferral ? 'Manage plan for' : 'Plan a later date for'} ${i.commitment_name || i.commitment_id}, due ${i.due_date}`}
-          >
-            {i.deferral ? 'Manage plan' : 'Plan a later date'}
-          </Button>
-        )}
-        {!settled && !carriedInto && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className={`${onPlan && (i.deferral || !isZeroAmount(p.outstanding_amount.amount)) ? '' : 'ml-auto '}h-auto min-h-8 whitespace-normal py-1 text-foreground underline underline-offset-4`}
-            onClick={() => onRecord(i)}
-            disabled={offline}
-            aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
-            aria-label={`Record payment for ${i.commitment_name || i.commitment_id}, due ${i.due_date}`}
-          >
-            Record payment
-          </Button>
-        )}
-      </div>
-      <ReplacedRecords occurrenceId={i.id} unmatchLink />
-      {i.deferral && <PlanSummary plan={i.deferral} ownMonth={i.month} />}
-      {carriedInto && (
-        <p className="text-sm">
-          Planned for <DateText value={i.deferral?.planned_date ?? ''} /> in {monthLabel(carriedInto)}. To record a payment, open{' '}
-          <Link to="/month" search={{ month: i.month }} className="underline underline-offset-4">
-            {monthLabel(i.month)}
-          </Link>
-          .
+      </Card>
+    </section>
+  )
+}
+
+function GroupList(p: MonthBoardProps & { label: string; rows: MonthRow[] }) {
+  const id = useId()
+  return (
+    <div className="pt-2">
+      <h3 id={id} className="px-4 pt-2 pb-1 text-label font-semibold tracking-wider text-muted-foreground uppercase sm:px-5">
+        {p.label}
+        <span aria-hidden> · </span>
+        <span className="sr-only">, </span>
+        {p.rows.length}
+      </h3>
+      <ul aria-labelledby={id} className="divide-y divide-border">
+        {p.rows.map((r) => (
+          <OccurrenceRow key={(r.carried ? 'c-' : '') + r.item.id} row={r} {...p} />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+const settledStatus = (i: MonthItem) => i.payment.status === 'paid' || i.payment.status === 'cancelled'
+
+/**
+ * A fact on a row's sub-line: its words (for the title) and how it renders (ISO dates as <time>, money as Money, never
+ * broken). A key fact (dates, money, what is overdue) is never cut: the sub-line wraps instead. Only the free text (the
+ * reason you gave, the bank's description) truncates. `phone` 'sr-only' hides a fact visually below sm where the date
+ * block already says it; `at` keeps a fact to phones (below sm) or to wider screens, where the two say the same thing
+ * in a different length.
+ */
+type Fact = { text: string; node: ReactNode; free?: boolean; tone?: 'overdue'; phone?: 'sr-only'; at?: 'phone' | 'wide' }
+const fact = (text: string, more: Partial<Fact> = {}): Fact => ({ text, node: text, ...more })
+const dated = (before: string, iso: string, more: Partial<Fact> = {}): Fact => ({
+  text: before + iso,
+  node: (
+    <>
+      {before}
+      <DateText value={iso} />
+    </>
+  ),
+  ...more,
+})
+const moneyFact = (before: string, m: MoneyT, after: string, more: Partial<Fact> = {}): Fact => ({
+  text: before + formatAmount(m.amount) + ' ' + m.currency + after,
+  node: (
+    <>
+      {before}
+      <Money amount={m.amount} currency={m.currency} size="inline" />
+      {after}
+    </>
+  ),
+  ...more,
+})
+
+/** The bank's own description of the evidence a paid row is dated by (null when redacted, purged or not a bank match). */
+function paidDescription(i: MonthItem): string | null {
+  const id = i.paid?.evidence_id
+  const bank = id ? i.evidence?.find((x) => x.id === id)?.bank : undefined
+  // Shown only when the server sent the text: not withheld (no banking:read) and not purged (ADR-0082).
+  if (!bank || bank.bank_text_redacted || bank.purged_at) return null
+  return bank.description ?? null
+}
+
+/** The facts after the date on a row's sub-line, shortest form; the Details sheet says each in full. */
+function subFacts(i: MonthItem, carried: boolean): Fact[] {
+  const p = i.payment
+  const facts: Fact[] = []
+  // A paid row says when and how it was paid (ADR-0096); the date block keeps the due date.
+  const paid = p.status === 'paid' && i.paid && !i.paid.by_override ? i.paid : undefined
+  if (carried) {
+    facts.push(fact('Carried in from ' + monthNameOf(i.month)))
+  } else if (p.timing === 'not_recorded') {
+    facts.push(fact('Due before this commitment was created'), fact('not counted in totals'))
+  } else if (paid) {
+    facts.push(dated(paid.kind === 'bank_transaction' ? 'Paid ' : 'Recorded ', paid.date))
+  } else {
+    // The date block says the due date; on a phone the words are for screen readers only.
+    facts.push(dated('Due ', i.due_date, { phone: 'sr-only' }))
+  }
+  if (i.deferral) facts.push(dated('planned for ', i.deferral.planned_date))
+  if (i.deferral?.missed) facts.push(fact('plan date passed'))
+  if (p.status === 'partially_paid') {
+    // On a phone one fact says it: "1 118.45 EUR overdue" (or outstanding); wider screens say both parts.
+    facts.push(moneyFact('', p.outstanding_amount, p.timing === 'overdue' ? ' overdue' : ' outstanding', { at: 'phone', tone: p.timing === 'overdue' ? 'overdue' : undefined }))
+    facts.push(moneyFact('outstanding ', p.outstanding_amount, '', { at: 'wide' }))
+    if (p.timing === 'overdue') facts.push(fact('remainder overdue', { tone: 'overdue', at: 'wide' }))
+    if (p.timing === 'due') facts.push(fact('remainder due today'))
+  }
+  if (p.timing === 'overdue') {
+    if (p.grace_until) facts.push(dated(p.within_grace ? 'grace until ' : 'grace ended ', p.grace_until))
+    else if (p.leeway === 'unknown') facts.push(fact('grace unknown'))
+    else if (p.leeway === 'none') facts.push(fact('no grace'))
+    else if (p.leeway === 'deadline') facts.push(fact('grace deadline does not cover it'))
+  }
+  if (p.status === 'paid' && !isZeroAmount(p.shortfall_amount.amount)) facts.push(moneyFact('', p.shortfall_amount, ' short, within tolerance'))
+  if (!isZeroAmount(p.overpaid_amount.amount)) facts.push(moneyFact('', p.overpaid_amount, ' paid above the amount due'))
+  if (p.unconverted_currencies.length > 0) facts.push(fact(p.unconverted_currencies.join(', ') + ' payments not counted'))
+  if (p.override?.applied) facts.push(fact('marked ' + p.override.status + ': ' + p.override.reason, { free: true }))
+  const description = paid?.kind === 'bank_transaction' ? paidDescription(i) : null
+  if (description) facts.push(fact(description, { free: true }))
+  return facts
+}
+
+/** A paid override over payments that do not cover the amount: the row still says what the payments show ("10.00 of 25.00"). */
+const overriddenShort = (i: MonthItem) => {
+  const p = i.payment
+  return !!p.override?.applied && p.override.status === 'paid' && p.derived_status === 'partially_paid'
+}
+
+/**
+ * A row's sub-line. The key facts and the provenance chip are never clamped away (they wrap); the free text after
+ * them is the only part that truncates, on one line.
+ */
+function SubLine({ facts, children, srDue }: { facts: Fact[]; children?: ReactNode; srDue?: string }) {
+  const key = facts.filter((f) => !f.free)
+  const free = facts.filter((f) => f.free)
+  const onPhone = (f: Fact) => f.at !== 'wide' && f.phone !== 'sr-only'
+  const onWide = (f: Fact) => f.at !== 'phone'
+  // A separator shows where its fact and some fact before it both show.
+  const sepClass = (n: number) =>
+    cn(!(onPhone(key[n]!) && key.slice(0, n).some(onPhone)) && 'max-sm:hidden', !(onWide(key[n]!) && key.slice(0, n).some(onWide)) && 'sm:hidden')
+  return (
+    <div
+      className="flex flex-wrap items-center gap-x-1 text-label leading-4 text-muted-foreground lg:text-small lg:leading-6"
+      title={facts
+        .filter((f) => f.at !== 'phone')
+        .map((f) => f.text)
+        .join(' · ')}
+    >
+      <p data-testid="row-key-facts">
+        {srDue && <span className="sr-only">{srDue}</span>}
+        {key.map((f, n) => (
+          <Fragment key={n}>
+            {n > 0 && <span className={sepClass(n) || undefined}>{' · '}</span>}
+            <span
+              className={cn(
+                f.phone === 'sr-only' && 'max-sm:sr-only',
+                f.at === 'phone' && 'sm:hidden',
+                f.at === 'wide' && 'max-sm:hidden',
+                f.tone === 'overdue' && 'font-medium text-status-overdue',
+              )}
+            >
+              {f.node}
+            </span>
+          </Fragment>
+        ))}
+        {children}
+      </p>
+      {free.length > 0 && (
+        <p data-testid="row-free-text" className="min-w-16 flex-1 basis-16 truncate">
+          {free.map((f, n) => (
+            <Fragment key={n}>
+              {n > 0 && ' · '}
+              {f.node}
+            </Fragment>
+          ))}
         </p>
       )}
+    </div>
+  )
+}
+
+/** The icon box's icon for the commitment's kind (ADR-0096); an unknown or missing kind keeps the recurring icon. */
+const KIND_ICON: Record<string, LucideIcon> = { server: Server, domain: Globe, subscription: Repeat, service: Wrench, debt_repayment: HandCoins }
+const kindIcon = (kind: string | null | undefined) => (kind && KIND_ICON[kind]) || Repeat
+
+const MENU_ITEM = 'flex min-h-11 cursor-default items-center rounded-lg px-3 outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted lg:min-h-9'
+
+function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
+  const i = row.item
+  const pay = i.payment
+  const name = i.commitment_name || i.commitment_id
+  const settled = settledStatus(i)
+  const group = groupOf(i)
+  const provenance = provenanceOf(i)
+  const { day, month } = dateBlock(i.due_date)
+  const suggestions = settled ? undefined : p.waiting?.get(i.id)
+  const menuId = 'occurrence-menu-' + (row.carried ? 'c-' : '') + i.id
+  // Saving actions need commitments:write (payments.go); a read-only session is not offered them at all.
+  const canWrite = p.canWriteCommitments ?? true
+  const canRecord = canWrite && !settled
+  const canPlan = canWrite && (!!i.deferral || (!settled && !isZeroAmount(pay.outstanding_amount.amount)))
+  const canMarkPaid = canWrite && !settled && pay.evidence_count > 0 && !pay.override?.applied
+  const canUndoOverride = canWrite && !!pay.override
+  const saving = canRecord || canPlan || canMarkPaid || canUndoOverride
+  const facts = subFacts(i, row.carried)
+  const trigger = () => document.getElementById(menuId)
+  const due = name + ', due ' + i.due_date
+  // View matches opens the view that holds this row's matches: its suggestions while any wait, else the confirmed ones.
+  const matchesSearch = !suggestions?.length && pay.bank_evidence_count > 0 ? { occurrence: i.id, view: 'confirmed' as const } : { occurrence: i.id }
+  return (
+    <li
+      data-testid="occurrence-row"
+      data-occurrence={i.id}
+      data-carried={row.carried ? '' : undefined}
+      data-group={group}
+      className={cn('relative px-4 sm:px-5', isManual(provenance) && 'border-l-2 border-dashed border-l-manual pl-[14px] sm:pl-[18px]')}
+    >
+      {/* The date block, the icon and the ⋯ keep their own columns; only the middle wraps (the amount moves under the name when it does not fit). */}
+      <div className="flex min-h-14 items-center gap-x-3 py-2 lg:gap-x-4 lg:py-2.5">
+        <div aria-hidden className="w-9 shrink-0 text-center leading-tight">
+          <div className="text-base font-semibold tabular-nums">{day}</div>
+          <div className="text-label font-medium tracking-wide text-muted-foreground uppercase">{month}</div>
+        </div>
+        {/* One icon per row: the overdue tint says overdue; the triangle is the status pill's. */}
+        <IconBox icon={kindIcon(i.commitment_kind)} size="md" className={cn('max-lg:hidden', group === 'overdue' ? 'bg-status-overdue-bg text-status-overdue' : 'bg-muted text-muted-foreground')} />
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 lg:flex-nowrap lg:gap-x-4">
+          <div className="min-w-0 flex-1 basis-24">
+            <Link
+              to="/commitments/$id"
+              params={{ id: i.commitment_id }}
+              className="block truncate rounded-sm text-small font-semibold max-[359px]:line-clamp-2 max-[359px]:whitespace-normal max-[359px]:break-words hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:text-base"
+            >
+              {name}
+            </Link>
+            <SubLine facts={facts} srDue={row.carried || pay.timing === 'not_recorded' || (pay.status === 'paid' && i.paid && !i.paid.by_override) ? 'Due ' + i.due_date + '. ' : undefined}>
+              {provenance && (
+                <>
+                  {' '}
+                  <ProvenanceChips kind={provenance} compact />
+                </>
+              )}
+              {(pay.purged_evidence_count ?? 0) > 0 && pay.evidence_purged_at && (
+                <span className="max-sm:hidden">
+                  {' '}
+                  <PurgedEvidenceNote at={pay.evidence_purged_at} />
+                </span>
+              )}
+            </SubLine>
+          </div>
+          {/* A part payment stacks at every width: what is paid as the figure, "of" the amount muted under it. */}
+          <div className="ml-auto flex shrink-0 flex-col items-end gap-1 max-lg:max-w-28 lg:flex-row-reverse lg:items-center lg:gap-4">
+            <span className="text-right lg:w-36" data-testid="row-amount">
+              {pay.status === 'partially_paid' || overriddenShort(i) ? (
+                <span className="flex flex-col items-end">
+                  <Money amount={pay.paid_amount.amount} currency={pay.paid_amount.currency} size="row" className="text-small leading-5 lg:text-base lg:leading-6" />{' '}
+                  <span data-testid="row-amount-of" className="text-label leading-4 whitespace-nowrap text-muted-foreground lg:text-small lg:leading-5">
+                    of <Money amount={i.amount.amount} currency={i.amount.currency} size="inline" code={false} />
+                  </span>
+                </span>
+              ) : (
+                <Money amount={i.amount.amount} currency={i.amount.currency} size="row" className="text-small lg:text-base" />
+              )}
+            </span>
+            <StatusPill status={pay.status} size="xs" className="lg:h-6 lg:px-2" />
+          </div>
+        </div>
+        <div className="hidden w-36 shrink-0 justify-end lg:flex">
+          {canRecord && (
+            <Button
+              variant={group === 'overdue' ? 'outline' : 'ghost'}
+              size="sm"
+              className={group === 'overdue' ? undefined : 'text-link'}
+              onClick={(e) => p.onAction('record', i, e.currentTarget)}
+              disabled={p.offline}
+              aria-describedby={p.offline ? OFFLINE_NOTE_ID : undefined}
+              aria-label={'Record payment for ' + due}
+            >
+              {group === 'overdue' ? 'Record payment' : 'Record'}
+            </Button>
+          )}
+        </div>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger
+            id={menuId}
+            aria-label={'Actions for ' + due}
+            className="-mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-8"
+          >
+            <Ellipsis aria-hidden className="size-4" />
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 min-w-52 rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
+              {canRecord && (
+                <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('record', i, trigger())}>
+                  Record payment
+                </DropdownMenu.Item>
+              )}
+              {canPlan && (
+                <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline && !i.deferral} onSelect={() => p.onAction('plan', i, trigger())}>
+                  {i.deferral ? 'Manage plan' : 'Plan a later date'}
+                </DropdownMenu.Item>
+              )}
+              {canMarkPaid && (
+                <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('mark-paid', i, trigger())}>
+                  Mark paid…
+                </DropdownMenu.Item>
+              )}
+              {canUndoOverride && (
+                <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('undo-override', i, trigger())}>
+                  Undo override
+                </DropdownMenu.Item>
+              )}
+              {saving && <DropdownMenu.Separator className="mx-1 my-1 h-px bg-border" />}
+              <DropdownMenu.Item className={MENU_ITEM} asChild>
+                <Link to="/matches" search={matchesSearch}>
+                  View matches
+                </Link>
+              </DropdownMenu.Item>
+              {p.canOrganise && (
+                <DropdownMenu.Item className={MENU_ITEM} onSelect={() => p.onAction('organise', i, trigger())}>
+                  Organise
+                </DropdownMenu.Item>
+              )}
+              <DropdownMenu.Item className={MENU_ITEM} onSelect={() => p.onAction('details', i, trigger())}>
+                Details
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      </div>
+      {suggestions && suggestions.length > 0 && <SuggestionPointer item={i} suggestions={suggestions} />}
+    </li>
+  )
+}
+
+/**
+ * A bank transaction may pay this (spec v2 6.4): a dashed blue sub-row that leads to the review of that occurrence's
+ * suggestions on /matches. It never confirms anything: a similar description or amount is a hint, not proof.
+ */
+export function SuggestionPointer({ item, suggestions }: { item: MonthItem; suggestions: PaymentMatch[] }) {
+  const one = suggestions.length === 1 ? suggestions[0] : undefined
+  const tx = one?.transaction
+  return (
+    <div className="pb-2.5 lg:pl-[6.5rem]">
+      <Link
+        to="/matches"
+        search={{ occurrence: item.id }}
+        data-testid="suggestion-waiting"
+        className="flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-status-upcoming px-3 py-1.5 text-label text-status-upcoming hover:bg-status-upcoming-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-8 lg:text-small"
+      >
+        <Sparkles aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1">
+          {one ? (
+            <>
+              A bank transaction may pay this{tx?.description ? ': ' + tx.description : ''}
+              {tx ? (
+                <>
+                  , <Amount amount={tx.amount.amount} currency={tx.amount.currency} />
+                </>
+              ) : null}
+              . Review it before recording by hand.
+            </>
+          ) : (
+            <>{suggestions.length} bank transactions may pay this. Review them before recording by hand.</>
+          )}
+        </span>
+        <ChevronRight aria-hidden className="size-4 shrink-0" />
+      </Link>
+    </div>
+  )
+}
+
+/** The whole story of one occurrence, for the Details sheet: each fact the row's sub-line shortens, in full. */
+export function OccurrenceFacts({ item: i, carriedInto }: { item: MonthItem; carriedInto?: string }) {
+  const p = i.payment
+  return (
+    <div className="space-y-2 text-small">
+      <p className="flex flex-wrap items-center gap-2">
+        <StatusPill status={p.status} />
+        {i.deferral && <StatusBadge status="deferred" label={'Planned for ' + i.deferral.planned_date} />}
+        {provenanceOf(i) && <ProvenanceChips kind={provenanceOf(i)!} />}
+        {(p.purged_evidence_count ?? 0) > 0 && p.evidence_purged_at && <PurgedEvidenceNote at={p.evidence_purged_at} />}
+      </p>
+      <p>
+        Original due date <DateText value={i.due_date} />
+        {carriedInto ? <>, in {monthLabel(i.month)}; carried into {monthLabel(carriedInto)}</> : null}. Amount <Amount amount={i.amount.amount} currency={i.amount.currency} />.
+      </p>
+      {p.override?.applied && (
+        <>
+          {/* What the payments show, then your change over it (ADR-0095 9): the override never hides the records behind it. */}
+          <div data-testid="details-payments" className="space-y-1">
+            <p className="font-semibold">What the payments show</p>
+            <p className="flex flex-wrap items-center gap-2">
+              <span>
+                <Amount amount={p.paid_amount.amount} currency={p.paid_amount.currency} /> of <Amount amount={i.amount.amount} currency={i.amount.currency} /> paid
+                {p.evidence_count === 0 ? ', no payment recorded' : ''}.
+              </span>
+              {p.bank_evidence_count > 0 && <ProvenanceChips kind="bank" />}
+              {p.manual_evidence_count > 0 && <ProvenanceChips kind="manual" />}
+            </p>
+            {p.derived_status !== p.status && (
+              <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                By the payments alone: <StatusPill status={p.derived_status} size="xs" />
+              </p>
+            )}
+          </div>
+          <div data-testid="details-override" className="space-y-1">
+            <p className="flex flex-wrap items-center gap-2 font-semibold">
+              Your change <ProvenanceChips kind="override" />
+            </p>
+            <p>
+              Marked {p.override.status} by you: {p.override.reason}
+            </p>
+          </div>
+        </>
+      )}
       {p.timing === 'overdue' && p.grace_until && (
-        <p className="text-sm">
+        <p>
           {p.within_grace ? (
             <>Overdue since the original due date; within documented grace until <DateText value={p.grace_until} />.</>
           ) : (
@@ -512,43 +852,30 @@ function OccurrenceRow({
         </p>
       )}
       {p.timing === 'overdue' && !p.grace_until && p.leeway === 'unknown' && (
-        <p className="text-sm" data-testid="leeway-unknown">
-          Overdue since the original due date. You recorded that you do not know whether any grace period applies; it is not assumed to be none.
-        </p>
+        <p data-testid="leeway-unknown">Overdue since the original due date. You recorded that you do not know whether any grace period applies; it is not assumed to be none.</p>
       )}
-      {p.timing === 'overdue' && !p.grace_until && p.leeway === 'none' && (
-        <p className="text-sm" data-testid="leeway-none">Overdue since the original due date. You recorded that no grace period applies.</p>
-      )}
+      {p.timing === 'overdue' && !p.grace_until && p.leeway === 'none' && <p data-testid="leeway-none">Overdue since the original due date. You recorded that no grace period applies.</p>}
       {p.timing === 'overdue' && !p.grace_until && p.leeway === 'deadline' && (
-        <p className="text-sm" data-testid="leeway-deadline-uncovered">Overdue since the original due date. The grace deadline you recorded does not cover this occurrence, so no grace is assumed.</p>
+        <p data-testid="leeway-deadline-uncovered">Overdue since the original due date. The grace deadline you recorded does not cover this occurrence, so no grace is assumed.</p>
       )}
-      {suggestionWaiting && !settled && (
-        <p className="text-sm" data-testid="suggestion-waiting">
-          A bank suggestion is waiting for this occurrence.{' '}
-          <Link to="/matches" className="underline underline-offset-4">Review it before recording a payment by hand</Link>, so the same payment is not counted twice.
-        </p>
-      )}
-      {p.timing === 'not_recorded' && (
-        <p className="text-sm text-muted-foreground">Due before this commitment was created: not counted in the overdue or outstanding totals. You can still record a payment.</p>
-      )}
+      {p.timing === 'not_recorded' && <p className="text-muted-foreground">Due before this commitment was created: not counted in the overdue or outstanding totals. You can still record a payment.</p>}
       {p.status === 'paid' && !isZeroAmount(p.shortfall_amount.amount) && (
-        <p className="text-sm">Paid within the commitment's tolerance; {money(p.shortfall_amount)} short.</p>
+        <p>
+          Paid within the commitment's tolerance; <Amount amount={p.shortfall_amount.amount} currency={p.shortfall_amount.currency} /> short.
+        </p>
       )}
       {p.status === 'partially_paid' && (
-        <p className="text-sm">
-          Paid {money(p.paid_amount)}; outstanding {money(p.outstanding_amount)}.
+        <p>
+          Paid <Amount amount={p.paid_amount.amount} currency={p.paid_amount.currency} />; outstanding <Amount amount={p.outstanding_amount.amount} currency={p.outstanding_amount.currency} />.
+          {p.timing === 'overdue' ? ' The remainder is overdue.' : p.timing === 'due' ? ' The remainder is due today.' : ''}
         </p>
       )}
-      {!isZeroAmount(p.overpaid_amount.amount) && <p className="text-sm">Paid {money(p.overpaid_amount)} more than the amount due.</p>}
-      {p.unconverted_currencies.length > 0 && (
-        <p className="text-sm text-muted-foreground">
-          Payments in {p.unconverted_currencies.join(', ')} are recorded but not counted: they are never converted.
+      {!isZeroAmount(p.overpaid_amount.amount) && (
+        <p>
+          Paid <Amount amount={p.overpaid_amount.amount} currency={p.overpaid_amount.currency} /> more than the amount due.
         </p>
       )}
-      {organise}
-      </div>
-      {form}
-      {planPanel}
-    </li>
+      {p.unconverted_currencies.length > 0 && <p className="text-muted-foreground">Payments in {p.unconverted_currencies.join(', ')} are recorded but not counted: they are never converted.</p>}
+    </div>
   )
 }

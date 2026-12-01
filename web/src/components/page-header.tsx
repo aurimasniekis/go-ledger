@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { cn } from '@/lib/utils'
 import { AfterTitle } from '@/components/shell/header-slots'
 
@@ -15,19 +15,26 @@ export function PageHeader({
   actions,
   level = 1,
   className,
+  titleId,
+  titleRef,
 }: {
   title: ReactNode
   description?: ReactNode
   actions?: ReactNode
   level?: 1 | 2
   className?: string
+  /** The title's id (for aria-labelledby) and a ref to it, so a page can return focus to its h1 (tabIndex -1). */
+  titleId?: string
+  titleRef?: Ref<HTMLHeadingElement>
 }) {
   const H = level === 1 ? 'h1' : 'h2'
   return (
     <header className={cn('mb-5 space-y-3', className)}>
       <div className="min-w-0">
-        <H className="text-page-sm font-semibold tracking-tight lg:text-page">{title}</H>
-        {description && <p className="mt-0.5 text-small text-muted-foreground">{description}</p>}
+        <H id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="text-page-sm font-semibold tracking-tight focus:outline-none lg:text-page">
+          {title}
+        </H>
+        {description && <div className="mt-0.5 text-small text-muted-foreground">{description}</div>}
       </div>
       {level === 1 && <AfterTitle />}
       {actions && <div className="flex flex-wrap items-center gap-2 max-lg:*:min-h-11">{actions}</div>}

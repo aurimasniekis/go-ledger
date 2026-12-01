@@ -1,191 +1,380 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { ChevronLeft, ChevronRight, Plus, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { PageHeader } from '@/components/page-header'
+import { Sheet, SheetContent } from '@/components/sheet'
+import { useToast } from '@/components/toast'
 import { useAnnounce } from '@/components/announcer'
-import { useFocusRestore } from '@/lib/focus'
-import { useMonthSummary } from './api'
-import { useWaitingSuggestions } from '@/features/matches/api'
-import { monthLabel } from './month'
+import { RelativeTime } from '@/components/relative-time'
+import { DateText } from '@/components/formatted'
+import { Money } from '@/components/money'
+import { SEP } from '@/lib/format'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
-import { OrganiseDisclosure } from '@/features/organisation/organise-panel'
+import { PAYMENT_KEYS } from '@/features/home/api'
+import { useSuggestionsByOccurrence } from '@/features/matches/api'
+import { OrganisePanel } from '@/features/organisation/organise-panel'
 import { useBucketFilter } from '@/features/organisation/bucket-filter'
 import { useOrgFilters } from '@/features/organisation/org-filters'
-import { MonthBoard, OFFLINE_NOTE_ID } from './month-board'
-import { PaymentPanel, UndoNotice } from './payment-panel'
-import type { ManualPayment, MonthItem } from './types'
 import { PlanDetails, type PlanChange } from '@/features/deferrals/plan-details'
 import { PlanForm } from '@/features/deferrals/plan-form'
-import { PlanNotice } from '@/features/deferrals/plan-notice'
+import { PlanSummary } from '@/features/deferrals/plan-summary'
+import { getPlan, undoPlan, useRefreshAfterPlanChange } from '@/features/deferrals/api'
+import { effectText } from '@/features/deferrals/deferral'
+import { deletePayment, manualPaymentsKey, setStatusOverride, undoStatusOverride, useMonthSummary } from './api'
+import { monthLabel, monthOf, shiftMonth } from './month'
+import { MonthBoard, OccurrenceFacts, OFFLINE_NOTE_ID, SuggestionPointer, type RowAction } from './month-board'
+import { bankPaidCount, type Filter } from './month-model'
+import { PaymentPanel } from './payment-panel'
+import { ReplacedRecords } from './replaced-records'
+import { OverrideForm } from './override-form'
+import type { ManualPayment, MonthItem, MonthSummary } from './types'
 
-/** The /month screen. Its one primary action is "Record a payment". */
+/** Everything a payment or an override changes: every month (carried-in rows belong to two), the outlook and the attention counts. */
+const CHANGED_KEYS = [['occurrences'], ...PAYMENT_KEYS]
+
+type SheetState = { kind: Exclude<RowAction, 'undo-override'> | 'record-any'; item: MonthItem; trigger: HTMLElement | null }
+
+const BANK_WORDS: Record<string, string> = {
+  fresh: 'bank data current',
+  stale: 'bank data stale',
+  never_refreshed: 'bank connected, nothing fetched yet',
+  failed: 'latest bank fetch failed',
+  disconnected: 'a bank connection is disconnected',
+  reconnect_required: 'a bank connection needs a new consent',
+  unknown: 'bank status unknown',
+}
+
+/**
+ * The page description (spec v2 6.4): "Statuses as of 2026-11-18 · bank data current, fetched 18 h ago · 1 commitment
+ * paid by a bank match". The bank part never calls a non-fresh state current.
+ */
+function Description({ data, now }: { data: MonthSummary; now: number }) {
+  const bank = data.freshness.bank
+  const matched = bankPaidCount(data.items)
+  const parts = [
+    <span key="as-of" className="whitespace-nowrap">
+      Statuses as of <DateText value={data.as_of} />
+    </span>,
+    <span key="bank" data-testid="month-bank-line">
+      {bank.available ? (BANK_WORDS[bank.state] ?? 'bank data state unknown') : bank.state === 'unknown' ? 'bank status unknown' : 'no bank connected'}
+      {bank.available && bank.last_success_at ? (
+        <>
+          , fetched <RelativeTime value={bank.last_success_at} now={now} />
+        </>
+      ) : null}
+    </span>,
+  ]
+  if (bank.available) {
+    parts.push(
+      <span key="matched">
+        {matched === 0 ? 'no bank matches this month' : matched + (matched === 1 ? ' commitment' : ' commitments') + ' paid by a bank match'}
+      </span>,
+    )
+  }
+  return <p>{parts.flatMap((x, n) => (n ? [<span key={'s' + n} aria-hidden>{SEP}</span>, x] : [x]))}</p>
+}
+
+/** The /month screen (spec v2 6.4, S3). Its one primary action is "Record a payment". */
 export function MonthPage({ month }: { month: string }) {
   const navigate = useNavigate()
+  const qc = useQueryClient()
+  const toast = useToast()
   const orgFilters = useOrgFilters('occurrences of commitments')
   const q = useMonthSummary(month, orgFilters.params)
   const online = useOnline()
   const me = useMe()
-  const waiting = useWaitingSuggestions()
+  const grants = me.data?.grants
+  // Recording, planning and status overrides need commitments:write; without it they are not offered (the server refuses them).
+  const canWrite = holds(grants, 'commitments:write')
+  const waiting = useSuggestionsByOccurrence()
   const bucketFilter = useBucketFilter()
+  const refreshPlan = useRefreshAfterPlanChange()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(t)
   }, [])
-  const [panel, setPanel] = useState<{ item: MonthItem; inPlace: boolean } | null>(null) // the occurrence the open form starts on, and whether it sits under that row
-  // The notice belongs to the month the payment was recorded in, so Undo still refreshes that month after the user moves on.
-  // It has no timeout (D37): it stays until dismissed or replaced by the next payment.
-  const [saved, setSaved] = useState<{ payment: ManualPayment; item: MonthItem; month: string } | null>(null)
-  // The occurrence whose plan form or plan details are open in place under its row, and the last plan change (its notice).
-  const [planOpen, setPlanOpen] = useState<MonthItem | null>(null)
-  const [planChange, setPlanChange] = useState<PlanChange | null>(null)
+  const [filter, setFilter] = useState<Filter>('all')
+  const [sheet, setSheet] = useState<SheetState | null>(null)
   const headerButton = useRef<HTMLButtonElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
-  // Give focus back to what opened the form, or to the primary button when that is gone; when nothing
-  // focusable is left (every occurrence paid) it falls back to the month title, never to BODY.
-  const focus = useFocusRestore(() => [headerButton.current, headingRef.current])
-  const openPanel = (item: MonthItem | null, inPlace: boolean) => {
-    focus.remember()
-    setPlanOpen(null)
-    setPanel(item ? { item, inPlace } : null)
-  }
-  const openPlan = (item: MonthItem) => {
-    focus.remember()
-    setPanel(null)
-    setPlanOpen(item)
-  }
-  // The row as the server last sent it (own or carried in), so a plan's version is never an old one.
-  const planItem = planOpen ? ([...(q.data?.items ?? []), ...(q.data?.carried_in ?? [])].find((i) => i.id === planOpen.id) ?? planOpen) : null
+  const current = me.data?.reporting?.today?.slice(0, 7) ?? monthOf(new Date())
+
   // Moving to another month is announced (focus stays on the Previous/Next button the user pressed).
   const announce = useAnnounce()
   const shown = useRef(month)
   useEffect(() => {
     if (shown.current === month) return
     shown.current = month
-    announce(`Showing ${monthLabel(month)}.`)
+    announce('Showing ' + monthLabel(month) + '.')
   }, [month, announce])
-  const unpaid = (q.data?.items ?? []).filter((i) => i.payment.status !== 'paid' && i.payment.status !== 'cancelled')
+
+  const go = (m: string) => {
+    setSheet(null)
+    void navigate({ to: '/month', search: { month: m } })
+  }
+  const all = [...(q.data?.items ?? []), ...(q.data?.carried_in ?? [])]
+  const unpaid = all.filter((i) => i.payment.status !== 'paid' && i.payment.status !== 'cancelled').filter((i, n, a) => a.findIndex((x) => x.id === i.id) === n)
+  // The row as the server last sent it, so a form never works on an old version.
+  const latest = (i: MonthItem) => all.find((x) => x.id === i.id) ?? i
+  const refetchChanged = () => Promise.all(CHANGED_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })))
+
+  const paymentSaved = (payment: ManualPayment, item: MonthItem) => {
+    setSheet(null)
+    toast({
+      title: 'Payment recorded for ' + (item.commitment_name || 'the commitment'),
+      // Short, so the toast stays small on a phone: the month and the due date are on the screen behind it.
+      description: (
+        <>
+          <span className="whitespace-nowrap">
+            <Money amount={payment.amount.amount} currency={payment.amount.currency} size="inline" />
+          </span>{' '}
+          on <DateText value={payment.paid_on} />
+        </>
+      ),
+      undo: async () => {
+        await deletePayment(payment)
+        await Promise.all([refetchChanged(), qc.invalidateQueries({ queryKey: manualPaymentsKey(payment.occurrence_id) })])
+      },
+    })
+  }
+
+  const planChanged = (c: PlanChange) => {
+    setSheet(null)
+    const name = c.item.commitment_name || c.item.commitment_id
+    if (c.kind === 'undone') {
+      toast({
+        title: 'Plan undone',
+        description: (
+          <>
+            {name} is planned in {monthLabel(c.item.month)} again, on its original due date <DateText value={c.item.due_date} />. Nothing was marked paid. The plan's history is kept.
+          </>
+        ),
+      })
+      return
+    }
+    toast({
+      title: c.kind === 'created' ? 'Plan saved' : 'Plan changed',
+      description: (
+        <>
+          {name}, originally due <DateText value={c.item.due_date} />, is planned for <DateText value={c.plan.planned_date} />. {effectText(c.item.month, c.plan.planned_date)} Nothing is marked paid.
+        </>
+      ),
+      // The plan may have changed since (a fee, a revision elsewhere): undo reads the version the server holds now.
+      undo: async () => {
+        try {
+          await undoPlan(await getPlan(c.plan.id), null)
+        } finally {
+          await refreshPlan(c.plan.id)
+        }
+      },
+    })
+  }
+
+  // The Sheet stays (its button says Saving…) until the month has been read again with the override in it.
+  const overrideSaved = async (item: MonthItem, version: number) => {
+    await refetchChanged()
+    setSheet(null)
+    const name = item.commitment_name || item.commitment_id
+    toast({
+      title: 'Marked ' + name + ' as paid',
+      description: 'Set by you. The payments behind it stay as they are.',
+      undo: async () => {
+        await undoStatusOverride(item.id, version)
+        await refetchChanged()
+      },
+    })
+  }
+
+  // "Undo override" needs no form: the server restores the override it replaced (or the derived status). The toast's
+  // Undo sets the same override again, with the reason the person gave.
+  const undoOverride = async (item: MonthItem) => {
+    const before = latest(item).payment.override
+    const name = item.commitment_name || item.commitment_id
+    try {
+      const after = await undoStatusOverride(item.id, latest(item).version)
+      await refetchChanged()
+      toast({
+        title: 'Override undone for ' + name,
+        description: 'The status follows the payments and dates again.',
+        undo: before
+          ? async () => {
+              await setStatusOverride(item.id, after.version, { status: before.status, reason: before.reason })
+              await refetchChanged()
+            }
+          : undefined,
+      })
+    } catch (e) {
+      await refetchChanged()
+      toast({ tone: 'error', title: 'Override not undone', description: (e instanceof Error ? e.message : 'The request failed.') + ' The status is as it was.' })
+    }
+  }
+
+  const onAction = (action: RowAction, item: MonthItem, trigger: HTMLElement | null) => {
+    if (action === 'undo-override') {
+      void undoOverride(item)
+      return
+    }
+    setSheet({ kind: action, item, trigger })
+  }
+
+  const item = sheet ? latest(sheet.item) : null
+  const name = item ? item.commitment_name || item.commitment_id : ''
+  const carriedInto = item && item.month !== month ? month : undefined
+  const sheetTitle: Record<SheetState['kind'], string> = {
+    record: 'Record a payment',
+    'record-any': 'Record a payment',
+    plan: item?.deferral ? 'Manage the plan' : 'Plan a later date',
+    'mark-paid': 'Mark ' + name + ' paid',
+    organise: 'Organise ' + name,
+    details: name,
+  }
+  const sheetDescription: Partial<Record<SheetState['kind'], string>> = {
+    record: 'A payment you made. It counts only once the server confirms it, and you can undo it.',
+    'record-any': 'A payment you made. It counts only once the server confirms it, and you can undo it.',
+    plan: 'A plan changes when an amount is planned, not whether it is owed.',
+    'mark-paid': 'A status you set over what the payments show, with your reason.',
+    details: item ? 'Due ' + item.due_date + ', in ' + monthLabel(item.month) : undefined,
+  }
 
   return (
-    <section className="space-y-4" aria-labelledby="month-title">
-      <header className="flex flex-wrap items-center justify-end gap-2">
-        <Button ref={headerButton} className="h-auto min-h-9 whitespace-normal py-1.5" onClick={() => openPanel(unpaid[0] ?? null, false)} disabled={unpaid.length === 0 || panel !== null || !online} aria-describedby={online ? undefined : OFFLINE_NOTE_ID}>
-          Record a payment
-        </Button>
-      </header>
-      {!online && (
-        <p id={OFFLINE_NOTE_ID} className="text-sm text-muted-foreground">
-          Recording a payment is unavailable while you are offline: it could not be saved. It comes back with the connection.
-        </p>
-      )}
-      {q.data && unpaid.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          {q.data.items.length > 0
-            ? 'Every occurrence this month is marked paid, so there is nothing to record.'
-            : 'No occurrences fall due this month, so there is nothing to record.'}
-        </p>
-      )}
-
-      {bucketFilter.control}
-      {orgFilters.control}
-      {orgFilters.active && (
-        <p role="status" data-testid="month-filter-note" className="text-sm text-muted-foreground">
-          {q.data?.filter ? q.data.filter.note : 'Filtering by ' + orgFilters.describe + '…'} The totals below cover only these commitments, not the whole month.
-        </p>
-      )}
-      <MonthBoard
-        renderOrganise={(id, name) => <OrganiseDisclosure objectType="commitment" objectId={id} subject={name} />}
-        visible={bucketFilter.visible}
-        filterNote={bucketFilter.note}
-        offline={!online}
-        canViewConnections={holds(me.data?.grants, 'connections:read')}
-        canWriteCommitments={holds(me.data?.grants, 'commitments:write')}
-        waiting={waiting}
-        notice={
+    <section aria-labelledby="month-title">
+      <PageHeader
+        titleId="month-title"
+        titleRef={headingRef}
+        title={monthLabel(month)}
+        description={q.data ? <Description data={q.data} now={now} /> : undefined}
+        actions={
           <>
-            {saved && <UndoNotice key={saved.payment.id} {...saved} shownMonth={month} onDone={() => {
-              setSaved(null)
-              focus.restore()
-            }} />}
-            {planChange && <PlanNotice key={planChange.plan.id + ':' + planChange.plan.version + planChange.kind} change={planChange} onDone={() => {
-              setPlanChange(null)
-              focus.restore()
-            }} />}
+            <div role="group" aria-label="Month" className="flex min-w-0 flex-wrap gap-2">
+              <Button variant="outline" size="icon" className="max-lg:size-11" onClick={() => go(shiftMonth(month, -1))} aria-label={'Previous month, ' + monthLabel(shiftMonth(month, -1))}>
+                <ChevronLeft aria-hidden className="size-4" />
+              </Button>
+              <Button variant="outline" size="icon" className="max-lg:size-11" onClick={() => go(shiftMonth(month, 1))} aria-label={'Next month, ' + monthLabel(shiftMonth(month, 1))}>
+                <ChevronRight aria-hidden className="size-4" />
+              </Button>
+              {month !== current && (
+                <Button variant="outline" onClick={() => go(current)} aria-label={'Today, ' + monthLabel(current)}>
+                  Today
+                </Button>
+              )}
+            </div>
+            {/* An icon button below sm (its name stays "Refresh"), so ‹ › ⟳ and the primary button share one row on a phone. */}
+            <Button
+              variant="outline"
+              className="max-sm:size-11 max-sm:px-0"
+              onClick={() => void q.refetch()}
+              disabled={q.isFetching || !online}
+              aria-describedby={online ? undefined : OFFLINE_NOTE_ID}
+            >
+              <RefreshCw aria-hidden className={'size-4' + (q.isFetching ? ' motion-safe:animate-spin' : '')} />
+              <span className="max-sm:sr-only">{q.isFetching && q.data ? 'Refreshing…' : 'Refresh'}</span>
+            </Button>
+            {canWrite && (
+              <Button
+                ref={headerButton}
+                onClick={(e) => unpaid[0] && setSheet({ kind: 'record-any', item: unpaid[0], trigger: e.currentTarget })}
+                disabled={unpaid.length === 0 || !online}
+                aria-describedby={online ? undefined : OFFLINE_NOTE_ID}
+                title={q.data && unpaid.length === 0 ? (q.data.items.length > 0 ? 'Every occurrence this month is marked paid' : 'No occurrences fall due this month') : undefined}
+              >
+                <Plus aria-hidden className="size-4" />
+                {/* "Record" on a phone when Today is shown too; the name stays "Record a payment". */}
+                <span>
+                  Record <span className={month !== current ? 'max-sm:sr-only' : undefined}>a payment</span>
+                </span>
+              </Button>
+            )}
           </>
         }
-        onPlan={openPlan}
-        planFor={planItem?.id ?? null}
-        planPanel={
-          planItem && q.data ? (
-            planItem.deferral ? (
-              <PlanDetails
-                key={planItem.id}
-                item={planItem}
-                plan={planItem.deferral}
-                offline={!online}
-                onClose={() => {
-                  setPlanOpen(null)
-                  focus.restore()
-                }}
-                onChanged={(c) => {
-                  setPlanOpen(null)
-                  setPlanChange(c)
-                }}
-              />
-            ) : (
-              <PlanForm
-                key={planItem.id}
-                item={planItem}
-                offline={!online}
-                onClose={() => {
-                  setPlanOpen(null)
-                  focus.restore()
-                }}
-                onSaved={(plan, kind) => {
-                  setPlanOpen(null)
-                  setPlanChange({ kind, plan, item: planItem })
-                }}
-              />
-            )
-          ) : null
-        }
-        month={month}
-        status={q.status}
-        data={q.data}
-        error={q.error}
-        isFetching={q.isFetching}
-        dataUpdatedAt={q.dataUpdatedAt}
-        now={now}
-        titleRef={headingRef}
-        onMonthChange={(m) => {
-          setPanel(null)
-          setPlanOpen(null)
-          void navigate({ to: '/month', search: { month: m } })
-        }}
-        onRetry={() => void q.refetch()}
-        onRecord={(i) => openPanel(i, true)}
-        formFor={panel?.inPlace ? panel.item.id : null}
-        form={
-          panel !== null && q.data ? (
-            <PaymentPanel
-              month={month}
-              asOf={q.data.as_of}
-              items={unpaid}
-              initialId={panel.item.id}
-              initialItem={panel.item}
-              chooser={!panel.inPlace}
-              onClose={() => {
-                setPanel(null)
-                focus.restore()
-              }}
-              onSaved={(payment, item) => {
-                setPanel(null)
-                setSaved({ payment, item, month })
-              }}
-            />
-          ) : null
-        }
       />
+      <div className="space-y-4">
+        {bucketFilter.control}
+        {orgFilters.control}
+        {orgFilters.active && (
+          <p role="status" data-testid="month-filter-note" className="text-sm text-muted-foreground">
+            {q.data?.filter ? q.data.filter.note : 'Filtering by ' + orgFilters.describe + '…'} The totals below cover only these commitments, not the whole month.
+          </p>
+        )}
+        <MonthBoard
+          month={month}
+          status={q.status}
+          data={q.data}
+          error={q.error}
+          isFetching={q.isFetching}
+          dataUpdatedAt={q.dataUpdatedAt}
+          now={now}
+          onRetry={() => void q.refetch()}
+          onAction={onAction}
+          reporting={me.data?.reporting?.currency}
+          canWriteCommitments={canWrite}
+          canOrganise={holds(grants, 'organisation:read')}
+          offline={!online}
+          waiting={waiting}
+          visible={bucketFilter.visible}
+          filterNote={bucketFilter.note}
+          filter={filter}
+          onFilter={setFilter}
+        />
+      </div>
+      <Sheet open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
+        {sheet && item && (
+          <SheetContent
+            title={sheetTitle[sheet.kind]}
+            description={sheetDescription[sheet.kind]}
+            // Focus goes back to the row's button that opened it (the ⋯ trigger for a menu item), or to the page's
+            // primary button, or to the month title when neither is left (every occurrence paid).
+            focusInstead={() => {
+              for (const el of [sheet.trigger, headerButton.current, headingRef.current]) {
+                if (el && el.isConnected && !(el as HTMLButtonElement).disabled) {
+                  el.focus()
+                  return true
+                }
+              }
+              return false
+            }}
+          >
+            {(sheet.kind === 'record' || sheet.kind === 'record-any') && (
+              <PaymentPanel
+                variant="sheet"
+                month={item.month}
+                asOf={q.data?.as_of ?? item.due_date}
+                items={sheet.kind === 'record-any' ? unpaid : unpaid.filter((u) => u.id === item.id)}
+                initialId={item.id}
+                initialItem={item}
+                chooser={sheet.kind === 'record-any'}
+                invalidate={CHANGED_KEYS}
+                onClose={() => setSheet(null)}
+                onSaved={paymentSaved}
+              />
+            )}
+            {sheet.kind === 'plan' &&
+              (item.deferral ? (
+                <div className="space-y-4">
+                  <PlanSummary plan={item.deferral} ownMonth={item.month} />
+                  <PlanDetails key={item.id} item={item} plan={item.deferral} offline={!online} onClose={() => setSheet(null)} onChanged={planChanged} />
+                </div>
+              ) : (
+                <PlanForm key={item.id} item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(plan, kind) => planChanged({ kind, plan, item })} />
+              ))}
+            {sheet.kind === 'mark-paid' && <OverrideForm item={item} offline={!online} onClose={() => setSheet(null)} onSaved={(v) => overrideSaved(item, v)} />}
+            {sheet.kind === 'organise' && (
+              <OrganisePanel objectType="commitment" objectId={item.commitment_id} subject={name} canWrite={holds(grants, 'organisation:write')} />
+            )}
+            {sheet.kind === 'details' && (
+              <div className="space-y-4">
+                <OccurrenceFacts item={item} carriedInto={carriedInto} />
+                {item.deferral && <PlanSummary plan={item.deferral} ownMonth={item.month} />}
+                <ReplacedRecords occurrenceId={item.id} unmatchLink />
+                {waiting?.get(item.id)?.length ? <SuggestionPointer item={item} suggestions={waiting.get(item.id)!} /> : null}
+              </div>
+            )}
+          </SheetContent>
+        )}
+      </Sheet>
     </section>
   )
 }
