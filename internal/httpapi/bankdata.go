@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
+	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 )
 
@@ -107,6 +109,26 @@ type transactionMatchLinkJSON struct {
 	OccurrenceID string      `json:"occurrence_id"`
 	State        string      `json:"state"`
 	Amount       money.Money `json:"amount"`
+	// CommitmentID, CommitmentName and DueDate name the occurrence the match
+	// links to (ADR-0099).
+	CommitmentID   string        `json:"commitment_id"`
+	CommitmentName string        `json:"commitment_name"`
+	DueDate        calendar.Date `json:"due_date"`
+}
+
+// transactionTransferMarkJSON is the person's transfer mark on a list item:
+// the transfer-mark resource without the transaction ID it is nested in.
+type transactionTransferMarkJSON struct {
+	Mark      string      `json:"mark"`
+	Version   int64       `json:"version"`
+	By        deciderJSON `json:"by"`
+	DecidedAt time.Time   `json:"decided_at"`
+}
+
+// categoryRefJSON names a category.
+type categoryRefJSON struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type transactionLinksJSON struct {
@@ -153,10 +175,28 @@ type transactionJSON struct {
 	MatchState      *banking.TransactionMatchState `json:"match_state"`
 	Matches         []transactionMatchLinkJSON     `json:"matches"`
 	MatchesRedacted bool                           `json:"matches_redacted"`
-	Links           transactionLinksJSON           `json:"links"`
+	// TransferMark is the person's own-transfer mark, null when unmarked;
+	// PossibleOwnTransfer says the cash flow's pairing offers it as one side
+	// of a possible transfer (a suggestion, never a mark). ADR-0088, ADR-0099.
+	TransferMark        *transactionTransferMarkJSON `json:"transfer_mark"`
+	PossibleOwnTransfer bool                         `json:"possible_own_transfer"`
+	// Category is the effective category (organisation), null when none or
+	// when the caller lacks organisation:read (CategoryRedacted says so).
+	Category         *categoryRefJSON     `json:"category"`
+	CategoryRedacted bool                 `json:"category_redacted"`
+	Links            transactionLinksJSON `json:"links"`
 }
 
-func toTransactionJSON(rec banking.TransactionRecord, accounts map[banking.AccountID]bankconnect.AccountView, bankText, matches bool) transactionJSON {
+// transactionView is what a caller may see of a transaction besides the
+// bank fact: the grants that reveal bank text, matches and categories, and
+// the categories read for the page.
+type transactionView struct {
+	bankText, matches, categories bool
+	categoryOf                    map[string]organisation.Definition
+}
+
+func toTransactionJSON(rec banking.TransactionRecord, accounts map[banking.AccountID]bankconnect.AccountView, v transactionView) transactionJSON {
+	bankText, matches := v.bankText, v.matches
 	t := rec.StoredTransaction
 	out := transactionJSON{BankTextRedacted: !bankText, Source: "bank", ID: t.ID, AccountID: t.AccountID, ConnectionID: rec.ConnectionID,
 		BookingStatus: t.Status, ProviderStatus: t.ProviderStatus, Amount: t.Amount, Date: t.Date(),
@@ -185,15 +225,35 @@ func toTransactionJSON(rec banking.TransactionRecord, accounts map[banking.Accou
 		ms := rec.MatchState
 		out.MatchState, out.Matches = &ms, make([]transactionMatchLinkJSON, len(rec.Matches))
 		for i, l := range rec.Matches {
-			out.Matches[i] = transactionMatchLinkJSON{ID: l.MatchID, OccurrenceID: l.OccurrenceID, State: l.State, Amount: l.Amount}
+			out.Matches[i] = transactionMatchLinkJSON{ID: l.MatchID, OccurrenceID: l.OccurrenceID, State: l.State, Amount: l.Amount,
+				CommitmentID: l.CommitmentID, CommitmentName: l.CommitmentName, DueDate: l.DueDate}
 		}
+	}
+	if m := rec.TransferMark; m != nil {
+		by := deciderJSON{Kind: m.DecidedKind, UserID: strPtr(m.DecidedUser)}
+		if m.DecidedVia != "" {
+			via := m.DecidedVia
+			by.Via = &via
+		}
+		out.TransferMark = &transactionTransferMarkJSON{Mark: m.Mark, Version: m.Version, By: by, DecidedAt: m.DecidedAt.UTC()}
+	}
+	out.PossibleOwnTransfer = rec.PossibleOwnTransfer
+	out.CategoryRedacted = !v.categories
+	if d, ok := v.categoryOf[string(t.ID)]; ok && v.categories {
+		out.Category = &categoryRefJSON{ID: d.ID, Name: d.Name}
 	}
 	return out
 }
 
-// transactionCursorKey is the cursor key of a transaction: its placing date and
-// ID ("<date>~<id>"), the pair the list pages by.
+// transactionCursorKey is the cursor key of a transaction in a date order:
+// its placing date and ID ("<date>~<id>"), the pair the list pages by.
 func transactionCursorKey(t transactionJSON) string { return t.Date.String() + "~" + string(t.ID) }
+
+// transactionAmountCursorKey is the cursor key in an amount order: currency,
+// exact source amount and ID ("<currency>~<amount>~<id>").
+func transactionAmountCursorKey(t transactionJSON) string {
+	return t.Amount.Currency().Code() + "~" + t.Amount.Amount().String() + "~" + string(t.ID)
+}
 
 func splitTransactionCursorKey(key string) (calendar.Date, banking.TransactionID, bool) {
 	ds, id, ok := strings.Cut(key, "~")
@@ -202,6 +262,15 @@ func splitTransactionCursorKey(key string) (calendar.Date, banking.TransactionID
 	}
 	d, err := calendar.ParseDate(ds)
 	return d, banking.TransactionID(id), err == nil
+}
+
+func splitTransactionAmountCursorKey(key string) (money.Money, banking.TransactionID, bool) {
+	parts := strings.Split(key, "~")
+	if len(parts) != 3 || !resource.ValidID(parts[2]) {
+		return money.Money{}, "", false
+	}
+	m, err := money.Parse(parts[1], parts[0])
+	return m, banking.TransactionID(parts[2]), err == nil
 }
 
 func checkDate(v string) error {
@@ -243,31 +312,57 @@ var (
 			"obtained_at": {Ops: []FilterOp{OpGte, OpLt}, Check: checkInstant},
 		}}
 	transactionsListSpec = ListSpec{
-		Orders:    []string{string(banking.NewestFirst), string(banking.OldestFirst)},
-		CursorKey: func(key string) bool { _, _, ok := splitTransactionCursorKey(key); return ok },
-		Filters: map[string]FilterSpec{
-			"account_id": {Ops: []FilterOp{OpEq}, Check: checkID("account_id must be a bank account identifier")},
-			"date":       {Ops: []FilterOp{OpGte, OpLte}, Check: checkDate},
-			"status": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
-				if !banking.BookingStatus(v).Valid() {
-					return errors.New("status must be booked, pending, cancelled or other")
-				}
-				return nil
-			}},
-			"reported": {Ops: []FilterOp{OpEq}, Check: checkBool("reported")},
-			"direction": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
-				if !banking.TransactionDirection(v).Valid() {
-					return errors.New("direction must be in or out")
-				}
-				return nil
-			}},
-			"match_state": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
-				if !banking.TransactionMatchState(v).Valid() {
-					return errors.New("match_state must be confirmed, suggested or unmatched")
-				}
-				return nil
-			}},
-		}}
+		Orders: []string{string(banking.NewestFirst), string(banking.OldestFirst), string(banking.AmountAscending), string(banking.AmountDescending)},
+		// The cursor is bound to the order, so each form only meets its own.
+		CursorKey: func(key string) bool {
+			_, _, date := splitTransactionCursorKey(key)
+			_, _, amount := splitTransactionAmountCursorKey(key)
+			return date || amount
+		},
+		Filters: transactionFilterSpecs,
+	}
+	// transactionFilterSpecs are the filters of the transaction list and its
+	// counts (ADR-0081, ADR-0099).
+	transactionFilterSpecs = map[string]FilterSpec{
+		"account_id": {Ops: []FilterOp{OpEq}, Check: checkID("account_id must be a bank account identifier")},
+		"date":       {Ops: []FilterOp{OpGte, OpLte}, Check: checkDate},
+		"status": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+			if !banking.BookingStatus(v).Valid() {
+				return errors.New("status must be booked, pending, cancelled or other")
+			}
+			return nil
+		}},
+		"reported": {Ops: []FilterOp{OpEq}, Check: checkBool("reported")},
+		"direction": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+			if !banking.TransactionDirection(v).Valid() {
+				return errors.New("direction must be in or out")
+			}
+			return nil
+		}},
+		"match_state": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+			if !banking.TransactionMatchState(v).Valid() {
+				return errors.New("match_state must be confirmed, suggested or unmatched")
+			}
+			return nil
+		}},
+		"transfer": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+			if !banking.TransferFilter(v).Valid() {
+				return errors.New("transfer must be own_transfer, not_own_transfer or possible")
+			}
+			return nil
+		}},
+		"category_id": orgFilterSpecs["category_id"],
+		// The search text is bank text: messages never repeat it.
+		"q": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
+			if len(v) > banking.MaxSearchLength {
+				return fmt.Errorf("q must be at most %d bytes", banking.MaxSearchLength)
+			}
+			if banking.SearchKey(v) == "" {
+				return errors.New("q must contain more than white space")
+			}
+			return nil
+		}},
+	}
 )
 
 // boolFilter reads a bool filter: nil when absent, and an error when repeated
@@ -348,7 +443,7 @@ func versionPtr(v int64) *int64 {
 	return &v
 }
 
-func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader, now func() time.Time) {
+func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader, org organisation.Store, now func() time.Time) {
 	purposes, _ := facts.(banking.AccountPurposeStore)
 	if now == nil {
 		now = time.Now
@@ -770,27 +865,25 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 		WriteJSON(w, http.StatusOK, NewPage(out, q, func(b balanceSnapshotJSON) string { return b.ID }))
 	}))
 
-	s.HandleAPI("GET "+TransactionsPath, Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		q, err := ParseList(r, transactionsListSpec)
-		if err != nil {
-			WriteError(w, r, err)
-			return
-		}
+	// transactionQuery reads the list filters into a store query. none is true
+	// when a category filter matches no transaction, so nothing can match.
+	transactionQuery := func(r *http.Request, q ListQuery) (tq banking.TransactionListQuery, none bool, err error) {
 		reported, err := boolFilter(q, "reported")
 		if err != nil {
-			WriteError(w, r, err)
-			return
+			return tq, false, err
 		}
-		// Filtering by match state would reveal it through the result set.
+		// Filtering by match state would reveal it through the result set,
+		// and searching would reveal the bank text.
 		if len(q.Filter("match_state", OpEq)) > 0 && !matchesVisible(r) {
-			WriteError(w, r, Forbidden("filtering by match_state needs the commitments:read grant"))
-			return
+			return tq, false, Forbidden("filtering by match_state needs the commitments:read grant")
 		}
-		tq := banking.TransactionListQuery{From: parseDateFilter(q.Filter("date", OpGte)), To: parseDateFilter(q.Filter("date", OpLte)),
-			Order: banking.TransactionOrder(q.Order), Limit: q.Limit + 1}
+		if len(q.Filter("q", OpEq)) > 0 && !bankText(r) {
+			return tq, false, Forbidden("searching the bank's text (q) needs the " + grantBankingRead.String() + " grant")
+		}
+		tq = banking.TransactionListQuery{From: parseDateFilter(q.Filter("date", OpGte)), To: parseDateFilter(q.Filter("date", OpLte)),
+			Order: banking.TransactionOrder(q.Order)}
 		if !tq.From.IsZero() && !tq.To.IsZero() && tq.To.Before(tq.From) {
-			WriteError(w, r, Validation("date[lte]", "date[lte] must not be before date[gte]"))
-			return
+			return tq, false, Validation("date[lte]", "date[lte] must not be before date[gte]")
 		}
 		if tq.Order == "" {
 			tq.Order = banking.NewestFirst
@@ -799,9 +892,6 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 			gone := !*reported
 			tq.NoLongerReported = &gone
 		}
-		if q.After != "" {
-			tq.AfterDate, tq.AfterID, _ = splitTransactionCursorKey(q.After) // the key was checked by the list spec
-		}
 		for _, v := range q.Filter("account_id", OpEq) {
 			tq.AccountIDs = append(tq.AccountIDs, banking.AccountID(v))
 		}
@@ -809,13 +899,85 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 			tq.Statuses = append(tq.Statuses, banking.BookingStatus(v))
 		}
 		if dirs := q.Filter("direction", OpEq); len(dirs) > 1 {
-			WriteError(w, r, Validation("direction", "direction must be given once"))
-			return
+			return tq, false, Validation("direction", "direction must be given once")
 		} else if len(dirs) == 1 {
 			tq.Direction = banking.TransactionDirection(dirs[0])
 		}
 		for _, v := range q.Filter("match_state", OpEq) {
 			tq.MatchStates = append(tq.MatchStates, banking.TransactionMatchState(v))
+		}
+		for _, v := range q.Filter("transfer", OpEq) {
+			tq.Transfers = append(tq.Transfers, banking.TransferFilter(v))
+		}
+		if texts := q.Filter("q", OpEq); len(texts) > 1 {
+			return tq, false, Validation("q", "q must be given once")
+		} else if len(texts) == 1 {
+			tq.Search = texts[0]
+		}
+		ids, active, err := selectOrganised(r, org, organisation.ObjectTransaction, q.Filter("category_id", OpEq), nil)
+		if err != nil {
+			return tq, false, err
+		}
+		if active {
+			if len(ids) == 0 {
+				return tq, true, nil
+			}
+			for _, id := range ids {
+				tq.IDs = append(tq.IDs, banking.TransactionID(id))
+			}
+		}
+		return tq, false, nil
+	}
+	// view reads what the caller may see besides the bank facts of recs.
+	view := func(r *http.Request, recs []banking.TransactionRecord) (transactionView, error) {
+		v := transactionView{bankText: bankText(r), matches: matchesVisible(r)}
+		p, _ := authz.FromContext(r.Context())
+		v.categories = p.Allows(grantOrganisationRead)
+		if !v.categories || org == nil || len(recs) == 0 {
+			return v, nil
+		}
+		ids := make([]string, len(recs))
+		for i, rec := range recs {
+			ids[i] = string(rec.ID)
+		}
+		var err error
+		v.categoryOf, err = org.Categories(r.Context(), organisation.ObjectTransaction, ids)
+		return v, err
+	}
+
+	s.HandleAPI("GET "+TransactionsPath, Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q, err := ParseList(r, transactionsListSpec)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		tq, none, err := transactionQuery(r, q)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		cursorKey := transactionCursorKey
+		if tq.Order.ByAmount() {
+			cursorKey = transactionAmountCursorKey
+		}
+		if none {
+			WriteJSON(w, http.StatusOK, NewPage([]transactionJSON{}, q, cursorKey))
+			return
+		}
+		tq.Limit = q.Limit + 1
+		if q.After != "" {
+			// The key was checked by the list spec and the cursor is bound to
+			// the order, so it has this order's form.
+			var ok bool
+			if tq.Order.ByAmount() {
+				tq.AfterAmount, tq.AfterID, ok = splitTransactionAmountCursorKey(q.After)
+			} else {
+				tq.AfterDate, tq.AfterID, ok = splitTransactionCursorKey(q.After)
+			}
+			if !ok {
+				WriteError(w, r, Validation("cursor", "the cursor does not belong to this order"))
+				return
+			}
 		}
 		recs, err := facts.ListTransactions(r.Context(), tq)
 		if err != nil {
@@ -827,12 +989,45 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 			WriteError(w, r, bankError(w, err))
 			return
 		}
-		text, matches := bankText(r), matchesVisible(r)
+		v, err := view(r, recs)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
 		out := make([]transactionJSON, len(recs))
 		for i, rec := range recs {
-			out[i] = toTransactionJSON(rec, byID, text, matches)
+			out[i] = toTransactionJSON(rec, byID, v)
 		}
-		WriteJSON(w, http.StatusOK, NewPage(out, q, transactionCursorKey))
+		WriteJSON(w, http.StatusOK, NewPage(out, q, cursorKey))
+	}))
+
+	// The counts take the list's filters and nothing else: no order, cursor
+	// or limit.
+	s.HandleAPI("GET "+TransactionsPath+"/counts", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for k := range r.URL.Query() {
+			if k == "order" || k == "cursor" || k == "limit" {
+				WriteError(w, r, Validation(k, "unknown query parameter; the counts take the list's filters only"))
+				return
+			}
+		}
+		q, err := ParseList(r, ListSpec{Filters: transactionFilterSpecs})
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		tq, none, err := transactionQuery(r, q)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		var c banking.TransactionCounts
+		if !none {
+			if c, err = facts.CountTransactions(r.Context(), tq); err != nil {
+				WriteError(w, r, err)
+				return
+			}
+		}
+		WriteJSON(w, http.StatusOK, toTransactionCountsJSON(c, matchesVisible(r)))
 	}))
 
 	s.HandleAPI("GET "+TransactionsPath+"/{id}", Requires(grantConnectionsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -851,6 +1046,32 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 			WriteError(w, r, bankError(w, err))
 			return
 		}
-		WriteJSON(w, http.StatusOK, toTransactionJSON(rec, byID, bankText(r), matchesVisible(r)))
+		v, err := view(r, []banking.TransactionRecord{rec})
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, toTransactionJSON(rec, byID, v))
 	}))
+}
+
+// transactionCountsJSON counts the transactions a set of list filters selects
+// (ADR-0099). suggested and unmatched are null without commitments:read
+// (matches_redacted), as match_state is on the items.
+type transactionCountsJSON struct {
+	Total               int  `json:"total"`
+	Pending             int  `json:"pending"`
+	Suggested           *int `json:"suggested"`
+	Unmatched           *int `json:"unmatched"`
+	MatchesRedacted     bool `json:"matches_redacted"`
+	OwnTransfer         int  `json:"own_transfer"`
+	PossibleOwnTransfer int  `json:"possible_own_transfer"`
+}
+
+func toTransactionCountsJSON(c banking.TransactionCounts, matches bool) transactionCountsJSON {
+	out := transactionCountsJSON{Total: c.Total, Pending: c.Pending, MatchesRedacted: !matches, OwnTransfer: c.OwnTransfer, PossibleOwnTransfer: c.PossibleOwnTransfer}
+	if matches {
+		out.Suggested, out.Unmatched = &c.Suggested, &c.Unmatched
+	}
+	return out
 }

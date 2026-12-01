@@ -62,9 +62,6 @@ func bankDataWriteTools() []Tool {
 // connections:read, like the connection tools. The bank's own text needs
 // banking:read as well, and is null without it.
 func bankDataTools() []Tool {
-	dateArg := func(desc string) map[string]any {
-		return map[string]any{"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": desc}
-	}
 	return []Tool{
 		{
 			Name: "list_bank_accounts", Title: "List imported bank accounts", Method: "GET", Path: "/bank-accounts",
@@ -99,17 +96,17 @@ func bankDataTools() []Tool {
 		{
 			Name: "list_bank_transactions", Title: "List imported bank transactions", Method: "GET", Path: "/transactions",
 			Grant: grantConnectionsRead, Kind: KindRead,
-			Description: "List imported bank transactions, newest first by date (booking date, else value date, else transaction date) unless order is oldest, one page at a time. Each shows the exact source amount and currency as the bank reported it (signed, negative is money out, never converted), the provider's identifiers and status, its provenance (provider, connection, account, import time), its freshness (the account's, when an import last saw it, and whether it is still reported), and, with commitments:read, the payment matches that refer to it (match_state: confirmed, suggested or unmatched; both null with matches_redacted true without it, and the match_state filter is then refused with 403). A match only links; whether a transaction paid a commitment is the match's decision, never inferred from similar text or amounts. Pending, cancelled, superseded and no-longer-reported transactions are kept as facts but are not countable. The bank's description and counterparty are null (bank_text_redacted) unless the token holds banking:read.",
-			Schema: object(pagingArgs(map[string]any{
-				"order":       map[string]any{"type": "string", "enum": []any{string(banking.NewestFirst), string(banking.OldestFirst)}, "description": "newest (default) or oldest first. A cursor is valid only with the same order and filters."},
-				"account_id":  map[string]any{"type": "array", "items": idArg("bank account"), "description": "Only transactions of these accounts."},
-				"date[gte]":   dateArg("Only transactions placed on or after this date (YYYY-MM-DD)."),
-				"date[lte]":   dateArg("Only transactions placed on or before this date (YYYY-MM-DD)."),
-				"status":      map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{"booked", "pending", "cancelled", "other"}}, "description": "Only these booking statuses."},
-				"reported":    map[string]any{"type": "boolean", "description": "true lists transactions the provider still reports, false those it stopped returning."},
-				"direction":   map[string]any{"type": "string", "enum": []any{"in", "out"}, "description": "in lists incoming transactions (source amount zero or more), out outgoing ones (negative source amount)."},
-				"match_state": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{"confirmed", "suggested", "unmatched"}}, "description": "Only transactions with this match state."},
-			})),
+			Description: "List imported bank transactions, newest first by date (booking date, else value date, else transaction date) unless order is oldest, one page at a time. Each shows the exact source amount and currency as the bank reported it (signed, negative is money out, never converted), the provider's identifiers and status, its provenance (provider, connection, account, import time), its freshness (the account's, when an import last saw it, and whether it is still reported), and, with commitments:read, the payment matches that refer to it (match_state: confirmed, suggested or unmatched; both null with matches_redacted true without it, and the match_state filter is then refused with 403). A match only links; whether a transaction paid a commitment is the match's decision, never inferred from similar text or amounts. Pending, cancelled, superseded and no-longer-reported transactions are kept as facts but are not countable. The bank's description and counterparty are null (bank_text_redacted) unless the token holds banking:read. transfer_mark is the person's own-transfer mark (null when unmarked); possible_own_transfer is only the cash flow's pairing suggestion, never a mark. category is the effective category, null with category_redacted true without organisation:read. Each match names its commitment (commitment_id, commitment_name) and the occurrence's due_date. order amount_asc or amount_desc sorts by currency, then by the signed amount within it: amounts of different currencies are never compared, and never add them up across currencies. count_bank_transactions counts what the same filters select.",
+			Schema: object(pagingArgs(transactionFilterArgs(map[string]any{
+				"order": map[string]any{"type": "string", "enum": []any{string(banking.NewestFirst), string(banking.OldestFirst), string(banking.AmountAscending), string(banking.AmountDescending)},
+					"description": "newest (default) or oldest by date; amount_asc or amount_desc by currency, then signed amount within it (never across currencies). A cursor is valid only with the same order and filters."},
+			}))),
+		},
+		{
+			Name: "count_bank_transactions", Title: "Count imported bank transactions", Method: "GET", Path: "/transactions/counts",
+			Grant: grantConnectionsRead, Kind: KindRead,
+			Description: "Count the imported bank transactions the list_bank_transactions filters select: total, pending (booking status), suggested and unmatched (match state; null with matches_redacted true without commitments:read), own_transfer (marked by the person) and possible_own_transfer (the cash flow's pairing suggestion, not a mark). The counts equal what walking the list with the same filters returns. Counts only: no amounts, so nothing is added across currencies.",
+			Schema:      object(transactionFilterArgs(map[string]any{})),
 		},
 		{
 			Name: "get_bank_transaction", Title: "Get an imported bank transaction", Method: "GET", Path: "/transactions/{id}",
@@ -118,4 +115,31 @@ func bankDataTools() []Tool {
 			Schema:      object(map[string]any{"id": idArg("bank transaction")}, "id"),
 		},
 	}
+}
+
+// dateArg is a YYYY-MM-DD argument.
+func dateArg(desc string) map[string]any {
+	return map[string]any{"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": desc}
+}
+
+// transactionFilterArgs adds the filters of list_bank_transactions and
+// count_bank_transactions to args.
+func transactionFilterArgs(args map[string]any) map[string]any {
+	for k, v := range map[string]any{
+		"account_id":  map[string]any{"type": "array", "items": idArg("bank account"), "description": "Only transactions of these accounts."},
+		"date[gte]":   dateArg("Only transactions placed on or after this date (YYYY-MM-DD)."),
+		"date[lte]":   dateArg("Only transactions placed on or before this date (YYYY-MM-DD)."),
+		"status":      map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{"booked", "pending", "cancelled", "other"}}, "description": "Only these booking statuses."},
+		"reported":    map[string]any{"type": "boolean", "description": "true lists transactions the provider still reports, false those it stopped returning."},
+		"direction":   map[string]any{"type": "string", "enum": []any{"in", "out"}, "description": "in lists incoming transactions (source amount zero or more), out outgoing ones (negative source amount)."},
+		"match_state": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{"confirmed", "suggested", "unmatched"}}, "description": "Only transactions with this match state (needs commitments:read)."},
+		"transfer": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{string(banking.TransferOwn), string(banking.TransferNotOwn), string(banking.TransferPossible)}},
+			"description": "own_transfer or not_own_transfer: the person's mark; possible: one side of a possible transfer as the cash flow pairs them (a suggestion only)."},
+		"category_id": map[string]any{"type": "array", "items": idArg("category"), "description": "Only transactions whose effective category is one of these or a child of one (needs organisation:read)."},
+		"q": map[string]any{"type": "string", "minLength": 1, "maxLength": banking.MaxSearchLength,
+			"description": "Only transactions whose description or counterparty contains this text, ignoring case (needs banking:read). Bank text: never repeat it into logs."},
+	} {
+		args[k] = v
+	}
+	return args
 }
