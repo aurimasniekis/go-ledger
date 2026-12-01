@@ -31,6 +31,9 @@ afterEach(() => {
   setCsrfToken(null)
 })
 const T = { timeout: 5000 }
+// A failed page is retried twice before the alert shows (lib/query.ts: retry, with the default 1 s and 2 s backoff),
+// so the alert needs longer than a plain find under load; the failure itself is still required to show.
+const RETRY_T = { timeout: 10000 }
 
 describe('accounts', () => {
   it('shows an alert with a retry when a later page of accounts fails, and does not claim all are fresh', async () => {
@@ -39,11 +42,11 @@ describe('accounts', () => {
     start('/accounts', {
       'GET /api/v1/bank-accounts': (r) => (r.query.get('cursor') === 'c1' ? (fail2 ? fail(500, 'internal', 'down') : ok({ items: [account(ACC2)], next_cursor: null })) : ok({ items: [account(ACC1)], next_cursor: 'c1' })),
     })
-    expect(await screen.findByRole('alert', {}, T)).toHaveTextContent(/Could not load the rest of the accounts/)
+    expect(await screen.findByRole('alert', {}, RETRY_T)).toHaveTextContent(/Could not load the rest of the accounts/)
     expect(screen.queryByText(/Loading more accounts/)).toBeNull()
     fail2 = false
     await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(screen.getAllByTestId('account-row')).toHaveLength(2))
+    await waitFor(() => expect(screen.getAllByTestId('account-row')).toHaveLength(2), T)
   })
 
   it('says so when nothing is imported', async () => {

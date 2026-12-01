@@ -48,6 +48,9 @@ afterEach(() => {
 const open = (client?: QueryClient) => renderApp('/month?month=2026-11', client)
 const sheet = (name = 'Record a payment') => screen.findByRole('dialog', { name })
 const toast = (text: string | RegExp) => screen.findAllByText(text).then((all) => all[0]!)
+// A Sheet or a menu sets pointer-events: none on the page until its modal layer has closed; under load it closes late,
+// so a click on the page (Undo in a Toast) waits for that to clear rather than racing it.
+const overlaysClosed = () => waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'))
 
 describe('Month page', () => {
   it('loads the month from the summary endpoint, with the month as h1 and its description', async () => {
@@ -117,10 +120,14 @@ describe('Month page', () => {
 
     paid = true
     release(saved())
-    expect(await toast('Payment recorded for Rent a')).toBeInTheDocument()
+    const root = (await toast('Payment recorded for Rent a')).closest('li')!
+    // The Toast shows the amount the server saved (the POST answer), exact and with its currency.
+    expect(root.querySelector('[data-amount="visual"]')).toHaveTextContent('10.00' + '\u202f' + 'EUR', { normalizeWhitespace: false })
+    expect(within(root).getByText('10.00 Euro')).toHaveClass('sr-only')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record a payment' })).toBeNull())
     await waitFor(() => expect(screen.getByTestId('occurrence-row')).toHaveAttribute('data-group', 'paid'))
 
+    await overlaysClosed()
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     const del = await waitFor(() => calls.find((c) => c.method === 'DELETE')!)
     expect(del.path).toBe(PAY + '/p1')
@@ -154,8 +161,8 @@ describe('Month page', () => {
     open()
     await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
     await userEvent.click(within(await sheet()).getByRole('button', { name: 'Save payment' }))
-    // The Sheet's modal layer sets pointer-events: none on the page until it has closed; under load it closes late.
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record a payment' })).toBeNull())
+    await overlaysClosed()
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
     expect(await toast(/Could not undo/)).toBeInTheDocument()
   })
@@ -336,6 +343,7 @@ describe('Month page: status set by hand', () => {
     expect(put.headers['If-Match']).toBe('"4"')
     expect(put.body).toEqual({ status: 'paid', reason: 'cash' })
     await waitFor(() => expect(document.querySelector('[data-provenance="override"]')).not.toBeNull())
+    await overlaysClosed()
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(calls.find((c) => c.method === 'DELETE')?.headers['If-Match']).toBe('"5"'))
     await waitFor(() => expect(document.querySelector('[data-provenance="override"]')).toBeNull())
@@ -349,6 +357,8 @@ describe('Month page: status set by hand', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Undo override' }))
     expect(await toast('Override undone for Rent a')).toBeInTheDocument()
     expect(calls.find((c) => c.method === 'DELETE')!.headers['If-Match']).toBe('"7"')
+    // The menu closed on the item's select; its modal layer clears the page's pointer-events only once it has unmounted.
+    await overlaysClosed()
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ status: 'paid', reason: 'cash' }))
     expect(calls.find((c) => c.method === 'PUT')!.headers['If-Match']).toBe('"8"')
