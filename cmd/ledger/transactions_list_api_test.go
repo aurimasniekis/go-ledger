@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -9,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking/bankingtest"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	moneypkg "github.com/aurimasniekis/go-ledger/internal/domain/money"
 )
 
@@ -77,6 +82,33 @@ func TestTransactionsListS5API(t *testing.T) {
 		return map[string]string{"X-Test-User": f.ids["alice"], "X-Test-Token-Grants": grants}
 	}
 	bank := importFakeBank(t, f)
+	// A possible own transfer: an outgoing and an incoming EUR transaction of
+	// the same amount on two accounts, two days apart, each the other's only
+	// candidate (ADR-0099 point 6). The standard data has none.
+	transfer := func(desc, amount string, d int) banking.Transaction {
+		day := calendar.MustDate(2026, time.October, d)
+		return banking.Transaction{Status: banking.StatusBooked, ProviderStatus: "BOOK", Amount: moneypkg.MustParse(amount, "EUR"),
+			BookingDate: day, ValueDate: day, Description: desc}
+	}
+	bank.p.Mutate(func(d *bankingtest.Dataset) {
+		for i := range d.Accounts {
+			switch d.Accounts[i].Account.ExternalID {
+			case bankingtest.AccountEUR:
+				d.Accounts[i].Transactions = append(d.Accounts[i].Transactions, transfer("TRANSFER TO CARD", "-42.00", 9))
+			case bankingtest.AccountMulti:
+				d.Accounts[i].Transactions = append(d.Accounts[i].Transactions, transfer("TRANSFER FROM CARD", "42.00", 7))
+			}
+		}
+	})
+	// The import is incremental: rewind the sync so the new rows are read.
+	if err := f.db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE bank_account_sync SET transactions_through = '2026-09-30'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bank.refresh(t)
+	possOut, possIn := string(bank.tx(t, "TRANSFER TO CARD").ID), string(bank.tx(t, "TRANSFER FROM CARD").ID)
 	rent, streaming := string(bank.tx(t, "RENT 2026-10").ID), string(bank.tx(t, "STREAMING SERVICE").ID)
 	var coffees []string
 	for _, x := range txs(t, f.walkBank(t, "/api/v1/transactions?limit=200", admin)) {
@@ -149,7 +181,7 @@ func TestTransactionsListS5API(t *testing.T) {
 		"transfer=own_transfer":                           {streaming},
 		"transfer=not_own_transfer":                       {coffees[0]},
 		"transfer=own_transfer&transfer=not_own_transfer": nil,
-		"transfer=possible":                               {},
+		"transfer=possible":                               {possOut, possIn},
 		"category_id=" + food:                             {coffees[1]},
 		"category_id=" + coffeeCat:                        {coffees[1]},
 		"q=coffee":                                        coffees,
@@ -249,6 +281,9 @@ func TestTransactionsListS5API(t *testing.T) {
 	}
 	if _, code, body := countOf("q="+sentinel, token("connections:read")); code != 403 || strings.Contains(body, sentinel) {
 		t.Errorf("counts q without banking:read: %d %s", code, body)
+	}
+	if _, code, _ := countOf("category_id="+food, token("connections:read")); code != 403 {
+		t.Errorf("counts category_id without organisation:read: %d", code)
 	}
 	if code := f.do("GET", "/api/v1/transactions/counts", "", token("banking:read,commitments:read")).Code; code != 403 {
 		t.Errorf("counts without connections:read: %d", code)
