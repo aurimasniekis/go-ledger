@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Toast as T } from 'radix-ui'
 import { CircleCheck, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -63,6 +63,16 @@ const ToastContext = createContext<Show>(() => {})
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<Item[]>([])
   const next = useRef(1)
+  // Pending removals after a close, by toast id. Tracked so an unmount or an early removal cancels them: a timer that
+  // fires after the provider is gone would set state on an unmounted tree (in tests, after jsdom has been torn down).
+  const removals = useRef(new Map<number, ReturnType<typeof setTimeout>>())
+  useEffect(() => {
+    const pending = removals.current
+    return () => {
+      pending.forEach((timer) => clearTimeout(timer))
+      pending.clear()
+    }
+  }, [])
   const show = useCallback<Show>((t) => {
     const id = next.current++
     setItems((all) => capToasts(all, { ...t, id, open: true }))
@@ -71,7 +81,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // evict it: the oldest of three toasts must never lose its Undo because that Undo failed.
   const update = useCallback<Update>((id, patch) => setItems((all) => all.map((i) => (i.id === id ? { ...i, ...patch } : i))), [])
   const close = (id: number) => setItems((all) => all.map((i) => (i.id === id ? { ...i, open: false } : i)))
-  const remove = (id: number) => setItems((all) => all.filter((i) => i.id !== id))
+  const remove = useCallback((id: number) => {
+    clearTimeout(removals.current.get(id))
+    removals.current.delete(id)
+    setItems((all) => all.filter((i) => i.id !== id))
+  }, [])
+  // Closing again before the removal runs replaces its timer rather than adding a second one.
+  const scheduleRemove = (id: number) => {
+    clearTimeout(removals.current.get(id))
+    removals.current.set(id, setTimeout(() => remove(id), 200))
+  }
   return (
     <ToastContext.Provider value={show}>
       <T.Provider swipeDirection="right" label="Notifications">
@@ -84,7 +103,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             onOpenChange={(open) => {
               if (!open) {
                 close(i.id)
-                setTimeout(() => remove(i.id), 200)
+                scheduleRemove(i.id)
               }
             }}
           />

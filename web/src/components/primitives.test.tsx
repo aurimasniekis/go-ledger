@@ -293,6 +293,32 @@ describe('Toast', () => {
     })
     expect(screen.queryByText('Could not undo')).not.toBeInTheDocument()
   })
+  it('cancels a pending removal when the provider unmounts, so no timer is left to fire later', async () => {
+    vi.useFakeTimers()
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { unmount } = render(
+        <ToastProvider>
+          <Trigger />
+        </ToastProvider>,
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Do it' }))
+      await act(async () => {})
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }))
+      await act(async () => {})
+      // Closed, and the 200 ms removal is now the only pending timer.
+      expect(vi.getTimerCount()).toBeGreaterThan(0)
+      unmount()
+      expect(vi.getTimerCount()).toBe(0)
+      await act(async () => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(errors).not.toHaveBeenCalled()
+    } finally {
+      errors.mockRestore()
+      vi.useRealTimers()
+    }
+  })
   it('a toast whose Undo failed stays past its original 8 s timer (Radix ignores a switch to Infinity, S2b code review)', async () => {
     vi.useFakeTimers()
     try {

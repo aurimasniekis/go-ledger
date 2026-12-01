@@ -13,6 +13,7 @@ package monthview
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -163,6 +164,25 @@ func (s Service) Month(ctx context.Context, month calendar.YearMonth, today cale
 // scoped summary is never mistaken for the whole month: callers say so where
 // they present it (task O3).
 func (s Service) MonthScoped(ctx context.Context, month calendar.YearMonth, today calendar.Date, only map[string]struct{}) (Summary, error) {
+	// A page cursor can name an occurrence that is planned but not stored
+	// ("pending:..."), and a concurrent read that materialises the month
+	// replaces it by a stored one: the cursor is gone, the pages read so far
+	// are a mix, so the month is read again from the start (bounded).
+	var err error
+	for try := 0; try < maxMonthRestarts; try++ {
+		var sum Summary
+		if sum, err = s.monthScopedOnce(ctx, month, today, only); !errors.Is(err, occurrences.ErrCursorGone) {
+			return sum, err
+		}
+	}
+	return Summary{}, fmt.Errorf("monthview: month %s changed under the read %d times: %w", month, maxMonthRestarts, err)
+}
+
+// maxMonthRestarts bounds how often MonthScoped restarts a month whose page
+// cursor disappeared while it was read.
+const maxMonthRestarts = 3
+
+func (s Service) monthScopedOnce(ctx context.Context, month calendar.YearMonth, today calendar.Date, only map[string]struct{}) (Summary, error) {
 	in := func(id string) bool {
 		if only == nil {
 			return true
