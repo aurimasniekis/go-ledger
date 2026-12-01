@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { CompareBars, weekScale } from '@/components/charts'
+import { CompareBars, SameScaleBars, weekScale } from '@/components/charts'
 
 /** The percentage in a style value ("max(3px, 49.1667%)", "14.2857%"), rounded as the DOM rounds it. */
 const pct = (s: string) => Number(/([\d.]+)%/.exec(s)?.[1])
@@ -148,5 +148,20 @@ describe('CompareBars weeks', () => {
     const user = userEvent.setup()
     await user.tab()
     expect(screen.getByRole('group', { name: 'w' }).querySelector('[data-readout]')).toHaveTextContent('bBar shortened to fit')
+  })
+})
+
+describe('SameScaleBars', () => {
+  it('draws each amount against the largest on one scale, as an image named by the caller', () => {
+    render(<SameScaleBars label="Bank balance 400.00 and still due 100.00 EUR" bars={[{ key: 'a', label: 'Bank balance', amount: '400.00', fill: 'chart-1' }, { key: 'b', label: 'Still due', amount: '100.00', fill: 'chart-2' }]} />)
+    const img = screen.getByRole('img', { name: 'Bank balance 400.00 and still due 100.00 EUR' })
+    const bars = [...img.querySelectorAll<HTMLElement>('[data-bar]')]
+    expect(bars.map((b) => b.style.width)).toEqual(['100%', '25%'])
+  })
+
+  it('draws no fill for zero or a value below zero, and says which in words', () => {
+    render(<SameScaleBars label="x" bars={[{ key: 'a', label: 'Bank balance', amount: '-5.00', fill: 'chart-1' }, { key: 'b', label: 'Still due', amount: '0.00', fill: 'chart-2' }]} />)
+    expect(document.querySelectorAll('[data-bar]')).toHaveLength(0)
+    expect(screen.getByRole('img', { name: 'x' })).toHaveTextContent('Bank balance (below zero)Still due (zero)')
   })
 })

@@ -252,6 +252,35 @@ function WeekBars({ weeks, size, labels, name, className }: { weeks: [WeekBar[],
   )
 }
 
+/**
+ * Amounts of one currency as horizontal bars on one scale (spec v2 6.6: the outlook's bank balance beside the
+ * commitments still due). Numbers come from Number for the geometry only; the figures stay the server's text beside the
+ * bars, and the image is named by them. A value at or below zero draws an empty track and says "below zero" (or
+ * "zero") in its label. Never a remainder or difference bar: the bars only sit side by side.
+ */
+export function SameScaleBars({ bars, label, className }: { bars: { key: string; label: string; amount: string; fill: 'chart-1' | 'chart-2' }[]; label: string; className?: string }) {
+  const value = (a: string) => Number(a) || 0
+  const top = Math.max(0, ...bars.map((b) => value(b.amount))) || 1
+  return (
+    <div role="img" aria-label={label} data-chart="same-scale" className={cn('space-y-2', className)}>
+      {bars.map((b) => {
+        const v = value(b.amount)
+        return (
+          <div key={b.key} aria-hidden className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] items-center gap-3">
+            <span className="text-xs text-muted-foreground">
+              {b.label}
+              {v < 0 ? ' (below zero)' : v === 0 ? ' (zero)' : ''}
+            </span>
+            <span className="block h-2.5 overflow-hidden rounded-full bg-chart-track">
+              {v > 0 && <span data-bar={b.key} className={cn('block h-full rounded-full', b.fill === 'chart-1' ? 'bg-chart-1' : 'bg-chart-2')} style={{ width: `${(v / top) * 100}%`, minWidth: 2 }} />}
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 /** Vertical bars (e.g. weekly money in), the last one highlighted. Every bar is at least 6% tall so a zero still shows. */
 export function Bars({ values, className }: { values: number[]; className?: string }) {
   const max = Math.max(...values.map((v) => Math.abs(v)), 0) || 1

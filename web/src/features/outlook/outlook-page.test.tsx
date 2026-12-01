@@ -62,7 +62,8 @@ describe('Outlook page', () => {
   it('the fetched text carries the exact UTC instant as title and in the accessible name', async () => {
     responder = () => ({ status: 200, json: outlook() })
     renderApp('/outlook')
-    const section = await screen.findByRole('region', { name: 'Data freshness' })
+    // The header says when the page fetched the outlook (spec v2 6.6); the freshness strip appears only when something is off.
+    const section = await screen.findByTestId('outlook-fetched')
     const time = section.querySelector('time[title$=" UTC"]')!
     expect(time).not.toBeNull()
     const iso = time.getAttribute('dateTime')!
@@ -75,10 +76,12 @@ describe('Outlook page', () => {
   it('shows every currency on its own with the notice, and never a mixed total', async () => {
     responder = () => ({ status: 200, json: outlook() })
     renderApp('/outlook')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Outlook against recorded commitments' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Outlook' })).toBeInTheDocument()
+    // The caveat is in the header, under the title (spec v2 6.6, S7).
+    expect(screen.getByRole('heading', { level: 1 }).closest('header')!.textContent).toContain('Recorded commitments only. Not a forecast, and not money that is safe to spend.')
     expect(await screen.findByTestId('outlook-notice')).toHaveTextContent('does not tell you how much money is safe to spend')
     const e = within(screen.getByTestId('outlook-EUR'))
-    expect(e.getByText('Recorded commitments still due')).toBeInTheDocument()
+    expect(e.getByText('Commitments still due through November 2026')).toBeInTheDocument()
     expect(e.getAllByText(/940.50/).length).toBeGreaterThan(0)
     const g = within(screen.getByTestId('outlook-GBP'))
     expect(g.getAllByText(/−27.50/).length).toBeGreaterThan(0)
@@ -137,8 +140,8 @@ describe('Outlook page', () => {
     renderApp('/outlook')
     const e = within(await screen.findByTestId('outlook-EUR'))
     // The obligation rows are unchanged by plans.
-    expect(e.getByText('Recorded commitments still due').nextElementSibling).toHaveTextContent('260.00 EUR')
-    expect(e.getByText('of which overdue (past original due date)').nextElementSibling).toHaveTextContent('160.00 EUR')
+    expect(e.getByText('Commitments still due through November 2026').nextElementSibling).toHaveTextContent('260.00 EUR')
+    expect(e.getByText('Overdue (past original due date)').nextElementSibling).toHaveTextContent('160.00 EUR')
     expect(e.getByTestId('outlook-planned-heading')).toHaveTextContent('Planned outflows')
     expect(e.getByTestId('outlook-planned-heading').nextElementSibling?.tagName).toBe('DD')
     expect(e.getByTestId('outlook-planned-missed')).toHaveTextContent('2 plans missed')
@@ -181,7 +184,7 @@ describe('Outlook page', () => {
     const conv = await screen.findByRole('region', { name: 'Converted to EUR (secondary)' })
     expect(within(conv).getByText('Incomplete')).toBeInTheDocument()
     expect(within(conv).getByText('1 of 2 balances not refreshed in 24 h')).toBeInTheDocument()
-    expect(within(conv).getByText('Balance minus recorded commitments still due')).toBeInTheDocument()
+    expect(within(conv).getByText('Balance minus commitments still due').nextElementSibling).toHaveTextContent(/≈.*940\.50/)
     expect(within(conv).getByText(/GBP is not included: the exchange rate was last retrieved too long ago/)).toHaveTextContent('1 GBP = 1.1500 EUR, rate of 2026-11-09 from frankfurter (ECB)')
     expect(calls.find((c) => c.path === PATH)!.query.get('currency')).toBe('EUR')
   })
@@ -212,7 +215,9 @@ describe('Outlook page', () => {
     renderApp('/outlook')
     expect(await screen.findByText(/need the connections:read grant/)).toBeInTheDocument()
     expect(within(screen.getByTestId('outlook-EUR')).getByText('Not shown')).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Bank accounts' })).toBeNull()
+    expect(screen.queryByRole('region', { name: /^Accounts counted/ })).toBeNull()
+    // Without balances there is nothing to draw against the commitments: no bars.
+    expect(document.querySelector('[data-chart="same-scale"]')).toBeNull()
   })
 
   it('moves the window and keeps the last data when a refresh fails', async () => {
@@ -221,7 +226,8 @@ describe('Outlook page', () => {
     renderApp('/outlook')
     await screen.findByTestId('outlook-EUR')
     await userEvent.click(screen.getByRole('button', { name: 'Count commitments through December 2026' }))
-    expect(await screen.findByText('December 2026')).toBeInTheDocument()
+    await vi.waitFor(() => expect(screen.getByTestId('outlook-window')).toHaveTextContent(/through December 2026$/))
+    expect(screen.getByRole('combobox', { name: 'Through' })).toHaveValue('2026-12')
     expect(calls.filter((c) => c.path === PATH).at(-1)!.query.get('through')).toBe('2026-12')
   })
 
@@ -235,13 +241,14 @@ describe('Outlook page', () => {
     responder = () => ({ status: 200, json: outlook() })
     renderApp('/outlook')
     const e = within(await screen.findByTestId('outlook-EUR'))
-    expect(e.getByText(/Bank balance/)).toHaveTextContent('Bank balance, as of 2026-11-15')
+    expect(e.getByText('Bank balance, counted accounts').tagName).toBe('DT')
+    expect(e.getByTestId('outlook-balance-meta-EUR')).toHaveTextContent(/^1 account · fetched .* · bank date 2026-11-15/)
     expect(e.getAllByText(/1.200.50/).length).toBeGreaterThan(0)
     const note = screen.getByTestId('outlook-after-EUR')
     expect(note).toHaveTextContent(/^2 payments \(35\.00\sEUR.*\) recorded as paid after this balance's date are already off "still due" but may not be in the bank balance yet\. The balance is shown as the bank reported it\.$/)
     // No caveat when nothing was recorded after the balance's date.
     expect(screen.queryByTestId('outlook-after-GBP')).toBeNull()
-    expect(screen.getByTestId('outlook-GBP')).toHaveTextContent('Bank balance, as of 2026-11-13')
+    expect(screen.getByTestId('outlook-balance-meta-GBP')).toHaveTextContent('bank date 2026-11-13')
   })
 
   it('links each overdue month to its monthly view', async () => {
@@ -263,10 +270,12 @@ describe('Outlook page', () => {
     expect(within(conv).queryByText(/940.50/)).toBeNull()
   })
 
-  it('says there is nothing to convert when every amount is in the reporting currency', async () => {
+  it('leaves the converted section out when every amount is already in the reporting currency (only when relevant)', async () => {
     responder = () => ({ status: 200, json: outlook({ converted: { ...outlook().converted!, complete: true, excluded: [] } }) })
     renderApp('/outlook?currency=EUR')
-    expect(await screen.findByTestId('outlook-converted-none')).toHaveTextContent('Every amount is already in EUR')
+    await screen.findByTestId('outlook-EUR')
+    expect(screen.queryByRole('region', { name: /^Converted to/ })).toBeNull()
+    expect(screen.queryByTestId('outlook-converted-none')).toBeNull()
   })
 
   it('says how many occurrences before tracking started are not counted, and how fresh is fresh', async () => {
@@ -274,7 +283,7 @@ describe('Outlook page', () => {
     renderApp('/outlook')
     expect(await screen.findByTestId('outlook-not-recorded')).toHaveTextContent('3 occurrences were due before the commitments they belong to were created, so they are left out of these figures. They show as "not recorded" in the monthly view for the month they were due.')
     expect(within(screen.getByTestId('outlook-GBP')).getByText('1 of 1 balance not refreshed in 90 min')).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Commitments counted through' })).toHaveTextContent('Everything still owed since your first commitment started (December 2025), through November 2026')
+    expect(screen.getByTestId('outlook-window')).toHaveTextContent('Everything still owed since your first commitment started (December 2025), through November 2026')
     expect(screen.getByRole('group', { name: 'Commitments counted through' }).className).not.toContain('flex-wrap')
   })
 
@@ -335,20 +344,19 @@ describe('Outlook page', () => {
     expect(within(conv).getByText(/GBP: the exchange rate was last retrieved too long ago/)).toBeInTheDocument()
   })
 
-  it('says there is nothing to convert, without naming figures, when no amount is recorded at all', async () => {
+  it('shows no converted section when no amount is recorded at all, only the empty state', async () => {
     responder = () => ({ status: 200, json: outlook({ currencies: [], accounts: [], converted: { currency: 'USD', complete: true, still_due: { amount: '0.00', currency: 'USD' }, overdue: { amount: '0.00', currency: 'USD' }, balance: null, balance_less_still_due: null,
       balance_account_count: 0, stale_balance_account_count: 0, included: [], excluded: [] } }) })
     renderApp('/outlook?currency=USD')
-    const none = await screen.findByTestId('outlook-converted-none')
-    expect(none).toHaveTextContent('There are no amounts yet, so there is nothing to convert to USD.')
-    expect(none).not.toHaveTextContent('figures above')
+    expect(await screen.findByRole('heading', { name: 'Nothing to compare yet' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: /^Converted to/ })).toBeNull()
   })
 
   it('ties the payments-after-balance caveat to the balance-minus-still-due row', async () => {
     responder = () => ({ status: 200, json: outlook() })
     renderApp('/outlook')
     const e = within(await screen.findByTestId('outlook-EUR'))
-    const row = e.getByText('Balance minus recorded commitments still due')
+    const row = e.getByText('Balance minus commitments still due')
     expect(row.tagName).toBe('DT')
     expect(row).toContainElement(screen.getByTestId('outlook-after-EUR'))
     expect(row).toHaveTextContent(/2 payments \(35\.00/)
@@ -360,5 +368,84 @@ describe('Outlook page', () => {
     responder = () => ({ status: 200, json: outlook({ currencies: [], converted: null, accounts: [] }) })
     renderApp('/outlook')
     expect(await screen.findByRole('link', { name: 'connect a bank on the Connections page' })).toHaveAttribute('href', '/connections')
+  })
+  it('gives the three figures of a card one weight: the same label style and the same figure size (spec v2 6.6)', async () => {
+    responder = () => ({ status: 200, json: outlook() })
+    renderApp('/outlook')
+    const card = await screen.findByTestId('outlook-EUR')
+    const labels = ['balance', 'still-due', 'difference'].map((r) => card.querySelector('dt[data-row="' + r + '"]')!)
+    expect(labels.map((l) => l.className)).toEqual([labels[0]!.className, labels[0]!.className, labels[0]!.className])
+    const figures = labels.map((l) => l.nextElementSibling!.querySelector('span.tabular-nums')!.className)
+    expect(new Set(figures).size).toBe(1)
+    expect(figures[0]).toContain('text-stat')
+    expect(labels[2]).toHaveTextContent(/^Balance minus commitments still due/)
+  })
+
+  it('draws the balance and what is still due as two bars on one scale, and no remainder bar', async () => {
+    responder = () => ({ status: 200, json: outlook() })
+    renderApp('/outlook')
+    const card = await screen.findByTestId('outlook-EUR')
+    const chart = card.querySelector('[data-chart="same-scale"]')!
+    expect(chart).toHaveAttribute('role', 'img')
+    expect(chart.getAttribute('aria-label')).toMatch(/^Bank balance 1.200\.50 and commitments still due 260\.00 EUR, drawn on one scale$/)
+    const bars = [...chart.querySelectorAll<HTMLElement>('[data-bar]')]
+    expect(bars.map((b) => b.dataset.bar)).toEqual(['balance', 'still-due'])
+    expect(bars[0]!.style.width).toBe('100%')
+    expect(parseFloat(bars[1]!.style.width)).toBeCloseTo((260 / 1200.5) * 100, 3)
+    // A balance below zero draws an empty track and says so in words.
+    const gbp = within(screen.getByTestId('outlook-GBP'))
+    const gbpChart = screen.getByTestId('outlook-GBP').querySelector('[data-chart="same-scale"]')!
+    expect([...gbpChart.querySelectorAll<HTMLElement>('[data-bar]')].map((b) => b.dataset.bar)).toEqual(['still-due'])
+    expect(gbp.getByText('Bank balance (below zero)')).toBeInTheDocument()
+  })
+
+  it('lists every account with its purpose, your change beside the bank type, and why it is not counted', async () => {
+    const base = outlook()
+    const [main, pounds] = base.accounts as [OutlookAccount, OutlookAccount]
+    responder = () => ({ status: 200, json: outlook({ accounts: [
+      { ...main, purpose: 'day_to_day', purpose_source: 'provider', provider_account_type: 'CACC' },
+      { ...pounds, id: 'a4', name: 'Rainy day', purpose: 'emergency_fund', purpose_source: 'user', provider_account_type: 'SVGS', counted: false, not_counted_reason: 'purpose_not_counted' },
+    ] }) })
+    renderApp('/outlook')
+    const table = within(await screen.findByRole('region', { name: 'Accounts counted 2' }))
+    expect(table.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Account', 'Purpose', 'Bank data', 'Balance', 'In the balance above'])
+    const main_ = within(table.getByTestId('account-a1'))
+    expect(main_.getByText('Day-to-day')).toBeInTheDocument()
+    expect(main_.getByText('bank type Current (CACC)')).toBeInTheDocument()
+    expect(main_.getByText('Counted')).toBeInTheDocument()
+    expect(main_.queryByText('Set by you')).toBeNull()
+    const rainy = within(table.getByTestId('account-a4'))
+    expect(rainy.getByText('Emergency fund')).toBeInTheDocument()
+    expect(rainy.getByText('Set by you')).toBeInTheDocument()
+    expect(rainy.getByText('bank type Savings (SVGS)')).toBeInTheDocument()
+    expect(rainy.getByText("Not counted: this account's purpose does not count toward the balance.")).toBeInTheDocument()
+  })
+
+  it('shows the stale note under the bars from the server dates, and none for a recent balance', async () => {
+    const base = outlook()
+    responder = () => ({ status: 200, json: outlook({ currencies: [{ ...base.currencies[0]!, balance_as_of: '2026-10-31', stale_account_count: 1 }, base.currencies[1]!] }) })
+    renderApp('/outlook')
+    expect(await screen.findByTestId('outlook-stale-EUR')).toHaveTextContent('The EUR balance is 16 days old.')
+    expect(screen.getByTestId('outlook-stale-GBP')).toHaveTextContent('The GBP balance is 3 days old.')
+  })
+
+  it('offers the through, convert and bucket choices in the header row and keeps them in the address', async () => {
+    responder = () => ({ status: 200, json: outlook() })
+    renderApp('/outlook')
+    const through = await screen.findByRole('combobox', { name: 'Through' })
+    expect([...through.querySelectorAll('option')].map((o) => o.textContent).slice(0, 2)).toEqual(['November 2026', 'December 2026'])
+    await userEvent.selectOptions(through, '2027-02')
+    await vi.waitFor(() => expect(calls.filter((c) => c.path === PATH).at(-1)!.query.get('through')).toBe('2027-02'))
+    const convert = screen.getByRole('combobox', { name: 'Convert to' })
+    await userEvent.selectOptions(convert, 'GBP')
+    await vi.waitFor(() => expect(calls.filter((c) => c.path === PATH).at(-1)!.query.get('currency')).toBe('GBP'))
+  })
+
+  it('offers no conversion choice when there is one currency only', async () => {
+    const base = outlook()
+    responder = () => ({ status: 200, json: outlook({ currencies: [base.currencies[0]!], converted: null }) })
+    renderApp('/outlook')
+    await screen.findByTestId('outlook-EUR')
+    expect(screen.queryByRole('combobox', { name: 'Convert to' })).toBeNull()
   })
 })
