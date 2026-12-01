@@ -195,7 +195,10 @@ async function optimise(png, file) {
 
 // Chromium's --single-process mode (PLAYWRIGHT_SINGLE_PROCESS=1, which the shared build host sets, see web/e2e/fixtures.ts)
 // dies when its first browser context closes, so every context gets a browser of its own.
-const launch = () => chromium.launch({ args: process.env.PLAYWRIGHT_SINGLE_PROCESS === '1' ? ['--single-process'] : [] })
+// SM_CHROMIUM_ARGS (space-separated) adds flags for environments where Chromium's sandbox is unavailable; unset adds none.
+const launch = () => chromium.launch({
+  args: [...(process.env.PLAYWRIGHT_SINGLE_PROCESS === '1' ? ['--single-process'] : []), ...(process.env.SM_CHROMIUM_ARGS ?? '').split(' ').filter(Boolean)],
+})
 
 // viewportOnly: one viewport-sized frame from the top of the page (the landscape 16:10 crops), not the clipped full page.
 async function capture(theme, viewport, suffix, list, viewportOnly = false) {

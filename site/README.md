@@ -22,7 +22,7 @@ make web-install docs-install
 make docs-screenshots    # builds bin/ledger, runs site/scripts/screenshots.mjs and rewrites the images
 ```
 
-Commit the changed images with the change that caused them. Dates in the images are relative to the day the script runs. On hosts where Chromium needs `--single-process`, set `PLAYWRIGHT_SINGLE_PROCESS=1`.
+Commit the changed images with the change that caused them. Dates in the images are relative to the day the script runs. On hosts where Chromium needs `--single-process`, set `PLAYWRIGHT_SINGLE_PROCESS=1`. Where Chromium's sandbox is unavailable, set `SM_CHROMIUM_ARGS` to extra space-separated Chromium arguments (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
 
 ## Adding a screenshot
 

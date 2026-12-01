@@ -23,6 +23,9 @@ process.env.E2E_HOME_BALANCE_DATE ??= new Date(Date.now() - 3 * 864e5).toISOStri
 // Opt-in for sandboxed hosts where Chromium crashes: PLAYWRIGHT_SINGLE_PROCESS=1
 // starts it with --single-process. Off by default; see CONTRIBUTING.md.
 const singleProcess = process.env.PLAYWRIGHT_SINGLE_PROCESS === '1'
+// SM_CHROMIUM_ARGS (space-separated) appends extra Chromium arguments for environments where Chromium's sandbox is
+// unavailable, e.g. "--no-sandbox --disable-gpu --disable-dev-shm-usage --no-zygote". Unset means none; see CONTRIBUTING.md.
+const chromiumArgs = [...(singleProcess ? ['--single-process'] : []), ...(process.env.SM_CHROMIUM_ARGS ?? '').split(' ').filter(Boolean)]
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -36,7 +39,7 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        ...(singleProcess ? { launchOptions: { args: ['--single-process'] } } : {}),
+        ...(chromiumArgs.length > 0 ? { launchOptions: { args: chromiumArgs } } : {}),
       },
     },
   ],

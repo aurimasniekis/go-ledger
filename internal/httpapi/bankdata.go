@@ -989,16 +989,27 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 			WriteError(w, r, bankError(w, err))
 			return
 		}
-		v, err := view(r, recs)
+		// The lookahead row only says that a next page exists: it is neither
+		// viewed (no categories are read for it) nor rendered.
+		shown := recs
+		if len(shown) > q.Limit {
+			shown = shown[:q.Limit]
+		}
+		v, err := view(r, shown)
 		if err != nil {
 			WriteError(w, r, err)
 			return
 		}
-		out := make([]transactionJSON, len(recs))
-		for i, rec := range recs {
+		out := make([]transactionJSON, len(shown))
+		for i, rec := range shown {
 			out[i] = toTransactionJSON(rec, byID, v)
 		}
-		WriteJSON(w, http.StatusOK, NewPage(out, q, cursorKey))
+		page := NewPage(out, q, cursorKey)
+		if len(recs) > q.Limit {
+			c := q.Cursor(cursorKey(out[len(out)-1]))
+			page.NextCursor = &c
+		}
+		WriteJSON(w, http.StatusOK, page)
 	}))
 
 	// The counts take the list's filters and nothing else: no order, cursor

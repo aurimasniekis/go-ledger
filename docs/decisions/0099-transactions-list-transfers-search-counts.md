@@ -18,7 +18,8 @@ Status: accepted. Backend for the redesigned Transactions screen (task S5, ADR-0
 
 ## Consequences
 
-- A list page reads the transfer marks and the categories of its items (one query, and one effective-category lookup per item, at most 200), and the possible-transfer rows of the page's date span plus six days each side.
+- A list page reads the transfer marks and the categories of its items (one query, and one effective-category lookup per item, at most 200; the lookahead row that only tells whether a next page exists is neither viewed nor read for categories), and the possible-transfer rows of the page's date span plus six days each side.
+- An amount-order page usually spans the whole history (it has no date span), so each page pairs everything: the possible-transfer rows of every countable, unmarked transaction in the date range, as `transfer=possible` and the counts read them.
 - `transfer=possible` and the counts read every countable, unmarked transaction of the date range (all of them without one). For one person's history this is a few thousand rows; it is the cost of keeping the list, the counts and the cash flow on one rule.
 - The amount order and the search compute a key per row (no index): fine at this scale, a candidate for a stored key if lists grow large.
 - The CLI `ledger transactions list` is unchanged: it never mirrored every filter of the list (it has no `direction` either).
