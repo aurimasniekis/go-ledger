@@ -4,11 +4,11 @@ Ledger is a single binary with the web UI embedded. It needs no other service. P
 
 ## Release binaries
 
-Each release provides `.tar.gz` archives for linux (amd64 and arm64) and macOS (arm64), with `checksums.txt` (SHA-256) and SBOMs, on the [Releases page](https://github.com/aurimasniekis/go-ledger/releases); the current one is [v0.1.0](https://github.com/aurimasniekis/go-ledger/releases/tag/v0.1.0). Download the archive for your platform and `checksums.txt`, verify the checksum, unpack, and put `ledger` on your `PATH`:
+Each release provides `.tar.gz` archives for linux (amd64 and arm64) and macOS (arm64), with `checksums.txt` (SHA-256) and SBOMs, on the [Releases page](https://github.com/aurimasniekis/go-ledger/releases); the current one is [v0.1.1](https://github.com/aurimasniekis/go-ledger/releases/tag/v0.1.1). Download the archive for your platform and `checksums.txt`, verify the checksum, unpack, and put `ledger` on your `PATH`:
 
 ```sh
 sha256sum --check --ignore-missing checksums.txt
-tar -xzf ledger_0.1.0_linux_amd64.tar.gz
+tar -xzf ledger_0.1.1_linux_amd64.tar.gz
 ledger version
 ```
 
@@ -26,7 +26,7 @@ printf '%s\n' "$PASSWORD" | docker run --rm -i \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.0 \
+  docker.io/aurimasniekis/ledger:0.1.1 \
   auth set-password --create administrator alice
 unset PASSWORD
 ```
@@ -40,7 +40,7 @@ docker run -d --name ledger \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
   -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
   -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
-  docker.io/aurimasniekis/ledger:0.1.0
+  docker.io/aurimasniekis/ledger:0.1.1
 ```
 
 The image runs as uid 65532, so that user must be able to read the key file. On rootful Docker, run `chown 65532 ledger.kek && chmod 400 ledger.kek` before starting (the `chown` needs root, and afterwards your own account can no longer read the file; a key file owned by you with mode 0600 is unreadable inside the container).

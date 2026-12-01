@@ -131,6 +131,9 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
       // Weeks are named by the days the server cut them to.
       expect(p.lead!.weeks.map((w) => w.label)).toEqual(['1 Nov', '2–8 Nov', '9–15 Nov', '16–18 Nov'])
       expect(p.lead!.previousWeeks.map((w) => w.label)).toEqual(['1–4 Oct', '5–11 Oct', '12–18 Oct'])
+      // And by their calendar days, for the bars' width and place: 1 Nov 2026 is a Sunday, 1 Oct 2026 a Thursday.
+      expect(p.lead!.weeks.map((w) => [w.days, w.offset])).toEqual([[1, 6], [7, 0], [7, 0], [3, 0]])
+      expect(p.lead!.previousWeeks.map((w) => [w.days, w.offset])).toEqual([[4, 3], [7, 0], [7, 0]])
       // Every amount in the weeks is one the server sent in that currency's series.
       const served = cf.currencies.flatMap((c) => [...c.weekly, ...c.previous_weekly].map((w) => w[field].amount))
       const shown = [p.lead!, ...p.others].flatMap((l) => [...l.weeks, ...l.previousWeeks].map((w) => w.amount.amount))
