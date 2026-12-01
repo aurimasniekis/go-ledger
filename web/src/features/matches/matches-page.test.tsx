@@ -1558,5 +1558,18 @@ describe('opened for one occurrence from the Monthly view', () => {
     expect(last.query.get('occurrence_id')).toBe('occ-a')
     expect(screen.getAllByRole('article')).toHaveLength(1)
     expect(screen.getByTestId('matches-occurrence-note')).toHaveTextContent('Showing the confirmed matches of one occurrence')
+    // "Show every match" drops the occurrence filter and stays in Confirmed.
+    expect(within(screen.getByTestId('matches-occurrence-note')).getByRole('link', { name: 'Show every match' })).toHaveAttribute('href', '/matches?view=confirmed')
+  })
+
+  it('narrows the Closed list to the occurrence too, and says so', async () => {
+    extra['GET /api/v1/payment-matches'] = () => ok({ items: [], next_cursor: null })
+    start('/matches?occurrence=occ-a&view=closed')
+    expect(await screen.findByTestId('closed-list', {}, { timeout: 5000 })).toBeInTheDocument()
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/payment-matches' && c.query.getAll('state').includes('rejected'))).toBe(true))
+    for (const c of calls.filter((c) => c.path === '/api/v1/payment-matches')) expect(c.query.get('occurrence_id')).toBe('occ-a')
+    const note = screen.getByTestId('matches-occurrence-note')
+    expect(note).toHaveTextContent('Showing the closed matches of one occurrence')
+    expect(within(note).getByRole('link', { name: 'Show every closed match' })).toHaveAttribute('href', '/matches?view=closed')
   })
 })

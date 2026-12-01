@@ -112,9 +112,10 @@ export function carriedText(carried: MonthItem[] | undefined, currency: string):
 }
 
 /**
- * The month's own occurrences settled by a bank match: paid, with bank evidence, and not by a status you set. A partly
- * paid row, or one whose bank payment is in another currency (not counted), is not paid by it.
+ * The commitments whose occurrences this month are settled by a bank match: paid, with bank evidence, and not by a
+ * status you set. A partly paid row, or one whose bank payment is in another currency (not counted), is not paid by it.
+ * Counted by commitment, so a commitment with two such occurrences in the month counts once ("1 commitment").
  */
 export function bankPaidCount(items: MonthItem[]): number {
-  return items.filter((i) => i.payment.status === 'paid' && i.payment.bank_evidence_count > 0 && !i.payment.override?.applied).length
+  return new Set(items.filter((i) => i.payment.status === 'paid' && i.payment.bank_evidence_count > 0 && !i.payment.override?.applied).map((i) => i.commitment_id)).size
 }

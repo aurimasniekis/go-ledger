@@ -116,13 +116,13 @@ const monthRoute = createRoute({
 })
 
 // Payment matches. ?occurrence=<id> (from the Monthly view) asks the server for that occurrence's matches only;
-// ?view=confirmed opens the Confirmed list (a row already paid by a bank match).
+// ?view=confirmed opens the Confirmed list (a row already paid by a bank match), ?view=closed the Closed list.
 const matchesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/matches',
-  validateSearch: (s: Record<string, unknown>): { occurrence?: string; view?: 'confirmed' } => ({
+  validateSearch: (s: Record<string, unknown>): { occurrence?: string; view?: 'confirmed' | 'closed' } => ({
     ...(typeof s.occurrence === 'string' && s.occurrence ? { occurrence: s.occurrence } : {}),
-    ...(s.view === 'confirmed' ? { view: 'confirmed' as const } : {}),
+    ...(s.view === 'confirmed' || s.view === 'closed' ? { view: s.view } : {}),
   }),
   component: function MatchesRoute() {
     const { occurrence, view } = matchesRoute.useSearch()

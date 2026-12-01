@@ -27,19 +27,29 @@ const plan = {
 const month = () => ({
   month: '2026-11', as_of: '2026-11-18',
   items: [
-    occ('host', 'Server hosting', '2026-11-12', eur('20.00'), pay('overdue', 'overdue', eur('20.00'))),
+    occ('host', 'Server hosting', '2026-11-12', eur('20.00'), pay('overdue', 'overdue', eur('20.00')), { commitment_kind: 'server' }),
+    // A partly paid loan whose total is over 1 000 (the widest amount) and a paid override over a part payment: the
+    // two rows the phone allows up to 84 px (ADR-0095 7).
+    occ('loan', 'Car loan', '2026-11-05', eur('2318.45'), pay('partially_paid', 'overdue', eur('2318.45'), { paid_amount: eur('1200.00'), outstanding_amount: eur('1118.45'), evidence_count: 1, manual_evidence_count: 1 }), { commitment_kind: 'debt_repayment' }),
+    occ('net', 'Internet', '2026-11-10', eur('25.00'), pay('paid', null, eur('25.00'), { derived_status: 'partially_paid', paid_amount: eur('10.00'), evidence_count: 1, manual_evidence_count: 1,
+      override: { status: 'paid', reason: 'Paid the rest in cash at the shop', set_at: now, applied: true } }), { commitment_kind: 'service', paid: { date: '2026-11-10', kind: 'manual_payment', evidence_id: 'mp-net', by_override: true } }),
     occ('elec', 'Electricity', '2026-11-22', eur('64.30'), pay('upcoming', 'upcoming', eur('64.30'))),
     occ('gym', 'Gym membership', '2026-11-24', gbp('34.00'), pay('upcoming', 'upcoming', gbp('34.00'))),
-    occ('stream', 'Streaming service', '2026-11-27', eur('12.99'), pay('upcoming', 'upcoming', eur('12.99'))),
-    occ('dom', 'Domain renewal', '2026-11-29', eur('15.00'), pay('upcoming', 'upcoming', eur('15.00'))),
-    occ('rent', 'Rent', '2026-11-01', eur('950.00'), pay('paid', null, eur('950.00'), { evidence_count: 1, bank_evidence_count: 1 })),
-    occ('mob', 'Mobile plan', '2026-11-08', eur('19.99'), pay('paid', null, eur('19.99'), { evidence_count: 1, manual_evidence_count: 1 })),
+    occ('stream', 'Streaming service', '2026-11-27', eur('12.99'), pay('upcoming', 'upcoming', eur('12.99')), { commitment_kind: 'subscription' }),
+    occ('dom', 'Domain renewal', '2026-11-29', eur('15.00'), pay('upcoming', 'upcoming', eur('15.00')), { commitment_kind: 'domain' }),
+    occ('rent', 'Rent', '2026-11-01', eur('950.00'), pay('paid', null, eur('950.00'), { evidence_count: 1, bank_evidence_count: 1 }), {
+      evidence: [{ kind: 'bank_transaction', id: 'm-rent', amount: eur('950.00'), date: '2026-11-03', counted: true,
+        bank: { source: 'bank', transaction_id: 't-rent', booking_date: '2026-11-03', description: 'RENT NOVEMBER REF 2211', bank_text_redacted: false, purged_at: null } }],
+      paid: { date: '2026-11-03', kind: 'bank_transaction', evidence_id: 'm-rent', by_override: false } }),
+    occ('mob', 'Mobile plan', '2026-11-08', eur('19.99'), pay('paid', null, eur('19.99'), { evidence_count: 1, manual_evidence_count: 1 }), {
+      evidence: [{ kind: 'manual_payment', id: 'mp-mob', amount: eur('19.99'), date: '2026-11-09', counted: true, bank: null }],
+      paid: { date: '2026-11-09', kind: 'manual_payment', evidence_id: 'mp-mob', by_override: false } }),
   ],
   carried_in: [occ('ins', 'Home insurance', '2026-10-15', eur('45.00'), pay('overdue', 'overdue', eur('45.00')), { deferral: plan })],
   totals: [
-    { currency: 'EUR', due: eur('1082.28'), paid: eur('969.99'), outstanding: eur('112.29'), overdue: eur('20.00'), overpaid: eur('0.00'), occurrence_count: 6, overdue_count: 1,
-      unconverted_evidence_count: 0, planned: eur('157.29'), deferred_out: eur('0.00'), carried_in: eur('45.00'), adjustments: eur('0.00') },
-    { currency: 'GBP', due: gbp('34.00'), paid: gbp('0.00'), outstanding: gbp('34.00'), overdue: gbp('0.00'), overpaid: gbp('0.00'), occurrence_count: 1, overdue_count: 0,
+    { currency: 'EUR', due: eur('3425.73'), paid: eur('2179.99'), outstanding: eur('1230.74'), overdue: eur('1138.45'), upcoming: eur('92.29'), upcoming_count: 3, overpaid: eur('0.00'), occurrence_count: 8, overdue_count: 2,
+      unconverted_evidence_count: 0, planned: eur('1275.74'), deferred_out: eur('0.00'), carried_in: eur('45.00'), adjustments: eur('0.00') },
+    { currency: 'GBP', due: gbp('34.00'), paid: gbp('0.00'), outstanding: gbp('34.00'), overdue: gbp('0.00'), upcoming: gbp('34.00'), upcoming_count: 1, overpaid: gbp('0.00'), occurrence_count: 1, overdue_count: 0,
       unconverted_evidence_count: 0, planned: gbp('34.00'), deferred_out: gbp('0.00'), carried_in: gbp('0.00'), adjustments: gbp('0.00') },
   ],
   filter: null,
@@ -113,8 +123,11 @@ for (const theme of ['light', 'dark'] as const) {
     test('figures, pills and rows as the render shows them', async ({ page }) => {
       await stub(page)
       await open(page, theme)
-      await expect(page.getByTestId('still-due-overdue')).toHaveText('includes 20.00 overdue')
-      await expect(page.getByRole('region', { name: 'Paid' })).toContainText('2 of 6')
+      await expect(page.getByTestId('still-due-overdue')).toContainText(/^includes 1\s138\.45/)
+      await expect(page.getByRole('region', { name: 'Paid' })).toContainText('3 of 8')
+      await expect(page.getByTestId('currency-GBP')).toContainText('upcoming · nothing paid yet')
+      await expect(row(page, 'Rent').getByTestId('row-free-text')).toHaveText('RENT NOVEMBER REF 2211')
+      await expect(row(page, 'Rent').getByTestId('row-key-facts')).toContainText('Paid 2026-11-03')
       await expect(page.getByRole('region', { name: 'Carried in' })).toContainText('1 from October, overdue')
       await expect(page.getByTestId('month-bank-line')).toContainText('bank data current, fetched 18 h ago')
       await expect(row(page, 'Rent').locator('[data-provenance="bank"]')).toContainText('Bank match')
@@ -123,27 +136,37 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(row(page, 'Rent')).not.toHaveClass(/border-dashed/)
       await expect(page.getByTestId('suggestion-waiting')).toHaveAttribute('href', '/matches?occurrence=host')
       await expect(page.getByTestId('suggestion-waiting')).toContainText('HOSTING INVOICE 11/2026')
+      // No figure in an amount cell runs under the row's button, even for a part payment of a total over 1 000.
+      for (const r of await rows(page).all()) {
+        const button = r.getByRole('button', { name: /^Record payment for / })
+        if (!(await button.count())) continue
+        const a = (await r.getByTestId('row-amount').boundingBox())!
+        const b = (await button.boundingBox())!
+        expect(a.x + a.width, (await r.getByRole('link').first().textContent()) + ' amount ends before its button').toBeLessThanOrEqual(b.x)
+      }
       await noSideways(page)
       await shot(page, 'month-1440-' + theme)
-      if (theme === 'light') await page.screenshot({ path: (process.env.MONTH_SHOTS_DIR ?? test.info().outputDir) + '/month-1440-' + theme + '-full.png', fullPage: true })
+      if (theme === 'light') await page.screenshot({ path: (process.env.MONTH_SHOTS_DIR || test.info().outputDir) + '/month-1440-' + theme + '-full.png', fullPage: true })
     })
   })
 
   test.describe('390x844, ' + theme, () => {
     test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
-    test('rows stay within 72 px without a pointer, and nothing scrolls sideways', async ({ page }) => {
+    test('rows stay within 72 px without a pointer (84 px for a part payment or an override over one), and nothing scrolls sideways', async ({ page }) => {
       await stub(page)
       await open(page, theme)
       await noSideways(page)
       await shot(page, 'month-390-' + theme)
       const all = await rows(page).all()
-      expect(all.length).toBe(8)
+      expect(all.length).toBe(10)
       for (const r of all) {
         const pointer = await r.getByTestId('suggestion-waiting').count()
         const box = (await r.boundingBox())!
         const pointerBox = pointer ? (await r.getByTestId('suggestion-waiting').boundingBox())! : null
         const height = pointerBox ? pointerBox.y - box.y : box.height
-        expect(height, (await r.getByRole('link').first().textContent()) + ' row height').toBeLessThanOrEqual(72)
+        const name = (await r.getByRole('link').first().textContent()) ?? ''
+        // ADR-0095 7: a part payment, or a paid override over one, stacks its amount and may take up to 84 px.
+        expect(height, name + ' row height').toBeLessThanOrEqual(name === 'Car loan' || name === 'Internet' ? 84 : 72)
       }
       if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-390-' + theme + '-full.png', fullPage: true })
     })
@@ -166,7 +189,7 @@ test.describe('actions', () => {
     await stub(page)
     await open(page)
     const pills = page.getByRole('group', { name: 'Show occurrences' })
-    for (const [label, n] of [['Overdue', 2], ['Upcoming', 4], ['Paid', 2], ['Not recorded', 0], ['All', 8]] as const) {
+    for (const [label, n] of [['Overdue', 3], ['Upcoming', 4], ['Paid', 3], ['Not recorded', 0], ['All', 10]] as const) {
       const pill = pills.getByRole('button', { name: new RegExp('^' + label + ' \\d') })
       await expect(pill).toHaveText(label + ' ' + n)
       await pill.click()

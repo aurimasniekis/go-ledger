@@ -154,6 +154,8 @@ describe('Month page', () => {
     open()
     await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
     await userEvent.click(within(await sheet()).getByRole('button', { name: 'Save payment' }))
+    // The Sheet's modal layer sets pointer-events: none on the page until it has closed; under load it closes late.
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record a payment' })).toBeNull())
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
     expect(await toast(/Could not undo/)).toBeInTheDocument()
   })

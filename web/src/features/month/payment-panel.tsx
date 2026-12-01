@@ -1,4 +1,5 @@
 import { useId, useRef, useState, useEffect } from 'react'
+import { Money } from '@/components/money'
 import type { QueryKey } from '@tanstack/react-query'
 import { useOptimisticSave } from '@/lib/optimistic-save'
 import { Button } from '@/components/ui/button'
@@ -101,13 +102,19 @@ export function PaymentPanel(p: PaymentPanelProps) {
           This records a payment you made. It is saved only when the server confirms it, and you can undo it afterwards.
         </p>
       )}
-      <p data-testid="panel-occurrence" className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="font-medium break-words">{item.commitment_name || item.commitment_id}</span>
-        <span>
-          due <DateText value={item.due_date} />, <Amount amount={item.amount.amount} currency={item.amount.currency} />
-        </span>
-        <StatusBadge status={item.payment.status} />
-      </p>
+      {/* A small summary of the occurrence: name and status, then the due date and the amount (Money). */}
+      <div data-testid="panel-occurrence" className="grid gap-1 rounded-lg border border-border bg-surface px-3 py-2 text-sm">
+        <p className="flex flex-wrap items-center justify-between gap-2">
+          <span className="min-w-0 font-medium break-words">{item.commitment_name || item.commitment_id}</span>
+          <StatusBadge status={item.payment.status} />
+        </p>
+        <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-muted-foreground">
+          <span>
+            Due <DateText value={item.due_date} />
+          </span>
+          <Money amount={item.amount.amount} currency={item.amount.currency} size="row" className="text-foreground" />
+        </p>
+      </div>
       <ReplacedRecords occurrenceId={item.id} />
       {item.payment.timing === 'not_recorded' && (
         <p className="text-sm text-muted-foreground">
@@ -151,7 +158,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
             data-autofocus={sheet ? '' : undefined}
             inputMode="decimal"
             autoComplete="off"
-            className="h-9 rounded-md border border-border-control bg-surface px-2 font-mono focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="h-9 rounded-md border border-border-control bg-surface px-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             value={amount}
             disabled={pending}
             onChange={(e) => setAmount(e.target.value)}
@@ -170,7 +177,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
               placeholder="YYYY-MM-DD"
               maxLength={10}
               pattern="\d{4}-\d{2}-\d{2}"
-              className="h-9 rounded-md border border-border-control bg-surface px-2 font-mono focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="h-9 rounded-md border border-border-control bg-surface px-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               value={paidOn}
               disabled={pending}
               onChange={(e) => {

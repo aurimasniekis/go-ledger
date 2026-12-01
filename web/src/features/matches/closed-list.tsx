@@ -26,7 +26,7 @@ const noop = () => {}
  * offers no action in these states, so each entry shows the bank fact, who closed it and how it came (you, the engine,
  * an API token or MCP) and its history. Filters and paging are the server's (state, origin, order, cursor).
  */
-export function ClosedList({ offline }: { offline: boolean }) {
+export function ClosedList({ offline, occurrence }: { offline: boolean; occurrence?: string }) {
   const uid = useId()
   const [outcome, setOutcome] = useState<Outcome>('both')
   const [origin, setOrigin] = useState<MatchOrigin | ''>('')
@@ -34,6 +34,8 @@ export function ClosedList({ offline }: { offline: boolean }) {
     state: outcome === 'both' ? ['rejected', 'reversed'] : outcome,
     origin: origin || undefined,
     order: '-updated_at',
+    // Opened from one occurrence on the Monthly view: the server lists only its closed matches.
+    occurrence_id: occurrence,
   })
   const filtered = outcome !== 'both' || origin !== ''
   return (
