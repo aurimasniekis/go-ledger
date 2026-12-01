@@ -267,3 +267,40 @@ export function Bars({ values, className }: { values: number[]; className?: stri
     </div>
   )
 }
+
+/**
+ * A balance over time as a stepped area (spec v2 6.2, "B's area chart"): each point holds until the next one, because a
+ * reported balance stands until the bank reports another. x is a time in ms, y the amount as a number, geometry only:
+ * the caller lists the same points as text (the Table view) and never shows these numbers. Decorative (aria-hidden).
+ */
+export function AreaChart({ points, height = 180, className }: { points: { x: number; y: number }[]; height?: number; className?: string }) {
+  if (points.length === 0) return null
+  const width = 600
+  const xs = points.map((p) => p.x)
+  const ys = points.map((p) => p.y)
+  const x0 = Math.min(...xs)
+  const x1 = Math.max(...xs)
+  const lo = Math.min(...ys)
+  const hi = Math.max(...ys)
+  const span = hi - lo
+  // A flat series sits in the middle; otherwise the lowest value keeps a 10 % margin above the baseline.
+  const yOf = (v: number) => (span === 0 ? height / 2 : height - 4 - ((v - lo) / span) * (height - 8) * 0.9 - (height - 8) * 0.05)
+  const xOf = (v: number) => (x1 === x0 ? width - 1 : 1 + ((v - x0) / (x1 - x0)) * (width - 2))
+  const pts: [number, number][] = []
+  points.forEach((p, i) => {
+    if (i > 0) pts.push([xOf(p.x), yOf(points[i - 1]!.y)])
+    pts.push([xOf(p.x), yOf(p.y)])
+  })
+  // One point: a level line across the whole width.
+  if (pts.length === 1) pts.unshift([1, pts[0]![1]])
+  const last = pts[pts.length - 1]!
+  if (last[0] < width - 1) pts.push([width - 1, last[1]])
+  const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ')
+  return (
+    <svg aria-hidden data-chart="area" viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="none" className={cn('block text-chart-1', className)}>
+      {/* A fill reads as a quantity held: below zero (an owed balance) there is none, only the line. */}
+      {lo >= 0 && <path d={`${d} L ${width - 1} ${height} L 1 ${height} Z`} fill="currentColor" opacity={0.12} />}
+      <path d={d} fill="none" stroke="currentColor" strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    </svg>
+  )
+}

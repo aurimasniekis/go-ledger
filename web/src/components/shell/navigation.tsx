@@ -12,6 +12,8 @@ const clean = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p)
 /** Whether a page of an area is the one shown: its own path or one under it (the decision settings belong to Settings). */
 export function pageCurrent(to: string, pathname: string): boolean {
   const p = clean(pathname)
+  // Settings › Purposes is its own page of the area, not a runtime settings group.
+  if (to === '/admin/settings' && p === '/admin/settings/purposes') return false
   if (p === to || (to !== '/' && p.startsWith(to + '/'))) return true
   return to === '/admin/settings' && p === '/settings/decisions'
 }

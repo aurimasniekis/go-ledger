@@ -6,10 +6,15 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Changed
+
+- **Accounts by purpose** ([ADR-0097](docs/decisions/0097-accounts-and-purpose-control.md)): the Accounts screen groups the accounts by purpose with each group's server total per currency, shows the day-to-day Balance, savings and what is owed as tiles, and lists the banks with their freshness and consent date. An account's page shows its balances with bank dates, a 90-day balance chart with a table view, its latest transactions and the bank's facts.
+
 ### Added
 
 - **Monthly view: kind, paid date, upcoming** ([ADR-0096](docs/decisions/0096-month-summary-kind-paid-date-upcoming.md)): each item of `GET /api/v1/occurrences/summary` gains `commitment_kind`, its payment `evidence` (manual payments, and bank matches with the bank's transaction, booking date and description kept apart; the description needs `banking:read`) and, when paid, `paid` (the date and the evidence it comes from, and whether a status override made it paid). Each currency's totals gain `upcoming` and `upcoming_count`: still due and not overdue, so upcoming + overdue = outstanding. The Go client gains `GetMonthSummary`; the MCP tool description follows.
 - **Transactions list: transfers, category, search, counts, amount order** ([ADR-0099](docs/decisions/0099-transactions-list-transfers-search-counts.md)): each transaction of `GET /api/v1/transactions` gains `transfer_mark` (the person's own-transfer mark), `possible_own_transfer` (the cash flow's pairing suggestion), `category` (with `category_redacted` without `organisation:read`) and, on each match, the commitment's ID and name and the due date. New filters `transfer`, `category_id` (needs `organisation:read`) and `q` (description or counterparty text; needs `banking:read`; never logged), and `order=amount_asc|amount_desc`, which sorts by currency, then amount within it, never comparing currencies. `GET /api/v1/transactions/counts` counts what the same filters select. Go client (`CountBankTransactions`) and MCP (`count_bank_transactions`) follow.
+- **Set an account's purpose in the web UI:** the Purpose card on an account's page saves at once, offers Undo, keeps the bank's type visible beside your choice and returns to the bank's default on request; a change made elsewhere is reloaded, not overwritten. **Settings › Purposes** switches which purposes count toward Balance and the outlook.
 
 ## [0.1.1] - 2026-12-01
 

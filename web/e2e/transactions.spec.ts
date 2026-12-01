@@ -43,6 +43,10 @@ async function stub(page: Page, o: Opts = {}) {
   await page.route('**/api/v1/me', (r) => json(r, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: o.grants ?? ['connections:read', 'banking:read', 'commitments:read', 'merchants:read'] }))
   await page.route(/\/api\/v1\/bank-accounts(\?.*)?$/, (r) => json(r, { items: o.accounts ?? [account(ACC1), account(ACC2, { name: 'Savings', balances: [{ type: 'booked', amount: { amount: '5000.00', currency: 'USD' }, reference_date: null, obtained_at: now }] })], next_cursor: null }))
   await page.route(/\/api\/v1\/bank-accounts\/[^/]+$/, (r) => json(r, account(ACC1)))
+  // The Accounts screen's other cards (S4): banks, the counting settings and the totals.
+  await page.route('**/api/v1/bank-connections*', (r) => json(r, { items: [], next_cursor: null }))
+  await page.route('**/api/v1/bank-account-purposes', (r) => json(r, { items: [] }))
+  await page.route('**/api/v1/outlook*', (r) => json(r, { as_of: '2026-11-21', notice: '', slice: null, window: { from: null, through: '2026-11', truncated: false, not_recorded_count: 0 }, currencies: [], balances: { shown: true, note: '', stale_after_seconds: null }, accounts: [], converted: null, planned_outflows: { included: false, note: '' }, freshness: { computed_at: now, occurrences_changed_at: null } }))
   await page.route(/\/api\/v1\/bank-accounts\/[^/]+\/balances/, (r) => json(r, { items: [{ id: 's1', account_id: ACC1, type: 'booked', provider_type: 'CLBD', amount: eur('1124.19'), reference_date: '2026-11-20', obtained_at: now }], next_cursor: null }))
   await page.route(/\/api\/v1\/transactions(\?.*)?$/, (r) => {
     requests.push(new URL(r.request().url()).search)
@@ -65,26 +69,27 @@ async function axe(page: Page, label: string) {
   expect(results.violations.map((v) => v.id + ': ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(' | ')), label + ': axe violations').toEqual([])
 }
 
-test('accounts: latest balances, provenance and freshness, links to transactions and balance history, no axe violations', async ({ page }) => {
+test('accounts: each account with its bank, balance and freshness, a link to its page with the balance history, no axe violations', async ({ page }) => {
   await stub(page)
   await page.goto('/accounts')
-  const card = page.getByRole('article', { name: /Main account/ })
-  await expect(card).toContainText('Example Bank')
-  await expect(card).toContainText('enable_banking')
-  await expect(card.locator('[data-amount="visual"]').first()).toHaveText(/1.124\.19.EUR/)
-  await expect(page.getByText(/not money that is safe to spend/)).toBeVisible()
+  const row = page.getByTestId('account-row').filter({ hasText: 'Main account' })
+  await expect(row).toContainText('Example Bank')
+  await expect(row.locator('[data-amount="visual"]').first()).toHaveText(/1.124\.19.EUR/)
+  await expect(page.getByText(/not money that is safe to spend/).first()).toBeVisible()
   await axe(page, 'accounts')
-  await card.getByRole('link', { name: /Balance history/ }).click()
-  await expect(page.getByRole('table', { name: /Stored balance snapshots/ })).toBeVisible()
-  await axe(page, 'balance history')
+  await row.getByRole('link', { name: /Main account/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: /Main account/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Table' }).click()
+  await expect(page.getByRole('table', { name: /Booked balances/ })).toBeVisible()
+  await axe(page, 'account detail')
 })
 
 test('a stale and a disconnected account are named on the accounts screen and above the transactions', async ({ page }) => {
   const f = (state: string) => ({ ...fresh, state, stale: state === 'stale', last_success_at: '2026-11-01T08:00:00Z' })
   await stub(page, { accounts: [account(ACC1, { freshness: f('stale') }), account(ACC2, { name: 'Savings', freshness: f('disconnected'), connection_status: 'disconnected' })] })
   await page.goto('/accounts')
-  await expect(page.getByRole('article', { name: /Main account/ })).toContainText('Stale')
-  await expect(page.getByRole('article', { name: /Savings/ })).toContainText('Bank disconnected')
+  await expect(page.getByTestId('account-row').filter({ hasText: 'Main account' })).toContainText('Stale')
+  await expect(page.getByTestId('account-row').filter({ hasText: 'Savings' })).toContainText('Disconnected')
   await axe(page, 'stale accounts')
   await page.goto('/transactions')
   const summary = page.getByTestId('freshness-summary')
@@ -173,7 +178,7 @@ for (const s of sizes) {
       }
       await page.goto('/accounts')
       if (s.textScale) await page.addStyleTag({ content: 'html { font-size: 200% }' })
-      await expect(page.getByRole('article').first()).toBeVisible()
+      await expect(page.getByTestId('account-row').first()).toBeVisible()
       await noOverflow(page)
       await axe(page, 'accounts at ' + s.name)
     })

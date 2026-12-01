@@ -56,6 +56,14 @@ export function SettingsIndexPage() {
         {holds(me.data?.grants, 'connections:read') && (
           <li className="space-y-1 rounded-md border border-border bg-surface p-3">
             <h2 className="text-lg font-semibold">
+              <Link to="/admin/settings/purposes" className="underline">Purposes</Link>
+            </h2>
+            <p className="text-sm text-muted-foreground">Which account purposes count toward Balance and the outlook.</p>
+          </li>
+        )}
+        {holds(me.data?.grants, 'connections:read') && (
+          <li className="space-y-1 rounded-md border border-border bg-surface p-3">
+            <h2 className="text-lg font-semibold">
               <Link to="/admin/bank-applications" className="underline">Bank applications</Link>
             </h2>
             <p className="text-sm text-muted-foreground">The Enable Banking applications and their write-only private keys.</p>
