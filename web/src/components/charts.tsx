@@ -252,27 +252,44 @@ function WeekBars({ weeks, size, labels, name, className }: { weeks: [WeekBar[],
   )
 }
 
+/** A plain decimal as the API writes amounts ("-150.00"); anything else is not drawn. */
+const DECIMAL = /^-?[0-9]+(?:[.][0-9]+)?$/
+
 /**
  * Amounts of one currency as horizontal bars on one scale (spec v2 6.6: the outlook's bank balance beside the
  * commitments still due). Numbers come from Number for the geometry only; the figures stay the server's text beside the
- * bars, and the image is named by them. A value at or below zero draws an empty track and says "below zero" (or
- * "zero") in its label. Never a remainder or difference bar: the bars only sit side by side.
+ * bars, and the image is named by them. Each bar is a bare fill from a shared zero line, with no track behind it, so the
+ * space to the right of the shorter bar never reads as a quantity ("room left"): the longest bar sets the scale
+ * (ADR-0100). A value at or below zero draws no fill: an empty dashed track that says "below zero" (or "zero") inside
+ * it, so the label beside it keeps to one line. An amount that cannot be read draws nothing but a short note (fail
+ * closed: never a bar, never "zero"). Never a remainder or difference bar: the bars only sit side by side.
  */
-export function SameScaleBars({ bars, label, className }: { bars: { key: string; label: string; amount: string; fill: 'chart-1' | 'chart-2' }[]; label: string; className?: string }) {
-  const value = (a: string) => Number(a) || 0
-  const top = Math.max(0, ...bars.map((b) => value(b.amount))) || 1
+export function SameScaleBars({ bars, label, className }: { bars: { key: string; label: string; amount: string; fill: 'chart-1' | 'chart-2' | 'neutral' }[]; label: string; className?: string }) {
+  if (!bars.every((b) => DECIMAL.test(b.amount))) {
+    return (
+      <p data-chart="same-scale-unavailable" className={cn('text-xs text-muted-foreground', className)}>
+        No bars are drawn: an amount could not be read. The figures are the reference.
+      </p>
+    )
+  }
+  const values = bars.map((b) => Number(b.amount))
+  const top = Math.max(0, ...values) || 1
   return (
-    <div role="img" aria-label={label} data-chart="same-scale" className={cn('space-y-2', className)}>
-      {bars.map((b) => {
-        const v = value(b.amount)
+    <div role="img" aria-label={label} data-chart="same-scale" className={cn('grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3', className)}>
+      {bars.map((b, i) => {
+        const v = values[i]!
         return (
-          <div key={b.key} aria-hidden className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] items-center gap-3">
-            <span className="text-xs text-muted-foreground">
-              {b.label}
-              {v < 0 ? ' (below zero)' : v === 0 ? ' (zero)' : ''}
-            </span>
-            <span className="block h-2.5 overflow-hidden rounded-full bg-chart-track">
-              {v > 0 && <span data-bar={b.key} className={cn('block h-full rounded-full', b.fill === 'chart-1' ? 'bg-chart-1' : 'bg-chart-2')} style={{ width: `${(v / top) * 100}%`, minWidth: 2 }} />}
+          <div key={b.key} aria-hidden className="contents">
+            <span className="py-1 text-xs whitespace-nowrap text-muted-foreground">{b.label}</span>
+            {/* The lane: the zero line on its left edge, joined from row to row; no background, so no remainder. */}
+            <span data-lane={b.key} className="block border-l border-border-control py-1">
+              {v > 0 ? (
+                <span data-bar={b.key} className={cn('block h-2.5 rounded-r-full', b.fill === 'chart-1' ? 'bg-chart-1' : b.fill === 'chart-2' ? 'bg-chart-2' : 'bg-muted-foreground')} style={{ width: `${(v / top) * 100}%`, minWidth: 2 }} />
+              ) : (
+                <span data-empty={b.key} className="ml-1 block rounded-full border border-dashed border-border-control px-2 text-xs leading-4 text-muted-foreground">
+                  {v < 0 ? 'below zero' : 'zero'}
+                </span>
+              )}
             </span>
           </div>
         )

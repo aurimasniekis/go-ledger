@@ -8,7 +8,7 @@ import { Section } from '@/components/card'
 import { Caveat } from '@/components/caveat'
 import { Money } from '@/components/money'
 import { SameScaleBars } from '@/components/charts'
-import { CorrectionChip, FreshnessLine, StatusPill } from '@/components/chips'
+import { CorrectionChip, FreshnessLine } from '@/components/chips'
 import { StatusBadge } from '@/components/status-badge'
 import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/components/state-panels'
 import { DateText } from '@/components/formatted'
@@ -18,6 +18,9 @@ import { holds, useMe } from '@/lib/auth'
 import { SEP, formatAmount } from '@/lib/format'
 import { BANK_DATE_LAG_DAYS } from '@/lib/freshness'
 import { useMediaQuery, DESKTOP } from '@/lib/media'
+
+/** Tailwind's xl (80rem): from here one currency's card and the accounts it counts sit side by side. */
+const WIDE = '(min-width: 80rem)'
 import { cn } from '@/lib/utils'
 import { useAllDefinitions } from '@/features/organisation/api'
 import { STALE_AFTER_MS } from '@/features/month/month-board'
@@ -156,6 +159,8 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
   // Converting is only offered where it means something: more than one currency, or a conversion already asked for.
   const convertible = data ? [...new Set([...data.currencies.map((l) => l.currency), ...(data.converted ? [data.converted.currency] : []), ...(currency ? [currency] : [])])] : []
   const offerConvert = !!data && (data.currencies.length > 1 || !!currency)
+  const wide = useMediaQuery(WIDE)
+  const beside = !!data && wide && data.currencies.length === 1 && data.balances.shown && data.accounts.length > 0
 
   const actions = (
     <>
@@ -171,7 +176,7 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
           >
             <ChevronLeft aria-hidden className="size-4" />
           </Button>
-          <LabelledSelect label="Through" value={shownThrough} onChange={(v) => go({ through: v })}>
+          <LabelledSelect label="Through" labelClassName="max-sm:sr-only" value={shownThrough} onChange={(v) => go({ through: v })}>
             {throughMonths(data.as_of, shownThrough).map((m) => (
               <option key={m} value={m}>
                 {monthLabel(m)}
@@ -184,7 +189,7 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
         </div>
       )}
       {offerConvert && (
-        <LabelledSelect label="Convert to" value={currency ?? data?.converted?.currency ?? ''} onChange={(v) => go({ currency: v || undefined })}>
+        <LabelledSelect label="Convert to" className="max-sm:order-2" value={currency ?? data?.converted?.currency ?? ''} onChange={(v) => go({ currency: v || undefined })}>
           {!currency && !data?.converted && <option value="">Not converted</option>}
           {convertible.map((c) => (
             <option key={c} value={c}>
@@ -252,7 +257,6 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
                 </p>
               </section>
             )}
-            {data.window.not_recorded_count > 0 && <NotRecorded n={data.window.not_recorded_count} />}
             {data.currencies.length === 0 ? (
               <EmptyState id="outlook-empty" level={2} title="Nothing to compare yet">
                 No commitment is still due in this window{data.balances.shown ? ' and no bank balance is counted' : ''}. Add commitments, or{' '}
@@ -261,13 +265,22 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
                 </Link>
                 , to see the outlook.
               </EmptyState>
+            ) : beside ? (
+              // One currency on a wide screen: the card and the accounts it counts side by side, so the card's right
+              // column is not left empty (the accounts table is the list form here).
+              <div className="grid grid-cols-2 items-start gap-4">
+                <Currencies data={data} sliceName={slice?.bucket.name} reporting={me.data?.reporting?.currency} />
+                <Accounts data={data} sliceName={slice?.bucket.name} compact />
+              </div>
             ) : (
               <Currencies data={data} sliceName={slice?.bucket.name} reporting={me.data?.reporting?.currency} />
             )}
+            {/* Under the cards, so the first card's three rows fit on a phone's first screen. */}
+            {data.window.not_recorded_count > 0 && <NotRecorded n={data.window.not_recorded_count} />}
             {data.converted && convertedRelevant(data.converted) && (
               <Converted c={data.converted} accounts={data.accounts} hasLine={data.currencies.some((l) => l.currency === data.converted?.currency)} balancesShown={data.balances.shown} staleAfter={data.balances.stale_after_seconds} canSeeRates={canSeeRates} />
             )}
-            <Accounts data={data} sliceName={slice?.bucket.name} />
+            {!beside && <Accounts data={data} sliceName={slice?.bucket.name} />}
             <About data={data} />
           </>
         )}
@@ -277,11 +290,11 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
 }
 
 /** A native select with its visible label in front, pill-shaped like the other action-row controls (spec v2 6.6). */
-function LabelledSelect({ label, value, onChange, children }: { label: string; value: string; onChange: (v: string) => void; children: ReactNode }) {
+function LabelledSelect({ label, value, onChange, children, className, labelClassName }: { label: string; value: string; onChange: (v: string) => void; children: ReactNode; className?: string; labelClassName?: string }) {
   const id = useId()
   return (
-    <span className="inline-flex min-w-0 items-center gap-2">
-      <label htmlFor={id} className="text-small whitespace-nowrap text-muted-foreground">
+    <span className={cn('inline-flex min-w-0 items-center gap-2', className)}>
+      <label htmlFor={id} className={cn('text-small whitespace-nowrap text-muted-foreground', labelClassName)}>
         {label}
       </label>
       <Select id={id} className={PILLISH} value={value} onChange={(e) => onChange(e.target.value)}>
@@ -293,7 +306,7 @@ function LabelledSelect({ label, value, onChange, children }: { label: string; v
 
 function BucketSelect({ value, onChange, children }: { value: string; onChange: (v: string) => void; children: ReactNode }) {
   return (
-    <LabelledSelect label="Bucket" value={value} onChange={onChange}>
+    <LabelledSelect label="Bucket" className="max-sm:order-2" value={value} onChange={onChange}>
       {children}
     </LabelledSelect>
   )
@@ -380,40 +393,40 @@ function Currencies({ data, sliceName, reporting }: { data: Outlook; sliceName?:
       <h2 id="outlook-currencies" className="sr-only">
         By currency{sliceName ? ', bucket ' + sliceName + ' only' : ''}
       </h2>
-      <p className="text-small text-muted-foreground">Each currency is compared on its own; amounts in different currencies are never added together here.</p>
       <ul className={cn('grid grid-cols-1 gap-4', all.length > 1 && 'xl:grid-cols-2')}>
         {all.map((l) => (
           <CurrencyCard key={l.currency} l={l} data={data} line={lines.find((x) => x.currency === l.currency)} />
         ))}
       </ul>
+      {all.length > 1 && <p className="text-small text-muted-foreground">Each currency is compared on its own; amounts in different currencies are never added together here.</p>}
     </section>
   )
 }
 
-/** The notes under the bars: how old the balance is, or that its fetch is stale (as Home's outlook card words them). */
-function staleNote(l: OutlookCurrency, asOf: string): string | null {
+/**
+ * The note under the bars: how many balances are not fresh (notFresh, "1 of 2 balances not refreshed in 24 h") and how
+ * old the balance is (as Home's outlook card words it). The word "stale" itself is left to the freshness line.
+ */
+function staleNote(l: OutlookCurrency, asOf: string, notFresh: string | null): string | null {
   if (!l.balance) return null
+  const parts: string[] = []
+  if (notFresh) parts.push(notFresh + '.')
   const days = daysBetween(l.balance_as_of, asOf)
-  if (days !== undefined && (days > BANK_DATE_LAG_DAYS || (l.stale_account_count > 0 && days > 0))) return 'The ' + l.currency + ' balance is ' + plural(days, 'day') + ' old.'
-  if (l.stale_account_count > 0) return 'The ' + l.currency + ' balance comes from a stale bank fetch.'
-  return null
+  if (days !== undefined && (days > BANK_DATE_LAG_DAYS || (l.stale_account_count > 0 && days > 0))) parts.push('The ' + l.currency + ' balance is ' + plural(days, 'day') + ' old.')
+  return parts.length ? parts.join(' ') : null
 }
 
 function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; line?: BalanceLine }) {
   const through = data.window.through
   const shown = data.balances.shown
   const counted = data.accounts.filter((a) => a.counted && a.currency === l.currency)
-  const note = staleNote(l, data.as_of)
+  const note = staleNote(l, data.as_of, l.stale_account_count > 0 ? notFreshLabel(l.stale_account_count, l.account_count, data.balances.stale_after_seconds, notFreshStates(data.accounts, [l.currency])) : null)
   const after = l.payments_after_balance && l.payments_after_balance.count > 0 ? l.payments_after_balance : null
   const overdue = !isZeroAmount(l.overdue.amount)
   return (
     <li data-testid={'outlook-' + l.currency} className="@container min-w-0 rounded-card border border-border bg-surface p-4 shadow-card sm:p-5">
-      <div className="mb-1 flex flex-wrap items-center gap-2">
-        <h3 className="text-heading font-semibold">{l.currency}</h3>
-        {l.stale_account_count > 0 && (
-          <StatusPill status="stale" className="whitespace-normal" label={notFreshLabel(l.stale_account_count, l.account_count, data.balances.stale_after_seconds, notFreshStates(data.accounts, [l.currency]))} />
-        )}
-      </div>
+      {/* "Stale" is said once per card, in the balance's freshness line; the note under the bars gives the count and the age. */}
+      <h3 className="mb-1 text-heading font-semibold">{l.currency}</h3>
       <div className="grid gap-x-8 gap-y-2 @min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="min-w-0">
           <dl>
@@ -481,19 +494,21 @@ function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; li
               <div className={ROW}>
                 <dt className={ROW_LABEL} data-row="difference">
                   Balance minus commitments still due
-                  {after && (
-                    // The caveat sits inside the label of the row it qualifies, under the label, beside the amount.
-                    <span role="note" data-testid={'outlook-after-' + l.currency} className="mt-1 flex items-start gap-1.5 text-xs font-normal text-muted-foreground">
-                      <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-                      <span>
-                        {after.count} {after.count === 1 ? 'payment' : 'payments'} (<Money amount={after.amount.amount} currency={after.amount.currency} size="inline" />) recorded as paid after this balance's date {after.count === 1 ? 'is' : 'are'} already off "still due" but may not be in the bank balance yet. The balance is shown as the bank reported it.
-                      </span>
-                    </span>
-                  )}
                 </dt>
                 <dd className={FIGURE}>
                   <Money amount={l.balance_less_still_due.amount} currency={l.balance_less_still_due.currency} size="stat" />
                 </dd>
+                {after && (
+                  // The caution sits in the row it qualifies, under its label and figure, across the card.
+                  <dd className="col-span-full">
+                    <p role="note" data-testid={'outlook-after-' + l.currency} className="mt-1 flex items-start gap-1.5 rounded-md bg-status-stale-bg px-2 py-1.5 text-xs font-normal text-foreground">
+                      <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-status-stale" />
+                      <span>
+                        <strong className="font-semibold">This difference may be too high.</strong> {after.count} {after.count === 1 ? 'payment' : 'payments'} (<Money amount={after.amount.amount} currency={after.amount.currency} size="inline" />) recorded as paid after this balance's date {after.count === 1 ? 'is' : 'are'} already off "still due" but may not be in the bank balance yet. The balance is shown as the bank reported it.
+                      </span>
+                    </p>
+                  </dd>
+                )}
               </div>
             )}
           </dl>
@@ -505,7 +520,7 @@ function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; li
               label={'Bank balance ' + formatAmount(l.balance.amount) + ' and commitments still due ' + formatAmount(l.still_due.amount) + ' ' + l.currency + ', drawn on one scale'}
               bars={[
                 { key: 'balance', label: 'Bank balance', amount: l.balance.amount, fill: 'chart-1' },
-                { key: 'still-due', label: 'Still due', amount: l.still_due.amount, fill: 'chart-2' },
+                { key: 'still-due', label: 'Still due', amount: l.still_due.amount, fill: 'neutral' },
               ]}
             />
           )}
@@ -644,7 +659,7 @@ function Converted({ c, accounts, hasLine, balancesShown, staleAfter, canSeeRate
   }
   const rows: [string, MoneyT, string?][] = []
   if (balancesShown) rows.push(['Bank balances', c.balance ?? { amount: '', currency: c.currency }])
-  rows.push(['Commitments still due', c.still_due], ['of which overdue', c.overdue])
+  rows.push(['Commitments still due', c.still_due], ['Overdue (past original due date)', c.overdue])
   if (c.planned_total) rows.push(['Planned to be paid through the selected month, converted', c.planned_total, 'outlook-converted-planned'])
   if (c.balance_less_still_due) rows.push(['Balance minus commitments still due', c.balance_less_still_due])
   return (
@@ -769,13 +784,16 @@ function AccountFreshness({ a, wrap = false }: { a: OutlookAccount; wrap?: boole
  * correction beside the bank's type), the two clocks, the balances as the bank reported them and whether the balance
  * above counts it, with the reason when not. A table from lg, one row per account below it.
  */
-function Accounts({ data, sliceName }: { data: Outlook; sliceName?: string }) {
-  const desktop = useMediaQuery(DESKTOP)
+function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceName?: string; compact?: boolean }) {
+  const desktop = useMediaQuery(DESKTOP) && !compact
   if (!data.balances.shown) return null
   const title = sliceName ? 'Accounts counted in the bucket ' + sliceName : 'Accounts counted'
   const n = data.accounts.length
+  // The heading counts what the balance above counts (the server's counted flag), as the card's "N accounts" does;
+  // the accounts left out are still listed below with their reason.
+  const counted = data.accounts.filter((a) => a.counted).length
   return (
-    <Section title={title} count={n || undefined} flush={n > 0} bodyClassName={n > 0 ? 'pb-2' : undefined}>
+    <Section title={title} count={n > 0 ? counted : undefined} flush={n > 0} bodyClassName={n > 0 ? 'pb-2' : undefined}>
       {n === 0 ? (
         <p className="text-small text-muted-foreground">{sliceName ? 'No bank account is in this bucket, so no balance is compared in this slice.' : 'No bank account is connected, so no balance is compared.'}</p>
       ) : desktop ? (

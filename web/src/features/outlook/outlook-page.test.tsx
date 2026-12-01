@@ -85,7 +85,9 @@ describe('Outlook page', () => {
     expect(e.getAllByText(/940.50/).length).toBeGreaterThan(0)
     const g = within(screen.getByTestId('outlook-GBP'))
     expect(g.getAllByText(/−27.50/).length).toBeGreaterThan(0)
-    expect(g.getByText('1 of 1 balance not refreshed in 24 h')).toBeInTheDocument()
+    expect(g.getByTestId('outlook-stale-GBP')).toHaveTextContent('1 of 1 balance not refreshed in 24 h.')
+    // "Stale" is said once per card (the balance's freshness line): no pill in the card's header.
+    expect(screen.getByTestId('outlook-GBP').querySelector('h3')!.textContent).toBe('GBP')
     // No line in the per-currency section combines EUR and GBP.
     for (const li of within(screen.getByRole('region', { name: 'By currency' })).getAllByRole('listitem')) {
       const t = li.textContent ?? ''
@@ -245,7 +247,7 @@ describe('Outlook page', () => {
     expect(e.getByTestId('outlook-balance-meta-EUR')).toHaveTextContent(/^1 account · fetched .* · bank date 2026-11-15/)
     expect(e.getAllByText(/1.200.50/).length).toBeGreaterThan(0)
     const note = screen.getByTestId('outlook-after-EUR')
-    expect(note).toHaveTextContent(/^2 payments \(35\.00\sEUR.*\) recorded as paid after this balance's date are already off "still due" but may not be in the bank balance yet\. The balance is shown as the bank reported it\.$/)
+    expect(note).toHaveTextContent(/^This difference may be too high\. 2 payments \(35\.00\sEUR.*\) recorded as paid after this balance's date are already off "still due" but may not be in the bank balance yet\. The balance is shown as the bank reported it\.$/)
     // No caveat when nothing was recorded after the balance's date.
     expect(screen.queryByTestId('outlook-after-GBP')).toBeNull()
     expect(screen.getByTestId('outlook-balance-meta-GBP')).toHaveTextContent('bank date 2026-11-13')
@@ -282,7 +284,7 @@ describe('Outlook page', () => {
     responder = () => ({ status: 200, json: outlook({ window: { from: '2025-12', through: '2026-11', truncated: false, not_recorded_count: 3 }, balances: { ...outlook().balances, stale_after_seconds: 5400 } }) })
     renderApp('/outlook')
     expect(await screen.findByTestId('outlook-not-recorded')).toHaveTextContent('3 occurrences were due before the commitments they belong to were created, so they are left out of these figures. They show as "not recorded" in the monthly view for the month they were due.')
-    expect(within(screen.getByTestId('outlook-GBP')).getByText('1 of 1 balance not refreshed in 90 min')).toBeInTheDocument()
+    expect(screen.getByTestId('outlook-stale-GBP')).toHaveTextContent('1 of 1 balance not refreshed in 90 min.')
     expect(screen.getByTestId('outlook-window')).toHaveTextContent('Everything still owed since your first commitment started (December 2025), through November 2026')
     expect(screen.getByRole('group', { name: 'Commitments counted through' }).className).not.toContain('flex-wrap')
   })
@@ -294,7 +296,7 @@ describe('Outlook page', () => {
     }) })
     renderApp('/outlook')
     const g = within(await screen.findByTestId('outlook-GBP'))
-    expect(g.getByText('1 of 1 balance not fresh: 1 needs reconnect')).toBeInTheDocument()
+    expect(g.getByTestId('outlook-stale-GBP')).toHaveTextContent('1 of 1 balance not fresh: 1 needs reconnect.')
     expect(g.queryByText(/not refreshed in/)).toBeNull()
   })
 
@@ -307,7 +309,7 @@ describe('Outlook page', () => {
     }) })
     renderApp('/outlook')
     const e = within(await screen.findByTestId('outlook-EUR'))
-    expect(e.getByText('2 of 3 balances not fresh: 1 disconnected, 1 stale')).toBeInTheDocument()
+    expect(e.getByTestId('outlook-stale-EUR')).toHaveTextContent('2 of 3 balances not fresh: 1 disconnected, 1 stale.')
     expect(e.queryByText(/not refreshed in/)).toBeNull()
   })
 
@@ -317,7 +319,7 @@ describe('Outlook page', () => {
       accounts: base.accounts.map((a) => (a.id === 'a2' ? withState(a, 'failed') : a)),
     }) })
     renderApp('/outlook')
-    expect(within(await screen.findByTestId('outlook-GBP')).getByText('1 of 1 balance not fresh: 1 last refresh failed')).toBeInTheDocument()
+    expect(within(await screen.findByTestId('outlook-GBP')).getByTestId('outlook-stale-GBP')).toHaveTextContent('1 of 1 balance not fresh: 1 last refresh failed.')
   })
 
   it('falls back to a plain "not fresh" when the states cannot be matched to the count', async () => {
@@ -325,7 +327,7 @@ describe('Outlook page', () => {
     responder = () => ({ status: 200, json: outlook({ accounts: base.accounts.map((a) => withState(a, 'fresh')) }) })
     renderApp('/outlook')
     const g = within(await screen.findByTestId('outlook-GBP'))
-    expect(g.getByText('1 of 1 balance not fresh')).toBeInTheDocument()
+    expect(g.getByTestId('outlook-stale-GBP')).toHaveTextContent(/^1 of 1 balance not fresh\./)
     expect(g.queryByText(/not refreshed in/)).toBeNull()
   })
 
@@ -358,8 +360,10 @@ describe('Outlook page', () => {
     const e = within(await screen.findByTestId('outlook-EUR'))
     const row = e.getByText('Balance minus commitments still due')
     expect(row.tagName).toBe('DT')
-    expect(row).toContainElement(screen.getByTestId('outlook-after-EUR'))
-    expect(row).toHaveTextContent(/2 payments \(35\.00/)
+    // The caution is a dd of the same row (the div holding the dt and its figure), across the card under both.
+    expect(row.parentElement).toContainElement(screen.getByTestId('outlook-after-EUR'))
+    expect(screen.getByTestId('outlook-after-EUR').closest('dd')).toHaveClass('col-span-full')
+    expect(row.parentElement).toHaveTextContent(/This difference may be too high\. 2 payments \(35\.00/)
     // The GBP line has no payments after its balance, so its row has no caveat.
     expect(within(screen.getByTestId('outlook-GBP')).queryByRole('note')).toBeNull()
   })
@@ -396,7 +400,8 @@ describe('Outlook page', () => {
     const gbp = within(screen.getByTestId('outlook-GBP'))
     const gbpChart = screen.getByTestId('outlook-GBP').querySelector('[data-chart="same-scale"]')!
     expect([...gbpChart.querySelectorAll<HTMLElement>('[data-bar]')].map((b) => b.dataset.bar)).toEqual(['still-due'])
-    expect(gbp.getByText('Bank balance (below zero)')).toBeInTheDocument()
+    expect(gbp.getByText('Bank balance')).toBeInTheDocument()
+    expect(gbpChart.querySelector('[data-empty="balance"]')).toHaveTextContent('below zero')
   })
 
   it('lists every account with its purpose, your change beside the bank type, and why it is not counted', async () => {
@@ -407,7 +412,8 @@ describe('Outlook page', () => {
       { ...pounds, id: 'a4', name: 'Rainy day', purpose: 'emergency_fund', purpose_source: 'user', provider_account_type: 'SVGS', counted: false, not_counted_reason: 'purpose_not_counted' },
     ] }) })
     renderApp('/outlook')
-    const table = within(await screen.findByRole('region', { name: 'Accounts counted 2' }))
+    // The heading counts the counted accounts only (1 of the 2 listed), as the card's "N accounts" does.
+    const table = within(await screen.findByRole('region', { name: 'Accounts counted 1' }))
     expect(table.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Account', 'Purpose', 'Bank data', 'Balance', 'In the balance above'])
     const main_ = within(table.getByTestId('account-a1'))
     expect(main_.getByText('Day-to-day')).toBeInTheDocument()

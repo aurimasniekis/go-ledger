@@ -162,6 +162,19 @@ describe('SameScaleBars', () => {
   it('draws no fill for zero or a value below zero, and says which in words', () => {
     render(<SameScaleBars label="x" bars={[{ key: 'a', label: 'Bank balance', amount: '-5.00', fill: 'chart-1' }, { key: 'b', label: 'Still due', amount: '0.00', fill: 'chart-2' }]} />)
     expect(document.querySelectorAll('[data-bar]')).toHaveLength(0)
-    expect(screen.getByRole('img', { name: 'x' })).toHaveTextContent('Bank balance (below zero)Still due (zero)')
+    expect(screen.getByRole('img', { name: 'x' })).toHaveTextContent('Bank balancebelow zeroStill duezero')
+  })
+
+  it('draws no track behind a fill, so the space beside the shorter bar is not a quantity', () => {
+    render(<SameScaleBars label="x" bars={[{ key: 'a', label: 'Bank balance', amount: '400.00', fill: 'chart-1' }, { key: 'b', label: 'Still due', amount: '100.00', fill: 'neutral' }]} />)
+    for (const lane of document.querySelectorAll<HTMLElement>('[data-lane]')) expect(lane.className).not.toMatch(/bg-/)
+  })
+
+  it.each(['', 'abc', '1e3', 'NaN', '12,50', ' 5.00', '--1'])('fails closed on an amount it cannot read (%j): no bars, no "zero", a short note', (bad) => {
+    render(<SameScaleBars label="x" bars={[{ key: 'a', label: 'Bank balance', amount: bad, fill: 'chart-1' }, { key: 'b', label: 'Still due', amount: '100.00', fill: 'neutral' }]} />)
+    expect(screen.queryByRole('img')).toBeNull()
+    expect(document.querySelectorAll('[data-bar], [data-empty]')).toHaveLength(0)
+    expect(document.body).not.toHaveTextContent(/zero/)
+    expect(document.querySelector('[data-chart="same-scale-unavailable"]')).toHaveTextContent('No bars are drawn: an amount could not be read.')
   })
 })

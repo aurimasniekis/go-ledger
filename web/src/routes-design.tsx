@@ -552,21 +552,21 @@ export function DesignPage() {
       <Entry
         id="same-scale-bars"
         title="SameScaleBars"
-        note="The outlook's comparison (S7): the bank balance and the commitments still due as two bars on one scale, named by the same figures. Never a remainder bar; a balance at or below zero draws an empty track and says so in words."
+        note="The outlook's comparison (S7): the bank balance and the commitments still due as two bars on one scale, named by the same figures. Bare fills from a shared zero line with no track behind them, so the space beside the shorter bar is never a remainder; a balance at or below zero draws an empty dashed track that says so in words, and an amount that cannot be read draws no bars."
       >
         <Card className="max-w-md space-y-3 p-4">
           <SameScaleBars
             label="Bank balance 3 295.38 and commitments still due 1 335.00 EUR, drawn on one scale"
             bars={[
               { key: 'balance', label: 'Bank balance', amount: '3295.38', fill: 'chart-1' },
-              { key: 'still-due', label: 'Still due', amount: '1335.00', fill: 'chart-2' },
+              { key: 'still-due', label: 'Still due', amount: '1335.00', fill: 'neutral' },
             ]}
           />
           <SameScaleBars
             label="Bank balance minus 20.00 and commitments still due 7.50 GBP, drawn on one scale"
             bars={[
               { key: 'balance', label: 'Bank balance', amount: '-20.00', fill: 'chart-1' },
-              { key: 'still-due', label: 'Still due', amount: '7.50', fill: 'chart-2' },
+              { key: 'still-due', label: 'Still due', amount: '7.50', fill: 'neutral' },
             ]}
           />
         </Card>

@@ -53,6 +53,10 @@ const outlook = {
 }
 type Body = typeof outlook
 
+// The EUR balance below zero (staff finding: an e2e fixture for the case), and EUR on its own.
+const below: Body = { ...outlook, currencies: outlook.currencies.map((l) => (l.currency === 'EUR' ? { ...l, balance: eur('-150.00'), balance_less_still_due: eur('-1485.00') } : l)) }
+const one: Body = { ...outlook, currencies: [outlook.currencies[0]!], accounts: outlook.accounts.filter((a) => a.currency === 'EUR'), converted: { ...outlook.converted, included: [outlook.converted.included[0]!] } }
+
 // Two bank connections for the shell's FreshnessPill, the Example Bank one stale (as its accounts above).
 const bankAccount = (a: (typeof outlook.accounts)[number]) => ({
   id: a.id, name: a.name, product: 'Account', currency: a.currency, identifier_hint: null, provider_account_type: a.provider_account_type, purpose: a.purpose, purpose_source: a.purpose_source,
@@ -134,10 +138,14 @@ test.describe('1440x900', () => {
     await expect(value(card, 'Overdue (past original due date)').locator('[data-amount="visual"]')).toHaveText(/^335\.00\sEUR$/)
     await expect(value(card, 'Upcoming').locator('[data-amount="visual"]')).toHaveText(/^1\s000\.00\sEUR$/)
     await expect(card.locator('dt[data-row="difference"] + dd [data-amount="visual"]')).toHaveText(/^1\s960\.38\sEUR$/)
-    await expect(page.getByTestId('outlook-after-EUR')).toHaveText(/^1 payment \(850\.00\sEUR.*\) recorded as paid after this balance's date is already off "still due" but may not be in the bank balance yet\. The balance is shown as the bank reported it\.$/)
+    await expect(page.getByTestId('outlook-after-EUR')).toHaveText(/^This difference may be too high\. 1 payment \(850\.00\sEUR.*\) recorded as paid after this balance's date is already off "still due" but may not be in the bank balance yet\. The balance is shown as the bank reported it\.$/)
     await expect(page.getByTestId('outlook-after-GBP')).toHaveCount(0)
-    await expect(card.getByText('1 of 2 balances not refreshed in 24 h')).toBeVisible()
-    await expect(page.getByTestId('outlook-stale-EUR')).toHaveText('The EUR balance is 21 days old.')
+    // "Stale" once per card: in the balance's freshness line; the note under the bars gives the count and the age.
+    await expect(card.locator('h3')).toHaveText('EUR')
+    await expect(card.getByText(/stale/i)).toHaveCount(1)
+    await expect(page.getByTestId('outlook-stale-EUR')).toHaveText('1 of 2 balances not refreshed in 24 h. The EUR balance is 21 days old.')
+    // The heading counts the counted accounts only: 3 of the 5 listed.
+    await expect(page.getByRole('region', { name: 'Accounts counted 3' })).toBeVisible()
     await expect(page.getByTestId('outlook-stale-GBP')).toHaveCount(0)
     await expect(page.getByTestId('outlook-not-recorded')).toContainText('2 occurrences were due before the commitments they belong to were created')
     await expect(page.getByTestId('outlook-notice')).toContainText('does not tell you how much money is safe to spend')
@@ -171,8 +179,10 @@ test.describe('1440x900', () => {
     await expect(chart).toHaveAttribute('role', 'img')
     await expect(chart.locator('[data-bar]')).toHaveCount(2)
     const [balance, due] = (await Promise.all(['balance', 'still-due'].map((k) => chart.locator('[data-bar="' + k + '"]').evaluate((e) => e.getBoundingClientRect().width)))) as [number, number]
-    const track = await chart.locator('[data-bar="balance"]').evaluate((e) => e.parentElement!.getBoundingClientRect().width)
+    const track = await chart.locator('[data-bar="balance"]').evaluate((e) => e.parentElement!.clientWidth)
     expect(balance).toBeCloseTo(track, 0)
+    // No track behind the fills: the lane right of the shorter bar has no colour of its own (ADR-0100 point 5).
+    for (const lane of await chart.locator('[data-lane]').all()) expect(await lane.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
     // Same scale: 1 335.00 against 3 295.38.
     expect(due / balance).toBeCloseTo(1335 / 3295.38, 2)
   })
@@ -216,8 +226,43 @@ test.describe('1440x900', () => {
     await expect(page.getByRole('combobox', { name: 'Convert to' })).toHaveCount(0)
   })
 
+  test('a balance below zero draws no fill, says "below zero" in its empty track, and the label keeps to one line', async ({ page }) => {
+    await stub(page, below)
+    await open(page)
+    const chart = page.getByTestId('outlook-EUR').locator('[data-chart="same-scale"]')
+    await expect(chart.locator('[data-bar]')).toHaveCount(1)
+    await expect(chart.locator('[data-bar="still-due"]')).toHaveCount(1)
+    await expect(chart.locator('[data-empty="balance"]')).toHaveText('below zero')
+    await expect(chart).toHaveAttribute('aria-label', /^Bank balance −150\.00 and commitments still due 1\s335\.00 EUR, drawn on one scale$/)
+    for (const label of await chart.locator('span.whitespace-nowrap').all()) {
+      const lines = await label.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getClientRects().length })
+      expect(lines, 'the bar label is one line').toBe(1)
+    }
+    await expect(page.getByTestId('outlook-EUR').locator('dt[data-row="difference"] + dd [data-amount="visual"]')).toHaveText(/^−1\s485\.00\sEUR$/)
+  })
+
+  test('one currency: the card and the accounts it counts side by side', async ({ page }) => {
+    await stub(page, one)
+    await open(page)
+    const card = await page.getByTestId('outlook-EUR').boundingBox()
+    const accounts = await page.getByRole('region', { name: /^Accounts counted/ }).boundingBox()
+    expect(accounts!.x, 'the accounts sit right of the card').toBeGreaterThan(card!.x + card!.width)
+    expect(Math.abs(accounts!.y - card!.y)).toBeLessThan(2)
+    await expect(page.getByRole('region', { name: 'Accounts counted 2' })).toBeVisible()
+  })
+
   for (const theme of ['light', 'dark'] as const) {
     test('axe-clean and captured, ' + theme, async ({ page }) => {
+      await stub(page, below)
+      await open(page, theme)
+      await axe(page, '1440 below zero ' + theme)
+      await shot(page, 'outlook-below-1440-' + theme)
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
+      await stub(page, one)
+      await open(page, theme)
+      await axe(page, '1440 one currency ' + theme)
+      await shot(page, 'outlook-one-1440-' + theme)
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
       await stub(page)
       await open(page, theme)
       await axe(page, '1440 ' + theme)
@@ -244,8 +289,37 @@ test.describe('390x844', () => {
     await expect(page.getByRole('region', { name: /^Accounts counted/ }).getByRole('table')).toHaveCount(0)
   })
 
+  test("the first card's three rows are visible above the tab bar at first view", async ({ page }) => {
+    await stub(page)
+    await open(page)
+    const tabTop = await page.evaluate(() => {
+      const bar = [...document.querySelectorAll('nav')].find((n) => getComputedStyle(n).position === 'fixed' && n.getBoundingClientRect().bottom >= window.innerHeight - 1)
+      return bar ? bar.getBoundingClientRect().top : window.innerHeight
+    })
+    const row = await page.getByTestId('outlook-EUR').locator('dt[data-row="difference"] + dd').boundingBox()
+    expect(row!.y + row!.height, 'the difference figure ends above the tab bar').toBeLessThanOrEqual(tabTop)
+  })
+
+  test('one currency: Refresh shares the month row', async ({ page }) => {
+    await stub(page, one)
+    await open(page)
+    const mid = async (l: ReturnType<Page['locator']>) => { const b = (await l.boundingBox())!; return b.y + b.height / 2 }
+    expect(Math.abs((await mid(page.getByRole('button', { name: 'Refresh' }))) - (await mid(page.getByRole('combobox', { name: 'Through' }))))).toBeLessThanOrEqual(2)
+    await noSideways(page)
+  })
+
   for (const theme of ['light', 'dark'] as const) {
     test('axe-clean and captured, ' + theme, async ({ page }) => {
+      await stub(page, below)
+      await open(page, theme)
+      await axe(page, '390 below zero ' + theme)
+      await shot(page, 'outlook-below-390-' + theme)
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
+      await stub(page, one)
+      await open(page, theme)
+      await axe(page, '390 one currency ' + theme)
+      await shot(page, 'outlook-one-390-' + theme)
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
       await stub(page)
       await open(page, theme)
       await axe(page, '390 ' + theme)
