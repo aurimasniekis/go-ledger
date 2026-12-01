@@ -292,8 +292,13 @@ describe('Home', () => {
     expect(keys).toContain(JSON.stringify(['occurrences']))
     expect(keys).toContain(JSON.stringify(['occurrences', 'summary', '2026-11']))
     expect(keys).toContain(JSON.stringify(['attention']))
-    // Undo from the toast reverses it through the server, and the figure comes back.
-    await user.click(await screen.findByRole('button', { name: 'Undo' }))
+    // Undo from the toast reverses it through the server, and the figure comes back. The sheet is a Radix modal: it locks
+    // the body (pointer-events: none) until its layer has fully unmounted, which can lag the dialog leaving the tree.
+    // user-event refuses to click through that lock, so wait for it to lift rather than for a guessed time.
+    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'))
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    await waitFor(() => expect(undo).toBeEnabled())
+    await user.click(undo)
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/mp1'))).toBe(true))
     await waitFor(() => expect(upcoming()).toBe(shown({ amount: '92.29', currency: 'EUR' })))
   })

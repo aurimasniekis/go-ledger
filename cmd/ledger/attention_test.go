@@ -205,3 +205,77 @@ func TestReviewAndDirectionFilters(t *testing.T) {
 		}
 	}
 }
+
+// TestAttentionDoesNotWrite: GET /attention builds overdue without storing the
+// occurrences it reads (ADR-0087), and its figure equals the outlook's, which
+// does store them.
+func TestAttentionDoesNotWrite(t *testing.T) {
+	f := newMCPFixture(t, mcpOpts{})
+	adminSecret, _ := f.token(t, f.admin, "commitments:write")
+	args := newCommitmentArgs("Overdue rent")
+	args["start_date"] = "2026-08-01"
+	body, _ := json.Marshal(args)
+	req, _ := http.NewRequest("POST", f.ts.URL+"/api/v1/commitments", strings.NewReader(string(body)))
+	req.Header.Set("Authorization", "Bearer "+adminSecret)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create commitment: %v %v", resp, err)
+	}
+	_ = resp.Body.Close()
+	if err := f.db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE commitments SET created_at = '2026-07-01T00:00:00.000000000Z'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	count := func(table string) (n int) {
+		t.Helper()
+		if err := f.db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			return tx.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if count("commitment_occurrences") != 0 || count("commitment_occurrence_horizons") != 0 {
+		t.Fatal("expected nothing materialised before the read")
+	}
+	secret, _ := f.token(t, f.admin, "commitments:read")
+	status, raw := f.get(t, secret, "/attention")
+	if status != http.StatusOK {
+		t.Fatalf("attention: %d %s", status, raw)
+	}
+	var doc attentionDoc
+	if err := json.Unmarshal(raw, &doc); err != nil || doc.Overdue == nil || len(*doc.Overdue) == 0 || (*doc.Overdue)[0].Count == 0 {
+		t.Fatalf("attention has no overdue: %s", raw)
+	}
+	if n := count("commitment_occurrences"); n != 0 {
+		t.Fatalf("GET /attention stored %d occurrences", n)
+	}
+	if n := count("commitment_occurrence_horizons"); n != 0 {
+		t.Fatalf("GET /attention moved %d horizons", n)
+	}
+	// The outlook (which stores them) reports the same overdue line.
+	status, raw = f.get(t, secret, "/outlook")
+	if status != http.StatusOK {
+		t.Fatalf("outlook: %d %s", status, raw)
+	}
+	var o struct {
+		Currencies []struct {
+			Currency     string            `json:"currency"`
+			Overdue      map[string]string `json:"overdue"`
+			OverdueCount int               `json:"overdue_count"`
+		} `json:"currencies"`
+	}
+	if err := json.Unmarshal(raw, &o); err != nil || len(o.Currencies) == 0 {
+		t.Fatalf("outlook: %s", raw)
+	}
+	a := (*doc.Overdue)[0]
+	if o.Currencies[0].OverdueCount != a.Count || o.Currencies[0].Overdue["amount"] != a.Amount["amount"] || o.Currencies[0].Currency != a.Currency {
+		t.Fatalf("attention %+v differs from outlook %+v", a, o.Currencies[0])
+	}
+	if count("commitment_occurrences") == 0 {
+		t.Fatal("the outlook is expected to store occurrences; the comparison is moot otherwise")
+	}
+}

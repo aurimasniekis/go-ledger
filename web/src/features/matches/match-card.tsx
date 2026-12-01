@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
 import { ApiError } from '@/lib/api'
+import { spokenAmount } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { useFocusRestore } from '@/lib/focus'
 import { ProvenanceMarker } from '@/features/month/provenance'
@@ -547,8 +548,8 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
         </div>
       )}
       <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
-      <MerchantDisclosure inline transactionId={t.id} subject={`the ${t.amount.amount} ${t.amount.currency} bank transaction of ${when}`} />
-      <OrganiseDisclosure inline objectType="transaction" objectId={t.id} subject={`the ${t.amount.amount} ${t.amount.currency} bank transaction of ${when}${name.data ? ` matched to ${name.data}` : ''}`} />
+      <MerchantDisclosure inline transactionId={t.id} subject={`the ${spokenAmount(t.amount.amount, t.amount.currency)} bank transaction of ${when}`} />
+      <OrganiseDisclosure inline objectType="transaction" objectId={t.id} subject={`the ${spokenAmount(t.amount.amount, t.amount.currency)} bank transaction of ${when}${name.data ? ` matched to ${name.data}` : ''}`} />
       </div>
     </article>
   )

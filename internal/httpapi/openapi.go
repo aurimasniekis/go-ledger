@@ -247,6 +247,12 @@ func RegisterAPI(s *Server, d Deps) {
 	// given no balances and no rates.
 	attSvc := olSvc
 	attSvc.Banks, attSvc.Rates = nil, nil
+	// GET /attention must not write (ADR-0087): its occurrences come from a
+	// reader that plans the not-yet-stored ones in memory instead of storing
+	// them. A reader without that capability (a test double) is used as is.
+	if ro, ok := d.Occurrences.(interface{ ReadOnly() occurrences.Reader }); ok {
+		attSvc.Months = monthview.Service{Occurrences: ro.ReadOnly(), Payments: d.Payments, Grace: d.Grace, Deferrals: plans}
+	}
 	registerAttention(s, d.Attention, attSvc, d.Banking, d.Zone, d.Now)
 	registerMCP(s, d.MCP)
 }
