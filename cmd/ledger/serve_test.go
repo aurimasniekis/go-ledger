@@ -62,7 +62,7 @@ func TestServeRunsAndStopsTheRefreshScheduler(t *testing.T) {
 			case <-addrc:
 			case code := <-done:
 				t.Fatalf("exited %d: %s", code, errOut.String())
-			case <-time.After(5 * time.Second):
+			case <-time.After(serveWait):
 				t.Fatal("server did not start")
 			}
 			cancel()
@@ -71,7 +71,7 @@ func TestServeRunsAndStopsTheRefreshScheduler(t *testing.T) {
 				if code != 0 {
 					t.Fatalf("exit %d: %s", code, errOut.String())
 				}
-			case <-time.After(10 * time.Second):
+			case <-time.After(serveWait):
 				t.Fatal("server did not stop")
 			}
 			if !strings.Contains(errOut.String(), tc.want) {
@@ -106,7 +106,7 @@ func TestServeWithPulseEnabledStartsEvenWhenPulseIsUnreachable(t *testing.T) {
 	case addr = <-addrc:
 	case code := <-done:
 		t.Fatalf("exited %d: %s", code, errOut.String())
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("server did not start")
 	}
 	// One connection per request: an idle keep-alive connection holds
@@ -127,7 +127,7 @@ func TestServeWithPulseEnabledStartsEvenWhenPulseIsUnreachable(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d: %s", code, errOut.String())
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("no graceful shutdown")
 	}
 	out := errOut.String()
@@ -157,7 +157,7 @@ func TestServeProtectedRoutesAnswer401(t *testing.T) {
 	case addr = <-addrc:
 	case code := <-done:
 		t.Fatalf("exited %d: %s", code, errOut.String())
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("server did not start")
 	}
 	// Production wiring installs no authenticator yet: protected routes are denied.
@@ -180,7 +180,7 @@ func TestServeProtectedRoutesAnswer401(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d: %s", code, errOut.String())
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("no graceful shutdown")
 	}
 }
@@ -223,7 +223,7 @@ func TestServeRunsOutboxRetentionWhilePublishingIsDisabled(t *testing.T) {
 	case <-addrc:
 	case code := <-done:
 		t.Fatalf("exited %d: %s", code, errOut.String())
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("server did not start")
 	}
 	chk, err := store.Open(context.Background(), dbPath, store.Options{})
@@ -231,7 +231,7 @@ func TestServeRunsOutboxRetentionWhilePublishingIsDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = chk.Close() }()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(serveWait)
 	for {
 		var n int
 		_ = chk.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
@@ -248,7 +248,7 @@ func TestServeRunsOutboxRetentionWhilePublishingIsDisabled(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("no graceful shutdown")
 	}
 }
@@ -278,7 +278,7 @@ func TestServeStartsLogsAndShutsDown(t *testing.T) {
 	case addr = <-addrc:
 	case code := <-done:
 		t.Fatalf("exited %d: %s", code, errOut.String())
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("server did not start")
 	}
 
@@ -324,7 +324,7 @@ func TestServeStartsLogsAndShutsDown(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d: %s", code, errOut.String())
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("did not shut down")
 	}
 
@@ -388,6 +388,12 @@ type served struct {
 	logs   *syncBuffer
 }
 
+// serveWait is a failure guard for starting or stopping a served process, not a
+// pace: a graceful shutdown waits for the servers, the background passes and the
+// store close with no fixed bound of its own, and under -race with the CPU
+// shared a few seconds is not enough for it. A hang still fails, after a minute.
+const serveWait = time.Minute
+
 // startServe runs "ledger serve" against a temp database and returns what a
 // test needs to probe and stop it. dbPath is the database file.
 func startServe(t *testing.T, dbPath string, extraEnv map[string]string, host func() (string, bool)) *served {
@@ -412,7 +418,7 @@ func startServe(t *testing.T, dbPath string, extraEnv map[string]string, host fu
 	case s.addr = <-addrc:
 	case code := <-s.done:
 		t.Fatalf("exited %d: %s", code, s.logs.String())
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("server did not start")
 	}
 	return s
@@ -426,7 +432,7 @@ func (s *served) stop(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d: %s", code, s.logs.String())
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("did not shut down")
 	}
 }

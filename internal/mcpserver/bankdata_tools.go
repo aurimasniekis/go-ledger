@@ -2,6 +2,60 @@ package mcpserver
 
 import "github.com/aurimasniekis/go-ledger/internal/domain/banking"
 
+func accountPurposeEnum() []any {
+	var out []any
+	for _, k := range banking.AccountPurposes() {
+		out = append(out, string(k))
+	}
+	return out
+}
+
+// bankDataWriteTools are the person's choice of an account's purpose and the
+// per-purpose counting settings (task B8a): typed calls of the Management API
+// routes. The purpose needs connections:write (connections:read for the list),
+// the counting setting settings:write. Both are versioned like the own-transfer
+// mark: a first choice takes no version, replacing or removing one needs its
+// version. The bank's own account-type code is never changed; the outlook's
+// balance counts only the purposes whose setting is on (ADR-0093).
+func bankDataWriteTools() []Tool {
+	return []Tool{
+		{
+			Name: "set_bank_account_purpose", Title: "Set an account's purpose", Method: "PUT", Path: "/bank-accounts/{id}/purpose",
+			Grant: grantConnectionsWrite, Kind: KindWrite,
+			Description: "Record what an imported account is for, as the person's choice: day_to_day, savings, emergency_fund, credit_card, loan, investment or other. It is kept apart from the bank's own account-type code (provider_account_type), which it never changes, and no import replaces it. The purpose decides whether the account's balance is in the outlook's balance: only purposes whose counting setting is on count (day_to_day by default), and credit_card and loan never do. A first choice takes no version; replacing one needs its version (purpose_version of the account; precondition_required without it, version_conflict when stale). Setting the purpose the account already has changes nothing. Audited as bank_account.purpose_set.",
+			Schema: object(map[string]any{"id": idArg("bank account"),
+				"purpose": map[string]any{"type": "string", "enum": accountPurposeEnum(), "description": "The purpose to record."},
+				"version": versionArg("purpose choice (the account's purpose_version; only when replacing one)")}, "id", "purpose"),
+		},
+		{
+			Name: "reset_bank_account_purpose", Title: "Fall back to an account's default purpose", Method: "DELETE", Path: "/bank-accounts/{id}/purpose",
+			Grant: grantConnectionsWrite, IfMatchArg: "version", Kind: KindDestructive,
+			Description: "Remove the person's choice of an imported account's purpose, so it is the default again (from the bank's account type; day_to_day while the type is not read yet). Needs the choice's version (the account's purpose_version). Not found when the account has no choice. Audited as bank_account.purpose_reset.",
+			Schema:      object(map[string]any{"id": idArg("bank account"), "version": versionArg("purpose choice (the account's purpose_version)")}, "id", "version"),
+		},
+		{
+			Name: "list_bank_account_purposes", Title: "List account purposes and their counting settings", Method: "GET", Path: "/bank-account-purposes",
+			Grant: grantConnectionsRead, Kind: KindRead,
+			Description: "List every account purpose with whether its accounts count toward the outlook's balance (only day_to_day by default), whether it is owed (credit_card and loan, which never count), whether that is the default and the setting's version.",
+			Schema:      object(map[string]any{}),
+		},
+		{
+			Name: "set_bank_account_purpose_counting", Title: "Set whether a purpose counts toward the balance", Method: "PUT", Path: "/bank-account-purposes/{purpose}",
+			Grant: grantSettingsWrite, Kind: KindWrite,
+			Description: "Record whether accounts of a purpose count toward the balance. Needs settings:write. A first setting takes no version; replacing one needs its version (precondition_required without it, version_conflict when stale). Setting the value it already has changes nothing. Setting the default value while the purpose has the default stores nothing. counts_toward_balance true is refused for credit_card and loan: owed money never counts. Audited as account_purpose.counting_set; the outlook's balance follows it from the next read.",
+			Schema: object(map[string]any{"purpose": map[string]any{"type": "string", "enum": accountPurposeEnum(), "description": "The purpose."},
+				"counts_toward_balance": map[string]any{"type": "boolean", "description": "Whether its accounts count toward the balance."},
+				"version":               versionArg("counting setting (only when replacing one)")}, "purpose", "counts_toward_balance"),
+		},
+		{
+			Name: "reset_bank_account_purpose_counting", Title: "Return a purpose's counting setting to its default", Method: "DELETE", Path: "/bank-account-purposes/{purpose}",
+			Grant: grantSettingsWrite, IfMatchArg: "version", Kind: KindDestructive,
+			Description: "Remove the person's counting setting of a purpose, so it counts as its default again (only day_to_day). Needs settings:write and the setting's version. Not found when the purpose already has the default (with or without a version). Audited as account_purpose.counting_reset.",
+			Schema:      object(map[string]any{"purpose": map[string]any{"type": "string", "enum": accountPurposeEnum(), "description": "The purpose."}, "version": versionArg("counting setting")}, "purpose", "version"),
+		},
+	}
+}
+
 // bankDataTools are the reads of imported bank data (ADR-0081): accounts with
 // their latest balances and freshness, balance snapshots and transactions. Reads
 // only; each is a typed call of the Management API route and needs
@@ -15,11 +69,12 @@ func bankDataTools() []Tool {
 		{
 			Name: "list_bank_accounts", Title: "List imported bank accounts", Method: "GET", Path: "/bank-accounts",
 			Grant: grantConnectionsRead, Kind: KindRead,
-			Description: "List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint.",
+			Description: "List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint. Each account has a purpose (day_to_day, savings, emergency_fund, credit_card, loan, investment or other) with purpose_source (user when the person set it; provider, a default from the bank's own provider_account_type code, day_to_day when that is null because the bank gave no usable type; or not_read, the bank's type has not been read yet so the default day_to_day applies until the next successful import) and purpose_version (the version of the person's choice, null without one); the purpose decides whether the account counts in the outlook's balance (only purposes whose counting setting is on; credit_card and loan never).",
 			Schema: object(pagingArgs(map[string]any{
 				"connection_id":      map[string]any{"type": "array", "items": idArg("bank connection"), "description": "Only accounts of these connections."},
 				"provider":           map[string]any{"type": "array", "items": str("A provider name."), "description": "Only accounts of these providers."},
 				"currency":           map[string]any{"type": "array", "items": map[string]any{"type": "string", "pattern": "^[A-Z]{3}$"}, "description": "Only accounts in these currencies (XXX: reported in several)."},
+				"purpose":            map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": accountPurposeEnum()}, "description": "Only accounts of these effective purposes (the person's choice, else the default from the bank's account type)."},
 				"no_longer_reported": map[string]any{"type": "boolean", "description": "true lists only accounts the provider stopped returning, false only the others."},
 			})),
 		},
@@ -52,6 +107,7 @@ func bankDataTools() []Tool {
 				"date[lte]":   dateArg("Only transactions placed on or before this date (YYYY-MM-DD)."),
 				"status":      map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{"booked", "pending", "cancelled", "other"}}, "description": "Only these booking statuses."},
 				"reported":    map[string]any{"type": "boolean", "description": "true lists transactions the provider still reports, false those it stopped returning."},
+				"direction":   map[string]any{"type": "string", "enum": []any{"in", "out"}, "description": "in lists incoming transactions (source amount zero or more), out outgoing ones (negative source amount)."},
 				"match_state": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{"confirmed", "suggested", "unmatched"}}, "description": "Only transactions with this match state."},
 			})),
 		},

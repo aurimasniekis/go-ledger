@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
-import { RefreshCw } from 'lucide-react'
+import type { ComponentType, ReactNode } from 'react'
+import { Inbox, OctagonX, RefreshCw } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError } from '@/lib/api'
@@ -22,28 +23,45 @@ export function LoadingState({ label, className = '' }: { label: string; classNa
   )
 }
 
-/** Nothing to show yet. The heading level fits the page (h2 under the page title, h3 inside a section). */
+/**
+ * Nothing to show yet, with the next step (B, spec 2.4): centred, a muted icon in a round well, a short title, one
+ * line of explanation and one primary action. The heading level fits the page (h2 under the page title, h3 inside a
+ * section). `bare` drops the card chrome when it already sits inside a Section.
+ */
 export function EmptyState({
   title,
   children,
   action,
   level = 3,
   id,
+  icon: Icon = Inbox,
+  bare = false,
 }: {
   title: ReactNode
   children?: ReactNode
   action?: ReactNode
   level?: 2 | 3
   id: string
+  icon?: ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
+  bare?: boolean
 }) {
   const H = level === 2 ? 'h2' : 'h3'
   return (
-    <section aria-labelledby={id} className="space-y-1 rounded-md border border-border bg-surface p-4">
-      <H id={id} className="font-semibold">
+    <section
+      aria-labelledby={id}
+      className={cn(
+        'flex flex-col items-center px-4 py-8 text-center',
+        !bare && 'rounded-card border border-border bg-surface shadow-card',
+      )}
+    >
+      <span aria-hidden className="mb-3 grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+        <Icon aria-hidden className="size-6" />
+      </span>
+      <H id={id} className="text-sm font-semibold">
         {title}
       </H>
-      {children && <div className="text-sm text-muted-foreground">{children}</div>}
-      {action}
+      {children && <div className="mt-1 max-w-prose text-small text-muted-foreground">{children}</div>}
+      {action && <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div>}
     </section>
   )
 }
@@ -57,26 +75,40 @@ function Retry({ onRetry, label = 'Try again' }: { onRetry: () => void; label?: 
   )
 }
 
-/** A request that was answered with an error. Nothing is changed by a failed read; say so. */
+/**
+ * A request that was answered with an error. Nothing is changed by a failed read; say so. Quiet (spec v2 2.4): the
+ * human title ("Balance not loaded") with the error icon leads at body size; the technical detail (the server's
+ * message, the reference) is small and muted under it. `bare` drops the box when it already sits inside a card.
+ */
 export function FailedState({
   title,
   error,
   onRetry,
   children,
+  bare = false,
 }: {
   title: string
   error?: Error | null
   onRetry?: () => void
   children?: ReactNode
+  bare?: boolean
 }) {
   const api = error instanceof ApiError ? error : null
   return (
-    <div role="alert" className="space-y-2 rounded-md border border-border-control bg-surface p-4">
-      <StatusBadge status="error" label={title} />
-      <p>{error?.message ?? 'The request failed.'}</p>
-      <p className="text-sm text-muted-foreground">
-        Nothing was changed. {api?.requestId ? <>Reference <code>{api.requestId}</code>. </> : null}
-        {children}
+    <div role="alert" className={cn('space-y-2', !bare && 'rounded-xl border border-border bg-surface p-4')}>
+      <p className="flex items-center gap-2 text-sm font-semibold">
+        <OctagonX aria-hidden className="size-4 shrink-0 text-status-error" />
+        {title}
+      </p>
+      {children && <p className="text-small text-muted-foreground">{children}</p>}
+      <p className="text-xs break-words text-muted-foreground">
+        Nothing was changed. {error?.message ?? 'The request failed.'}
+        {api?.requestId ? (
+          <>
+            {' '}
+            Reference <code>{api.requestId}</code>.
+          </>
+        ) : null}
       </p>
       {onRetry && <Retry onRetry={onRetry} />}
     </div>

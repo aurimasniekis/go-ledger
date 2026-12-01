@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge, type Status } from '@/components/status-badge'
 import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/components/state-panels'
 import { Amount, DateText } from '@/components/formatted'
+import { RelativeTime } from '@/components/relative-time'
 import { isNetworkError, useOnline } from '@/lib/connection'
 import { holds, useMe } from '@/lib/auth'
 import { Select } from '@/components/ui/input'
@@ -15,6 +16,7 @@ import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from '@/feat
 import type { Money } from '@/features/month/types'
 import { useOutlook } from './api'
 import type { ExchangeRate, FreshnessState, Outlook, OutlookAccount, OutlookConverted, OutlookCurrency } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 const money = (m: Money) => <Amount amount={m.amount} currency={m.currency} />
 /** The staleness threshold as people say it: "24 h", "90 min", "3 days". */
@@ -79,6 +81,8 @@ const NOT_COUNTED: Record<NonNullable<OutlookAccount['not_counted_reason']>, str
   no_balance: 'Not counted: the bank has reported no balance for this account.',
   no_longer_reported: 'Not counted: the bank no longer reports this account.',
   unsupported_balance_type: 'Not counted: the bank reports only a balance type Ledger cannot interpret.',
+  purpose_not_counted: "Not counted: this account's purpose does not count toward the balance.",
+  owed: 'Not counted: a credit card or loan is money owed and is never added to the balance.',
 }
 
 const EXCLUDED_REASON: Record<string, string> = {
@@ -116,7 +120,7 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
   const slice = q.data?.slice ?? null
   const bucketChoice =
     canReadOrganisation && (buckets.items.length > 0 || bucket) && (
-      <Field label="Show only one bucket (a slice of the outlook)" name="outlook-bucket" className="min-w-48 max-w-xs">
+      <Field label="Show only one bucket (a slice of the outlook)" name="outlook-bucket" className="min-w-[min(12rem,100%)] max-w-xs">
         {(p) => (
           <Select {...p} value={bucket ?? ''} onChange={(e) => void navigate({ to: '/outlook', search: search({ bucket: e.target.value || undefined }) })}>
             <option value="">Everything (no slice)</option>
@@ -136,6 +140,7 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
       <h1 id="outlook-title" className="text-xl font-semibold">
         Outlook against recorded commitments
       </h1>
+      <AfterTitle />
       {q.status === 'pending' && <LoadingState label="the outlook" />}
       {q.status === 'error' && !q.data && (
         isNetworkError(q.error) ? (
@@ -261,7 +266,7 @@ function Freshness(p: {
           <StatusBadge status="stale" label={'Stale, fetched ' + fetchedAge} />
         ) : null}
         <span>
-          Statuses as of <DateText value={p.data.as_of} /> (reporting time zone); fetched <time dateTime={new Date(p.dataUpdatedAt).toISOString()}>{fetchedAge}</time>.
+          Statuses as of <DateText value={p.data.as_of} /> (reporting time zone); fetched <RelativeTime value={new Date(p.dataUpdatedAt).toISOString()} now={p.now} />.
         </span>
         {p.isFetching && <span role="status">Refreshing…</span>}
         <Button variant="ghost" size="sm" onClick={p.onRetry} disabled={p.isFetching || p.offline}>

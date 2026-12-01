@@ -19,6 +19,7 @@ import { addAlias, archiveMerchant, deleteMerchant, mergeMerchants, merchantKey,
 import { Badge } from './merchants-page'
 import { isConflict, merchantProblem } from './problems'
 import type { MergeResult, MerchantRecord } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 type Notice = { text: string; undo?: () => void }
 
@@ -37,6 +38,7 @@ export function MerchantDetailPage({ id }: { id: string }) {
       <section className="space-y-3" aria-labelledby="merchant-title">
         <h1 id="merchant-title" className="text-2xl font-semibold">Merchant not found</h1>
         <p className="text-sm text-muted-foreground">No merchant has this identifier. It may have been deleted.</p>
+        <AfterTitle />
         <Link to="/merchants" className="underline underline-offset-4">Back to the merchants</Link>
       </section>
     )
@@ -135,6 +137,7 @@ function Detail({ m, canWrite }: { m: MerchantRecord; canWrite: boolean }) {
         <p className="text-xs text-muted-foreground">
           Identifier <Mono>{m.id}</Mono> · created <InstantText value={m.created_at} wrap /> · changed <InstantText value={m.updated_at} wrap /> · version {m.version}
         </p>
+        <AfterTitle />
         {merged && (
           <p role="status" className="text-sm">
             This merchant was merged into <Link to="/merchants/$id" params={{ id: m.merged_into! }} className="underline underline-offset-4">another merchant</Link>. Its aliases, decisions and assignments moved there; this record stays so old references resolve. It cannot be changed.
@@ -297,7 +300,7 @@ function Aliases({ m, canWrite, pending, onAdd, onRemove }: { m: MerchantRecord;
             ).finally(() => setAdding(false))
           }}
         >
-          <Field label="Add an alias" name="alias" className="min-w-48 grow sm:max-w-sm" error={local}>
+          <Field label="Add an alias" name="alias" className="min-w-[min(12rem,100%)] grow sm:max-w-sm" error={local}>
             {(p) => <Input {...p} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
           </Field>
           <Button type="submit" className="mt-6" disabled={pending || adding}>{adding ? 'Saving…' : 'Add alias'}</Button>

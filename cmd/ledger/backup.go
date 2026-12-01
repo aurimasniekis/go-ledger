@@ -190,7 +190,7 @@ func runRestore(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	lock, err := store.LockInstance(cfg.Database.Path)
 	if err != nil {
-		say(stderr, "ledger restore: "+err.Error()+"; stop it before restoring")
+		say(stderr, "ledger restore: "+err.Error()+"; stop it before restoring (see "+instanceLockDocs+")")
 		return 1
 	}
 	defer func() { _ = lock.Close() }()

@@ -109,11 +109,23 @@ type bankBalanceJSON struct {
 }
 
 type bankAccountJSON struct {
-	ID                  banking.AccountID `json:"id"`
-	Name                string            `json:"name"`
-	Product             string            `json:"product"`
-	Currency            string            `json:"currency"`
-	IDHint              *string           `json:"identifier_hint"`
+	ID       banking.AccountID `json:"id"`
+	Name     string            `json:"name"`
+	Product  string            `json:"product"`
+	Currency string            `json:"currency"`
+	IDHint   *string           `json:"identifier_hint"`
+	// ProviderAccountType is the bank's own account-type code as reported
+	// (for example CACC); null when it reported none. Purpose is the effective
+	// purpose: the person's choice when there is one (purpose_source user), else
+	// the default the code maps to (default_purpose). The code is the bank's
+	// fact; the choice is stored apart and never changes it.
+	Purpose        banking.AccountPurpose `json:"purpose"`
+	PurposeSource  banking.PurposeSource  `json:"purpose_source"`
+	DefaultPurpose banking.AccountPurpose `json:"default_purpose"`
+	// PurposeVersion is the version of the person's choice (the If-Match of a
+	// replace or reset), null while there is none.
+	PurposeVersion      *int64            `json:"purpose_version"`
+	ProviderAccountType *string           `json:"provider_account_type"`
 	NoLongerReported    bool              `json:"no_longer_reported"`
 	TransactionsThrough *string           `json:"transactions_through"`
 	Freshness           bankFreshnessJSON `json:"freshness"`
@@ -241,6 +253,7 @@ func toBankConnectionJSON(v bankconnect.View) bankConnectionJSON {
 	}
 	for _, a := range v.Accounts {
 		aj := bankAccountJSON{ID: a.Account.ID, Name: a.Account.Name, Product: a.Account.Product, Currency: a.Account.Currency.String(), NoLongerReported: a.NoLonger,
+			Purpose: a.Account.EffectivePurpose(), PurposeSource: a.Account.PurposeSource(), DefaultPurpose: a.Account.DefaultPurpose(), PurposeVersion: purposeVersion(a.Account), ProviderAccountType: strPtr(a.Account.TypeCode),
 			Balances: []bankBalanceJSON{},
 			Freshness: bankFreshnessJSON{State: a.Freshness.State, Stale: a.Freshness.Stale, LastSuccessAt: timePtr(a.Freshness.LastSuccessAt), LastAttemptAt: timePtr(a.Freshness.LastAttemptAt),
 				LastError: bankErr(a.Freshness.LastErrorKind, a.Freshness.LastErrorCode)}}
@@ -648,4 +661,11 @@ func registerBankConnections(s *Server, svc *bankconnect.Service) {
 		}
 		write(w, http.StatusOK, v)
 	}))
+}
+
+func purposeVersion(a banking.StoredAccount) *int64 {
+	if a.PurposeOverride == nil {
+		return nil
+	}
+	return &a.PurposeOverride.Version
 }

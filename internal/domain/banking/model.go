@@ -2,6 +2,7 @@ package banking
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -179,6 +180,91 @@ type Account struct {
 	// Currency is the account currency. XXX means the provider reports none
 	// or several (multi-currency account).
 	Currency money.Currency
+	// TypeCode is the provider's account-type code as reported (for Enable
+	// Banking cash_account_type, an ISO 20022 code such as CACC), trimmed and
+	// upper-cased; empty when the provider reported none or a value that is not
+	// 1 to 35 of A-Z and 0-9 (see [NormalizeTypeCode]). A bank fact.
+	TypeCode string
+	// Purpose is the default purpose the provider adapter maps TypeCode to. It
+	// is the bank-derived default only: the person's choice is stored apart
+	// (see [AccountPurposeOverride]). Empty is read as [PurposeDayToDay] when
+	// TypeCode is empty and as [PurposeOther] otherwise, when an import stores
+	// it.
+	Purpose AccountPurpose
+}
+
+// AccountPurpose is what an account is for, in the person's words (day to day
+// money, savings, an emergency fund, ...), for grouping and display. It
+// defaults from the provider's account type and is changed by the person. By
+// itself it changes no total.
+type AccountPurpose string
+
+// Account purposes.
+const (
+	PurposeDayToDay      AccountPurpose = "day_to_day"
+	PurposeSavings       AccountPurpose = "savings"
+	PurposeEmergencyFund AccountPurpose = "emergency_fund"
+	PurposeCreditCard    AccountPurpose = "credit_card"
+	PurposeLoan          AccountPurpose = "loan"
+	PurposeInvestment    AccountPurpose = "investment"
+	// PurposeOther is every account with a present type code the adapter
+	// cannot place. A provider that reported no type gives [PurposeDayToDay].
+	PurposeOther AccountPurpose = "other"
+)
+
+// AccountPurposes lists the purposes in display order.
+func AccountPurposes() []AccountPurpose {
+	return []AccountPurpose{PurposeDayToDay, PurposeSavings, PurposeEmergencyFund, PurposeCreditCard, PurposeLoan, PurposeInvestment, PurposeOther}
+}
+
+// Valid reports whether p is one of [AccountPurposes].
+func (p AccountPurpose) Valid() bool {
+	return slices.Contains(AccountPurposes(), p)
+}
+
+// Owed reports whether accounts of the purpose hold money owed (credit cards
+// and loans, decision C-UI-ACCOUNT-PURPOSE): they are shown as owed and never
+// count toward the balance, whatever their counting setting says (ADR-0093).
+func (p AccountPurpose) Owed() bool { return p == PurposeCreditCard || p == PurposeLoan }
+
+// DefaultCountsTowardBalance is whether accounts of the purpose count toward
+// the balance until the person says otherwise: only day-to-day money does.
+func (p AccountPurpose) DefaultCountsTowardBalance() bool { return p == PurposeDayToDay }
+
+// PurposeSource says where an effective purpose comes from.
+type PurposeSource string
+
+// Purpose sources.
+const (
+	PurposeSourceProvider PurposeSource = "provider"
+	PurposeSourceUser     PurposeSource = "user"
+	// PurposeSourceNotRead is an account whose bank type has never been read:
+	// it existed before the type was stored and has not been imported since.
+	// Its purpose is the default day_to_day, so it counts as it did before,
+	// until the next successful import reads the type.
+	PurposeSourceNotRead PurposeSource = "not_read"
+)
+
+// NormalizeTypeCode trims and upper-cases a provider's account-type code and
+// returns it when it is 1 to 35 of A-Z and 0-9 (the shape of an ISO 20022 code
+// and of the stored column's CHECK); any other value gives "". A code that
+// does not fit is dropped, never an error: an import must not fail on it.
+func NormalizeTypeCode(code string) string {
+	code = strings.TrimSpace(code)
+	if code == "" || len(code) > 35 {
+		return ""
+	}
+	b := []byte(code)
+	for i, c := range b {
+		switch {
+		case c >= 'a' && c <= 'z':
+			b[i] = c - 'a' + 'A'
+		case c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		default:
+			return ""
+		}
+	}
+	return string(b)
 }
 
 // Validate checks the fields the store relies on.

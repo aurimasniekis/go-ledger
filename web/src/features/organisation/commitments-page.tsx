@@ -10,6 +10,7 @@ import { kindLabel, type Commitment } from '@/features/commitments/types'
 import { useLoadAll } from './api'
 import { OrganiseDisclosure } from './organise-panel'
 import { useOrgFilters } from './org-filters'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 type CommitmentRow = Pick<Commitment, 'id' | 'name' | 'kind'> & Partial<Pick<Commitment, 'amount' | 'schedule' | 'start_date' | 'end_date'>>
 
@@ -28,7 +29,7 @@ export function CommitmentsPage() {
     <section className="space-y-4" aria-labelledby="commitments-title">
       <header className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 id="commitments-title" className="text-2xl font-semibold">
+          <h1 id="commitments-title" className="max-w-full text-2xl font-semibold [overflow-wrap:anywhere]">
             Commitments
           </h1>
           {canWrite && (
@@ -40,6 +41,7 @@ export function CommitmentsPage() {
         <p className="text-sm text-muted-foreground">
           Every recorded commitment, including those with no occurrence in the month shown on the monthly view. Open one to edit or end it. Open <strong>Organise</strong> to set a category, labels and buckets. Categories, labels and buckets themselves are managed under Categories, labels and buckets.
         </p>
+        <AfterTitle />
       </header>
       {orgFilters.control}
       {orgFilters.active && (

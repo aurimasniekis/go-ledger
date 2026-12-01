@@ -25,7 +25,7 @@ export function useBucketFilter(): {
   const bucket = buckets.items.find((b) => b.id === bucketId)
   if (!canRead || buckets.items.length === 0) return { control: null }
   const control = (
-    <Field label="Show only commitments in bucket" name="bucket-filter" className="min-w-48 max-w-xs">
+    <Field label="Show only commitments in bucket" name="bucket-filter" className="min-w-[min(12rem,100%)] max-w-xs">
       {(p) => (
         <Select {...p} value={bucketId} onChange={(e) => setBucketId(e.target.value)}>
           <option value="">All commitments</option>

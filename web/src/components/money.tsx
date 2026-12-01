@@ -1,0 +1,59 @@
+import { cn } from '@/lib/utils'
+import { formatAmount, GROUP_SEPARATOR, spokenAmount } from '@/lib/format'
+
+export type MoneySize = 'hero' | 'tile' | 'stat' | 'row' | 'inline'
+
+// Number and currency-code sizes per use (spec v2 2.2): the code is about 0.4x the number, medium weight and muted,
+// after a narrow no-break space. Hero 40 px on phones and 44 px from lg; tile 22 px on phones and 30 px from lg.
+const SIZE: Record<MoneySize, { value: string; code: string }> = {
+  hero: { value: 'text-hero-sm lg:text-hero font-semibold tracking-tight', code: 'text-base lg:text-lg font-medium' },
+  tile: { value: 'text-tile-sm lg:text-tile font-semibold tracking-tight', code: 'text-label lg:text-xs font-medium' },
+  stat: { value: 'text-stat font-semibold tracking-tight', code: 'text-label font-medium' },
+  row: { value: 'font-semibold', code: 'text-label font-medium' },
+  inline: { value: '', code: '' },
+}
+
+/**
+ * A money amount in one currency, with tabular figures. The server's exact decimal string is grouped as text and
+ * never parsed into a number. The sighted text is "17 473.56 EUR"; the spoken text is "17 473.56 Euro".
+ *
+ * - `size`: hero (the Balance), tile (stat tiles), stat (inline stats such as Paid / Upcoming), row (lists), inline (in a sentence).
+ * - `signed`: show "+" before a positive amount (money in). A negative amount is shown with U+2212 and spoken as "minus".
+ * - `direction`: tint incoming amounts in the paid colour, for transaction lists only. Outgoing amounts are never
+ *   coloured as an error: money direction is not good or bad.
+ * Amounts in different currencies are never combined here.
+ */
+export function Money({
+  amount,
+  currency,
+  size = 'row',
+  signed = false,
+  direction = false,
+  className,
+}: {
+  amount: string
+  currency: string
+  size?: MoneySize
+  signed?: boolean
+  direction?: boolean
+  className?: string
+}) {
+  const negative = amount.trim().startsWith('-')
+  const zero = /^[-+]?0*(\.0*)?$/.test(amount.trim())
+  const shown = (signed && !negative && !zero ? '+' : '') + formatAmount(amount.trim().replace(/^\+/, ''))
+  const s = SIZE[size]
+  return (
+    <span className={cn('whitespace-nowrap tabular-nums', s.value, direction && !negative && !zero && 'text-status-paid', className)}>
+      <span aria-hidden data-amount="visual">
+        {shown}
+        <span className={cn(s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
+          {GROUP_SEPARATOR}
+          {currency}
+        </span>
+      </span>
+      <span className="sr-only">
+        {spokenAmount(shown, currency)}
+      </span>
+    </span>
+  )
+}

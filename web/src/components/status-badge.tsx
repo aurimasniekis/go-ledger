@@ -107,7 +107,7 @@ export function StatusBadge({ status, label, className }: { status: Status; labe
       data-status={status}
       data-tier={tier}
       className={cn(
-        'inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs',
+        'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs',
         TIER_CLASS[tier],
         tier === 'strong' ? SOLID[color] : TEXT[color],
         tier === 'default' && TINT[color],

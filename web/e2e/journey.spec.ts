@@ -42,7 +42,7 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
   const balance = /1\s250\.40\s+EUR/
 
   await test.step('sign in', async () => {
-    await page.goto('/')
+    await page.goto('/month')
     await page.getByLabel('Username').fill(JOURNEY_USER)
     await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
     await page.getByRole('button', { name: 'Sign in' }).click()
@@ -200,7 +200,8 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
 
   await test.step('offline browser: the monthly view says so and recording a payment is off', async () => {
     await context.setOffline(true)
-    await expect(page.getByText('Offline', { exact: true })).toBeVisible()
+    // The month's own freshness region (the shell's phone pill under the title also says Offline, hidden on desktop).
+    await expect(page.getByRole('main').getByRole('region', { name: 'Data freshness' }).getByText('Offline', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Record a payment' })).toBeDisabled()
     await expectCorrectedMonth() // what was fetched stays on screen
     await context.setOffline(false)

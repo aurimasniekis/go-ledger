@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 
 // The decision settings screen (L7b) in a real browser against the embedded UI, with the API stubbed in the browser:
 // sources and pins, a failed apply, consent with exact fields and recorded statements, a confirmed revoke, and no sideways
@@ -54,8 +55,7 @@ test('provider status, pins, what is sent, and a confirmed revoke', async ({ pag
   await page.setViewportSize({ width: 1280, height: 900 })
   await stub(page)
   await page.goto('/month')
-  await page.getByRole('button', { name: 'Account' }).click()
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click()
   await page.getByRole('link', { name: 'Decision settings' }).click()
   await expect(page).toHaveURL(/\/settings\/decisions$/)
   const anthropic = page.getByRole('region', { name: 'anthropic' })
@@ -125,3 +125,15 @@ test('an unknown state is announced when the server reports no effective fields'
   await expect(summary).toHaveAttribute('role', 'status')
   await expect(cat.getByTestId('effective-fields')).toHaveCount(0)
 })
+
+// 320 px with 200% text, both themes: the setting rows (name, value, source) stack and wrap instead of scrolling.
+for (const theme of reflowThemes) {
+  test('at 320 px with 200% text nothing scrolls sideways, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    await page.goto('/settings/decisions')
+    await expect(page.getByRole('heading', { level: 1, name: 'Decision settings' })).toBeVisible()
+    await expect(page.getByTestId('consent-01JD3Y4C8V9M2Q7W5R6T0XZC01')).toBeVisible()
+    await expectNoSideways(page, 'decision settings')
+  })
+}

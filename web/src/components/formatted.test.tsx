@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { Amount, DateText } from '@/components/formatted'
-import { currencyName, formatAmount, formatDate, isIsoDate } from '@/lib/format'
+import { currencyName, formatAmount, formatDate, isIsoDate, spokenAmount } from '@/lib/format'
 
 describe('formatting (display only)', () => {
   const NNBSP = String.fromCharCode(0x202f)
@@ -12,7 +12,7 @@ describe('formatting (display only)', () => {
     expect(formatAmount('999.99')).toBe('999.99')
     expect(formatAmount('40')).toBe('40')
     expect(formatAmount('0.10')).toBe('0.10')
-    expect(formatAmount('-5000.50')).toBe(`-5${NNBSP}000.50`)
+    expect(formatAmount('-5000.50')).toBe(`−5${NNBSP}000.50`)
     // More digits than a double holds: nothing is rounded.
     expect(formatAmount('12345678901234567890.123456789').replace(/\D/g, '')).toBe('12345678901234567890123456789')
   })
@@ -36,6 +36,19 @@ describe('formatting (display only)', () => {
     const { container } = render(<Amount amount="1124.19" currency="EUR" />)
     expect(container.querySelector('[aria-hidden]')).toHaveTextContent(/EUR$/)
     expect(screen.getByText(/euro/i)).toHaveClass('sr-only')
+  })
+  it('spokenAmount says "minus" for a negative and never starts with the minus glyph', () => {
+    const nnbsp = String.fromCharCode(0x202f)
+    expect(spokenAmount('-23.40', 'EUR')).toBe('minus 23.40 Euro')
+    expect(spokenAmount('-1234.50', 'EUR')).toBe(`minus 1${nnbsp}234.50 Euro`)
+    expect(spokenAmount('1124.19', 'EUR')).toBe(`1${nnbsp}124.19 Euro`)
+    expect(spokenAmount('+5.00', 'EUR')).toBe('+5.00 Euro')
+    expect(spokenAmount('-1.00', 'NOT-A-CODE')).toBe('minus 1.00 NOT-A-CODE')
+  })
+  it('Amount speaks a negative as "minus" and shows the minus glyph only to the eye', () => {
+    const { container } = render(<Amount amount="-23.40" currency="EUR" />)
+    expect(container.querySelector('[aria-hidden]')!.textContent).toBe(`${String.fromCharCode(0x2212)}23.40${String.fromCharCode(0xa0)}EUR`)
+    expect(container.querySelector('.sr-only')!.textContent).toBe('minus 23.40 Euro')
   })
   it('DateText carries the ISO value', () => {
     render(<DateText value="2026-11-07" />)

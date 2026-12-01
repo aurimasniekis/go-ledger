@@ -16,8 +16,8 @@ describe('month helpers', () => {
   })
   it('words ages', () => {
     expect(ageLabel(0, 30_000)).toBe('just now')
-    expect(ageLabel(0, 60_000)).toBe('1 minute ago')
-    expect(ageLabel(0, 3 * 3600_000)).toBe('3 hours ago')
+    expect(ageLabel(0, 60_000)).toBe('1 min ago')
+    expect(ageLabel(0, 3 * 3600_000)).toBe('3 h ago')
     expect(ageLabel(0, 2 * 86400_000)).toBe('2 days ago')
   })
   it('recognises zero amounts by text', () => {

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 
 // The matching rules screens (X2c) in a real browser against the embedded UI, with the API stubbed in the browser:
 // create with a compile error at line and column, a confirmed sensitive change, a dry run, archive and unarchive, a
@@ -66,8 +67,8 @@ test('create with a compile error at its line and column, a confirmed sensitive 
   await page.setViewportSize({ width: 1280, height: 900 })
   await stub(page)
   await page.goto('/month')
-  await page.getByRole('button', { name: 'Account' }).click()
-  await page.getByRole('link', { name: 'Matching rules' }).click()
+  // Matching rules is the only Organise page these grants allow, so Organise in the rail leads straight to it.
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Organise' }).click()
   await expect(page).toHaveURL(/\/admin\/rules$/)
   const items = page.getByRole('list', { name: 'rules' }).getByRole('listitem')
   await expect(items.first()).toContainText('Energy')
@@ -143,4 +144,18 @@ test(`at ${width} px nothing scrolls sideways`, async ({ page }) => {
     await shot(page, `rules-mobile-${width}-` + (path.endsWith('/new') ? 'new' : path.length > 12 ? 'edit' : 'list'))
   }
 })
+}
+
+// 320 px with 200% text, both themes: the list, the new-rule form and a rule's page (its identifier and the compile check).
+for (const theme of reflowThemes) {
+  test('at 320 px with 200% text nothing scrolls sideways, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    for (const path of ['/admin/rules', '/admin/rules/new', '/admin/rules/01JD3Y4C8V9M2Q7W5R6T0XZR01']) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(page.getByTestId('rules-run-state').or(page.getByLabel('Expression'))).toBeVisible()
+      await expectNoSideways(page, path)
+    }
+  })
 }

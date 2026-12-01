@@ -15,6 +15,7 @@ import (
 type cancelledOcc struct {
 	ID              string  `json:"id"`
 	CommitmentID    string  `json:"commitment_id"`
+	CommitmentName  *string `json:"commitment_name"`
 	Month           string  `json:"month"`
 	Version         int64   `json:"version"`
 	CancelledAt     *string `json:"cancelled_at"`
@@ -216,6 +217,10 @@ func TestCommitmentDeleteCancelsReferencedAPI(t *testing.T) {
 	got := f.listMonth(t, "2026-01", true)
 	if len(got) != 1 || got[0].ID != jan || got[0].CancelledReason == nil || *got[0].CancelledReason != "commitment_deleted" {
 		t.Fatalf("January: %+v", got)
+	}
+	// The name is not stored with the occurrence: "" once the commitment is gone.
+	if got[0].CommitmentName == nil || *got[0].CommitmentName != "" {
+		t.Errorf("commitment_name of a cancelled occurrence of a deleted commitment: %v, want empty", got[0].CommitmentName)
 	}
 	if n := len(f.listMonth(t, "2026-01", false)) + len(f.listMonth(t, "2026-02", true)) + len(f.listMonth(t, "2026-03", true)); n != 0 {
 		t.Errorf("%d occurrences left besides the cancelled one", n)

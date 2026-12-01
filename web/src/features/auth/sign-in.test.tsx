@@ -97,7 +97,7 @@ describe('sign-in redirect', () => {
     const stop = history.subscribe(({ location }) => seen.push(location.href))
     now = 'enrolled'
     await client.invalidateQueries({ queryKey: ['session'] })
-    expect(await screen.findByRole('navigation', { name: 'Primary' })).toBeInTheDocument()
+    expect((await screen.findAllByRole('navigation', { name: 'Main' })).length).toBeGreaterThan(0)
     await new Promise((r) => setTimeout(r, 50))
     stop()
     expect(calls.filter((c) => c.path.endsWith('/complete'))).toHaveLength(0)
@@ -143,13 +143,13 @@ describe('the redirect through the second factor', () => {
     expect(calls.filter((c) => c.method === 'POST').at(-1)!.body).toEqual({ challenge: 'chal', code: '123456' })
   })
 
-  it('ignores a //evil target after the second step and opens the monthly view', async () => {
+  it('ignores a //evil target after the second step and opens Home', async () => {
     const user = userEvent.setup()
     mount(`/sign-in?redirect=${encodeURIComponent('//evil.example/steal')}`)
     await user.type(await screen.findByLabelText('Username'), 'alice')
     await user.type(screen.getByLabelText('Password'), 'pw{Enter}')
     await user.type(await screen.findByLabelText('Authenticator code'), '123456{Enter}')
-    expect(await screen.findByRole('heading', { level: 1, name: /^\w+ \d{4}$/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
     expect(screen.queryByText('Page not found')).not.toBeInTheDocument()
   })
 
@@ -168,7 +168,7 @@ describe('the redirect through the second factor', () => {
     window.history.replaceState(null, '', path)
     mount(path)
     await user.type(await screen.findByLabelText('Authenticator code'), '123456{Enter}')
-    expect(await screen.findByRole('heading', { level: 1, name: /^\w+ \d{4}$/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
     expect(screen.queryByText('Page not found')).not.toBeInTheDocument()
   })
 })
@@ -198,7 +198,7 @@ describe('sign-in', () => {
     await user.tab()
     expect(screen.getByLabelText('Password')).toHaveFocus()
     await user.keyboard('correct horse battery{Enter}')
-    expect(await screen.findByRole('heading', { level: 1, name: /^\w+ \d{4}$/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
     const post = calls.find((c) => c.method === 'POST')!
     expect(post.body).toEqual({ username: 'alice', password: 'correct horse battery' })
     expect(post.headers['Content-Type']).toBe('application/json')

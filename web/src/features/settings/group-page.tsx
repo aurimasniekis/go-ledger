@@ -21,6 +21,7 @@ import { GuardHelp, PasswordGuardNote, RotationSteps } from './signin-guide'
 import { groupDef, type GroupDef, type MemberDef } from './registry'
 import { ApplyBadge, isLayer, SOURCE_LABEL } from './shared'
 import type { SettingsGroup, SettingsSource } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 type Draft = Record<string, string | boolean>
 const isSecret = (m: MemberDef) => m.kind === 'secret' || m.kind === 'secret-multiline'
@@ -66,6 +67,7 @@ export function SettingsGroupPage({ name }: { name: string }) {
       <section className="space-y-3">
         <h1 className="text-2xl font-semibold">Settings group not found</h1>
         <p className="text-muted-foreground">Ledger has no settings group called <Mono>{name}</Mono> in this screen.</p>
+        <AfterTitle />
         <Link to="/admin/settings" className="underline">Back to settings</Link>
       </section>
     )
@@ -82,6 +84,7 @@ function GroupPage({ def }: { def: GroupDef }) {
       </nav>
       <h1 id="settings-title" tabIndex={-1} className="text-2xl font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{def.title} settings</h1>
       <p className="text-sm text-muted-foreground">{def.summary}</p>
+      <AfterTitle />
       <QueryState query={q} label={`${def.title.toLowerCase()} settings`}>{(g) => <GroupForm def={def} g={g} />}</QueryState>
     </section>
   )

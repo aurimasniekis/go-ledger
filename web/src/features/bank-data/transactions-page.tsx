@@ -16,6 +16,7 @@ import { useBankAccounts, useTransactions } from './api'
 import { accountLabel, accountTitle } from './accounts-page'
 import { FreshnessBadge } from './freshness'
 import type { BankAccountEntry, BankTransaction, TxMatchState, TxSearch } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /** Said wherever bank text would be: the session may see amounts and dates (bank facts) but not the bank's own words. */
 export const TEXT_HIDDEN = 'Hidden: needs banking:read'
@@ -110,7 +111,7 @@ function SearchFilters({ s, accounts, canMatch, set, count }: { s: TxSearch; acc
   )
   return (
     <form aria-label="Filter transactions" className="flex flex-wrap items-start gap-3" onSubmit={(e) => e.preventDefault()}>
-      <Field label="Account" name="tx-account" className="w-full sm:w-auto sm:min-w-48 sm:max-w-xs sm:grow">
+      <Field label="Account" name="tx-account" className="w-full sm:w-auto sm:min-w-[min(12rem,100%)] sm:max-w-xs sm:grow">
         {(p) => (
           <Select {...p} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
             <option value="">All accounts</option>
@@ -258,6 +259,7 @@ export function TransactionsPage({ search }: { search: TxSearch }) {
       <p className="text-sm text-muted-foreground">
         Bank transactions exactly as the bank reported them: the source amount in the bank's own currency, never converted or added together. Matching to commitments is shown but never changed here.
       </p>
+      <AfterTitle />
       <p className="text-sm"><Link to="/accounts" className="underline underline-offset-4">Accounts and balances</Link></p>
       <SearchFilters s={search} accounts={accounts.data ?? []} canMatch={canMatch} set={set} count={filtersActive} />
       {accounts.isError && <p role="alert" className="text-sm">Could not load {accounts.data ? 'every one of the' : 'the'} accounts, so {accounts.data ? 'some' : ''} account names and freshness may be missing below.</p>}

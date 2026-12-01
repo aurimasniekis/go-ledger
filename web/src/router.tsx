@@ -2,14 +2,14 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  redirect,
   Link,
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
+import { lazy, Suspense } from 'react'
 import { Button } from '@/components/ui/button'
 import { AppShell } from '@/components/app-shell'
-import { DesignPage } from '@/routes-design'
 import { MonthPage } from '@/features/month/month-page'
+import { HomePage } from '@/features/home/home-page'
 import { MatchesPage } from '@/features/matches/matches-page'
 import { SuggestionsPage } from '@/features/decisions/suggestions-page'
 import { isMonth, monthOf } from '@/features/month/month'
@@ -42,6 +42,7 @@ import { TransactionsPage } from '@/features/bank-data/transactions-page'
 import { TransactionDetailPage } from '@/features/bank-data/transaction-detail'
 import { isIsoDate } from '@/lib/format'
 import type { TxSearch } from '@/features/bank-data/types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 export interface RouterContext {
   queryClient: QueryClient
@@ -52,6 +53,7 @@ function NotFound() {
     <section className="space-y-3">
       <h1 className="text-2xl font-semibold">Page not found</h1>
       <p className="text-muted-foreground">This address does not match any page in Ledger.</p>
+      <AfterTitle />
       <Button asChild>
         <Link to="/month">Go to the monthly view</Link>
       </Button>
@@ -78,21 +80,27 @@ const signInRoute = createRoute({
     return <SignInPage redirect={s.redirect} oidcError={s.oidc_error} recoveryError={s.recovery_error} notice={s.notice} />
   },
 })
-const designRoute = createRoute({ getParentRoute: () => rootRoute, path: '/design', component: DesignPage })
-
 // Everything below needs a session.
 const appRoute = createRoute({ getParentRoute: () => rootRoute, id: 'app', component: RequireSession })
+// The design-system gallery: demo components only, no user data, no navigation link; signed-in users only (C-UI-S0).
+// Loaded on demand, so the gallery stays out of the main chunk.
+const DesignPage = lazy(() => import('@/routes-design').then((m) => ({ default: m.DesignPage })))
+const designRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/design',
+  component: function DesignRoute() {
+    return (
+      <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading the design system…</p>}>
+        <DesignPage />
+      </Suspense>
+    )
+  },
+})
 const child = <P extends string>(path: P, component: () => React.JSX.Element) =>
   createRoute({ getParentRoute: () => appRoute, path, component })
 
-// The landing page is the monthly view: "/" leads straight to it (the current month).
-const indexRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/',
-  beforeLoad: () => {
-    throw redirect({ to: '/month', replace: true })
-  },
-})
+// The landing page is Home (C-UI-HOME, spec v2 5): attention, balance, this month's commitments and the outlook.
+const indexRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: HomePage })
 
 // The month comes from the address (?month=YYYY-MM); without a valid one it is the current month in the browser's zone (limitation: the server's reporting zone may differ near a month boundary).
 const monthRoute = createRoute({
@@ -211,9 +219,9 @@ const ruleEditRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   signInRoute,
-  designRoute,
   appRoute.addChildren([
     indexRoute,
+    designRoute,
     monthRoute,
     child('/matches', MatchesPage),
     child('/suggestions', SuggestionsPage),

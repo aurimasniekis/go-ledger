@@ -535,54 +535,70 @@ func (s *Store) ExistingTx(ctx context.Context, tx *sql.Tx, commitmentID string,
 	return s.existing(ctx, tx, commitmentID, from, to)
 }
 
-// MaterialiseAllTx materialises every commitment through month.
-func (s *Store) MaterialiseAllTx(ctx context.Context, tx *sql.Tx, month calendar.YearMonth) error {
-	rows, err := tx.QueryContext(ctx, "SELECT c.id, c.amount, c.currency, c.schedule, c.start_date, c.end_date FROM commitments c"+
+// unmaterialised is a commitment that is not yet materialised through a month:
+// its terms and the month its horizon stands at (has is false before the
+// first materialisation).
+type unmaterialised struct {
+	id      string
+	terms   occurrences.Terms
+	horizon calendar.YearMonth
+	has     bool
+}
+
+// unmaterialisedThrough reads the commitments that are not materialised
+// through month. It only reads.
+func unmaterialisedThrough(ctx context.Context, q interface {
+	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
+}, month calendar.YearMonth) ([]unmaterialised, error) {
+	rows, err := q.QueryContext(ctx, "SELECT c.id, c.amount, c.currency, c.schedule, c.start_date, c.end_date, h.generated_through FROM commitments c"+
 		" LEFT JOIN commitment_occurrence_horizons h ON h.commitment_id = c.id"+
 		" WHERE c.deleted_at IS NULL AND (h.generated_through IS NULL OR h.generated_through < ?) ORDER BY c.id", month.String())
 	if err != nil {
-		return err
+		return nil, err
 	}
-	type pending struct {
-		id    string
-		terms occurrences.Terms
-	}
-	var todo []pending
+	defer func() { _ = rows.Close() }()
+	var todo []unmaterialised
 	for rows.Next() {
 		var id, schedule string
 		var amount sqlvalue.Amount
 		var currency sqlvalue.Currency
 		var start sqlvalue.Date
-		var end sql.NullString
-		if err := rows.Scan(&id, &amount, &currency, &schedule, &start, &end); err != nil {
-			_ = rows.Close()
-			return err
+		var end, hz sql.NullString
+		if err := rows.Scan(&id, &amount, &currency, &schedule, &start, &end, &hz); err != nil {
+			return nil, err
 		}
 		m, err := sqlvalue.Money(amount, currency)
 		if err != nil {
-			_ = rows.Close()
-			return err
+			return nil, err
 		}
 		sch, errs := commitments.ParseSchedule([]byte(schedule), "schedule")
 		if len(errs) > 0 {
-			_ = rows.Close()
-			return errors.Join(fmt.Errorf("occurrences: stored schedule of commitment %s", id), commitments.Validation(errs))
+			return nil, errors.Join(fmt.Errorf("occurrences: stored schedule of commitment %s", id), commitments.Validation(errs))
 		}
 		t := occurrences.Terms{Amount: m, Schedule: sch, Start: start.Date}
 		if end.Valid {
 			d, err := calendar.ParseDate(end.String)
 			if err != nil {
-				_ = rows.Close()
-				return err
+				return nil, err
 			}
 			t.End = &d
 		}
-		todo = append(todo, pending{id, t})
+		u := unmaterialised{id: id, terms: t}
+		if hz.Valid {
+			if u.horizon, err = calendar.ParseYearMonth(hz.String); err != nil {
+				return nil, err
+			}
+			u.has = true
+		}
+		todo = append(todo, u)
 	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	if err := rows.Err(); err != nil {
+	return todo, rows.Err()
+}
+
+// MaterialiseAllTx materialises every commitment through month.
+func (s *Store) MaterialiseAllTx(ctx context.Context, tx *sql.Tx, month calendar.YearMonth) error {
+	todo, err := unmaterialisedThrough(ctx, tx, month)
+	if err != nil {
 		return err
 	}
 	for _, p := range todo {
@@ -598,10 +614,14 @@ func (s *Store) MaterialiseAllTx(ctx context.Context, tx *sql.Tx, month calendar
 // it first materialises them in one write transaction; otherwise (the usual
 // case) it only reads, so a month read does not take the write lock.
 func (s *Store) List(ctx context.Context, f occurrences.ListFilter) ([]occurrences.Occurrence, error) {
+	through := f.Month
+	if !f.To.IsZero() {
+		through = f.To.YearMonth()
+	}
 	var needs bool
 	if err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var err error
-		needs, err = needsMaterialising(ctx, tx, f.Month)
+		needs, err = needsMaterialising(ctx, tx, through)
 		return err
 	}); err != nil {
 		return nil, err
@@ -616,7 +636,7 @@ func (s *Store) List(ctx context.Context, f occurrences.ListFilter) ([]occurrenc
 		return out, err
 	}
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if err := s.MaterialiseAllTx(ctx, tx, f.Month); err != nil {
+		if err := s.MaterialiseAllTx(ctx, tx, through); err != nil {
 			return err
 		}
 		var err error
@@ -636,9 +656,22 @@ func needsMaterialising(ctx context.Context, q querier, month calendar.YearMonth
 	return n != 0, err
 }
 
-func listMonth(ctx context.Context, tx *sql.Tx, f occurrences.ListFilter) ([]occurrences.Occurrence, error) {
+// listQuery builds the list SELECT and its arguments; afterDue is the due date
+// of the cursor occurrence f.After.
+func listQuery(f occurrences.ListFilter, afterDue string) (string, []any) {
 	where := []string{"o.month = ?"}
 	vals := []any{f.Month.String()}
+	if !f.To.IsZero() {
+		// An occurrence's month is the month of its due date, so bounding the
+		// month as well lets commitment_occurrences_month serve the range
+		// instead of scanning the table; the due-date bounds stay exact.
+		where = []string{"o.month <= ?", "o.due_date <= ?"}
+		vals = []any{f.To.YearMonth().String(), f.To.String()}
+		if !f.From.IsZero() {
+			where = append(where, "o.month >= ?", "o.due_date >= ?")
+			vals = append(vals, f.From.YearMonth().String(), f.From.String())
+		}
+	}
 	if !f.IncludeCancelled {
 		where = append(where, "o.cancelled_at IS NULL")
 	}
@@ -649,20 +682,27 @@ func listMonth(ctx context.Context, tx *sql.Tx, f occurrences.ListFilter) ([]occ
 		}
 	}
 	if f.After != "" {
-		var due string
-		err := tx.QueryRowContext(ctx, "SELECT due_date FROM commitment_occurrences WHERE id = ?", f.After).Scan(&due)
+		where = append(where, "(o.due_date, o.id) > (?, ?)")
+		vals = append(vals, afterDue, f.After)
+	}
+	vals = append(vals, f.Limit+1)
+	return "SELECT " + columns + " FROM commitment_occurrences AS o WHERE " + strings.Join(where, " AND ") +
+		" ORDER BY o.due_date, o.id LIMIT ?", vals
+}
+
+func listMonth(ctx context.Context, tx *sql.Tx, f occurrences.ListFilter) ([]occurrences.Occurrence, error) {
+	var afterDue string
+	if f.After != "" {
+		err := tx.QueryRowContext(ctx, "SELECT due_date FROM commitment_occurrences WHERE id = ?", f.After).Scan(&afterDue)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, occurrences.ErrCursorGone
 		}
 		if err != nil {
 			return nil, err
 		}
-		where = append(where, "(o.due_date, o.id) > (?, ?)")
-		vals = append(vals, due, f.After)
 	}
-	vals = append(vals, f.Limit+1)
-	rows, err := tx.QueryContext(ctx, "SELECT "+columns+" FROM commitment_occurrences AS o WHERE "+strings.Join(where, " AND ")+
-		" ORDER BY o.due_date, o.id LIMIT ?", vals...)
+	query, vals := listQuery(f, afterDue)
+	rows, err := tx.QueryContext(ctx, query, vals...)
 	if err != nil {
 		return nil, err
 	}

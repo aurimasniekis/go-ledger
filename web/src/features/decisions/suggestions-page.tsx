@@ -9,6 +9,7 @@ import { decisionsKey } from './api'
 import { SuggestionCard, type Names } from './suggestion-card'
 import { AlertCard } from './alert-card'
 import type { Alert, Suggestion } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 type View = 'review' | 'decided' | 'alerts' | 'closed-alerts'
 const VIEWS: { view: View; label: string; empty: string }[] = [
@@ -63,6 +64,7 @@ export function SuggestionsPage() {
         A suggestion is a model's proposal for a category or labels. It is never an assignment: nothing changes until you accept it or give your own answer,
         and the provider and model behind it stay recorded. Alerts are Ledger's own notices; a model may add wording, which is labelled.
       </p>
+      <AfterTitle />
       <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
         {VIEWS.map((v) => (
           <Button key={v.view} variant={v.view === view ? 'default' : 'outline'} size="sm" className="h-auto min-h-8 whitespace-normal px-2 py-1" aria-pressed={v.view === view} onClick={() => { setView(v.view); setDone(null) }}>

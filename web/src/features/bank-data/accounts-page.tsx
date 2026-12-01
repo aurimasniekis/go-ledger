@@ -10,6 +10,7 @@ import { BALANCE_LABEL } from '@/features/banking/diagnosis'
 import { useBankAccounts } from './api'
 import { FreshnessBadge, freshnessNote } from './freshness'
 import type { BankAccountEntry } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /** The one sentence that keeps a balance from being read as spendable money. */
 export const NOT_SPENDABLE =
@@ -109,6 +110,7 @@ export function AccountsPage() {
     <section className="space-y-4">
       <h1 className="text-2xl font-semibold break-words">Accounts</h1>
       <p className="text-sm text-muted-foreground">{NOT_SPENDABLE}</p>
+      <AfterTitle />
       <p className="text-sm"><Link to="/transactions" className="underline underline-offset-4">All transactions</Link></p>
       <QueryState query={list} label="accounts">
         {(items) =>

@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
-import { ALL_GRANTS, installApi, ok, renderApp, signedIn } from '@/test/fake-api'
+import { findRail, ALL_GRANTS, installApi, ok, renderApp, signedIn } from '@/test/fake-api'
 import { assignments, def } from './fixtures'
 
 afterEach(() => {
@@ -44,18 +44,18 @@ describe('organise commitments page', () => {
     expect(within(panel).getByLabelText('Category for Old gym')).toBeInTheDocument()
   })
 
-  it('does not link the page from the primary navigation without commitments:read', async () => {
+  it('does not link the page from the rail without commitments:read', async () => {
     installApi({ ...signedIn(undefined, ['organisation:read']), 'GET /api/v1/occurrences/summary': { json: { month: '2026-11', as_of: '2026-11-21', items: [], totals: [], freshness: { computed_at: '2026-11-21T12:00:00Z', occurrences_changed_at: null, bank: { available: false, note: '' } } } } })
     renderApp('/account/security')
-    const primary = within(await screen.findByRole('navigation', { name: 'Primary' }))
-    expect(await primary.findByRole('link', { name: 'Organisation' })).toBeInTheDocument()
-    expect(primary.queryByRole('link', { name: 'Commitments' })).toBeNull()
+    const rail = within(await findRail())
+    expect(await rail.findByRole('link', { name: 'Organise' })).toBeInTheDocument()
+    expect(rail.queryByRole('link', { name: 'Commitments' })).toBeNull()
   })
 
-  it('is linked from the primary navigation for a role that can read commitments', async () => {
+  it('is linked from the rail for a role that can read commitments', async () => {
     installApi({ ...signedIn(undefined, ALL_GRANTS), 'GET /api/v1/commitments': page([]) })
     renderApp('/commitments')
     expect(await screen.findByText('No commitments yet')).toBeInTheDocument()
-    expect(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', { name: 'Commitments' })).toHaveAttribute('href', '/commitments')
+    expect(within(await findRail()).getByRole('link', { name: 'Commitments' })).toHaveAttribute('href', '/commitments')
   })
 })

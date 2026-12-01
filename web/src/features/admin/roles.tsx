@@ -4,6 +4,7 @@ import { api } from '@/lib/auth'
 import type { GrantVocabulary } from '@/lib/types'
 import { Mono } from '@/components/mono'
 import { QueryState } from '@/components/query-state'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /** The roles and the grant vocabulary. Roles are fixed by the server (ADR-0021), so this screen only explains them. */
 export function RolesPage() {
@@ -15,6 +16,7 @@ export function RolesPage() {
         A user has exactly one role. Roles are built in: administrators hold every grant, read-only users hold read on
         everything that is not administrative. API tokens can hold at most what their owner's role holds.
       </p>
+      <AfterTitle />
       <QueryState query={q} label="roles">
         {(v) => (
           <div className="space-y-6">

@@ -7,7 +7,7 @@
 // Usage (from the repository root, after `make build-full` and `cd web && pnpm exec playwright install chromium`):
 //   node site/scripts/screenshots.mjs [path to the ledger binary]      or: make docs-screenshots
 //
-// Output: <name>-light.webp and <name>-dark.webp for each desktop screen (1100 px wide at 2x, clipped to the content height), and month-mobile and sign-in-mobile in light and dark (390 px wide at 2x).
+// Output: <name>-hero-light.webp and -dark for the landscape crops (1440x900 at 2x, not clipped; from the top of the page, or from the frame element where a screen has one), <name>-light.webp and <name>-dark.webp for each desktop screen (1100 px wide at 2x, clipped to the content height), and month-mobile and sign-in-mobile in light and dark (390 px wide at 2x).
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -79,12 +79,16 @@ async function waitFor(url) {
 
 // Each screen names something only loaded data shows, so a skeleton or an error screen is never captured.
 // main: the locator that must be visible; wait: 'networkidle' lets the queries settle first.
+// The frame of the month crops starts at the Occurrences heading where the page is long enough to scroll there (the next month: paid, upcoming and carried-in overdue rows in view). The previous month is too short, so its frame shows the bottom of the totals card above the rows.
+const monthFrame = (p) => p.getByRole('heading', { name: 'Occurrences' })
 const screens = [
   { name: 'sign-in', path: '/sign-in', signedOut: true, ready: (p) => p.getByRole('button', { name: 'Sign in' }) },
   // The month and the outlook look at the next month: its occurrences are upcoming whatever day the script runs, and one is paid (see seed()).
   // clipTo: the capture ends above this element (a clean boundary for the phone image).
-  { name: 'month', path: '/month?month=' + d.nextMonth, ready: (p) => p.getByRole('main').getByText('Streaming service').first(), clipTo: (p) => p.getByRole('heading', { name: 'Occurrences' }), clipOnlyMobile: true },
-  { name: 'month-past', path: '/month?month=' + d.prevMonth, ready: (p) => p.getByRole('main').getByText('Rent').first() },
+  // frame: the landscape crop scrolls this element to 16 px below the top of the 1440x900 frame (the Occurrences heading, so the occurrence rows are in view). A page too short to scroll that far is scrolled to its end, so the crop shows its last 900 px; a page no taller than the frame is not scrolled and shows its top.
+  // mobileFrom/mobileThrough: the phone image runs from the top of one element to the bottom of another, rows included.
+  { name: 'month', path: '/month?month=' + d.nextMonth, ready: (p) => p.getByRole('main').getByText('Streaming service').first(), frame: monthFrame, mobileFrom: monthFrame, mobileThrough: (p) => p.getByTestId('carried-in').getByRole('listitem').first() },
+  { name: 'month-past', path: '/month?month=' + d.prevMonth, ready: (p) => p.getByRole('main').getByText('Rent').first(), frame: monthFrame },
   { name: 'outlook', path: '/outlook?through=' + d.nextMonth, ready: (p) => p.getByRole('main').getByTestId(/^account-/).first() },
   { name: 'matches', path: '/matches', ready: (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first() },
   { name: 'commitments', path: '/commitments', ready: (p) => p.getByRole('main').getByText('Rent').first() },
@@ -102,11 +106,17 @@ const screens = [
 ]
 const desktop = { width: 1100, height: 800 }
 const mobile = { width: 390, height: 844 }
+// The landscape crops (name-hero): one 1440x900 viewport, the same 16:10 on every gallery. Without a frame element it starts at the top of the page.
+const wide = { width: 1440, height: 900 }
+// These screens appear on the site only as the landscape crop (the full-page capture of each would be unused).
+const heroScreens = ['month', 'month-past', 'outlook', 'matches', 'commitments', 'transactions']
+// Of these, only the month and the previous month are also captured full page (the monthly-view guide and the link target of each crop).
+const heroOnly = heroScreens.filter((n) => !n.startsWith('month'))
 
 // Seeds the same data the accessibility checks use: connect the simulated bank, fetch its account, record two
 // commitments and run matching. The rent is confirmed automatically; the two identical hosting payments stay ambiguous.
 async function seed(page) {
-  await page.goto(base + '/')
+  await page.goto(base + '/month')
   await page.getByLabel('Username').fill(JOURNEY_USER)
   await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
   await page.getByRole('button', { name: 'Sign in' }).click()
@@ -180,14 +190,15 @@ function backdate(ids, createdAt) {
 
 async function optimise(png, file) {
   // Lossy WebP at this quality keeps UI text crisp and is roughly a tenth of the PNG size.
-  await sharp(png).webp({ quality: 80, effort: 6 }).toFile(file)
+  await sharp(png).webp({ quality: 72, effort: 6 }).toFile(file)
 }
 
 // Chromium's --single-process mode (PLAYWRIGHT_SINGLE_PROCESS=1, which the shared build host sets, see web/e2e/fixtures.ts)
 // dies when its first browser context closes, so every context gets a browser of its own.
 const launch = () => chromium.launch({ args: process.env.PLAYWRIGHT_SINGLE_PROCESS === '1' ? ['--single-process'] : [] })
 
-async function capture(theme, viewport, suffix, list) {
+// viewportOnly: one viewport-sized frame from the top of the page (the landscape 16:10 crops), not the clipped full page.
+async function capture(theme, viewport, suffix, list, viewportOnly = false) {
   const browser = await launch()
   // reducedMotion and a fixed locale and zone keep animations and date formatting identical between runs.
   const context = await browser.newContext({ viewport, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 2 })
@@ -196,7 +207,7 @@ async function capture(theme, viewport, suffix, list) {
   let signedIn = false
   for (const s of list) {
     if (!s.signedOut && !signedIn) {
-      await page.goto(base + '/')
+      await page.goto(base + '/month')
       await page.getByLabel('Username').fill(JOURNEY_USER)
       await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
       await page.getByRole('button', { name: 'Sign in' }).click()
@@ -217,9 +228,22 @@ async function capture(theme, viewport, suffix, list) {
     for (const v of audit.violations) violations.push(s.name + suffix + ' (' + theme + '): ' + v.id + ' (' + v.impact + '): ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | '))
     // Clip to the content: the page's last element, or the top of s.clipTo (phone image of the month), so no blank margin is published.
     let bottom = await page.evaluate(() => Math.max(...[...document.querySelectorAll('main > *, main')].map((e) => e.getBoundingClientRect().bottom)) + scrollY)
-    if (s.clipTo && (!s.clipOnlyMobile || viewport.width < 600)) bottom = (await s.clipTo(page).boundingBox()).y - 32
-    const height = Math.round(Math.min(Math.max(bottom + 24, 320), 1800))
-    const png = await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', fullPage: true, clip: { x: 0, y: 0, width: viewport.width, height } })
+    let top = 0
+    if (s.mobileThrough && viewport.width < 600) {
+      const from = await s.mobileFrom(page).boundingBox()
+      const through = await s.mobileThrough(page).boundingBox()
+      top = Math.max(0, Math.round(from.y - 16))
+      bottom = through.y + through.height
+    }
+    const height = Math.round(Math.min(Math.max(bottom + 24, 320), 2400)) - top
+    if (viewportOnly && s.frame) {
+      const y = (await s.frame(page).boundingBox()).y
+      await page.evaluate((y) => window.scrollTo(0, y - 16), y)
+      await page.waitForTimeout(150)
+    }
+    const png = viewportOnly
+      ? await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide' })
+      : await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide', fullPage: true, clip: { x: 0, y: top, width: viewport.width, height } })
     await optimise(png, join(out, s.name + suffix + '-' + theme + '.webp'))
     console.log('captured', s.name + suffix, theme)
   }
@@ -236,8 +260,9 @@ try {
   await seed(await (await seedBrowser.newContext({ viewport: desktop })).newPage())
   await seedBrowser.close().catch(() => {})
   for (const theme of ['light', 'dark']) {
-    await capture(theme, desktop, '', screens)
+    await capture(theme, desktop, '', screens.filter((s) => !heroOnly.includes(s.name)))
     await capture(theme, mobile, '-mobile', screens.filter((s) => s.name === 'month' || s.name === 'sign-in'))
+    await capture(theme, wide, '-hero', screens.filter((s) => heroScreens.includes(s.name)), true)
   }
   if (violations.length) throw new Error('axe violations on the captured screens:\n  ' + violations.join('\n  '))
   rmSync(final, { recursive: true, force: true })

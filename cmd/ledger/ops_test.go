@@ -33,7 +33,7 @@ func startOps(t *testing.T, args ...string) (main, mgmt net.Addr, errOut *syncBu
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(5 * time.Second):
+		case <-time.After(serveWait):
 			t.Error("server did not stop")
 		}
 	})
@@ -41,13 +41,13 @@ func startOps(t *testing.T, args ...string) (main, mgmt net.Addr, errOut *syncBu
 	case main = <-mainc:
 	case code := <-done:
 		t.Fatalf("exited %d: %s", code, errOut.String())
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("server did not start")
 	}
 	// The management listener opens after the API is built, which includes
 	// one Argon2id hash with the production parameters (the dummy hash, slow
 	// under -race): wait for it unless the arguments turn it off.
-	wait := 5 * time.Second
+	wait := serveWait
 	for _, a := range args {
 		if a == "--http.management_listen=" {
 			wait = 200 * time.Millisecond
@@ -152,7 +152,7 @@ func TestReadyzNamesDatabaseAndFailsWhenUnreachable(t *testing.T) {
 	case addr = <-addrc:
 	case code := <-done:
 		t.Fatalf("exited %d: %s", code, errOut.String())
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("server did not start")
 	}
 	if code, body := fetch(t, addr, "/readyz"); code != 200 || !strings.Contains(body, `"database":"ok"`) {

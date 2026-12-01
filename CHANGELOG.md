@@ -6,6 +6,35 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-01
+
+A redesigned web UI (direction B, Bento) with Home as the landing page, account purposes that decide what counts in the balance, cash flow, and container set-up documentation. Migrations 0040 to 0042 run on the first start; back up with `ledger backup` before upgrading.
+
+### Changed
+
+- **App shell** ([ADR-0091](docs/decisions/0091-bento-app-shell.md)): an icon rail on desktop, a tab bar with a More sheet on phones, a top bar beside the page title, and a bank-data freshness pill on every page that fails closed (it never claims fresh data it could not read).
+- Times read as relative instants ("under 1 minute ago"), and passed deadlines read in the past tense.
+- **Negative amounts use the real minus sign:** the web UI's money formatter writes U+2212 instead of the hyphen-minus, and screen readers still hear "minus". Display only; the API and stored amounts are unchanged.
+- **The outlook's balance counts by account purpose** ([ADR-0093](docs/decisions/0093-outlook-balance-by-purpose.md)): `currencies[].balance` and "balance minus still due" now count only accounts whose purpose counts toward the balance (by default `day_to_day` only; an account whose bank type is not read yet counts as day-to-day). Credit cards and loans are never counted, and turning their counting on is refused. An account whose bank reports no type, or a code that cannot be parsed, defaults to `day_to_day` and keeps counting (only a present code that is not mapped, such as `TRAN`, gives `other`, which is not counted); accounts stored before this fix as `other` with no type are repaired by migration 0042. Each account gains `provider_account_type` (null when the bank gave none). Each currency gains `by_purpose` totals (savings, emergency fund, owed and the rest, each with its account count, oldest bank date and stale count; owed keeps the bank's sign), each account its `purpose_source` and the reasons `purpose_not_counted` and `owed`, and `balances.counted_purposes` lists what is counted. Go client, MCP descriptions and the web outlook's wording follow.
+- Account purpose writes: a counting `PUT` of the default value without a version stores nothing, and a `DELETE` without `If-Match` of a purpose choice or counting setting that does not exist answers 404 instead of 428.
+
+### Added
+
+- **Account purpose** ([ADR-0089](docs/decisions/0089-account-purpose.md)): each bank account has a purpose (day-to-day, savings, emergency fund, credit card, loan, investment, other), defaulted from the bank's account type and changeable through `PUT /bank-accounts/{id}/purpose` (the web screen for changing it comes later); Home lists the accounts by purpose. The choice and the per-purpose counting setting are versioned (`If-Match`, 409 on conflict), and the counting setting needs `settings:write`. An unreadable bank type code is dropped and never fails an import.
+- **Home: Savings, Money in and Money out:** Home shows Balance (counted purposes only), Savings and Emergency fund, Owed on cards, and Money in and Money out against the same days of the previous month, with weekly bars per currency (and a screen-reader table of the same weeks). Each tile names what it leaves out: transfers between your own accounts, pending transactions, and comparison days before the bank history starts. All figures come from the server; the client adds nothing up.
+- **Containers:** the install guide, README and `docs/operations.md` show how to create the first user in a container before the first start, and the stop, one-shot, start recipe for later host commands (including Compose). The host commands' "another Ledger process is using this database" refusal now points to that recipe.
+- **Weekly cash-flow series:** each currency of `GET /api/v1/cash-flow` gains `weekly` and `previous_weekly`, the period and compare_to split into Monday-start weeks (cut at the span's ends) with exact money in, money out and count, counted by the same rules as the totals so per currency the weeks add up to them ([ADR-0094](docs/decisions/0094-weekly-cash-flow-series.md)). Go client types follow.
+- `GET /api/v1/attention` (and the MCP tool `get_attention`): exact counts of matches awaiting a decision, matches resting on a changed bank transaction, pending suggestions, open alerts, connections needing action, unmatched outgoing transactions and overdue per currency, each only for the grants the caller holds ([ADR-0087](docs/decisions/0087-attention-counts.md)).
+- **Web UI design foundation (direction B, Bento):** new light and dark tokens, Inter Variable (self-hosted, latin and latin-ext) with tabular figures, larger radii and a card shadow, and shared primitives (page header, cards, stat tiles, money, chips for status, corrections, suggestions and the two freshness clocks, relative time, progress split, sparkline and bars, caveat, key caps, skeleton, toast with Undo and Retry) shown on `/design`, now for signed-in users only ([ADR-0090](docs/decisions/0090-bento-design-foundation.md)). Screens pick up the colours and font; their redesign follows.
+- **Home at `/`:** the landing page is now Home instead of a redirect to the monthly view: what needs attention (from `GET /attention`), the bank balance per currency as each bank reported it with its caveat and both freshness clocks, this month's paid, upcoming and overdue commitments with the overdue and next-due rows, an outlook summary and the latest bank transactions. Each part loads, fails and is shown by grant on its own; a payment can be recorded from a row in a side sheet, with Undo ([ADR-0092](docs/decisions/0092-home-at-root.md)). The monthly view stays at `/month`.
+- `needs_review` filter on `GET /payment-matches` and `direction` filter on `GET /transactions`; the Go client has `GetAttention` and the matching filter fields.
+- `GET /me` also returns the owner's `username` and `display_name` (null when none is set; for an API token, its owner's) and a `reporting` object with the effective reporting `timezone`, the reporting `currency` (null when none is set) and `today` in that zone. Every authenticated principal can read them.
+- **Cash flow:** `GET /cash-flow` gives money in and money out of a month per currency from booked transactions, compared with the same days of the previous month, with coverage (stale accounts, history that starts late) and the transactions it leaves out. Transfers between your own accounts are not recognised automatically, because the banks' counterparty account numbers are not imported: mark them with `PUT /transactions/{id}/transfer-mark` and possible transfers are listed for you to check. Go client methods and MCP tools for both ([ADR-0088](docs/decisions/0088-cash-flow-and-transfer-marks.md)).
+
+### Fixed
+
+- Merchant, rule, decision-settings, monthly and commitments screens no longer scroll sideways at 320 px with 200% text, including with wider system fonts; form hints break long tokens ([ADR-0085](docs/decisions/0085-layout-under-wider-fonts.md)).
+
 ## [0.1.0] - 2026-11-29
 
 First release: the initial build. Design decisions are in [docs/decisions](docs/decisions/README.md); what was and was not verified is in [docs/verification-report.md](docs/verification-report.md). The Terraform provider is released from its own repository.
@@ -46,5 +75,6 @@ First release: the initial build. Design decisions are in [docs/decisions](docs/
 
 Not verified for this release: live Enable Banking, live decision providers, a real identity provider, a manual accessibility pass, real container-registry publication, and a deployment behind real proxies. Verification was offline, with fixtures, test doubles and an end-to-end suite against the real binary and a simulated bank. See [docs/verification-report.md](docs/verification-report.md) §3–4 for the full list of what was not verified (including load, soak and large-database behaviour, real devices beyond Chromium, backup and restore on network file systems, and release signing).
 
-[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/aurimasniekis/go-ledger/releases/tag/v0.1.0

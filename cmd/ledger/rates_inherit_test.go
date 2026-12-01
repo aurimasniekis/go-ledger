@@ -31,7 +31,7 @@ func TestRatesWriteKeepsRunStateWhileTheEndpointIsUnchanged(t *testing.T) {
 		t.Fatalf("enable: %d %s", code, raw)
 	}
 	// The new job's first (scheduled) run succeeds, then a manual one.
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(serveWait)
 	for status()["last_success_at"] == nil {
 		if time.Now().After(deadline) {
 			t.Fatalf("no scheduled run: %v", status())

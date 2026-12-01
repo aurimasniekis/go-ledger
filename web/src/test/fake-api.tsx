@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react'
+import { render, waitFor } from '@testing-library/react'
 import type { QueryClient } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { vi } from 'vitest'
@@ -46,6 +46,21 @@ export function installApi(routes: Record<string, Handler>) {
   return calls
 }
 
+/**
+ * The desktop rail (the shell's "Main" navigation from lg up). jsdom applies no CSS, so the phone tab bar, also named
+ * "Main", is in the tree too: tests that mean the rail take it by its data-shell mark.
+ */
+export function findRail(): Promise<HTMLElement> {
+  return waitFor(
+    () => {
+      const el = document.querySelector<HTMLElement>('[data-shell="rail"]')
+      if (!el) throw new Error('the rail is not shown')
+      return el
+    },
+    { timeout: 5000 },
+  )
+}
+
 export function renderApp(path: string, client?: QueryClient) {
   return render(<App history={createMemoryHistory({ initialEntries: [path] })} client={client} />)
 }
@@ -78,6 +93,9 @@ export const admin = (grants = ALL_GRANTS): Principal => ({
   token_id: null,
   role: 'administrator',
   grants,
+  username: 'alice',
+  display_name: null,
+  reporting: { timezone: 'UTC', currency: null, today: '2026-11-30' },
 })
 export const vocab: GrantVocabulary = {
   resources: [

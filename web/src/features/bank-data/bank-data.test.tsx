@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
-import { fail, installApi, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
+import { findRail, fail, installApi, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
 import { ACC1, ACC2, account, snapshot, tx } from './fixtures'
 import type { BankAccountEntry, BankTransaction } from './types'
 
@@ -109,7 +109,7 @@ describe('transactions', () => {
     const rows = within(table).getAllByRole('row')
     expect(rows).toHaveLength(4)
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Date', 'Bank text', 'Account', 'Amount', 'Status', 'Matching', 'Merchant'])
-    expect(rows[1]).toHaveTextContent(/-1 250\.50 EUR/)
+    expect(rows[1]).toHaveTextContent(/−1 250\.50 EUR/)
     expect(rows[1]).toHaveTextContent('Booked')
     expect(rows[1]).toHaveTextContent('Main account')
     expect(rows[2]).toHaveTextContent('Pending')
@@ -128,7 +128,7 @@ describe('transactions', () => {
     expect(row).toHaveTextContent('Hidden: needs banking:read')
     expect(row).toHaveTextContent('Hidden: needs commitments:read')
     expect(row).not.toHaveTextContent('RENT NOVEMBER')
-    expect(row).toHaveTextContent(/-1 250\.50/) // amounts are bank facts and stay visible
+    expect(row).toHaveTextContent(/−1 250\.50/) // amounts are bank facts and stay visible
     expect(screen.queryByLabelText('Match state')).toBeNull()
     expect(list()[0]!.query.has('match_state')).toBe(false)
     expect(screen.queryByRole('button', { name: /Merchant of/ })).toBeNull() // merchants:read is not held
@@ -215,7 +215,7 @@ describe('transaction detail', () => {
     })
     await screen.findByRole('heading', { level: 1, name: 'Transaction of 2026-11-18' }, T)
     const fact = screen.getByRole('region', { name: 'What the bank reported' })
-    expect(fact).toHaveTextContent(/-1 250\.50 EUR/)
+    expect(fact).toHaveTextContent(/−1 250\.50 EUR/)
     expect(fact).toHaveTextContent(/1 400\.00 USD/)
     const prov = screen.getByRole('region', { name: 'Where it came from' })
     expect(prov).toHaveTextContent('enable_banking')
@@ -241,15 +241,18 @@ describe('transaction detail', () => {
 })
 
 describe('navigation', () => {
-  it('offers Accounts in the primary navigation with connections:read, and Transactions from it', async () => {
+  it('offers Accounts and Transactions in the rail with connections:read, and Transactions from Accounts', async () => {
     start('/accounts')
-    expect(await screen.findByRole('link', { name: 'Accounts' }, T)).toHaveAttribute('href', '/accounts')
+    const rail = await findRail()
+    expect(await within(rail).findByRole('link', { name: 'Accounts' }, T)).toHaveAttribute('href', '/accounts')
+    expect(within(rail).getByRole('link', { name: 'Transactions' })).toHaveAttribute('href', '/transactions')
     expect(await screen.findByRole('link', { name: 'All transactions' })).toHaveAttribute('href', '/transactions')
   })
 
-  it('keeps Accounts the current primary link on the transactions screens', async () => {
+  it('makes Transactions the current rail item on the transactions screens (spec v2 1.1)', async () => {
     start('/transactions', { 'GET /api/v1/transactions': txRoute([tx('t1')]) })
-    const primary = await screen.findByRole('navigation', { name: 'Primary' }, T)
-    expect(await within(primary).findByRole('link', { name: 'Accounts' }, T)).toHaveAttribute('aria-current', 'page')
+    const rail = await findRail()
+    expect(await within(rail).findByRole('link', { name: 'Transactions' }, T)).toHaveAttribute('aria-current', 'page')
+    expect(within(rail).getByRole('link', { name: 'Accounts' })).not.toHaveAttribute('aria-current')
   })
 })

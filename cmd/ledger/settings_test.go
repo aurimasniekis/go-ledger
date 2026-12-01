@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	domsettings "github.com/aurimasniekis/go-ledger/internal/domain/settings"
@@ -92,7 +91,7 @@ func TestServeAppliesStoredSettings(t *testing.T) {
 		}
 	})
 	logs := &syncBuffer{}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), serveWait)
 	defer cancel()
 	env := map[string]string{"LEDGER_KEK_VALUE": cmdSentinel, "LEDGER_DATABASE_PATH": dbPath}
 	code := runServe(ctx, []string{"--http.listen=127.0.0.1:0", "--http.management_listen="}, logs, serveEnv{

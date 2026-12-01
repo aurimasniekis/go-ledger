@@ -101,7 +101,11 @@ func TestToolArgumentMappingHasNoCollisions(t *testing.T) {
 		}
 		// A top-level "version" that is not the If-Match argument stays in the body.
 		if _, ok := props["version"]; ok && tl.IfMatchArg != "version" {
-			r, err := buildRequest(tl, map[string]any{"id": "01JD3Y4C8V9M2Q7W5R6T0XZBNT", "version": float64(1)})
+			args := map[string]any{"id": "01JD3Y4C8V9M2Q7W5R6T0XZBNT", "version": float64(1)}
+			if strings.Contains(tl.Path, "{purpose}") {
+				args = map[string]any{"purpose": "savings", "version": float64(1)}
+			}
+			r, err := buildRequest(tl, args)
 			if err != nil || r.IfMatch != "" {
 				t.Errorf("%s: version must not become If-Match unless declared: %+v %v", tl.Name, r, err)
 			}
@@ -148,8 +152,11 @@ func TestSchemasRejectBadArguments(t *testing.T) {
 		{"list_commitments", `{"limit":201}`, false},
 		{"list_commitments", `{"extra":1}`, false},
 		{"list_commitments", "[1]", false},
-		{"list_occurrences", "{}", false},
-		{"list_occurrences", `{"month":"2026-13"}`, false},
+		// month or a due-date range: the schema cannot say "one of" at the top
+		// level (providers refuse it), so the API refuses neither/both with a 400.
+		{"list_occurrences", "{}", true},
+		{"list_occurrences", `{"due_date[gte]":"2026-11-20","due_date[lte]":"2026-12-19"}`, true}, {"list_occurrences", `{"month":"2026-13"}`, false},
+		{"list_occurrences", `{"due_date[gte]":"20261120","due_date[lte]":"2026-12-19"}`, false},
 		{"list_occurrences", `{"month":"2026-11"}`, true},
 		{"get_commitment", `{"id":"nope"}`, false},
 		{"get_commitment", `{"id":"` + id + `"}`, true},

@@ -322,7 +322,7 @@ exists for the API (version 1 until first written), follows the rules above (mer
 
 ### The decision settings screens (L7b)
 
-`/settings/decisions` (Account menu, Administration: "Decision settings"; `integrations:read`, writes need `integrations:write`) is the web
+`/settings/decisions` (Settings in the navigation, then "Decision settings" on the Settings screen; `integrations:read`, writes need `integrations:write`) is the web
 front end of the objects above and of `/api/v1/decision-consents`; it adds no API of its own.
 
 - **Providers.** Per provider: whether a key exists, where it comes from and when it was written (never the key; the field is
@@ -429,7 +429,7 @@ The environment is still the break-glass path for any single setting: a key set 
 
 ## The settings screens (web UI)
 
-Administrators with `settings:read` or `integrations:read` see **Settings** under Administration (`/admin/settings`). It lists the
+Administrators with `settings:read` or `integrations:read` see **Settings** at the foot of the navigation rail (on phones: More, Settings; `/admin/settings`). It lists the
 groups the caller can read, then one screen per group (`/admin/settings/{group}`) for `reporting`, `banking`, `rates`,
 `merchant_enrichment`, `pulse`, `mcp` and `logging`, and a read-only `/admin/settings/deployment` view. The authentication, single
 sign-on and alert groups are not part of these screens.

@@ -1,7 +1,7 @@
 import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fail, installApi, ok, renderApp, signedIn, type Handler, type Reply } from '@/test/fake-api'
+import { findRail, fail, installApi, ok, renderApp, signedIn, type Handler, type Reply } from '@/test/fake-api'
 import type { CachedRate, RatesStatus } from './types'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -98,19 +98,20 @@ describe('rates page', () => {
     expect(calls.some((c) => c.path.startsWith('/api/v1/rates'))).toBe(false)
   })
 
-  it('offers the page in the account menu only with rates:read', async () => {
+  it('offers the page under Settings only with rates:read', async () => {
     installApi({ ...signedIn(undefined, ['commitments:read']), 'GET /api/v1/rates/status': ok(status()), 'GET /api/v1/rates': ok({ items: [], next_cursor: null }) })
     renderApp('/month')
-    await screen.findByRole('link', { name: 'Outlook' })
-    await userEvent.click(screen.getByRole('button', { name: 'Account' }))
+    const rail = await findRail()
+    await within(rail).findByRole('link', { name: 'Outlook' })
+    expect(within(rail).queryByRole('link', { name: 'Settings' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
     expect(screen.queryByRole('link', { name: 'Exchange rates' })).toBeNull()
   })
 
-  it('links to the page from the account menu with rates:read', async () => {
-    installApi({ ...signedIn(), 'GET /api/v1/rates/status': ok(status()), 'GET /api/v1/rates': ok({ items: [rate()], next_cursor: null }) })
+  it('leads to the page when rates:read is the only Settings page the grants allow, and lists it among them otherwise', async () => {
+    installApi({ ...signedIn(undefined, ['commitments:read', 'rates:read']), 'GET /api/v1/rates/status': ok(status()), 'GET /api/v1/rates': ok({ items: [rate()], next_cursor: null }) })
     renderApp('/month')
-    await userEvent.click(await screen.findByRole('button', { name: 'Account' }))
-    await userEvent.click(screen.getByRole('link', { name: 'Exchange rates' }))
+    await userEvent.click(await within(await findRail()).findByRole('link', { name: 'Settings' }))
     expect(await screen.findByRole('heading', { name: 'Exchange rates' })).toBeInTheDocument()
   })
 

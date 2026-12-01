@@ -2,11 +2,21 @@
 
 The monthly view is the main screen: a month of your commitments, each occurrence as **paid**, **upcoming**, **due today**, **partly paid**, **overdue** or **deferred**.
 
-<Shot name="month" alt="The monthly view for next month: one occurrence marked Paid by a manual payment, two marked Upcoming and a carried-in occurrence marked Overdue with a plan, with totals per currency" caption="Next month with synthetic data: a domain renewal recorded as paid by hand, two upcoming occurrences, and, under Carried in from earlier months, a hosting payment that is still overdue and planned for this month. Totals are per currency and state that they are not a forecast." />
+## The month at a glance
 
-A past month, where one rent payment was matched to an imported bank payment and confirmed automatically:
+The first frame starts at the Occurrences heading, so the rows are in view; the totals sit above it and are not in the frame. The previous month's page is too short to scroll that far, so its frame also shows the bottom of the totals card. Select an image to open the whole page, including the freshness notice and the totals per currency, which say they are not a forecast.
 
-<Shot name="month-past" alt="The monthly view for the previous month: the rent occurrence marked Paid with a bank match, an Overdue Server hosting occurrence with a deferral plan, and an Overdue insurance premium" caption="The previous month: the rent was matched to a bank payment, the hosting is overdue with a plan for a later date (still owed from its original due date), and the insurance premium is plainly overdue. The note under the hosting row says a bank suggestion is waiting for review before a payment is recorded by hand. An occurrence that fell due before its commitment was recorded would show as Not recorded instead." />
+<Shot name="month-hero" full="month" alt="The monthly view for next month, from the occurrences down: a domain renewal marked Paid (a manual payment), two payments marked Upcoming, and under Carried in from earlier months an overdue hosting payment with a planned date" caption="Next month, with invented data (select for the full page)" />
+
+From the top: a domain renewal recorded as paid by hand, two upcoming payments with **Plan a later date** and **Record payment**, and below them, under "Carried in from earlier months", a hosting payment that is still overdue. It is carried in because its plan falls in this month, and its original due date and the plan are both shown.
+
+## A past month
+
+<Shot name="month-past-hero" full="month-past" alt="The previous month: the rent marked Paid with a bank match, an overdue hosting payment with a planned later date, and an overdue insurance premium, below the overdue and deferred totals" caption="The previous month: paid, overdue, deferred (select for the full page)" />
+
+The rent was matched to an imported bank payment and confirmed automatically (marked Paid, with a Bank match). The hosting is overdue with a plan for a later date, and is still owed from its original due date. The insurance premium is plainly overdue. The note under the hosting row says a bank suggestion is waiting for review before a payment is recorded by hand. An occurrence that fell due before its commitment was recorded shows as Not recorded instead.
+
+## Reading the view
 
 - **Every status has an icon and a text label**, never colour alone.
 - **Totals stay in one currency.** Where a total spans currencies, Ledger converts only with an explicit policy and shows the rate, its date and its age on the converted figure. A currency without an acceptable rate is excluded and listed, never silently mixed in.
@@ -14,9 +24,11 @@ A past month, where one rent payment was matched to an imported bank payment and
 - **Overdue means past the original due date, among recorded commitments.** Only a confirmed match or a recorded manual payment counts as paid. A payment Ledger has not seen yet, such as a stale import or a pending transaction, is not counted as paid; the freshness notice says how old the bank data is.
 - **Not recorded.** An occurrence that fell due before its commitment was created is shown as "not recorded" and is left out of the totals and the outlook.
 
+## On a phone
+
 Use the month controls to move between months. The same view fits a phone:
 
-<Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone" :width="390" />
+<Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone: a paid domain renewal, two upcoming payments and the overdue hosting payment carried in" :width="390" />
 
 ## Correcting an occurrence
 

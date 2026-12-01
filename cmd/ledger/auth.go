@@ -32,6 +32,7 @@ import (
 	alertstore "github.com/aurimasniekis/go-ledger/internal/store/alerts"
 	authstore "github.com/aurimasniekis/go-ledger/internal/store/auth"
 	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
+	cashflowstore "github.com/aurimasniekis/go-ledger/internal/store/cashflow"
 	commitmentstore "github.com/aurimasniekis/go-ledger/internal/store/commitments"
 	decstore "github.com/aurimasniekis/go-ledger/internal/store/decisions"
 	deferralstore "github.com/aurimasniekis/go-ledger/internal/store/deferrals"
@@ -68,11 +69,13 @@ func authConfig(c config.Auth) auth.Config {
 
 // apiParts are the stores and services behind the Management API.
 type apiParts struct {
-	users        *userstore.Store
-	commitments  *commitmentstore.Store
-	payments     *paymentstore.Store
-	matches      *matchstore.Store
-	merchants    *merchantstore.Store
+	users       *userstore.Store
+	commitments *commitmentstore.Store
+	payments    *paymentstore.Store
+	matches     *matchstore.Store
+	merchants   *merchantstore.Store
+	// cashFlow keeps transfer marks and reads the cash flow's facts (B6a).
+	cashFlow     *cashflowstore.Store
 	organisation *organisationstore.Store
 	// rules are the optional matching rules (X2b, ADR-0072).
 	rules *rulestore.Store
@@ -154,7 +157,7 @@ func buildAPI(db *store.DB, al auditLog, c config.Auth, kek string, hasher auth.
 	sugg.UseCategoryResetter(org)
 	sugg.UseAssigner(org)
 	return apiParts{consents: decisions.NewConsentService(sugg), suggestions: sugg, suggestionTasks: decisiontasks.New(nil, sugg, org), alerts: alertstore.New(db, al, now, nil), users: us, commitments: commitmentstore.New(db, al, now, nil), payments: paymentstore.New(db, al, now, nil),
-		matches: matchstore.New(db, al, now, nil), merchants: merchantstore.New(db, al, now), organisation: org, rules: rulestore.New(db, al, now, nil), deferrals: deferralstore.New(db, al, now, nil), auth: svc, db: db,
+		matches: matchstore.New(db, al, now, nil), merchants: merchantstore.New(db, al, now), cashFlow: cashflowstore.New(db, al, now), organisation: org, rules: rulestore.New(db, al, now, nil), deferrals: deferralstore.New(db, al, now, nil), auth: svc, db: db,
 		tokens: tokens.NewService(tokenstore.New(db, al), us, tokens.Options{Now: now})}, nil
 }
 
@@ -247,7 +250,7 @@ func runAuth(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	lock, err := store.LockInstance(cfg.Database.Path)
 	if err != nil {
-		say(stderr, "ledger auth: "+err.Error()+"; stop it first")
+		say(stderr, "ledger auth: "+err.Error()+stopItFirst)
 		return 1
 	}
 	defer func() { _ = lock.Close() }()
@@ -323,7 +326,7 @@ func runReset2FA(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	lock, err := store.LockInstance(cfg.Database.Path)
 	if err != nil {
-		say(stderr, "ledger auth: "+err.Error()+"; stop it first")
+		say(stderr, "ledger auth: "+err.Error()+stopItFirst)
 		return 1
 	}
 	defer func() { _ = lock.Close() }()

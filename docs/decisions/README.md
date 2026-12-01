@@ -88,5 +88,13 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0084: Configuration JSON Schema](0084-configuration-json-schema.md)
 - [ADR-0085: Layout holds under wider system fonts](0085-layout-under-wider-fonts.md)
 - [ADR-0086: Documentation site on GitHub Pages](0086-documentation-site.md)
+- [ADR-0087: Attention counts and review filters](0087-attention-counts.md)
+- [ADR-0088: Cash flow per currency and own-transfer marks](0088-cash-flow-and-transfer-marks.md)
+- [ADR-0089: Account purpose: the bank's code, and the person's choice](0089-account-purpose.md)
+- [ADR-0090: Bento design foundation](0090-bento-design-foundation.md)
+- [ADR-0091: Bento app shell (rail, tab bar, More sheet, top bar)](0091-bento-app-shell.md)
+- [ADR-0092: Home at "/"](0092-home-at-root.md)
+- [ADR-0093: The outlook's balance counts by account purpose](0093-outlook-balance-by-purpose.md)
+- [ADR-0094: Weekly series in the cash flow](0094-weekly-cash-flow-series.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

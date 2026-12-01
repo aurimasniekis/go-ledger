@@ -198,7 +198,7 @@ func withProps(props, extra map[string]any) map[string]any {
 }
 
 func registry() []Tool {
-	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), bankDataTools(), rateTools(), merchantTools(), merchantWriteTools(), organisationTools(), decisionTools(), settingsTools())
+	return slices.Concat(coreTools(), matchTools(), deferralTools(), bankTools(), bankDataTools(), bankDataWriteTools(), cashFlowTools(), rateTools(), merchantTools(), merchantWriteTools(), organisationTools(), decisionTools(), settingsTools())
 }
 
 func commitmentProps() map[string]any {
@@ -267,25 +267,33 @@ func coreTools() []Tool {
 			Schema:      object(map[string]any{"id": idArg("commitment")}, "id"),
 		},
 		{
-			Name: "list_occurrences", Title: "List occurrences of a month", Method: "GET", Path: "/occurrences",
+			Name: "list_occurrences", Title: "List occurrences of a month or due-date range", Method: "GET", Path: "/occurrences",
 			Grant: grantCommitmentsRead, Kind: KindRead,
-			Description: "List the dated occurrences of recurring commitments in one reporting month, each with its derived payment state (paid, upcoming, overdue ...). Payment state comes from recorded manual payments and confirmed matches, not from a guess. Cancelled occurrences are left out unless asked for. Months more than 60 months ahead are refused.",
+			Description: "List the dated occurrences of recurring commitments in one reporting month, or due between due_date[gte] and due_date[lte] (give the month or the range, not both; the range spans at most 366 days), each with its commitment's name, its derived payment state (paid, upcoming, overdue ...) and its active deferral plan. Payment state comes from recorded manual payments and confirmed matches, not from a guess. Cancelled occurrences are left out unless asked for. Months more than 60 months ahead are refused.",
 			Schema: object(organisedFilterArgs(pagingArgs(map[string]any{
-				"month":             monthArg("The reporting month, such as 2026-11."),
+				"month":             monthArg("The reporting month, such as 2026-11. Required unless due_date[gte] and due_date[lte] are given."),
+				"due_date[gte]":     map[string]any{"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "First due date of a range (YYYY-MM-DD, inclusive); needs due_date[lte]; not with month."},
+				"due_date[lte]":     map[string]any{"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Last due date of a range (YYYY-MM-DD, inclusive); needs due_date[gte]; not with month."},
 				"commitment_id":     map[string]any{"type": "array", "items": idArg("commitment"), "description": "Only occurrences of these commitments."},
 				"include_cancelled": map[string]any{"type": "boolean", "description": "Include cancelled occurrences (default false)."},
-			}), "occurrences of commitments"), "month"),
+			}), "occurrences of commitments")),
 		},
 		{
 			Name: "get_month_summary", Title: "Get the monthly view", Method: "GET", Path: "/occurrences/summary",
 			Grant: grantCommitmentsRead, Kind: KindRead,
 			Description: "The monthly view: every occurrence of the month with its payment state, and exact totals per currency (due, paid, outstanding, overdue, overpaid, and the planned figures with unpaid deferral fees under their own currency). Each row's deferral carries missed and missed_reason (plan date passed: principal still owed, or a fee still planned). Currencies are never added together. It describes recorded commitments and recorded payments only; it is not a statement of money that is safe to spend. The freshness member says how current it is. With category_id or label_id the month is restricted to the matching commitments: the filter member says so, and the items and the totals then cover only those commitments, not the whole month.",
-			Schema:      object(organisedFilterArgs(map[string]any{"month": monthArg("The reporting month, such as 2026-11.")}, "occurrences of commitments"), "month"),
+			Schema:      object(organisedFilterArgs(map[string]any{"month": monthArg("The reporting month, such as 2026-11. Defaults to the current reporting month; the result's month says which.")}, "occurrences of commitments")),
+		},
+		{
+			Name: "get_attention", Title: "Get the counts of what needs attention", Method: "GET", Path: "/attention",
+			AnyGrants: []authz.Grant{grantCommitmentsRead, grantDecisionsRead, grantConnectionsRead}, Kind: KindRead,
+			Description: "Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested) and open matches whose bank transaction can no longer back them (matches.needs_review), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.",
+			Schema:      object(map[string]any{}),
 		},
 		{
 			Name: "get_outlook", Title: "Get the outlook against recorded commitments", Method: "GET", Path: "/outlook",
 			Grant: grantCommitmentsRead, Kind: KindRead,
-			Description: "Compare bank balances with the commitments Ledger has recorded as still due, per currency (never summed across currencies), with an optional secondary total converted into one reporting currency only where an acceptable rate exists (excluded currencies are listed with the reason). It is an outlook against recorded commitments: not a forecast and never a statement of money that is safe to spend. Balances and each account's data freshness need the connections:read grant too; without it only commitments are compared. With bucket the outlook is a slice: only the commitments and accounts in that bucket are counted, the slice member says so, and a balance is still the whole balance of an account in the bucket because a bucket allocates no money. Slicing needs the organisation:read grant too.",
+			Description: "Compare bank balances with the commitments Ledger has recorded as still due, per currency (never summed across currencies), with an optional secondary total converted into one reporting currency only where an acceptable rate exists (excluded currencies are listed with the reason). It is an outlook against recorded commitments: not a forecast and never a statement of money that is safe to spend. Balances and each account's data freshness need the connections:read grant too; without it only commitments are compared. A currency's balance counts only accounts whose purpose counts toward it (balances.counted_purposes; day_to_day by default); every usable balance is also grouped by purpose in by_purpose, where credit_card and loan are owed, keep the bank's sign and are never in the balance, and each account says whether it counted and why not (an account whose bank gave no type, provider_account_type null, is day_to_day). With bucket the outlook is a slice: only the commitments and accounts in that bucket are counted, the slice member says so, and a balance is still the whole balance of an account in the bucket because a bucket allocates no money. Slicing needs the organisation:read grant too.",
 			Schema: object(map[string]any{
 				"through":  monthArg("The last month whose commitments count (default the current month; at most 60 months ahead)."),
 				"currency": map[string]any{"type": "string", "pattern": "^[A-Z]{3}$", "description": "Reporting currency of the converted aggregate (ISO 4217); default is the configured reporting currency."},
@@ -348,6 +356,7 @@ func matchTools() []Tool {
 				"origin":         map[string]any{"type": "array", "items": enum("", matches.Origins()), "description": "Only these origins."},
 				"occurrence_id":  map[string]any{"type": "array", "items": idArg("occurrence"), "description": "Only matches of these occurrences."},
 				"transaction_id": map[string]any{"type": "array", "items": idArg("bank transaction"), "description": "Only matches of these bank transactions."},
+				"needs_review":   map[string]any{"type": "boolean", "description": "true lists open (suggested or confirmed) matches whose bank transaction can no longer back them (no longer reported, superseded, or neither booked nor pending); false lists the others. A fresh suggestion is not one of them."},
 				"order":          map[string]any{"type": "string", "enum": []any{"id", string(matches.OrderUpdatedAsc), string(matches.OrderUpdatedDesc)}, "description": "id (default): creation order, oldest first. -updated_at: most recently decided or changed first (newest closed first for rejected and reversed). updated_at: least recent first. A cursor is valid only with the same order."},
 			}), "matches whose bank transaction is")),
 		},

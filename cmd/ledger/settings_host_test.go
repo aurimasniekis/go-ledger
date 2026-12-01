@@ -171,7 +171,7 @@ func TestInvalidStoredSettingsRecoverWithTheHostCommand(t *testing.T) {
 		case <-started:
 			cancel()
 			return <-done, logs.String()
-		case <-time.After(10 * time.Second):
+		case <-time.After(serveWait):
 			t.Fatal("serve neither started nor stopped")
 			return 0, ""
 		}

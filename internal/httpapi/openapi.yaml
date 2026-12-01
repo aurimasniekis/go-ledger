@@ -147,7 +147,7 @@ paths:
       operationId: getMe
       x-ledger-access: authenticated
       summary: Who the request acts as
-      description: The principal of the request and its effective grants, as evaluated for this request.
+      description: "The principal of the request, as evaluated for this request: its identity (the user, or for an API token its owner's username and display name), its role and effective grants, and the reporting context (the effective time zone, the reporting currency and today's date in that zone)."
       tags: [access]
       responses:
         "200":
@@ -1542,8 +1542,22 @@ paths:
     get:
       operationId: listOccurrences
       x-ledger-access: commitments:read
-      summary: List the occurrences of a reporting month
+      summary: List the occurrences of a reporting month or a due-date range
       description: |
+        Select by month, or by due date with due_date[gte] and due_date[lte]
+        (both required together, inclusive ISO dates; the range covers at most
+        366 days, both ends included; and due_date[lte] within 60 months
+        after the current month).
+        Exactly one of the two forms is allowed, otherwise 400. A range
+        read materialises every commitment through the month of
+        due_date[lte], like a month read, and lets a client list what is due
+        across a month boundary in one call. Order and paging are the same
+        (due date, then ID); a cursor is valid only with the same filters.
+        Each item carries its commitment's name and its active deferral
+        plan, as the monthly view's items do. commitment_name is "" for a
+        cancelled occurrence (include_cancelled) whose commitment was
+        deleted, since the name is not stored with the occurrence.
+
         The dated occurrences of every commitment in one month of the
         reporting time zone (decision D5), generated from the definitions
         (ADR-0027): a day past the end of a month falls on its last day, an
@@ -1563,10 +1577,19 @@ paths:
         - $ref: "#/components/parameters/LabelFilter"
         - name: month
           in: query
-          required: true
-          description: The reporting month, given once.
+          description: The reporting month, given once. Required unless a due-date range is given; not allowed with one.
           schema:
             $ref: "#/components/schemas/YearMonth"
+        - name: due_date[gte]
+          in: query
+          description: First due date of a range (inclusive). Needs due_date[lte]; not allowed with month.
+          schema:
+            $ref: "#/components/schemas/Date"
+        - name: due_date[lte]
+          in: query
+          description: Last due date of a range (inclusive). Needs due_date[gte]; not allowed with month.
+          schema:
+            $ref: "#/components/schemas/Date"
         - name: commitment_id
           in: query
           description: Only occurrences of these commitments (repeat for any of several).
@@ -1594,7 +1617,19 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/Occurrence"
+                      allOf:
+                        - $ref: "#/components/schemas/Occurrence"
+                        - type: object
+                          required: [commitment_name, deferral]
+                          properties:
+                            commitment_name:
+                              type: string
+                              description: The name of the commitment the occurrence belongs to; "" for a cancelled occurrence whose commitment was deleted.
+                            deferral:
+                              description: The occurrence's active deferral plan (ADR-0050); null when none. It never changes the payment state.
+                              oneOf:
+                                - $ref: "#/components/schemas/DeferralPlan"
+                                - type: "null"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -1635,8 +1670,7 @@ paths:
         - $ref: "#/components/parameters/LabelFilter"
         - name: month
           in: query
-          required: true
-          description: The reporting month, given once.
+          description: The reporting month, given once. Defaults to the current reporting month; the response's month says which one was returned.
           schema:
             $ref: "#/components/schemas/YearMonth"
       responses:
@@ -1670,6 +1704,64 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Occurrence"
+        default:
+          $ref: "#/components/responses/Error"
+  /cash-flow:
+    get:
+      operationId: getCashFlow
+      x-ledger-access: connections:read
+      summary: Get money in and money out per currency for a month
+      description: |
+        Money in and money out of one month, per currency, from the booked bank
+        transactions as imported (ADR-0088). It is a record of booked
+        transactions, never a statement of money that is safe to spend (see
+        notice, which every presentation should show).
+
+        Each transaction counts in the month of the date that places it (the
+        booking date, else the value date, else the transaction date: the
+        bank's calendar date, not shifted to the reporting time zone), with
+        its source amount and currency exactly as the bank reported it: never
+        the instructed amount, never converted, never added across
+        currencies. money_in is the sum of the positive amounts, money_out the
+        sum of the negative ones as a positive amount. Only countable
+        transactions count (booked, still reported, not superseded); the
+        others of the period are counted in excluded.
+
+        The current month (the default; partial_month true) counts from its
+        first day through as_of, today in the reporting time zone, and is
+        compared with the same days of the previous month (compare_to, the
+        day clamped to that month's length), labelled "vs same point last
+        month"; a completed month is compared with the whole previous month.
+        A month after the current one is refused (400).
+
+        Transfers between the person's own accounts are not recognised
+        automatically (transfer_detection.automatic is false): the banks'
+        counterparty account numbers are not imported. A transaction the
+        person marked own_transfer (PUT /transactions/{id}/transfer-mark) is
+        left out of both spans and counted in own_transfers_excluded.
+        possible_own_transfers lists pairs that look like one (an amount
+        leaving one account and the same amount in the same currency
+        arriving in another within 3 days, each the other's only candidate,
+        neither marked); they still count. coverage says how complete each
+        currency's figures can be: the accounts in it, how many are stale,
+        how many have no counterparty identifiers (every account, today), and
+        how many have no imported transaction before the start of the month
+        or of the comparison span (their part may be missing).
+      tags: [cash-flow]
+      parameters:
+        - name: month
+          in: query
+          required: false
+          description: The month, YYYY-MM; the current month in the reporting time zone when absent.
+          schema:
+            $ref: "#/components/schemas/YearMonth"
+      responses:
+        "200":
+          description: The cash flow of the month.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CashFlow"
         default:
           $ref: "#/components/responses/Error"
   /outlook:
@@ -1741,6 +1833,54 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Outlook"
+        default:
+          $ref: "#/components/responses/Error"
+  /attention:
+    get:
+      operationId: getAttention
+      x-ledger-access: commitments:read|decisions:read|connections:read
+      summary: Get the counts of what needs attention
+      description: |
+        Exact counts of what needs the person's attention, read on the server
+        (never capped), so a client does not count pages. The caller needs at
+        least one of commitments:read, decisions:read and connections:read
+        (403 otherwise). Every member is
+        computed only when the caller holds the grant it needs and is null
+        otherwise, which is not zero: null means the caller cannot see it,
+        0 means there is nothing.
+
+        matches (commitments:read): suggested counts payment matches awaiting
+        a decision; needs_review counts open (suggested or confirmed) matches
+        whose bank transaction can no longer back them (see needs_review on a
+        payment match). A fresh suggestion is not one of them. It is the same
+        set as GET /payment-matches?needs_review=true.
+        suggestions_pending and alerts_open (decisions:read) are the pending
+        model suggestions and the open alerts per kind (kinds with none are
+        left out). connections (connections:read): needs_action counts
+        connections whose status is reconnect_required or failed;
+        consent_expiring those whose consent ends soon (consent_expires_soon).
+        unmatched_outgoing (connections:read and commitments:read) counts
+        booked outgoing bank transactions, still reported and not superseded,
+        placed on or after since (as_of minus 30 days) that have no open
+        payment match; a transaction with only rejected or reversed matches
+        counts. It is a count of bank facts to look at, not a statement that a
+        payment is missing. overdue (commitments:read) has one line per currency that has a
+        commitment still due, never summed. Each line equals overdue_count and
+        overdue of that currency's line in GET /outlook for the same moment.
+        Attention builds the outlook without balances, so a currency that only
+        has a balance has no line here (GET /outlook still lists it). Building
+        the outlook materialises occurrences, so the call writes, as GET
+        /outlook does.
+
+        as_of is today in the reporting time zone.
+      tags: [attention]
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Attention"
         default:
           $ref: "#/components/responses/Error"
   /auth/tokens:
@@ -2157,8 +2297,8 @@ paths:
       description: |
         Matches between bank transactions and occurrences (ADR-0035), each
         with the bank fact it refers to and its history. Filter by
-        transaction_id, occurrence_id, state or origin (repeat a filter for
-        any of several values). Ordered by ID (creation order, oldest first)
+        transaction_id, occurrence_id, state, origin or needs_review (repeat
+        a filter for any of several values). Ordered by ID (creation order, oldest first)
         unless order says otherwise: order=-updated_at lists the most
         recently decided or changed match first (for state rejected or
         reversed, which are final, that is newest closed first) and
@@ -2195,6 +2335,13 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/MatchOrigin"
+        - name: needs_review
+          in: query
+          description: |
+            true keeps open (suggested or confirmed) matches whose bank transaction can no longer back them: no longer reported, superseded, or
+            neither booked nor pending (the needs_review flag of the match); false keeps all others. Filtered in the database, so pages are full.
+          schema:
+            type: boolean
       responses:
         "200":
           description: One page of matches.
@@ -3384,8 +3531,10 @@ paths:
         bank reported with when Ledger obtained it. A balance is absent, never
         zero, when the bank reported none. A stale, failed or disconnected account
         keeps its last stored data and says so in freshness.state. Filters:
-        connection_id, provider, currency and no_longer_reported (repeat connection_id,
-        provider or currency for any of several values). Only the last four
+        connection_id, provider, currency, purpose and no_longer_reported (repeat connection_id,
+        provider, currency or purpose for any of several values). provider_account_type is
+        the bank's own account-type code (null when the bank reported none or a value that is not a plain code); purpose is the effective purpose and
+        default_purpose what the code defaults to (see AccountPurpose). Only the last four
         characters of an account number are returned (identifier_hint); provider
         handles, session references and full account numbers never are.
       tags: [bank-data]
@@ -3404,6 +3553,11 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/Currency"
+        - name: purpose
+          in: query
+          description: Only accounts of this effective purpose (repeat for any of several).
+          schema:
+            $ref: "#/components/schemas/AccountPurpose"
         - name: no_longer_reported
           in: query
           description: true for accounts the provider stopped returning, false for the others.
@@ -3445,6 +3599,197 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BankAccountEntry"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-accounts/{id}/purpose:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getBankAccountPurpose
+      x-ledger-access: connections:read
+      summary: Get an account's purpose
+      description: |
+        The effective purpose, whose word it is (purpose_source: user, provider or
+        not_read), the default and the bank's code. While the person has a choice
+        its version is in version and the ETag; version is null and there is no
+        ETag without one.
+      tags: [bank-data]
+      responses:
+        "200":
+          description: The account's purpose.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPurposeDetail"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setBankAccountPurpose
+      x-ledger-access: connections:write
+      summary: Set an account's purpose
+      description: |
+        Records the person's word for what the account is for (task B8a). It is
+        kept apart from the bank's fact: provider_account_type is never changed,
+        an import never touches the choice, and it follows the account across a
+        reconnect. A first choice needs no version; replacing one needs its
+        version in If-Match or the body (428 without, 409 version_conflict with
+        the current account when stale, 404 when a version is given and there is
+        no choice). Setting the purpose the account already has is a no-op: no
+        audit entry and no new version. Otherwise the version increases and the
+        change is audited (bank_account.purpose_set, with the new and previous
+        purpose). It needs connections:write. The purpose decides whether the
+        account's balance is in the outlook's balance (ADR-0093). Returns the
+        account, with purpose_version and the ETag.
+      tags: [bank-data]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [purpose]
+              properties:
+                purpose:
+                  $ref: "#/components/schemas/AccountPurpose"
+                version:
+                  $ref: "#/components/schemas/Version"
+      responses:
+        "200":
+          description: The account with its effective purpose (purpose_source user).
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankAccountEntry"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetBankAccountPurpose
+      x-ledger-access: connections:write
+      summary: Fall back to the default purpose
+      description: |
+        Removes the person's choice, so the purpose is the default again (the
+        bank's account-type code gives it; day_to_day while the type is not read
+        yet). Requires the choice's version in If-Match (428 without, 409 when
+        stale); 404 when the account has no choice, with or without If-Match. Audited as
+        bank_account.purpose_reset. Returns the account.
+      tags: [bank-data]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The account with the default purpose (purpose_source provider or not_read).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankAccountEntry"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-account-purposes:
+    get:
+      operationId: listBankAccountPurposes
+      x-ledger-access: connections:read
+      summary: List the account purposes and their counting settings
+      description: Every purpose in display order with whether its accounts count toward the outlook's balance (only day_to_day by default; credit_card and loan never), its version while the person has set it, and whether it is the default (ADR-0093).
+      tags: [bank-data]
+      responses:
+        "200":
+          description: The purposes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AccountPurposeSetting"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-account-purposes/{purpose}:
+    parameters:
+      - name: purpose
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/AccountPurpose"
+    put:
+      operationId: setBankAccountPurposeCounting
+      x-ledger-access: settings:write
+      summary: Set whether a purpose counts toward the balance
+      description: |
+        Needs settings:write (a setting of the instance, not a per-account
+        choice). A first setting needs no version; replacing one needs its
+        version in If-Match or the body (428 without, 409 version_conflict with
+        the current setting when stale, 404 when a version is given and the
+        purpose has the default). Setting the value it already has is a no-op: no
+        audit entry and no new version, and so is setting the default value
+        without a version while the purpose has the default (nothing is stored).
+        Otherwise the version increases and the change is audited
+        (account_purpose.counting_set, the new and previous value). The outlook's
+        balance follows it from the next read (ADR-0093). counts_toward_balance
+        true is refused (400) for credit_card and loan: owed money never counts.
+      tags: [bank-data]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [counts_toward_balance]
+              properties:
+                counts_toward_balance:
+                  type: boolean
+                version:
+                  $ref: "#/components/schemas/Version"
+      responses:
+        "200":
+          description: The purpose with its setting.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPurposeSetting"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: resetBankAccountPurposeCounting
+      x-ledger-access: settings:write
+      summary: Return a purpose's counting setting to its default
+      description: |
+        Removes the person's setting, so the purpose counts as its default
+        again (only day_to_day). Requires the setting's version in If-Match (428
+        without, 409 when stale); 404 when the purpose already has the default,
+        with or without If-Match. Audited as account_purpose.counting_reset. Returns the purpose with its
+        default setting.
+      tags: [bank-data]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: The purpose with its default setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountPurposeSetting"
         default:
           $ref: "#/components/responses/Error"
   /bank-accounts/{id}/balances:
@@ -3527,7 +3872,7 @@ paths:
         the payment-match resource. Filters: account_id (repeat for any of several),
         date[gte] and date[lte] (inclusive, on the date above), status
         (booked, pending, cancelled, other; repeat for any), reported (false lists
-        what the provider stopped returning), match_state (confirmed, suggested or
+        what the provider stopped returning), direction (in or out, by the sign of the source amount), match_state (confirmed, suggested or
         unmatched; repeat for any; needs commitments:read, else 403). Without commitments:read, match_state and matches are null and matches_redacted is true. The bank's own text (description, counterparty) is
         null unless the caller holds banking:read (bank_text_redacted says so), as in
         payment matches. Paging is by keyset on (date, ID), so a walk neither skips nor
@@ -3566,6 +3911,12 @@ paths:
           description: true for transactions still reported by the provider, false for those it stopped returning.
           schema:
             type: boolean
+        - name: direction
+          in: query
+          description: in keeps incoming transactions (source amount zero or more), out keeps outgoing ones (negative source amount).
+          schema:
+            type: string
+            enum: [in, out]
         - name: match_state
           in: query
           description: Needs commitments:read; without it the request is refused with 403.
@@ -3724,6 +4075,95 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Merchant"
+        default:
+          $ref: "#/components/responses/Error"
+  /transactions/{id}/transfer-mark:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The bank transaction's ID.
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: getTransactionTransferMark
+      x-ledger-access: connections:read
+      summary: Get a transaction's transfer mark
+      description: |
+        The person's decision on whether the transaction moved money between
+        two of their own accounts (ADR-0088), with its version as the ETag.
+        404 when the transaction has none.
+      tags: [cash-flow]
+      responses:
+        "200":
+          description: The transfer mark.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferMark"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: setTransactionTransferMark
+      x-ledger-access: connections:write
+      summary: Mark a transaction as an own transfer, or as not one
+      description: |
+        Records the person's decision: own_transfer leaves the transaction out
+        of money in and money out (GET /cash-flow); not_own_transfer keeps it
+        counted and stops it being offered as a possible transfer. The mark is
+        a correction kept apart from the bank fact, which never changes.
+        Only a booked transaction can be marked (409 transaction_not_booked).
+        A new mark needs no version; replacing one needs its version in
+        If-Match or the body (428 without, 409 version_conflict when stale,
+        404 when a version is given and there is no mark). The version
+        increases with every change. Audited as
+        transaction.transfer_mark_set (the mark and the one it replaced).
+      tags: [cash-flow]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mark]
+              properties:
+                mark:
+                  $ref: "#/components/schemas/TransferMarkValue"
+                version:
+                  $ref: "#/components/schemas/Version"
+      responses:
+        "200":
+          description: The transfer mark after the change.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransferMark"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: clearTransactionTransferMark
+      x-ledger-access: connections:write
+      summary: Remove a transaction's transfer mark
+      description: |
+        Removes the person's mark, so the transaction counts as the bank
+        reported it again (and may be offered as a possible transfer).
+        Requires the mark's version in If-Match; 404 when there is no mark.
+        Audited as transaction.transfer_mark_cleared.
+      tags: [cash-flow]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: The mark was removed.
         default:
           $ref: "#/components/responses/Error"
   /merchants:
@@ -7245,6 +7685,8 @@ tags:
     description: Dated occurrences generated from commitment definitions, their payment state, manual payments and status overrides.
   - name: bank-connections
     description: Connecting banks, consent, reconnecting, refreshing on request, and each account's freshness.
+  - name: cash-flow
+    description: Money in and money out per currency per month from booked bank transactions, and the person's own-transfer marks.
   - name: bank-data
     description: Imported bank accounts, their balance snapshots and freshness, and bank transactions, read-only, with the bank text behind banking:read.
   - name: merchants
@@ -7253,6 +7695,8 @@ tags:
     description: Categories (two levels, single-valued), labels (flat, many-valued) and buckets (groupings of commitments and accounts), and assigning them to transactions, commitments, accounts and merchants, with the origin of every assignment.
   - name: rules
     description: Optional user-defined expr-lang matching rules that create suggestions (administrators), with a dry run.
+  - name: attention
+    description: Counts of what needs the person's attention, each only for the grants the caller holds.
   - name: outlook
     description: The outlook against recorded commitments, compared with bank balances; never money that is safe to spend.
   - name: payment-matches
@@ -7821,6 +8265,18 @@ components:
         unconverted_evidence_count:
           type: integer
           description: Occurrences with payment evidence in another currency, which no total includes.
+        planned:
+          $ref: "#/components/schemas/Money"
+          description: "What is planned to be paid this month: outstanding - deferred_out + carried_in + adjustments (ADR-0050)."
+        deferred_out:
+          $ref: "#/components/schemas/Money"
+          description: Outstanding of this month's occurrences planned into a later month.
+        carried_in:
+          $ref: "#/components/schemas/Money"
+          description: Outstanding of earlier months' occurrences planned into this month.
+        adjustments:
+          $ref: "#/components/schemas/Money"
+          description: Fees and charges still planned this month (not removed, not marked paid).
     DeferralPlanType:
       type: string
       enum: [personal, creditor_agreed, documented_grace]
@@ -8028,6 +8484,86 @@ components:
           $ref: "#/components/schemas/Decimal"
         currency:
           $ref: "#/components/schemas/Currency"
+    Attention:
+      type: object
+      description: Counts of what needs attention. A member is null when the caller lacks its grant (not zero). Never a statement of money that is safe to spend.
+      additionalProperties: false
+      required: [as_of, matches, suggestions_pending, alerts_open, connections, unmatched_outgoing, overdue]
+      properties:
+        as_of:
+          $ref: "#/components/schemas/Date"
+        matches:
+          type: [object, "null"]
+          description: Needs commitments:read.
+          additionalProperties: false
+          required: [suggested, needs_review]
+          properties:
+            suggested:
+              type: integer
+              minimum: 0
+              description: Matches in state suggested, awaiting a decision.
+            needs_review:
+              type: integer
+              minimum: 0
+              description: Open (suggested or confirmed) matches whose bank transaction can no longer back them.
+        suggestions_pending:
+          type: [integer, "null"]
+          minimum: 0
+          description: Pending model suggestions. Needs decisions:read.
+        alerts_open:
+          type: [array, "null"]
+          description: Open alerts per kind, kinds with none left out. Needs decisions:read.
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, count]
+            properties:
+              kind:
+                type: string
+              count:
+                type: integer
+                minimum: 1
+        connections:
+          type: [object, "null"]
+          description: Needs connections:read.
+          additionalProperties: false
+          required: [needs_action, consent_expiring]
+          properties:
+            needs_action:
+              type: integer
+              minimum: 0
+              description: Connections with status reconnect_required or failed.
+            consent_expiring:
+              type: integer
+              minimum: 0
+              description: Active connections whose consent ends soon.
+        unmatched_outgoing:
+          type: [object, "null"]
+          description: Needs connections:read and commitments:read.
+          additionalProperties: false
+          required: [count, since]
+          properties:
+            count:
+              type: integer
+              minimum: 0
+              description: Booked, still reported, not superseded outgoing transactions with no open payment match.
+            since:
+              $ref: "#/components/schemas/Date"
+        overdue:
+          type: [array, "null"]
+          description: Overdue per currency, the figures of GET /outlook. Needs commitments:read.
+          items:
+            type: object
+            additionalProperties: false
+            required: [currency, count, amount]
+            properties:
+              currency:
+                $ref: "#/components/schemas/Currency"
+              count:
+                type: integer
+                minimum: 0
+              amount:
+                $ref: "#/components/schemas/Money"
     Outlook:
       type: object
       description: The outlook against recorded commitments (ADR-0044). Not a forecast and not money that is safe to spend.
@@ -8083,12 +8619,17 @@ components:
         balances:
           type: object
           additionalProperties: false
-          required: [shown, note, stale_after_seconds]
+          required: [shown, note, stale_after_seconds, counted_purposes]
           properties:
             shown:
               type: boolean
             note:
               type: string
+            counted_purposes:
+              type: array
+              description: The account purposes whose accounts are in each currency's balance in this response, in display order (ADR-0093); empty when balances are not shown. credit_card and loan are never in it.
+              items:
+                $ref: "#/components/schemas/AccountPurpose"
             stale_after_seconds:
               description: How old the last successful refresh of an account may be before its balance is flagged as not fresh (banking.stale_after); null when balances are not shown.
               type: [integer, "null"]
@@ -8124,7 +8665,7 @@ components:
       type: object
       description: The comparison in one currency. Nothing in it is converted.
       additionalProperties: false
-      required: [currency, still_due, overdue, upcoming, planned_outflows, overdue_count, unconverted_evidence_count, balance, balance_less_still_due, account_count, stale_account_count, oldest_balance_obtained_at, overdue_months, balance_as_of, payments_after_balance]
+      required: [currency, still_due, overdue, upcoming, planned_outflows, overdue_count, unconverted_evidence_count, balance, balance_less_still_due, account_count, stale_account_count, oldest_balance_obtained_at, overdue_months, balance_as_of, payments_after_balance, by_purpose]
       properties:
         currency:
           $ref: "#/components/schemas/Currency"
@@ -8168,20 +8709,35 @@ components:
           type: integer
           description: Occurrences with payment evidence in another currency, which is never converted and counted nowhere.
         balance:
+          description: The sum of the balances of accounts whose purpose counts toward the balance (counted_purposes; by default day_to_day only, and an account whose bank type is not read yet counts as day_to_day). Never includes credit_card or loan accounts. Null when no such account has a balance in this currency, or balances are not shown (ADR-0093).
           oneOf:
             - $ref: "#/components/schemas/SignedMoney"
             - type: "null"
         balance_less_still_due:
+          description: balance less still_due; null when balance is.
           oneOf:
             - $ref: "#/components/schemas/SignedMoney"
             - type: "null"
         account_count:
           type: integer
+          description: Accounts whose balance is in balance.
         stale_account_count:
           type: integer
+          description: Of account_count, those whose data is not fresh.
         oldest_balance_obtained_at:
           type: [string, "null"]
           format: date-time
+        by_purpose:
+          type: array
+          description: |
+            The usable balances of this currency grouped by account purpose, one group per purpose that has one, in
+            display order (ADR-0093). The groups with counts_toward_balance add up exactly to balance; the others
+            (savings, emergency fund, investment, other when they do not count, and owed) are shown beside it, never
+            in it. An account with no usable balance (no_balance, no_longer_reported, unsupported_balance_type) is in
+            no group. A currency line can exist for its groups alone: its balance is then null and nothing is due.
+            Empty when balances are not shown.
+          items:
+            $ref: "#/components/schemas/OutlookPurposeGroup"
         overdue_months:
           type: array
           description: The months the overdue part comes from, oldest first, each with its overdue count and amount; the monthly view of that month lists the items.
@@ -8213,11 +8769,39 @@ components:
                 amount:
                   $ref: "#/components/schemas/Money"
             - type: "null"
+    OutlookPurposeGroup:
+      type: object
+      description: One account purpose's balances in one currency (ADR-0093).
+      additionalProperties: false
+      required: [purpose, counts_toward_balance, owed, total, account_count, stale_account_count, balance_as_of, oldest_balance_obtained_at]
+      properties:
+        purpose:
+          $ref: "#/components/schemas/AccountPurpose"
+        counts_toward_balance:
+          type: boolean
+          description: Whether this group is part of the currency's balance. Always false when owed.
+        owed:
+          type: boolean
+          description: True for credit_card and loan, shown as owed and never added into the balance.
+        total:
+          description: The sum of the group's balances with each bank's own sign. Ledger does not flip the sign of an owed group; whether a card or loan balance reported as negative means money owed follows the bank's convention, which is not verified.
+          $ref: "#/components/schemas/SignedMoney"
+        account_count:
+          type: integer
+        stale_account_count:
+          type: integer
+          description: Of account_count, those whose data is not fresh.
+        balance_as_of:
+          description: The oldest bank date among the group's balances (reference date, or the date obtained in the reporting time zone).
+          $ref: "#/components/schemas/Date"
+        oldest_balance_obtained_at:
+          type: string
+          format: date-time
     OutlookAccount:
       type: object
       description: A bank account, the balances the outlook counts for it (one per currency) and its data freshness.
       additionalProperties: false
-      required: [id, connection_id, name, institution, currency, balances, counted, not_counted_reason, freshness]
+      required: [id, connection_id, name, institution, currency, purpose, purpose_source, provider_account_type, balances, counted, not_counted_reason, freshness]
       properties:
         id:
           $ref: "#/components/schemas/ID"
@@ -8229,6 +8813,14 @@ components:
           type: string
         currency:
           $ref: "#/components/schemas/Currency"
+        purpose:
+          description: The effective account purpose; it decides whether the account's balance is in the currency's balance (ADR-0093).
+          $ref: "#/components/schemas/AccountPurpose"
+        purpose_source:
+          $ref: "#/components/schemas/AccountPurposeSource"
+        provider_account_type:
+          type: [string, "null"]
+          description: The bank's own account-type code as reported; null when the bank gave none or none usable, in which case the default purpose is day_to_day (counted) and a client can say "bank gave no type" (ADR-0093).
         balances:
           type: array
           items:
@@ -8252,9 +8844,11 @@ components:
                 format: date-time
         counted:
           type: boolean
+          description: True when the account's balances are in the currency's balance.
         not_counted_reason:
           type: [string, "null"]
-          enum: [no_balance, no_longer_reported, unsupported_balance_type, null]
+          description: Why counted is false. purpose_not_counted (the purpose's counting setting is off) and owed (credit_card or loan) still put the balance in its by_purpose group; the other reasons leave the account out of every total.
+          enum: [no_balance, no_longer_reported, unsupported_balance_type, purpose_not_counted, owed, null]
         freshness:
           type: object
           additionalProperties: false
@@ -8774,6 +9368,216 @@ components:
         last_failed_at:
           type: [string, "null"]
           format: date-time
+    CashFlow:
+      type: object
+      description: Money in and money out of one month per currency (ADR-0088). Never converted, never added across currencies, never money that is safe to spend.
+      additionalProperties: false
+      required: [month, as_of, partial_month, period, compare_to, transfer_detection, currencies, notice]
+      properties:
+        month:
+          $ref: "#/components/schemas/YearMonth"
+        as_of:
+          $ref: "#/components/schemas/Date"
+          description: Today in the reporting time zone when the cash flow was computed.
+        partial_month:
+          type: boolean
+          description: true for the current month, counted only through as_of.
+        period:
+          $ref: "#/components/schemas/DateSpan"
+          description: The days counted (the month, or its first day through as_of).
+        compare_to:
+          $ref: "#/components/schemas/DateSpan"
+          description: The days of the previous month the previous_* figures count; the same day span for the current month.
+        transfer_detection:
+          type: object
+          additionalProperties: false
+          required: [automatic, note]
+          properties:
+            automatic:
+              type: boolean
+              description: Whether own transfers are recognised without the person's mark. Always false today.
+            note:
+              type: string
+        currencies:
+          type: array
+          description: One entry per currency of an account or of a transaction in either span, ordered by currency code.
+          items:
+            $ref: "#/components/schemas/CashFlowCurrency"
+        notice:
+          type: string
+          description: What every presentation of the cash flow should show with it.
+    DateSpan:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from:
+          $ref: "#/components/schemas/Date"
+        to:
+          $ref: "#/components/schemas/Date"
+          description: Inclusive.
+    CashFlowFlow:
+      type: object
+      description: A number of transactions and the money they moved, both amounts zero or more.
+      additionalProperties: false
+      required: [count, money_in, money_out]
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        money_in:
+          $ref: "#/components/schemas/Money"
+        money_out:
+          $ref: "#/components/schemas/Money"
+    CashFlowWeek:
+      type: object
+      description: One calendar week (Monday through Sunday) of a span, cut at the span's first and last day, so the first and last week may be short.
+      additionalProperties: false
+      required: [from, to, count, money_in, money_out]
+      properties:
+        from:
+          $ref: "#/components/schemas/Date"
+        to:
+          $ref: "#/components/schemas/Date"
+          description: Inclusive.
+        count:
+          type: integer
+          minimum: 0
+        money_in:
+          $ref: "#/components/schemas/Money"
+        money_out:
+          $ref: "#/components/schemas/Money"
+    CashFlowPairSide:
+      type: object
+      additionalProperties: false
+      required: [transaction_id, account_id, date]
+      properties:
+        transaction_id:
+          $ref: "#/components/schemas/ID"
+        account_id:
+          $ref: "#/components/schemas/ID"
+        date:
+          $ref: "#/components/schemas/Date"
+    CashFlowCurrency:
+      type: object
+      additionalProperties: false
+      required: [currency, money_in, money_out, transaction_count, previous_money_in, previous_money_out, previous_transaction_count,
+        weekly, previous_weekly, own_transfers_excluded, possible_own_transfers, excluded, coverage]
+      properties:
+        currency:
+          $ref: "#/components/schemas/Currency"
+        money_in:
+          $ref: "#/components/schemas/Money"
+          description: The sum of the positive booked amounts of the period, own transfers left out.
+        money_out:
+          $ref: "#/components/schemas/Money"
+          description: The sum of the negative booked amounts of the period as a positive amount, own transfers left out.
+        transaction_count:
+          type: integer
+          minimum: 0
+        previous_money_in:
+          $ref: "#/components/schemas/Money"
+          description: money_in of compare_to.
+        previous_money_out:
+          $ref: "#/components/schemas/Money"
+          description: money_out of compare_to.
+        previous_transaction_count:
+          type: integer
+          minimum: 0
+        weekly:
+          type: array
+          description: The period split into Monday-start weeks, cut at the period's ends (ADR-0094), in date order. Counted exactly as money_in and money_out, so per currency the weeks add up to them.
+          items:
+            $ref: "#/components/schemas/CashFlowWeek"
+        previous_weekly:
+          type: array
+          description: The same for compare_to; the weeks add up to previous_money_in and previous_money_out.
+          items:
+            $ref: "#/components/schemas/CashFlowWeek"
+        own_transfers_excluded:
+          $ref: "#/components/schemas/CashFlowFlow"
+          description: The period's transactions the person marked own_transfer, left out of money_in and money_out.
+        possible_own_transfers:
+          description: The period's transactions in a possible transfer pair. A suggestion only, so they still count in money_in and money_out until the person marks them.
+          allOf:
+            - $ref: "#/components/schemas/CashFlowFlow"
+            - type: object
+              required: [pairs]
+              properties:
+                pairs:
+                  type: array
+                  description: Every pair with a side in the period, by the outgoing side's date.
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [amount, out, in]
+                    properties:
+                      amount:
+                        $ref: "#/components/schemas/Money"
+                      out:
+                        $ref: "#/components/schemas/CashFlowPairSide"
+                      in:
+                        $ref: "#/components/schemas/CashFlowPairSide"
+        excluded:
+          type: object
+          description: Transactions of the period kept as facts that do not count, by reason (superseded first, then no longer reported, then status).
+          additionalProperties: false
+          required: [pending, cancelled, other, superseded, no_longer_reported]
+          properties:
+            pending: {type: integer, minimum: 0}
+            cancelled: {type: integer, minimum: 0}
+            other: {type: integer, minimum: 0}
+            superseded: {type: integer, minimum: 0}
+            no_longer_reported: {type: integer, minimum: 0}
+        coverage:
+          type: object
+          description: How complete the figures can be.
+          additionalProperties: false
+          required: [accounts, stale_accounts, accounts_without_counterparty_ids, history_starts_after_month_start, history_starts_after_compare_start]
+          properties:
+            accounts:
+              type: integer
+              minimum: 0
+              description: Accounts in this currency or with a transaction in it in either span.
+            stale_accounts:
+              type: integer
+              minimum: 0
+              description: Of those, accounts whose data is not fresh.
+            accounts_without_counterparty_ids:
+              type: integer
+              minimum: 0
+              description: Accounts whose transactions carry no counterparty account identifier, so own transfers cannot be recognised automatically (every account today).
+            history_starts_after_month_start:
+              type: integer
+              minimum: 0
+              description: Accounts with no imported transaction on or before the period's first day; their part of the period may be missing.
+            history_starts_after_compare_start:
+              type: integer
+              minimum: 0
+              description: The same for compare_to.
+    TransferMarkValue:
+      type: string
+      enum: [own_transfer, not_own_transfer]
+      description: own_transfer leaves the transaction out of money in and money out; not_own_transfer keeps it counted and never offers it as a possible transfer.
+    TransferMark:
+      type: object
+      description: The person's decision on whether a bank transaction moved money between their own accounts (ADR-0088), kept apart from the bank fact.
+      additionalProperties: false
+      required: [transaction_id, mark, by, decided_at, version]
+      properties:
+        transaction_id:
+          $ref: "#/components/schemas/ID"
+        mark:
+          $ref: "#/components/schemas/TransferMarkValue"
+        by:
+          $ref: "#/components/schemas/MatchActor"
+        decided_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+          minimum: 1
     MerchantReview:
       type: object
       description: The person's decision about the merchant. For confirmed, name is the enrichment name that was confirmed.
@@ -9755,13 +10559,36 @@ components:
           format: date-time
     Principal:
       type: object
-      required: [kind, user_id, token_id, role, grants]
+      required: [kind, user_id, token_id, role, grants, username, display_name, reporting]
       properties:
         kind:
           type: string
           enum: [user, token]
         user_id:
           $ref: "#/components/schemas/ID"
+        username:
+          description: The user's username; for an API token, its owner's.
+          $ref: "#/components/schemas/Username"
+        display_name:
+          description: The user's display name, or null when none is set; for an API token, its owner's.
+          type: [string, "null"]
+        reporting:
+          description: The reporting context, readable by every authenticated principal (the settings group itself needs settings:read).
+          type: object
+          required: [timezone, currency, today]
+          properties:
+            timezone:
+              description: The effective reporting time zone, an IANA name; never empty.
+              type: string
+            currency:
+              description: The reporting currency, or null when none is set.
+              oneOf:
+                - $ref: "#/components/schemas/Currency"
+                - type: "null"
+            today:
+              description: Today's date in the reporting time zone.
+              type: string
+              format: date
         token_id:
           description: Set for API tokens only.
           oneOf:
@@ -10431,7 +11258,7 @@ components:
           description: A note about the last refresh, such as transactions_rejected.
     BankAccount:
       type: object
-      required: [id, name, product, currency, identifier_hint, no_longer_reported, transactions_through, freshness, balances]
+      required: [id, name, product, currency, identifier_hint, provider_account_type, purpose, purpose_source, default_purpose, purpose_version, no_longer_reported, transactions_through, freshness, balances]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         name: {type: string}
@@ -10440,6 +11267,13 @@ components:
         identifier_hint:
           type: [string, "null"]
           description: The last four characters of the account number; never the whole number.
+        provider_account_type:
+          type: [string, "null"]
+          description: The bank's own account-type code as reported (for Enable Banking, cash_account_type, an ISO 20022 code such as CACC); null when the bank reported none. A bank fact, never changed by a correction.
+        purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        purpose_source: {$ref: "#/components/schemas/AccountPurposeSource"}
+        default_purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        purpose_version: {type: [integer, "null"], description: The version of the person's purpose choice (If-Match to replace or reset it); null while there is none.}
         no_longer_reported: {type: boolean}
         transactions_through: {type: [string, "null"], format: date}
         freshness: {$ref: "#/components/schemas/BankFreshness"}
@@ -10599,6 +11433,7 @@ components:
             - manual_payment_not_replaceable
             - nothing_to_confirm
             - review_inherited
+            - transaction_not_booked
             - password_sign_in_disabled
             - rates_refresh_unavailable
             - nothing_outstanding
@@ -10892,10 +11727,56 @@ components:
       type: string
       enum: [confirmed, suggested, unmatched]
       description: Derived from the transaction's payment matches. confirmed when any is confirmed, else suggested when any is suggested, else unmatched (rejected and reversed matches do not count).
+    AccountPurpose:
+      type: string
+      enum: [day_to_day, savings, emergency_fund, credit_card, loan, investment, other]
+      description: |
+        What an account is for, in the person's words, for grouping and display.
+        It is the person's choice when purpose_source is user, else the default the
+        provider's account-type code maps to. Of those codes only CACC (day_to_day)
+        and SVGS (savings) are verified against fixtures; CARD (credit_card) and
+        LOAN (loan) are ISO 20022 codes kept but not verified; every other
+        present code defaults to other. A missing or unparseable code defaults to
+        day_to_day, so money never silently drops out of the balance. Whether an account's balance is in the
+        outlook's balance follows its purpose's counting setting (ADR-0093).
+    AccountPurposeSource:
+      type: string
+      enum: [provider, user, not_read]
+      description: |
+        Whose word the purpose is. provider means the default from the bank's
+        code; user is a choice kept apart from the bank's fact
+        (provider_account_type), which an import never changes. not_read means the
+        bank's account type has never been read for the account (it existed before
+        Ledger stored the type and has not been imported successfully since): the
+        purpose is the default day_to_day, so the account keeps counting in the
+        balance as before, and it switches to the provider default after the next
+        successful import. Show it as "type not read yet".
+    AccountPurposeDetail:
+      type: object
+      description: An account's purpose with where it comes from.
+      required: [account_id, purpose, purpose_source, default_purpose, provider_account_type]
+      properties:
+        account_id: {$ref: "#/components/schemas/ID"}
+        purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        purpose_source: {$ref: "#/components/schemas/AccountPurposeSource"}
+        default_purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        provider_account_type: {type: [string, "null"], description: The bank's own account-type code as reported.}
+        version: {type: [integer, "null"], description: The version of the person's choice (the If-Match to replace or reset it); null without one.}
+    AccountPurposeSetting:
+      type: object
+      description: Whether accounts of a purpose count toward the outlook's balance (ADR-0093). Setting the default value while the purpose has the default stores nothing.
+      required: [purpose, counts_toward_balance, owed, default, set_at, version]
+      properties:
+        purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        version: {type: [integer, "null"], description: The setting's version (the If-Match to replace or reset it); null while it is the default.}
+        counts_toward_balance: {type: boolean, description: Only day_to_day counts until the person says otherwise. Always false for an owed purpose.}
+        owed: {type: boolean, description: True for credit_card and loan. Their accounts are owed money and never count; setting counts_toward_balance to true for them is refused (400).}
+        default: {type: boolean, description: True while the person has not set it.}
+        set_at: {type: [string, "null"], format: date-time}
     BankAccountEntry:
       type: object
       description: An imported account with where it comes from, its freshness and its latest balances.
-      required: [id, name, product, currency, identifier_hint, no_longer_reported, transactions_through, freshness, balances, connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
+      required: [id, name, product, currency, identifier_hint, provider_account_type, purpose, purpose_source, default_purpose, purpose_version, no_longer_reported, transactions_through, freshness, balances, connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         name: {type: string}
@@ -10904,6 +11785,13 @@ components:
         identifier_hint:
           type: [string, "null"]
           description: The last four characters of the account number; never the whole number.
+        provider_account_type:
+          type: [string, "null"]
+          description: The bank's own account-type code as reported (for Enable Banking, cash_account_type, an ISO 20022 code such as CACC); null when the bank reported none. A bank fact, never changed by a correction.
+        purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        purpose_source: {$ref: "#/components/schemas/AccountPurposeSource"}
+        default_purpose: {$ref: "#/components/schemas/AccountPurpose"}
+        purpose_version: {type: [integer, "null"], description: The version of the person's purpose choice (If-Match to replace or reset it); null while there is none.}
         no_longer_reported: {type: boolean}
         transactions_through: {type: [string, "null"], format: date}
         freshness: {$ref: "#/components/schemas/BankFreshness"}

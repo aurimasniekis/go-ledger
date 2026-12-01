@@ -2,7 +2,9 @@
 
 **Suggestions and alerts** collects what Ledger proposes and what it wants you to look at.
 
-<Shot name="suggestions" alt="The Suggestions and alerts screen with its explanation and the empty list" caption="The screen in the offline demonstration, where no decision provider is configured, so there is nothing to review." />
+<Shot name="suggestions" alt="The Suggestions and alerts screen with its explanation and the empty list" caption="Empty in the offline demonstration" />
+
+The demonstration has no decision provider configured, so there is nothing to review.
 
 ## Suggestions
 

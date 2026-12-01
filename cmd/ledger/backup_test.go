@@ -135,7 +135,7 @@ func TestRestoreRefusedWhileServing(t *testing.T) {
 	}
 	defer func() { _ = lock.Close() }()
 	var out, errOut bytes.Buffer
-	if code := runRestore([]string{"--force", backup}, &out, &errOut, opsFor(dbPath)); code != 1 || !strings.Contains(errOut.String(), "another Ledger process") {
+	if code := runRestore([]string{"--force", backup}, &out, &errOut, opsFor(dbPath)); code != 1 || (!strings.Contains(errOut.String(), "another Ledger process") || !strings.Contains(errOut.String(), instanceLockDocs)) {
 		t.Fatalf("exit %d: %s", code, errOut.String())
 	}
 }
@@ -156,19 +156,19 @@ func TestServeRefusesSecondInstance(t *testing.T) {
 	case <-up:
 	case code := <-done:
 		t.Fatalf("first instance exited %d: %s", code, first.String())
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("first instance did not start")
 	}
 	second := &syncBuffer{}
 	env2 := env
 	env2.Listening = nil
-	if code := runServe(context.Background(), []string{"--http.listen=127.0.0.1:0", "--http.management_listen="}, second, env2); code != 1 || !strings.Contains(second.String(), "another Ledger process") {
+	if code := runServe(context.Background(), []string{"--http.listen=127.0.0.1:0", "--http.management_listen="}, second, env2); code != 1 || (!strings.Contains(second.String(), "another Ledger process") || !strings.Contains(second.String(), instanceLockDocs)) {
 		t.Fatalf("second instance exit %d: %s", code, second.String())
 	}
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("first instance did not stop")
 	}
 	// After a clean stop the lock is free again.

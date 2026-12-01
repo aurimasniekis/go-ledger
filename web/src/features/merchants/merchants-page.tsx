@@ -14,6 +14,7 @@ import { useLoadAll } from '@/features/organisation/api'
 import { createMerchant, merchantsKey, useMerchants } from './api'
 import { merchantProblem } from './problems'
 import type { MerchantRecord } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 export const Badge = ({ children }: { children: string }) => <span className="ml-2 rounded border border-border px-1.5 py-0.5 text-xs font-normal text-muted-foreground">{children}</span>
 
@@ -46,6 +47,7 @@ export function MerchantsPage() {
     return (
       <section className="space-y-3" aria-labelledby="merchants-title">
         <h1 id="merchants-title" className="text-2xl font-semibold">Merchants</h1>
+        <AfterTitle />
         <p role="status" className="text-sm text-muted-foreground">Merchants are shown to administrators only: their names come from bank text. Your token or role does not hold merchants:read.</p>
       </section>
     )
@@ -58,11 +60,12 @@ export function MerchantsPage() {
           A merchant record is a display name and the alias names that transactions are matched by. Your confirmations and corrections, and the categories and labels you assign, belong to the record, so renaming it changes
           nothing else. Nothing is merged automatically: two spellings stay two merchants until you merge them. Merchant identity is presentation only; it never changes an amount or a payment status.
         </p>
+        <AfterTitle />
         {!canWrite && <p className="text-sm text-muted-foreground">You can read these but not change them: your token or role does not hold merchants:write.</p>}
       </header>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-3">
-          <Field label="Find a merchant by name or alias" name="merchant-find" className="min-w-48 grow sm:max-w-xs">
+          <Field label="Find a merchant by name or alias" name="merchant-find" className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
             {(p) => <Input {...p} type="search" value={find} onChange={(e) => setFind(e.target.value)} />}
           </Field>
           <label className="flex items-center gap-2 pb-2 text-sm">

@@ -1,10 +1,10 @@
 # Ledger design system
 
-Semantic tokens for the web UI (task F8, [ADR-0014](decisions/0014-design-tokens-and-theme-system.md)). The source of truth is `web/src/index.css`; the `/design` route renders every token and the status badges in the active theme.
+Semantic tokens and shared primitives for the web UI ([ADR-0014](decisions/0014-design-tokens-and-theme-system.md), [ADR-0090](decisions/0090-bento-design-foundation.md)). The source of truth is `web/src/index.css`; the `/design` route renders every token and primitive in the active theme, with demo data only.
 
 ## Direction
 
-Night Owl-inspired: deep navy surfaces with restrained teal, cyan, violet and warm accents, and a designed light companion. Corner radii 4-8px, crisp borders, subtle elevation, almost no gradients. Strong type and spacing hierarchy; monospace for identifiers, codes and diffs. No oversized rounded cards, decorative charts or generic AI-product styling.
+Direction B, "Bento": a soft blue-grey page with white cards (16px radius, hairline border, soft shadow), big tabular numerals for money, a navy primary, and a deep-navy dark theme with a periwinkle primary. Inter Variable throughout; monospace only for identifiers, codes and bank text. Hierarchy comes from size and weight, not colour: a figure is never coloured by whether it is good or bad.
 
 ## Themes
 
@@ -17,14 +17,83 @@ Three choices: **System** (follows the OS), **Light**, **Dark**. The choice is c
 | Surfaces | `background`, `surface`, `surface-raised`, `muted` | page, panels, popovers, subtle fills |
 | Text | `foreground`, `muted-foreground` | body, secondary text |
 | Borders | `border` (decorative), `border-control` (3:1), `ring` (3:1) | dividers; form-control boundaries; focus |
-| Accents | `primary` (= teal), `accent-teal`, `accent-cyan`, `accent-violet`, `accent-warm`, `accent` (= violet), `secondary` | actions and emphasis |
+| Accents | `primary` (navy; periwinkle in dark), `link`, `secondary`, `accent-teal`, `accent-cyan`, `accent-violet`, `accent-warm`, `accent` (= violet) | actions, links and emphasis |
+| Navigation | `sidebar`, `sidebar-active`, `sidebar-active-foreground` | icon rail and phone tab bar (used from the shell slice) |
+| Charts | `chart-1` (main series, upcoming part of a split), `chart-2`, `chart-track` (decorative) | hand-drawn SVG/HTML charts, always with the values as text |
+| Provenance | `manual`, `manual-bg` | "changed or recorded by you", always with a pen or hand icon and words |
 | Status | `status-paid`, `-upcoming`, `-overdue`, `-deferred`, `-stale`, `-error`, each with a `-bg` tint | commitment and data state |
 | Warning | `warning`, `warning-bg` | caution notes on security and account screens (two-factor required, root tokens, show-once secrets); not a status |
-| Radius | `rounded-sm` 4px, `rounded-md` 6px, `rounded-lg` 8px (larger steps collapse to 8px) | `rounded-full` only for dots |
-| Elevation | `shadow-sm`, `shadow-md` | flat by default; use sparingly |
-| Type | `font-sans`, `font-mono` | `<Mono>` for IDs, codes, references |
+| Radius | `rounded-md` 6px small badges, `rounded-xl` 12px wells, list rows, icon boxes and controls (buttons, inputs), `rounded-card` (= `rounded-2xl`) 16px cards; `rounded-sm` 4px and `rounded-lg` 8px remain for older markup | `rounded-full` for dots, chips, pills and avatars |
+| Elevation | `shadow-card` (cards), `shadow-sm`, `shadow-md` | the card shadow is soft; nothing else floats |
+| Type | `font-sans` (Inter Variable), `font-mono` | `<Mono>` for IDs, codes, references |
 
-Use them as Tailwind utilities: `bg-surface text-foreground border-border-control`. The Tailwind default palette, shadows and radii are cleared (`--color-*: initial`), so `bg-red-500` or `bg-white` generate nothing.
+## Type
+
+Inter Variable is self-hosted from `@fontsource-variable/inter` (SIL OFL 1.1, listed in the licences): only the latin and latin-ext subsets, so Lithuanian letters render in Inter, and a subset downloads only when a page uses it. `body` sets `font-feature-settings: 'cv11', 'ss01'`. Amounts use `tabular-nums` (`Money` does it).
+
+| Role | Utility | Size / line |
+| --- | --- | --- |
+| Hero money (Balance) | `text-hero-sm lg:text-hero` | 40/48 on phones, 44/48 from lg, 600 |
+| Tile money | `text-tile-sm lg:text-tile` | 22/28 on phones, 30/36 from lg, 600 |
+| Inline stat money | `text-stat` | 20 / 28, 600 |
+| Page title | `text-page-sm lg:text-page` | 22/28 on phones, 26/32 from lg, 600 |
+| Card title | `text-heading` | 15 / 20, 600 |
+| Body, table cells | `text-sm` | 14 / 20 |
+| Secondary text | `text-small` | 13 / 18 |
+| Sub-line, meta, timestamps | `text-xs` | 12 / 16 |
+| Group label, table header, pill | `text-label` | 11 / 16 |
+
+`cn()` (`lib/utils.ts`) knows these names; without that, tailwind-merge reads `text-small` as a colour and drops it next to `text-muted-foreground`.
+
+## Primitives (S0, spec v2 2.4)
+
+Each has an entry on `/design`. Screens adopt them in later slices.
+
+| Primitive | File | Use |
+| --- | --- | --- |
+| `PageHeader` | `components/page-header.tsx` | the page's h1, one sub-line and the actions row under them (at least 44px tall below lg); the shell's top bar sits beside it and its `AfterTitle` slot under the description |
+| `Card`, `Section`, `IconBox`, `CardLink` | `components/card.tsx` | the 16px surface; a named region with heading, optional icon box (32/36px, radius 12) and count, and a "View all ›" link |
+| `StatTile` | `components/stat-tile.tsx` | hero (Balance) and small tiles: label with caption, an icon box or an 8px status dot, the figure, a sub-line, a footer straight after the sub-line (16px; spare height falls below it, only the hero pins its note to the bottom). The tone colours the box or dot only; a status tone takes its icon from the status map (`STATUSES`), so tiles, pills and badges share one shape per status. **No client-computed change chips**: a comparison is the server's previous-period figure as text ("1-18 Oct: 3 342.00 EUR") |
+| `Money` | `components/money.tsx` | sizes hero, tile, stat, row, inline; exact decimal text, NNBSP grouping, ISO code after at about 0.4x in muted; `signed` adds "+"; a negative shows U+2212 and is spoken "minus"; `direction` tints incoming amounts (transaction lists only); spoken with the currency name |
+| `Chip`, `StatusPill` | `components/chips.tsx` | h-6 pills; StatusPill is a status on its tint with the status icon and words (cards and feeds; `StatusBadge` stays for dense tables) |
+| `CorrectionChip`, `SuggestionChip` | `components/chips.tsx` | your change: dashed `manual` violet, pen or hand, sr-only "(set by you)", the bank value in the tooltip; a suggestion: dashed upcoming blue, Sparkles, "Review: …?" |
+| `FreshnessChip`, `FreshnessLine` | `components/chips.tsx`, `lib/freshness.ts` | the two clocks (below) |
+| `RelativeTime` | `components/relative-time.tsx`, `lib/relative-time.ts` | our fetch clock as "12 min ago", one shared 30 s timer, exact UTC instant as tooltip and in speech |
+| `ProgressSplit` | `components/progress-split.tsx` | paid / overdue / upcoming for one currency; geometry only from `Number`, values in the image name and a legend; non-zero parts at least 2px |
+| `Spark`, `Bars` | `components/charts.tsx` | hand-drawn SVG and bars, `aria-hidden`; numbers for geometry only, the values beside them as text |
+| `Caveat` | `components/caveat.tsx` | the exact caveat sentence with its Info icon; `short` for next to the Balance |
+| `Kbd` | `components/kbd.tsx` | 20px key caps for shortcut hints |
+| `EmptyState` | `components/state-panels.tsx` | centred icon well, title, one line, one action; `bare` inside a Section |
+| `Skeleton` | `components/skeleton.tsx` | decorative `bg-muted` loading shapes, paired with a status text; pulse only without reduced motion |
+| `AttentionStrip` | `components/attention-strip.tsx` | Home's "Needs attention" (S1a): one link per item, most urgent first (a lost confirmed match, overdue per currency, matches to review, reconnect, stale bank, consent ending, unmatched outgoing, suggestions, alerts), each a tone icon plus words; pills in a strip from lg, full-width 44px rows below; the count badge is the number of links (overdue hue when an error or overdue item is among them). A link shows only when its `/attention` member is non-null and above zero; with none: "Nothing needs you right now" |
+| `Sheet`, `SheetContent` | `components/sheet.tsx` | a Radix dialog from the right, 440px from lg, full screen below; focus trapped, starts on the element marked `data-autofocus`, Escape and the 44px close button close it, focus returns to the opener or to `focusInstead` when the opener is gone (a menu item) |
+| `Toast`, `useToast` | `components/toast.tsx` | outcome of an action, with Undo when reversible; the actions sit on their own row under the text so the description keeps the full 380 px, and a description may carry `DateText` so an ISO date never breaks at its hyphen; a failed save (`retry`) stays until dismissed and offers Retry; at most three on screen, but a failed save is never evicted to make room; an Undo or Retry that fails shows an error toast ("Could not undo", "Retry failed") and leaves the original toast in place; action and close targets 44px below lg, 32px from lg; Radix Toast (polite, assertive for failures, pauses on hover and focus, F8); mounted in `AppShell` |
+
+Placement of the other spec v2 2.4 components (C-UI-S0): `Rail`, `TabBar`, `MoreSheet`, `TopBar` and `FreshnessPill` in S2b (shell); `AttentionStrip` in S1a (Home); `PurposeControl` in S4 (accounts); `DataTable`, `DetailPanel`, `SegmentedControl` and `FilterPills` in the first slice that uses them (`Sheet` came with S1a). Each slice adds its components to `/design`.
+
+`/design` is for signed-in users only and has no navigation link; it shows demo components and no user data. It is loaded on demand (`React.lazy` in `router.tsx`), so the gallery is not in the main chunk.
+
+Dates in list-row meta and sub-lines use `DateText`, so an ISO date never breaks at a hyphen on phones; "N days old" is kept on one line too.
+
+**Transitional (until S3 and later slices):** existing screens keep their own markup and only pick up the tokens and font, so older panels (8px radius, flat) can sit next to new 16px shadowed cards, as on the Monthly view's "Statuses as of" panel. "Own transfer" is shown as a neutral `Chip` in the gallery; that is right for a transfer Ledger detected, while a transfer mark the person set is a correction and takes the dashed-violet `CorrectionChip` when screens adopt it.
+
+## Home (S1a, S1b, spec v2 5)
+
+Home is the landing page at `/` ([ADR-0092](decisions/0092-home-at-root.md)). Desktop is a 12-column grid with 16px gaps: the attention strip (12); Balance (5), Savings (3), Money in (2) and Money out (2); this month's commitments (7) beside the outlook summary (5); accounts by purpose (5) beside the latest bank transactions (7). Between lg and xl the four tiles take two rows (Balance 7 · Savings 5, Money in 6 · Money out 6). Below lg the order is Balance, Savings, Needs attention, commitments, Money in, Money out, outlook, accounts by purpose, latest transactions (CSS `order`).
+
+- **Balance** is the outlook's `currencies[].balance`, the reporting currency first, never summed in the client. The short caveat sits directly under it, then "N accounts · fetched … · bank date … · ✓ Fresh" (`FreshnessLine`; "oldest bank date" when several accounts report different dates). Each further currency has its own muted well with a `FreshnessChip`; a converted figure is a dashed "≈" well naming the oldest rate date and any stale currency it includes. The caption names the counted purposes from `balances.counted_purposes` ("day-to-day accounts"). The foot names every purpose left out, from the accounts' purposes and the uncounted `by_purpose` groups ("Savings, emergency fund and cards are not counted.") with a "See what counts" link (to /outlook until Settings › Purposes exists, S4); with nothing left out it says "Counts Day to day accounts". Never "every account". A lead balance whose fetch is not fresh carries the `FreshnessChip` beside the figure, like the other currencies.
+- **Savings**: Savings and Emergency fund as separate rows (purpose icon box, name, account count, the server's `by_purpose` total per currency), then "Owed on cards" / "Owed on loans" with the bank's own sign and "As your bank reports it · never counted in Balance" (whether a positive card balance means owed is unverified, spec 10.3: nothing is flipped), then the two clocks and "not in Balance" (or "counted in Balance" when the counting setting says so). No savings account: "No account has the Savings or Emergency fund purpose." with a link to Accounts.
+- **Money in / Money out** (`GET /cash-flow`): "Nov so far" (or the month's name when complete), the figure at tile size, the server's comparison figure labelled with its `compare_to` span ("1-30 Oct: 863.17 EUR", "September: …"), weekly `CompareBars` per currency (the server's `weekly` and `previous_weekly` weeks side by side, named by month, geometry only, with an sr-only table of the same weeks), each further currency as its own row with its own comparison and compact bars. Notes: Money in "Booked only · N pending not counted" and either "N transactions you marked as own transfers left out" or "Transfers between your accounts count until you mark them"; Money out "N possible own transfers still counted" with a link per pair to its outgoing transaction, accounts without history before the month ("their part may be missing") and stale accounts. No percentage, difference, change chip or net: `flowTileProps` only picks server fields and its unit test checks the very objects the server sent.
+- **Accounts by purpose**: one row per purpose that has balances, in display order (icon box, name, "Counts in Balance" chip on counting purposes, account count, the server's total per currency); cards and loans read "Owed on cards"/"Owed on loans" with "as your bank reports it"; accounts counted as day-to-day because the bank gave no type say "bank gave no type", accounts whose type was not read yet "type not read yet".
+- **<Month> commitments**: Paid (`totals.paid`), Upcoming (`outlook.upcoming`) and Overdue (`outlook.overdue`), three non-overlapping server figures, then a `ProgressSplit` scaled by its own parts. Overdue rows (this month's and those carried in) and Next due rows (the next three across the month boundary, `GET /occurrences` with a `due_date` range); overdue occurrences without a row (an earlier month, or the rest of a month whose first row is shown) get one solid overdue-tinted row per month, "N overdue from October 2026" (or "N more overdue from …") with "Open in Monthly view" and the server's amount per currency when it covers exactly those occurrences; no overdue occurrence ever vanishes from Home. While the outlook is pending the Upcoming and Overdue figures show a skeleton and "Checking…", never "Nothing overdue"; when it fails they read "—" with "Outlook not loaded". Each row has a ⋯ menu: Record payment (opens the payment form in a `Sheet`), Plan a later date and Open in Monthly view (both on the Monthly view).
+- **Outlook through <month>**: a table per currency (two columns, then a link), Bank balance, Commitments still due and Balance minus still due at the same weight, the caveat, and the server's notes about old balances and payments recorded after a balance's date.
+- **Latest bank transactions**: the five newest, initials avatar, payee, "date · account · Pending", the match state as a chip (a suggestion is a dashed question), the signed amount.
+- Every part loads and fails alone (a failed outlook shows `FailedState` with Try again in Balance and the outlook card; the rest keeps working) and is rendered and requested only with its grant (the waiting-suggestion lookup too), so a read-only, connections-only or decisions-only session asks for nothing it may not read. The latest bank transactions keep their match chip on phones, on its own line under the payee. A recorded payment or its Undo refetches the month, the due range, the outlook and the attention counts before it counts as saved; Refresh refetches everything Home reads and announces "Home refreshed".
+- The copy-lint test (`features/home/copy-lint.test.tsx`) renders Home, Outlook and Accounts and fails on "safe to spend", "available to spend", "left over", "spare", "free to spend" or "net " outside the exact caveat sentences.
+
+## Freshness: two clocks
+
+Our fetch (when Ledger last asked the bank) and the bank's own date for a figure are always worded apart: "fetched 18 h ago · bank date 2026-11-17 · ✓ Fresh". **Fresh** appears only when the fetch is fresh and the bank date is at most three days behind the fetch; otherwise the age is named ("bank date 2020-07-07 · 2 325 days old") and the pill says "Old bank date". The lag compares calendar dates in the reporting time zone from `GET /me` (UTC only when it is unknown; `lib/freshness.ts`, `lib/zone.ts`; the shell provides the zone to `FreshnessChip` and `FreshnessLine`). Both values are validated and fail closed: a fetch time that does not parse, or a bank date that is not a real `YYYY-MM-DD` date, never throws and is never Fresh; the line says "fetch time unknown" or "bank date unknown" and the pill "Fetch time unknown" or "Bank date unknown" (never "Old bank date", which needs both dates). A non-fresh fetch says its state in words: Stale (with the fetch age), Refresh failed, Reconnect needed, Disconnected, Not fetched yet.
 
 ## Status is never colour alone
 
@@ -62,20 +131,36 @@ Two separate axes, separate types (`CommitmentStatus`, `DataState`), so a data s
 
 **Used by the matches screen (X4) with existing badges, no new hue:** a bank-pending transaction (the pending badge, "Pending at the bank") and a confirmed match that needs review (the stale badge, "Needs review"). **Reserved, not yet built:** a dedicated needs-review state for ambiguous matches. Disconnected and save-failed exist (U1) and the bank connection states with B4; they reuse the stale and error hues, so icon and words, not a new colour, tell them apart. **Reconnect and retry are never the same badge or the same button**: Reconnect needed is a solid strong badge with a "Reconnect bank" action and no retry; Temporary problem is a tinted default badge with "Try again" and no reconnect.
 
-## Shell and shared state components (U1, [ADR-0037](decisions/0037-app-shell-and-state-primitives.md))
+## Shell (S2b, [ADR-0091](decisions/0091-bento-app-shell.md))
+
+`web/src/components/shell/`, shown in `/design` under "Shell".
+
+| Piece | Where | Rules |
+| --- | --- | --- |
+| Areas, routes, titles | `nav-model.ts` | one place for which area is current on which route, which grants show which page, and each route's "<Page> - Ledger" title; unit-tested per role |
+| `Rail` | `navigation.tsx` | from lg: a card 88 px wide, 12 px from the edges, content from 108 px; 20 px icon over an 11 px label; current area filled with `primary` and `aria-current="page"`; Settings at the foot |
+| `TabBar`, `MoreSheet` | `navigation.tsx` | below lg: Home, Accounts, Transactions, Month, More; 56 px tabs; More is a bottom sheet (focus trap, Escape, closes on navigation) |
+| `AreaNav` | `navigation.tsx` | the pages of Review, Organise and Settings as a segmented row of links under the page title (in the `AfterTitle` slot); Review's segments carry their counts; on a phone it scrolls, the current page is scrolled into view and a fade shows there is more |
+| `FreshnessPill` | `freshness-pill.tsx` | worst state first, two clocks, never the word Fresh; compact on phones (first clause visible, the rest visually hidden but in the name) |
+| `SearchPlaceholder`, `ThemeToggle`, `AccountMenu` | `top-bar.tsx` | search is visibly disabled until S12 (`aria-disabled`, dashed muted field, "Search comes later"); the toggle cycles light, dark, system and names the current state; the avatar menu has the account pages, the theme and sign out |
+| Top bar, `AfterTitle` | `app-shell.tsx`, `header-slots.tsx` | the top bar (search, pill, theme, avatar; only the avatar on phones) floats at the top right of every page, beside the h1, never a row of its own; each page renders `<AfterTitle />` under its title and description, where the shell puts the compact pill (phones) and the area's pages row |
+
+A count badge sits beside its link, never inside it: the link's name starts with its visible label ("Review, 4 waiting", WCAG 2.5.3). Buttons and inputs are 44 px tall below lg (`max-lg:min-h-11`, which a caller's `min-h-8` does not remove). After a navigation the shell moves focus to the page's h1 and sets the document title; a page opened offline with nothing cached says "Not available offline".
+
+## Shared state components (U1, [ADR-0037](decisions/0037-app-shell-and-state-primitives.md))
 
 Reuse these before writing screen-specific markup.
 
 | Need | Use | Notes |
 | --- | --- | --- |
-| Page chrome | `AppShell` (`components/app-shell.tsx`) | skip link, brand, primary nav, Account menu, theme, offline banner; no navigation while signed out |
-| Loading, empty, failed, disconnected, stale | `LoadingState`, `EmptyState`, `FailedState`, `DisconnectedState`, `StaleNotice` (`components/state-panels.tsx`) | `QueryState` wraps a TanStack query with all of them |
+| Page chrome | `AppShell` (`components/app-shell.tsx`) | skip link, rail or tab bar, top-bar tools, toasts, offline states; no navigation while signed out |
+| Loading, empty, failed, disconnected, stale | `LoadingState`, `EmptyState`, `FailedState`, `DisconnectedState`, `StaleNotice` (`components/state-panels.tsx`) | `QueryState` wraps a TanStack query with all of them; `FailedState` is quiet: the human title with the error icon leads at body size, the server's message and reference are small and muted under it, and `bare` drops its box inside a card |
 | Save with pending, failure and reconcile | `useOptimisticSave` (`lib/optimistic-save.ts`) | pass `apply` only for changes that are safe to show early; money changes show "Not saved yet" until the server confirms |
 | Say what happened without moving focus | `useAnnounce()` (`components/announcer.tsx`) | polite for outcomes, assertive for failures; the live regions have no role |
 | Give focus back | `useFocusRestore` (`lib/focus.ts`); dialogs do it themselves | falls back to the main region, never BODY |
 | Amounts and dates for display | `Amount`, `DateText`, `formatAmount`, `formatDate` | the server's decimal strings are grouped as text; nothing is parsed into a number |
 
-Layout rules the shell checks (Playwright, `e2e/shell-responsive.spec.ts`): no horizontal scrolling and every header control inside the viewport at 320 CSS px, at 200% page zoom and at 320 px with 200% text size. Fixed widths need `max-w-full`, long labels need to wrap (`whitespace-normal`), and a menu panel is anchored to the header, not to the control that opens it.
+Layout rules the shell checks (Playwright, `e2e/shell-responsive.spec.ts`): no horizontal scrolling on any route at 1440, 1024, 1023, 768, 390 and 320 CSS px; the h1 on the top bar's row on desktop and before the pill on a phone, and the tools, tab bar, avatar menu and More sheet inside the viewport at 320 CSS px, at 200% page zoom and at 320 px with 200% text size. Fixed widths need `max-w-full` (and flex items `min-w-0`), long labels need to wrap (`whitespace-normal`), and a menu panel is anchored to its corner and capped at the viewport width.
 
 Headings: one h1 per page, sections h2, members h3. Navigation group labels are not headings.
 
@@ -83,10 +168,11 @@ Headings: one h1 per page, sections h2, members h3. Navigation group labels are 
 
 `web/src/lib/contrast.test.ts` computes WCAG 2.2 contrast from the CSS in both themes:
 
-- text, accent and status colours: at least 4.5:1 on `background`, `surface`, `surface-raised` and `muted`; each status colour also on its own `-bg` tint; foreground pairs for primary and secondary;
-- `border-control` and `ring`: at least 3:1 against the same surfaces (WCAG 1.4.11);
+- text, accent, link, manual and status colours: at least 4.5:1 on `background`, `surface`, `surface-raised` and `muted`; each status colour and `manual` also on its own tint; foreground pairs for primary, secondary and the active rail item; text on `sidebar`;
+- `border-control`, `ring`, `chart-1` and `chart-2`: at least 3:1 against the same surfaces (WCAG 1.4.11);
+- the radius scale (4, 6, 8, 12, 16);
 - the solid-badge label (`status-strong-foreground`) on `status-overdue` and `status-error`;
-- status hues distinct from accents, ring and each other (delta-E);
+- status hues distinct from accents, ring, `link`, `manual` and each other (delta-E at least 20), and at least 7.5 from `muted-foreground`, so a status never reads as secondary text;
 - every colour token must be covered or listed in an explicit exemption with a reason (`border` is decorative);
 - both themes define the same tokens and the OS-dark media block matches the dark block.
 
@@ -94,6 +180,10 @@ Headings: one h1 per page, sections h2, members h3. Navigation group labels are 
 
 Three layers: the cleared Tailwind palette; an ESLint `no-restricted-syntax` rule that rejects hex and functional colours and default-palette class names in `src/` (tests excepted); and `web/src/lib/tokens.test.ts`, which scans every source file. Colour literals belong only in `index.css`. To add a colour: add the token to all three blocks of `index.css`, `@theme inline`, `lib/tokens.ts` and the contrast test.
 
-## Open against the preset (D3)
+## Where B was adjusted
 
-Only the direction and accessibility blocks of the Night Owl preset are available. Open until the operator supplies the rest: exact palette values (the hexes here are Night Owl-inspired and tuned to the contrast rules, not taken from the preset), typography scale and font choice, spacing scale, density, chart/diff colour conventions, component inventory beyond Button/StatusBadge/Mono, and a decision whether a high-contrast theme is wanted. Windows forced-colors mode and print styles are not designed yet.
+The accessibility and distinctness checks win over the mock values (control decision C-UI-S0); the product-designer's visual check confirms these values or picks others that still pass. Spec v2 2.1 (B's values) is used as given except where they fail the rules above: dark `status-upcoming` is `#6894ff` (B used its primary, `#8fb4ff`; a first replacement, `#8090f8`, read lavender next to the manual violet), dark `status-deferred` is `#a49ab8` (B's value was too close to the focus ring and a first replacement, `#a9b6c9`, was the grey of secondary text), and light `chart-2` is `#278a7d` (3:1). The product-designer's visual check chose these values and spec v2 2.1 now carries them. `StatusBadge` keeps its bordered tiers for dense tables, with `StatusPill` as B's tinted pill; a negative amount is shown with U+2212 MINUS SIGN (`MINUS_SIGN` in `lib/format.ts`, written by `formatAmount`), never the hyphen-minus, and `Money` and `Amount` speak it as "minus" for screen readers through the shared `spokenAmount` (`lib/format.ts`), which also words the accessible names and Saved messages built from an amount. Display only: a display string is never parsed back.
+
+## Open
+
+Windows forced-colors mode, print styles and a high-contrast theme are not designed yet. The shell (icon rail, bottom tabs) and the screens adopt B in later slices.

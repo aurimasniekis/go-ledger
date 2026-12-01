@@ -9,6 +9,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { useAnnounce } from '@/components/announcer'
 import { completeConsent, connectionsKey, refresh } from './api'
 import type { BankConnection } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /** What the bank's redirect carried. The code is single-use and sensitive: it lives in memory only, and the address is cleaned at once. */
 export interface Redirect {
@@ -52,6 +53,7 @@ export function ConsentCallbackPage({ redirect }: { redirect: Redirect }) {
       <h1 id="callback-title" className="text-2xl font-semibold">
         Finishing the bank connection
       </h1>
+      <AfterTitle />
       {!usable && (
         <div className="space-y-2">
           <p>This page finishes connecting a bank. It only works when your bank sends you back to it after you approve access, and it has nothing to finish now.</p>

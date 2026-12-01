@@ -58,8 +58,9 @@ export function useLatestRun() {
  * The occurrences that have a suggestion waiting, for a pointer from the month view. It reads every page of the queue,
  * and is unknown (no pointer) until the last one has loaded. A failure just means no pointer.
  */
-export function useWaitingSuggestions(): ReadonlySet<string> | undefined {
-  const q = usePagedList<PaymentMatch>(matchesKey, base, { state: 'suggested' })
+/** Occurrences with a suggested match waiting for review. `enabled` false (no commitments:read) makes no request. */
+export function useWaitingSuggestions(enabled = true): ReadonlySet<string> | undefined {
+  const q = usePagedList<PaymentMatch>(matchesKey, base, { state: 'suggested' }, { enabled })
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = q
   useEffect(() => {
     if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage()

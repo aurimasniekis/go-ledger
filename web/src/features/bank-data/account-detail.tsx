@@ -8,6 +8,7 @@ import { Mono } from '@/components/mono'
 import { BALANCE_LABEL } from '@/features/banking/diagnosis'
 import { useBalanceHistory, useBankAccount } from './api'
 import { AccountCard, accountTitle, NOT_SPENDABLE } from './accounts-page'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /** /accounts/$id: one account and its stored balance snapshots, newest first. History is append-only: a later figure never replaces an earlier one. */
 export function AccountDetailPage({ id }: { id: string }) {
@@ -27,6 +28,7 @@ export function AccountDetailPage({ id }: { id: string }) {
       <p className="text-sm"><Link to="/accounts" className="underline underline-offset-4">← All accounts</Link></p>
       <h1 className="text-2xl font-semibold break-words">{account.data ? accountTitle(account.data) : 'Account'}: balance history</h1>
       <p className="text-sm text-muted-foreground">{NOT_SPENDABLE}</p>
+      <AfterTitle />
       <QueryState query={account} label="the account">
         {(a) => <AccountCard a={a} headingLevel={2} />}
       </QueryState>

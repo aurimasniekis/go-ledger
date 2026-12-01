@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge, type Status } from '@/components/status-badge'
 import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/components/state-panels'
 import { Amount, DateText } from '@/components/formatted'
+import { RelativeTime } from '@/components/relative-time'
 import { isNetworkError } from '@/lib/connection'
 import { Fragment, type ReactNode, type Ref } from 'react'
 import { ProvenanceMarker, PurgedEvidenceNote, provenanceOf } from './provenance'
@@ -11,6 +12,7 @@ import { ReplacedRecords } from './replaced-records'
 import { PlanSummary } from '@/features/deferrals/plan-summary'
 import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from './month'
 import type { Money, MonthItem, MonthSummary, MonthTotals, PaymentStatus } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 export const OFFLINE_NOTE_ID = 'record-offline-note'
 export const REFRESH_OFFLINE_ID = 'refresh-offline-note'
@@ -85,6 +87,7 @@ export function MonthBoard({ titleRef, ...p }: MonthBoardProps) {
           <ChevronRight aria-hidden className="size-4" />
         </Button>
       </div>
+      <AfterTitle />
 
       {p.notice}
 
@@ -146,7 +149,7 @@ function Freshness(p: MonthBoardProps & { data: MonthSummary }) {
         ) : null}
         <span>
           Statuses as of <DateText value={data.as_of} /> (reporting time zone); fetched{' '}
-          <time dateTime={new Date(p.dataUpdatedAt).toISOString()}>{fetchedAge}</time>.
+          <RelativeTime value={new Date(p.dataUpdatedAt).toISOString()} now={p.now} />.
         </span>
         {p.isFetching && <span role="status">Refreshing…</span>}
         <Button
@@ -175,7 +178,7 @@ function Freshness(p: MonthBoardProps & { data: MonthSummary }) {
         {data.freshness.occurrences_changed_at ? (
           <>
             Occurrences last changed{' '}
-            <time dateTime={data.freshness.occurrences_changed_at} className="whitespace-nowrap">
+            <time dateTime={data.freshness.occurrences_changed_at}>
               {utcStamp(data.freshness.occurrences_changed_at)}
             </time>
             .{' '}
@@ -215,7 +218,7 @@ function BankLine({ bank, matched, canViewConnections }: { bank: MonthSummary['f
       {bank.last_success_at ? (
         <>
           {' '}(last successful fetch{' '}
-          <time dateTime={bank.last_success_at} className="whitespace-nowrap">{utcStamp(bank.last_success_at)}</time>)
+          <time dateTime={bank.last_success_at}>{utcStamp(bank.last_success_at)}</time>)
         </>
       ) : null}
       . {matched === 0 ? 'No bank transactions matched this month’s commitments.' : `${matched} ${matched === 1 ? 'commitment has' : 'commitments have'} a matched bank payment this month.`}{' '}

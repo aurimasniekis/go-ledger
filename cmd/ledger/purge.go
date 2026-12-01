@@ -104,7 +104,7 @@ func runPurge(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	lock, err := store.LockInstance(cfg.Database.Path)
 	if err != nil {
-		say(stderr, "ledger purge: "+err.Error()+"; stop it first")
+		say(stderr, "ledger purge: "+err.Error()+stopItFirst)
 		return 1
 	}
 	defer func() { _ = lock.Close() }()
@@ -218,6 +218,7 @@ func printPurgePlan(w io.Writer, p banking.PurgePlan, verb string) {
 	row("merchant decisions", p.Removed.MerchantDecisions)
 	row("categories and labels you set", p.Removed.Assignments)
 	row("accounts in your buckets", p.Removed.BucketMembers)
+	row("transfer marks", p.Removed.TransferMarks)
 	head(verb + " changed (kept as history):")
 	row("pending decision suggestions, now superseded", p.SupersededSuggestions)
 	row("open alerts about the connection, now resolved", p.ResolvedAlerts)

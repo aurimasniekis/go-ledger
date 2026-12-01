@@ -7,6 +7,7 @@ import { ConsentsSection } from './consents'
 import { ProviderCard } from './provider-card'
 import { TaskCard } from './task-card'
 import { PROVIDERS, TASKS } from './types'
+import { AfterTitle } from '@/components/shell/header-slots'
 
 /**
  * Decision settings (L7b, ADR-0066 points 8 and 23): providers and their keys, tasks, and consent. Administrators only
@@ -21,6 +22,7 @@ export function DecisionSettingsPage() {
         <h1 id="decision-settings-title" className="text-xl font-semibold">
           Decision settings
         </h1>
+        <AfterTitle />
         <Notice role="alert">You are not permitted to see this page: decision provider, task and consent settings are for administrators.</Notice>
       </section>
     )
@@ -39,6 +41,7 @@ function Content({ canWrite }: { canWrite: boolean }) {
         <h1 id="decision-settings-title" className="text-xl font-semibold">
           Decision settings
         </h1>
+        <AfterTitle />
         <p className="rounded-md border border-border bg-surface p-3 text-sm">
           Optional model suggestions never change a bank fact, a match or a payment. Each value below says where it comes from; a value set by configuration (file, environment or flag) is pinned and cannot be changed here. Every change here asks for a recent sign-in and is applied without a restart.
         </p>
