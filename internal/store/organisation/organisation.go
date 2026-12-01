@@ -1263,6 +1263,37 @@ func queryIDs(ctx context.Context, tx *sql.Tx, q string, args ...any) ([]string,
 	return out, rows.Err()
 }
 
+// Categories implements [organisation.Store].
+func (s *Store) Categories(ctx context.Context, t organisation.ObjectType, ids []string) (map[string]organisation.Definition, error) {
+	if !t.Valid() {
+		return nil, fieldErr("object_type", "unknown object type")
+	}
+	out := map[string]organisation.Definition{}
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		defs := map[string]organisation.Definition{}
+		for _, id := range ids {
+			e, err := loadEffective(ctx, tx, organisation.ObjectRef{Type: t, ID: id})
+			if err != nil {
+				return err
+			}
+			if e.category == nil || !e.category.categoryID.Valid {
+				continue
+			}
+			cid := e.category.categoryID.V
+			d, ok := defs[cid]
+			if !ok {
+				if d, err = getDef(ctx, tx, organisation.KindCategory, cid); err != nil {
+					return err
+				}
+				defs[cid] = d
+			}
+			out[id] = d
+		}
+		return nil
+	})
+	return out, err
+}
+
 // maxSelected is [organisation.MaxSelected]; a variable only so a test can lower it.
 var maxSelected = organisation.MaxSelected
 

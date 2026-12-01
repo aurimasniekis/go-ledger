@@ -253,6 +253,38 @@ func (d Decimal) String() string {
 	return b.String()
 }
 
+// SortKey returns a text key whose byte order is the numeric order of the
+// values: SortKey(a) < SortKey(b) exactly when a < b, and equal values of
+// different scales (1.5 and 1.50) have the same key. It lets SQL order exact
+// decimal text without converting it to a binary float. The key is only for
+// ordering; it is never shown or parsed back.
+//
+// The first byte is the sign class ('0' negative, '1' zero, '2' positive).
+// A positive value follows with the number of integer digits (four digits,
+// so 12 sorts above 9), the integer digits and the fractional digits without
+// trailing zeros. A negative value uses the nine's complement of the same
+// digits of its magnitude, ended by '~' (above every digit), so a larger
+// magnitude sorts lower.
+func (d Decimal) SortKey() string {
+	if d.Sign() == 0 {
+		return "1"
+	}
+	intPart, frac, _ := strings.Cut(d.Abs().String(), ".")
+	frac = strings.TrimRight(frac, "0")
+	if intPart == "0" {
+		intPart = ""
+	}
+	body := fmt.Sprintf("%04d", len(intPart)) + intPart + frac
+	if d.Sign() > 0 {
+		return "2" + body
+	}
+	b := []byte(body)
+	for i, c := range b {
+		b[i] = '9' - (c - '0')
+	}
+	return "0" + string(b) + "~"
+}
+
 // MarshalText implements encoding.TextMarshaler with [Decimal.String]. In
 // JSON a Decimal is therefore a string, never a JSON number.
 func (d Decimal) MarshalText() ([]byte, error) { return []byte(d.String()), nil }

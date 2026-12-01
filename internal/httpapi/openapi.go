@@ -229,7 +229,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerDecisionConsents(s, d.Consents)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerBankConnections(s, d.Banking)
-	registerBankData(s, d.Banking, d.BankFacts, d.Now)
+	registerBankData(s, d.Banking, d.BankFacts, d.Organisation, d.Now)
 	registerCashFlow(s, d.Banking, d.CashFlow, todayFn)
 	registerBankApplications(s, d.BankApplications, d.Banking)
 	registerMatching(s, d.Matching)
