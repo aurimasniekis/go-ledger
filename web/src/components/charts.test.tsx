@@ -19,6 +19,9 @@ describe('weekScale', () => {
     expect(weekScale([590, 8900, 800, 0])).toEqual({ top: 1200, cut: true })
     // Two large weeks are never cut.
     expect(weekScale([5000, 5000, 10])).toEqual({ top: 5000, cut: false })
+    // A salary week beside a 12.40 refund: the top never falls below an eighth of the salary (439), so the refund and
+    // last month's 8.00 stay small (3 px stubs) instead of standing at two thirds of the height.
+    expect(weekScale([3512, 0, 12.4, 0, 8, 0, 0])).toEqual({ top: 439, cut: true })
     expect(weekScale([0, 0])).toEqual({ top: 1, cut: false })
     expect(weekScale([42])).toEqual({ top: 42, cut: false })
   })
@@ -87,6 +90,7 @@ describe('CompareBars weeks', () => {
     const chart = screen.getByRole('group', { name: 'Money in by week, EUR, bars' })
     const readout = chart.querySelector('[data-readout]')!
     expect(readout).toHaveAttribute('aria-live', 'polite')
+    expect(chart).toHaveAttribute('aria-description', 'Use the arrow keys, Home and End to read each week')
     expect(readout).toHaveTextContent('')
     const user = userEvent.setup()
     await user.tab()
@@ -104,6 +108,12 @@ describe('CompareBars weeks', () => {
     expect(readout).toHaveTextContent('1–7 Dec')
     await user.keyboard('{Escape}')
     expect(readout).toHaveTextContent('')
+    // After Escape an arrow shows the latest week again, not the one after it.
+    await user.keyboard('{ArrowRight}')
+    expect(readout).toHaveTextContent(/^8–14 Dec$/)
+    await user.keyboard('{Escape}')
+    await user.keyboard('{ArrowLeft}')
+    expect(readout).toHaveTextContent(/^8–14 Dec$/)
     await user.tab()
     expect(readout).toHaveTextContent('')
     // Hover picks a week, leaving the chart clears it.
@@ -118,10 +128,25 @@ describe('CompareBars weeks', () => {
     expect(readout).toHaveTextContent('')
   })
 
+  it('keeps the tapped week on touch, where the pointer leaves before the chart takes focus', () => {
+    const week = (label: string, value: number) => ({ value, readout: label })
+    render(<CompareBars name="w" weeks={[[week('1–7 Dec', 10), week('8–14 Dec', 20)], [week('1–2 Nov', 100)]]} />)
+    const chart = screen.getByRole('group', { name: 'w' })
+    const readout = chart.querySelector('[data-readout]')!
+    const first = chart.querySelectorAll('[data-slot]')[0]!
+    act(() => {
+      fireEvent.pointerEnter(first, { pointerType: 'touch' })
+      fireEvent.pointerDown(first, { pointerType: 'touch' })
+      fireEvent.pointerLeave(chart, { pointerType: 'touch' })
+      chart.focus()
+    })
+    expect(readout).toHaveTextContent(/^1–7 Dec$/)
+  })
+
   it('says when the bar it reads out was cut', async () => {
     render(<CompareBars name="w" weeks={[[{ value: 590, readout: 'a' }, { value: 8900, readout: 'b' }], [{ value: 800, readout: 'c' }]]} />)
     const user = userEvent.setup()
     await user.tab()
-    expect(screen.getByRole('group', { name: 'w' }).querySelector('[data-readout]')).toHaveTextContent('b · bar shortened to fit')
+    expect(screen.getByRole('group', { name: 'w' }).querySelector('[data-readout]')).toHaveTextContent('bBar shortened to fit')
   })
 })

@@ -125,15 +125,18 @@ const COMPARE_FILL = ['bg-chart-1', 'bg-muted-foreground/45'] as const
 const CUT_RATIO = 3
 /** A cut scale tops out at this multiple of the next largest week, which then stands at two thirds of the height. */
 const CUT_HEADROOM = 1.5
+/** A cut scale never tops below the largest week divided by this: a tiny week next to the outlier stays small. */
+const CUT_FLOOR_DIVISOR = 8
 /** A month span has at most six Monday-start weeks; every group gets at least that many slots, so slots match. */
 const MIN_SLOTS = 6
 
 /**
  * The top of the weekly bars' one scale. Linear to the largest week, unless that week is more than three times the
- * next largest: then the scale tops at 1.5 times the next largest, so one outlier (a salary, a rent month) does not
- * flatten every other week to a 3 px stub. Every bar under the top stays proportional to every other; only the
- * outlier is cut, drawn at full height with a break mark and said in its read-out. Two or more large weeks are never
- * cut: the rule only removes a single outlier.
+ * next largest: then the scale tops at 1.5 times the next largest, but never below an eighth of the largest, so one
+ * outlier (a salary, a rent month) does not flatten every other week to a 3 px stub, and a tiny week next to it (a
+ * 12.40 refund beside a 3 512.00 salary) is not magnified into a substantial one. Every bar under the top stays
+ * proportional to every other; only the outlier is cut, drawn at full height with a break mark and said in its
+ * read-out. Two or more large weeks are never cut: the rule only removes a single outlier.
  */
 export function weekScale(values: number[]): { top: number; cut: boolean } {
   const sorted = values
@@ -142,7 +145,7 @@ export function weekScale(values: number[]): { top: number; cut: boolean } {
     .sort((a, b) => b - a)
   const [first, second] = sorted
   if (first === undefined) return { top: 1, cut: false }
-  if (second !== undefined && first > CUT_RATIO * second) return { top: second * CUT_HEADROOM, cut: true }
+  if (second !== undefined && first > CUT_RATIO * second) return { top: Math.max(second * CUT_HEADROOM, first / CUT_FLOOR_DIVISOR), cut: true }
   return { top: first, cut: false }
 }
 
@@ -157,8 +160,10 @@ function WeekBars({ weeks, size, labels, name, className }: { weeks: [WeekBar[],
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const last = flat.length - 1
-    const at = active ?? weeks[0].length - 1
-    const next: Record<string, number | null> = { ArrowLeft: Math.max(0, at - 1), ArrowRight: Math.min(last, at + 1), Home: 0, End: last, Escape: null }
+    // With no week shown (after Escape, or a pointer that left), an arrow shows the period's latest week again.
+    const latest = Math.max(0, weeks[0].length - 1)
+    const step = (d: number) => (active === null ? latest : Math.min(last, Math.max(0, active + d)))
+    const next: Record<string, number | null> = { ArrowLeft: step(-1), ArrowRight: step(1), Home: 0, End: last, Escape: null }
     if (!(e.key in next)) return
     e.preventDefault()
     setActive(next[e.key]!)
@@ -168,12 +173,14 @@ function WeekBars({ weeks, size, labels, name, className }: { weeks: [WeekBar[],
         tabIndex: 0,
         role: 'group',
         'aria-label': name,
+        'aria-description': 'Use the arrow keys, Home and End to read each week',
         onKeyDown,
         // Focus starts on the latest week of the period; a pointer that already chose a week keeps it.
         onFocus: () => setActive((a) => a ?? Math.max(0, weeks[0].length - 1)),
         onBlur: () => setActive(null),
+        // A touch tap leaves before it focuses: keep the tapped week (it stays until the chart loses focus).
         onPointerLeave: (e: PointerEvent<HTMLDivElement>) => {
-          if (document.activeElement !== e.currentTarget) setActive(null)
+          if (e.pointerType !== 'touch' && document.activeElement !== e.currentTarget) setActive(null)
         },
       }
     : {}
@@ -199,6 +206,7 @@ function WeekBars({ weeks, size, labels, name, className }: { weeks: [WeekBar[],
                     data-slot
                     className={cn('relative h-full rounded-[2px]', interactive && active === idx && 'outline-1 outline-offset-1 outline-muted-foreground')}
                     onPointerEnter={interactive ? () => setActive(idx) : undefined}
+                    onPointerDown={interactive ? () => setActive(idx) : undefined}
                   >
                     <span
                       data-bar
@@ -211,8 +219,8 @@ function WeekBars({ weeks, size, labels, name, className }: { weeks: [WeekBar[],
                         height: w.value === 0 ? '1px' : cut ? '100%' : `max(3px, ${(Math.abs(w.value) / scale.top) * 100}%)`,
                       }}
                     >
-                      {/* A cut bar's break mark: a gap in the tile's colour across the bar near its top. */}
-                      {cut && <span data-break className="absolute inset-x-0 top-[3px] h-[2px] bg-surface" />}
+                      {/* A cut bar's break mark: a slanted gap in the tile's colour across the bar near its top, as a broken axis. */}
+                      {cut && <span data-break className="absolute -inset-x-px top-[5px] h-[2px] -skew-y-[24deg] bg-surface" />}
                     </span>
                   </span>
                 )
@@ -226,15 +234,16 @@ function WeekBars({ weeks, size, labels, name, className }: { weeks: [WeekBar[],
           aria-live="polite"
           data-readout
           className={cn(
-            'pointer-events-none absolute bottom-full z-10 mb-1.5 max-w-full',
+            // Under the bars, so the comparison figure and its caveat above them stay readable; each line keeps to one line.
+            'pointer-events-none absolute top-full z-10 mt-1.5 w-max max-w-full',
             shown && 'rounded-md border border-border bg-surface px-2 py-1 text-xs text-foreground shadow-md',
             shown?.g === 1 ? 'right-0' : 'left-0',
           )}
         >
           {shown && (
             <>
-              {shown.w.readout}
-              {cutOf(shown.w) && <span className="text-muted-foreground"> · bar shortened to fit</span>}
+              <span className="block whitespace-nowrap">{shown.w.readout}</span>
+              {cutOf(shown.w) && <span className="block whitespace-nowrap text-muted-foreground">Bar shortened to fit</span>}
             </>
           )}
         </div>
