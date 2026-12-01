@@ -369,7 +369,7 @@ export interface PurposeRow {
   label: string
   counts: boolean
   owed: boolean
-  /** The accounts of the purpose's groups (each account has one currency, so the groups' counts add up). */
+  /** The accounts of the purpose's groups, at most the distinct accounts with that purpose (multi-currency accounts). */
   accountCount: number
   /** One server total per currency, the reporting currency first. Owed totals keep the bank's sign. */
   totals: Money[]
@@ -411,6 +411,9 @@ export function purposeRows(o: Outlook | undefined, reporting?: string | null): 
       const accounts = o.accounts.filter((a) => a.purpose === r.purpose && a.balances.length > 0)
       return {
         ...r,
+        // The groups' counts add up only while each account has one currency; an account reporting several is in several
+        // groups, so never more than the distinct accounts of the purpose (when the outlook lists them).
+        accountCount: accounts.length > 0 ? Math.min(r.accountCount, accounts.length) : r.accountCount,
         fetch: accounts.length ? worstFetch(accounts.map((a) => a.freshness.state)) : 'never',
         bankDate: oldestOf(dates),
         fetchedAt: oldestOf(instants),
@@ -540,33 +543,39 @@ export function flowTileProps(cf: CashFlow, kind: 'in' | 'out', reporting?: stri
   const all = [...cf.currencies].sort((a, b) => (a.currency === reporting ? -1 : b.currency === reporting ? 1 : 0))
   const lines = all.map((c) => pick(c, kind))
   const notes: FlowNote[] = []
-  const count = (f: (c: CashFlowCurrency) => number) => cf.currencies.reduce((n, c) => n + f(c), 0)
-  const most = (f: (c: CashFlowCurrency) => number) => cf.currencies.reduce((n, c) => Math.max(n, f(c)), 0)
   const amounts = (ms: Money[]) => ms.map(money).join(', ')
-  if (kind === 'in') {
-    const pending = count((c) => c.excluded.pending)
-    notes.push({ key: 'booked', text: 'Booked only' + (pending > 0 ? ` · ${formatAmount(String(pending))} pending not counted` : '') })
+  const several = cf.currencies.length > 1
+  // A coverage count per currency (ADR-0088 §5), never the maximum across them: "1 EUR account and 1 GBP account".
+  const perCurrency = (f: (c: CashFlowCurrency) => number) => {
+    const parts = all.filter((c) => f(c) > 0).map((c) => ({ n: f(c), text: plural(f(c), several ? c.currency + ' account' : 'account') }))
+    return parts.length ? { text: joinNames(parts.map((p) => p.text)), one: parts.length === 1 && parts[0]!.n === 1 } : null
   }
+  // /cash-flow counts pending transactions per currency, not per direction, so the note says so and sits on both tiles.
+  const pending = cf.currencies.reduce((n, c) => n + c.excluded.pending, 0)
+  notes.push({ key: 'booked', text: 'Booked only' + (pending > 0 ? ` · ${plural(pending, 'pending transaction')}, in or out, not counted` : '') })
   const marked = all.filter((c) => c.own_transfers_excluded.count > 0 && !isZeroAmount(side(c.own_transfers_excluded, kind).amount)).map((c) => side(c.own_transfers_excluded, kind))
   if (marked.length > 0) notes.push({ key: 'marked', text: `${amounts(marked)} you marked as own transfers left out` })
-  else if (!cf.transfer_detection.automatic) notes.push({ key: 'marked', text: 'Transfers between your accounts count until you mark them' })
+  // ADR-0088 §6: while transfers are not recognised automatically, both tiles say they may include them, with the
+  // possible pairs counted in this direction (each linked to its side here).
   const withPairs = all.filter((c) => c.possible_own_transfers.pairs.length > 0 && !isZeroAmount(side(c.possible_own_transfers, kind).amount))
   const pairs = withPairs.flatMap((c) => c.possible_own_transfers.pairs)
   if (pairs.length > 0) {
+    const what = `${plural(pairs.length, 'possible own transfer')} (${amounts(withPairs.map((c) => side(c.possible_own_transfers, kind)))}) still counted`
     notes.push({
       key: 'possible',
-      text: `${amounts(withPairs.map((c) => side(c.possible_own_transfers, kind)))} ${pairs.length === 1 ? 'possible own transfer' : `in ${plural(pairs.length, 'possible own transfer')}`} still counted`,
+      text: cf.transfer_detection.automatic ? what.charAt(0).toUpperCase() + what.slice(1) : `May include transfers between your accounts: ${what}`,
       links: pairs.slice(0, MAX_PAIR_LINKS).map((p) => {
         const s = kind === 'in' ? p.in : p.out
         return { id: s.transaction_id, label: `Check the ${money(p.amount)} transfer, ${shortDay(s.date)}` }
       }),
     })
+  } else if (!cf.transfer_detection.automatic) {
+    notes.push({ key: 'transfers', text: 'May include transfers between your accounts until you mark them' })
   }
-  const history = most((c) => c.coverage.history_starts_after_month_start)
-  if (history > 0) notes.push({ key: 'history', text: `${plural(history, 'account')} ${history === 1 ? 'has' : 'have'} no transactions before ${shortDay(cf.period.from)}, so ${history === 1 ? 'its' : 'their'} part may be missing` })
-  const stale = most((c) => c.coverage.stale_accounts)
-  if (stale > 0) notes.push({ key: 'stale', text: `Includes ${plural(stale, 'account')} with stale bank data` })
-  if (notes.length === 0) notes.push({ key: 'booked', text: 'Booked only' })
+  const history = perCurrency((c) => c.coverage.history_starts_after_month_start)
+  if (history) notes.push({ key: 'history', text: `${history.text} ${history.one ? 'has' : 'have'} no transactions before ${shortDay(cf.period.from)}, so ${history.one ? 'its' : 'their'} part may be missing` })
+  const stale = perCurrency((c) => c.coverage.stale_accounts)
+  if (stale) notes.push({ key: 'stale', text: `Includes ${stale.text} with stale bank data` })
   return {
     kind,
     // No-break spaces keep "Nov so far" on one line in a narrow tile.

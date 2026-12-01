@@ -237,12 +237,13 @@ test('Money in and Money out are the cash-flow figures: marked transfers out, th
   const pair = eur.possible_own_transfers.pairs[0]!
   for (const [tile, kind, id, amount] of [[moneyIn, 'in', pair.in.transaction_id, eur.possible_own_transfers.money_in], [moneyOut, 'out', pair.out.transaction_id, eur.possible_own_transfers.money_out]] as const) {
     const possible = tile.getByTestId('flow-' + kind + '-note-possible')
-    await expect(possible).toContainText(inText(amount) + ' possible own transfer still counted')
+    await expect(possible).toContainText('May include transfers between your accounts: 1 possible own transfer (' + inText(amount) + ') still counted')
     await expect(possible.getByRole('link', { name: /^Check the .* transfer, / })).toHaveAttribute('href', '/transactions/' + id)
   }
   // The pending card payment is not counted.
   expect(eur.excluded.pending).toBe(1)
-  await expect(moneyIn.getByTestId('flow-in-note-booked')).toHaveText('Booked only · 1 pending not counted')
+  // /cash-flow counts pending per currency, not per direction: both tiles say so without claiming a direction.
+  for (const t of [moneyIn, moneyOut]) await expect(t.getByTestId(/^flow-(in|out)-note-booked$/)).toHaveText('Booked only · 1 pending transaction, in or out, not counted')
 })
 
 test('records a payment from a Next due row in a sheet, then Undo brings the row back', async ({ page }) => {
@@ -300,6 +301,11 @@ for (const theme of reflowThemes) {
     await reflowSetUp(page, theme)
     await signIn(page)
     await expectNoSideways(page, '/')
+    // No sideways scroll is not enough: a payee squeezed beside its amount would be clipped to nothing. Each latest
+    // transaction's payee keeps a readable width.
+    const payees = page.getByTestId('latest-transactions').locator('li a[href^="/transactions/"]')
+    await expect(payees.first()).toBeVisible()
+    for (const w of await payees.evaluateAll((as) => as.map((a) => a.getBoundingClientRect().width))) expect(w).toBeGreaterThan(48)
   })
 }
 

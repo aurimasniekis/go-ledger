@@ -379,12 +379,14 @@ describe('Home', () => {
     // Two currencies give two figures: GBP is its own row, never added to EUR.
     expect(amountText(within(moneyOut).getByTestId('flow-out-others'))).toContain(shown(cf.currencies[1]!.money_out))
     // Pending is not counted, marked own transfers are left out, possible ones still count and link to their transaction.
-    expect(within(moneyIn).getByTestId('flow-in-note-booked')).toHaveTextContent('Booked only · 1 pending not counted')
-    // Each tile notes its own direction from the server's per-direction amounts.
+    // Each tile notes its own direction from the server's per-direction amounts; pending has no direction in /cash-flow.
+    for (const [tile, kind] of [[moneyIn, 'in'], [moneyOut, 'out']] as const) {
+      expect(within(tile).getByTestId('flow-' + kind + '-note-booked')).toHaveTextContent('Booked only · 1 pending transaction, in or out, not counted')
+    }
     for (const [tile, kind, side] of [[moneyIn, 'in', 't-in'], [moneyOut, 'out', 't-out']] as const) {
       expect(within(tile).getByTestId('flow-' + kind + '-note-marked')).toHaveTextContent('250.00 EUR you marked as own transfers left out')
       const possible = within(tile).getByTestId('flow-' + kind + '-note-possible')
-      expect(possible).toHaveTextContent('100.00 EUR possible own transfer still counted')
+      expect(possible).toHaveTextContent('May include transfers between your accounts: 1 possible own transfer (100.00 EUR) still counted')
       expect(within(possible).getByRole('link', { name: 'Check the 100.00 EUR transfer, 16 Nov' })).toHaveAttribute('href', '/transactions/' + side)
     }
     // No change chip, percentage or difference anywhere in the tiles.
@@ -398,7 +400,8 @@ describe('Home', () => {
     renderApp('/')
     const moneyIn = await screen.findByRole('region', { name: /^Money in/ })
     expect(await within(moneyIn).findByTestId('flow-in-note-booked')).toHaveTextContent(/^Booked only$/)
-    expect(within(moneyIn).getByTestId('flow-in-note-marked')).toHaveTextContent('Transfers between your accounts count until you mark them')
+    expect(within(moneyIn).getByTestId('flow-in-note-transfers')).toHaveTextContent('May include transfers between your accounts until you mark them')
+    expect(within(screen.getByRole('region', { name: /^Money out/ })).getByTestId('flow-out-note-transfers')).toBeInTheDocument()
     expect(within(moneyIn).getByText('all accounts · October')).toBeInTheDocument()
     expect(within(moneyIn).getByTestId('flow-in-compare')).toHaveTextContent(/^Previous month \(September\): /)
   })

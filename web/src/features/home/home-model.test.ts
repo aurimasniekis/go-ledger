@@ -119,14 +119,31 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
     expect(p.others.map((o) => o.currency)).toEqual(['EUR'])
   })
 
-  it('names coverage gaps and stale accounts on the Money out tile', () => {
+  it('names coverage gaps and stale accounts on both tiles', () => {
     const cf = homeCashFlow({ currencies: [flowCurrency('EUR', { coverage: { accounts: 2, stale_accounts: 1, accounts_without_counterparty_ids: 2, history_starts_after_month_start: 1, history_starts_after_compare_start: 1 } })] })
-    const notes = flowTileProps(cf, 'out').notes.map((n) => n.text)
-    expect(notes).toEqual([
-      'Transfers between your accounts count until you mark them',
-      '1 account has no transactions before 1 Nov, so its part may be missing',
-      'Includes 1 account with stale bank data',
-    ])
+    for (const kind of ['in', 'out'] as const) {
+      expect(flowTileProps(cf, kind).notes.map((n) => n.text)).toEqual([
+        'Booked only',
+        'May include transfers between your accounts until you mark them',
+        '1 account has no transactions before 1 Nov, so its part may be missing',
+        'Includes 1 account with stale bank data',
+      ])
+    }
+  })
+
+  it('counts coverage per currency, never the largest of them', () => {
+    const cov = (stale: number, history: number) => ({ accounts: 3, stale_accounts: stale, accounts_without_counterparty_ids: 3, history_starts_after_month_start: history, history_starts_after_compare_start: 0 })
+    const cf = homeCashFlow({ currencies: [flowCurrency('EUR', { coverage: cov(2, 1) }), flowCurrency('GBP', { coverage: cov(1, 0) })] })
+    const notes = flowTileProps(cf, 'in', 'EUR').notes
+    expect(notes.find((n) => n.key === 'stale')!.text).toBe('Includes 2 EUR accounts and 1 GBP account with stale bank data')
+    expect(notes.find((n) => n.key === 'history')!.text).toBe('1 EUR account has no transactions before 1 Nov, so its part may be missing')
+  })
+
+  it('names pending transactions on both tiles without claiming a direction (the server counts them per currency only)', () => {
+    const cf = homeCashFlow({ currencies: [flowCurrency('EUR', { excluded: { pending: 2, cancelled: 0, other: 0, superseded: 0, no_longer_reported: 0 } })] })
+    for (const kind of ['in', 'out'] as const) {
+      expect(flowTileProps(cf, kind).notes[0]).toEqual({ key: 'booked', text: 'Booked only · 2 pending transactions, in or out, not counted' })
+    }
   })
 
   it('notes each direction from its own server amounts: marked transfers left out, possible ones still counted and linked', () => {
@@ -145,11 +162,12 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
     const inn = flowTileProps(cf, 'in')
     // Only the outgoing side was marked: Money out says so; Money in does not claim anything was left out of it.
     expect(out.notes.find((n) => n.key === 'marked')!.text).toBe('75.00 EUR you marked as own transfers left out')
-    expect(inn.notes.find((n) => n.key === 'marked')!.text).toBe('Transfers between your accounts count until you mark them')
+    expect(inn.notes.find((n) => n.key === 'marked')).toBeUndefined()
     // The possible pair counts in both directions, and each tile links to its own side, with a label saying what opens.
     for (const [p, id, day] of [[out, 't-out', '3 Nov'], [inn, 't-in', '4 Nov']] as const) {
       const possible = p.notes.find((n) => n.key === 'possible')!
-      expect(possible.text).toBe('40.00 EUR possible own transfer still counted')
+      // ADR-0088 §6: transfers are not recognised automatically, so the tile says it may include them.
+      expect(possible.text).toBe('May include transfers between your accounts: 1 possible own transfer (40.00 EUR) still counted')
       expect(possible.links).toEqual([{ id, label: 'Check the 40.00 EUR transfer, ' + day }])
     }
   })
@@ -204,6 +222,16 @@ describe('purposes (W1 foot, W2, W7)', () => {
     const { saved, owed } = savingsParts(rows)
     expect(saved.map((r) => r.label)).toEqual(['Savings', 'Emergency fund'])
     expect(owed.map((r) => r.purpose)).toEqual(['credit_card'])
+  })
+
+  it('never counts an account twice when it reports in two currencies', () => {
+    const o = homeOutlook()
+    const savings = o.currencies[0]!.by_purpose!.find((g) => g.purpose === 'savings')!
+    // One of the savings accounts also reports a GBP balance: a second group of the same purpose, with the same account.
+    o.currencies[1] = { ...o.currencies[1]!, by_purpose: [...(o.currencies[1]!.by_purpose ?? []), { ...savings, total: { amount: '10.00', currency: 'GBP' }, account_count: 1 }] }
+    const row = purposeRows(o).find((r) => r.purpose === 'savings')!
+    expect(row.totals).toHaveLength(2)
+    expect(row.accountCount).toBe(o.accounts.filter((a) => a.purpose === 'savings' && a.balances.length > 0).length)
   })
 
   it('words the caption and the foot from the server', () => {

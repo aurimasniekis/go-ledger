@@ -25,8 +25,10 @@ What to look for:
 - Savings and Emergency fund are separate rows, each the server's total for that purpose.
 - Money in and Money out are the server's figures for all accounts, compared with the same days last month; the GBP
   account has its own line. Each tile notes its own direction: the 250.00 marked transfer is left out of both, the 100.00
-  possible transfer is still counted in both and each tile links to its own side ("Check the 100.00 EUR transfer, 1 Dec"),
-  the pending payment is named as not counted.
+  possible transfer is still counted in both ("May include transfers between your accounts") and each tile links to its
+  own side ("Check the 100.00 EUR transfer, 1 Dec"), and the pending payment is named on both tiles as "in or out" (the
+  server does not say which direction a pending transaction has).
+- Latest bank transactions at 320 px with 200 % text: the amount moves under the payee instead of squeezing it away.
 - Accounts by purpose lists every purpose with balances, "Counts in Balance" (neutral, not the freshness green) on the
   counting one, and "bank gave no type" for the bills account.
 - The Outlook card's first row is "Balance, day-to-day", the counted figure, not the bank total.
