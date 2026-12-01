@@ -426,6 +426,12 @@ type Store interface {
 	// (resource.ErrNotFound for an unknown bucket). It backs the bucket slice
 	// of the outlook.
 	MemberIDs(ctx context.Context, bucketID string, t ObjectType) ([]string, error)
+	// Categories returns the effective category of each object of type t in
+	// ids that has one, by ID: what [Store.Get] reports as its category (a
+	// transaction's includes what it inherits from the pending transaction it
+	// superseded). An object with none, or whose person chose none, is
+	// absent; so is an ID of no object. It backs the category of list items.
+	Categories(ctx context.Context, t ObjectType, ids []string) (map[string]Definition, error)
 	// Select returns the IDs of the objects of type t whose effective
 	// organisation satisfies f, sorted: what the list filters use. A
 	// transaction's effective organisation includes what it inherits from the

@@ -88,8 +88,8 @@ read-only owner. Rules a client must keep:
 
 ### Imported accounts, balances and transactions
 
-`list_bank_accounts`, `get_bank_account`, `list_bank_account_balances`, `list_bank_transactions` and `get_bank_transaction` read what the
-connections imported ([ADR-0081](decisions/0081-bank-data-read-api.md)). They are read-only, need `connections:read`, and are typed calls of
+`list_bank_accounts`, `get_bank_account`, `list_bank_account_balances`, `list_bank_transactions`, `count_bank_transactions` and
+`get_bank_transaction` read what the connections imported ([ADR-0081](decisions/0081-bank-data-read-api.md), [ADR-0099](decisions/0099-transactions-list-transfers-search-counts.md)). They are read-only, need `connections:read`, and are typed calls of
 the API routes, so filters and cursors behave as in the API. Rules a client must keep:
 
 - Amounts are exact strings with their currency, signed for transactions (negative is money out), and are never converted or
@@ -387,7 +387,7 @@ List the dated occurrences of recurring commitments in one reporting month, or d
 
 ### `get_month_summary`
 
-The monthly view: every occurrence of the month with its payment state, its commitment's kind and its payment evidence, and exact totals per currency (due, paid, outstanding, overdue, overpaid, upcoming, and the planned figures with unpaid deferral fees under their own currency). upcoming is the part of outstanding still due and not overdue (due today or later), so upcoming + overdue = outstanding. Each evidence entry is a manual payment the person recorded or a confirmed bank match; a bank match's bank member keeps the bank's own facts apart from the allocated amount: the transaction, its booking date and its description (the description only with the banking:read grant, else null with bank_text_redacted true; also null once the bank evidence was removed from the host). A paid item's paid member gives the paid date and the evidence it comes from (a manual payment's recorded date, or a bank match's booking date), and by_override when the person's status override, not the evidence, makes it paid. Each row's deferral carries missed and missed_reason (plan date passed: principal still owed, or a fee still planned). Currencies are never added together. It describes recorded commitments and recorded payments only; it is not a statement of money that is safe to spend. The freshness member says how current it is. With category_id or label_id the month is restricted to the matching commitments: the filter member says so, and the items and the totals then cover only those commitments, not the whole month.
+The monthly view: every occurrence of the month with its payment state, its commitment's kind and its payment evidence, and exact totals per currency (due, paid, outstanding, overdue, overpaid, upcoming, and the planned figures with unpaid deferral fees under their own currency). upcoming is the part of outstanding still due and not overdue (due today or later), so upcoming + overdue = outstanding. Each evidence entry is a manual payment the person recorded or a confirmed bank match; a bank match's bank member keeps the bank's own facts apart from the allocated amount: the transaction, its booking date and its description (the description only with the banking:read grant; otherwise, and once the bank evidence was removed from the host, it is null with bank_text_redacted true). A paid item's paid member gives the paid date and the evidence it comes from (a manual payment's recorded date, or a bank match's booking date), and by_override when the person's status override, not the evidence, makes it paid. Each row's deferral carries missed and missed_reason (plan date passed: principal still owed, or a fee still planned). Currencies are never added together. It describes recorded commitments and recorded payments only; it is not a statement of money that is safe to spend. The freshness member says how current it is. With category_id or label_id the month is restricted to the matching commitments: the filter member says so, and the items and the totals then cover only those commitments, not the whole month.
 
 - Kind: read
 - Operation: `GET /api/v1/occurrences/summary`
@@ -2671,7 +2671,7 @@ List the stored balance observations of one account, newest first unless order i
 
 ### `list_bank_transactions`
 
-List imported bank transactions, newest first by date (booking date, else value date, else transaction date) unless order is oldest, one page at a time. Each shows the exact source amount and currency as the bank reported it (signed, negative is money out, never converted), the provider's identifiers and status, its provenance (provider, connection, account, import time), its freshness (the account's, when an import last saw it, and whether it is still reported), and, with commitments:read, the payment matches that refer to it (match_state: confirmed, suggested or unmatched; both null with matches_redacted true without it, and the match_state filter is then refused with 403). A match only links; whether a transaction paid a commitment is the match's decision, never inferred from similar text or amounts. Pending, cancelled, superseded and no-longer-reported transactions are kept as facts but are not countable. The bank's description and counterparty are null (bank_text_redacted) unless the token holds banking:read.
+List imported bank transactions, newest first by date (booking date, else value date, else transaction date) unless order is oldest, one page at a time. Each shows the exact source amount and currency as the bank reported it (signed, negative is money out, never converted), the provider's identifiers and status, its provenance (provider, connection, account, import time), its freshness (the account's, when an import last saw it, and whether it is still reported), and, with commitments:read, the payment matches that refer to it (match_state: confirmed, suggested or unmatched; both null with matches_redacted true without it, and the match_state filter is then refused with 403). A match only links; whether a transaction paid a commitment is the match's decision, never inferred from similar text or amounts. Pending, cancelled, superseded and no-longer-reported transactions are kept as facts but are not countable. The bank's description and counterparty are null (bank_text_redacted) unless the token holds banking:read. transfer_mark is the person's own-transfer mark (null when unmarked); possible_own_transfer is only the cash flow's pairing suggestion, never a mark. category is the effective category, null with category_redacted true without organisation:read. Each match names its commitment (commitment_id, commitment_name) and the occurrence's due_date. order amount_asc or amount_desc sorts by currency, then by the signed amount within it: amounts of different currencies are never compared, and never add them up across currencies. count_bank_transactions counts what the same filters select.
 
 - Kind: read
 - Operation: `GET /api/v1/transactions`
@@ -2687,6 +2687,15 @@ List imported bank transactions, newest first by date (booking date, else value 
       "description": "Only transactions of these accounts.",
       "items": {
         "description": "The bank account identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "category_id": {
+      "description": "Only transactions whose effective category is one of these or a child of one (needs organisation:read).",
+      "items": {
+        "description": "The category identifier (26 upper-case characters).",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
         "type": "string"
       },
@@ -2723,7 +2732,7 @@ List imported bank transactions, newest first by date (booking date, else value 
       "type": "integer"
     },
     "match_state": {
-      "description": "Only transactions with this match state.",
+      "description": "Only transactions with this match state (needs commitments:read).",
       "items": {
         "enum": [
           "confirmed",
@@ -2735,11 +2744,19 @@ List imported bank transactions, newest first by date (booking date, else value 
       "type": "array"
     },
     "order": {
-      "description": "newest (default) or oldest first. A cursor is valid only with the same order and filters.",
+      "description": "newest (default) or oldest by date; amount_asc or amount_desc by currency, then signed amount within it (never across currencies). A cursor is valid only with the same order and filters.",
       "enum": [
         "newest",
-        "oldest"
+        "oldest",
+        "amount_asc",
+        "amount_desc"
       ],
+      "type": "string"
+    },
+    "q": {
+      "description": "Only transactions whose description or counterparty contains this text, ignoring case (needs banking:read). Bank text: never repeat it into logs.",
+      "maxLength": 200,
+      "minLength": 1,
       "type": "string"
     },
     "reported": {
@@ -2754,6 +2771,124 @@ List imported bank transactions, newest first by date (booking date, else value 
           "pending",
           "cancelled",
           "other"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "transfer": {
+      "description": "own_transfer or not_own_transfer: the person's mark; possible: one side of a possible transfer as the cash flow pairs them (a suggestion only).",
+      "items": {
+        "enum": [
+          "own_transfer",
+          "not_own_transfer",
+          "possible"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "type": "object"
+}
+```
+
+</details>
+
+### `count_bank_transactions`
+
+Count the imported bank transactions the list_bank_transactions filters select: total, pending (booking status), suggested and unmatched (match state; null with matches_redacted true without commitments:read), own_transfer (marked by the person) and possible_own_transfer (the cash flow's pairing suggestion, not a mark). The counts equal what walking the list with the same filters returns. Counts only: no amounts, so nothing is added across currencies.
+
+- Kind: read
+- Operation: `GET /api/v1/transactions/counts`
+- Grant: `connections:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "account_id": {
+      "description": "Only transactions of these accounts.",
+      "items": {
+        "description": "The bank account identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "category_id": {
+      "description": "Only transactions whose effective category is one of these or a child of one (needs organisation:read).",
+      "items": {
+        "description": "The category identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "date[gte]": {
+      "description": "Only transactions placed on or after this date (YYYY-MM-DD).",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "date[lte]": {
+      "description": "Only transactions placed on or before this date (YYYY-MM-DD).",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "direction": {
+      "description": "in lists incoming transactions (source amount zero or more), out outgoing ones (negative source amount).",
+      "enum": [
+        "in",
+        "out"
+      ],
+      "type": "string"
+    },
+    "match_state": {
+      "description": "Only transactions with this match state (needs commitments:read).",
+      "items": {
+        "enum": [
+          "confirmed",
+          "suggested",
+          "unmatched"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "q": {
+      "description": "Only transactions whose description or counterparty contains this text, ignoring case (needs banking:read). Bank text: never repeat it into logs.",
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+    },
+    "reported": {
+      "description": "true lists transactions the provider still reports, false those it stopped returning.",
+      "type": "boolean"
+    },
+    "status": {
+      "description": "Only these booking statuses.",
+      "items": {
+        "enum": [
+          "booked",
+          "pending",
+          "cancelled",
+          "other"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "transfer": {
+      "description": "own_transfer or not_own_transfer: the person's mark; possible: one side of a possible transfer as the cash flow pairs them (a suggestion only).",
+      "items": {
+        "enum": [
+          "own_transfer",
+          "not_own_transfer",
+          "possible"
         ],
         "type": "string"
       },

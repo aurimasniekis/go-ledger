@@ -245,7 +245,7 @@ func toPaymentEvidenceJSON(e payments.Evidence, cur money.Currency, bankText boo
 	if e.Kind != payments.EvidenceBankTransaction {
 		return out
 	}
-	b := &evidenceBankJSON{Source: "bank", BankTextRedacted: !bankText}
+	b := &evidenceBankJSON{Source: "bank"}
 	if !e.PurgedAt.IsZero() {
 		at := e.PurgedAt
 		b.PurgedAt = &at
@@ -261,6 +261,10 @@ func toPaymentEvidenceJSON(e payments.Evidence, cur money.Currency, bankText boo
 			b.Description = &d
 		}
 	}
+	// bank_text_redacted is true exactly when description is null: without the
+	// grant, after a purge, or with no bank facts loaded. It is never false
+	// while no bank text is shown (ADR-0096).
+	b.BankTextRedacted = b.Description == nil
 	out.Bank = b
 	return out
 }
