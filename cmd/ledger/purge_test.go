@@ -300,6 +300,14 @@ func TestPurgeCommandKeepsPaidHistory(t *testing.T) {
 	if got := monthFigures(t, f, "2026-10", admin); got != monthBefore {
 		t.Errorf("month view changed:\n%s\nbefore:\n%s", got, monthBefore)
 	}
+	// The month view's evidence (ADR-0096): still paid on the snapshot's
+	// booking date, with no transaction and no bank text left to show.
+	items, _ := monthSummaryItems(t, f, "2026-10", admin)
+	if it := items[oct]; it.Paid == nil || it.Paid.Date != "2026-10-02" || it.Paid.Kind != "bank_transaction" || len(it.Evidence) != 1 || it.Evidence[0].Bank == nil ||
+		it.Evidence[0].Bank.TransactionID != nil || it.Evidence[0].Bank.Description != nil || it.Evidence[0].Bank.PurgedAt == nil ||
+		it.Evidence[0].Bank.BookingDate == nil || *it.Evidence[0].Bank.BookingDate != "2026-10-02" {
+		t.Errorf("month view evidence after the purge: %+v", it)
+	}
 	outlookAfter, _ := f.outlook(t, "?currency=EUR", admin)
 	if outlookDue(outlookAfter) != outlookDue(outlookBefore) {
 		t.Errorf("outlook commitments changed:\n%s\nbefore:\n%s", outlookDue(outlookAfter), outlookDue(outlookBefore))
