@@ -220,6 +220,14 @@ for (const theme of ['light', 'dark'] as const) {
       await shot(page, 'account-1440-' + theme)
       if (theme === 'light') await axe(page, 'account 1440')
     })
+    test('a lone balance sits beside Bank data from sm up', async ({ page }) => {
+      await stub(page)
+      await page.goto('/accounts/a4')
+      await expect(page.getByTestId('balance-booked')).toBeVisible()
+      const [balance, bank] = await tileBoxes(page)
+      expect(bank!.x, 'Bank data starts beside the balance').toBeGreaterThan(balance!.x + 50)
+      expect(bank!.top, 'Bank data is on the balance row').toBeLessThan(balance!.bottom)
+    })
     test('Settings › Purposes: switches drawn inside their tracks', async ({ page }) => {
       await stub(page)
       await page.emulateMedia({ colorScheme: theme })
@@ -247,6 +255,28 @@ for (const theme of ['light', 'dark'] as const) {
       await noSideways(page)
       await shot(page, 'purposes-390-' + theme)
     })
+    test('Booked and Available share a row above Bank data at 390 (' + theme + ')', async ({ page }) => {
+      await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/accounts/' + emergencyId)
+      await expect(page.getByTestId('balance-available')).toBeVisible()
+      const [booked, available, bank] = await tileBoxes(page)
+      expect(Math.abs(available!.top - booked!.top), 'Booked and Available share a row').toBeLessThan(1)
+      expect(available!.x, 'Available sits beside Booked').toBeGreaterThan(booked!.x + 50)
+      expect(bank!.top, 'Bank data sits below both balances').toBeGreaterThanOrEqual(Math.max(booked!.bottom, available!.bottom))
+      await noSideways(page)
+    })
+    test('a lone balance stacks above Bank data at 390 (' + theme + ')', async ({ page }) => {
+      await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/accounts/a4')
+      await expect(page.getByTestId('balance-booked')).toBeVisible()
+      const [balance, bank] = await tileBoxes(page)
+      expect(Math.abs(bank!.x - balance!.x), 'the two tiles share a left edge').toBeLessThan(1)
+      expect(bank!.top, 'Bank data sits below the balance').toBeGreaterThanOrEqual(balance!.bottom)
+      await noSideways(page)
+      await shot(page, 'account-lone-390-' + theme)
+    })
   })
 }
 
@@ -263,7 +293,12 @@ test.describe('320 px', () => {
     const lines = await page.getByRole('heading', { level: 1 }).locator('.whitespace-nowrap').evaluate((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))
     expect(lines, 'the masked suffix sits on one line').toBeLessThan(1.5)
     await shot(page, 'account-320-light')
-    await page.getByTestId('purpose-summary').getByRole('button', { name: 'Change purpose' }).click()
+    // "Change" shares the line with "Purpose" and the chip at 320 px, rather than wrapping onto a line of its own.
+    const summary = page.getByTestId('purpose-summary')
+    const [label, change] = await Promise.all([summary.getByText('Purpose', { exact: true }).boundingBox(), summary.getByRole('button', { name: 'Change purpose' }).boundingBox()])
+    const centre = (b: { y: number; height: number }) => b.y + b.height / 2
+    expect(Math.abs(centre(change!) - centre(label!)), 'Change is on the line of Purpose').toBeLessThan(20)
+    await summary.getByRole('button', { name: 'Change purpose' }).click()
     const sheet = page.getByRole('dialog', { name: 'Purpose' })
     await expect(sheet.getByRole('radio', { name: /^Emergency fund/ })).toBeChecked()
     await noSideways(page)
@@ -327,6 +362,28 @@ test.describe('the PurposeControl', () => {
     await expect(page.getByTestId('purpose-set-by-you')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Use bank default' })).toHaveCount(0)
     expect(seen.slice(-1)).toEqual(['DELETE "2"'])
+  })
+
+  test('the chosen radio keeps keyboard focus through the save and after the Toast', async ({ page }) => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    await stub(page)
+    await page.route(/\/api\/v1\/bank-accounts\/a4\/purpose$/, async (r) => {
+      if (r.request().method() === 'PUT') await gate
+      return r.fallback()
+    })
+    await page.goto('/accounts/a4')
+    const control = page.getByTestId('purpose-control')
+    const emergency = control.getByRole('radio', { name: /^Emergency fund/ })
+    await emergency.focus()
+    await page.keyboard.press('Space')
+    await expect(control.getByText('Saving…')).toBeVisible()
+    await expect(emergency).toBeFocused()
+    await expect(emergency).toHaveAttribute('aria-disabled', 'true')
+    release()
+    await expect(page.locator('[data-toast]').filter({ hasText: 'Purpose set to Emergency fund' })).toBeVisible()
+    await expect(control.getByText('Saving…')).toHaveCount(0)
+    await expect(emergency).toBeFocused()
   })
 
   test('a version conflict reloads the account with the notice', async ({ page }) => {
@@ -393,6 +450,10 @@ test.describe('the PurposeControl on a phone', () => {
     })
   }
 })
+
+/** The account tiles' boxes in order: the balance tiles, then Bank data. */
+const tileBoxes = (page: Page) =>
+  page.locator('[data-testid="account-tiles"] > *').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, top: r.top, bottom: r.bottom } }))
 
 /** The switch's thumb lies inside its track, its centre in the left half when off and the right half when on. */
 async function switchGeometry(page: Page, name: string) {
