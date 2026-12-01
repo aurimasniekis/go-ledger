@@ -8,6 +8,7 @@ import { FreshnessLine } from '@/components/chips'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { cn } from '@/lib/utils'
+import { SEP } from '@/lib/format'
 import type { Outlook } from '@/features/outlook/types'
 import { PURPOSE_ICON } from './purpose-icons'
 import { plural, purposeRows, rowsFreshness, savingsParts, type PurposeRow } from './home-model'
@@ -55,7 +56,16 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
   const { saved, owed } = savingsParts(purposeRows(query.data, reporting))
   const fresh = rowsFreshness(saved)
   const counted = saved.filter((r) => r.counts)
-  const inBalance = counted.length === 0 ? 'not in Balance' : counted.length === saved.length ? 'counted in Balance' : `${counted.map((r) => r.label).join(' and ')} counted in Balance`
+  // Said once (design review of S1b, item 7): with nothing counted, the meta line speaks for the whole tile, owed included.
+  const inBalance =
+    counted.length === 0
+      ? owed.length > 0
+        ? 'nothing here counts in Balance'
+        : 'not in Balance'
+      : counted.length === saved.length
+        ? 'counted in Balance'
+        : `${counted.map((r) => r.label).join(' and ')} counted in Balance`
+  const owedNote = saved.length > 0 && counted.length === 0 ? 'As your bank reports it' : 'As your bank reports it · never counted in Balance'
   return frame(
     <>
       {saved.length === 0 ? (
@@ -92,13 +102,15 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
                 </div>
               )
             })}
-            <p>As your bank reports it · never counted in Balance</p>
+            <p>{owedNote}</p>
           </div>
         )}
         {saved.length > 0 && (
           // At 320 px with 200 % text the two-clock phrases may wrap inside; the dates themselves never break.
           <p data-testid="savings-meta" className="[&_span.whitespace-nowrap]:whitespace-normal">
-            <FreshnessLine state={fresh.fetch} fetchedAt={fresh.fetchedAt} bankDate={fresh.bankDate} oldest={saved.reduce((n, r) => n + r.accountCount, 0) > 1} /> · {inBalance}
+            <FreshnessLine state={fresh.fetch} fetchedAt={fresh.fetchedAt} bankDate={fresh.bankDate} oldest={saved.reduce((n, r) => n + r.accountCount, 0) > 1} />
+            {SEP}
+            {inBalance}
           </p>
         )}
       </div>

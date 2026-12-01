@@ -5,7 +5,8 @@ import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthTotals, Money } from '@/features/month/types'
 import type { AccountPurpose, FreshnessState, Outlook, OutlookCurrency } from '@/features/outlook/types'
 import type { Attention } from '@/lib/attention'
-import type { CashFlow, CashFlowCurrency, DateSpan } from '@/features/cash-flow/types'
+import type { CashFlow, CashFlowCurrency, CashFlowFlow, DateSpan } from '@/features/cash-flow/types'
+import { isZeroAmount } from '@/features/month/month'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -322,6 +323,16 @@ export function balanceCaption(o: Outlook | undefined): string {
   return joinNames(p.map((x) => CAPTION_WORD[x] ?? x)) + ' accounts'
 }
 
+/**
+ * The Outlook card's balance row from the same counted purposes (spec v2 5.3 W6): "Balance, day-to-day". The figure is
+ * the counted balance, never the bank total, so the row never says "Bank balance".
+ */
+export function balanceRowLabel(o: Outlook | undefined): string {
+  const p = [...(o?.balances.counted_purposes ?? [])].sort(byOrder)
+  if (p.length === 0) return 'Balance, counted accounts'
+  return 'Balance, ' + joinNames(p.map((x) => CAPTION_WORD[x] ?? x))
+}
+
 /** The purposes the outlook reports but does not count: accounts not counted for their purpose or as owed, and uncounted by_purpose groups. */
 export function uncountedPurposes(o: Outlook): { purposes: AccountPurpose[]; any: boolean } {
   const found = new Set<AccountPurpose>()
@@ -430,15 +441,30 @@ const dayOf = (iso: string) => Number(iso.slice(8, 10))
 const shortMonth = (iso: string) => SHORT_MONTHS[Number(iso.slice(5, 7)) - 1] ?? iso.slice(0, 7)
 
 /**
- * The server's comparison span as words (C-UI-PL Q3): "1-18 Oct" for a month so far, "1 Oct" for one day, the month's
- * name ("October") for a completed month.
+ * The server's comparison span as words (C-UI-PL Q3), with an en dash: "1–18 Oct" for a month so far, "1 Oct" for one
+ * day, the month's name ("October") for a completed month.
  */
 export function spanLabel(span: DateSpan, partial: boolean): string {
   if (!partial) return monthName(span.from)
   const from = dayOf(span.from)
   const to = dayOf(span.to)
-  if (span.from.slice(0, 7) !== span.to.slice(0, 7)) return `${from} ${shortMonth(span.from)}-${to} ${shortMonth(span.to)}`
-  return (from === to ? String(from) : `${from}-${to}`) + ' ' + shortMonth(span.from)
+  if (span.from.slice(0, 7) !== span.to.slice(0, 7)) return `${from} ${shortMonth(span.from)}–${to} ${shortMonth(span.to)}`
+  return (from === to ? String(from) : `${from}–${to}`) + ' ' + shortMonth(span.from)
+}
+
+/**
+ * What the comparison is against, in words (design review of S1b, item 4): "Same days last month (1–18 Oct)", "Same day
+ * last month (1 Nov)", or "Previous month (September)" for a completed month.
+ */
+export function compareLabel(span: DateSpan, partial: boolean): string {
+  const p = compareParts(span, partial)
+  return `${p.words} (${p.span})`
+}
+
+/** compareLabel in its two parts, so a tile can keep the span on one line. */
+export function compareParts(span: DateSpan, partial: boolean): { words: string; span: string } {
+  const words = !partial ? 'Previous month' : span.from === span.to ? 'Same day last month' : 'Same days last month'
+  return { words, span: spanLabel(span, partial) }
 }
 
 /** One currency of a Money in or Money out tile: both amounts exactly as the server sent them. */
@@ -446,12 +472,17 @@ export interface FlowLine {
   currency: string
   amount: Money
   previous: Money
+  /**
+   * The currency's coverage.history_starts_after_compare_start: accounts with no transactions before the comparison
+   * span starts, so the previous figure may be incomplete. Zero when the comparison is whole.
+   */
+  incomplete: number
 }
 
 export interface FlowNote {
   key: string
   text: string
-  /** Links to the transactions a note is about (each possible own-transfer pair's outgoing side). */
+  /** Links to the transactions a note is about (this direction's side of each possible own-transfer pair). */
   links?: { id: string; label: string }[]
 }
 
@@ -462,9 +493,17 @@ export interface FlowNote {
  */
 export interface FlowTileProps {
   kind: 'in' | 'out'
-  /** "Nov so far" for the current month, "November" for a completed one. */
+  /** "all accounts · Nov so far" for the current month, "all accounts · November" for a completed one. */
   caption: string
+  /** "Same days last month (1–18 Oct)". */
   compareLabel: string
+  /** compareLabel in two parts, so the span never breaks: "Same days last month" and "1–18 Oct". */
+  compareWords: string
+  compareSpan: string
+  /** The comparison span's first day ("1 Oct"), for the incomplete-history caveat. */
+  compareFrom: string
+  /** The two bars' names: the period's month and the comparison's ("Nov", "Oct"). */
+  barLabels: [string, string]
   /** The reporting currency (or the first the server lists); null when the server lists no currency. */
   lead: FlowLine | null
   others: FlowLine[]
@@ -472,41 +511,71 @@ export interface FlowTileProps {
 }
 
 const pick = (c: CashFlowCurrency, kind: 'in' | 'out'): FlowLine =>
-  kind === 'in' ? { currency: c.currency, amount: c.money_in, previous: c.previous_money_in } : { currency: c.currency, amount: c.money_out, previous: c.previous_money_out }
+  kind === 'in'
+    ? { currency: c.currency, amount: c.money_in, previous: c.previous_money_in, incomplete: c.coverage.history_starts_after_compare_start }
+    : { currency: c.currency, amount: c.money_out, previous: c.previous_money_out, incomplete: c.coverage.history_starts_after_compare_start }
+
+/** This direction's server amount of a transfer group (own_transfers_excluded, possible_own_transfers). */
+const side = (f: CashFlowFlow, kind: 'in' | 'out') => (kind === 'in' ? f.money_in : f.money_out)
 
 const MAX_PAIR_LINKS = 3
 
+/**
+ * The caveat for a comparison whose history is incomplete (coverage.history_starts_after_compare_start above zero: the
+ * accounts' earliest imported transaction is after the span's first day, or they have none): "May be incomplete:
+ * 4 accounts' history starts after 1 Nov". Null when the comparison is whole.
+ */
+export function incompleteNote(line: FlowLine, compareFrom: string): string | null {
+  if (line.incomplete <= 0) return null
+  const n = line.incomplete
+  return `May be incomplete: ${plural(n, 'account')}${n === 1 ? "'s" : "'"} history starts after ${compareFrom}`
+}
+
+/**
+ * Each tile notes its own direction (design review of S1b, item 3): the marked own transfers left out of it and the
+ * possible own transfers still counted in it, each as the server's per-direction amount (own_transfers_excluded.money_in
+ * or money_out, possible_own_transfers.money_in or money_out), per currency and never added across currencies.
+ */
 export function flowTileProps(cf: CashFlow, kind: 'in' | 'out', reporting?: string | null): FlowTileProps {
   const all = [...cf.currencies].sort((a, b) => (a.currency === reporting ? -1 : b.currency === reporting ? 1 : 0))
   const lines = all.map((c) => pick(c, kind))
   const notes: FlowNote[] = []
   const count = (f: (c: CashFlowCurrency) => number) => cf.currencies.reduce((n, c) => n + f(c), 0)
   const most = (f: (c: CashFlowCurrency) => number) => cf.currencies.reduce((n, c) => Math.max(n, f(c)), 0)
+  const amounts = (ms: Money[]) => ms.map(money).join(', ')
   if (kind === 'in') {
     const pending = count((c) => c.excluded.pending)
-    const marked = count((c) => c.own_transfers_excluded.count)
     notes.push({ key: 'booked', text: 'Booked only' + (pending > 0 ? ` · ${formatAmount(String(pending))} pending not counted` : '') })
-    if (marked > 0) notes.push({ key: 'marked', text: `${plural(marked, 'transaction')} you marked as own transfer${marked === 1 ? '' : 's'} left out` })
-    else if (!cf.transfer_detection.automatic) notes.push({ key: 'marked', text: 'Transfers between your accounts count until you mark them' })
-  } else {
-    const pairs = all.flatMap((c) => c.possible_own_transfers.pairs)
-    if (pairs.length > 0) {
-      notes.push({
-        key: 'possible',
-        text: `${plural(pairs.length, 'possible own transfer')} still counted`,
-        links: pairs.slice(0, MAX_PAIR_LINKS).map((p) => ({ id: p.out.transaction_id, label: `${shortDay(p.out.date)} · ${formatAmount(p.amount.amount)} ${p.amount.currency}` })),
-      })
-    }
-    const history = most((c) => c.coverage.history_starts_after_month_start)
-    if (history > 0) notes.push({ key: 'history', text: `${plural(history, 'account')} ${history === 1 ? 'has' : 'have'} no transactions before ${shortDay(cf.period.from)}, so ${history === 1 ? 'its' : 'their'} part may be missing` })
-    const stale = most((c) => c.coverage.stale_accounts)
-    if (stale > 0) notes.push({ key: 'stale', text: `Includes ${plural(stale, 'account')} with stale bank data` })
-    if (notes.length === 0) notes.push({ key: 'booked', text: 'Booked only' })
   }
+  const marked = all.filter((c) => c.own_transfers_excluded.count > 0 && !isZeroAmount(side(c.own_transfers_excluded, kind).amount)).map((c) => side(c.own_transfers_excluded, kind))
+  if (marked.length > 0) notes.push({ key: 'marked', text: `${amounts(marked)} you marked as own transfers left out` })
+  else if (!cf.transfer_detection.automatic) notes.push({ key: 'marked', text: 'Transfers between your accounts count until you mark them' })
+  const withPairs = all.filter((c) => c.possible_own_transfers.pairs.length > 0 && !isZeroAmount(side(c.possible_own_transfers, kind).amount))
+  const pairs = withPairs.flatMap((c) => c.possible_own_transfers.pairs)
+  if (pairs.length > 0) {
+    notes.push({
+      key: 'possible',
+      text: `${amounts(withPairs.map((c) => side(c.possible_own_transfers, kind)))} ${pairs.length === 1 ? 'possible own transfer' : `in ${plural(pairs.length, 'possible own transfer')}`} still counted`,
+      links: pairs.slice(0, MAX_PAIR_LINKS).map((p) => {
+        const s = kind === 'in' ? p.in : p.out
+        return { id: s.transaction_id, label: `Check the ${money(p.amount)} transfer, ${shortDay(s.date)}` }
+      }),
+    })
+  }
+  const history = most((c) => c.coverage.history_starts_after_month_start)
+  if (history > 0) notes.push({ key: 'history', text: `${plural(history, 'account')} ${history === 1 ? 'has' : 'have'} no transactions before ${shortDay(cf.period.from)}, so ${history === 1 ? 'its' : 'their'} part may be missing` })
+  const stale = most((c) => c.coverage.stale_accounts)
+  if (stale > 0) notes.push({ key: 'stale', text: `Includes ${plural(stale, 'account')} with stale bank data` })
+  if (notes.length === 0) notes.push({ key: 'booked', text: 'Booked only' })
   return {
     kind,
-    caption: cf.partial_month ? `${shortMonth(cf.period.from)} so far` : monthName(cf.period.from),
-    compareLabel: spanLabel(cf.compare_to, cf.partial_month),
+    // No-break spaces keep "Nov so far" on one line in a narrow tile.
+    caption: 'all accounts · ' + (cf.partial_month ? `${shortMonth(cf.period.from)}\u00a0so\u00a0far` : monthName(cf.period.from)),
+    compareLabel: compareLabel(cf.compare_to, cf.partial_month),
+    compareWords: compareParts(cf.compare_to, cf.partial_month).words,
+    compareSpan: compareParts(cf.compare_to, cf.partial_month).span,
+    compareFrom: shortDay(cf.compare_to.from),
+    barLabels: [shortMonth(cf.period.from), shortMonth(cf.compare_to.from)],
     lead: lines[0] ?? null,
     others: lines.slice(1),
     notes,

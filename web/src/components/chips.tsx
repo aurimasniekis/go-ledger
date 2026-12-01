@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import { STATUSES, type Status } from '@/components/status-badge'
 import { RelativeTime } from '@/components/relative-time'
 import { DateText } from '@/components/formatted'
-import { formatAmount } from '@/lib/format'
+import { SEP, formatAmount } from '@/lib/format'
 import { bankDateLagDays, parseBankDate, parseFetchedAt, readFreshness, type FetchState, type FreshReading } from '@/lib/freshness'
 import { useReportingZone } from '@/lib/reporting-zone'
 
@@ -152,6 +152,7 @@ export function FreshnessLine({
   timeZone,
   className,
   oldest = false,
+  withState = true,
 }: {
   state: FetchState
   fetchedAt?: string
@@ -161,6 +162,8 @@ export function FreshnessLine({
   className?: string
   /** The date is the oldest of several accounts' bank dates (spec v2 3.3: a rollup says "oldest bank date"). */
   oldest?: boolean
+  /** False when a FreshnessChip beside the line already names the state, so "Fresh" or "Stale" is not said twice. */
+  withState?: boolean
 }) {
   const ctxZone = useReportingZone()
   const zone = timeZone ?? ctxZone
@@ -170,18 +173,22 @@ export function FreshnessLine({
   const parts: ReactNode[] = []
   if (validFetch) parts.push(<span key="f" className="whitespace-nowrap">fetched <RelativeTime value={fetchedAt!} now={now} /></span>)
   if (validBank) parts.push(<span key="b" className="whitespace-nowrap">{oldest ? 'oldest bank date' : 'bank date'} <DateText value={bankDate!} /></span>)
-  if (state === 'fresh' && reading === 'fresh') {
+  // The state keeps its icon and word together with text-nowrap, which the callers' whitespace-normal override on
+  // span.whitespace-nowrap (for 320 px at 200 % text) does not reach. Without withState a chip beside the line names it.
+  if (!withState) {
+    // nothing: the state is the chip's
+  } else if (state === 'fresh' && reading === 'fresh') {
     parts.push(
-      <span key="s" className="whitespace-nowrap text-status-paid">
+      <span key="s" className="text-nowrap text-status-paid">
         <CircleCheck aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
         Fresh
       </span>,
     )
   } else if (state === 'fresh' && reading === 'old-bank-date') {
-    parts.push(<span key="s" className="whitespace-nowrap">{formatAmount(String(bankDateLagDays(fetchedAt, bankDate, zone)))} days old</span>)
+    parts.push(<span key="s" className="text-nowrap">{formatAmount(String(bankDateLagDays(fetchedAt, bankDate, zone)))} days old</span>)
   } else if (state === 'fresh') {
     parts.push(
-      <span key="s" className="whitespace-nowrap text-status-stale">
+      <span key="s" className="text-nowrap text-status-stale">
         <CircleHelp aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
         {reading === 'no-fetch-time' ? 'fetch time unknown' : 'bank date unknown'}
       </span>,
@@ -189,7 +196,7 @@ export function FreshnessLine({
   } else {
     const f = FETCH[state]
     parts.push(
-      <span key="s" className={cn('whitespace-nowrap', state === 'never' ? '' : state === 'stale' ? 'text-status-stale' : 'text-status-error')}>
+      <span key="s" className={cn('text-nowrap', state === 'never' ? '' : state === 'stale' ? 'text-status-stale' : 'text-status-error')}>
         <f.Icon aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
         {f.label}
       </span>,
@@ -197,7 +204,7 @@ export function FreshnessLine({
   }
   return (
     <span className={className}>
-      {parts.flatMap((p, i) => (i ? [<span key={'d' + i} aria-hidden>{' · '}</span>, p] : [p]))}
+      {parts.flatMap((p, i) => (i ? [<span key={'d' + i} aria-hidden>{SEP}</span>, p] : [p]))}
     </span>
   )
 }

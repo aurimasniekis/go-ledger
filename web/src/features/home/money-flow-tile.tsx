@@ -1,13 +1,14 @@
 import { Link } from '@tanstack/react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { ArrowDownLeft, ArrowUpRight } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, History } from 'lucide-react'
 import { StatTile } from '@/components/stat-tile'
 import { Money } from '@/components/money'
 import { CompareBars } from '@/components/charts'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
+import { cn } from '@/lib/utils'
 import type { CashFlow } from '@/features/cash-flow/types'
-import { flowTileProps, type FlowTileProps } from './home-model'
+import { flowTileProps, incompleteNote, type FlowTileProps } from './home-model'
 
 const TITLE = { in: 'Money in', out: 'Money out' } as const
 const ICON = { in: ArrowDownLeft, out: ArrowUpRight } as const
@@ -49,12 +50,24 @@ export function MoneyFlowTile({ kind, query, reporting, className }: { kind: 'in
   return FlowTileView({ ...flowTileProps(query.data, kind, reporting), className })
 }
 
+/** The caveat under a comparison whose history is incomplete: the previous figure is shown, never as if it were whole. */
+function Incomplete({ text, testId, className }: { text: string | null; testId: string; className?: string }) {
+  if (!text) return null
+  return (
+    <p data-testid={testId} className={cn('mt-1 flex items-start gap-1.5 text-xs text-muted-foreground', className)}>
+      <History aria-hidden className="mt-0.5 size-3.5 shrink-0 text-status-stale" />
+      <span>{text}</span>
+    </p>
+  )
+}
+
 /**
- * The tile itself, from FlowTileProps only. The comparison is the server's previous-span figure with its span as the
- * label ("1-18 Oct: 3 342.00 EUR"): no change chip, percentage, difference or net. Each further currency is its own
- * row (never added together). The bars are geometry from the two server figures, beside them as text.
+ * The tile itself, from FlowTileProps only. The comparison is the server's previous-span figure labelled with what it is
+ * ("Same days last month (1–18 Oct): 3 342.00 EUR"), with a caveat when some accounts' history starts after that span:
+ * no change chip, percentage, difference or net. Each further currency is its own row (never added together). The bars
+ * are geometry from the two server figures, named by month, beside them as text.
  */
-export function FlowTileView({ kind, caption, compareLabel, lead, others, notes, className }: FlowTileProps & { className?: string }) {
+export function FlowTileView({ kind, caption, compareWords, compareSpan, compareFrom, barLabels, lead, others, notes, className }: FlowTileProps & { className?: string }) {
   return (
     <StatTile
       label={TITLE[kind]}
@@ -65,22 +78,27 @@ export function FlowTileView({ kind, caption, compareLabel, lead, others, notes,
       value={lead ? <Money amount={lead.amount.amount} currency={lead.amount.currency} size="tile" /> : <span className="text-small text-muted-foreground">No bank accounts</span>}
       sub={
         lead ? (
-          <p data-testid={'flow-' + kind + '-compare'}>
-            {compareLabel}: <Money amount={lead.previous.amount} currency={lead.previous.currency} size="inline" className="font-medium text-foreground" />
-          </p>
+          <>
+            <p data-testid={'flow-' + kind + '-compare'}>
+              {compareWords} <span className="whitespace-nowrap">({compareSpan}):</span> <Money amount={lead.previous.amount} currency={lead.previous.currency} size="inline" className="font-medium text-foreground" />
+            </p>
+            <Incomplete text={incompleteNote(lead, compareFrom)} testId={'flow-' + kind + '-incomplete'} />
+          </>
         ) : undefined
       }
       footer={
-        <div className="space-y-2">
+        <div className="space-y-1.5">
           {others.length > 0 && (
             <ul className="space-y-1" data-testid={'flow-' + kind + '-others'}>
               {others.map((l) => (
                 <li key={l.currency} className="flex flex-wrap items-baseline justify-between gap-x-2">
                   <span>{l.currency}</span>
                   <Money amount={l.amount.amount} currency={l.amount.currency} size="row" className="text-foreground" />
+                  {/* The lead line already said what the span is: here the span alone ("1 Nov: 0.00 GBP"). */}
                   <span className="w-full text-right">
-                    {compareLabel}: <Money amount={l.previous.amount} currency={l.previous.currency} size="inline" />
+                    <span className="whitespace-nowrap">{compareSpan}:</span> <Money amount={l.previous.amount} currency={l.previous.currency} size="inline" />
                   </span>
+                  <Incomplete text={incompleteNote(l, compareFrom)} testId={'flow-' + kind + '-incomplete-' + l.currency} className="w-full" />
                 </li>
               ))}
             </ul>
@@ -104,7 +122,7 @@ export function FlowTileView({ kind, caption, compareLabel, lead, others, notes,
         </div>
       }
     >
-      {lead && <CompareBars current={Number(lead.amount.amount)} previous={Number(lead.previous.amount)} className="mt-3" />}
+      {lead && <CompareBars current={Number(lead.amount.amount)} previous={Number(lead.previous.amount)} labels={barLabels} className="mt-3" />}
     </StatTile>
   )
 }

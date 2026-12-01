@@ -27,6 +27,9 @@ const shown = (m: { amount: string; currency: string }) => {
   return (negative ? MINUS : '') + int!.replace(/\B(?=(\d{3})+$)/g, NNBSP) + (frac !== undefined ? '.' + frac : '') + NNBSP + m.currency
 }
 
+/** An amount inside a sentence (a note): grouped like shown(), with an ordinary space before the currency. */
+const inText = (m: { amount: string; currency: string }) => shown(m).slice(0, -(m.currency.length + 1)) + ' ' + m.currency
+
 /** The id of the imported account with this name (the simulated bank's account details). */
 async function accountNamed(page: Page, name: string): Promise<string> {
   const items = (await (await page.request.get('/api/v1/bank-accounts?limit=50')).json()).items as { id: string; name?: string; details?: string }[]
@@ -197,11 +200,12 @@ test('Savings shows Savings and Emergency fund apart, and the card only as owed,
 
 test('Money in and Money out are the cash-flow figures: marked transfers out, the possible one counted and linked, pending not counted', async ({ page }) => {
   await signIn(page)
-  type Flow = { count: number }
+  type Flow = { count: number; money_in: M; money_out: M }
   const cf = (await (await page.request.get('/api/v1/cash-flow')).json()) as {
     compare_to: { from: string; to: string }
     currencies: { currency: string; money_in: M; money_out: M; previous_money_in: M; previous_money_out: M; own_transfers_excluded: Flow; excluded: { pending: number }
-      possible_own_transfers: Flow & { pairs: { out: { transaction_id: string } }[] } }[]
+      possible_own_transfers: Flow & { pairs: { out: { transaction_id: string }; in: { transaction_id: string } }[] }
+      coverage: { history_starts_after_compare_start: number } }[]
   }
   const eur = cf.currencies.find((c) => c.currency === 'EUR')!
   const gbp = cf.currencies.find((c) => c.currency === 'GBP')!
@@ -209,22 +213,33 @@ test('Money in and Money out are the cash-flow figures: marked transfers out, th
   const moneyOut = page.getByRole('region', { name: /^Money out/ })
   await expect(moneyIn.locator('[data-amount=visual]').first()).toHaveText(shown(eur.money_in))
   await expect(moneyOut.locator('[data-amount=visual]').first()).toHaveText(shown(eur.money_out))
-  // The comparison is the server's figure for compare_to, labelled with that span ("1-18 Oct").
+  // The comparison is the server's figure for compare_to, labelled with what it is and that span ("Same days last month (1–18 Oct)").
   const from = Number(cf.compare_to.from.slice(8))
   const to = Number(cf.compare_to.to.slice(8))
   const mon = new Date(cf.compare_to.from + 'T00:00:00Z').toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })
-  const span = (from === to ? String(from) : from + '-' + to) + ' ' + mon
+  const span = (from === to ? 'Same day last month (' + from : 'Same days last month (' + from + '–' + to) + ' ' + mon + ')'
   await expect(moneyIn.getByTestId('flow-in-compare')).toContainText(span + ': ')
+  // When some accounts' history starts after the comparison span, the comparison carries a caveat.
+  if (eur.coverage.history_starts_after_compare_start > 0) {
+    await expect(moneyOut.getByTestId('flow-out-incomplete')).toContainText('May be incomplete: ')
+  } else {
+    await expect(moneyOut.getByTestId('flow-out-incomplete')).toHaveCount(0)
+  }
   await expect(moneyIn.getByTestId('flow-in-compare').locator('[data-amount=visual]')).toHaveText(shown(eur.previous_money_in))
   // Two currencies, two figures: GBP is its own line.
   await expect(moneyOut.getByTestId('flow-out-others').locator('[data-amount=visual]').first()).toHaveText(shown(gbp.money_out))
-  // The marked 250.00 pair is left out of both; the 100.00 pair still counts and links to its outgoing transaction.
+  // The marked 250.00 pair is left out of both, and each tile says so with its own direction's amount; the 100.00 pair
+  // still counts in both, and each tile links to its own side of it.
   expect(eur.own_transfers_excluded.count).toBe(2)
-  await expect(moneyIn.getByTestId('flow-in-note-marked')).toHaveText('2 transactions you marked as own transfers left out')
+  await expect(moneyIn.getByTestId('flow-in-note-marked')).toHaveText(inText(eur.own_transfers_excluded.money_in) + ' you marked as own transfers left out')
+  await expect(moneyOut.getByTestId('flow-out-note-marked')).toHaveText(inText(eur.own_transfers_excluded.money_out) + ' you marked as own transfers left out')
   expect(eur.possible_own_transfers.pairs).toHaveLength(1)
-  const possible = moneyOut.getByTestId('flow-out-note-possible')
-  await expect(possible).toContainText('1 possible own transfer still counted')
-  await expect(possible.getByRole('link')).toHaveAttribute('href', '/transactions/' + eur.possible_own_transfers.pairs[0]!.out.transaction_id)
+  const pair = eur.possible_own_transfers.pairs[0]!
+  for (const [tile, kind, id, amount] of [[moneyIn, 'in', pair.in.transaction_id, eur.possible_own_transfers.money_in], [moneyOut, 'out', pair.out.transaction_id, eur.possible_own_transfers.money_out]] as const) {
+    const possible = tile.getByTestId('flow-' + kind + '-note-possible')
+    await expect(possible).toContainText(inText(amount) + ' possible own transfer still counted')
+    await expect(possible.getByRole('link', { name: /^Check the .* transfer, / })).toHaveAttribute('href', '/transactions/' + id)
+  }
   // The pending card payment is not counted.
   expect(eur.excluded.pending).toBe(1)
   await expect(moneyIn.getByTestId('flow-in-note-booked')).toHaveText('Booked only · 1 pending not counted')

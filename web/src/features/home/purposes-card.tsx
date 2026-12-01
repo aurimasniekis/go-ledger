@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { ChevronRight, CircleCheck } from 'lucide-react'
+import { ChevronRight, Wallet } from 'lucide-react'
 import { IconBox, Section, cardLinkClass } from '@/components/card'
 import { Chip } from '@/components/chips'
 import { Money } from '@/components/money'
@@ -64,7 +64,8 @@ export function PurposesCard({ query, reporting, className }: { query: UseQueryR
                   <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="text-small font-semibold">{r.label}</span>
                     {r.counts && (
-                      <Chip icon={CircleCheck} className="bg-status-paid-bg text-status-paid">
+                      // A classification, not a state: the Balance tile's wallet in the neutral tone, never the green of "Fresh".
+                      <Chip icon={Wallet} className="bg-secondary text-secondary-foreground">
                         Counts in Balance
                       </Chip>
                     )}

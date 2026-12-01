@@ -218,7 +218,7 @@ describe('Home', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByRole('region', { name: /^Balance/ })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Latest bank transactions' })).toBeNull()
-    expect(screen.queryByText('Bank balance')).toBeNull()
+    expect(screen.queryByText(/^Balance, /)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Record a payment' })).toBeNull()
   })
 
@@ -338,7 +338,19 @@ describe('Home', () => {
     // The bank's sign as it came, with the note; nothing flipped (spec 10.3).
     expect(amountText(owed)).toBe(shown({ amount: '-412.37', currency: 'EUR' }))
     expect(within(tile).getByText(/As your bank reports it/)).toBeInTheDocument()
-    expect(within(tile).getByTestId('savings-meta')).toHaveTextContent(/oldest bank date 2026-11-17 · Fresh · not in Balance/)
+    // "Not in Balance" is said once, for the whole tile (owed included), and the separator never starts a line.
+    expect(within(tile).getByTestId('savings-meta')).toHaveTextContent(/oldest bank date 2026-11-17 · Fresh · nothing here counts in Balance/)
+    expect(within(tile).getByTestId('savings-owed')).not.toHaveTextContent(/counted in Balance/)
+    expect(within(tile).getByTestId('savings-meta').textContent).not.toMatch(/ ·/)
+  })
+
+  it('names the outlook card balance row by the counted purposes, never "Bank balance" (W6)', async () => {
+    calls = installApi(routes())
+    renderApp('/')
+    const card = await screen.findByRole('region', { name: /Outlook through November/ })
+    const table = await within(card).findByTestId('home-outlook-table')
+    expect(within(table).getByRole('rowheader', { name: 'Balance, day-to-day' })).toBeInTheDocument()
+    expect(within(card).queryByText('Bank balance')).toBeNull()
   })
 
   it('says when no account is savings, and links to Accounts', async () => {
@@ -358,17 +370,23 @@ describe('Home', () => {
     const moneyOut = screen.getByRole('region', { name: /^Money out/ })
     const cf = homeCashFlow()
     await waitFor(() => expect(amountText(moneyIn)).toContain(shown(cf.currencies[0]!.money_in)))
-    expect(within(moneyIn).getByText('Nov so far')).toBeInTheDocument()
-    expect(within(moneyIn).getByTestId('flow-in-compare').textContent).toContain('1-18 Oct: ' + shown(cf.currencies[0]!.previous_money_in))
-    expect(within(moneyOut).getByTestId('flow-out-compare').textContent).toContain('1-18 Oct: ' + shown(cf.currencies[0]!.previous_money_out))
+    expect(within(moneyIn).getByText('all accounts · Nov so far')).toBeInTheDocument()
+    expect(within(moneyIn).getByTestId('flow-in-compare').textContent).toContain('Same days last month (1–18 Oct): ' + shown(cf.currencies[0]!.previous_money_in))
+    expect(within(moneyOut).getByTestId('flow-out-compare').textContent).toContain('Same days last month (1–18 Oct): ' + shown(cf.currencies[0]!.previous_money_out))
+    // The bars are named by month; with whole history there is no caveat.
+    expect(moneyIn.querySelector('[data-chart=compare]')).toHaveTextContent('NovOct')
+    expect(within(moneyIn).queryByTestId('flow-in-incomplete')).toBeNull()
     // Two currencies give two figures: GBP is its own row, never added to EUR.
     expect(amountText(within(moneyOut).getByTestId('flow-out-others'))).toContain(shown(cf.currencies[1]!.money_out))
     // Pending is not counted, marked own transfers are left out, possible ones still count and link to their transaction.
     expect(within(moneyIn).getByTestId('flow-in-note-booked')).toHaveTextContent('Booked only · 1 pending not counted')
-    expect(within(moneyIn).getByTestId('flow-in-note-marked')).toHaveTextContent('2 transactions you marked as own transfers left out')
-    const possible = within(moneyOut).getByTestId('flow-out-note-possible')
-    expect(possible).toHaveTextContent('1 possible own transfer still counted')
-    expect(within(possible).getByRole('link', { name: '16 Nov · 100.00 EUR' })).toHaveAttribute('href', '/transactions/t-out')
+    // Each tile notes its own direction from the server's per-direction amounts.
+    for (const [tile, kind, side] of [[moneyIn, 'in', 't-in'], [moneyOut, 'out', 't-out']] as const) {
+      expect(within(tile).getByTestId('flow-' + kind + '-note-marked')).toHaveTextContent('250.00 EUR you marked as own transfers left out')
+      const possible = within(tile).getByTestId('flow-' + kind + '-note-possible')
+      expect(possible).toHaveTextContent('100.00 EUR possible own transfer still counted')
+      expect(within(possible).getByRole('link', { name: 'Check the 100.00 EUR transfer, 16 Nov' })).toHaveAttribute('href', '/transactions/' + side)
+    }
     // No change chip, percentage or difference anywhere in the tiles.
     for (const t of [moneyIn, moneyOut]) expect(t.textContent).not.toMatch(/%|vs |\bnet\b|\+\s?\d|−/)
   })
@@ -381,8 +399,28 @@ describe('Home', () => {
     const moneyIn = await screen.findByRole('region', { name: /^Money in/ })
     expect(await within(moneyIn).findByTestId('flow-in-note-booked')).toHaveTextContent(/^Booked only$/)
     expect(within(moneyIn).getByTestId('flow-in-note-marked')).toHaveTextContent('Transfers between your accounts count until you mark them')
-    expect(within(moneyIn).getByText('October')).toBeInTheDocument()
-    expect(within(moneyIn).getByTestId('flow-in-compare')).toHaveTextContent(/^September: /)
+    expect(within(moneyIn).getByText('all accounts · October')).toBeInTheDocument()
+    expect(within(moneyIn).getByTestId('flow-in-compare')).toHaveTextContent(/^Previous month \(September\): /)
+  })
+
+  it('puts a caveat on a comparison whose history starts after the comparison span, per currency', async () => {
+    const cov = (n: number) => ({ accounts: 5, stale_accounts: 0, accounts_without_counterparty_ids: 5, history_starts_after_month_start: 0, history_starts_after_compare_start: n })
+    const cf = homeCashFlow({ compare_to: { from: '2026-10-01', to: '2026-10-18' }, currencies: [flowCurrency('EUR', { coverage: cov(4) }), flowCurrency('GBP', { coverage: cov(1) })] })
+    calls = installApi(routes({ 'GET /api/v1/cash-flow': ok(cf) }))
+    renderApp('/')
+    const moneyOut = await screen.findByRole('region', { name: /^Money out/ })
+    expect(await within(moneyOut).findByTestId('flow-out-incomplete')).toHaveTextContent("May be incomplete: 4 accounts' history starts after 1 Oct")
+    expect(within(screen.getByRole('region', { name: /^Money in/ })).getByTestId('flow-in-incomplete')).toBeInTheDocument()
+    expect(within(moneyOut).getByTestId('flow-out-incomplete-GBP')).toHaveTextContent("May be incomplete: 1 account's history starts after 1 Oct")
+  })
+
+  it('gives another currency its own caveat when the lead currency is complete', async () => {
+    const cov = (n: number) => ({ accounts: 5, stale_accounts: 0, accounts_without_counterparty_ids: 5, history_starts_after_month_start: 0, history_starts_after_compare_start: n })
+    calls = installApi(routes({ 'GET /api/v1/cash-flow': ok(homeCashFlow({ currencies: [flowCurrency('EUR', { coverage: cov(0) }), flowCurrency('GBP', { coverage: cov(2) })] })) }))
+    renderApp('/')
+    const moneyIn = await screen.findByRole('region', { name: /^Money in/ })
+    expect(await within(moneyIn).findByTestId('flow-in-incomplete-GBP')).toHaveTextContent("May be incomplete: 2 accounts' history starts after 1 Oct")
+    expect(within(moneyIn).queryByTestId('flow-in-incomplete')).toBeNull()
   })
 
   it('keeps the rest of Home when the cash flow fails', async () => {
@@ -402,7 +440,8 @@ describe('Home', () => {
     const rows = await within(card).findAllByRole('listitem')
     expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['purpose-day_to_day', 'purpose-savings', 'purpose-emergency_fund', 'purpose-credit_card'])
     const day = within(card).getByTestId('purpose-day_to_day')
-    expect(within(day).getByText('Counts in Balance')).toBeInTheDocument()
+    // A classification, not a freshness state: never the paid/fresh green.
+    expect(within(day).getByText('Counts in Balance')).not.toHaveClass('text-status-paid')
     expect(amountText(day)).toBe(shown({ amount: '3295.38', currency: 'EUR' }) + ' | ' + shown({ amount: '1284.90', currency: 'GBP' }))
     expect(day).toHaveTextContent('3 accounts · 1 of them: bank gave no type')
     expect(within(within(card).getByTestId('purpose-savings')).queryByText('Counts in Balance')).toBeNull()

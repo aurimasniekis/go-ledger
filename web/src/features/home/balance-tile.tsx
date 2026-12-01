@@ -10,6 +10,7 @@ import { cardLinkClass } from '@/components/card'
 import { EmptyState, FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { Button } from '@/components/ui/button'
+import { SEP } from '@/lib/format'
 import type { Outlook } from '@/features/outlook/types'
 import { balanceCaption, balanceLines, convertedNote, countedLine, plural, uncountedLine } from './home-model'
 
@@ -97,7 +98,9 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
             <Caveat short />
           </div>
           <p data-testid="balance-meta" className="[&_span.whitespace-nowrap]:whitespace-normal">
-            {plural(lead!.accountCount, 'account')} · <FreshnessLine state={lead!.fetch} fetchedAt={lead!.fetchedAt} bankDate={lead!.bankDate} oldest={lead!.oldest} />
+            {plural(lead!.accountCount, 'account')}
+            {SEP}
+            <FreshnessLine state={lead!.fetch} fetchedAt={lead!.fetchedAt} bankDate={lead!.bankDate} oldest={lead!.oldest} withState={lead!.fetch === 'fresh'} />
           </p>
         </>
       }
@@ -123,7 +126,9 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
                 <FreshnessChip state={l.fetch} fetchedAt={l.fetchedAt} bankDate={l.bankDate} />
               </div>
               <p className="mt-1 text-xs text-muted-foreground [&_span.whitespace-nowrap]:whitespace-normal">
-                {plural(l.accountCount, 'account')} · <FreshnessLine state={l.fetch} fetchedAt={l.fetchedAt} bankDate={l.bankDate} oldest={l.oldest} />
+                {plural(l.accountCount, 'account')}
+                {SEP}
+                <FreshnessLine state={l.fetch} fetchedAt={l.fetchedAt} bankDate={l.bankDate} oldest={l.oldest} withState={false} />
               </p>
             </li>
           ))}

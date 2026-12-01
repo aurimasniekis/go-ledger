@@ -56,6 +56,9 @@ export function spokenAmount(amount: string, currency: string): string {
   return `${text} ${currencyName(currency)}`
 }
 
+/** " · " that never starts a line: the no-break space before the dot keeps it with the phrase before it. */
+export const SEP = '\u00a0· '
+
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] as const
 
 /** The currency's name for speech ("Euro"); the code when the runtime does not know it. */

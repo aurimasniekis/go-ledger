@@ -50,17 +50,27 @@ export function Spark({
  * "1-18 Oct"). Geometry only: the longer bar fills the width, the other is scaled to it, and both amounts are shown as
  * text beside the chart. No difference or percentage is drawn or written.
  */
-export function CompareBars({ current, previous, className }: { current: number; previous: number; className?: string }) {
+export function CompareBars({ current, previous, labels, className }: { current: number; previous: number; labels?: [string, string]; className?: string }) {
   const max = Math.max(Math.abs(current), Math.abs(previous)) || 1
   const width = (v: number) => `${Math.max(2, (Math.abs(v) / max) * 100)}%`
+  const bars = [
+    { value: current, fill: 'bg-chart-1' },
+    { value: previous, fill: 'bg-muted-foreground/45' },
+  ]
+  // With labels, each bar gets its name in front ("Nov", "Oct") so the pair reads without a legend; the figures beside
+  // the bars carry the meaning for screen readers, so the bars stay hidden from them.
   return (
-    <div aria-hidden data-chart="compare" className={cn('space-y-1', className)}>
-      <div className="h-1.5 rounded-full bg-chart-track">
-        <div className="h-full rounded-full bg-chart-1" style={{ width: width(current) }} />
-      </div>
-      <div className="h-1.5 rounded-full bg-chart-track">
-        <div className="h-full rounded-full bg-muted-foreground/45" style={{ width: width(previous) }} />
-      </div>
+    <div aria-hidden data-chart="compare" className={cn(labels ? 'grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1' : 'space-y-1', className)}>
+      {bars.map((b, i) => [
+        labels ? (
+          <span key={'l' + i} className="text-label leading-none text-muted-foreground">
+            {labels[i]}
+          </span>
+        ) : null,
+        <div key={'b' + i} className="h-1.5 rounded-full bg-chart-track">
+          <div className={cn('h-full rounded-full', b.fill)} style={{ width: width(b.value) }} />
+        </div>,
+      ])}
     </div>
   )
 }

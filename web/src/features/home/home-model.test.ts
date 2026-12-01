@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { MonthTotals } from '@/features/month/types'
 import type { OutlookCurrency } from '@/features/outlook/types'
 import {
-  attentionChips, balanceCaption, balanceLines, commitmentFigures, earlierOverdue, endOfNextMonth, flowTileProps, longDate, nextDue, purposeRows, savingsParts, shortDay, spanLabel,
+  attentionChips, balanceCaption, balanceLines, balanceRowLabel, compareLabel, compareParts, incompleteNote, commitmentFigures, earlierOverdue, endOfNextMonth, flowTileProps, longDate, nextDue, purposeRows, savingsParts, shortDay, spanLabel,
   uncountedLine,
 } from './home-model'
 import { acct, electricity, flowCurrency, gym, homeAttention, homeCashFlow, homeOutlook, hosting, streaming } from './fixtures'
@@ -103,11 +103,13 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
       expect(p.others).toHaveLength(1)
       expect(p.others[0]!.amount).toBe(cf.currencies[1]![field])
       expect(p.others[0]!.previous).toBe(cf.currencies[1]![prev])
-      // Nothing else in the props carries money but the pair links, whose amount is the pair's own field.
+      // Nothing else in the props carries money but this direction's own-transfer amounts and the pair links' own amounts.
       const text = JSON.stringify({ ...p, lead: null, others: null })
       expect(text).not.toMatch(/%|delta|change|net\b|vs /i)
       const amounts = text.match(/\d+\.\d{2}/g) ?? []
-      expect(amounts.every((a) => cf.currencies.some((c) => c.possible_own_transfers.pairs.some((pr) => pr.amount.amount === a)))).toBe(true)
+      const served = cf.currencies.flatMap((c) => [c.own_transfers_excluded[field].amount, c.possible_own_transfers[field].amount, ...c.possible_own_transfers.pairs.map((pr) => pr.amount.amount)])
+      expect(amounts.length).toBeGreaterThan(0)
+      expect(amounts.every((a) => served.includes(a))).toBe(true)
     }
   })
 
@@ -120,7 +122,56 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
   it('names coverage gaps and stale accounts on the Money out tile', () => {
     const cf = homeCashFlow({ currencies: [flowCurrency('EUR', { coverage: { accounts: 2, stale_accounts: 1, accounts_without_counterparty_ids: 2, history_starts_after_month_start: 1, history_starts_after_compare_start: 1 } })] })
     const notes = flowTileProps(cf, 'out').notes.map((n) => n.text)
-    expect(notes).toEqual(['1 account has no transactions before 1 Nov, so its part may be missing', 'Includes 1 account with stale bank data'])
+    expect(notes).toEqual([
+      'Transfers between your accounts count until you mark them',
+      '1 account has no transactions before 1 Nov, so its part may be missing',
+      'Includes 1 account with stale bank data',
+    ])
+  })
+
+  it('notes each direction from its own server amounts: marked transfers left out, possible ones still counted and linked', () => {
+    const cf = homeCashFlow({
+      currencies: [
+        flowCurrency('EUR', {
+          own_transfers_excluded: { count: 1, money_in: { amount: '0.00', currency: 'EUR' }, money_out: { amount: '75.00', currency: 'EUR' } },
+          possible_own_transfers: {
+            count: 2, money_in: { amount: '40.00', currency: 'EUR' }, money_out: { amount: '40.00', currency: 'EUR' },
+            pairs: [{ amount: { amount: '40.00', currency: 'EUR' }, out: { transaction_id: 't-out', account_id: 'a1', date: '2026-11-03' }, in: { transaction_id: 't-in', account_id: 'a2', date: '2026-11-04' } }],
+          },
+        }),
+      ],
+    })
+    const out = flowTileProps(cf, 'out')
+    const inn = flowTileProps(cf, 'in')
+    // Only the outgoing side was marked: Money out says so; Money in does not claim anything was left out of it.
+    expect(out.notes.find((n) => n.key === 'marked')!.text).toBe('75.00 EUR you marked as own transfers left out')
+    expect(inn.notes.find((n) => n.key === 'marked')!.text).toBe('Transfers between your accounts count until you mark them')
+    // The possible pair counts in both directions, and each tile links to its own side, with a label saying what opens.
+    for (const [p, id, day] of [[out, 't-out', '3 Nov'], [inn, 't-in', '4 Nov']] as const) {
+      const possible = p.notes.find((n) => n.key === 'possible')!
+      expect(possible.text).toBe('40.00 EUR possible own transfer still counted')
+      expect(possible.links).toEqual([{ id, label: 'Check the 40.00 EUR transfer, ' + day }])
+    }
+  })
+
+  it('carries the incomplete-history count per currency and words it as a caveat on the comparison', () => {
+    const cov = (n: number) => ({ accounts: 5, stale_accounts: 0, accounts_without_counterparty_ids: 5, history_starts_after_month_start: 0, history_starts_after_compare_start: n })
+    const cf = homeCashFlow({ compare_to: { from: '2026-11-01', to: '2026-11-01' }, currencies: [flowCurrency('EUR', { coverage: cov(4) }), flowCurrency('GBP', { coverage: cov(0) })] })
+    const p = flowTileProps(cf, 'out', 'EUR')
+    expect(p.lead!.incomplete).toBe(4)
+    expect(p.others[0]!.incomplete).toBe(0)
+    expect(incompleteNote(p.lead!, p.compareFrom)).toBe("May be incomplete: 4 accounts' history starts after 1 Nov")
+    expect(incompleteNote({ ...p.lead!, incomplete: 1 }, p.compareFrom)).toBe("May be incomplete: 1 account's history starts after 1 Nov")
+    expect(incompleteNote(p.others[0]!, p.compareFrom)).toBeNull()
+  })
+
+  it('says which accounts and which months the tile and its bars cover', () => {
+    const p = flowTileProps(homeCashFlow(), 'in')
+    // No-break spaces inside "Nov so far" (it never wraps apart).
+    expect(p.caption.replace(/\s/g, ' ')).toBe('all accounts · Nov so far')
+    expect(p.caption).not.toContain('Nov so far')
+    expect(p.compareLabel).toBe('Same days last month (1–18 Oct)')
+    expect(p.barLabels).toEqual(['Nov', 'Oct'])
   })
 
   it('has no lead without any currency', () => {
@@ -130,9 +181,13 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
 
 describe('spanLabel', () => {
   it('words the compare_to span', () => {
-    expect(spanLabel({ from: '2026-10-01', to: '2026-10-18' }, true)).toBe('1-18 Oct')
+    expect(spanLabel({ from: '2026-10-01', to: '2026-10-18' }, true)).toBe('1–18 Oct')
     expect(spanLabel({ from: '2026-10-01', to: '2026-10-01' }, true)).toBe('1 Oct')
     expect(spanLabel({ from: '2026-09-01', to: '2026-09-30' }, false)).toBe('September')
+    expect(compareLabel({ from: '2026-10-01', to: '2026-10-18' }, true)).toBe('Same days last month (1–18 Oct)')
+    expect(compareLabel({ from: '2026-11-01', to: '2026-11-01' }, true)).toBe('Same day last month (1 Nov)')
+    expect(compareLabel({ from: '2026-09-01', to: '2026-09-30' }, false)).toBe('Previous month (September)')
+    expect(compareParts({ from: '2026-11-01', to: '2026-11-01' }, true)).toEqual({ words: 'Same day last month', span: '1 Nov' })
   })
 })
 
@@ -155,6 +210,10 @@ describe('purposes (W1 foot, W2, W7)', () => {
     const o = homeOutlook()
     expect(balanceCaption(o)).toBe('day-to-day accounts')
     expect(balanceCaption(undefined)).toBe('counted accounts')
+    // The Outlook card's balance row names the same counted purposes, never "Bank balance" (spec v2 W6).
+    expect(balanceRowLabel(o)).toBe('Balance, day-to-day')
+    expect(balanceRowLabel({ ...o, balances: { ...o.balances, counted_purposes: ['savings', 'day_to_day'] } })).toBe('Balance, day-to-day and savings')
+    expect(balanceRowLabel(undefined)).toBe('Balance, counted accounts')
     expect(uncountedLine(o)).toBe('Savings, emergency fund and cards are not counted.')
     o.accounts = o.accounts.filter((a) => a.purpose !== 'savings' && a.purpose !== 'credit_card')
     o.currencies = o.currencies.map((c) => ({ ...c, by_purpose: c.by_purpose?.filter((g) => g.purpose !== 'savings' && g.purpose !== 'credit_card') }))

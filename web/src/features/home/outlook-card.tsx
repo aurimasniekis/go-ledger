@@ -10,13 +10,13 @@ import { formatAmount } from '@/lib/format'
 import { BANK_DATE_LAG_DAYS } from '@/lib/freshness'
 import type { Money as MoneyT } from '@/features/month/types'
 import type { Outlook } from '@/features/outlook/types'
-import { daysBetween, monthName, plural } from './home-model'
+import { balanceRowLabel, daysBetween, monthName, plural } from './home-model'
 
 const MAX_COLUMNS = 2
 
 /**
- * W6 "Outlook through <month>" (spec v2 5.3): per currency (at most two columns, then a link to the rest), the bank
- * balance, the recorded commitments still due and the balance minus them, all at the same weight; then the caveat and
+ * W6 "Outlook through <month>" (spec v2 5.3): per currency (at most two columns, then a link to the rest), the counted
+ * balance ("Balance, day-to-day", named from the server's counted purposes), the recorded commitments still due and the balance minus them, all at the same weight; then the caveat and
  * the server's own notes about old balances and payments recorded after a balance's date.
  */
 export function OutlookCard({ query, reporting, showBalances, className }: { query: UseQueryResult<Outlook>; reporting?: string | null; showBalances: boolean; className?: string }) {
@@ -53,7 +53,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
   const more = all.length - cols.length
   const balances = showBalances && o.balances.shown
   const rows: { label: string; pick: (c: (typeof cols)[number]) => MoneyT | null }[] = [
-    ...(balances ? [{ label: 'Bank balance', pick: (c: (typeof cols)[number]) => c.balance }] : []),
+    ...(balances ? [{ label: balanceRowLabel(o), pick: (c: (typeof cols)[number]) => c.balance }] : []),
     { label: 'Commitments still due', pick: (c) => c.still_due },
     ...(balances ? [{ label: 'Balance minus still due', pick: (c: (typeof cols)[number]) => c.balance_less_still_due }] : []),
   ]
