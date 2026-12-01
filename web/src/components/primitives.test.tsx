@@ -19,6 +19,7 @@ import { bankDateLagDays, isFresh, readFreshness } from '@/lib/freshness'
 import { CorrectionChip, FreshnessChip, FreshnessLine, StatusPill, SuggestionChip } from '@/components/chips'
 import { CAVEAT, Caveat } from '@/components/caveat'
 import { cn } from '@/lib/utils'
+import { waitClickable } from '@/test/clickable'
 
 const NNBSP = String.fromCharCode(0x202f)
 
@@ -42,6 +43,13 @@ describe('Money', () => {
   it('speaks the currency name, not the code', () => {
     render(<Money amount="12.50" currency="EUR" />)
     expect(screen.getByText(/12.50 Euro/)).toHaveClass('sr-only')
+  })
+  it('code={false} leaves the code out of the sighted text with no trailing separator, and still speaks the currency', () => {
+    const { container } = render(<Money amount="1200.00" currency="EUR" code={false} />)
+    const visual = container.querySelector('[data-amount="visual"]')!
+    expect(visual.textContent).toBe('1' + NNBSP + '200.00')
+    expect(visual.textContent).not.toMatch(/EUR|\u202f$/)
+    expect(container.querySelector('.sr-only')!.textContent).toBe('1' + NNBSP + '200.00 Euro')
   })
   it('adds + only when signed, keeps the server minus, never adds a sign to zero', () => {
     const { container: a } = render(<Money amount="250.00" currency="EUR" signed />)
@@ -267,7 +275,9 @@ describe('Toast', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: 'Do it' }))
     expect(await screen.findByText('Marked Rent as paid')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    const undoButton = screen.getByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await userEvent.click(undoButton)
     expect(undo).toHaveBeenCalledOnce()
     await act(async () => {
       await new Promise((r) => setTimeout(r, 300))
@@ -311,7 +321,9 @@ describe('Toast', () => {
       </ToastProvider>,
     )
     for (const n of ['first', 'second', 'third']) await userEvent.click(screen.getByRole('button', { name: n }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    const undoButton = await screen.findByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await userEvent.click(undoButton)
     // The same toast now says the undo failed; no fourth toast was added, so nothing was evicted.
     expect(await screen.findByText('Could not undo')).toBeInTheDocument()
     expect(screen.getByText('First')).toBeInTheDocument()
@@ -328,7 +340,9 @@ describe('Toast', () => {
     expect(screen.queryByText('Second')).not.toBeInTheDocument()
     // Undo again works from the same toast.
     fail = false
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    const undoAgain = screen.getByRole('button', { name: 'Undo' })
+    await waitClickable(undoAgain)
+    await userEvent.click(undoAgain)
     expect(undo).toHaveBeenCalledTimes(2)
     await act(async () => {
       await new Promise((r) => setTimeout(r, 300))
@@ -594,7 +608,9 @@ describe('Toast failure', () => {
       </ToastProvider>,
     )
     await userEvent.click(screen.getByRole('button', { name: 'Do it' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    const undoButton = await screen.findByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await userEvent.click(undoButton)
     expect(await screen.findByText('Could not undo')).toBeInTheDocument()
     expect(screen.getByText('Marked Rent as paid')).toBeInTheDocument()
   })

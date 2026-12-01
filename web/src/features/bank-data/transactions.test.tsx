@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
+import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, findRail, installApi, none, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
 import { ACC1, ACC2, account, tx } from './fixtures'
 import { byDay, dayHeading, activePill, PILLS } from './transactions-model'
@@ -283,7 +284,9 @@ describe('transfer mark', () => {
     expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Own transfer (set by you)')
     // The lists (and their counts) were read again after the server confirmed.
     expect(list().length).toBeGreaterThan(listReads)
-    await user.click(within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ }))
+    const undoButton = within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.headers['If-Match'] === '"1"')).toBe(true))
     await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).not.toHaveTextContent('Own transfer'))
     expect(within(panel).getByRole('button', { name: 'Mark as own transfer' })).toBeEnabled()
@@ -321,9 +324,9 @@ it('Undo goes back to the previous mark with the version the save made (PUT with
     const panel = await screen.findByTestId('transaction-panel', {}, T)
     await user.click(await within(panel).findByRole('button', { name: 'Not a transfer' }, T))
     const toast = await screen.findByText('Marked as not a transfer', { selector: '[data-toast] *' }, T)
-    // A Radix layer can hold pointer-events: none on the body for a moment under load (as in home-page.test.tsx).
-    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'))
-    await user.click(within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ }))
+    const undoButton = within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2))
     const [first, undo] = calls.filter((c) => c.method === 'PUT')
     expect(first!.body).toEqual({ mark: 'not_own_transfer', version: 3 })
@@ -354,8 +357,9 @@ it('Undo goes back to the previous mark with the version the save made (PUT with
     await user.click(await within(panel).findByRole('button', { name: 'Mark as own transfer' }, T))
     const toast = await screen.findByText('Marked as own transfer', { selector: '[data-toast] *' }, T)
     const markReads = calls.filter((c) => c.method === 'GET' && c.path.endsWith('/transfer-mark')).length
-    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'))
-    await user.click(within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ }))
+    const undoButton = within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     expect(await screen.findByText('Could not undo', { selector: '[data-toast] *' }, T)).toBeInTheDocument()
     expect(screen.getByText(/changed elsewhere; showing the latest\. Nothing was undone\./)).toBeInTheDocument()
     // The latest mark was read again and is what the panel shows.
