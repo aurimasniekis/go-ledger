@@ -33,6 +33,16 @@ type CashFlowFlow struct {
 	MoneyOut Money `json:"money_out"`
 }
 
+// CashFlowWeek is one Monday-start week of a span, cut at the span's ends
+// (ADR-0094): the same counted transactions as the totals.
+type CashFlowWeek struct {
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Count    int    `json:"count"`
+	MoneyIn  Money  `json:"money_in"`
+	MoneyOut Money  `json:"money_out"`
+}
+
 // CashFlowPairSide is one side of a possible own transfer.
 type CashFlowPairSide struct {
 	TransactionID string `json:"transaction_id"`
@@ -84,6 +94,8 @@ type CashFlowCurrency struct {
 	PreviousMoneyIn          Money            `json:"previous_money_in"`
 	PreviousMoneyOut         Money            `json:"previous_money_out"`
 	PreviousTransactionCount int              `json:"previous_transaction_count"`
+	Weekly                   []CashFlowWeek   `json:"weekly"`
+	PreviousWeekly           []CashFlowWeek   `json:"previous_weekly"`
 	OwnTransfersExcluded     CashFlowFlow     `json:"own_transfers_excluded"`
 	PossibleOwnTransfers     CashFlowPossible `json:"possible_own_transfers"`
 	Excluded                 CashFlowExcluded `json:"excluded"`

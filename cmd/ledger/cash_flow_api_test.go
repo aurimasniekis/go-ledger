@@ -58,6 +58,14 @@ func TestCashFlowAPI(t *testing.T) {
 		money(eur["previous_money_in"]) != "2500.00 EUR" || money(eur["previous_money_out"]) != "843.16 EUR" || eur["previous_transaction_count"] != float64(6) {
 		t.Errorf("EUR November so far: %v", eur)
 	}
+	// The weekly series carries the same figures: Monday-start weeks tile
+	// both spans (November 1 is a Sunday, October 1 a Thursday).
+	if wk := asList(t, eur["weekly"]); len(wk) != 4 || asMap(t, wk[0])["from"] != "2026-11-01" || asMap(t, wk[3])["to"] != "2026-11-21" {
+		t.Errorf("EUR weekly: %v", eur["weekly"])
+	}
+	if wk := asList(t, eur["previous_weekly"]); len(wk) != 4 || asMap(t, wk[0])["from"] != "2026-10-01" || asMap(t, wk[3])["to"] != "2026-10-21" {
+		t.Errorf("EUR previous_weekly: %v", eur["previous_weekly"])
+	}
 	// Last imported on November 1: stale by the 21st, and the counterparty
 	// identifiers are never there.
 	if cov := asMap(t, eur["coverage"]); cov["accounts"] != float64(1) || cov["stale_accounts"] != float64(1) || cov["accounts_without_counterparty_ids"] != float64(1) ||

@@ -241,3 +241,154 @@ func TestComputeCoverageHistory(t *testing.T) {
 		t.Errorf("nothing at all: %+v %v", res, err)
 	}
 }
+
+func TestWeeksTileTheSpanFromMonday(t *testing.T) {
+	cases := []struct {
+		from, to string
+		want     []string // from..to of each week
+	}{
+		// 2026-11-01 is a Sunday: a one-day first week, then Mondays.
+		{"2026-11-01", "2026-11-30", []string{"2026-11-01..2026-11-01", "2026-11-02..2026-11-08", "2026-11-09..2026-11-15", "2026-11-16..2026-11-22", "2026-11-23..2026-11-29", "2026-11-30..2026-11-30"}},
+		// A month starting on a Monday and ending on a Sunday: whole weeks.
+		{"2026-06-01", "2026-06-28", []string{"2026-06-01..2026-06-07", "2026-06-08..2026-06-14", "2026-06-15..2026-06-21", "2026-06-22..2026-06-28"}},
+		// A month so far, cut mid week; and a single day.
+		{"2026-10-01", "2026-10-05", []string{"2026-10-01..2026-10-04", "2026-10-05..2026-10-05"}},
+		{"2026-11-01", "2026-11-01", []string{"2026-11-01..2026-11-01"}},
+		// A leap February across the year's weeks.
+		{"2028-02-01", "2028-02-29", []string{"2028-02-01..2028-02-06", "2028-02-07..2028-02-13", "2028-02-14..2028-02-20", "2028-02-21..2028-02-27", "2028-02-28..2028-02-29"}},
+	}
+	for _, c := range cases {
+		ws, err := Weeks(Span{d(c.from), d(c.to)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, w := range ws {
+			got = append(got, w.From.String()+".."+w.To.String())
+		}
+		if len(got) != len(c.want) {
+			t.Errorf("%s..%s: %v, want %v", c.from, c.to, got, c.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("%s..%s week %d: %s, want %s", c.from, c.to, i, got[i], c.want[i])
+			}
+		}
+	}
+}
+
+// sumWeeks adds the weeks of a line per currency: in, out and count.
+func sumWeeks(t *testing.T, ws []Week, cur string) Flow {
+	t.Helper()
+	c := money.MustParseCurrency(cur)
+	total := zeroFlow(c)
+	for _, w := range ws {
+		var err error
+		if total.In, err = total.In.Add(w.In); err != nil {
+			t.Fatal(err)
+		}
+		if total.Out, err = total.Out.Add(w.Out); err != nil {
+			t.Fatal(err)
+		}
+		total.Count += w.Count
+	}
+	return total
+}
+
+func TestWeeklySeriesSumToTheTotals(t *testing.T) {
+	m, _ := calendar.ParseYearMonth("2026-11")
+	facts := Facts{Rows: []Row{
+		// Edges of the month so far (as of Sunday the 22nd): the 1st is a Sunday.
+		row(accA, "2026-11-01", "100.00", "EUR"),
+		row(accA, "2026-11-02", "-10.10", "EUR"),
+		row(accA, "2026-11-08", "-0.20", "EUR"),
+		row(accA, "2026-11-22", "-5.00", "EUR"),
+		// After as_of, before the month, pending, superseded: no week counts them.
+		row(accA, "2026-11-23", "-999.00", "EUR"),
+		row(accA, "2026-10-31", "-888.00", "EUR"),
+		row(accA, "2026-11-10", "-7.00", "EUR", status(banking.StatusPending)),
+		row(accA, "2026-11-10", "-8.00", "EUR", superseded),
+		row(accA, "2026-11-11", "-9.00", "EUR", gone),
+		// Marked own transfers are left out of the weeks, as of the totals.
+		row(accA, "2026-11-12", "-200.00", "EUR", marked(MarkOwnTransfer)),
+		row(accB, "2026-11-12", "200.00", "EUR", marked(MarkOwnTransfer)),
+		// A possible pair still counts, in both.
+		row(accA, "2026-11-16", "-50.00", "EUR"),
+		row(accB, "2026-11-17", "50.00", "EUR"),
+		// Another currency has its own weeks.
+		row(accC, "2026-11-04", "-12.5", "GBP"),
+		row(accC, "2026-11-20", "3.25", "GBP"),
+		// The comparison span: October 1 through 22 (the 1st is a Thursday).
+		row(accA, "2026-10-01", "2400.00", "EUR"),
+		row(accA, "2026-10-04", "-1.00", "EUR"),
+		row(accA, "2026-10-05", "-2.00", "EUR"),
+		row(accA, "2026-10-22", "-3.00", "EUR"),
+		row(accA, "2026-10-23", "-777.00", "EUR"),
+		row(accA, "2026-10-10", "-300.00", "EUR", marked(MarkOwnTransfer)),
+	}}
+	res, err := Compute(m, d("2026-11-22"), facts, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cur := range []string{"EUR", "GBP"} {
+		l := lineOf(t, res, cur)
+		for _, c := range []struct {
+			what  string
+			weeks []Week
+			total Flow
+			span  Span
+		}{{"period", l.Weeks, l.Counted, res.Period}, {"compare", l.PreviousWeeks, l.Previous, res.Compare}} {
+			got := sumWeeks(t, c.weeks, cur)
+			flow(t, cur+" "+c.what+" weeks", got, c.total.Count, c.total.In.Amount().String(), c.total.Out.Amount().String())
+			if len(c.weeks) == 0 || c.weeks[0].From != c.span.From || c.weeks[len(c.weeks)-1].To != c.span.To {
+				t.Errorf("%s %s weeks do not cover %v: %+v", cur, c.what, c.span, c.weeks)
+			}
+		}
+	}
+	eur := lineOf(t, res, "EUR")
+	// Weeks: Nov 1 (Sun), 2-8, 9-15, 16-22.
+	if len(eur.Weeks) != 4 {
+		t.Fatalf("EUR weeks: %+v", eur.Weeks)
+	}
+	flow(t, "week 1", eur.Weeks[0].Flow, 1, "100.00", "0.00")
+	flow(t, "week 2", eur.Weeks[1].Flow, 2, "0.00", "10.30")
+	flow(t, "week 3 (own transfer, pending, superseded and gone left out)", eur.Weeks[2].Flow, 0, "0.00", "0.00")
+	flow(t, "week 4 (the possible pair counts)", eur.Weeks[3].Flow, 3, "50.00", "55.00")
+	// October 1-22 begins on a Thursday: 1-4, 5-11, 12-18, 19-22.
+	if len(eur.PreviousWeeks) != 4 {
+		t.Fatalf("EUR previous weeks: %+v", eur.PreviousWeeks)
+	}
+	flow(t, "prev week 1", eur.PreviousWeeks[0].Flow, 2, "2400.00", "1.00")
+	flow(t, "prev week 2", eur.PreviousWeeks[1].Flow, 1, "0.00", "2.00")
+	flow(t, "prev week 3 (own transfer left out)", eur.PreviousWeeks[2].Flow, 0, "0.00", "0.00")
+	flow(t, "prev week 4", eur.PreviousWeeks[3].Flow, 1, "0.00", "3.00")
+	gbp := lineOf(t, res, "GBP")
+	flow(t, "GBP week 1", gbp.Weeks[0].Flow, 0, "0.00", "0.00")
+	flow(t, "GBP week 2", gbp.Weeks[1].Flow, 1, "0.00", "12.50")
+}
+
+func TestWeeklySeriesCompletedMonthsAndYearEnd(t *testing.T) {
+	// A completed month compares whole months; January compares December.
+	m, _ := calendar.ParseYearMonth("2026-01")
+	facts := Facts{Rows: []Row{
+		row(accA, "2025-12-31", "-4.00", "EUR"), // Wednesday: last day of the comparison
+		row(accA, "2026-01-01", "10.00", "EUR"), // Thursday
+		row(accA, "2026-01-31", "-1.50", "EUR"), // Saturday: last day of the month
+		row(accA, "2026-02-01", "-99.00", "EUR"),
+	}}
+	res, err := Compute(m, d("2026-03-15"), facts, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eur := lineOf(t, res, "EUR")
+	got := sumWeeks(t, eur.Weeks, "EUR")
+	flow(t, "January weeks", got, eur.Counted.Count, eur.Counted.In.Amount().String(), eur.Counted.Out.Amount().String())
+	flow(t, "January weeks value", got, 2, "10.00", "1.50")
+	prev := sumWeeks(t, eur.PreviousWeeks, "EUR")
+	flow(t, "December weeks", prev, 1, "0.00", "4.00")
+	last := eur.Weeks[len(eur.Weeks)-1]
+	if last.To != d("2026-01-31") || last.From != d("2026-01-26") {
+		t.Errorf("last week = %v", last.Span)
+	}
+}

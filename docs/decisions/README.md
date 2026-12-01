@@ -95,5 +95,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0091: Bento app shell (rail, tab bar, More sheet, top bar)](0091-bento-app-shell.md)
 - [ADR-0092: Home at "/"](0092-home-at-root.md)
 - [ADR-0093: The outlook's balance counts by account purpose](0093-outlook-balance-by-purpose.md)
+- [ADR-0094: Weekly series in the cash flow](0094-weekly-cash-flow-series.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.
