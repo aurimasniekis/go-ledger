@@ -34,7 +34,8 @@ const screens: [string, string, (page: Page) => Locator, string?][] = [
   ['accounts', '/accounts', (p) => p.getByRole('main').getByTestId('account-row').first()],
   // The table from lg, the day feed below it (ADR-0098).
   ['transactions', '/transactions', (p) => p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1).or(p.getByTestId('tx-feed').getByRole('listitem').first())],
-  ['commitments', '/commitments', (p) => p.getByRole('main').getByText('Rent').first()],
+  // All: Rent and Server hosting end in the fixture month, so on a later day they are under Ended; All audits both kinds of row.
+  ['commitments', '/commitments?show=all', (p) => p.getByRole('main').getByRole('link', { name: 'Rent', exact: true })],
   ['new commitment', '/commitments/new', (p) => p.getByLabel('Name', { exact: true }), 'New commitment'],
   ['bank connections', '/connections', (p) => p.getByRole('article', { name: 'Example Bank' })],
   ['settings', '/admin/settings', (p) => p.getByRole('list', { name: 'Settings groups' }).getByRole('link').first(), 'Settings'],

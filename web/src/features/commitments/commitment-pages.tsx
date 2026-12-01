@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Undo2 } from 'lucide-react'
+import { ChevronRight, Undo2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -20,18 +20,27 @@ import { commitmentKey, createCommitment, deleteCommitment, patchCommitment, use
 import { changesOccurrences, createBody, describeSchedule, emptyValues, overdueRemovalWarning, patchBody, todayIso, toValues, type FormValues } from './form-model'
 import { kindLabel, type Commitment } from './types'
 import { AfterTitle } from '@/components/shell/header-slots'
+import { PageHeader } from '@/components/page-header'
+import { Section } from '@/components/card'
 
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
 
-function Heading({ children, id }: { children: string; id: string }) {
+/** "Commitments ›" above the title, as Account detail has it (spec v2 6.2). */
+function Breadcrumb() {
   return (
-    <>
-      <h1 id={id} className="max-w-full text-2xl font-semibold [overflow-wrap:anywhere]">
-        {children}
-      </h1>
-      <AfterTitle />
-    </>
+    <nav aria-label="Breadcrumb" className="mb-1 text-small">
+      <ol className="flex flex-wrap items-center gap-1">
+        <li>
+          <Link to="/commitments" className="text-link hover:underline">
+            Commitments
+          </Link>
+        </li>
+        <li aria-hidden>
+          <ChevronRight className="size-3.5 text-muted-foreground" />
+        </li>
+      </ol>
+    </nav>
   )
 }
 
@@ -42,16 +51,15 @@ export function NewCommitmentPage() {
   const announce = useAnnounce()
   const canWrite = holds(me.data?.grants, 'commitments:write')
   return (
-    <section className="space-y-4" aria-labelledby="new-commitment-title">
-      <Link to="/commitments" className="text-sm underline">
-        All commitments
-      </Link>
-      <Heading id="new-commitment-title">New commitment</Heading>
-      <p className="text-sm text-muted-foreground">
-        A commitment is a recurring obligation. Its due dates (occurrences) are made from the schedule and appear on the monthly view. Nothing is saved until the server confirms it.
-      </p>
+    <section aria-labelledby="new-commitment-title">
+      <Breadcrumb />
+      <PageHeader
+        titleId="new-commitment-title"
+        title="New commitment"
+        description="A recurring obligation you record. Its due dates (occurrences) are made from the schedule and appear on the monthly view. Nothing is saved until the server confirms it."
+      />
       {me.data && !canWrite ? (
-        <p role="status" className="text-sm">{NO_WRITE}</p>
+        <p role="status" className="text-small">{NO_WRITE}</p>
       ) : (
         <CommitmentForm
           mode="create"
@@ -134,26 +142,52 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
     await invalidate()
   }
 
+  const stopCard = (
+      canWrite && (
+        <Section title="Stop this commitment" bodyClassName="space-y-3">
+          <p className="text-small text-muted-foreground">
+            <strong>End it</strong> sets its end date: unpaid occurrences due after it are removed, or cancelled when only deleted payments refer to them, even when they are overdue. Occurrences with a payment or a status override you set stay. Undo restores the earlier end date and regenerates occurrences only from today on. <strong>Delete it</strong> removes the commitment, its unpaid occurrences and its category, label and bucket assignments; the server refuses when any occurrence has payment evidence, and there is no undo.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" disabled={dirty} onClick={() => setEndOpen(true)}>
+              End commitment
+            </Button>
+            <Button variant="outline" disabled={dirty} onClick={() => setDelOpen(true)}>
+              Delete commitment
+            </Button>
+          </div>
+          {dirty && <p role="status" className="text-small">{UNSAVED}</p>}
+        </Section>
+      )
+  )
+
   return (
-    <section className="space-y-4" aria-labelledby="edit-commitment-title">
-      <Link to="/commitments" className="text-sm underline">
-        All commitments
-      </Link>
-      <Heading id="edit-commitment-title">{c.name}</Heading>
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground" data-testid="commitment-summary">
-        <span>{kindLabel(c.kind)}</span>
-        <Amount amount={c.amount.amount} currency={c.amount.currency} />
-        <span>{describeSchedule(c.schedule)}</span>
-        <span>
-          from <DateText value={c.start_date} />
-          {c.end_date && (
-            <>
-              {' '}
-              to <DateText value={c.end_date} />
-            </>
-          )}
-        </span>
-      </p>
+    <section aria-labelledby="edit-commitment-title">
+      <Breadcrumb />
+      <PageHeader
+        titleId="edit-commitment-title"
+        title={<span className="[overflow-wrap:anywhere]">{c.name}</span>}
+        description={
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1" data-testid="commitment-summary">
+            <span>{kindLabel(c.kind)}</span>
+            <span aria-hidden>·</span>
+            <Amount amount={c.amount.amount} currency={c.amount.currency} />
+            <span aria-hidden>·</span>
+            <span>{describeSchedule(c.schedule)}</span>
+            <span aria-hidden>·</span>
+            <span>
+              from <DateText value={c.start_date} />
+              {c.end_date && (
+                <>
+                  {' '}
+                  to <DateText value={c.end_date} />
+                </>
+              )}
+            </span>
+          </span>
+        }
+      />
+      <div className="mb-4 space-y-3 empty:hidden">
       {q.isError && <StatusBadge status="stale" label="Could not refresh; showing the last loaded version" />}
       {saved && <SavedNote>{saved}</SavedNote>}
       {saved === 'Commitment created.' && (
@@ -175,7 +209,8 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
           onDismiss={() => setEnded(null)}
         />
       )}
-      {me.data && !canWrite && <p role="status" className="text-sm">{NO_WRITE}</p>}
+      {me.data && !canWrite && <p role="status" className="text-small">{NO_WRITE}</p>}
+      </div>
 
       <CommitmentForm
         key={`${c.id}:${c.version}:${reloadKey}`}
@@ -189,6 +224,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
           void q.refetch().then(() => setReloadKey((k) => k + 1))
         }}
         onCancel={() => void nav({ to: '/commitments' })}
+        after={stopCard}
         onSave={async (v) => {
           const body = patchBody(c, v)
           if (Object.keys(body).length === 0) throw new Error('Nothing has changed, so there is nothing to save.')
@@ -199,24 +235,6 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
           await apply(updated)
         }}
       />
-
-      {canWrite && (
-        <div className="space-y-3 rounded-md border border-border bg-surface p-3 sm:p-4">
-          <h2 className="text-sm font-semibold">Stop this commitment</h2>
-          <p className="text-sm text-muted-foreground">
-            <strong>End it</strong> sets its end date: unpaid occurrences due after it are removed, or cancelled when only deleted payments refer to them, even when they are overdue. Occurrences with a payment or a status override you set stay. Undo restores the earlier end date and regenerates occurrences only from today on. <strong>Delete it</strong> removes the commitment, its unpaid occurrences and its category, label and bucket assignments; the server refuses when any occurrence has payment evidence, and there is no undo.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" disabled={dirty} onClick={() => setEndOpen(true)}>
-              End commitment
-            </Button>
-            <Button variant="outline" disabled={dirty} onClick={() => setDelOpen(true)}>
-              Delete commitment
-            </Button>
-          </div>
-          {dirty && <p role="status" className="text-sm">{UNSAVED}</p>}
-        </div>
-      )}
 
       <EndDialog
         open={endOpen}
