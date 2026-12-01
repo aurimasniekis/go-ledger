@@ -6,15 +6,36 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-01
+
+The web UI's second redesign release: the Monthly view, the Accounts screens (accounts by purpose, account detail, connections and Settings › Purposes) and Transactions move to the new design, after Home in 0.1.1. The API gains what the Transactions list and the Monthly view need; nothing existing is removed. The other screens keep their earlier layout until their redesign. Details and what is not redesigned yet are in [the release notes](docs/release-notes/v0.1.2.md).
+
+### Security
+
+- **Web toolchain:** `cross-spawn` is updated to 7.1.2 in the web lockfile (a development dependency of the web tooling, not part of the server binary).
+
 ### Changed
 
 - **Accounts by purpose** ([ADR-0097](docs/decisions/0097-accounts-and-purpose-control.md)): the Accounts screen groups the accounts by purpose with each group's server total per currency, shows the day-to-day Balance, savings and what is owed as tiles, and lists the banks with their freshness and consent date. An account's page shows its balances with bank dates, a 90-day balance chart with a table view, its latest transactions and the bank's facts.
+- **Monthly view redesigned** ([ADR-0095](docs/decisions/0095-monthly-view-bento.md)): the header states the server's facts (statuses as of the reporting day, bank freshness, and how many commitments a bank match paid). Four tiles show the month's figures from the server (scheduled, paid, still due, carried in), each currency has one line with a split bar, and one list groups the rows as Overdue, Upcoming, Paid, Not recorded and Cancelled. Actions sit in a ⋯ menu, saves open a Sheet and confirm with a Toast that offers Undo, and a row with a waiting bank suggestion links to Matches. Phones get a compact row layout. The browser adds no figure of its own.
+- **Transactions redesigned** ([ADR-0098](docs/decisions/0098-transactions-list-and-detail-panel.md)): the list sits beside a detail panel for the selected transaction, with a phone feed. Filters for direction, booking state, own transfers, category, search and amount order are on the list, with counts from the server. An own-transfer mark can be set and undone from the panel; a pairing the server suggests is only a suggestion until a person marks it.
+- **Accounts, account detail, connections and Settings › Purposes redesigned:** the accounts are grouped by purpose with the server's totals per currency; an account's page shows its balances with bank dates, a 90-day balance chart with a table view, its latest transactions, the purpose control and its bank facts; Settings › Purposes switches which purposes count toward the balance and the outlook.
+- **Money amounts:** the group separators of large figures are spaced apart, and the currency code keeps its own space. Display only; the stored and API amounts are unchanged.
+- **Home's weekly bars:** the money-in and money-out weeks are drawn in equal slots, a week cut at the end of a span is drawn narrower, and an outlier week is shortened with a visible break and a read-out that says so. Every other bar stays proportional.
+- **Month summary `bank_text_redacted`:** true exactly when no bank text is shown on the payment evidence of `GET /api/v1/occurrences/summary` (before, it reflected the `banking:read` grant alone). See the upgrade notes in the release notes.
+- **Development:** the end-to-end suite passes `SM_CHROMIUM_ARGS` to Chromium, for hosts whose Chromium sandbox is unavailable. Unset, nothing changes.
 
 ### Added
 
 - **Monthly view: kind, paid date, upcoming** ([ADR-0096](docs/decisions/0096-month-summary-kind-paid-date-upcoming.md)): each item of `GET /api/v1/occurrences/summary` gains `commitment_kind`, its payment `evidence` (manual payments, and bank matches with the bank's transaction, booking date and description kept apart; the description needs `banking:read`) and, when paid, `paid` (the date and the evidence it comes from, and whether a status override made it paid). Each currency's totals gain `upcoming` and `upcoming_count`: still due and not overdue, so upcoming + overdue = outstanding. The Go client gains `GetMonthSummary`; the MCP tool description follows.
 - **Transactions list: transfers, category, search, counts, amount order** ([ADR-0099](docs/decisions/0099-transactions-list-transfers-search-counts.md)): each transaction of `GET /api/v1/transactions` gains `transfer_mark` (the person's own-transfer mark), `possible_own_transfer` (the cash flow's pairing suggestion), `category` (with `category_redacted` without `organisation:read`) and, on each match, the commitment's ID and name and the due date. New filters `transfer`, `category_id` (needs `organisation:read`) and `q` (description or counterparty text; needs `banking:read`; never logged), and `order=amount_asc|amount_desc`, which sorts by currency, then amount within it, never comparing currencies. `GET /api/v1/transactions/counts` counts what the same filters select. Go client (`CountBankTransactions`) and MCP (`count_bank_transactions`) follow.
 - **Set an account's purpose in the web UI:** the Purpose card on an account's page saves at once, offers Undo, keeps the bank's type visible beside your choice and returns to the bank's default on request; a change made elsewhere is reloaded, not overwritten. **Settings › Purposes** switches which purposes count toward Balance and the outlook.
+
+### Fixed
+
+- **Transactions API follow-ups** ([ADR-0099](docs/decisions/0099-transactions-list-transfers-search-counts.md)): the lookahead row that only tells whether a next page exists is neither viewed nor has its categories read; an amount-order page pairs every transaction it reads for the possible-transfer flag; the MCP description of `list_bank_transactions` names the amount order.
+- **Month summary bank text:** a purged transaction, or a bank member without bank facts, no longer reports `bank_text_redacted` as false while no description is shown.
+- **Monthly view and transactions screens:** review fixes for the layout at 1024 to 1440 px with the detail panel open, the Toast placement beside the panel, the grant-gated filters, and the Undo of an own-transfer mark when the server refuses it (the stale version is not resent).
 
 ## [0.1.1] - 2026-12-01
 
@@ -85,6 +106,7 @@ First release: the initial build. Design decisions are in [docs/decisions](docs/
 
 Not verified for this release: live Enable Banking, live decision providers, a real identity provider, a manual accessibility pass, real container-registry publication, and a deployment behind real proxies. Verification was offline, with fixtures, test doubles and an end-to-end suite against the real binary and a simulated bank. See [docs/verification-report.md](docs/verification-report.md) §3–4 for the full list of what was not verified (including load, soak and large-database behaviour, real devices beyond Chromium, backup and restore on network file systems, and release signing).
 
-[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/aurimasniekis/go-ledger/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/aurimasniekis/go-ledger/releases/tag/v0.1.0
