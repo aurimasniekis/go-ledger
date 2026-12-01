@@ -1,0 +1,214 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+
+// The Monthly view (spec v2 6.4, slice S3) against the real embedded UI with the API stubbed in the browser, using the data
+// of the v2 render (month-1440-*, month-390-*): two overdue rows (one carried in from October with a plan, one with a
+// waiting bank suggestion), three upcoming (one in GBP), one paid by a bank match and one recorded by hand. It checks the
+// S3 done-when: "Still due" says how much is overdue, the pill counts equal the rows shown, the Sheet opens beside the row
+// and gives focus back to the row's button, Undo works from the Toast, offline turns the actions off, and a phone row
+// without a pointer is at most 72 px tall. MONTH_SHOTS_DIR, when set, receives the captures for the side-by-side.
+const now = '2026-11-18T15:00:00Z'
+const eur = (amount: string) => ({ amount, currency: 'EUR' })
+const gbp = (amount: string) => ({ amount, currency: 'GBP' })
+type M = { amount: string; currency: string }
+const pay = (status: string, timing: string | null, amount: M, over: Record<string, unknown> = {}) => ({
+  status, derived_status: status, timing, paid_amount: status === 'paid' ? amount : { ...amount, amount: '0.00' }, outstanding_amount: status === 'paid' ? { ...amount, amount: '0.00' } : amount,
+  overpaid_amount: { ...amount, amount: '0.00' }, shortfall_amount: { ...amount, amount: '0.00' }, unconverted_currencies: [], evidence_count: 0, manual_evidence_count: 0, bank_evidence_count: 0,
+  purged_evidence_count: 0, evidence_purged_at: null, grace_until: null, within_grace: false, leeway: null, override: null, ...over,
+})
+const occ = (id: string, name: string, due: string, amount: M, payment: ReturnType<typeof pay>, over: Record<string, unknown> = {}) => ({
+  id, commitment_id: 'c-' + id, commitment_name: name, month: due.slice(0, 7), due_date: due, amount, version: 1, payment, deferral: null, ...over,
+})
+const plan = {
+  id: 'p1', occurrence_id: 'ins', state: 'active', plan_type: 'personal', original_due_date: '2026-10-15', planned_date: '2026-11-25', planned_month: '2026-11', overdue_since: '2026-10-15',
+  grace_until: null, within_grace: false, reason: null, missed: false, missed_reason: null, occurrence_status: 'overdue', outstanding_amount: eur('45.00'), adjustments: [], adjustment_total: eur('0.00'),
+  unpaid_adjustment_total: eur('0.00'), version: 1,
+}
+const month = () => ({
+  month: '2026-11', as_of: '2026-11-18',
+  items: [
+    occ('host', 'Server hosting', '2026-11-12', eur('20.00'), pay('overdue', 'overdue', eur('20.00'))),
+    occ('elec', 'Electricity', '2026-11-22', eur('64.30'), pay('upcoming', 'upcoming', eur('64.30'))),
+    occ('gym', 'Gym membership', '2026-11-24', gbp('34.00'), pay('upcoming', 'upcoming', gbp('34.00'))),
+    occ('stream', 'Streaming service', '2026-11-27', eur('12.99'), pay('upcoming', 'upcoming', eur('12.99'))),
+    occ('dom', 'Domain renewal', '2026-11-29', eur('15.00'), pay('upcoming', 'upcoming', eur('15.00'))),
+    occ('rent', 'Rent', '2026-11-01', eur('950.00'), pay('paid', null, eur('950.00'), { evidence_count: 1, bank_evidence_count: 1 })),
+    occ('mob', 'Mobile plan', '2026-11-08', eur('19.99'), pay('paid', null, eur('19.99'), { evidence_count: 1, manual_evidence_count: 1 })),
+  ],
+  carried_in: [occ('ins', 'Home insurance', '2026-10-15', eur('45.00'), pay('overdue', 'overdue', eur('45.00')), { deferral: plan })],
+  totals: [
+    { currency: 'EUR', due: eur('1082.28'), paid: eur('969.99'), outstanding: eur('112.29'), overdue: eur('20.00'), overpaid: eur('0.00'), occurrence_count: 6, overdue_count: 1,
+      unconverted_evidence_count: 0, planned: eur('157.29'), deferred_out: eur('0.00'), carried_in: eur('45.00'), adjustments: eur('0.00') },
+    { currency: 'GBP', due: gbp('34.00'), paid: gbp('0.00'), outstanding: gbp('34.00'), overdue: gbp('0.00'), overpaid: gbp('0.00'), occurrence_count: 1, overdue_count: 0,
+      unconverted_evidence_count: 0, planned: gbp('34.00'), deferred_out: gbp('0.00'), carried_in: gbp('0.00'), adjustments: gbp('0.00') },
+  ],
+  filter: null,
+  freshness: { computed_at: now, occurrences_changed_at: now, bank: { available: true, connections: 2, state: 'fresh', last_success_at: '2026-11-17T21:00:00Z', note: '' } },
+})
+const suggestion = {
+  id: 'm1', occurrence_id: 'host', transaction_id: 't1', amount: eur('20.00'), origin: 'automatic', state: 'suggested', counts_as_evidence: false, needs_review: false, bank_text_redacted: false,
+  transaction: { source: 'bank', id: 't1', account_id: 'a1', provider: 'enablebanking', booking_status: 'booked', amount: eur('-20.00'), date: '2026-11-13', booking_date: '2026-11-13', value_date: null,
+    description: 'HOSTING INVOICE 11/2026', counterparty: null, no_longer_reported_at: null, superseded_by: null, countable: true },
+  history: [], version: 1, created_at: now, updated_at: now, created_by: { kind: 'system' }, decided_by: null, decided_at: null, reason: null,
+}
+const grants = ['commitments:read', 'commitments:write', 'users:read', 'tokens:read', 'connections:read', 'merchants:read', 'organisation:read', 'organisation:write', 'decisions:read', 'rules:read', 'rates:read', 'settings:read']
+
+async function stub(page: Page, calls: string[] = []) {
+  const body = (json: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(json) })
+  await page.clock.setFixedTime(new Date(now))
+  await page.route('**/api/v1/auth/session', (r) =>
+    r.fulfill(body({ user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
+      session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
+  await page.route('**/api/v1/me', (r) =>
+    r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants, username: 'alice', display_name: 'Alice Example', reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-18' } })))
+  await page.route('**/api/v1/attention', (r) =>
+    r.fulfill(body({ as_of: '2026-11-18', matches: { suggested: 1, needs_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
+  // One connection, fetched 18 h ago with yesterday's bank date: the shell's pill agrees with the month's description.
+  const fetched = '2026-11-17T21:00:00Z'
+  const account = { id: 'a1', name: 'Current account', product: 'Current', currency: 'EUR', identifier_hint: '1234', no_longer_reported: false, transactions_through: '2026-11-17',
+    freshness: { state: 'fresh', stale: false, last_success_at: fetched, last_attempt_at: fetched, last_error: null, notice_code: null },
+    balances: [{ type: 'booked', amount: eur('2140.55'), reference_date: '2026-11-17', obtained_at: fetched }] }
+  const connection = { id: 'k1', provider: 'enablebanking', application: 'app', mode: 'app', environment: 'production', account_access: 'all',
+    institution: { id: 'i1', name: 'Example Bank', country: 'FI' }, status: 'active', needs_reconnect: false, freshness: 'fresh', consent_granted_at: '2026-09-01T10:00:00Z',
+    consent_valid_until: '2027-02-28T10:00:00Z', consent_expires_soon: false, last_error: null, accounts: [account], last_refresh_run: null, refresh_running: false,
+    refresh_available_at: null, schedule: null, as_of: now, version: 1, created_at: '2026-09-01T10:00:00Z', updated_at: fetched }
+  await page.route('**/api/v1/bank-connections*', (r) => r.fulfill(body({ items: [connection], next_cursor: null })))
+  await page.route('**/api/v1/occurrences/summary*', (r) => r.fulfill(body(month())))
+  await page.route('**/api/v1/payment-matches*', (r) => r.fulfill(body({ items: r.request().url().includes('state=suggested') ? [suggestion] : [], next_cursor: null })))
+  await page.route('**/api/v1/occurrences/*/manual-payments**', (r) => {
+    calls.push(r.request().method() + ' ' + new URL(r.request().url()).pathname)
+    if (r.request().method() === 'POST') return r.fulfill(body({ id: 'mp1', occurrence_id: 'elec', amount: eur('64.30'), paid_on: '2026-11-18', version: 1 }, 201))
+    if (r.request().method() === 'DELETE') return r.fulfill({ status: 204 })
+    return r.fulfill(body({ items: [], next_cursor: null }))
+  })
+}
+
+const shot = async (page: Page, name: string) => {
+  const dir = process.env.MONTH_SHOTS_DIR
+  if (dir) await page.screenshot({ path: dir + '/' + name + '.png' })
+}
+const noSideways = async (page: Page) => {
+  const { scroll, client, wide } = await page.evaluate(() => {
+    const client = document.documentElement.clientWidth
+    const wide = [...document.querySelectorAll('main *')]
+      .filter((e) => e.getBoundingClientRect().right > client + 0.5)
+      .slice(0, 6)
+      .map((e) => e.tagName.toLowerCase() + '.' + String(e.className).slice(0, 50) + '[' + (e.textContent ?? '').slice(0, 30) + ']')
+    return { scroll: document.documentElement.scrollWidth, client, wide: wide.join('; ') }
+  })
+  expect(scroll, 'no horizontal scrolling: ' + wide).toBeLessThanOrEqual(client)
+}
+const open = async (page: Page, theme: 'light' | 'dark' = 'light') => {
+  await page.emulateMedia({ colorScheme: theme })
+  await page.goto('/month?month=2026-11')
+  await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
+  await expect(page.getByTestId('suggestion-waiting')).toBeVisible()
+}
+const rows = (page: Page) => page.getByTestId('occurrence-row')
+const row = (page: Page, name: string) => rows(page).filter({ has: page.getByRole('link', { name, exact: true }) })
+
+for (const theme of ['light', 'dark'] as const) {
+  test.describe('1440x900, ' + theme, () => {
+    test.use({ viewport: { width: 1440, height: 900 } })
+    test('figures, pills and rows as the render shows them', async ({ page }) => {
+      await stub(page)
+      await open(page, theme)
+      await expect(page.getByTestId('still-due-overdue')).toHaveText('includes 20.00 overdue')
+      await expect(page.getByRole('region', { name: 'Paid' })).toContainText('2 of 6')
+      await expect(page.getByRole('region', { name: 'Carried in' })).toContainText('1 from October, overdue')
+      await expect(page.getByTestId('month-bank-line')).toContainText('bank data current, fetched 18 h ago')
+      await expect(row(page, 'Rent').locator('[data-provenance="bank"]')).toContainText('Bank match')
+      await expect(row(page, 'Mobile plan').locator('[data-provenance="manual"]')).toContainText('Recorded by you')
+      await expect(row(page, 'Mobile plan')).toHaveClass(/border-dashed/)
+      await expect(row(page, 'Rent')).not.toHaveClass(/border-dashed/)
+      await expect(page.getByTestId('suggestion-waiting')).toHaveAttribute('href', '/matches?occurrence=host')
+      await expect(page.getByTestId('suggestion-waiting')).toContainText('HOSTING INVOICE 11/2026')
+      await noSideways(page)
+      await shot(page, 'month-1440-' + theme)
+      if (theme === 'light') await page.screenshot({ path: (process.env.MONTH_SHOTS_DIR ?? test.info().outputDir) + '/month-1440-' + theme + '-full.png', fullPage: true })
+    })
+  })
+
+  test.describe('390x844, ' + theme, () => {
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+    test('rows stay within 72 px without a pointer, and nothing scrolls sideways', async ({ page }) => {
+      await stub(page)
+      await open(page, theme)
+      await noSideways(page)
+      await shot(page, 'month-390-' + theme)
+      const all = await rows(page).all()
+      expect(all.length).toBe(8)
+      for (const r of all) {
+        const pointer = await r.getByTestId('suggestion-waiting').count()
+        const box = (await r.boundingBox())!
+        const pointerBox = pointer ? (await r.getByTestId('suggestion-waiting').boundingBox())! : null
+        const height = pointerBox ? pointerBox.y - box.y : box.height
+        expect(height, (await r.getByRole('link').first().textContent()) + ' row height').toBeLessThanOrEqual(72)
+      }
+      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-390-' + theme + '-full.png', fullPage: true })
+    })
+  })
+}
+
+test.describe('320 px', () => {
+  test.use({ viewport: { width: 320, height: 700 } })
+  test('reflows without sideways scrolling', async ({ page }) => {
+    await stub(page)
+    await open(page)
+    await noSideways(page)
+    if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-320-light-full.png', fullPage: true })
+  })
+})
+
+test.describe('actions', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  test('each pill count equals the rows it shows', async ({ page }) => {
+    await stub(page)
+    await open(page)
+    const pills = page.getByRole('group', { name: 'Show occurrences' })
+    for (const [label, n] of [['Overdue', 2], ['Upcoming', 4], ['Paid', 2], ['Not recorded', 0], ['All', 8]] as const) {
+      const pill = pills.getByRole('button', { name: new RegExp('^' + label + ' \\d') })
+      await expect(pill).toHaveText(label + ' ' + n)
+      await pill.click()
+      await expect(pill).toHaveAttribute('aria-pressed', 'true')
+      await expect(rows(page)).toHaveCount(n)
+    }
+  })
+
+  test('Record payment opens the Sheet beside the row, gives focus back to the row button, and Undo works from the Toast', async ({ page }) => {
+    const calls: string[] = []
+    await stub(page, calls)
+    await open(page)
+    const button = row(page, 'Electricity').getByRole('button', { name: /^Record payment for Electricity/ })
+    await button.click()
+    const sheet = page.getByRole('dialog', { name: 'Record a payment' })
+    await expect(sheet).toBeVisible()
+    const box = (await sheet.boundingBox())!
+    expect(Math.round(box.x + box.width)).toBe(1440) // the right Sheet, 440 px wide, beside the list
+    expect(Math.round(box.width)).toBe(440)
+    await expect(sheet.getByTestId('panel-occurrence')).toContainText('Electricity')
+    if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-1440-light-sheet.png' })
+    await page.keyboard.press('Escape')
+    await expect(button).toBeFocused()
+    await button.click()
+    await sheet.getByRole('button', { name: 'Save payment' }).click()
+    const toast = page.locator('[data-toast]').filter({ hasText: 'Payment recorded for Electricity' })
+    await expect(toast).toBeVisible()
+    if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-1440-light-toast.png' })
+    await toast.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => calls.filter((c) => c.startsWith('DELETE')).length).toBe(1)
+    expect(calls).toContain('POST /api/v1/occurrences/elec/manual-payments')
+  })
+
+  test('offline turns the actions off', async ({ page, context }) => {
+    await stub(page)
+    await open(page)
+    await context.setOffline(true)
+    await expect(page.getByRole('main').getByRole('region', { name: 'Data freshness' })).toContainText('Offline')
+    await expect(page.getByRole('button', { name: 'Record a payment' })).toBeDisabled()
+    for (const b of await page.getByRole('button', { name: /^Record payment for / }).all()) await expect(b).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Refresh' })).toBeDisabled()
+    await context.setOffline(false)
+    await expect(page.getByRole('button', { name: 'Record a payment' })).toBeEnabled()
+  })
+})

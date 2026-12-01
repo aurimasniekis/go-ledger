@@ -245,7 +245,7 @@ export function MonthPage({ month }: { month: string }) {
         description={q.data ? <Description data={q.data} now={now} /> : undefined}
         actions={
           <>
-            <div role="group" aria-label="Month" className="flex gap-2">
+            <div role="group" aria-label="Month" className="flex min-w-0 flex-wrap gap-2">
               <Button variant="outline" size="icon" className="max-lg:size-11" onClick={() => go(shiftMonth(month, -1))} aria-label={'Previous month, ' + monthLabel(shiftMonth(month, -1))}>
                 <ChevronLeft aria-hidden className="size-4" />
               </Button>

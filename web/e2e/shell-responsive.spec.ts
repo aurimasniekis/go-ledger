@@ -42,8 +42,17 @@ const shot = async (page: Page, name: string) => {
 }
 
 const noOverflow = async (page: Page, label = '') => {
-  const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
-  expect(scroll, 'no horizontal scrolling ' + label).toBeLessThanOrEqual(client)
+  const { scroll, client, wide } = await page.evaluate(() => {
+    const client = document.documentElement.clientWidth
+    // What sticks out, so a failure names it.
+    const wide = [...document.querySelectorAll('main *')]
+      .filter((e) => e.getBoundingClientRect().right > client + 0.5)
+      .slice(0, 6)
+      .map((e) => e.tagName.toLowerCase() + '.' + String(e.className).slice(0, 50) + '[' + (e.textContent ?? '').slice(0, 30) + ']')
+      .join('; ')
+    return { scroll: document.documentElement.scrollWidth, client, wide }
+  })
+  expect(scroll, 'no horizontal scrolling ' + label + (wide ? ' (' + wide + ')' : '')).toBeLessThanOrEqual(client)
 }
 const insideViewport = async (page: Page, selector: ReturnType<Page['locator']>) => {
   const box = (await selector.boundingBox())!
@@ -58,17 +67,27 @@ const atLeast44 = async (loc: ReturnType<Page['locator']>, name: string) => {
 }
 
 // Each total amount is one line, never broken inside the number (the totals list once broke "1436.67" into "1436." / "67").
+// Since S3 the totals are the month's tiles (Scheduled, Paid, Still due and, when the server sends it, Carried in).
 async function amountsOnOneLine(page: Page) {
-  await expect(page.getByRole('heading', { name: 'Recorded commitments, by currency' })).toBeVisible()
-  const amounts = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'EUR' }) }).locator('dd[data-total-amount]')
+  await expect(page.getByTestId('tile-due')).toBeVisible()
+  const amounts = page.locator('[data-testid^="tile-"]').filter({ has: page.locator('[data-amount]') })
   const count = await amounts.count()
-  expect(count).toBeGreaterThanOrEqual(4)
+  expect(count).toBeGreaterThanOrEqual(3)
   for (let n = 0; n < count; n++) {
     const dd = amounts.nth(n)
     const lines = await dd.locator('[data-amount]').evaluate((el) => {
       const range = document.createRange()
       range.selectNodeContents(el)
-      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
+      // A rect that starts below every earlier line's bottom starts a new line; the tiles' smaller currency code sits on
+      // the number's baseline (its top is lower), which is the same line.
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0).sort((a, b) => a.top - b.top)
+      let lines = 0
+      let bottom = -Infinity
+      for (const r of rects) {
+        if (r.top >= bottom - 1) lines++
+        bottom = Math.max(bottom, r.bottom)
+      }
+      return lines
     })
     expect(lines, 'amount on one line: ' + (await dd.textContent())).toBe(1)
     await insideViewport(page, dd)

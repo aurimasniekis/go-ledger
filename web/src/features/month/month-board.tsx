@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { Fragment, useId, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { DropdownMenu, Popover } from 'radix-ui'
 import { ChevronRight, Ellipsis, Info, Repeat, Sparkles, TriangleAlert } from 'lucide-react'
@@ -162,7 +162,8 @@ function Totals({ data, reporting }: { data: MonthSummary; reporting?: string | 
       <h2 id="month-totals" className="sr-only">
         Recorded commitments, {t.currency}
       </h2>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+      {/* Two by two on a phone, four across from lg; one column when the text is large enough that two would not fit (10rem). */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))] gap-3 lg:grid-cols-4 lg:gap-4">
         <StatTile
           level={3}
           tone="neutral"
@@ -221,24 +222,44 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
     <div data-testid={'currency-' + t.currency} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-3 text-small">
       <span className="w-10 shrink-0 font-semibold">{t.currency}</span>
       {lead ? (
-        <SplitBar t={t} className="min-w-32 flex-1 basis-40" />
+        <SplitBar t={t} className="min-w-0 flex-1 basis-40" />
       ) : (
         <span className="min-w-0 flex-1 basis-48 text-muted-foreground">
           <span className="whitespace-nowrap">{money(t.due)} {t.currency} scheduled</span> · <span className="whitespace-nowrap">{money(t.paid)} paid</span> ·{' '}
           <span className="whitespace-nowrap">{money(t.outstanding)} still due</span>
-          {hasAmount(t.overdue) && <span className="whitespace-nowrap">, includes {money(t.overdue)} overdue</span>}
+          {hasAmount(t.overdue) && (
+            <>
+              , <span className="whitespace-nowrap">includes {money(t.overdue)} overdue</span>
+            </>
+          )}
         </span>
       )}
       {t.planned && (
-        <span className="flex min-w-0 basis-full items-start gap-1 text-muted-foreground sm:basis-auto">
+        <span className="flex min-w-0 basis-full items-start gap-2 text-muted-foreground sm:basis-auto">
           <span data-testid={'plan-figures-' + t.currency} className="min-w-0">
             Planned this month{' '}
             <strong data-testid={'planned-' + t.currency} className="font-semibold whitespace-nowrap text-foreground">
               {money(t.planned)} {t.planned.currency}
             </strong>
-            {t.deferred_out && <span className="whitespace-nowrap"> · deferred out {money(t.deferred_out)}</span>}
-            {hasAmount(t.carried_in) && <span className="whitespace-nowrap"> · carried in {money(t.carried_in!)}</span>}
-            {hasAmount(t.adjustments) && <span className="whitespace-nowrap"> · fees {money(t.adjustments!)}</span>}
+            {/* The separators sit outside the no-wrap parts, so the line can break between them. */}
+            {t.deferred_out && (
+              <>
+                {' · '}
+                <span className="whitespace-nowrap">deferred out {money(t.deferred_out)}</span>
+              </>
+            )}
+            {hasAmount(t.carried_in) && (
+              <>
+                {' · '}
+                <span className="whitespace-nowrap">carried in {money(t.carried_in!)}</span>
+              </>
+            )}
+            {hasAmount(t.adjustments) && (
+              <>
+                {' · '}
+                <span className="whitespace-nowrap">fees {money(t.adjustments!)}</span>
+              </>
+            )}
           </span>
           <PlannedHelp t={t} />
         </span>
@@ -386,34 +407,47 @@ function GroupList(p: MonthBoardProps & { label: string; rows: MonthRow[] }) {
 
 const settledStatus = (i: MonthItem) => i.payment.status === 'paid' || i.payment.status === 'cancelled'
 
+/** A fact on a row's sub-line: its words (for the title) and how it renders (ISO dates as <time>, never broken). */
+type Fact = { text: string; node: ReactNode }
+const fact = (text: string): Fact => ({ text, node: text })
+const dated = (before: string, iso: string): Fact => ({
+  text: before + iso,
+  node: (
+    <>
+      {before}
+      <DateText value={iso} />
+    </>
+  ),
+})
+
 /** The facts after the date on a row's sub-line, shortest form; the Details sheet says each in full. */
-function subFacts(i: MonthItem, carried: boolean): string[] {
+function subFacts(i: MonthItem, carried: boolean): Fact[] {
   const p = i.payment
-  const facts: string[] = []
+  const facts: Fact[] = []
   if (carried) {
-    facts.push('Carried in from ' + monthNameOf(i.month))
+    facts.push(fact('Carried in from ' + monthNameOf(i.month)))
   } else if (p.timing === 'not_recorded') {
-    facts.push('Due before this commitment was created', 'not counted in totals')
+    facts.push(fact('Due before this commitment was created'), fact('not counted in totals'))
   } else {
-    facts.push('Due ' + i.due_date)
+    facts.push(dated('Due ', i.due_date))
   }
-  if (i.deferral) facts.push('planned for ' + i.deferral.planned_date)
-  if (i.deferral?.missed) facts.push('plan date passed')
+  if (i.deferral) facts.push(dated('planned for ', i.deferral.planned_date))
+  if (i.deferral?.missed) facts.push(fact('plan date passed'))
   if (p.status === 'partially_paid') {
-    facts.push('outstanding ' + formatAmount(p.outstanding_amount.amount) + ' ' + p.outstanding_amount.currency)
-    if (p.timing === 'overdue') facts.push('remainder overdue')
-    if (p.timing === 'due') facts.push('remainder due today')
+    facts.push(fact('outstanding ' + formatAmount(p.outstanding_amount.amount) + ' ' + p.outstanding_amount.currency))
+    if (p.timing === 'overdue') facts.push(fact('remainder overdue'))
+    if (p.timing === 'due') facts.push(fact('remainder due today'))
   }
   if (p.timing === 'overdue') {
-    if (p.grace_until) facts.push((p.within_grace ? 'grace until ' : 'grace ended ') + p.grace_until)
-    else if (p.leeway === 'unknown') facts.push('grace unknown')
-    else if (p.leeway === 'none') facts.push('no grace')
-    else if (p.leeway === 'deadline') facts.push('grace deadline does not cover it')
+    if (p.grace_until) facts.push(dated(p.within_grace ? 'grace until ' : 'grace ended ', p.grace_until))
+    else if (p.leeway === 'unknown') facts.push(fact('grace unknown'))
+    else if (p.leeway === 'none') facts.push(fact('no grace'))
+    else if (p.leeway === 'deadline') facts.push(fact('grace deadline does not cover it'))
   }
-  if (p.status === 'paid' && !isZeroAmount(p.shortfall_amount.amount)) facts.push(formatAmount(p.shortfall_amount.amount) + ' short, within tolerance')
-  if (!isZeroAmount(p.overpaid_amount.amount)) facts.push(formatAmount(p.overpaid_amount.amount) + ' paid above the amount due')
-  if (p.unconverted_currencies.length > 0) facts.push(p.unconverted_currencies.join(', ') + ' payments not counted')
-  if (p.override?.applied) facts.push('marked ' + p.override.status + ': ' + p.override.reason)
+  if (p.status === 'paid' && !isZeroAmount(p.shortfall_amount.amount)) facts.push(fact(formatAmount(p.shortfall_amount.amount) + ' short, within tolerance'))
+  if (!isZeroAmount(p.overpaid_amount.amount)) facts.push(fact(formatAmount(p.overpaid_amount.amount) + ' paid above the amount due'))
+  if (p.unconverted_currencies.length > 0) facts.push(fact(p.unconverted_currencies.join(', ') + ' payments not counted'))
+  if (p.override?.applied) facts.push(fact('marked ' + p.override.status + ': ' + p.override.reason))
   return facts
 }
 
@@ -442,7 +476,8 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
       data-group={group}
       className={cn('relative px-4 sm:px-5', isManual(provenance) && 'border-l-2 border-dashed border-l-manual pl-[14px] sm:pl-[18px]')}
     >
-      <div className="flex min-h-14 items-center gap-3 py-2.5 sm:gap-4">
+      {/* Wraps only when the text is very large (200 %): the amount column then moves under the name instead of off screen. */}
+      <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 py-2 lg:flex-nowrap lg:gap-x-4 lg:py-2.5">
         <div aria-hidden className="w-9 shrink-0 text-center leading-tight">
           <div className="text-base font-semibold tabular-nums">{day}</div>
           <div className="text-label font-medium tracking-wide text-muted-foreground uppercase">{month}</div>
@@ -450,38 +485,52 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
         <IconBox
           icon={group === 'overdue' ? TriangleAlert : Repeat}
           size="md"
-          className={cn('max-sm:hidden', group === 'overdue' ? 'bg-status-overdue-bg text-status-overdue' : 'bg-muted text-muted-foreground')}
+          className={cn('max-lg:hidden', group === 'overdue' ? 'bg-status-overdue-bg text-status-overdue' : 'bg-muted text-muted-foreground')}
         />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-12">
           <Link
             to="/commitments/$id"
             params={{ id: i.commitment_id }}
-            className="block truncate rounded-sm text-small font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-base"
+            className="block truncate rounded-sm text-small font-semibold max-[359px]:line-clamp-2 max-[359px]:whitespace-normal max-[359px]:break-words hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:text-base"
           >
             {name}
           </Link>
-          <p className="flex min-w-0 items-center gap-1.5 text-label text-muted-foreground sm:text-small">
+          {/* One line from sm; up to two on a phone, so the row stays within 72 px (S3) and still says the plan or the reason. */}
+          <p className="line-clamp-2 text-label leading-4 text-muted-foreground lg:line-clamp-1 lg:text-small lg:leading-6" title={facts.map((f) => f.text).join(' · ')}>
             {(row.carried || pay.timing === 'not_recorded') && <span className="sr-only">Due {i.due_date}. </span>}
-            <span className="truncate" title={facts.join(' · ')}>
-              {facts.join(' · ')}
-            </span>
-            {provenance && <ProvenanceChips kind={provenance} compact />}
-            {(pay.purged_evidence_count ?? 0) > 0 && pay.evidence_purged_at && <span className="max-sm:hidden"><PurgedEvidenceNote at={pay.evidence_purged_at} /></span>}
+            {facts.map((f, n) => (
+              <Fragment key={n}>
+                {n > 0 && ' · '}
+                {f.node}
+              </Fragment>
+            ))}
+            {provenance && (
+              <>
+                {' '}
+                <ProvenanceChips kind={provenance} compact />
+              </>
+            )}
+            {(pay.purged_evidence_count ?? 0) > 0 && pay.evidence_purged_at && (
+              <span className="max-sm:hidden">
+                {' '}
+                <PurgedEvidenceNote at={pay.evidence_purged_at} />
+              </span>
+            )}
           </p>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row-reverse sm:items-center sm:gap-4">
-          <span className="text-right sm:w-36">
+        <div className="ml-auto flex shrink-0 flex-col items-end gap-1 lg:flex-row-reverse lg:items-center lg:gap-4">
+          <span className="text-right lg:w-36">
             {pay.status === 'partially_paid' ? (
-              <span className="text-small font-semibold whitespace-nowrap tabular-nums sm:text-base">
+              <span className="text-small font-semibold whitespace-nowrap tabular-nums lg:text-base">
                 {formatAmount(pay.paid_amount.amount)} of <Money amount={i.amount.amount} currency={i.amount.currency} size="row" />
               </span>
             ) : (
-              <Money amount={i.amount.amount} currency={i.amount.currency} size="row" className="text-small sm:text-base" />
+              <Money amount={i.amount.amount} currency={i.amount.currency} size="row" className="text-small lg:text-base" />
             )}
           </span>
-          <StatusPill status={pay.status} size="xs" className="sm:h-6 sm:px-2" />
+          <StatusPill status={pay.status} size="xs" className="lg:h-6 lg:px-2" />
         </div>
-        <div className="hidden w-36 shrink-0 justify-end sm:flex">
+        <div className="hidden w-36 shrink-0 justify-end lg:flex">
           {!settled && (
             <Button
               variant={group === 'overdue' ? 'outline' : 'ghost'}
@@ -556,12 +605,12 @@ export function SuggestionPointer({ item, suggestions }: { item: MonthItem; sugg
   const one = suggestions.length === 1 ? suggestions[0] : undefined
   const tx = one?.transaction
   return (
-    <div className="pb-2.5 sm:pl-[6.5rem]">
+    <div className="pb-2.5 lg:pl-[6.5rem]">
       <Link
         to="/matches"
         search={{ occurrence: item.id }}
         data-testid="suggestion-waiting"
-        className="flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-status-upcoming px-3 py-1.5 text-label text-status-upcoming hover:bg-status-upcoming-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:min-h-8 sm:text-small"
+        className="flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-status-upcoming px-3 py-1.5 text-label text-status-upcoming hover:bg-status-upcoming-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-8 lg:text-small"
       >
         <Sparkles aria-hidden className="size-3.5 shrink-0" />
         <span className="min-w-0 flex-1">
