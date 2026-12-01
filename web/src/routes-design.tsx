@@ -382,7 +382,7 @@ export function DesignPage() {
               CompareBars: Nov so far <Money amount="3412.00" currency="EUR" size="inline" />; 1-18 Oct <Money amount="3342.00" currency="EUR" size="inline" />.
             </p>
             <CompareBars weeks={[[0, 1200, 2012, 200], [1500, 1842, 0]]} labels={['Nov', 'Oct']} className="mt-4" />
-            <p className="mt-2 text-xs text-muted-foreground">With weeks: the server's weeks of each span, named by month; a zero week is a 1 px line. The amounts go beside them as a table.</p>
+            <p className="mt-2 text-xs text-muted-foreground">With weeks: the server's weeks of each span, named by month, in equal slots per week; a zero week is a 1 px line, a short week is narrower and a single outlier is cut with a break mark. The amounts go beside them as a table and, with a name and read-outs, on hover and focus.</p>
           </Card>
         </div>
       </Entry>

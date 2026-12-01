@@ -251,9 +251,19 @@ test('Money in and Money out are the cash-flow figures: marked transfers out, th
   for (const [tile, kind, field] of [[moneyIn, 'in', 'money_in'], [moneyOut, 'out', 'money_out']] as const) {
     for (const c of [eur, gbp]) {
       const weeks = tile.getByTestId('flow-' + kind + '-weeks-' + c.currency)
-      await expect(weeks.locator('[data-weeks=current] [data-bar]')).toHaveCount(c.weekly.length)
-      await expect(weeks.locator('[data-weeks=previous] [data-bar]')).toHaveCount(c.previous_weekly.length)
+      // A currency with nothing in any week of either span draws no bars (its row says 0.00 for both); the table stays.
+      const nothing = [...c.weekly, ...c.previous_weekly].every((w) => /^0(\.0*)?$/.test(w[field].amount))
+      await expect(weeks.locator('[data-weeks=current] [data-bar]')).toHaveCount(nothing ? 0 : c.weekly.length)
+      await expect(weeks.locator('[data-weeks=previous] [data-bar]')).toHaveCount(nothing ? 0 : c.previous_weekly.length)
       await expect(weeks.getByRole('table').locator('td [data-amount=visual]')).toHaveText([...c.weekly, ...c.previous_weekly].map((w) => shown(w[field])))
+      if (nothing) continue
+      // The sighted read-out: one tab stop per chart, focus shows the period's latest week, its dates and the server's amount.
+      const chart = weeks.getByRole('group', { name: (kind === 'in' ? 'Money in' : 'Money out') + ' by week, ' + c.currency + ', bars' })
+      await chart.focus()
+      const last = c.weekly[c.weekly.length - 1]!
+      await expect(chart.locator('[data-readout] [data-amount=visual]')).toHaveText(shown(last[field]))
+      await expect(chart.locator('[data-readout]')).toBeVisible()
+      await chart.blur()
     }
   }
   // The marked 250.00 pair is left out of both, and each tile says so with its own direction's amount; the 100.00 pair
