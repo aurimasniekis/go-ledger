@@ -14,7 +14,7 @@ describe('navigation per role', () => {
     expect(areas.find((a) => a.key === 'settings')!.foot).toBe(true)
     expect(areas.find((a) => a.key === 'review')!.visiblePages.map((p) => p.label)).toEqual(['Payment matches', 'Suggestions and alerts'])
     expect(areas.find((a) => a.key === 'organise')!.visiblePages.map((p) => p.label)).toEqual(['Categories & labels', 'Merchants', 'Matching rules'])
-    expect(areas.find((a) => a.key === 'settings')!.visiblePages.map((p) => p.label)).toEqual(['Runtime settings', 'Bank applications', 'Exchange rates', 'Users', 'Roles', 'All API tokens'])
+    expect(areas.find((a) => a.key === 'settings')!.visiblePages.map((p) => p.label)).toEqual(['Runtime settings', 'Purposes', 'Bank applications', 'Exchange rates', 'Users', 'Roles', 'All API tokens'])
     expect(phoneTabs(areas).map((a) => a.label)).toEqual(['Home', 'Accounts', 'Transactions', 'Month'])
     expect(moreAreas(areas).map((a) => a.label)).toEqual(['Outlook', 'Commitments', 'Review', 'Organise', 'Settings'])
   })
@@ -81,7 +81,7 @@ describe('document titles', () => {
   const samples = [
     '/', '/month', '/outlook', '/accounts', '/accounts/x', '/transactions', '/transactions/x', '/connections', '/connections/callback',
     '/commitments', '/commitments/new', '/commitments/x', '/matches', '/suggestions', '/organisation', '/merchants', '/merchants/x',
-    '/admin/rules', '/admin/rules/new', '/admin/rules/x', '/admin/settings', '/admin/settings/deployment', '/admin/settings/x',
+    '/admin/rules', '/admin/rules/new', '/admin/rules/x', '/admin/settings', '/admin/settings/deployment', '/admin/settings/purposes', '/admin/settings/x',
     '/settings/decisions', '/admin/bank-applications', '/rates', '/admin/users', '/admin/roles', '/admin/tokens', '/account/security',
     '/account/sessions', '/account/tokens', '/design', '/sign-in',
   ]

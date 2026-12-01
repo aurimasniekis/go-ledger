@@ -69,7 +69,7 @@ describe('shell while signed in', () => {
     expect(within(sheet).getAllByRole('link').map((l) => l.textContent)).toEqual([
       'Outlook', 'Commitments', 'Review',
       'Categories & labels', 'Merchants', 'Matching rules',
-      'Runtime settings', 'Bank applications', 'Exchange rates', 'Users', 'Roles', 'All API tokens',
+      'Runtime settings', 'Purposes', 'Bank applications', 'Exchange rates', 'Users', 'Roles', 'All API tokens',
       'Security', 'Sessions', 'Your API tokens',
     ])
   })

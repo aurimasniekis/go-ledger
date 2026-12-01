@@ -6,6 +6,14 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Changed
+
+- **Accounts by purpose** ([ADR-0097](docs/decisions/0097-accounts-and-purpose-control.md)): the Accounts screen groups the accounts by purpose with each group's server total per currency, shows the day-to-day Balance, savings and what is owed as tiles, and lists the banks with their freshness and consent date. An account's page shows its balances with bank dates, a 90-day balance chart with a table view, its latest transactions and the bank's facts.
+
+### Added
+
+- **Set an account's purpose in the web UI:** the Purpose card on an account's page saves at once, offers Undo, keeps the bank's type visible beside your choice and returns to the bank's default on request; a change made elsewhere is reloaded, not overwritten. **Settings › Purposes** switches which purposes count toward Balance and the outlook.
+
 ## [0.1.1] - 2026-12-01
 
 A redesigned web UI (direction B, Bento) with Home as the landing page, account purposes that decide what counts in the balance, cash flow, and container set-up documentation. Migrations 0040 to 0042 run on the first start; back up with `ledger backup` before upgrading.

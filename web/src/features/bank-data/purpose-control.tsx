@@ -89,6 +89,7 @@ export function PurposeControl({
   canWrite,
   canAudit,
   bare = false,
+  demo = false,
 }: {
   account: BankAccountEntry
   settings: PurposeSetting[] | undefined
@@ -96,6 +97,8 @@ export function PurposeControl({
   canAudit: boolean
   /** Without the card frame: inside the phone sheet. */
   bare?: boolean
+  /** The /design gallery: a choice is kept on the page only, nothing is sent. */
+  demo?: boolean
 }) {
   const qc = useQueryClient()
   const toast = useToast()
@@ -103,10 +106,11 @@ export function PurposeControl({
   const name = useId()
   const hintId = useId()
   const [history, setHistory] = useState(false)
-  const audit = usePurposeHistory(account.id, canAudit)
-  const current = account.purpose ?? 'day_to_day'
+  const audit = usePurposeHistory(account.id, canAudit && !demo)
+  const [demoPick, setDemoPick] = useState<AccountPurpose | null>(null)
   const bankDefault = account.default_purpose ?? 'day_to_day'
-  const mine = userSet(account)
+  const current = demoPick ?? account.purpose ?? 'day_to_day'
+  const mine = demoPick ? demoPick !== bankDefault : userSet(account)
   const counts = (p: AccountPurpose) => !isOwed(p) && !!settings?.find((s) => s.purpose === p)?.counts_toward_balance
 
   const reload = () => Promise.all(PURPOSE_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })))
@@ -133,6 +137,7 @@ export function PurposeControl({
   const notice = save.conflict ? PURPOSE_CONFLICT : null
 
   const choose = (p: AccountPurpose) => {
+    if (demo) return setDemoPick(p)
     if (save.phase === 'pending' || p === current) return
     const previous = { purpose: current, user: mine }
     // Choosing the bank's default removes your choice rather than storing a copy of the default.
@@ -292,7 +297,7 @@ export function PurposeControl({
               size="sm"
               disabled={disabled}
               title={!online ? 'Not available offline' : undefined}
-              onClick={() => save.save({ purpose: bankDefault, reset: true, version: account.purpose_version ?? null, previous: { purpose: current, user: true } })}
+              onClick={() => (demo ? setDemoPick(bankDefault) : save.save({ purpose: bankDefault, reset: true, version: account.purpose_version ?? null, previous: { purpose: current, user: true } }))}
             >
               <RotateCcw aria-hidden className="size-4" />
               Use bank default

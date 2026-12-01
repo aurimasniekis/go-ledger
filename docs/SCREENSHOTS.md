@@ -15,7 +15,7 @@ Inventory of the images on the documentation site ([ADR-0086](decisions/0086-doc
 | `matches-hero` | Payment matches at 1440x900 | `/matches` | current |
 | `commitments-hero` | Commitments list at 1440x900 | `/commitments` | current |
 | `commitment-new` | New commitment form | `/commitments/new` | current |
-| `accounts` | Imported accounts | `/accounts` | current |
+| `accounts` | Accounts grouped by purpose, with the banks and what counts in Balance | `/accounts` | current |
 | `transactions-hero` | Bank transactions at 1440x900 | `/transactions` | current |
 | `connections` | Bank connections | `/connections` | current |
 | `merchants` | Merchants (empty state) | `/merchants` | current |
