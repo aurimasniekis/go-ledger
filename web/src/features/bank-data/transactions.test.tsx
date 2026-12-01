@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
+import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, findRail, installApi, none, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
 import { ACC1, ACC2, account, tx } from './fixtures'
 import { byDay, dayHeading, activePill, PILLS, refinements } from './transactions-model'
@@ -290,7 +291,9 @@ describe('transfer mark', () => {
     expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Own transfer (set by you)')
     // The lists (and their counts) were read again after the server confirmed.
     expect(list().length).toBeGreaterThan(listReads)
-    await user.click(within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ }))
+    const undoButton = within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.headers['If-Match'] === '"1"')).toBe(true))
     await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).not.toHaveTextContent('Own transfer'))
     expect(within(panel).getByRole('button', { name: 'Mark as own transfer' })).toBeEnabled()
@@ -344,6 +347,37 @@ describe('transfer mark', () => {
     await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Not a transfer (set by you)'))
   })
 
+it('Undo after Remove mark puts the previous own-transfer mark back (PUT with no version: the mark was removed)', async () => {
+    const user = userEvent.setup()
+    let current: ReturnType<typeof marked> | null = marked('own_transfer', 3)
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/t1': ok(tx('t1')),
+      'GET /api/v1/transactions/t1/transfer-mark': () => (current ? ok(current) : fail(404, 'not_found', 'no mark')),
+      'DELETE /api/v1/transactions/t1/transfer-mark': () => {
+        current = null
+        return none()
+      },
+      'PUT /api/v1/transactions/t1/transfer-mark': (r) => {
+        current = marked((r.body as { mark: 'own_transfer' | 'not_own_transfer' }).mark, 1)
+        return ok(current)
+      },
+      'GET /api/v1/cash-flow': ok({}),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    await user.click(await within(panel).findByRole('button', { name: 'Remove mark' }, T))
+    const toast = await screen.findByText('Transfer mark removed', { selector: '[data-toast] *' }, T)
+    expect(calls.find((c) => c.method === 'DELETE')!.headers['If-Match']).toBe('"3"')
+    const undoButton = within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1))
+    const undo = calls.find((c) => c.method === 'PUT')!
+    expect(undo.body).toEqual({ mark: 'own_transfer' })
+    expect(undo.headers['If-Match']).toBeUndefined()
+    await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Own transfer (set by you)'))
+  })
+
   it('a failed Undo after the mark changed elsewhere (409) reads the mark again, says nothing was undone and never resends the old version', async () => {
     const user = userEvent.setup()
     let current: ReturnType<typeof marked> | null = null
@@ -366,8 +400,9 @@ describe('transfer mark', () => {
     await user.click(await within(panel).findByRole('button', { name: 'Mark as own transfer' }, T))
     const toast = await screen.findByText('Marked as own transfer', { selector: '[data-toast] *' }, T)
     const markReads = calls.filter((c) => c.method === 'GET' && c.path.endsWith('/transfer-mark')).length
-    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'))
-    await user.click(within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ }))
+    const undoButton = within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     expect(await screen.findByText('Could not undo', { selector: '[data-toast] *' }, T)).toBeInTheDocument()
     expect(screen.getByText(/changed elsewhere; showing the latest\. Nothing was undone\./)).toBeInTheDocument()
     // The latest mark was read again and is what the panel shows.

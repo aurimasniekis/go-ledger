@@ -25,7 +25,7 @@ async function signedIn(page: Page, grants = allGrants) {
   await page.route('**/api/v1/me', (r) =>
     r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants, username: 'alice', display_name: 'Alice Example', reporting: { timezone: 'UTC', currency: null, today: '2026-11-21' } })))
   await page.route('**/api/v1/attention', (r) =>
-    r.fulfill(body({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 0 }, suggestions_pending: 1, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
+    r.fulfill(body({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 0, to_review: 2 }, suggestions_pending: 1, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
   await page.route('**/api/v1/bank-connections*', (r) => r.fulfill(body({ items: [], next_cursor: null })))
   await page.route('**/api/v1/occurrences/summary*', (r) =>
     r.fulfill(body({

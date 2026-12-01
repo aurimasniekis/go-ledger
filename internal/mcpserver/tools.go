@@ -287,7 +287,7 @@ func coreTools() []Tool {
 		{
 			Name: "get_attention", Title: "Get the counts of what needs attention", Method: "GET", Path: "/attention",
 			AnyGrants: []authz.Grant{grantCommitmentsRead, grantDecisionsRead, grantConnectionsRead}, Kind: KindRead,
-			Description: "Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested) and open matches whose bank transaction can no longer back them (matches.needs_review), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.",
+			Description: "Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested), open matches whose bank transaction can no longer back them (matches.needs_review) and their union with each match once (matches.to_review; the two overlap, so do not add them), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.",
 			Schema:      object(map[string]any{}),
 		},
 		{
@@ -359,6 +359,12 @@ func matchTools() []Tool {
 				"needs_review":   map[string]any{"type": "boolean", "description": "true lists open (suggested or confirmed) matches whose bank transaction can no longer back them (no longer reported, superseded, or neither booked nor pending); false lists the others. A fresh suggestion is not one of them."},
 				"order":          map[string]any{"type": "string", "enum": []any{"id", string(matches.OrderUpdatedAsc), string(matches.OrderUpdatedDesc)}, "description": "id (default): creation order, oldest first. -updated_at: most recently decided or changed first (newest closed first for rejected and reversed). updated_at: least recent first. A cursor is valid only with the same order."},
 			}), "matches whose bank transaction is")),
+		},
+		{
+			Name: "get_payment_match_counts", Title: "Count payment matches to review", Method: "GET", Path: "/payment-matches/counts",
+			Grant: grantCommitmentsRead, Kind: KindRead,
+			Description: "Exact counts of payment matches: to_review is every suggested match plus every confirmed match whose bank transaction can no longer back it, each match counted once; confirmed is every confirmed match (one that needs review is also in to_review); closed is the rejected and reversed matches. Use it instead of counting pages of list_payment_matches. The counts say what to look at; they are not amounts and never a statement of money that is safe to spend.",
+			Schema:      object(map[string]any{}),
 		},
 		{
 			Name: "get_payment_match", Title: "Get a payment match", Method: "GET", Path: "/payment-matches/{id}",
