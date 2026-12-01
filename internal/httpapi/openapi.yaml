@@ -8364,7 +8364,7 @@ components:
           description: The bank's raw description, unchanged. Null without the banking:read grant (bank_text_redacted is then true) and once the transaction was purged (purged_at is then set).
         bank_text_redacted:
           type: boolean
-          description: True when the caller lacks banking:read and description is null for that reason.
+          description: "True exactly when description is null: the caller lacks banking:read, the transaction was purged (ADR-0082), or no bank facts were loaded. It is never false while no bank text is shown."
         purged_at:
           type: [string, "null"]
           format: date-time
