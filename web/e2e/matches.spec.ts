@@ -1,196 +1,375 @@
 import type { Page, Route } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 
-// The /matches screen against the real embedded UI with the API stubbed in the browser (fake data, no database, no bank).
-// One keyboard journey, then reflow at 320 CSS px, with 200% text, and at 200% zoom (WCAG 1.4.10, 1.4.4).
-const now = '2026-11-21T10:00:00Z'
-const eur = (amount: string) => ({ amount, currency: 'EUR' })
-const system = { kind: 'system', user_id: null }
-const ambiguous =
-  'automatic match not confirmed: several_transactions (2 candidate transactions for this occurrence); date_outside_window (9 days from the due date; at most 3); description similarity 80/100 (a hint only)'
+// The /matches screen (spec v2 6.5, S6) against the real embedded UI with the API stubbed in the browser (fake data, no
+// database, no bank). The data is the v2 render's: a confirmed Rent match whose bank transaction is gone, two bank
+// transactions competing for Server hosting, one suggestion for Electricity, and three recent decisions. It checks the
+// S6 done-when: the needs_review match first with its three actions, the "hint, never proof" line always visible,
+// J/K/C/X with visible buttons and the Saving… state, Toast with Undo (the unconfirm path), the competitor in the
+// server's state after a confirmation, Undo kept apart from the final Unmatch (which asks first), reflow at 320 px and
+// 200 % text, and axe. MATCHES_SHOTS_DIR, when set, receives the captures for the side-by-side.
+const now = '2026-11-18T07:42:00Z'
+type M = { amount: string; currency: string }
+const eur = (amount: string): M => ({ amount, currency: 'EUR' })
+const gbp = (amount: string): M => ({ amount, currency: 'GBP' })
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
+const system = { kind: 'system', user_id: null, via: 'system' }
+const me = { kind: 'user', user_id: 'u1', via: 'session' }
+const BILLS = '01JD3Y4C8V9M2Q7W5R6T0XZA02'
+const CARD = '01JD3Y4C8V9M2Q7W5R6T0XZA07'
+const account = (id: string, name: string) => ({
+  id, name, product: 'Current account', currency: 'EUR', identifier_hint: '0000', provider_account_type: 'CACC', purpose: 'day_to_day', purpose_source: 'provider', default_purpose: 'day_to_day',
+  purpose_version: null, no_longer_reported: false, transactions_through: '2026-11-17', freshness: { state: 'fresh', stale: false, last_success_at: now, last_attempt_at: now, last_error: null, notice_code: null },
+  balances: [], connection_id: 'k1', provider: 'enable_banking', connection_status: 'active', institution: { id: 'i1', name: 'Example Bank', country: 'FI' }, first_seen_at: now, last_seen_at: now, as_of: now,
+})
+const hostingRule = 'rule "Hosting" matched; automatic match not confirmed: several_transactions (2 candidate transactions for this occurrence); description similarity 62/100 (a hint only)'
 
-type Fake = Record<string, unknown> & { id: string; state: string; version: number }
-function bankMatch(id: string, over: Record<string, unknown> = {}): Fake {
+type Fake = Record<string, unknown> & { id: string; state: string; version: number; occurrence_id: string; history: unknown[] }
+function match(id: string, occ: string, tx: { id: string; date: string; account: string; counterparty: string | null; description: string; amount: M }, over: Record<string, unknown> = {}): Fake {
   return {
-    id, occurrence_id: 'occ-' + id, transaction_id: 'tx-' + id, amount: eur('20.00'), origin: 'auto_rule', state: 'suggested',
-    counts_as_evidence: false, needs_review: false, bank_text_redacted: false, created_by: system, decided_by: null, decided_at: null, reason: ambiguous,
+    id, occurrence_id: occ, transaction_id: tx.id, amount: { amount: tx.amount.amount.replace('-', ''), currency: tx.amount.currency }, origin: 'auto_rule', state: 'suggested',
+    counts_as_evidence: false, needs_review: false, bank_text_redacted: false, created_by: system, decided_by: null, decided_at: null, reason: hostingRule,
     transaction: {
-      source: 'bank', id: 'tx-' + id, account_id: 'acc', provider: 'fake', booking_status: 'booked', amount: eur('-20.00'), date: '2026-11-24',
-      booking_date: '2026-11-24', value_date: null, description: 'SERVER HOSTING INVOICE 2026-11 WITH A LONG REFERENCE NUMBER 0000111122223333', counterparty: 'Hosting Provider Ltd',
-      no_longer_reported_at: null, superseded_by: null, countable: true,
+      source: 'bank', id: tx.id, account_id: tx.account, provider: 'enable_banking', booking_status: 'booked', amount: tx.amount, date: tx.date, booking_date: tx.date, value_date: null,
+      description: tx.description, counterparty: tx.counterparty, no_longer_reported_at: null, superseded_by: null, countable: true,
     },
     history: [], version: 1, created_at: now, updated_at: now,
     ...over,
   }
 }
+const confirmedEvent = (by: unknown, at: string, amount: M) => ({ action: 'confirmed', state: 'confirmed', amount, by, reason: null, at })
 
-async function stub(page: Page) {
+const renderData = (): Fake[] => [
+  match('lost', 'occ-rent', { id: '01JD40RENT00000000000002211', date: '2026-11-03', account: BILLS, counterparty: null, description: 'RENT NOVEMBER REF 2211', amount: eur('-950.00') }, {
+    state: 'confirmed', needs_review: true, reason: null, decided_by: system, decided_at: '2026-11-04T06:00:00Z', version: 3, updated_at: '2026-11-17T13:00:00Z',
+    history: [confirmedEvent(system, '2026-11-04T06:00:00Z', eur('950.00'))],
+    transaction: { source: 'bank', id: '01JD40RENT00000000000002211', account_id: BILLS, provider: 'enable_banking', booking_status: 'booked', amount: eur('-950.00'), date: '2026-11-03', booking_date: '2026-11-03', value_date: null, description: 'RENT NOVEMBER REF 2211', counterparty: null, no_longer_reported_at: '2026-11-17T13:00:00Z', superseded_by: null, countable: false },
+  }),
+  match('a', 'occ-host', { id: '01JD40H0ST0000000000000A7VC', date: '2026-11-17', account: BILLS, counterparty: null, description: 'HOSTING INVOICE 11/2026', amount: eur('-20.00') }),
+  match('b', 'occ-host', { id: '01JD40H0ST0000000000000B7VD', date: '2026-11-11', account: CARD, counterparty: null, description: 'CARD 9917 HOSTINGPRO', amount: eur('-20.00') }),
+  match('e', 'occ-elec', { id: '01JD40GR1D00000000000000081A', date: '2026-11-16', account: BILLS, counterparty: null, description: 'DIRECT DEBIT GRIDPOWER', amount: eur('-64.30') }, {
+    reason: 'automatic match not confirmed: date_outside_window (6 days from the due date; at most 3); description similarity 40/100 (a hint only)',
+  }),
+  match('gym', 'occ-gym', { id: '01JD40GYM00000000000000000G1', date: '2026-11-17', account: BILLS, counterparty: 'GYM CLUB LONDON', description: 'CARD 9917 GYM', amount: gbp('-34.00') }, {
+    state: 'confirmed', counts_as_evidence: true, reason: null, decided_by: me, decided_at: '2026-11-18T07:41:30Z', version: 2, updated_at: '2026-11-18T07:41:30Z',
+    history: [confirmedEvent(me, '2026-11-18T07:41:30Z', gbp('34.00'))],
+  }),
+  match('stream', 'occ-stream', { id: '01JD40STREAM0000000000000S1', date: '2026-11-14', account: CARD, counterparty: 'STREAMFLIX', description: 'CARD 9917 STREAMFLIX', amount: eur('-12.99') }, {
+    state: 'rejected', reason: 'not this one', decided_by: me, decided_at: '2026-11-18T05:40:00Z', version: 2, updated_at: '2026-11-18T05:40:00Z',
+    history: [{ action: 'rejected', state: 'rejected', amount: eur('12.99'), by: me, reason: 'not this one', at: '2026-11-18T05:40:00Z' }],
+  }),
+  match('rent-oct', 'occ-rent-oct', { id: '01JD40RENT0CT000000000000R1', date: '2026-10-03', account: BILLS, counterparty: null, description: 'RENT OCTOBER', amount: eur('-950.00') }, {
+    state: 'confirmed', counts_as_evidence: true, reason: null, decided_by: system, decided_at: '2026-11-04T06:00:00Z', version: 2, updated_at: '2026-11-04T06:00:00Z',
+    history: [confirmedEvent(system, '2026-11-04T06:00:00Z', eur('950.00'))],
+  }),
+]
+const OCC: Record<string, { name: string; kind: string; due: string; amount: M; month?: string }> = {
+  'occ-rent': { name: 'Rent', kind: 'debt_repayment', due: '2026-11-01', amount: eur('950.00') },
+  'occ-host': { name: 'Server hosting', kind: 'server', due: '2026-11-12', amount: eur('20.00') },
+  'occ-elec': { name: 'Electricity', kind: 'service', due: '2026-11-22', amount: eur('64.30') },
+  'occ-gym': { name: 'Gym membership', kind: 'subscription', due: '2026-11-15', amount: gbp('34.00') },
+  'occ-stream': { name: 'Streaming service', kind: 'subscription', due: '2026-11-14', amount: eur('12.99') },
+  'occ-rent-oct': { name: 'Rent', kind: 'debt_repayment', due: '2026-10-01', amount: eur('950.00'), month: '2026-10' },
+}
+
+interface Opts { delay?: number; grants?: string[] }
+async function stub(page: Page, o: Opts = {}) {
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
-  let matches: Fake[] = [
-    bankMatch('r', { occurrence_id: 'occ-rent', state: 'rejected', version: 2, reason: 'wrong month',
-      decided_by: { kind: 'token', user_id: 'u1', via: 'mcp' },
-      history: [{ action: 'rejected', state: 'rejected', amount: eur('20.00'), by: { kind: 'token', user_id: 'u1', via: 'mcp' }, reason: 'wrong month', at: '2026-11-21T09:40:00Z' }] }),
-    bankMatch('a', { occurrence_id: 'occ-host' }),
-    bankMatch('b', { occurrence_id: 'occ-host' }),
-    bankMatch('c', { state: 'confirmed', version: 2, counts_as_evidence: true, decided_by: system, reason: null, amount: eur('800.00'),
-      history: [{ action: 'confirmed', state: 'confirmed', amount: eur('800.00'), by: system, reason: null, at: '2026-11-21T09:30:00Z' }] }),
-  ]
+  const state = { matches: renderData(), manual: [] as { id: string; occurrence_id: string; version: number }[] }
   const posts: string[] = []
+  await page.clock.setFixedTime(new Date(now))
   await page.route('**/api/v1/auth/session', (r) =>
     json(r, { user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } }))
-  await page.route('**/api/v1/me', (r) => json(r, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'commitments:write', 'banking:read'] }))
-  await page.route(/\/api\/v1\/occurrences\/occ-[a-z]+$/, (r) => {
-    const id = r.request().url().split('/').pop()!
-    return json(r, { id, commitment_id: 'c-' + id, month: '2026-11', due_date: '2026-11-25', amount: eur('20.00'), version: 1, cancelled_at: null,
-      payment: (() => {
-        const bank = matches.filter((m) => m.occurrence_id === id && m.state === 'confirmed' && m.counts_as_evidence).length
-        return { status: bank > 0 ? 'paid' : 'unpaid', bank_evidence_count: bank, manual_evidence_count: 0, override: null }
-      })() })
+  await page.route('**/api/v1/me', (r) => json(r, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', username: 'alice', display_name: 'Alice Lindqvist', reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-18' },
+    grants: o.grants ?? ['commitments:read', 'commitments:write', 'banking:read', 'connections:read', 'decisions:read'] }))
+  await page.route('**/api/v1/attention', (r) => json(r, { as_of: '2026-11-18', matches: { suggested: 3, needs_review: 1 }, suggestions_pending: 1, alerts_open: [{ kind: 'consent_expiring', count: 2 }], connections: null, unmatched_outgoing: null, overdue: null }))
+  await page.route(/\/api\/v1\/bank-accounts(\?.*)?$/, (r) => json(r, { items: [account(BILLS, 'Bills account'), account(CARD, 'Example card')], next_cursor: null }))
+  await page.route('**/api/v1/bank-connections*', (r) => json(r, { items: [], next_cursor: null }))
+  await page.route('**/api/v1/payment-matching/runs/latest', (r) => json(r, { ran: true, failed: false, at: now, run: { candidates: 4, confirmed: 0, suggested: 3, dropped: 0, skipped: 0, rules_incomplete: false, rules_incomplete_reasons: [] } }))
+  await page.route(/\/api\/v1\/occurrences\/occ-[a-z-]+$/, (r) => {
+    const id = new URL(r.request().url()).pathname.split('/').pop()!
+    const o = OCC[id]!
+    const bank = state.matches.filter((m) => m.occurrence_id === id && m.state === 'confirmed' && m.counts_as_evidence).length
+    const manual = state.manual.filter((p) => p.occurrence_id === id).length
+    return json(r, { id, commitment_id: 'c-' + id, month: o.month ?? '2026-11', due_date: o.due, amount: o.amount, version: 1, cancelled_at: null,
+      payment: { status: bank + manual > 0 ? 'paid' : 'unpaid', bank_evidence_count: bank, manual_evidence_count: manual, override: null } })
   })
-  await page.route(/\/api\/v1\/commitments\/c-occ-[a-z]+$/, (r) => json(r, { id: 'c', name: r.request().url().endsWith('host') ? 'Server hosting with a rather long commitment name' : 'Flat rent' }))
+  await page.route(/\/api\/v1\/occurrences\/occ-[a-z-]+\/manual-payments(\?.*)?$/, (r) => {
+    const occ = new URL(r.request().url()).pathname.split('/')[4]!
+    if (r.request().method() === 'POST') {
+      const p = { id: 'mp1', occurrence_id: occ, version: 1, amount: eur('950.00'), paid_on: '2026-11-03', replaced_by_match_id: null, created_at: now }
+      state.manual.push(p)
+      posts.push('record:' + occ)
+      return json(r, p, 201)
+    }
+    return json(r, { items: state.manual.filter((p) => p.occurrence_id === occ), next_cursor: null })
+  })
+  await page.route(/\/api\/v1\/occurrences\/occ-[a-z-]+\/manual-payments\/[^/]+$/, (r) => {
+    state.manual = []
+    posts.push('delete-record')
+    return r.fulfill({ status: 204 })
+  })
+  await page.route(/\/api\/v1\/commitments\/c-occ-[a-z-]+$/, (r) => {
+    const id = new URL(r.request().url()).pathname.split('/').pop()!.slice(2)
+    return json(r, { id: 'c-' + id, name: OCC[id]!.name, kind: OCC[id]!.kind })
+  })
   await page.route(/\/api\/v1\/payment-matches(\?.*)?$/, (r) => {
-    const states = new URL(r.request().url()).searchParams.getAll('state')
-    return json(r, { items: matches.filter((m) => states.includes(m.state)), next_cursor: null })
+    const q = new URL(r.request().url()).searchParams
+    const states = q.getAll('state')
+    let items = state.matches.filter((m) => states.length === 0 || states.includes(m.state))
+    if (q.get('needs_review')) items = items.filter((m) => String(m.needs_review) === q.get('needs_review'))
+    if (q.get('occurrence_id')) items = items.filter((m) => m.occurrence_id === q.get('occurrence_id'))
+    if (q.get('origin')) items = items.filter((m) => m.origin === q.get('origin'))
+    if (q.get('order') === '-updated_at') items = [...items].sort((x, y) => String(y.updated_at).localeCompare(String(x.updated_at)))
+    return json(r, { items: items.slice(0, Number(q.get('limit') ?? 50)), next_cursor: null })
   })
-  await page.route(/\/api\/v1\/payment-matches\/[a-z]+\/(confirm|reject|unmatch|correct|reverse|unconfirm)$/, (r) => {
-    const [, id, action] = /payment-matches\/([a-z]+)\/([a-z]+)$/.exec(r.request().url())!
+  await page.route(/\/api\/v1\/payment-matches\/[a-z-]+\/(confirm|reject|unmatch|correct|reverse|unconfirm)$/, async (r) => {
+    const [, id, action] = /payment-matches\/([a-z-]+)\/([a-z]+)$/.exec(r.request().url())!
     posts.push(action + ':' + id)
+    if (o.delay) await new Promise((res) => setTimeout(res, o.delay))
     const next = { confirm: 'confirmed', reject: 'rejected', unmatch: 'rejected', reverse: 'reversed', correct: 'confirmed', unconfirm: 'suggested' }[action!]!
-    const m = matches.find((x) => x.id === id)!
-    const saved = { ...m, state: next, version: m.version + 1, counts_as_evidence: next === 'confirmed', decided_by: next === 'suggested' ? null : { kind: 'user', user_id: 'u1', via: 'session' } }
-    matches = matches.map((x) => (x.id === id ? saved : x))
+    const m = state.matches.find((x) => x.id === id)!
+    const event = { action: action === 'unconfirm' ? 'unconfirmed' : action + 'ed', state: next, amount: m.amount, by: me, reason: null, at: now }
+    const saved = { ...m, state: next, version: m.version + 1, counts_as_evidence: next === 'confirmed', needs_review: next === 'rejected' ? false : m.needs_review, decided_by: next === 'suggested' ? null : me, decided_at: now, updated_at: now, history: [...m.history, event] }
+    state.matches = state.matches.map((x) => (x.id === id ? saved : x))
     return json(r, saved)
   })
-  return posts
+  return { posts, state }
 }
 
 const noOverflow = async (page: Page) => {
   const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
-  expect(scroll, 'no horizontal scrolling').toBeLessThanOrEqual(client)
+  const wide = scroll <= client ? '' : await page.evaluate((w) => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > w && !e.closest('nav ul')).map((e) => e.tagName.toLowerCase() + '.' + String(e.className).slice(0, 50) + ' right=' + Math.round(e.getBoundingClientRect().right)).slice(0, 8).join('; '), client)
+  expect(scroll, 'no horizontal scrolling, scroll=' + scroll + ' client=' + client + (wide ? ' (' + wide + ')' : '')).toBeLessThanOrEqual(client)
 }
+async function axe(page: Page, label: string) {
+  const results = await new AxeBuilder({ page }).withTags(TAGS).analyze()
+  expect(results.violations.map((v) => v.id + ': ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(' | ')), label + ': axe violations').toEqual([])
+}
+const shot = async (page: Page, name: string, fullPage = false) => {
+  const dir = process.env.MATCHES_SHOTS_DIR
+  // Let colour transitions settle (the theme class lands after the first paint).
+  if (dir) await page.waitForTimeout(300)
+  if (dir) await page.screenshot({ path: dir + '/' + name + '.png', fullPage })
+}
+/** A Toast's button, once the page accepts pointer events again (a closing Sheet or dialog leaves them off for a moment). */
+async function clickInToast(page: Page, toast: ReturnType<Page['locator']>, name: string) {
+  await expect(page.locator('body')).not.toHaveCSS('pointer-events', 'none')
+  const button = toast.getByRole('button', { name, exact: true })
+  await expect(button).toBeVisible()
+  await button.click()
+}
+const toast = (page: Page, text: string | RegExp) => page.locator('[data-toast]').filter({ hasText: text })
+const queue = (page: Page) => page.getByRole('list', { name: 'To review' })
+const card = (page: Page, name: string | RegExp) => queue(page).getByRole('article', { name })
 
-test('review queue by keyboard: ambiguity is explained, confirm names what changed, the engine and a person are told apart', async ({ page }) => {
-  const posts = await stub(page)
-  await page.goto('/matches')
-  await expect(page.getByRole('heading', { level: 1, name: 'Payment matches' })).toBeVisible()
-  const cards = page.getByRole('article')
-  await expect(cards).toHaveCount(2)
-  await expect(cards.first().getByTestId('competing')).toContainText('2 suggestions compete for this occurrence')
-  // The two competing suggestions are two bank transactions: their short refs must differ and each carries the full id.
-  const refA = page.locator('article[data-match-id="a"]').getByTestId('bank-ref')
-  const refB = page.locator('article[data-match-id="b"]').getByTestId('bank-ref')
-  await expect(refA).toHaveAttribute('title', 'tx-a')
-  await expect(refB).toHaveAttribute('title', 'tx-b')
-  const [shortA, shortB] = [await refA.textContent(), await refB.textContent()]
-  expect(shortA).toBeTruthy()
-  expect(shortB).toBeTruthy()
-  expect(shortA).not.toBe(shortB)
-  await expect(cards.first()).toContainText('It is 9 days from the due date; automatic confirmation allows at most 3.')
-  await expect(cards.first()).not.toContainText('several_transactions')
+test.describe('desktop', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
 
-  // Reject opens a form by keyboard, Escape closes it, and nothing was sent.
-  const reject = cards.first().getByRole('button', { name: 'Reject suggestion' })
-  await reject.focus()
-  await page.keyboard.press('Enter')
-  await expect(cards.first().getByLabel('Reason (optional)')).toBeFocused()
-  await page.keyboard.type('not this one')
-  await page.keyboard.press('Escape')
-  await expect(reject).toBeFocused()
-  expect(posts).toEqual([])
+  for (const theme of ['light', 'dark'] as const) {
+    test('the queue as in the render: the lost Rent match first, competing transactions, the hint line, keys and the right column (' + theme + ')', async ({ page }) => {
+      await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/matches')
+      await expect(page.getByRole('heading', { level: 1, name: 'Payment matches' })).toBeVisible()
+      await expect(page.getByTestId('hint-line')).toHaveText('A suggestion is a proposal: a similar description or amount is a hint, never proof.')
+      await expect(page.getByTestId('hint-line')).toBeInViewport()
+      const cards = queue(page).getByRole('article')
+      await expect(cards).toHaveCount(3)
+      // Integrity first: the needs_review confirmed match leads, in the error tone, with its three actions.
+      const lost = cards.first()
+      await expect(lost).toHaveAttribute('data-needs-review', '')
+      await expect(lost.getByRole('heading', { level: 2 })).toHaveText('Rent · confirmed match lost its bank transaction')
+      await expect(lost).toContainText('The bank no longer reports RENT NOVEMBER REF 2211')
+      await expect(lost).toContainText('This match no longer counts as payment')
+      await expect(lost.getByRole('link', { name: 'Open transaction' })).toBeVisible()
+      await expect(lost.getByRole('button', { name: 'Unmatch…' })).toBeVisible()
+      await expect(lost.getByRole('button', { name: 'Keep, it was paid' })).toBeVisible()
+      const hosting = card(page, 'Server hosting')
+      await expect(hosting).toContainText('2 compete')
+      await expect(hosting.getByRole('radio')).toHaveCount(2)
+      await expect(hosting.getByRole('radio').first()).toBeChecked()
+      await expect(hosting).toContainText('Offered by your matching rule "Hosting"')
+      await expect(hosting).toContainText('The description looks 62% similar. That is a hint, not proof.')
+      await expect(hosting.getByRole('button', { name: 'Confirm selected' })).toHaveAttribute('aria-keyshortcuts', 'C')
+      await expect(hosting.getByRole('button', { name: 'Reject both…' })).toHaveAttribute('aria-keyshortcuts', 'X')
+      const elec = card(page, 'Electricity')
+      await expect(elec.getByRole('radio')).toHaveCount(0)
+      await expect(elec.getByRole('button', { name: 'Confirm', exact: true })).toBeVisible()
+      await expect(elec.getByRole('button', { name: 'Reject…' })).toBeVisible()
+      await expect(page.getByText('move').first()).toBeVisible()
+      const pills = page.getByRole('group', { name: 'Show' })
+      await expect(pills.getByRole('button', { name: 'To review 4' })).toHaveAttribute('aria-pressed', 'true')
+      const recent = page.getByRole('region', { name: 'Recently decided' })
+      await expect(recent.locator('[data-recent="gym"]')).toContainText('Confirmed by you')
+      await expect(recent.locator('[data-recent="gym"]').getByRole('button', { name: 'Undo this confirmation' })).toBeVisible()
+      // A reject is final on the server: no Undo beside it.
+      await expect(recent.locator('[data-recent="stream"]').getByRole('button')).toHaveCount(0)
+      await expect(page.getByRole('region', { name: 'How matches become payments' })).toContainText('Only confirmed matches count as payment.')
+      await shot(page, 'matches-1440-' + theme)
+      await axe(page, 'matches, ' + theme)
+      await noOverflow(page)
+    })
+  }
 
-  // Confirm by keyboard: the typed reason did not leak, and the notice takes focus and names the commitment and month.
-  const confirm = cards.first().getByRole('button', { name: 'Confirm match' })
-  await confirm.focus()
-  await page.keyboard.press('Enter')
-  const notice = page.getByRole('status').filter({ hasText: 'Match confirmed' })
-  await expect(notice).toContainText('Match confirmed for')
-  await expect(notice).toContainText('November 2026')
-  await expect(notice).toContainText('Unmatch in the Confirmed list is final')
-  await expect(notice).toBeFocused()
-  expect(posts).toEqual(['confirm:a'])
-
-  // R2: the competitor is told the occurrence is already paid, instead of keeping a stale "choose" reason and a primary Confirm.
-  const competitor = page.locator('article[data-match-id="b"]')
-  await expect(competitor.getByTestId('already-paid')).toContainText('Another bank transaction already pays this occurrence')
-  await expect(competitor.getByTestId('competing')).toHaveCount(0)
-  await expect(competitor.getByRole('button', { name: 'Reject suggestion' })).toHaveClass(/bg-primary/)
-  await expect(competitor.getByRole('button', { name: 'Confirm match' })).not.toHaveClass(/bg-primary/)
-
-  // The Confirmed list tells the engine's confirmation from the person's.
-  await page.getByRole('button', { name: 'Confirmed', exact: true }).click()
-  const engine = page.locator('article[data-match-id="c"]')
-  await expect(engine.getByTestId('decision')).toHaveText('Confirmed automatically by the matching engine, after its safeguards passed.')
-  await expect(engine).toContainText('Decided by the engine')
-  const mine = page.locator('article[data-match-id="a"]')
-  await expect(mine.getByTestId('decision')).toHaveText('Confirmed by you.')
-  await expect(mine).not.toContainText('Decided by the engine')
-})
-
-test('a refused undo that takes its Undo button away moves focus to the notice, not to the page (focus)', async ({ page }) => {
-  await stub(page)
-  await page.route(/\/api\/v1\/payment-matches\/a\/unconfirm$/, (r) =>
-    r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'match_undo_window_closed', message: 'closed', request_id: 'r1' }) }))
-  await page.goto('/matches')
-  await page.getByRole('article').first().getByRole('button', { name: 'Confirm match' }).click()
-  const notice = page.getByRole('status').filter({ hasText: 'Match confirmed' })
-  await expect(notice).toBeFocused()
-  await notice.getByRole('button', { name: 'Undo confirmation' }).click()
-  await expect(notice.getByRole('alert')).toContainText('Undo is no longer possible')
-  await expect(notice.getByRole('button', { name: 'Undo confirmation' })).toHaveCount(0)
-  await expect(notice).toBeFocused()
-})
-
-test('a conflict while the Reject form is open leaves no enabled submit and puts focus on the explanation (R1)', async ({ page }) => {
-  const posts = await stub(page)
-  await page.route(/\/api\/v1\/payment-matches\/a\/reject$/, (r) => {
-    const current = { ...bankMatch('a', { occurrence_id: 'occ-host' }), state: 'rejected', version: 2, decided_by: { kind: 'user', user_id: 'u2' } }
-    return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'version_conflict', message: 'The match changed since you read it.', request_id: 'r1', reconciliation: { current_version: 2, current } }) })
+  test('J and K move between cards, ↑/↓ choose, C confirms with Saving… then a Toast, and Undo returns the match to To review', async ({ page }) => {
+    const { posts } = await stub(page, { delay: 400 })
+    await page.goto('/matches')
+    const hosting = card(page, 'Server hosting')
+    await expect(hosting).toBeVisible()
+    await page.keyboard.press('j')
+    await expect(queue(page).getByRole('article').first()).toBeFocused()
+    await expect(queue(page).getByRole('article').first()).toHaveAttribute('aria-current', 'true')
+    // C does nothing on the lost card: it has no Confirm.
+    await page.keyboard.press('c')
+    expect(posts).toEqual([])
+    await page.keyboard.press('j')
+    await expect(hosting).toBeFocused()
+    await expect(hosting).toHaveAttribute('aria-current', 'true')
+    await page.keyboard.press('ArrowDown')
+    await expect(hosting.getByRole('radio').nth(1)).toBeChecked()
+    await page.keyboard.press('ArrowUp')
+    await expect(hosting.getByRole('radio').first()).toBeChecked()
+    await page.keyboard.press('c')
+    await expect(hosting.getByRole('button', { name: 'Saving…' })).toHaveAttribute('aria-disabled', 'true')
+    // A second C on the pending card does nothing.
+    await page.keyboard.press('c')
+    const done = toast(page, 'Confirmed: Server hosting paid by')
+    await expect(done).toContainText('HOSTING INVOICE 11/2026, −20.00 EUR')
+    expect(posts).toEqual(['confirm:a'])
+    // The other card shows the server's state: the occurrence is paid now, so Reject leads.
+    await expect(hosting).toContainText('Another bank transaction already pays this occurrence')
+    await expect(hosting.getByRole('radio')).toHaveCount(0)
+    await clickInToast(page, done, 'Undo')
+    await expect(toast(page, 'Undone: Server hosting is a suggestion again')).toBeVisible()
+    expect(posts).toEqual(['confirm:a', 'unconfirm:a'])
+    await expect(hosting.getByRole('radio')).toHaveCount(2)
+    await expect(hosting).toContainText('2 compete')
   })
-  await page.goto('/matches')
-  const card = page.locator('article[data-match-id="a"]')
-  await card.getByRole('button', { name: 'Reject suggestion' }).click()
-  await card.getByLabel('Reason (optional)').fill('not this one')
-  await card.getByRole('button', { name: 'Reject now' }).click()
-  const alert = card.getByRole('alert')
-  await expect(alert).toContainText('Not saved: changed elsewhere')
-  await expect(alert).toBeFocused()
-  await expect(card.getByRole('button', { name: 'Reject now' })).toHaveCount(0)
-  await expect(card.getByRole('form')).toHaveCount(0)
-  expect(posts).toEqual([])
+
+  test('X opens the reject step on the focused card (a reject is final), Escape returns, and the saved reject says it is final', async ({ page }) => {
+    const { posts } = await stub(page)
+    await page.goto('/matches')
+    const elec = card(page, 'Electricity')
+    await expect(elec).toBeVisible()
+    await page.keyboard.press('j')
+    await page.keyboard.press('j')
+    await page.keyboard.press('j')
+    await expect(elec).toBeFocused()
+    await page.keyboard.press('x')
+    const reason = elec.getByLabel('Reason (optional)')
+    await expect(reason).toBeFocused()
+    // Keys do nothing inside a text field.
+    await page.keyboard.type('jkcx')
+    await expect(reason).toHaveValue('jkcx')
+    await page.keyboard.press('Escape')
+    expect(posts).toEqual([])
+    await page.keyboard.press('x')
+    await expect(reason).toBeFocused()
+    await elec.getByRole('button', { name: 'Reject now' }).click()
+    const done = toast(page, 'Rejected: Electricity, November 2026')
+    await expect(done).toContainText('This decision is final')
+    await expect(done.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+    expect(posts).toEqual(['reject:e'])
+    await expect(elec).toHaveCount(0)
+  })
+
+  test('Reject both rejects every competing transaction after its own step', async ({ page }) => {
+    const { posts } = await stub(page)
+    await page.goto('/matches')
+    const hosting = card(page, 'Server hosting')
+    await hosting.getByRole('button', { name: 'Reject both…' }).click()
+    await expect(hosting.getByLabel('Reason (optional)')).toBeFocused()
+    await hosting.getByRole('button', { name: 'Reject both now' }).click()
+    await expect(toast(page, 'Rejected 2 suggestions for Server hosting')).toBeVisible()
+    expect(posts).toEqual(['reject:a', 'reject:b'])
+    await expect(hosting).toHaveCount(0)
+  })
+
+  test('the lost match: Unmatch asks first and is final; Keep records the payment with an Undo', async ({ page }) => {
+    const { posts } = await stub(page)
+    await page.goto('/matches')
+    const lost = queue(page).getByRole('article').first()
+    await lost.getByRole('button', { name: 'Keep, it was paid' }).click()
+    const kept = toast(page, 'Recorded: Rent, November 2026 paid 950.00 EUR on 2026-11-03')
+    await expect(kept).toBeVisible()
+    expect(posts).toEqual(['record:occ-rent'])
+    await expect(lost).toContainText('your manual record of the payment does')
+    await expect(lost.getByRole('button', { name: 'Keep, it was paid' })).toHaveCount(0)
+    await clickInToast(page, kept, 'Undo')
+    await expect(lost.getByRole('button', { name: 'Keep, it was paid' })).toBeVisible()
+    expect(posts).toEqual(['record:occ-rent', 'delete-record'])
+    await lost.getByRole('button', { name: 'Unmatch…' }).click()
+    const dialog = page.getByRole('alertdialog', { name: 'Unmatch Rent?' })
+    await expect(dialog).toContainText('This is final.')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    expect(posts).toEqual(['record:occ-rent', 'delete-record'])
+    await lost.getByRole('button', { name: 'Unmatch…' }).click()
+    await dialog.getByRole('button', { name: 'Unmatch now' }).click()
+    await expect(toast(page, 'Unmatched: Rent, November 2026')).toBeVisible()
+    expect(posts).toEqual(['record:occ-rent', 'delete-record', 'unmatch:lost'])
+    await expect(queue(page).locator('[data-needs-review]')).toHaveCount(0)
+  })
+
+  test('Confirmed: Undo (unconfirm) and the final Unmatch stay apart; a refused Undo says why and goes away', async ({ page }) => {
+    const { posts } = await stub(page)
+    await page.route(/\/api\/v1\/payment-matches\/gym\/unconfirm$/, (r) =>
+      r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'match_undo_window_closed', message: 'closed', request_id: 'r1' }) }))
+    await page.goto('/matches?view=confirmed')
+    const table = page.getByRole('table', { name: 'Confirmed' })
+    const gym = table.locator('[data-match-row="gym"]')
+    await expect(gym).toContainText('Gym membership')
+    // The engine's own confirmation offers no Undo: only the person who confirmed it here can undo.
+    await expect(table.locator('[data-match-row="rent-oct"]').getByRole('button', { name: 'Undo this confirmation' })).toHaveCount(0)
+    await gym.getByRole('button', { name: 'Undo this confirmation' }).click()
+    await expect(toast(page, 'Not undone')).toContainText('Undo is no longer possible')
+    await gym.getByRole('button', { name: 'Details' }).click()
+    const details = table.locator('article[data-match-id="gym"]')
+    await expect(details.getByTestId('decision')).toHaveText('Confirmed by you.')
+    await details.getByRole('button', { name: 'Unmatch (final)' }).click()
+    await expect(details.getByRole('form', { name: 'Unmatch (final)' })).toContainText('This is final for now')
+    expect(posts.filter((p) => p.startsWith('unmatch'))).toEqual([])
+    await details.getByRole('button', { name: 'Unmatch now' }).click()
+    await expect(toast(page, 'Unmatched: Gym membership, November 2026')).toBeVisible()
+    expect(posts).toEqual(['unmatch:gym'])
+    await shot(page, 'matches-confirmed-1440')
+  })
+
+  test('Closed: a rejected match, read only, says who closed it', async ({ page }) => {
+    await stub(page)
+    await page.goto('/matches?view=closed')
+    const closed = page.getByTestId('closed-list')
+    const row = closed.locator('[data-match-row="stream"]')
+    await expect(row).toContainText('Streaming service')
+    await row.getByRole('button', { name: 'Details' }).click()
+    const details = closed.locator('article[data-match-id="stream"]')
+    await expect(details.getByTestId('decision')).toContainText('Rejected by you.')
+    await expect(details.getByRole('button', { name: /Confirm|Reject|Unmatch|Correct|Reverse/ })).toHaveCount(0)
+    await closed.getByLabel('Outcome').selectOption('reversed')
+    await expect(closed.getByText('No closed matches fit these filters.')).toBeVisible()
+  })
 })
 
-test('confirm, undo and the suggestion is back; the Closed list shows a rejected match, read only, with how it came', async ({ page }, info) => {
-  const posts = await stub(page)
-  await page.goto('/matches')
-  const cards = page.getByRole('article')
-  await expect(cards).toHaveCount(2)
-  await cards.first().getByRole('button', { name: 'Confirm match' }).click()
-  const notice = page.getByRole('status').filter({ hasText: 'Match confirmed' })
-  await expect(notice).toBeFocused()
-  await notice.getByRole('button', { name: 'Undo confirmation' }).click()
-  const undone = page.getByRole('status').filter({ hasText: 'Undone' })
-  await expect(undone).toContainText('The match is a suggestion again')
-  await expect(undone).toBeFocused()
-  expect(posts).toEqual(['confirm:a', 'unconfirm:a'])
-  // Both suggestions are waiting again, with the competing note back.
-  await expect(cards).toHaveCount(2)
-  await expect(page.locator('article[data-match-id="a"]').getByTestId('competing')).toBeVisible()
-  await page.screenshot({ path: info.outputPath('undo-done.png'), fullPage: true })
-
-  await page.getByRole('button', { name: 'Closed', exact: true }).click()
-  const closed = page.getByTestId('closed-list')
-  const rejected = closed.locator('article[data-match-id="r"]')
-  await expect(rejected).toBeVisible()
-  await expect(rejected.getByTestId('decision')).toHaveText('Rejected by an MCP client (not this screen).')
-  await expect(rejected).toContainText('Via MCP')
-  await expect(rejected.getByRole('button')).toHaveCount(0)
-  await expect(closed.getByRole('article')).toHaveCount(1)
-  await closed.getByLabel('Outcome').selectOption('reversed')
-  await expect(closed.getByText('No closed matches fit these filters.')).toBeVisible()
-  await closed.getByLabel('Outcome').selectOption('both')
-  await expect(rejected).toBeVisible()
-  await page.screenshot({ path: info.outputPath('closed-list.png'), fullPage: true })
+test.describe('phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+  for (const theme of ['light', 'dark'] as const) {
+    test('cards stack, no key hints, 44 px actions, the hint line under the title (' + theme + ')', async ({ page }) => {
+      await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/matches')
+      await expect(queue(page).getByRole('article')).toHaveCount(3)
+      await expect(page.getByTestId('hint-line')).toBeInViewport()
+      await expect(page.getByText('move', { exact: false }).filter({ visible: true })).toHaveCount(0)
+      const confirm = card(page, 'Server hosting').getByRole('button', { name: 'Confirm selected' })
+      expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      await noOverflow(page)
+      await shot(page, 'matches-390-' + theme)
+      await shot(page, 'matches-390-' + theme + '-full', true)
+      await axe(page, 'matches phone, ' + theme)
+    })
+  }
 })
 
 const sizes = [
@@ -201,43 +380,33 @@ const sizes = [
 for (const s of sizes) {
   test.describe('/matches at ' + s.name, () => {
     test.use({ viewport: s.viewport })
-    test('both lists and an open form reflow: nothing scrolls sideways or leaves the viewport', async ({ page }) => {
+    test('the queue, an open form and both tables reflow: nothing scrolls sideways or leaves the viewport', async ({ page }) => {
       await stub(page)
       await page.goto('/matches')
       if (s.textScale) await page.addStyleTag({ content: 'html { font-size: 200% }' })
-      await expect(page.getByRole('article')).toHaveCount(2)
+      await expect(queue(page).getByRole('article')).toHaveCount(3)
       await noOverflow(page)
-      // The view switch: each button holds its own label (no clipping), no two buttons overlap, and it stays on one row
-      // only when the three labels fit (at 200% text they wrap onto more rows instead of running into each other).
-      const switchButtons = page.getByRole('group', { name: 'Show' }).getByRole('button')
-      await expect(switchButtons).toHaveCount(3)
-      const switchBoxes = []
-      for (const b of await switchButtons.all()) {
+      if (s.viewport.width === 320 && !s.textScale) await shot(page, 'matches-320', true)
+      const pills = page.getByRole('group', { name: 'Show' }).getByRole('button')
+      await expect(pills).toHaveCount(3)
+      for (const b of await pills.all()) {
         const { scroll, client } = await b.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }))
-        expect(scroll, 'label fits its button').toBeLessThanOrEqual(client)
-        switchBoxes.push((await b.boundingBox())!)
+        expect(scroll, 'label fits its pill').toBeLessThanOrEqual(client)
       }
-      for (let i = 0; i < switchBoxes.length; i++) {
-        for (let j = i + 1; j < switchBoxes.length; j++) {
-          const [a, c] = [switchBoxes[i]!, switchBoxes[j]!]
-          const overlap = a.x < c.x + c.width && c.x < a.x + a.width && a.y < c.y + c.height && c.y < a.y + a.height
-          expect(overlap, 'view switch buttons do not overlap').toBe(false)
-        }
-      }
-      if (!s.textScale) expect(new Set(switchBoxes.map((b) => b.y)).size, 'view switch on one row when it fits').toBe(1)
-      await page.getByRole('button', { name: 'Reject suggestion' }).first().click()
+      await card(page, 'Electricity').getByRole('button', { name: 'Reject…' }).click()
       await expect(page.getByLabel('Reason (optional)')).toBeVisible()
       await noOverflow(page)
       await page.getByRole('button', { name: 'Cancel' }).click()
       await page.getByRole('button', { name: 'Closed', exact: true }).click()
-      await expect(page.locator('article[data-match-id="r"]')).toBeVisible()
+      await page.locator('[data-match-row="stream"]').getByRole('button', { name: 'Details' }).click()
+      await expect(page.locator('article[data-match-id="stream"]')).toBeVisible()
       await noOverflow(page)
-      await page.getByRole('button', { name: 'Confirmed', exact: true }).click()
-      await expect(page.locator('article[data-match-id="c"]')).toBeVisible()
-      await page.getByRole('button', { name: 'Correct amount' }).click()
+      await page.getByRole('button', { name: /^Confirmed/ }).click()
+      await page.locator('[data-match-row="rent-oct"]').getByRole('button', { name: 'Details' }).click()
+      await page.locator('article[data-match-id="rent-oct"]').getByRole('button', { name: 'Correct amount' }).click()
       await expect(page.getByLabel(/Allocated amount/)).toBeVisible()
       await noOverflow(page)
-      for (const b of await page.getByRole('button').all()) {
+      for (const b of await page.getByRole('main').getByRole('button').all()) {
         const box = await b.boundingBox()
         if (!box) continue
         expect(box.x).toBeGreaterThanOrEqual(0)

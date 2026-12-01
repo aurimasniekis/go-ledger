@@ -101,5 +101,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0097: Accounts by purpose, account detail and the PurposeControl](0097-accounts-and-purpose-control.md)
 - [ADR-0098: Transactions list with a DetailPanel, and the phone feed](0098-transactions-list-and-detail-panel.md)
 - [ADR-0099: Transactions list: transfer marks, category, search, counts and amount order](0099-transactions-list-transfers-search-counts.md)
+- [ADR-0101: Review on the Bento shell: payment matches, suggestions and alerts](0101-review-matches-suggestions-alerts.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

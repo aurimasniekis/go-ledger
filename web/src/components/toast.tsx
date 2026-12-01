@@ -55,6 +55,12 @@ export function capToasts<T extends { open: boolean; retry?: unknown; failed?: u
 const ToastContext = createContext<Show>(() => {})
 
 /**
+ * Thrown by an undo the server refused for good (its window closed, someone else decided): the toast says why in the
+ * error's own words and drops its Undo, since trying again cannot work. Any other error keeps the Undo for another try.
+ */
+export class UndoRefused extends Error {}
+
+/**
  * Where the toasts go while a screen asks for it: `right` (px from the window's right edge, from lg up) keeps them
  * off a side panel; `top` (below lg) puts them at the top of the screen, off the controls at the bottom of a page.
  */
@@ -233,9 +239,11 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
               try {
                 await item.undo?.()
                 onOpenChange(false)
-              } catch {
+              } catch (err) {
+                // A final refusal: the toast says why and no longer offers an Undo that cannot work.
+                if (err instanceof UndoRefused) update(item.id, { undo: undefined, failed: { title: 'Not undone', description: err.message } })
                 // The change still stands: this toast says so and keeps its Undo, and is no longer evicted or timed out.
-                update(item.id, { failed: { title: 'Could not undo', description: 'The change still stands. Try Undo again.' } })
+                else update(item.id, { failed: { title: 'Could not undo', description: 'The change still stands. Try Undo again.' } })
               } finally {
                 setBusy(false)
               }

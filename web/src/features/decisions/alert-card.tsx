@@ -1,6 +1,9 @@
 import { useId } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bell, BellOff, Bot } from 'lucide-react'
+import { Bell, BellOff, Bot, CalendarClock, CircleAlert, TrendingUp, type LucideIcon } from 'lucide-react'
+import { IconBox } from '@/components/card'
+import { RelativeTime } from '@/components/relative-time'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError } from '@/lib/api'
@@ -14,6 +17,13 @@ const KIND: Record<AlertKind, string> = {
   consent_expiring: 'Bank consent expiring',
   commitment_amount_changed: 'Commitment amount changed',
   unmatched_overdue: 'Overdue with no matched payment',
+}
+
+/** Each kind's icon and tone (spec v2 6.8): the icon and the title say what it is, never the colour alone. */
+const TONE: Record<AlertKind, { Icon: LucideIcon; tone: string }> = {
+  consent_expiring: { Icon: CalendarClock, tone: 'bg-status-stale-bg text-status-stale' },
+  commitment_amount_changed: { Icon: TrendingUp, tone: 'bg-status-upcoming-bg text-status-upcoming' },
+  unmatched_overdue: { Icon: CircleAlert, tone: 'bg-status-overdue-bg text-status-overdue' },
 }
 
 /** A fact key as words: "days_left" is "days left". */
@@ -35,9 +45,11 @@ export function AlertCard({ alert: a, grants, offline, onSaved, onFailed }: { al
   })
   const facts = Object.entries(a.facts)
   return (
-    <article aria-labelledby={titleId} className="space-y-2 rounded-md border border-border bg-surface p-3 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={titleId} className="font-semibold">
+    <article aria-labelledby={titleId} className="flex min-w-0 items-start gap-3 rounded-card border border-border bg-surface p-4 text-sm shadow-card sm:p-5">
+      <IconBox icon={(TONE[a.kind] ?? { Icon: Bell }).Icon} size="md" className={cn('max-sm:hidden', TONE[a.kind]?.tone)} />
+      <div className="min-w-0 flex-1 space-y-2">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h2 id={titleId} className="min-w-0 text-heading font-semibold break-words">
           {KIND[a.kind] ?? a.kind}: <ObjectRef type={a.object_type} id={a.object_id} />
         </h2>
         <span data-state={a.state} className="inline-flex items-center gap-1 rounded-sm border border-border px-1.5 py-0.5 text-xs font-medium">
@@ -65,8 +77,8 @@ export function AlertCard({ alert: a, grants, offline, onSaved, onFailed }: { al
           </p>
         </blockquote>
       )}
-      <p className="text-xs text-muted-foreground">
-        Raised <time dateTime={a.created_at}>{formatInstantUtc(a.created_at)}</time>
+      <p className="text-small text-muted-foreground">
+        Raised <RelativeTime value={a.created_at} />
         {a.closed_at && (
           <>
             {' '}· closed <time dateTime={a.closed_at}>{formatInstantUtc(a.closed_at)}</time>
@@ -81,6 +93,7 @@ export function AlertCard({ alert: a, grants, offline, onSaved, onFailed }: { al
       )}
       {a.state === 'open' && holds(grants, 'decisions:write') && <p className="text-xs text-muted-foreground">Dismissing is final: it cannot be undone from here. The alert stays in Closed alerts.</p>}
       {a.state === 'open' && !holds(grants, 'decisions:write') && <p className="text-xs text-muted-foreground">Dismissing needs the decisions write grant.</p>}
+      </div>
     </article>
   )
 }

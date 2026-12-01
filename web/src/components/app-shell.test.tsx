@@ -137,7 +137,9 @@ describe('shell while signed in', () => {
     const area = await screen.findByRole('navigation', { name: 'Review pages' })
     await waitFor(() => expect(within(area).getAllByRole('link').map((l) => l.textContent)).toContain('Payment matches 3 waiting'))
     expect(within(area).getByRole('link', { name: 'Payment matches 3 waiting' })).toHaveAttribute('aria-current', 'page')
-    expect(within(area).getByRole('link', { name: 'Suggestions and alerts 2 waiting' })).toBeInTheDocument()
+    // Suggestions and Alerts are separate segments (spec v2 6.5), each with its own server count.
+    expect(within(area).getByRole('link', { name: 'Suggestions 1 waiting' })).toBeInTheDocument()
+    expect(within(area).getByRole('link', { name: 'Alerts 1 waiting' })).toHaveAttribute('href', '/suggestions?tab=alerts')
   })
 
   it('moves focus to the new page\'s h1 after navigating with the area pages row (S2b code review)', async () => {

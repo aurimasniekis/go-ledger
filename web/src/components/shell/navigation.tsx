@@ -34,15 +34,14 @@ export function useNavigation() {
 /**
  * The count on each Review page's segment (spec v2 6.5, C-UI-S2B-2), from the same members as the rail badge, so a
  * reader sees which page the badge's number is on: matches (suggested and needs review) on Payment matches, pending
- * suggestions and open alerts on Suggestions and alerts. Undefined when the member is absent (no grant) or nothing waits.
+ * suggestions on Suggestions and open alerts on Alerts. Undefined when the member is absent (no grant) or nothing waits.
  */
-export function reviewPageCount(to: string, a: Attention | undefined): number | undefined {
+export function reviewPageCount(to: string, a: Attention | undefined, tab?: string): number | undefined {
   if (!a) return undefined
   let n: number | undefined
   if (to === '/matches' && a.matches) n = a.matches.suggested + a.matches.needs_review
-  if (to === '/suggestions' && (a.suggestions_pending !== null || a.alerts_open !== null)) {
-    n = (a.suggestions_pending ?? 0) + (a.alerts_open ?? []).reduce((s, x) => s + x.count, 0)
-  }
+  if (to === '/suggestions' && tab === 'alerts' && a.alerts_open !== null) n = a.alerts_open.reduce((s, x) => s + x.count, 0)
+  else if (to === '/suggestions' && a.suggestions_pending !== null) n = a.suggestions_pending
   return n && n > 0 ? n : undefined
 }
 
@@ -292,6 +291,7 @@ function SheetGroup({ label, icon: Icon, children }: { label: string; icon?: Vis
 export function AreaNav() {
   const { areas, attention } = useNavigation()
   const pathname = usePathname()
+  const tab = useRouterState({ select: (s): string => String((s.location.search as Record<string, unknown>).tab ?? '') })
   const key = activeArea(pathname)
   const area = areas.find((a) => a.key === key)
   const scroller = useRef<HTMLElement>(null)
@@ -318,16 +318,19 @@ export function AreaNav() {
       ref={scroller}
       aria-label={`${area.label} pages`}
       data-overflow={more ? 'more' : undefined}
-      className="-mx-1 max-w-[calc(100%+0.5rem)] overflow-x-auto px-1 pb-1 data-[overflow=more]:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
+      className="relative -mx-1 max-w-[calc(100%+0.5rem)] overflow-x-auto px-1 pb-1 data-[overflow=more]:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
     >
       <ul className="inline-flex gap-1 rounded-xl border border-border bg-surface p-1 shadow-card">
         {pages.map((p) => {
-          const on = pageCurrent(p.to, pathname)
-          const count = area.key === 'review' ? reviewPageCount(p.to, attention) : undefined
+          // A page that is a tab of another page's route is current only on its tab, and that route's own page only off it.
+          const tabbed = pages.some((o) => o.search && o.to === p.to && o.search.tab === tab)
+          const on = pageCurrent(p.to, pathname) && (p.search ? p.search.tab === tab : !tabbed)
+          const count = area.key === 'review' ? reviewPageCount(p.to, attention, p.search?.tab) : undefined
           return (
-            <li key={p.to} className="shrink-0">
+            <li key={p.to + (p.search ? '?tab=' + p.search.tab : '')} className="shrink-0">
               <Link
                 to={p.to}
+                search={(p.search ?? {}) as never}
                 aria-current={on ? 'page' : undefined}
                 className={cn(
                   'flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm whitespace-nowrap lg:min-h-8',

@@ -6,6 +6,14 @@ Ledger proposes which imported bank transaction paid which commitment occurrence
 
 Ledger cannot tell whether two identical payments are separate payments, a duplicate or a reversal, so it only suggests and asks you to choose.
 
+## The review queue
+
+**To review** puts integrity first: a confirmed match whose bank transaction the bank no longer reports comes at the top, in the error tone, with three ways out: **Open transaction**, **Unmatch…** (final, and it asks first) and **Keep, it was paid** (records a manual payment for the same amount and date, with Undo). Suggestions follow, one card per occurrence; when several bank transactions could pay it they are a choice, and you confirm the one that is the payment.
+
+On a computer the keyboard works the queue: **J** and **K** move between cards, **↑** and **↓** change the chosen transaction, **C** confirms and **X** opens the reject step. Each key presses a visible button, so nothing happens on a card that is still saving or inside a text field. A saved decision shows a notification; a confirmation has **Undo**, which puts the match back as a suggestion while nothing else has changed it. Reject and Unmatch are final.
+
+**Confirmed** and **Closed** list what was decided as a table: open a row's **Details** to correct, unmatch or reverse it, and see its history.
+
 ## When Ledger confirms on its own
 
 Only when **all** of these hold: the same currency, the exact amount (or your tolerance, short only), a **booked** transaction, a date within three days, exactly one candidate on each side, and nothing already assigned. Otherwise it files a suggestion with the reason it could not confirm. A description that merely looks similar never proves a payment, pending transactions only suggest, and an optional model's answer is never a confirmation.

@@ -87,9 +87,19 @@ export function useOccurrence(id: string, enabled = true) {
 }
 
 export function useCommitmentName(id: string | undefined) {
-  return useQuery({
-    queryKey: ['commitments', 'name', id],
-    enabled: !!id,
-    queryFn: async ({ signal }) => (await apiFetch<{ name: string }>(`/api/v1/commitments/${encodeURIComponent(id!)}`, { signal })).name,
-  })
+  return useQuery({ ...commitmentLite(id), select: (c) => c.name })
 }
+
+/** The commitment's name and kind (for the kind icon); one cached request serves both hooks. */
+export function useCommitmentLite(id: string | undefined) {
+  return useQuery(commitmentLite(id))
+}
+
+const commitmentLite = (id: string | undefined) => ({
+  queryKey: ['commitments', 'lite', id] as const,
+  enabled: !!id,
+  queryFn: async ({ signal }: { signal: AbortSignal }) => {
+    const c = await apiFetch<{ name: string; kind?: string | null }>(`/api/v1/commitments/${encodeURIComponent(id!)}`, { signal })
+    return { name: c.name, kind: c.kind ?? null }
+  },
+})

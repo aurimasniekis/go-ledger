@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 
 // The suggestions and alerts review (L7) in a real browser against the embedded UI, with the API stubbed in the browser
@@ -66,7 +67,9 @@ test('review: provenance is visible, accept and reject by keyboard-reachable but
   await expect(page.getByRole('heading', { level: 1, name: 'Suggestions and alerts' })).toBeVisible()
   // Review holds both pages (spec v2 1.1): the rail item is current and the Review pages row marks this one.
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Review' })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('navigation', { name: 'Review pages' }).getByRole('link', { name: 'Suggestions and alerts' })).toHaveAttribute('aria-current', 'page')
+  const reviewPages = page.getByRole('navigation', { name: 'Review pages' })
+  await expect(reviewPages.getByRole('link', { name: 'Suggestions', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(reviewPages.getByRole('link', { name: 'Alerts', exact: true })).not.toHaveAttribute('aria-current', 'page')
   const first = page.getByRole('article').first()
   await expect(first).toContainText('suggested by testprov/test-model')
   await expect(first).toContainText('Groceries')
@@ -80,7 +83,11 @@ test('review: provenance is visible, accept and reject by keyboard-reachable but
   await expect(page.getByText(/No suggestions are waiting/)).toBeVisible()
   await page.getByRole('button', { name: 'Decided' }).click()
   await expect(page.getByRole('article')).toHaveCount(2)
-  await page.getByRole('button', { name: 'Open alerts' }).click()
+  // Alerts are the third Review segment, a tab of the same route (spec v2 6.5, 6.8).
+  await reviewPages.getByRole('link', { name: 'Alerts', exact: true }).click()
+  await expect(page).toHaveURL(/suggestions[?]tab=alerts$/)
+  await expect(reviewPages.getByRole('link', { name: 'Alerts', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('button', { name: 'Open', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('article')).toContainText('ends in 5 days')
   await page.getByRole('button', { name: 'Dismiss', exact: true }).last().click()
   await expect(page.getByText(/Dismissed: "Bank consent expiring"/)).toBeVisible()
@@ -98,13 +105,13 @@ test('a refused accept is explained on the page and keeps focus after the card l
   await expect(note).toBeFocused()
 })
 
-test('Correct moves focus into the form and Cancel returns it', async ({ page }) => {
+test('Give my own moves focus into the form and Cancel returns it', async ({ page }) => {
   await stub(page)
   await page.goto('/suggestions')
-  await page.getByRole('button', { name: 'Correct…' }).first().click()
+  await page.getByRole('button', { name: 'Give my own…' }).first().click()
   await expect(page.getByLabel('Your category')).toBeFocused()
   await page.getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.getByRole('button', { name: 'Correct…' }).first()).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Give my own…' }).first()).toBeFocused()
 })
 
 for (const s of [
@@ -118,10 +125,10 @@ for (const s of [
       await page.goto('/suggestions')
       await expect(page.getByRole('article')).toHaveCount(2)
       await noOverflow(page)
-      await page.getByRole('button', { name: 'Correct…' }).first().click()
+      await page.getByRole('button', { name: 'Give my own…' }).first().click()
       await expect(page.getByLabel('Your category')).toBeVisible()
       await noOverflow(page)
-      await page.getByRole('button', { name: 'Open alerts' }).click()
+      await page.getByRole('navigation', { name: 'Review pages' }).getByRole('link', { name: 'Alerts', exact: true }).click()
       await expect(page.getByRole('article')).toHaveCount(1)
       await noOverflow(page)
       for (const b of await page.getByRole('button').all()) {
@@ -131,5 +138,39 @@ for (const s of [
         expect(box.x + box.width).toBeLessThanOrEqual(s.width)
       }
     })
+  })
+}
+
+// Captures for the side-by-side (MATCHES_SHOTS_DIR) and axe on both tabs, both themes, desktop and phone (spec v2 6.8, S6).
+for (const v of [
+  { name: '1440', viewport: { width: 1440, height: 900 } },
+  { name: '390', viewport: { width: 390, height: 844 } },
+]) {
+  test.describe('suggestions and alerts at ' + v.name, () => {
+    test.use({ viewport: v.viewport, deviceScaleFactor: v.name === '390' ? 2 : 1 })
+    for (const theme of ['light', 'dark'] as const) {
+      test('both tabs are axe-clean and show provenance and the chips (' + theme + ')', async ({ page }) => {
+        await stub(page)
+        await page.emulateMedia({ colorScheme: theme })
+        await page.goto('/suggestions')
+        await expect(page.getByRole('article')).toHaveCount(2)
+        await expect(page.getByRole('article').first()).toContainText('Review: Groceries?')
+        await expect(page.getByRole('article').first().getByTestId('provenance')).toContainText('Model output')
+        const dir = process.env.MATCHES_SHOTS_DIR
+        const axe = async (label: string) => {
+          const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+          expect(r.violations.map((x) => x.id + ': ' + x.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(' | ')), label).toEqual([])
+        }
+        await axe('suggestions ' + theme)
+        if (dir) await page.waitForTimeout(300)
+        if (dir) await page.screenshot({ path: dir + '/suggestions-' + v.name + '-' + theme + '.png' })
+        await page.goto('/suggestions?tab=alerts')
+        await expect(page.getByRole('article')).toContainText('ends in 5 days')
+        await axe('alerts ' + theme)
+        if (dir) await page.waitForTimeout(300)
+        if (dir) await page.screenshot({ path: dir + '/alerts-' + v.name + '-' + theme + '.png' })
+        await noOverflow(page)
+      })
+    }
   })
 }
