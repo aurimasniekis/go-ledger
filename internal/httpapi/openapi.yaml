@@ -1652,9 +1652,18 @@ paths:
         outstanding is the full amount, so paid + outstanding can exceed due);
         overdue the
         part of outstanding on occurrences past their original due date (a
-        documented grace period does not reduce it); overpaid evidence above
+        documented grace period does not reduce it); upcoming the rest of
+        outstanding, still due and not overdue (due today or later), so
+        upcoming + overdue = outstanding (ADR-0096); overpaid evidence above
         an amount. They describe recorded commitments and recorded payments
         only: they are not a statement of money that is safe to spend.
+
+        Each item also carries its commitment's kind, its payment evidence and,
+        when paid, its paid date (ADR-0096). Manual payments are the person's
+        records; a bank match keeps the bank's own facts (transaction, booking
+        date, description) in its bank member, apart from the amount the match
+        allocated. The bank's description needs banking:read as well: without
+        it the description is null and bank_text_redacted is true.
 
         freshness says how current the view is. Statuses are derived on every
         read (computed_at, as_of). occurrences_changed_at is when the month's
@@ -8205,10 +8214,11 @@ components:
             - type: "null"
         items:
           type: array
-          description: Every occurrence of the month, by due date, then ID, each with its commitment's name.
+          description: Every occurrence of the month, by due date, then ID, each with its commitment's name and kind, its payment evidence and, when paid, its paid date (ADR-0096).
           items:
             allOf:
               - $ref: "#/components/schemas/Occurrence"
+              - $ref: "#/components/schemas/MonthSummaryItemDetails"
               - type: object
                 required: [commitment_name, deferral]
                 properties:
@@ -8226,6 +8236,7 @@ components:
           items:
             allOf:
               - $ref: "#/components/schemas/Occurrence"
+              - $ref: "#/components/schemas/MonthSummaryItemDetails"
               - type: object
                 required: [commitment_name, deferral]
                 properties:
@@ -8244,7 +8255,7 @@ components:
       type: object
       description: Exact totals of the occurrences in one currency. Evidence in another currency is not converted or counted.
       additionalProperties: false
-      required: [currency, due, paid, outstanding, overdue, overpaid, occurrence_count, overdue_count, unconverted_evidence_count, planned, deferred_out, carried_in, adjustments]
+      required: [currency, due, paid, outstanding, overdue, overpaid, upcoming, occurrence_count, overdue_count, upcoming_count, unconverted_evidence_count, planned, deferred_out, carried_in, adjustments]
       properties:
         currency:
           $ref: "#/components/schemas/Currency"
@@ -8258,10 +8269,17 @@ components:
           $ref: "#/components/schemas/Money"
         overpaid:
           $ref: "#/components/schemas/Money"
+        upcoming:
+          $ref: "#/components/schemas/Money"
+          description: "The part of outstanding still due and not overdue: occurrences not paid whose due date is today or later (ADR-0096). upcoming + overdue = outstanding."
         occurrence_count:
           type: integer
         overdue_count:
           type: integer
+        upcoming_count:
+          type: integer
+          minimum: 0
+          description: Occurrences counted in upcoming.
         unconverted_evidence_count:
           type: integer
           description: Occurrences with payment evidence in another currency, which no total includes.
@@ -8277,6 +8295,98 @@ components:
         adjustments:
           $ref: "#/components/schemas/Money"
           description: Fees and charges still planned this month (not removed, not marked paid).
+    MonthSummaryItemDetails:
+      type: object
+      description: What a monthly view item adds to an occurrence (ADR-0096).
+      required: [commitment_kind, evidence, paid]
+      properties:
+        commitment_kind:
+          description: The kind of the commitment the occurrence belongs to.
+          oneOf:
+            - $ref: "#/components/schemas/CommitmentKind"
+            - type: "null"
+        evidence:
+          type: array
+          description: Every piece of payment evidence of the occurrence, oldest first, in any currency. Manual payments are the person's records; a bank match's bank member holds the bank's own facts, apart from the allocated amount the match decided.
+          items:
+            $ref: "#/components/schemas/PaymentEvidence"
+        paid:
+          description: Null unless payment.status is paid. It is derived on every read, never stored.
+          oneOf:
+            - $ref: "#/components/schemas/MonthPaid"
+            - type: "null"
+    PaymentEvidence:
+      type: object
+      description: One piece of payment evidence of an occurrence.
+      additionalProperties: false
+      required: [kind, id, amount, date, counted, bank]
+      properties:
+        kind:
+          type: string
+          enum: [manual_payment, bank_transaction]
+          description: manual_payment is a payment the person recorded; bank_transaction is a confirmed payment match on a bank transaction.
+        id:
+          $ref: "#/components/schemas/ID"
+          description: The manual payment's or the payment match's identifier.
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: The amount allocated to this occurrence. For a bank match it is the match's amount, a decision, not the bank's transaction amount.
+        date:
+          $ref: "#/components/schemas/Date"
+          description: The date the evidence counts on. A manual payment's recorded paid_on date; for a bank match the transaction's booking date, else its value or transaction date.
+        counted:
+          type: boolean
+          description: False when the evidence is in another currency than the occurrence; it is then never converted or counted.
+        bank:
+          description: The bank's own facts behind a bank match; null for a manual payment.
+          oneOf:
+            - $ref: "#/components/schemas/PaymentEvidenceBank"
+            - type: "null"
+    PaymentEvidenceBank:
+      type: object
+      description: The bank transaction behind a bank match, as the provider reported it. No match decision changes it.
+      additionalProperties: false
+      required: [source, transaction_id, booking_date, description, bank_text_redacted, purged_at]
+      properties:
+        source:
+          type: string
+          enum: [bank]
+        transaction_id:
+          type: [string, "null"]
+          description: The bank transaction; null once it was purged (ADR-0082).
+        booking_date:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+          description: The transaction's booking date; null when the bank gave none. After a purge, the evidence snapshot's booking date.
+        description:
+          type: [string, "null"]
+          description: The bank's raw description, unchanged. Null without the banking:read grant (bank_text_redacted is then true) and once the transaction was purged (purged_at is then set).
+        bank_text_redacted:
+          type: boolean
+          description: True when the caller lacks banking:read and description is null for that reason.
+        purged_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the transaction's bank evidence was purged; null otherwise.
+    MonthPaid:
+      type: object
+      description: When, and on what evidence, a paid occurrence was paid. It names the latest piece of evidence in the occurrence's currency or, when none is in that currency, the latest piece overall.
+      additionalProperties: false
+      required: [date, kind, evidence_id, by_override]
+      properties:
+        date:
+          $ref: "#/components/schemas/Date"
+          description: That evidence's date (see PaymentEvidence.date).
+        kind:
+          type: string
+          enum: [manual_payment, bank_transaction]
+        evidence_id:
+          $ref: "#/components/schemas/ID"
+          description: The id of that evidence in evidence.
+        by_override:
+          type: boolean
+          description: True when the paid status comes from the person's status override, not from evidence covering the amount.
     DeferralPlanType:
       type: string
       enum: [personal, creditor_agreed, documented_grace]

@@ -107,6 +107,29 @@ type Evidence struct {
 	// D8, ADR-0082), when its bank evidence was purged; the match keeps an
 	// evidence snapshot and counts as before. Zero otherwise.
 	PurgedAt time.Time
+	// Bank is, for a bank match, what the bank reported about the matched
+	// transaction (ADR-0096): bank facts, kept apart from the match's
+	// allocated Amount, which is a decision. Nil for a manual payment, and
+	// when the reader did not load them.
+	Bank *BankFacts
+}
+
+// BankFacts are the bank's own facts about the transaction behind a bank
+// match, as the provider reported them; a match decision never changes them
+// (ADR-0096).
+type BankFacts struct {
+	// TransactionID is the bank transaction's identifier; empty once the
+	// transaction was purged (ADR-0082).
+	TransactionID string
+	// BookingDate is the transaction's booking date; the zero value when the
+	// bank gave none. Once the transaction was purged it is the evidence
+	// snapshot's booking date.
+	BookingDate calendar.Date
+	// Description is the bank's raw remittance text, unchanged; empty when
+	// the bank gave none. A purged transaction keeps no bank text:
+	// DescriptionKnown is then false.
+	Description      string
+	DescriptionKnown bool
 }
 
 // OverrideStatus is what a manual status override says.
