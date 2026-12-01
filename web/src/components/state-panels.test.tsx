@@ -30,6 +30,9 @@ describe('state panels', () => {
     expect(a).toHaveTextContent('boom')
     expect(a).toHaveTextContent('Nothing was changed')
     expect(a).toHaveTextContent('req_1')
+    // The human title leads; the technical detail is small and muted.
+    expect(screen.getByText('Could not load')).toHaveClass('font-semibold')
+    expect(screen.getByText(/boom/)).toHaveClass('text-xs', 'text-muted-foreground')
     await userEvent.click(screen.getByRole('button', { name: /Try again/ }))
     expect(retry).toHaveBeenCalledOnce()
   })

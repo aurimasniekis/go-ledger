@@ -21,6 +21,8 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-prac
 // settings (and the rules page, only scanned here).
 // Each screen also names something only loaded data shows, so a skeleton, an error or an empty screen fails instead of passing axe.
 const screens: [string, string, (page: Page) => Locator, string?][] = [
+  // Home (S1a): the attention strip, the Balance and a Next due row (the seeded next-month commitments).
+  ['home', '/', (p) => p.getByTestId('next-due-list').getByRole('listitem').first(), 'Home'],
   ['monthly view', '/month?month=' + d.prevMonth, (p) => p.getByRole('main').getByText('Rent').first()],
   // The deferred occurrence (Gym, planned in the setup into the month after): its plan summary with the "moved" line, and its Manage plan control.
   ['monthly view, deferred occurrence', '/month?month=' + d.nextMonth, (p) => p.getByRole('region', { name: 'Occurrences' }).getByTestId('plan-summary').getByText('planned in ' + deferred.laterMonthName).first()],
@@ -84,7 +86,7 @@ async function checkMotion(page: Page, reduced: boolean, label: string) {
 test.describe('setup', () => {
   test('connect the simulated bank, import, record a commitment and run matching', async ({ page }) => {
     test.setTimeout(120_000)
-    await page.goto('/')
+    await page.goto('/month')
     await page.getByLabel('Username').fill(JOURNEY_USER)
     await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
     await page.getByRole('button', { name: 'Sign in' }).click()
@@ -151,7 +153,7 @@ for (const mode of modes) {
     test('core journey screens, signed in', async ({ page }) => {
       test.setTimeout(120_000)
       await setUp(page, mode.theme)
-      await page.goto('/')
+      await page.goto('/month')
       await page.getByLabel('Username').fill(JOURNEY_USER)
       await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
       await page.getByRole('button', { name: 'Sign in' }).click()

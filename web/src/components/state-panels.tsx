@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react'
-import { Inbox, RefreshCw } from 'lucide-react'
+import { Inbox, OctagonX, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
@@ -75,26 +75,40 @@ function Retry({ onRetry, label = 'Try again' }: { onRetry: () => void; label?: 
   )
 }
 
-/** A request that was answered with an error. Nothing is changed by a failed read; say so. */
+/**
+ * A request that was answered with an error. Nothing is changed by a failed read; say so. Quiet (spec v2 2.4): the
+ * human title ("Balance not loaded") with the error icon leads at body size; the technical detail (the server's
+ * message, the reference) is small and muted under it. `bare` drops the box when it already sits inside a card.
+ */
 export function FailedState({
   title,
   error,
   onRetry,
   children,
+  bare = false,
 }: {
   title: string
   error?: Error | null
   onRetry?: () => void
   children?: ReactNode
+  bare?: boolean
 }) {
   const api = error instanceof ApiError ? error : null
   return (
-    <div role="alert" className="space-y-2 rounded-md border border-border-control bg-surface p-4">
-      <StatusBadge status="error" label={title} />
-      <p>{error?.message ?? 'The request failed.'}</p>
-      <p className="text-sm text-muted-foreground">
-        Nothing was changed. {api?.requestId ? <>Reference <code>{api.requestId}</code>. </> : null}
-        {children}
+    <div role="alert" className={cn('space-y-2', !bare && 'rounded-xl border border-border bg-surface p-4')}>
+      <p className="flex items-center gap-2 text-sm font-semibold">
+        <OctagonX aria-hidden className="size-4 shrink-0 text-status-error" />
+        {title}
+      </p>
+      {children && <p className="text-small text-muted-foreground">{children}</p>}
+      <p className="text-xs break-words text-muted-foreground">
+        Nothing was changed. {error?.message ?? 'The request failed.'}
+        {api?.requestId ? (
+          <>
+            {' '}
+            Reference <code>{api.requestId}</code>.
+          </>
+        ) : null}
       </p>
       {onRetry && <Retry onRetry={onRetry} />}
     </div>

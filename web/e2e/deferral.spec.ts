@@ -33,7 +33,7 @@ test('defer within a month, carry to the next, undo, re-import and match', async
   }
 
   await test.step('sign in, connect the simulated bank and import its payment', async () => {
-    await page.goto('/')
+    await page.goto('/month')
     await page.getByLabel('Username').fill(JOURNEY_USER)
     await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
     await page.getByRole('button', { name: 'Sign in' }).click()

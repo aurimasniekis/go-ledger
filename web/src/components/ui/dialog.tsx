@@ -27,7 +27,7 @@ function useReturnFocus(own?: (e: Event) => void, custom?: () => boolean) {
     focusFirstUsable([opener])
   }
 }
-function ReturningContent({ onCloseAutoFocus, focusInstead, ...props }: ComponentProps<typeof DialogPrimitive.Content> & { focusInstead?: () => boolean }) {
+export function ReturningContent({ onCloseAutoFocus, focusInstead, ...props }: ComponentProps<typeof DialogPrimitive.Content> & { focusInstead?: () => boolean }) {
   const returnFocus = useReturnFocus(onCloseAutoFocus, focusInstead)
   return <DialogPrimitive.Content {...props} onCloseAutoFocus={returnFocus} />
 }

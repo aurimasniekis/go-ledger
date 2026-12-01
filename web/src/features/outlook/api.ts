@@ -8,9 +8,10 @@ export const outlookKey = (through: string | undefined, currency: string | undef
  * The outlook against recorded commitments; through and currency default on the server (current month,
  * reporting.currency). A bucket slices it to that bucket's commitments and accounts.
  */
-export function useOutlook(through?: string, currency?: string, bucket?: string) {
+export function useOutlook(through?: string, currency?: string, bucket?: string, enabled = true) {
   return useQuery({
     queryKey: outlookKey(through, currency, bucket),
+    enabled,
     queryFn: ({ signal }) => {
       const q = new URLSearchParams()
       if (through) q.set('through', through)

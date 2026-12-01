@@ -81,8 +81,9 @@ type attentionJSON struct {
 // connections:read); each member is computed only when the caller holds its
 // own grant, and is null otherwise. Overdue comes from the outlook builder
 // with no balances and no conversion: one line per currency with a commitment
-// still due, each equal to that currency's line of GET /outlook. Building the
-// outlook materialises occurrences, so each call writes, as GET /outlook does.
+// still due, each equal to that currency's line of GET /outlook. The build
+// reads occurrences through a read-only reader (ADR-0087 amendment), so the
+// call writes nothing.
 // Connections come from the connection service. Cost is one query per member,
 // plus that outlook build for overdue.
 func registerAttention(s *Server, src AttentionSource, base outlook.Service, banks *bankconnect.Service, zone calendar.ZoneFunc, now func() time.Time) {

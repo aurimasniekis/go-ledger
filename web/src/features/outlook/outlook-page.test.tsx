@@ -81,7 +81,7 @@ describe('Outlook page', () => {
     expect(e.getByText('Recorded commitments still due')).toBeInTheDocument()
     expect(e.getAllByText(/940.50/).length).toBeGreaterThan(0)
     const g = within(screen.getByTestId('outlook-GBP'))
-    expect(g.getAllByText(/-27.50/).length).toBeGreaterThan(0)
+    expect(g.getAllByText(/−27.50/).length).toBeGreaterThan(0)
     expect(g.getByText('1 of 1 balance not refreshed in 24 h')).toBeInTheDocument()
     // No line in the per-currency section combines EUR and GBP.
     for (const li of within(screen.getByRole('region', { name: 'By currency' })).getAllByRole('listitem')) {

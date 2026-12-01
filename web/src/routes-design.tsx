@@ -18,6 +18,9 @@ import { Kbd } from '@/components/kbd'
 import { Bars, Spark } from '@/components/charts'
 import { DateText } from '@/components/formatted'
 import { TOKEN_GROUPS } from '@/lib/tokens'
+import { AttentionStrip } from '@/components/attention-strip'
+import { Sheet, SheetContent } from '@/components/sheet'
+import type { AttentionChip } from '@/features/home/home-model'
 import { FreshnessPillView, type PillReading } from '@/components/shell/freshness-pill'
 import { SearchPlaceholder } from '@/components/shell/top-bar'
 
@@ -50,6 +53,41 @@ function Entry({ id, title, note, children }: { id: string; title: string; note?
       </div>
       {children}
     </section>
+  )
+}
+
+// Invented attention items for the gallery (the same shape Home builds from GET /attention).
+const DEMO_CHIPS: AttentionChip[] = [
+  { key: 'r', kind: 'needs-review', tone: 'error', to: '/matches', text: '1 confirmed match lost its bank transaction' },
+  { key: 'o', kind: 'overdue', tone: 'overdue', to: '/month', text: '2 overdue · 65.00 EUR' },
+  { key: 's', kind: 'suggested', tone: 'upcoming', to: '/matches', text: '2 payment matches to review' },
+  { key: 'b', kind: 'stale-bank', tone: 'stale', to: '/connections', text: 'North Bank: fetched', since: new Date(NOW - 3 * 24 * HOUR).toISOString() },
+  { key: 'c', kind: 'consent', tone: 'stale', to: '/connections', text: '1 bank consent ends soon' },
+  { key: 'u', kind: 'unmatched', tone: 'neutral', to: '/transactions', text: '6 outgoing payments not matched, 30 days' },
+  { key: 'g', kind: 'suggestions', tone: 'neutral', to: '/suggestions', text: '1 suggestion to review' },
+]
+
+function SheetDemo() {
+  const [open, setOpen] = useState(false)
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        Open a sheet
+      </Button>
+      {open && (
+        <SheetContent title="Record a payment" description="A sample form; nothing is saved.">
+          <form className="space-y-3" onSubmit={(e) => e.preventDefault()}>
+            <label className="grid gap-1 text-sm">
+              Amount paid (EUR)
+              <input data-autofocus defaultValue="64.30" className="h-11 rounded-xl border border-border-control bg-surface px-3 lg:h-9" />
+            </label>
+            <Button type="button" onClick={() => setOpen(false)}>
+              Close
+            </Button>
+          </form>
+        </SheetContent>
+      )}
+    </Sheet>
   )
 }
 
@@ -468,6 +506,18 @@ export function DesignPage() {
 
       <Entry id="toast" title="Toast with Undo" note="The outcome of an action, with Undo where it can be reversed. A failed save stays until dismissed, with Retry. Pauses on hover and focus; F8 moves to it.">
         <ToastDemo />
+      </Entry>
+
+      <Entry
+        id="attention-strip"
+        title="AttentionStrip"
+        note="Home's Needs attention (S1a): one link per thing that needs the person, most urgent first, each with a tone icon and words. Pills from lg, full-width 44 px rows below. Each link appears only when its count is above zero; with none it says: Nothing needs you right now."
+      >
+        <AttentionStrip chips={DEMO_CHIPS} now={NOW} />
+      </Entry>
+
+      <Entry id="sheet" title="Sheet" note="A dialog from the right, 440 px from lg and full screen below. Focus is trapped inside, starts on the field marked data-autofocus, Escape closes it and focus returns to what opened it.">
+        <SheetDemo />
       </Entry>
 
       {TOKEN_GROUPS.map((g) => (
