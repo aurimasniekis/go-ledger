@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
+import { waitClickable } from '@/test/clickable'
 import { makeQueryClient } from '@/lib/query'
 import { installApi, renderApp, session, signedIn, type Reply, type Req } from '@/test/fake-api'
 import { manualPaymentsKey } from './api'
@@ -28,7 +29,7 @@ const noContent = (): Reply => ({ status: 204 })
 const MONTH = '/api/v1/occurrences/summary'
 const PAY = '/api/v1/occurrences/a/manual-payments'
 const OVERRIDE = '/api/v1/occurrences/a/status-override'
-const saved = (version = 3) => json(201, { id: 'p1', occurrence_id: 'a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-21', version })
+const saved = (version = 3, amount = '10.00') => json(201, { id: 'p1', occurrence_id: 'a', amount: { amount, currency: 'EUR' }, paid_on: '2026-11-21', version })
 
 beforeEach(() => {
   calls = installApi({
@@ -48,6 +49,12 @@ afterEach(() => {
 const open = (client?: QueryClient) => renderApp('/month?month=2026-11', client)
 const sheet = (name = 'Record a payment') => screen.findByRole('dialog', { name })
 const toast = (text: string | RegExp) => screen.findAllByText(text).then((all) => all[0]!)
+// Undo in a Toast: wait until the button is clickable (no Sheet, menu or Toast viewport lock above it), then click.
+const clickUndo = async () => {
+  const undo = await screen.findByRole('button', { name: 'Undo' })
+  await waitClickable(undo)
+  await userEvent.click(undo)
+}
 
 describe('Month page', () => {
   it('loads the month from the summary endpoint, with the month as h1 and its description', async () => {
@@ -116,12 +123,16 @@ describe('Month page', () => {
     expect(post.body).toEqual({ amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-21' })
 
     paid = true
-    release(saved())
-    expect(await toast('Payment recorded for Rent a')).toBeInTheDocument()
+    release(saved(3, '12.50')) // the server's answer, not the 10.00 typed in the form
+    const root = (await toast('Payment recorded for Rent a')).closest('li')!
+    // The Toast shows the amount the server saved (the POST answer), exact and with its currency.
+    expect(root.querySelector('[data-amount="visual"]')).toHaveTextContent('12.50' + '\u202f' + 'EUR', { normalizeWhitespace: false })
+    expect(within(root).getByText('12.50 Euro')).toHaveClass('sr-only')
+    expect(root).not.toHaveTextContent('10.00')
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record a payment' })).toBeNull())
     await waitFor(() => expect(screen.getByTestId('occurrence-row')).toHaveAttribute('data-group', 'paid'))
 
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await clickUndo()
     const del = await waitFor(() => calls.find((c) => c.method === 'DELETE')!)
     expect(del.path).toBe(PAY + '/p1')
     expect(del.headers['If-Match']).toBe('"3"')
@@ -154,9 +165,8 @@ describe('Month page', () => {
     open()
     await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
     await userEvent.click(within(await sheet()).getByRole('button', { name: 'Save payment' }))
-    // The Sheet's modal layer sets pointer-events: none on the page until it has closed; under load it closes late.
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record a payment' })).toBeNull())
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await clickUndo()
     expect(await toast(/Could not undo/)).toBeInTheDocument()
   })
 
@@ -336,7 +346,7 @@ describe('Month page: status set by hand', () => {
     expect(put.headers['If-Match']).toBe('"4"')
     expect(put.body).toEqual({ status: 'paid', reason: 'cash' })
     await waitFor(() => expect(document.querySelector('[data-provenance="override"]')).not.toBeNull())
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await clickUndo()
     await waitFor(() => expect(calls.find((c) => c.method === 'DELETE')?.headers['If-Match']).toBe('"5"'))
     await waitFor(() => expect(document.querySelector('[data-provenance="override"]')).toBeNull())
   })
@@ -349,7 +359,8 @@ describe('Month page: status set by hand', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Undo override' }))
     expect(await toast('Override undone for Rent a')).toBeInTheDocument()
     expect(calls.find((c) => c.method === 'DELETE')!.headers['If-Match']).toBe('"7"')
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    // The menu closed on the item's select; its modal layer clears the page's pointer-events only once it has unmounted.
+    await clickUndo()
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ status: 'paid', reason: 'cash' }))
     expect(calls.find((c) => c.method === 'PUT')!.headers['If-Match']).toBe('"8"')
   })

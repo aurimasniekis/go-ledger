@@ -43,6 +43,13 @@ describe('Money', () => {
     render(<Money amount="12.50" currency="EUR" />)
     expect(screen.getByText(/12.50 Euro/)).toHaveClass('sr-only')
   })
+  it('code={false} leaves the code out of the sighted text with no trailing separator, and still speaks the currency', () => {
+    const { container } = render(<Money amount="1200.00" currency="EUR" code={false} />)
+    const visual = container.querySelector('[data-amount="visual"]')!
+    expect(visual.textContent).toBe('1' + NNBSP + '200.00')
+    expect(visual.textContent).not.toMatch(/EUR|\u202f$/)
+    expect(container.querySelector('.sr-only')!.textContent).toBe('1' + NNBSP + '200.00 Euro')
+  })
   it('adds + only when signed, keeps the server minus, never adds a sign to zero', () => {
     const { container: a } = render(<Money amount="250.00" currency="EUR" signed />)
     expect(a.querySelector('[data-amount]')!.textContent).toMatch(/^\+250\.00/)

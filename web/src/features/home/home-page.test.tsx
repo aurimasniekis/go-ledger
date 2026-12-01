@@ -4,6 +4,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, ok, renderApp, signedIn, admin, type Handler, type Req } from '@/test/fake-api'
 import { formatAmount, GROUP_SEPARATOR } from '@/lib/format'
+import { waitClickable } from '@/test/clickable'
 import { tx } from '@/features/bank-data/fixtures'
 import { makeQueryClient } from '@/lib/query'
 import { TODAY, acct, electricity, flowCurrency, gym, homeAttention, homeCashFlow, homeOutlook, homeSummary, streaming } from './fixtures'
@@ -303,12 +304,10 @@ describe('Home', () => {
     expect(keys).toContain(JSON.stringify(['occurrences']))
     expect(keys).toContain(JSON.stringify(['occurrences', 'summary', '2026-11']))
     expect(keys).toContain(JSON.stringify(['attention']))
-    // Undo from the toast reverses it through the server, and the figure comes back. The sheet is a Radix modal: it locks
-    // the body (pointer-events: none) until its layer has fully unmounted, which can lag the dialog leaving the tree.
-    // user-event refuses to click through that lock, so wait for it to lift rather than for a guessed time.
-    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'))
+    // Undo from the toast reverses it through the server, and the figure comes back. The sheet and the toast viewport lock
+    // the page (pointer-events: none) until they have unmounted; wait for the button to be clickable rather than guessing.
     const undo = await screen.findByRole('button', { name: 'Undo' })
-    await waitFor(() => expect(undo).toBeEnabled())
+    await waitClickable(undo)
     await user.click(undo)
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/mp1'))).toBe(true))
     await waitFor(() => expect(upcoming()).toBe(shown({ amount: '92.29', currency: 'EUR' })))
