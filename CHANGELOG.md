@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **Monthly view: kind, paid date, upcoming** ([ADR-0096](docs/decisions/0096-month-summary-kind-paid-date-upcoming.md)): each item of `GET /api/v1/occurrences/summary` gains `commitment_kind`, its payment `evidence` (manual payments, and bank matches with the bank's transaction, booking date and description kept apart; the description needs `banking:read`) and, when paid, `paid` (the date and the evidence it comes from, and whether a status override made it paid). Each currency's totals gain `upcoming` and `upcoming_count`: still due and not overdue, so upcoming + overdue = outstanding. The Go client gains `GetMonthSummary`; the MCP tool description follows.
+
 ## [0.1.1] - 2026-12-01
 
 A redesigned web UI (direction B, Bento) with Home as the landing page, account purposes that decide what counts in the balance, cash flow, and container set-up documentation. Migrations 0040 to 0042 run on the first start; back up with `ledger backup` before upgrading.
