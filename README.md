@@ -85,6 +85,23 @@ Full guides: [Install](https://aurimasniekis.github.io/go-ledger/guide/install),
 
 ### Docker
 
+Create the administrator before the first start, with the same image version as the server (no downtime, because the server is not running yet):
+
+```sh
+docker volume create ledger-data
+printf 'administrator password: ' >&2; stty -echo; read -r PASSWORD; stty echo; echo >&2   # POSIX sh: nothing is echoed
+printf '%s\n' "$PASSWORD" | docker run --rm -i \
+  -v ledger-data:/data \
+  -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
+  -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
+  -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
+  docker.io/aurimasniekis/ledger:0.1.0 \
+  auth set-password --create administrator alice
+unset PASSWORD
+```
+
+Then start the server:
+
 ```sh
 docker run -d --name ledger \
   -p 127.0.0.1:8080:8080 \
@@ -95,7 +112,7 @@ docker run -d --name ledger \
   docker.io/aurimasniekis/ledger:0.1.0
 ```
 
-The image runs as uid 65532, so that user must be able to read the key file; [Install](https://aurimasniekis.github.io/go-ledger/guide/install) shows how.
+The image runs as uid 65532, so that user must be able to read the key file; [Install](https://aurimasniekis.github.io/go-ledger/guide/install) shows how. Later host commands (a break-glass fix or a token) stop the server, run once, then start it again: see [host commands](https://aurimasniekis.github.io/go-ledger/operators/operations#host-commands-and-the-instance-lock).
 
 ### Binary
 

@@ -58,7 +58,7 @@ func runSettingsReseal(args []string, stdout, stderr io.Writer, env opsEnv) int 
 	}
 	lock, err := store.LockInstance(cfg.Database.Path)
 	if err != nil {
-		say(stderr, "ledger settings: "+err.Error()+"; stop it first")
+		say(stderr, "ledger settings: "+err.Error()+stopItFirst)
 		return 1
 	}
 	defer func() { _ = lock.Close() }()

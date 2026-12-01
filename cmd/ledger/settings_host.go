@@ -140,7 +140,7 @@ func openHostSettings(ctx context.Context, fl *config.Flags, stderr io.Writer, e
 	}
 	lock, err := store.LockInstance(path)
 	if err != nil {
-		say(stderr, "ledger "+cmd+": "+err.Error()+"; stop it first")
+		say(stderr, "ledger "+cmd+": "+err.Error()+stopItFirst)
 		return nil, 1
 	}
 	db, err := store.Open(ctx, path, store.Options{BusyTimeout: res.Config.Database.BusyTimeout})
