@@ -10,7 +10,7 @@ import { TODAY, acct, electricity, flowCurrency, gym, homeAttention, homeCashFlo
 
 const READ_ONLY = ['commitments:read', 'decisions:read', 'merchants:read', 'organisation:read', 'rates:read']
 const BANK_PATHS = ['/api/v1/transactions', '/api/v1/bank-connections', '/api/v1/bank-accounts', '/api/v1/cash-flow']
-const QUIET = homeAttention({ matches: { suggested: 0, needs_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: { needs_action: 0, consent_expiring: 0 },
+const QUIET = homeAttention({ matches: { suggested: 0, needs_review: 0, to_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: { needs_action: 0, consent_expiring: 0 },
   unmatched_outgoing: { count: 0, since: '2026-10-19' }, overdue: [] })
 
 function routes(over: Record<string, Handler> = {}, grants?: string[]): Record<string, Handler> {

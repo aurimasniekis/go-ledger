@@ -55,7 +55,7 @@ function start(path: string, extra: Record<string, Handler> = {}, grants = ALL_G
     'GET /api/v1/outlook': ok(homeOutlook()),
     'GET /api/v1/bank-account-purposes': ok({ items: purposeSettings() }),
     'GET /api/v1/bank-connections': ok({ items: [conn()], next_cursor: null }),
-    'GET /api/v1/attention': ok({ as_of: '2026-11-21', matches: { suggested: 0, needs_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null }),
+    'GET /api/v1/attention': ok({ as_of: '2026-11-21', matches: { suggested: 0, needs_review: 0, to_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null }),
     'GET /api/v1/audit': ok({ items: [], next_cursor: null }),
     'GET /api/v1/transactions': ok({ items: [], next_cursor: null }),
     ...extra,

@@ -854,6 +854,15 @@ type DeferralUndo struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
+// PaymentMatchCounts is GET /payment-matches/counts: ToReview counts the
+// suggested matches and the confirmed matches that need review, each once;
+// Confirmed every confirmed match; Closed the rejected and reversed ones.
+type PaymentMatchCounts struct {
+	ToReview  int `json:"to_review"`
+	Confirmed int `json:"confirmed"`
+	Closed    int `json:"closed"`
+}
+
 // Attention is GET /attention (ADR-0087): exact counts of what needs the
 // person's attention. A nil member means the token lacks its grant; a zero
 // count means nothing waits.
@@ -862,9 +871,11 @@ type Attention struct {
 	// Matches needs commitments:read.
 	Matches *struct {
 		// Suggested are the matches awaiting a decision; NeedsReview the open
-		// matches whose bank transaction can no longer back them.
+		// matches whose bank transaction can no longer back them. They
+		// overlap: ToReview is their union, each match once.
 		Suggested   int `json:"suggested"`
 		NeedsReview int `json:"needs_review"`
+		ToReview    int `json:"to_review"`
 	} `json:"matches"`
 	// SuggestionsPending and AlertsOpen need decisions:read.
 	SuggestionsPending *int `json:"suggestions_pending"`
