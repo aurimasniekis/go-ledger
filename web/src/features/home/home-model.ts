@@ -5,7 +5,7 @@ import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthTotals, Money } from '@/features/month/types'
 import type { AccountPurpose, FreshnessState, Outlook, OutlookCurrency } from '@/features/outlook/types'
 import type { Attention } from '@/lib/attention'
-import type { CashFlow, CashFlowCurrency, CashFlowFlow, DateSpan } from '@/features/cash-flow/types'
+import type { CashFlow, CashFlowCurrency, CashFlowFlow, CashFlowWeek, DateSpan } from '@/features/cash-flow/types'
 import { isZeroAmount } from '@/features/month/month'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -470,11 +470,23 @@ export function compareParts(span: DateSpan, partial: boolean): { words: string;
   return { words, span: spanLabel(span, partial) }
 }
 
+/** One week of a tile's bars: the server's week and its amount for this direction, as sent. */
+export interface FlowWeek {
+  from: string
+  to: string
+  /** "2–8 Nov", "1 Nov": the week's days as the server cut them. */
+  label: string
+  amount: Money
+}
+
 /** One currency of a Money in or Money out tile: both amounts exactly as the server sent them. */
 export interface FlowLine {
   currency: string
   amount: Money
   previous: Money
+  /** The period's weeks (`weekly`, ADR-0094) and compare_to's (`previous_weekly`), in date order, amounts as sent. */
+  weeks: FlowWeek[]
+  previousWeeks: FlowWeek[]
   /**
    * The currency's coverage.history_starts_after_compare_start: accounts with no transactions before the comparison
    * span starts, so the previous figure may be incomplete. Zero when the comparison is whole.
@@ -505,18 +517,33 @@ export interface FlowTileProps {
   compareSpan: string
   /** The comparison span's first day ("1 Oct"), for the incomplete-history caveat. */
   compareFrom: string
-  /** The two bars' names: the period's month and the comparison's ("Nov", "Oct"). */
+  /** The two rows of weekly bars' names: the period's month and the comparison's ("Nov", "Oct"). */
   barLabels: [string, string]
+  /** The period in words for the weekly table ("Nov so far", "October"). */
+  periodLabel: string
   /** The reporting currency (or the first the server lists); null when the server lists no currency. */
   lead: FlowLine | null
   others: FlowLine[]
   notes: FlowNote[]
 }
 
-const pick = (c: CashFlowCurrency, kind: 'in' | 'out'): FlowLine =>
-  kind === 'in'
-    ? { currency: c.currency, amount: c.money_in, previous: c.previous_money_in, incomplete: c.coverage.history_starts_after_compare_start }
-    : { currency: c.currency, amount: c.money_out, previous: c.previous_money_out, incomplete: c.coverage.history_starts_after_compare_start }
+/** A server week as one bar: its own dates and this direction's amount, the very Money object the server sent. */
+const week = (w: CashFlowWeek, kind: 'in' | 'out'): FlowWeek => ({
+  from: w.from,
+  to: w.to,
+  label: spanLabel(w, true),
+  amount: kind === 'in' ? w.money_in : w.money_out,
+})
+
+const pick = (c: CashFlowCurrency, kind: 'in' | 'out'): FlowLine => ({
+  currency: c.currency,
+  amount: kind === 'in' ? c.money_in : c.money_out,
+  previous: kind === 'in' ? c.previous_money_in : c.previous_money_out,
+  // Only the server's weeks: nothing is summed, split or filled in here (ADR-0094). A server without the series gives none.
+  weeks: (c.weekly ?? []).map((w) => week(w, kind)),
+  previousWeeks: (c.previous_weekly ?? []).map((w) => week(w, kind)),
+  incomplete: c.coverage.history_starts_after_compare_start,
+})
 
 /** This direction's server amount of a transfer group (own_transfers_excluded, possible_own_transfers). */
 const side = (f: CashFlowFlow, kind: 'in' | 'out') => (kind === 'in' ? f.money_in : f.money_out)
@@ -596,6 +623,7 @@ export function flowTileProps(cf: CashFlow, kind: 'in' | 'out', reporting?: stri
     compareSpan: compareParts(cf.compare_to, cf.partial_month).span,
     compareFrom: shortDay(cf.compare_to.from).replace(' ', String.fromCharCode(0xa0)),
     barLabels: [shortMonth(cf.period.from), shortMonth(cf.compare_to.from)],
+    periodLabel: cf.partial_month ? shortMonth(cf.period.from) + ' so far' : monthName(cf.period.from),
     lead: lines[0] ?? null,
     others: lines.slice(1),
     notes,

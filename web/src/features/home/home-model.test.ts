@@ -113,6 +113,37 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
     }
   })
 
+  it('draws the weekly bars from the server weeks only: one per week, amounts as sent, per currency (ADR-0094)', () => {
+    const cf = homeCashFlow()
+    for (const kind of ['in', 'out'] as const) {
+      const p = flowTileProps(cf, kind, 'EUR')
+      const field = kind === 'in' ? 'money_in' : 'money_out'
+      for (const [line, c] of [[p.lead!, cf.currencies[0]!], [p.others[0]!, cf.currencies[1]!]] as const) {
+        // One bar per server week, in the server's order, each the very Money object it sent for this direction: no
+        // week is summed, split, filled in, scaled or compared here.
+        expect(line.weeks.map((w) => w.amount)).toEqual(c.weekly.map((w) => w[field]))
+        line.weeks.forEach((w, i) => expect(w.amount).toBe(c.weekly[i]![field]))
+        line.previousWeeks.forEach((w, i) => expect(w.amount).toBe(c.previous_weekly[i]![field]))
+        expect(line.previousWeeks).toHaveLength(c.previous_weekly.length)
+        expect(line.weeks.map((w) => [w.from, w.to])).toEqual(c.weekly.map((w) => [w.from, w.to]))
+        expect([...line.weeks, ...line.previousWeeks].every((w) => w.amount.currency === c.currency)).toBe(true)
+      }
+      // Weeks are named by the days the server cut them to.
+      expect(p.lead!.weeks.map((w) => w.label)).toEqual(['1 Nov', '2–8 Nov', '9–15 Nov', '16–18 Nov'])
+      expect(p.lead!.previousWeeks.map((w) => w.label)).toEqual(['1–4 Oct', '5–11 Oct', '12–18 Oct'])
+      // Every amount in the weeks is one the server sent in that currency's series.
+      const served = cf.currencies.flatMap((c) => [...c.weekly, ...c.previous_weekly].map((w) => w[field].amount))
+      const shown = [p.lead!, ...p.others].flatMap((l) => [...l.weeks, ...l.previousWeeks].map((w) => w.amount.amount))
+      expect(shown.every((a) => served.includes(a))).toBe(true)
+    }
+  })
+
+  it('draws no weeks when the server sent none', () => {
+    const p = flowTileProps(homeCashFlow({ currencies: [flowCurrency('EUR')] }), 'in')
+    expect(p.lead!.weeks).toEqual([])
+    expect(p.lead!.previousWeeks).toEqual([])
+  })
+
   it('leads with the reporting currency and keeps every other currency as its own line', () => {
     const p = flowTileProps(homeCashFlow(), 'out', 'GBP')
     expect(p.lead!.currency).toBe('GBP')
@@ -226,6 +257,8 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
     expect(p.caption).not.toContain('Nov so far')
     expect(p.compareLabel).toBe('Same days last month (1–18 Oct)')
     expect(p.barLabels).toEqual(['Nov', 'Oct'])
+    expect(p.periodLabel).toBe('Nov so far')
+    expect(flowTileProps(homeCashFlow({ partial_month: false }), 'in').periodLabel).toBe('November')
   })
 
   it('has no lead without any currency', () => {

@@ -221,6 +221,7 @@ test('Money in and Money out are the cash-flow figures: marked transfers out, th
   const cf = (await (await page.request.get('/api/v1/cash-flow')).json()) as {
     compare_to: { from: string; to: string }
     currencies: { currency: string; money_in: M; money_out: M; previous_money_in: M; previous_money_out: M; own_transfers_excluded: Flow; excluded: { pending: number }
+      weekly: Flow[]; previous_weekly: Flow[]
       possible_own_transfers: Flow & { pairs: { out: { transaction_id: string }; in: { transaction_id: string } }[] }
       coverage: { history_starts_after_compare_start: number } }[]
   }
@@ -245,6 +246,16 @@ test('Money in and Money out are the cash-flow figures: marked transfers out, th
   await expect(moneyIn.getByTestId('flow-in-compare').locator('[data-amount=visual]')).toHaveText(shown(eur.previous_money_in))
   // Two currencies, two figures: GBP is its own line.
   await expect(moneyOut.getByTestId('flow-out-others').locator('[data-amount=visual]').first()).toHaveText(shown(gbp.money_out))
+  // Weekly bars per currency from the server's weeks only (ADR-0094): one bar per week, and each week's amount as the
+  // server sent it in the screen-reader table.
+  for (const [tile, kind, field] of [[moneyIn, 'in', 'money_in'], [moneyOut, 'out', 'money_out']] as const) {
+    for (const c of [eur, gbp]) {
+      const weeks = tile.getByTestId('flow-' + kind + '-weeks-' + c.currency)
+      await expect(weeks.locator('[data-weeks=current] [data-bar]')).toHaveCount(c.weekly.length)
+      await expect(weeks.locator('[data-weeks=previous] [data-bar]')).toHaveCount(c.previous_weekly.length)
+      await expect(weeks.getByRole('table').locator('td [data-amount=visual]')).toHaveText([...c.weekly, ...c.previous_weekly].map((w) => shown(w[field])))
+    }
+  }
   // The marked 250.00 pair is left out of both, and each tile says so with its own direction's amount; the 100.00 pair
   // still counts in both, and each tile links to its own side of it.
   expect(eur.own_transfers_excluded.count).toBe(2)

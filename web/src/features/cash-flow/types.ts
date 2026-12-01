@@ -21,6 +21,19 @@ export interface CashFlowPairSide {
   date: string
 }
 
+/**
+ * One Monday-start week of a span, cut at the span's first and last day (ADR-0094), so the first and last week may be
+ * short. Counted exactly as the totals: per currency the weeks add up to them on the server, never in the UI.
+ */
+export interface CashFlowWeek {
+  /** Inclusive calendar dates (YYYY-MM-DD). */
+  from: string
+  to: string
+  count: number
+  money_in: Money
+  money_out: Money
+}
+
 export interface CashFlowCurrency {
   currency: string
   /** The positive booked amounts of the period, own transfers left out. */
@@ -32,6 +45,10 @@ export interface CashFlowCurrency {
   previous_money_in: Money
   previous_money_out: Money
   previous_transaction_count: number
+  /** The period's weeks in date order (ADR-0094); every week is listed, weeks with nothing included. */
+  weekly: CashFlowWeek[]
+  /** compare_to's weeks, the same way. */
+  previous_weekly: CashFlowWeek[]
   /** Transactions the person marked own_transfer: left out of money_in and money_out. */
   own_transfers_excluded: CashFlowFlow
   /** Transactions in a possible own-transfer pair: a suggestion only, so they still count. */

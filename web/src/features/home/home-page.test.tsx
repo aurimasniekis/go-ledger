@@ -373,8 +373,23 @@ describe('Home', () => {
     expect(within(moneyIn).getByText('all accounts · Nov so far')).toBeInTheDocument()
     expect(within(moneyIn).getByTestId('flow-in-compare').textContent).toContain('Same days last month (1–18 Oct): ' + shown(cf.currencies[0]!.previous_money_in))
     expect(within(moneyOut).getByTestId('flow-out-compare').textContent).toContain('Same days last month (1–18 Oct): ' + shown(cf.currencies[0]!.previous_money_out))
-    // The bars are named by month; with whole history there is no caveat.
-    expect(moneyIn.querySelector('[data-chart=compare]')).toHaveTextContent('NovOct')
+    // The weekly bars are named by month (text, not colour alone), one bar per server week; with whole history there is no caveat.
+    const bars = within(moneyIn).getByTestId('flow-in-weeks-EUR').querySelector('[data-chart=compare]')!
+    expect(bars).toHaveTextContent('NovOct')
+    expect(bars.querySelectorAll('[data-weeks=current] [data-bar]')).toHaveLength(cf.currencies[0]!.weekly.length)
+    expect(bars.querySelectorAll('[data-weeks=previous] [data-bar]')).toHaveLength(cf.currencies[0]!.previous_weekly.length)
+    expect(bars).toHaveAttribute('aria-hidden')
+    // The same weeks as a table per currency for screen readers, every amount as the server sent it.
+    for (const [tile, kind, field] of [[moneyIn, 'in', 'money_in'], [moneyOut, 'out', 'money_out']] as const) {
+      for (const c of cf.currencies) {
+        const table = within(tile).getByRole('table', { name: `${kind === 'in' ? 'Money in' : 'Money out'} by week, ${c.currency}` })
+        expect(within(table).getByRole('rowheader', { name: 'Nov so far' })).toBeInTheDocument()
+        expect(within(table).getByRole('rowheader', { name: 'Same days last month (1–18 Oct)' })).toBeInTheDocument()
+        const cells = within(table).getAllByRole('cell').map((td) => amountText(td))
+        expect(cells).toEqual([...c.weekly, ...c.previous_weekly].map((w) => shown(w[field])))
+      }
+    }
+    expect(within(moneyIn).getByRole('table', { name: 'Money in by week, EUR' })).toHaveTextContent('16–18 Nov')
     expect(within(moneyIn).queryByTestId('flow-in-incomplete')).toBeNull()
     // Two currencies give two figures: GBP is its own row, never added to EUR.
     expect(amountText(within(moneyOut).getByTestId('flow-out-others'))).toContain(shown(cf.currencies[1]!.money_out))
