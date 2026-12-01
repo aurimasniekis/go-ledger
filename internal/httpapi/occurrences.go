@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
@@ -82,15 +83,19 @@ const OccurrencesSummaryPath = OccurrencesPath + "/summary"
 // monthTotalsJSON is the exact totals of one currency. Every figure is a Money
 // in that currency; nothing is summed across currencies.
 type monthTotalsJSON struct {
-	Currency             money.Currency `json:"currency"`
-	Due                  money.Money    `json:"due"`
-	Paid                 money.Money    `json:"paid"`
-	Outstanding          money.Money    `json:"outstanding"`
-	Overdue              money.Money    `json:"overdue"`
-	Overpaid             money.Money    `json:"overpaid"`
-	OccurrenceCount      int            `json:"occurrence_count"`
-	OverdueCount         int            `json:"overdue_count"`
-	UnconvertedEvidenceN int            `json:"unconverted_evidence_count"`
+	Currency        money.Currency `json:"currency"`
+	Due             money.Money    `json:"due"`
+	Paid            money.Money    `json:"paid"`
+	Outstanding     money.Money    `json:"outstanding"`
+	Overdue         money.Money    `json:"overdue"`
+	Overpaid        money.Money    `json:"overpaid"`
+	OccurrenceCount int            `json:"occurrence_count"`
+	OverdueCount    int            `json:"overdue_count"`
+	// Upcoming is the part of Outstanding still due and not overdue (due
+	// today or later); UpcomingCount counts those occurrences (ADR-0096).
+	Upcoming             money.Money `json:"upcoming"`
+	UpcomingCount        int         `json:"upcoming_count"`
+	UnconvertedEvidenceN int         `json:"unconverted_evidence_count"`
 	// Planned is what is planned to be paid this month (DF1, ADR-0050):
 	// outstanding - deferred_out + carried_in + adjustments (fees still
 	// planned: neither removed nor marked paid, whether or not the principal is
@@ -189,16 +194,93 @@ type monthItemJSON struct {
 	Deferral *deferralPlanJSON `json:"deferral"`
 }
 
+// monthSummaryItemJSON is an occurrence of the monthly view summary: the
+// list's item plus its commitment's kind, its payment evidence and, when
+// paid, the date and the evidence it was paid on (ADR-0096).
+type monthSummaryItemJSON struct {
+	monthItemJSON
+	CommitmentKind *commitments.Kind `json:"commitment_kind"`
+	// Evidence is every piece of payment evidence, oldest first: manual
+	// payments (user records) and confirmed bank matches, whose bank member
+	// holds the bank's own facts.
+	Evidence []paymentEvidenceJSON `json:"evidence"`
+	// Paid is set only when the payment status is paid.
+	Paid *monthPaidJSON `json:"paid"`
+}
+
+// paymentEvidenceJSON is one piece of payment evidence. Amount is what is
+// allocated to the occurrence (for a bank match, the match decision); date is
+// the date it counts on. Bank is null for a manual payment.
+type paymentEvidenceJSON struct {
+	Kind    payments.EvidenceKind `json:"kind"`
+	ID      string                `json:"id"`
+	Amount  money.Money           `json:"amount"`
+	Date    calendar.Date         `json:"date"`
+	Counted bool                  `json:"counted"`
+	Bank    *evidenceBankJSON     `json:"bank"`
+}
+
+// evidenceBankJSON is the bank fact behind a bank match, unchanged by any
+// decision. Description is null whenever no bank text is shown: without
+// banking:read, once the transaction was purged (purged_at is then set), or
+// when no bank facts were loaded. BankTextRedacted is then true, so it is true
+// exactly when Description is null (ADR-0096 point 3).
+type evidenceBankJSON struct {
+	Source           string         `json:"source"`
+	TransactionID    *string        `json:"transaction_id"`
+	BookingDate      *calendar.Date `json:"booking_date"`
+	Description      *string        `json:"description"`
+	BankTextRedacted bool           `json:"bank_text_redacted"`
+	PurgedAt         *time.Time     `json:"purged_at"`
+}
+
+// monthPaidJSON dates a paid occurrence by one piece of its evidence.
+type monthPaidJSON struct {
+	Date       calendar.Date         `json:"date"`
+	Kind       payments.EvidenceKind `json:"kind"`
+	EvidenceID string                `json:"evidence_id"`
+	ByOverride bool                  `json:"by_override"`
+}
+
+func toPaymentEvidenceJSON(e payments.Evidence, cur money.Currency, bankText bool) paymentEvidenceJSON {
+	out := paymentEvidenceJSON{Kind: e.Kind, ID: e.ID, Amount: e.Amount, Date: e.Date, Counted: e.Amount.Currency() == cur}
+	if e.Kind != payments.EvidenceBankTransaction {
+		return out
+	}
+	b := &evidenceBankJSON{Source: "bank"}
+	if !e.PurgedAt.IsZero() {
+		at := e.PurgedAt
+		b.PurgedAt = &at
+	}
+	if f := e.Bank; f != nil {
+		if f.TransactionID != "" {
+			id := f.TransactionID
+			b.TransactionID = &id
+		}
+		b.BookingDate = datePtr(f.BookingDate)
+		if bankText && f.DescriptionKnown {
+			d := f.Description
+			b.Description = &d
+		}
+	}
+	// bank_text_redacted is true exactly when description is null: without the
+	// grant, after a purge, or with no bank facts loaded. It is never false
+	// while no bank text is shown (ADR-0096).
+	b.BankTextRedacted = b.Description == nil
+	out.Bank = b
+	return out
+}
+
 type monthSummaryJSON struct {
-	Month calendar.YearMonth `json:"month"`
-	AsOf  calendar.Date      `json:"as_of"`
-	Items []monthItemJSON    `json:"items"`
+	Month calendar.YearMonth     `json:"month"`
+	AsOf  calendar.Date          `json:"as_of"`
+	Items []monthSummaryItemJSON `json:"items"`
 	// CarriedIn are occurrences of earlier months whose active deferral plan
 	// falls in this month (DF1). They keep their own month and due date and
 	// count only in the planned figures.
-	CarriedIn []monthItemJSON    `json:"carried_in"`
-	Totals    []monthTotalsJSON  `json:"totals"`
-	Freshness monthFreshnessJSON `json:"freshness"`
+	CarriedIn []monthSummaryItemJSON `json:"carried_in"`
+	Totals    []monthTotalsJSON      `json:"totals"`
+	Freshness monthFreshnessJSON     `json:"freshness"`
 	// Filter is set when the month was restricted by category or label: the
 	// rows and the totals then cover only the matching commitments (task O3).
 	Filter *orgFilterJSON `json:"filter"`
@@ -219,13 +301,26 @@ var bankNote = map[banking.FreshnessState]string{
 	banking.FreshnessReconnectRequired: "A bank connection needs a new consent; its data is not being updated.",
 }
 
-func toMonthSummaryJSON(s monthview.Summary, now time.Time, bank monthBankJSON) monthSummaryJSON {
-	out := monthSummaryJSON{Month: s.Month, AsOf: s.AsOf, Items: make([]monthItemJSON, len(s.Rows)), CarriedIn: make([]monthItemJSON, len(s.CarriedIn)), Totals: make([]monthTotalsJSON, len(s.Totals))}
-	item := func(r monthview.Row) monthItemJSON {
-		it := monthItemJSON{occurrenceJSON: toOccurrenceJSON(r.Occurrence, r.State), CommitmentName: r.CommitmentName}
+// toMonthSummaryJSON converts a month. Without bankText (the banking:read
+// grant) the bank descriptions of the evidence are null.
+func toMonthSummaryJSON(s monthview.Summary, now time.Time, bank monthBankJSON, bankText bool) monthSummaryJSON {
+	out := monthSummaryJSON{Month: s.Month, AsOf: s.AsOf, Items: make([]monthSummaryItemJSON, len(s.Rows)), CarriedIn: make([]monthSummaryItemJSON, len(s.CarriedIn)), Totals: make([]monthTotalsJSON, len(s.Totals))}
+	item := func(r monthview.Row) monthSummaryItemJSON {
+		it := monthSummaryItemJSON{monthItemJSON: monthItemJSON{occurrenceJSON: toOccurrenceJSON(r.Occurrence, r.State), CommitmentName: r.CommitmentName},
+			Evidence: make([]paymentEvidenceJSON, len(r.Evidence))}
+		if r.CommitmentKind != "" {
+			k := r.CommitmentKind
+			it.CommitmentKind = &k
+		}
 		if r.Deferral != nil {
 			d := toDeferralPlanJSON(*r.Deferral, r.Occurrence.DueDate, r.State, s.AsOf)
 			it.Deferral = &d
+		}
+		for i, e := range r.Evidence {
+			it.Evidence[i] = toPaymentEvidenceJSON(e, r.Occurrence.Amount.Currency(), bankText)
+		}
+		if p := r.Paid; p != nil {
+			it.Paid = &monthPaidJSON{Date: p.Date, Kind: p.Evidence.Kind, EvidenceID: p.Evidence.ID, ByOverride: p.ByOverride}
 		}
 		return it
 	}
@@ -237,7 +332,7 @@ func toMonthSummaryJSON(s monthview.Summary, now time.Time, bank monthBankJSON) 
 	}
 	for i, t := range s.Totals {
 		out.Totals[i] = monthTotalsJSON{Currency: t.Currency, Due: t.Due, Paid: t.Paid, Outstanding: t.Outstanding, Overdue: t.Overdue, Overpaid: t.Overpaid,
-			OccurrenceCount: t.Occurrences, OverdueCount: t.OverdueCount, UnconvertedEvidenceN: t.Unconverted,
+			Upcoming: t.Upcoming, UpcomingCount: t.UpcomingCount, OccurrenceCount: t.Occurrences, OverdueCount: t.OverdueCount, UnconvertedEvidenceN: t.Unconverted,
 			Planned: t.Planned, DeferredOut: t.DeferredOut, CarriedIn: t.CarriedIn, Adjustments: t.Adjustments}
 	}
 	out.Freshness.ComputedAt = now.UTC()
@@ -434,7 +529,8 @@ func registerOccurrences(s *Server, org organisation.Store, st occurrences.Reade
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		res := toMonthSummaryJSON(sum, now(), monthBank(r.Context(), banks, now(), bankStaleAfter()))
+		p, _ := authz.FromContext(r.Context())
+		res := toMonthSummaryJSON(sum, now(), monthBank(r.Context(), banks, now(), bankStaleAfter()), p.Allows(grantBankingRead))
 		res.Filter = orgFilterEcho(categories, labels, "occurrences of commitments")
 		WriteJSON(w, http.StatusOK, res)
 	}))

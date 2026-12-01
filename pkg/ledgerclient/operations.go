@@ -82,7 +82,8 @@ var (
 	opResetBankAccountPurposeCounting = operation{ID: "resetBankAccountPurposeCounting", Method: http.MethodDelete, Path: "/bank-account-purposes/{purpose}"}
 	opResetBankAccountPurpose         = operation{ID: "resetBankAccountPurpose", Method: http.MethodDelete, Path: "/bank-accounts/{id}/purpose"}
 	opListBankAccountBalances         = operation{ID: "listBankAccountBalances", Method: http.MethodGet, Path: "/bank-accounts/{id}/balances", Query: []string{"limit", "cursor", "order", "type", "obtained_at[gte]", "obtained_at[lt]"}}
-	opListTransactions                = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state"}}
+	opListTransactions                = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "q"}}
+	opCountTransactions               = operation{ID: "countTransactions", Method: http.MethodGet, Path: "/transactions/counts", Query: []string{"account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "q"}}
 	opGetTransaction                  = operation{ID: "getTransaction", Method: http.MethodGet, Path: "/transactions/{id}"}
 	opListBankConns                   = operation{ID: "listBankConnections", Method: http.MethodGet, Path: "/bank-connections", Query: []string{"limit", "cursor"}}
 	opStartBankConn                   = operation{ID: "startBankConnection", Method: http.MethodPost, Path: "/bank-connections"}
@@ -150,6 +151,9 @@ var (
 	opReviewTransactionMerchant      = operation{ID: "reviewTransactionMerchant", Method: http.MethodPut, Path: "/transactions/{id}/merchant/review"}
 	opClearTransactionMerchantReview = operation{ID: "clearTransactionMerchantReview", Method: http.MethodDelete, Path: "/transactions/{id}/merchant/review"}
 
+	// Monthly view (task C4, ADR-0034, ADR-0096).
+	opGetMonthSummary = operation{ID: "getOccurrencesSummary", Method: http.MethodGet, Path: "/occurrences/summary", Query: []string{"category_id", "label_id", "month"}}
+
 	// Cash flow and own-transfer marks (task B6a, ADR-0088).
 	opGetCashFlow       = operation{ID: "getCashFlow", Method: http.MethodGet, Path: "/cash-flow", Query: []string{"month"}}
 	opGetTransferMark   = operation{ID: "getTransactionTransferMark", Method: http.MethodGet, Path: "/transactions/{id}/transfer-mark"}
@@ -205,7 +209,7 @@ var operations = []operation{
 	opRunMatching,
 	opLatestMatching,
 	opListDeferrals, opCreateDeferral, opGetDeferral, opReviseDeferral, opUndoDeferral, opDeferralHistory, opAddDeferralAdjust, opRemoveDeferralAdjust, opMarkAdjustmentPaid, opUnmarkAdjustmentPaid,
-	opListBankApps, opCreateBankApp, opGetBankApp, opUpdateBankApp, opDeleteBankApp, opListBankInstitutions, opListBankConns, opStartBankConn, opGetBankConn, opListBankAccounts, opGetBankAccount, opGetBankAccountPurpose, opSetBankAccountPurpose, opResetBankAccountPurpose, opListBankAccountPurposes, opSetBankAccountPurposeCounting, opResetBankAccountPurposeCounting, opListBankAccountBalances, opListTransactions, opGetTransaction, opReconnectBankConn, opRefreshBankConn, opDisconnectBankConn,
+	opListBankApps, opCreateBankApp, opGetBankApp, opUpdateBankApp, opDeleteBankApp, opListBankInstitutions, opListBankConns, opStartBankConn, opGetBankConn, opListBankAccounts, opGetBankAccount, opGetBankAccountPurpose, opSetBankAccountPurpose, opResetBankAccountPurpose, opListBankAccountPurposes, opSetBankAccountPurposeCounting, opResetBankAccountPurposeCounting, opListBankAccountBalances, opListTransactions, opCountTransactions, opGetTransaction, opReconnectBankConn, opRefreshBankConn, opDisconnectBankConn,
 	opListRates, opRatesStatus, opRefreshRates,
 	opListSettings, opGetDeploymentSetting, opGetSettingsGroup, opUpdateSettingsGroup, opResetSettingsGroup,
 	opListDecisionProviders, opGetDecisionProvider, opUpdateDecisionProvider, opResetDecisionProvider,
@@ -215,6 +219,7 @@ var operations = []operation{
 	opListCategories, opCreateCategory, opGetCategory, opUpdateCategory, opArchiveCategory, opUnarchiveCategory, opDeleteCategory, opListLabels, opCreateLabel, opGetLabel, opUpdateLabel, opArchiveLabel, opUnarchiveLabel, opDeleteLabel, opListBuckets, opCreateBucket, opGetBucket, opUpdateBucket, opArchiveBucket, opUnarchiveBucket, opDeleteBucket, opListBucketMembers, opAddBucketMember, opRemoveBucketMember, opGetObjectOrg, opSetObjectCategory, opResetObjectCategory, opAddObjectLabel, opRemoveObjectLabel,
 	opListMerchants, opCreateMerchant, opGetMerchant, opUpdateMerchant, opDeleteMerchant, opArchiveMerchant, opUnarchiveMerchant, opAddMerchantAlias, opRemoveMerchantAlias, opMergeMerchants, opListMerchantSources,
 	opGetTransactionMerchant, opReviewTransactionMerchant, opClearTransactionMerchantReview,
+	opGetMonthSummary,
 	opGetCashFlow, opGetTransferMark, opSetTransferMark, opClearTransferMark,
 	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlerts, opGetAlert, opDismissAlert,
 	opListDecisionConsents, opGetDecisionConsent, opGrantDecisionConsent, opRevokeDecisionConsent,

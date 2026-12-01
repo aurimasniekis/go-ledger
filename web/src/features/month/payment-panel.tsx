@@ -1,16 +1,15 @@
-import { Undo2 } from 'lucide-react'
 import { useId, useRef, useState, useEffect } from 'react'
-import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { Money } from '@/components/money'
+import type { QueryKey } from '@tanstack/react-query'
 import { useOptimisticSave } from '@/lib/optimistic-save'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError } from '@/lib/api'
 import { Amount, DateText } from '@/components/formatted'
 import { formatAmount, isIsoDate } from '@/lib/format'
-import { money } from './month-board'
 import { ReplacedRecords } from './replaced-records'
-import { isZeroAmount, monthLabel } from './month'
-import { deletePayment, manualPaymentsKey, monthKey, recordPayment } from './api'
+import { isZeroAmount } from './month'
+import { monthKey, recordPayment } from './api'
 import type { ManualPayment, MonthItem } from './types'
 
 
@@ -69,7 +68,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
     mutationFn: (v) =>
       gone ? Promise.reject(new Error('This occurrence is no longer unpaid.')) : recordPayment(item.id, { amount: v.amount, currency: item.amount.currency, paid_on: v.paid_on }),
     onSaved: (saved) => p.onSaved(saved, item),
-    messages: { saved: (s) => `Payment recorded: ${formatAmount(s.amount.amount)} ${s.amount.currency}. Undo is available above the list.`, failed: () => '' },
+    messages: { saved: (s) => `Payment recorded: ${formatAmount(s.amount.amount)} ${s.amount.currency}. Undo is in the notification.`, failed: () => '' },
   })
   const [dateError, setDateError] = useState<string | null>(null)
   const pending = save.phase === 'pending'
@@ -103,13 +102,19 @@ export function PaymentPanel(p: PaymentPanelProps) {
           This records a payment you made. It is saved only when the server confirms it, and you can undo it afterwards.
         </p>
       )}
-      <p data-testid="panel-occurrence" className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="font-medium break-words">{item.commitment_name || item.commitment_id}</span>
-        <span>
-          due <DateText value={item.due_date} />, <Amount amount={item.amount.amount} currency={item.amount.currency} />
-        </span>
-        <StatusBadge status={item.payment.status} />
-      </p>
+      {/* A small summary of the occurrence: name and status, then the due date and the amount (Money). */}
+      <div data-testid="panel-occurrence" className="grid gap-1 rounded-lg border border-border bg-surface px-3 py-2 text-sm">
+        <p className="flex flex-wrap items-center justify-between gap-2">
+          <span className="min-w-0 font-medium break-words">{item.commitment_name || item.commitment_id}</span>
+          <StatusBadge status={item.payment.status} />
+        </p>
+        <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-muted-foreground">
+          <span>
+            Due <DateText value={item.due_date} />
+          </span>
+          <Money amount={item.amount.amount} currency={item.amount.currency} size="row" className="text-foreground" />
+        </p>
+      </div>
       <ReplacedRecords occurrenceId={item.id} />
       {item.payment.timing === 'not_recorded' && (
         <p className="text-sm text-muted-foreground">
@@ -118,7 +123,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
       )}
       {item.payment.status === 'paid' && !isZeroAmount(item.payment.shortfall_amount.amount) && (
         <p className="text-sm text-muted-foreground">
-          Paid within the commitment&apos;s tolerance; {money(item.payment.shortfall_amount)} short.
+          Paid within the commitment&apos;s tolerance; <Amount amount={item.payment.shortfall_amount.amount} currency={item.payment.shortfall_amount.currency} /> short.
         </p>
       )}
       <div className={sheet ? 'grid gap-3' : 'grid gap-3 sm:grid-cols-3'}>
@@ -153,7 +158,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
             data-autofocus={sheet ? '' : undefined}
             inputMode="decimal"
             autoComplete="off"
-            className="h-9 rounded-md border border-border-control bg-surface px-2 font-mono focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="h-9 rounded-md border border-border-control bg-surface px-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             value={amount}
             disabled={pending}
             onChange={(e) => setAmount(e.target.value)}
@@ -172,7 +177,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
               placeholder="YYYY-MM-DD"
               maxLength={10}
               pattern="\d{4}-\d{2}-\d{2}"
-              className="h-9 rounded-md border border-border-control bg-surface px-2 font-mono focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="h-9 rounded-md border border-border-control bg-surface px-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               value={paidOn}
               disabled={pending}
               onChange={(e) => {
@@ -217,77 +222,5 @@ export function PaymentPanel(p: PaymentPanelProps) {
         </div>
       )}
     </form>
-  )
-}
-
-export interface UndoNoticeProps {
-  payment: ManualPayment
-  item: MonthItem
-  month: string
-  /** The month on screen; when it differs from `month` the notice names its own month first. */
-  shownMonth?: string
-  onDone: () => void
-}
-
-/**
- * Confirms a saved payment and offers its undo; the undo is itself confirmed by the server. There is no timeout (D37, an
- * operator decision): the notice stays until it is dismissed or the next payment replaces it. It goes when the user leaves
- * the monthly view, because MonthPage holds it.
- */
-export function UndoNotice({ payment, item, month, shownMonth, onDone }: UndoNoticeProps) {
-  const qc = useQueryClient()
-  const box = useRef<HTMLDivElement>(null)
-  const undo = useMutation({
-    mutationFn: () => deletePayment(payment),
-    // Undo acts on the month the payment was recorded in, not the one on screen.
-    onSettled: () => Promise.all([
-      qc.invalidateQueries({ queryKey: monthKey(month) }),
-      // The occurrence's record list may show the deleted record: a match card reads it to say what counts again (X5k).
-      qc.invalidateQueries({ queryKey: manualPaymentsKey(payment.occurrence_id) }),
-    ]),
-  })
-  const name = item.commitment_name || item.commitment_id
-  // Keyboard focus follows the change: to this notice when it appears and again
-  // when its Undo button is replaced by the confirmation.
-  useEffect(() => box.current?.focus(), [undo.isSuccess])
-  return (
-    <div ref={box} tabIndex={-1} role="status" className="space-y-1 rounded-md border border-border-control bg-surface p-3">
-      {shownMonth && shownMonth !== month && <p className="text-sm font-semibold">{monthLabel(month)}</p>}
-      {undo.isSuccess ? (
-        <p>
-          {/* An action result, not a commitment status: a neutral badge with an undo icon, no status hue. */}
-          <span className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-sm font-medium text-muted-foreground">
-            <Undo2 aria-hidden className="size-4" />
-            Removed
-          </span>{' '}
-          Payment removed. {name} is back as it was before. The {monthLabel(month)} view is refreshed now if it is on screen, otherwise when you open it.{' '}
-          <Button variant="ghost" size="sm" onClick={onDone}>
-            Dismiss
-          </Button>
-        </p>
-      ) : (
-        <>
-          <p>
-            <StatusBadge status="paid" label="Saved" />{' '}
-            <Amount amount={payment.amount.amount} currency={payment.amount.currency} /> paid on <DateText value={payment.paid_on} /> for {name}, due{' '}
-            <DateText value={item.due_date} />, in {monthLabel(month)}.
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => undo.mutate()} disabled={undo.isPending}>
-              {undo.isPending ? 'Undoing…' : 'Undo this payment'}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={onDone} disabled={undo.isPending}>
-              Dismiss
-            </Button>
-            {undo.isPending && <StatusBadge status="pending" label="Undo not confirmed yet" />}
-          </div>
-        </>
-      )}
-      {undo.isError && (
-        <p role="alert">
-          <StatusBadge status="error" label="Undo failed" /> The payment is still recorded. {undo.error.message}
-        </p>
-      )}
-    </div>
   )
 }

@@ -24,14 +24,16 @@ const screens: [string, string, (page: Page) => Locator, string?][] = [
   // Home (S1a): the attention strip, the Balance and a Next due row (the seeded next-month commitments).
   ['home', '/', (p) => p.getByTestId('next-due-list').getByRole('listitem').first(), 'Home'],
   ['monthly view', '/month?month=' + d.prevMonth, (p) => p.getByRole('main').getByText('Rent').first()],
-  // The deferred occurrence (Gym, planned in the setup into the month after): its plan summary with the "moved" line, and its Manage plan control.
-  ['monthly view, deferred occurrence', '/month?month=' + d.nextMonth, (p) => p.getByRole('region', { name: 'Occurrences' }).getByTestId('plan-summary').getByText('planned in ' + deferred.laterMonthName).first()],
-  // The month the deferred Gym payment is carried into: the "Carried in from earlier months" section (its own markup, no Record payment button).
-  ['monthly view, carried-in occurrence', '/month?month=' + deferred.laterMonth, (p) => p.getByTestId('carried-in').getByText('Gym', { exact: true }).first()],
+  // The deferred occurrence (Gym, planned in the setup into the month after): its row says where it is planned (S3: the plan
+  // summary itself is in the row's Details sheet).
+  ['monthly view, deferred occurrence', '/month?month=' + d.nextMonth, (p) => p.locator('[data-testid="occurrence-row"]:not([data-carried])').filter({ hasText: 'Gym' }).filter({ hasText: /planned for/ }).first()],
+  // The month the deferred Gym payment is carried into: its carried-in row, listed with the month's rows but marked as carried in.
+  ['monthly view, carried-in occurrence', '/month?month=' + deferred.laterMonth, (p) => p.locator('[data-testid="occurrence-row"][data-carried]').getByText('Gym', { exact: true }).first()],
   ['outlook', '/outlook', (p) => p.getByRole('main').getByTestId(/^account-/).first()],
   ['payment matches', '/matches', (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first()],
-  ['accounts', '/accounts', (p) => p.getByRole('main').getByRole('article').first()],
-  ['transactions', '/transactions', (p) => p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1)],
+  ['accounts', '/accounts', (p) => p.getByRole('main').getByTestId('account-row').first()],
+  // The table from lg, the day feed below it (ADR-0098).
+  ['transactions', '/transactions', (p) => p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1).or(p.getByTestId('tx-feed').getByRole('listitem').first())],
   ['commitments', '/commitments', (p) => p.getByRole('main').getByText('Rent').first()],
   ['new commitment', '/commitments/new', (p) => p.getByLabel('Name', { exact: true }), 'New commitment'],
   ['bank connections', '/connections', (p) => p.getByRole('article', { name: 'Example Bank' })],

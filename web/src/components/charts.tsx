@@ -1,3 +1,4 @@
+import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 /**
@@ -45,15 +46,31 @@ export function Spark({
   )
 }
 
+/** One week of CompareBars' weekly form. */
+export interface WeekBar {
+  /** Geometry only: Number of the server's decimal string, never shown. */
+  value: number
+  /** The days the week covers, 1 to 7: a week the server cut at a span's end is drawn that much narrower. Default 7. */
+  days?: number
+  /** The days of its Monday-start week before the first day it covers (0 Monday to 6 Sunday): where a cut first week sits. */
+  offset?: number
+  /** The week's sighted read-out ("2–8 Nov: 2 950.00 EUR"), shown on hover and on keyboard focus. */
+  readout?: ReactNode
+}
+
 /**
  * Two horizontal bars comparing a figure with the server's figure for an earlier span (Money in "Nov so far" against
  * "1-18 Oct"). Geometry only: the longer bar fills the width, the other is scaled to it, and both amounts are shown as
  * text beside the chart. No difference or percentage is drawn or written.
  *
  * With `weeks` it draws the two spans week by week instead (spec W3/W4, ADR-0094): the current span's weeks, then the
- * earlier span's, each group named by its label, every bar scaled to the largest week of both. The weeks are the
- * server's own, one bar each; `current` and `previous` are then unused. A week of zero is a 1 px line on the track
+ * earlier span's, each group named by its label, every bar on one scale for both groups (see weekScale). The weeks are
+ * the server's own, one bar each; `current` and `previous` are then unused. A week of zero is a 1 px line on the track
  * colour and any other week is at least 3 px tall, so a small amount never reads as nothing, nor nothing as a small one.
+ * Each week has a slot of the same width in both groups, and its bar covers the slot's days it counts: a week the
+ * server cut at a span's end ("1 Nov", a Sunday; "14–17 Dec", in progress) is drawn narrower, where its days fall.
+ * With `name` and a read-out on every week, the chart is one tab stop: hover, or focus and the arrow keys, show a week's
+ * read-out above the bars (also announced politely); the bars themselves stay hidden from screen readers.
  */
 export function CompareBars({
   current = 0,
@@ -61,17 +78,23 @@ export function CompareBars({
   weeks,
   size = 'md',
   labels,
+  name,
   className,
 }: {
   current?: number
   previous?: number
-  weeks?: [number[], number[]]
+  weeks?: [(number | WeekBar)[], (number | WeekBar)[]]
   /** Weekly bars only: 'sm' is the compact height for a further currency's row. */
   size?: 'md' | 'sm'
   labels?: [string, string]
+  /** Weekly bars only: the chart's accessible name; with a read-out on every week it makes the chart focusable. */
+  name?: string
   className?: string
 }) {
-  if (weeks) return <WeekBars weeks={weeks} size={size} labels={labels} className={className} />
+  if (weeks) {
+    const asBar = (w: number | WeekBar): WeekBar => (typeof w === 'number' ? { value: w } : w)
+    return <WeekBars weeks={[weeks[0].map(asBar), weeks[1].map(asBar)]} size={size} labels={labels} name={name} className={className} />
+  }
   const max = Math.max(Math.abs(current), Math.abs(previous)) || 1
   const width = (v: number) => `${Math.max(2, (Math.abs(v) / max) * 100)}%`
   const bars = [
@@ -98,27 +121,133 @@ export function CompareBars({
 
 const COMPARE_FILL = ['bg-chart-1', 'bg-muted-foreground/45'] as const
 
-function WeekBars({ weeks, size, labels, className }: { weeks: [number[], number[]]; size: 'md' | 'sm'; labels?: [string, string]; className?: string }) {
-  const max = Math.max(...weeks[0].map(Math.abs), ...weeks[1].map(Math.abs), 0) || 1
+/** A cut scale needs the largest week to be more than this many times the next largest. */
+const CUT_RATIO = 3
+/** A cut scale tops out at this multiple of the next largest week, which then stands at two thirds of the height. */
+const CUT_HEADROOM = 1.5
+/** A cut scale never tops below the largest week divided by this: a tiny week next to the outlier stays small. */
+const CUT_FLOOR_DIVISOR = 8
+/** A month span has at most six Monday-start weeks; every group gets at least that many slots, so slots match. */
+const MIN_SLOTS = 6
+
+/**
+ * The top of the weekly bars' one scale. Linear to the largest week, unless that week is more than three times the
+ * next largest: then the scale tops at 1.5 times the next largest, but never below an eighth of the largest, so one
+ * outlier (a salary, a rent month) does not flatten every other week to a 3 px stub, and a tiny week next to it (a
+ * 12.40 refund beside a 3 512.00 salary) is not magnified into a substantial one. Every bar under the top stays
+ * proportional to every other; only the outlier is cut, drawn at full height with a break mark and said in its
+ * read-out. Two or more large weeks are never cut: the rule only removes a single outlier.
+ */
+export function weekScale(values: number[]): { top: number; cut: boolean } {
+  const sorted = values
+    .map(Math.abs)
+    .filter((v) => v > 0)
+    .sort((a, b) => b - a)
+  const [first, second] = sorted
+  if (first === undefined) return { top: 1, cut: false }
+  if (second !== undefined && first > CUT_RATIO * second) return { top: Math.max(second * CUT_HEADROOM, first / CUT_FLOOR_DIVISOR), cut: true }
+  return { top: first, cut: false }
+}
+
+function WeekBars({ weeks, size, labels, name, className }: { weeks: [WeekBar[], WeekBar[]]; size: 'md' | 'sm'; labels?: [string, string]; name?: string; className?: string }) {
+  const [active, setActive] = useState<number | null>(null)
+  const scale = weekScale([...weeks[0], ...weeks[1]].map((w) => w.value))
+  const slots = Math.max(MIN_SLOTS, weeks[0].length, weeks[1].length)
+  const flat = weeks.flatMap((ws, g) => ws.map((w, i) => ({ w, g, i })))
+  const interactive = name !== undefined && flat.length > 0 && flat.every((f) => f.w.readout !== undefined)
+  const cutOf = (w: WeekBar) => scale.cut && Math.abs(w.value) > scale.top
+  const shown = active !== null ? flat[active] : undefined
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const last = flat.length - 1
+    // With no week shown (after Escape, or a pointer that left), an arrow shows the period's latest week again.
+    const latest = Math.max(0, weeks[0].length - 1)
+    const step = (d: number) => (active === null ? latest : Math.min(last, Math.max(0, active + d)))
+    const next: Record<string, number | null> = { ArrowLeft: step(-1), ArrowRight: step(1), Home: 0, End: last, Escape: null }
+    if (!(e.key in next)) return
+    e.preventDefault()
+    setActive(next[e.key]!)
+  }
+  const frame = interactive
+    ? {
+        tabIndex: 0,
+        role: 'group',
+        'aria-label': name,
+        'aria-description': 'Use the arrow keys, Home and End to read each week',
+        onKeyDown,
+        // Focus starts on the latest week of the period; a pointer that already chose a week keeps it.
+        onFocus: () => setActive((a) => a ?? Math.max(0, weeks[0].length - 1)),
+        onBlur: () => setActive(null),
+        // A touch tap leaves before it focuses: keep the tapped week (it stays until the chart loses focus).
+        onPointerLeave: (e: PointerEvent<HTMLDivElement>) => {
+          if (e.pointerType !== 'touch' && document.activeElement !== e.currentTarget) setActive(null)
+        },
+      }
+    : {}
+
   // The two groups sit side by side on one line, so the tile is no taller than with the two total bars. The names
   // ("Nov", "Oct") tell the groups apart, not their colours; the amounts are in the tile's table for screen readers.
+  // Labels have a fixed width and both groups the same number of slots, so a week is equally wide in both.
   return (
-    <div aria-hidden data-chart="compare" data-variant="weeks" className={cn('grid grid-cols-2 gap-x-3', className)}>
-      {weeks.map((values, i) => (
-        <div key={i} data-weeks={i === 0 ? 'current' : 'previous'} className="flex min-w-0 items-end gap-1.5">
-          {labels && <span className="text-label leading-none text-muted-foreground">{labels[i]}</span>}
-          <div className={cn('flex min-w-0 flex-1 items-end gap-0.5', size === 'sm' ? 'h-3' : 'h-4')}>
-            {values.map((v, j) => (
-              <span
-                key={j}
-                data-bar
-                className={cn('max-w-3 flex-1 rounded-[2px]', v === 0 ? 'bg-chart-track' : COMPARE_FILL[i])}
-                style={{ height: v === 0 ? '1px' : `max(3px, ${(Math.abs(v) / max) * 100}%)` }}
-              />
-            ))}
+    <div {...frame} data-week-chart className={cn('relative', interactive && 'rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', className)}>
+      <div aria-hidden data-chart="compare" data-variant="weeks" className="grid grid-cols-2 gap-x-3">
+        {weeks.map((values, g) => (
+          <div key={g} data-weeks={g === 0 ? 'current' : 'previous'} className="flex min-w-0 items-end gap-1">
+            {labels && <span className="w-6 shrink-0 text-label leading-none text-muted-foreground">{labels[g]}</span>}
+            <div className={cn('grid min-w-0 flex-1 gap-0.5', size === 'sm' ? 'h-3' : 'h-4')} style={{ gridTemplateColumns: `repeat(${slots}, minmax(0, 1fr))` }}>
+              {values.map((w, i) => {
+                const idx = g === 0 ? i : weeks[0].length + i
+                const days = Math.min(7, Math.max(1, w.days ?? 7))
+                const offset = Math.min(7 - days, Math.max(0, w.offset ?? 0))
+                const cut = cutOf(w)
+                return (
+                  <span
+                    key={i}
+                    data-slot
+                    className={cn('relative h-full rounded-[2px]', interactive && active === idx && 'outline-1 outline-offset-1 outline-muted-foreground')}
+                    onPointerEnter={interactive ? () => setActive(idx) : undefined}
+                    onPointerDown={interactive ? () => setActive(idx) : undefined}
+                  >
+                    <span
+                      data-bar
+                      data-days={days}
+                      data-cut={cut || undefined}
+                      className={cn('absolute bottom-0 min-w-0.5 rounded-[2px]', w.value === 0 ? 'bg-chart-track' : COMPARE_FILL[g])}
+                      style={{
+                        left: `${(offset / 7) * 100}%`,
+                        width: `${(days / 7) * 100}%`,
+                        height: w.value === 0 ? '1px' : cut ? '100%' : `max(3px, ${(Math.abs(w.value) / scale.top) * 100}%)`,
+                      }}
+                    >
+                      {/* A cut bar's break mark: a slanted gap in the tile's colour across the bar near its top, as a broken axis. */}
+                      {cut && <span data-break className="absolute -inset-x-px top-[5px] h-[2px] -skew-y-[24deg] bg-surface" />}
+                    </span>
+                  </span>
+                )
+              })}
+            </div>
           </div>
+        ))}
+      </div>
+      {interactive && (
+        <div
+          aria-live="polite"
+          data-readout
+          className={cn(
+            // Under the bars, so the comparison figure and its caveat above them stay readable; each line keeps to one line.
+            'pointer-events-none absolute top-full z-10 mt-1.5 w-max max-w-full',
+            shown && 'rounded-md border border-border bg-surface px-2 py-1 text-xs text-foreground shadow-md',
+            shown?.g === 1 ? 'right-0' : 'left-0',
+          )}
+        >
+          {shown && (
+            <>
+              <span className="block whitespace-nowrap">{shown.w.readout}</span>
+              {cutOf(shown.w) && <span className="block whitespace-nowrap text-muted-foreground">Bar shortened to fit</span>}
+            </>
+          )}
         </div>
-      ))}
+      )}
     </div>
   )
 }
@@ -136,5 +265,42 @@ export function Bars({ values, className }: { values: number[]; className?: stri
         />
       ))}
     </div>
+  )
+}
+
+/**
+ * A balance over time as a stepped area (spec v2 6.2, "B's area chart"): each point holds until the next one, because a
+ * reported balance stands until the bank reports another. x is a time in ms, y the amount as a number, geometry only:
+ * the caller lists the same points as text (the Table view) and never shows these numbers. Decorative (aria-hidden).
+ */
+export function AreaChart({ points, height = 180, className }: { points: { x: number; y: number }[]; height?: number; className?: string }) {
+  if (points.length === 0) return null
+  const width = 600
+  const xs = points.map((p) => p.x)
+  const ys = points.map((p) => p.y)
+  const x0 = Math.min(...xs)
+  const x1 = Math.max(...xs)
+  const lo = Math.min(...ys)
+  const hi = Math.max(...ys)
+  const span = hi - lo
+  // A flat series sits in the middle; otherwise the lowest value keeps a 10 % margin above the baseline.
+  const yOf = (v: number) => (span === 0 ? height / 2 : height - 4 - ((v - lo) / span) * (height - 8) * 0.9 - (height - 8) * 0.05)
+  const xOf = (v: number) => (x1 === x0 ? width - 1 : 1 + ((v - x0) / (x1 - x0)) * (width - 2))
+  const pts: [number, number][] = []
+  points.forEach((p, i) => {
+    if (i > 0) pts.push([xOf(p.x), yOf(points[i - 1]!.y)])
+    pts.push([xOf(p.x), yOf(p.y)])
+  })
+  // One point: a level line across the whole width.
+  if (pts.length === 1) pts.unshift([1, pts[0]![1]])
+  const last = pts[pts.length - 1]!
+  if (last[0] < width - 1) pts.push([width - 1, last[1]])
+  const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ')
+  return (
+    <svg aria-hidden data-chart="area" viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="none" className={cn('block text-chart-1', className)}>
+      {/* A fill reads as a quantity held: below zero (an owed balance) there is none, only the line. */}
+      {lo >= 0 && <path d={`${d} L ${width - 1} ${height} L 1 ${height} Z`} fill="currentColor" opacity={0.12} />}
+      <path d={d} fill="none" stroke="currentColor" strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    </svg>
   )
 }

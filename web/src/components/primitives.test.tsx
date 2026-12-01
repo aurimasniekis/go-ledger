@@ -19,6 +19,7 @@ import { bankDateLagDays, isFresh, readFreshness } from '@/lib/freshness'
 import { CorrectionChip, FreshnessChip, FreshnessLine, StatusPill, SuggestionChip } from '@/components/chips'
 import { CAVEAT, Caveat } from '@/components/caveat'
 import { cn } from '@/lib/utils'
+import { waitClickable } from '@/test/clickable'
 
 const NNBSP = String.fromCharCode(0x202f)
 
@@ -43,6 +44,13 @@ describe('Money', () => {
     render(<Money amount="12.50" currency="EUR" />)
     expect(screen.getByText(/12.50 Euro/)).toHaveClass('sr-only')
   })
+  it('code={false} leaves the code out of the sighted text with no trailing separator, and still speaks the currency', () => {
+    const { container } = render(<Money amount="1200.00" currency="EUR" code={false} />)
+    const visual = container.querySelector('[data-amount="visual"]')!
+    expect(visual.textContent).toBe('1' + NNBSP + '200.00')
+    expect(visual.textContent).not.toMatch(/EUR|\u202f$/)
+    expect(container.querySelector('.sr-only')!.textContent).toBe('1' + NNBSP + '200.00 Euro')
+  })
   it('adds + only when signed, keeps the server minus, never adds a sign to zero', () => {
     const { container: a } = render(<Money amount="250.00" currency="EUR" signed />)
     expect(a.querySelector('[data-amount]')!.textContent).toMatch(/^\+250\.00/)
@@ -65,12 +73,54 @@ describe('Money', () => {
   })
   it('keeps the small code size next to a muted colour (named sizes survive class merging)', () => {
     const { container } = render(<Money amount="969.99" currency="EUR" size="stat" />)
-    const code = container.querySelector('[data-amount] > span')!
+    const code = container.querySelector('[data-amount] > span:last-child')!
     expect(code).toHaveClass('text-label')
     expect(code).toHaveClass('text-muted-foreground')
     expect(container.firstElementChild).toHaveClass('text-stat')
     expect(cn('text-label', 'text-muted-foreground')).toBe('text-label text-muted-foreground')
     expect(cn('text-small', 'text-label')).toBe('text-label')
+  })
+  it('sets each group separator in its own span with normal tracking and space before it, and keeps the characters', () => {
+    const { container } = render(<Money amount="1234567.891" currency="EUR" size="tile" />)
+    const seps = [...container.querySelectorAll('[data-amount] span')].filter((el) => el.textContent === NNBSP)
+    // Two group separators and the one before the currency code.
+    expect(seps).toHaveLength(3)
+    for (const sep of seps) {
+      expect(sep).toHaveClass('tracking-normal')
+      expect(sep).toHaveClass('pl-[0.07em]')
+    }
+    // The visual text is the same string as before the split: groups, decimals and the code are all there.
+    expect(container.querySelector('[data-amount]')!.textContent).toBe('1' + NNBSP + '234' + NNBSP + '567.891' + NNBSP + 'EUR')
+  })
+  it('gives an ungrouped figure no group separator span, only the one before the code', () => {
+    const { container } = render(<Money amount="969.99" currency="EUR" size="tile" />)
+    expect(container.querySelectorAll('[data-amount] > span')).toHaveLength(2)
+    expect(container.querySelector('[data-amount]')!.textContent).toBe('969.99' + NNBSP + 'EUR')
+  })
+  it('resets the tight figure tracking on the currency code, at every size', () => {
+    for (const size of ['hero', 'tile', 'stat', 'row', 'inline'] as const) {
+      const { container, unmount } = render(<Money amount="3512.00" currency="EUR" size={size} />)
+      expect(container.querySelector('[data-amount] > span:last-child')).toHaveClass('tracking-normal')
+      unmount()
+    }
+  })
+  it('puts the U+202F before the code in its own separator span, outside the code span, at every size', () => {
+    for (const size of ['hero', 'tile', 'stat', 'row', 'inline'] as const) {
+      const { container, unmount } = render(<Money amount="1562.40" currency="EUR" size={size} />)
+      const code = container.querySelector('[data-amount] > span:last-child')!
+      const sep = code.previousElementSibling as HTMLElement
+      expect(sep.textContent).toBe(NNBSP)
+      expect(sep).toHaveClass('tracking-normal')
+      expect(sep).toHaveClass('pl-[0.07em]')
+      // The code span holds only the currency, so its small size never sets the gap before the code.
+      expect(code.textContent).toBe('EUR')
+      unmount()
+    }
+  })
+  it('speaks the grouped amount and the currency name, unchanged by the separator spans', () => {
+    const { container } = render(<Money amount="1234567.891" currency="EUR" size="tile" />)
+    expect(container.querySelector('.sr-only')!.textContent).toBe('1' + NNBSP + '234' + NNBSP + '567.891 Euro')
+    expect(container.querySelector('[data-amount]')!.getAttribute('aria-hidden')).toBe('true')
   })
 })
 
@@ -225,7 +275,9 @@ describe('Toast', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: 'Do it' }))
     expect(await screen.findByText('Marked Rent as paid')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    const undoButton = screen.getByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await userEvent.click(undoButton)
     expect(undo).toHaveBeenCalledOnce()
     await act(async () => {
       await new Promise((r) => setTimeout(r, 300))
@@ -269,7 +321,9 @@ describe('Toast', () => {
       </ToastProvider>,
     )
     for (const n of ['first', 'second', 'third']) await userEvent.click(screen.getByRole('button', { name: n }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    const undoButton = await screen.findByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await userEvent.click(undoButton)
     // The same toast now says the undo failed; no fourth toast was added, so nothing was evicted.
     expect(await screen.findByText('Could not undo')).toBeInTheDocument()
     expect(screen.getByText('First')).toBeInTheDocument()
@@ -286,7 +340,9 @@ describe('Toast', () => {
     expect(screen.queryByText('Second')).not.toBeInTheDocument()
     // Undo again works from the same toast.
     fail = false
-    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    const undoAgain = screen.getByRole('button', { name: 'Undo' })
+    await waitClickable(undoAgain)
+    await userEvent.click(undoAgain)
     expect(undo).toHaveBeenCalledTimes(2)
     await act(async () => {
       await new Promise((r) => setTimeout(r, 300))
@@ -429,6 +485,16 @@ describe('freshness: two clocks', () => {
     const { container } = render(<FreshnessLine state="fresh" fetchedAt={fetched(18)} bankDate="2026-11-17" now={now} />)
     expect(container).toHaveTextContent(/fetched 18 h ago.*bank date 2026-11-17.*Fresh/)
   })
+  it('can lead with the state icon and put the bank date on its own line (a narrow tile)', () => {
+    const { container } = render(<FreshnessLine state="fresh" fetchedAt={fetched(18)} bankDate="2026-11-17" now={now} leadingState stackBankDate />)
+    // "Fresh" is read out first but not shown; no separator follows the icon or precedes the stacked date.
+    expect(container.textContent).toMatch(/^Fresh, fetched 18 h ago.*bank date 2026-11-17$/)
+    expect(container.querySelector('.sr-only')).toHaveTextContent('Fresh')
+    expect(container.querySelector('span.block')).toHaveTextContent(/^bank date 2026-11-17$/)
+    expect(container.textContent).not.toMatch(/·/)
+    const stale = render(<FreshnessLine state="stale" fetchedAt={fetched(72)} bankDate="2026-11-14" now={now} leadingState />)
+    expect(stale.container.textContent).toMatch(/^Stale\s·\sfetched 3 days ago.*\s·\sbank date 2026-11-14$/)
+  })
   it.each([
     ['stale', 'Stale'],
     ['failed', 'Refresh failed'],
@@ -542,7 +608,9 @@ describe('Toast failure', () => {
       </ToastProvider>,
     )
     await userEvent.click(screen.getByRole('button', { name: 'Do it' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    const undoButton = await screen.findByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await userEvent.click(undoButton)
     expect(await screen.findByText('Could not undo')).toBeInTheDocument()
     expect(screen.getByText('Marked Rent as paid')).toBeInTheDocument()
   })

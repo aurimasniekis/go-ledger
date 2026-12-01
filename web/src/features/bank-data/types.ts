@@ -36,6 +36,38 @@ export interface TransactionMatchLink {
   occurrence_id: string
   state: string
   amount: Money
+  /** S5-API (C-UI-S5-API-1): the commitment the match pays and its due date. Absent from servers before it. */
+  commitment_id?: string
+  commitment_name?: string
+  due_date?: string
+}
+
+/** The person's own-transfer decision on a transaction (ADR-0088), kept apart from the bank fact. */
+export type TransferMarkValue = 'own_transfer' | 'not_own_transfer'
+export interface TransferMark {
+  transaction_id: string
+  mark: TransferMarkValue
+  by: { kind: string; user_id: string | null; via?: string | null }
+  decided_at: string
+  version: number
+}
+
+/** The effective category of a transaction, as the list carries it (S5-API); who set it is read from the organisation API. */
+export interface TransactionCategory {
+  id: string
+  name: string
+}
+
+/** GET /transactions/counts (S5-API): how many transactions each filter pill holds, with the other filters applied. */
+export interface TransactionCounts {
+  total: number
+  pending: number
+  /** Null without commitments:read (matches_redacted). */
+  suggested: number | null
+  unmatched: number | null
+  matches_redacted: boolean
+  own_transfer: number
+  possible_own_transfer: number
 }
 
 /** A bank transaction exactly as the provider reported it. User decisions are not merged in: match_state and matches only point at the payment-match resource. */
@@ -80,10 +112,19 @@ export interface BankTransaction {
   match_state: TxMatchState | null
   matches: TransactionMatchLink[] | null
   matches_redacted: boolean
+  /** S5-API: the transfer mark (null: none), whether it is in a possible own-transfer pair, and its category. Absent from servers before it. */
+  transfer_mark?: Omit<TransferMark, 'transaction_id'> | null
+  possible_own_transfer?: boolean
+  /** Null with category_redacted (no organisation:read). */
+  category?: TransactionCategory | null
+  category_redacted?: boolean
   links: { self: string; payment_matches: string; merchant: string }
 }
 
-/** The filters of the transaction list: the address carries them (/transactions?account=...). */
+export type TxOrder = 'oldest' | 'amount_asc' | 'amount_desc'
+export type TxTransferFilter = 'own_transfer' | 'not_own_transfer' | 'possible'
+
+/** The filters and sort of the transaction list: the address carries them (/transactions?account=...). */
 export interface TxSearch {
   account?: string
   from?: string
@@ -91,5 +132,11 @@ export interface TxSearch {
   status?: 'booked' | 'pending'
   reported?: 'yes' | 'no'
   match?: TxMatchState
-  order?: 'oldest'
+  direction?: 'in' | 'out'
+  /** S5-API filters: the transfer pills, the category and the "Payee or bank text" search. */
+  transfer?: TxTransferFilter
+  category?: string
+  q?: string
+  /** Newest first when absent; amount orders need S5-API. */
+  order?: TxOrder
 }

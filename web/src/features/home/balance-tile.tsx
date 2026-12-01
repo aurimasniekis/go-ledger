@@ -110,7 +110,7 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
         uncounted ? (
           <p data-testid="balance-uncounted">
             {uncounted}{' '}
-            <Link to="/outlook" className="font-medium text-link underline-offset-4 hover:underline">
+            <Link to="/admin/settings/purposes" className="font-medium text-link underline-offset-4 hover:underline">
               See what counts
             </Link>
           </p>

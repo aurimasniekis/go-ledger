@@ -1,0 +1,507 @@
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { setCsrfToken } from '@/lib/api'
+import { makeQueryClient } from '@/lib/query'
+import { waitClickable } from '@/test/clickable'
+import { ALL_GRANTS, fail, findRail, installApi, none, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
+import { ACC1, ACC2, account, tx } from './fixtures'
+import { byDay, dayHeading, activePill, PILLS } from './transactions-model'
+import type { BankTransaction } from './types'
+
+// The Transactions screen (spec v2 6.3, ADR-0098): the desktop table with the DetailPanel, the phone feed and page, the
+// filter pills and filters in the address, and the own-transfer mark with its pending state, Toast and Undo.
+let calls: Req[]
+const start = (path: string, extra: Record<string, Handler> = {}, grants?: string[]) => {
+  calls = installApi({
+    ...signedIn(undefined, grants),
+    'GET /api/v1/bank-accounts': ok({ items: [account(ACC1), account(ACC2, { name: 'Savings', identifier_hint: '9876', purpose: 'savings' })], next_cursor: null }),
+    'GET /api/v1/organisation/transaction/t1': ok({ object_type: 'transaction', object_id: 't1', category: null, labels: [], removed_labels: [], buckets: [] }),
+    ...extra,
+  })
+  return renderApp(path, makeQueryClient())
+}
+const txRoute = (items: BankTransaction[], next: string | null = null): Reply => ok({ items, next_cursor: next })
+const list = () => calls.filter((c) => c.path === '/api/v1/transactions')
+const T = { timeout: 5000 }
+const three = () => [
+  tx('t1'),
+  tx('t2', { booking_status: 'pending', provider_status: 'PDNG', amount: { amount: '-3.20', currency: 'EUR' }, counterparty: 'Cafe', description: 'COFFEE', match_state: 'suggested', matches: [{ id: 'm2', occurrence_id: 'o2', state: 'suggested', amount: { amount: '3.20', currency: 'EUR' } }] }),
+  tx('t3', { date: '2026-11-17', amount: { amount: '3412.00', currency: 'EUR' }, counterparty: 'Acme Payroll', description: 'SALARY', freshness: { ...tx('x').freshness, reported: false, no_longer_reported_at: '2026-11-20T10:00:00Z' }, match_state: 'confirmed' }),
+]
+
+beforeAll(() => {
+  // Radix (Popover, Dialog, Toast) reads pointer capture, which jsdom lacks.
+  Element.prototype.hasPointerCapture ??= () => false
+  Element.prototype.releasePointerCapture ??= () => {}
+  Element.prototype.scrollIntoView ??= () => {}
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  setCsrfToken(null)
+})
+
+const table = () => screen.findByRole('table', { name: /Bank transactions/ }, T)
+const bodyRows = (t: HTMLElement) => within(t).getAllByRole('row').slice(1)
+
+describe('model', () => {
+  it('names the pill the address shows and keeps the other filters when a pill is chosen', () => {
+    expect(activePill({})).toBe('all')
+    expect(activePill({ status: 'pending', account: ACC1 })).toBe('pending')
+    expect(activePill({ status: 'booked' })).toBeNull()
+    expect(activePill({ match: 'unmatched', status: 'pending' })).toBeNull()
+    const review = PILLS.find((p) => p.key === 'review')!
+    expect(review.apply({ status: 'pending', account: ACC1, direction: 'out' })).toEqual({ account: ACC1, direction: 'out', match: 'suggested' })
+  })
+  it('groups the feed by day in the server order and writes the day as "17 NOV 2026"', () => {
+    expect(dayHeading('2026-11-17')).toBe('17 NOV 2026')
+    expect(dayHeading('2026-01-05')).toBe('5 JAN 2026')
+    const g = byDay([{ date: 'b' }, { date: 'b' }, { date: 'a' }, { date: 'b' }])
+    expect(g.map((d) => [d.date, d.items.length])).toEqual([['b', 2], ['a', 1], ['b', 1]])
+  })
+})
+
+describe('desktop list', () => {
+  it('shows the B table: payee and bank text, account, matching and the signed amount, with Pending under it', async () => {
+    start('/transactions', { 'GET /api/v1/transactions': txRoute(three()) })
+    const t = await table()
+    expect(within(t).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Date', 'Payee and bank text', 'Account', 'Matching', 'Amount'])
+    const [r1, r2, r3] = bodyRows(t)
+    expect(r1).toHaveTextContent('Landlord Ltd')
+    expect(r1).toHaveTextContent('RENT NOVEMBER')
+    expect(r1).toHaveTextContent(/−1\s250\.50\sEUR/)
+    expect(r1).toHaveTextContent('Not matched')
+    expect(r2).toHaveTextContent('Pending')
+    expect(r2).toHaveTextContent('Review: payment match?')
+    expect(r3).toHaveTextContent(/\+3\s412\.00\sEUR/)
+    expect(r3).toHaveTextContent('No longer reported')
+    expect(r3).toHaveTextContent('Matched')
+    // Date and Amount are sortable; the list is newest first by default.
+    const [date, , , , amount] = within(t).getAllByRole('columnheader')
+    expect(date).toHaveAttribute('aria-sort', 'descending')
+    expect(amount).toHaveAttribute('aria-sort', 'none')
+    expect(screen.getByTestId('panel-empty')).toHaveTextContent('No transaction selected')
+  })
+
+  it('selects a row on click: aria-selected, the address names it, and the panel shows the bank facts above your changes', async () => {
+    const user = userEvent.setup()
+    start('/transactions', { 'GET /api/v1/transactions': txRoute(three()), 'GET /api/v1/transactions/t1': ok(tx('t1')) })
+    const t = await table()
+    await user.click(within(bodyRows(t)[0]!).getByText('RENT NOVEMBER'))
+    await waitFor(() => expect(bodyRows(t)[0]).toHaveAttribute('aria-selected', 'true'))
+    expect(bodyRows(t)[1]).toHaveAttribute('aria-selected', 'false')
+    const panel = await screen.findByTestId('transaction-panel')
+    expect(within(panel).getByRole('heading', { level: 2, name: 'Landlord Ltd' })).toBeInTheDocument()
+    const bank = within(panel).getByRole('region', { name: 'What the bank reported' })
+    const mine = within(panel).getByRole('region', { name: 'Your changes' })
+    const match = within(panel).getByRole('region', { name: 'Payment match' })
+    expect(bank.compareDocumentPosition(mine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(mine.compareDocumentPosition(match) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(bank).toHaveTextContent('RENT NOVEMBER')
+    expect(bank).toHaveTextContent('Booked · still reported')
+    expect(bank).toHaveTextContent(/−1\s250\.50\sEUR/)
+    expect(match).toHaveTextContent('No payment match points at this transaction.')
+    // The table stays: selecting is not leaving the list.
+    expect(screen.getByRole('table', { name: /Bank transactions/ })).toBeInTheDocument()
+  })
+
+  it('moves the selection with the arrow keys and opens the panel with Enter', async () => {
+    const user = userEvent.setup()
+    start('/transactions', { 'GET /api/v1/transactions': txRoute(three()), 'GET /api/v1/transactions/t2': ok(three()[1]!) })
+    const t = await table()
+    const rows = bodyRows(t)
+    expect(rows[0]).toHaveAttribute('tabindex', '0')
+    expect(rows[1]).toHaveAttribute('tabindex', '-1')
+    rows[0]!.focus()
+    await user.keyboard('{ArrowDown}')
+    await waitFor(() => expect(bodyRows(t)[1]).toHaveAttribute('aria-selected', 'true'))
+    expect(bodyRows(t)[1]).toHaveFocus()
+    await user.keyboard('{Enter}')
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Cafe' }, T)
+    await waitFor(() => expect(heading).toHaveFocus())
+    // Escape inside the panel closes it and returns focus to the row.
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.getByTestId('panel-empty')).toBeInTheDocument())
+    await waitFor(() => expect(bodyRows(t)[1]).toHaveFocus())
+  })
+
+  it('deep-links /transactions/:id into the panel, with the row selected', async () => {
+    start('/transactions/t2', { 'GET /api/v1/transactions': txRoute(three()), 'GET /api/v1/transactions/t2': ok(three()[1]!) })
+    const t = await table()
+    await waitFor(() => expect(bodyRows(t)[1]).toHaveAttribute('aria-selected', 'true'))
+    expect(await screen.findByRole('heading', { level: 2, name: 'Cafe' }, T)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Transactions' })).toBeInTheDocument()
+  })
+
+  it('sorts by date through the header (aria-sort follows) and keeps the order in the address', async () => {
+    const user = userEvent.setup()
+    start('/transactions', { 'GET /api/v1/transactions': txRoute(three()) })
+    const t = await table()
+    await user.click(within(t).getByRole('button', { name: 'Date' }))
+    await waitFor(() => expect(list().at(-1)!.query.get('order')).toBe('oldest'))
+    expect(within(await table()).getAllByRole('columnheader')[0]).toHaveAttribute('aria-sort', 'ascending')
+  })
+})
+
+describe('filters', () => {
+  it('sends the filters from the address, presses the matching pill, and a pill keeps the other filters', async () => {
+    const user = userEvent.setup()
+    start('/transactions?account=' + ACC1 + '&status=pending&reported=no&from=2026-11-01&to=2026-11-30&direction=out&order=oldest', { 'GET /api/v1/transactions': txRoute([tx('t1')]) })
+    await screen.findByRole('table', { name: /Bank transactions, oldest first/ }, T)
+    expect(Object.fromEntries(list()[0]!.query)).toEqual({ account_id: ACC1, status: 'pending', reported: 'false', 'date[gte]': '2026-11-01', 'date[lte]': '2026-11-30', direction: 'out', order: 'oldest' })
+    const pills = screen.getByRole('group', { name: 'Show' })
+    expect(within(pills).getByRole('button', { name: 'Pending' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(pills).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false')
+    await user.click(within(pills).getByRole('button', { name: 'Not matched' }))
+    await waitFor(() => expect(list().at(-1)!.query.get('match_state')).toBe('unmatched'))
+    expect(list().at(-1)!.query.get('status')).toBeNull()
+    expect(list().at(-1)!.query.get('account_id')).toBe(ACC1)
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Direction' }), 'in')
+    await waitFor(() => expect(list().at(-1)!.query.get('direction')).toBe('in'))
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    await waitFor(() => expect([...list().at(-1)!.query.keys()]).toEqual([]))
+  })
+
+  it('groups the Account filter by purpose and names an account that has not loaded', async () => {
+    start('/transactions?account=ACCXACCXACCXACCXACCXACCXAC', { 'GET /api/v1/transactions': txRoute([tx('t1')]) })
+    await table()
+    const select = screen.getByRole('combobox', { name: 'Account' }) as HTMLSelectElement
+    expect([...select.querySelectorAll('optgroup')].map((g) => g.label)).toEqual(['Day-to-day', 'Savings'])
+  })
+
+it('never sends a text or category filter from the address without its grant (the server would refuse the whole list)', async () => {
+    start('/transactions?q=hosting&category=01JD3Y4C8V9M2Q7W5R6T0XZC01&match=suggested', { 'GET /api/v1/transactions': txRoute(three()), 'GET /api/v1/transactions/counts': ok({ total: 3, pending: 1, suggested: 1, unmatched: 1, matches_redacted: true, own_transfer: 0, possible_own_transfer: 0 }) }, ['connections:read'])
+    await table()
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/transactions/counts')).toBe(true))
+    for (const c of calls.filter((c) => c.path === '/api/v1/transactions' || c.path === '/api/v1/transactions/counts')) {
+      expect(c.query.get('q'), c.path).toBeNull()
+      expect(c.query.get('category_id'), c.path).toBeNull()
+      expect(c.query.get('match_state'), c.path).toBeNull()
+    }
+  })
+
+  it('offers the search with banking:read and the category filter with organisation:read, and not without them', async () => {
+    start('/transactions', { 'GET /api/v1/transactions': txRoute(three()), 'GET /api/v1/categories': ok({ items: [], next_cursor: null }) }, ['connections:read', 'commitments:read'])
+    await table()
+    expect(screen.queryByRole('textbox', { name: 'Payee or bank text' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Category' })).toBeNull()
+    // The counts are asked once the server has none for a pill: without a counts reply the pills show no number.
+    expect(within(screen.getByRole('group', { name: 'Show' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['All', 'Pending', 'To review', 'Not matched', 'Own transfers', 'Possible transfers'])
+  })
+
+  it('pages with a cursor on request and moves focus to the first new row', async () => {
+    const user = userEvent.setup()
+    start('/transactions', { 'GET /api/v1/transactions': (r) => (r.query.get('cursor') === 'c1' ? txRoute([tx('t3')]) : txRoute([tx('t1'), tx('t2')], 'c1')) })
+    const t = await table()
+    expect(screen.getByText('2 loaded, more available')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Load more' }))
+    await waitFor(() => expect(bodyRows(t)).toHaveLength(3))
+    expect(screen.getByText('3 loaded, that is all of them')).toBeInTheDocument()
+    expect(document.activeElement).toBe(bodyRows(t)[2])
+  })
+
+  it('names stale or disconnected accounts above the list and keeps the rows', async () => {
+    start('/transactions', {
+      'GET /api/v1/bank-accounts': ok({ items: [account(ACC1, { freshness: { state: 'disconnected', stale: true, last_success_at: '2026-11-01T08:00:00Z', last_attempt_at: null, last_error: null, notice_code: null } })], next_cursor: null }),
+      'GET /api/v1/transactions': txRoute([tx('t1', { freshness: { ...tx('x').freshness, state: 'disconnected', stale: true } })]),
+    })
+    const summary = await screen.findByTestId('freshness-summary', {}, T)
+    expect(summary).toHaveTextContent('Bank disconnected')
+    expect(summary).toHaveTextContent('2026-11-01 08:00 UTC')
+    expect(summary).toHaveTextContent(/out of date/)
+    expect(await table()).toBeInTheDocument()
+  })
+
+  it('has a clear empty state and a failed state with a retry', async () => {
+    start('/transactions?status=pending', { 'GET /api/v1/transactions': txRoute([]) })
+    expect(await screen.findByRole('heading', { name: 'No transactions fit these filters' }, T)).toBeInTheDocument()
+  })
+  it('shows a failed load as an error with a retry', async () => {
+    start('/transactions', { 'GET /api/v1/transactions': fail(400, 'bad_request', 'cursor refused') })
+    expect(await screen.findByText(/Could not load transactions: cursor refused/, {}, T)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+})
+
+describe('grants', () => {
+  it('without banking:read and commitments:read: bank text and matches say they are hidden, no match pills or filter', async () => {
+    const user = userEvent.setup()
+    const redacted = tx('t1', { description: null, counterparty: null, bank_text_redacted: true, match_state: null, matches: null, matches_redacted: true })
+    start('/transactions', { 'GET /api/v1/transactions': txRoute([redacted]), 'GET /api/v1/transactions/t1': ok(redacted) }, ['connections:read'])
+    const t = await table()
+    const row = bodyRows(t)[0]!
+    expect(row).toHaveTextContent('Bank text hidden')
+    expect(row).toHaveTextContent('Hidden: needs commitments:read')
+    expect(row).toHaveTextContent(/−1\s250\.50/)
+    expect(within(screen.getByRole('group', { name: 'Show' })).queryByRole('button', { name: 'To review' })).toBeNull()
+    expect(list()[0]!.query.has('match_state')).toBe(false)
+    await user.click(row)
+    const panel = await screen.findByTestId('transaction-panel')
+    expect(within(panel).getByRole('region', { name: 'What the bank reported' })).toHaveTextContent('Bank text hidden')
+    expect(within(panel).getByRole('region', { name: 'Payment match' })).toHaveTextContent('Hidden: needs commitments:read')
+    // Read-only for marks: the mark is shown, never offered.
+    expect(await within(panel).findByText('Not marked')).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Mark as own transfer' })).toBeNull()
+  })
+})
+
+describe('transfer mark', () => {
+  const marked = (mark: 'own_transfer' | 'not_own_transfer', version: number) => ({ transaction_id: 't1', mark, by: { kind: 'user', user_id: 'u', via: 'session' }, decided_at: '2026-11-21T10:00:00Z', version })
+
+  it('marks as own transfer: Saving… until the server confirms, then a Toast whose Undo removes the mark', async () => {
+    const user = userEvent.setup()
+    let release: () => void = () => {}
+    let current: ReturnType<typeof marked> | null = null
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/t1': ok(tx('t1')),
+      'GET /api/v1/transactions/t1/transfer-mark': () => (current ? ok(current) : fail(404, 'not_found', 'no mark')),
+      'PUT /api/v1/transactions/t1/transfer-mark': (r) =>
+        new Promise<Reply>((resolve) => {
+          release = () => {
+            current = marked((r.body as { mark: 'own_transfer' }).mark, 1)
+            resolve(ok(current))
+          }
+        }),
+      'DELETE /api/v1/transactions/t1/transfer-mark': () => {
+        current = null
+        return none()
+      },
+      'GET /api/v1/cash-flow': ok({}),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    const mark = await within(panel).findByRole('button', { name: 'Mark as own transfer' }, T)
+    const listReads = list().length
+    await user.click(mark)
+    expect(await within(panel).findByText('Saving…')).toBeInTheDocument()
+    expect(within(panel).getByText('Not saved yet')).toBeInTheDocument()
+    const put = calls.find((c) => c.method === 'PUT')!
+    expect(put.body).toEqual({ mark: 'own_transfer' })
+    expect(put.headers['If-Match']).toBeUndefined()
+    await act(async () => release())
+    const toast = await screen.findByText('Marked as own transfer', { selector: '[data-toast] *' }, T)
+    expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Own transfer (set by you)')
+    // The lists (and their counts) were read again after the server confirmed.
+    expect(list().length).toBeGreaterThan(listReads)
+    const undoButton = within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.headers['If-Match'] === '"1"')).toBe(true))
+    await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).not.toHaveTextContent('Own transfer'))
+    expect(within(panel).getByRole('button', { name: 'Mark as own transfer' })).toBeEnabled()
+  })
+
+  it('replaces a mark with its version and says so on a version conflict', async () => {
+    const user = userEvent.setup()
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/t1': ok(tx('t1')),
+      'GET /api/v1/transactions/t1/transfer-mark': ok(marked('own_transfer', 3)),
+      'PUT /api/v1/transactions/t1/transfer-mark': fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 4 } }),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    await user.click(await within(panel).findByRole('button', { name: 'Not a transfer' }, T))
+    expect(await within(panel).findByText(/changed elsewhere/)).toBeInTheDocument()
+    const put = calls.find((c) => c.method === 'PUT')!
+    expect(put.body).toEqual({ mark: 'not_own_transfer', version: 3 })
+    expect(put.headers['If-Match']).toBe('"3"')
+  })
+
+it('Undo goes back to the previous mark with the version the save made (PUT with If-Match)', async () => {
+    const user = userEvent.setup()
+    let current = marked('own_transfer', 3)
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/t1': ok(tx('t1')),
+      'GET /api/v1/transactions/t1/transfer-mark': () => ok(current),
+      'PUT /api/v1/transactions/t1/transfer-mark': (r) => {
+        current = marked((r.body as { mark: 'own_transfer' | 'not_own_transfer' }).mark, current.version + 1)
+        return ok(current)
+      },
+      'GET /api/v1/cash-flow': ok({}),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    await user.click(await within(panel).findByRole('button', { name: 'Not a transfer' }, T))
+    const toast = await screen.findByText('Marked as not a transfer', { selector: '[data-toast] *' }, T)
+    const undoButton = within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2))
+    const [first, undo] = calls.filter((c) => c.method === 'PUT')
+    expect(first!.body).toEqual({ mark: 'not_own_transfer', version: 3 })
+    expect(undo!.body).toEqual({ mark: 'own_transfer', version: 4 })
+    expect(undo!.headers['If-Match']).toBe('"4"')
+    await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Own transfer (set by you)'))
+  })
+
+  it('a failed Undo after the mark changed elsewhere (409) reads the mark again, says nothing was undone and never resends the old version', async () => {
+    const user = userEvent.setup()
+    let current: ReturnType<typeof marked> | null = null
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/t1': ok(tx('t1')),
+      'GET /api/v1/transactions/t1/transfer-mark': () => (current ? ok(current) : fail(404, 'not_found', 'no mark')),
+      'PUT /api/v1/transactions/t1/transfer-mark': () => {
+        current = marked('own_transfer', 1)
+        return ok(current)
+      },
+      'DELETE /api/v1/transactions/t1/transfer-mark': () => {
+        // Someone else changed it meanwhile: the server holds version 2 now.
+        current = marked('not_own_transfer', 2)
+        return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 2 } })
+      },
+      'GET /api/v1/cash-flow': ok({}),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    await user.click(await within(panel).findByRole('button', { name: 'Mark as own transfer' }, T))
+    const toast = await screen.findByText('Marked as own transfer', { selector: '[data-toast] *' }, T)
+    const markReads = calls.filter((c) => c.method === 'GET' && c.path.endsWith('/transfer-mark')).length
+    const undoButton = within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
+    expect(await screen.findByText('Could not undo', { selector: '[data-toast] *' }, T)).toBeInTheDocument()
+    expect(screen.getByText(/changed elsewhere; showing the latest\. Nothing was undone\./)).toBeInTheDocument()
+    // The latest mark was read again and is what the panel shows.
+    await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path.endsWith('/transfer-mark')).length).toBeGreaterThan(markReads))
+    await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Not a transfer (set by you)'))
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1)
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1)
+  })
+
+  it('offers "Not a transfer" only for a possible pair or a mark to reverse', async () => {
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1'), tx('t2', { possible_own_transfer: true })]),
+      'GET /api/v1/transactions/t1': ok(tx('t1', { transfer_mark: null, possible_own_transfer: false })),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    expect(await within(panel).findByRole('button', { name: 'Mark as own transfer' }, T)).toBeInTheDocument()
+    expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Not marked')
+    expect(within(panel).queryByRole('button', { name: 'Not a transfer' })).toBeNull()
+  })
+
+  it('offers "Not a transfer" beside the mark for a possible pair', async () => {
+    start('/transactions/t2', {
+      'GET /api/v1/transactions': txRoute([tx('t2', { transfer_mark: null, possible_own_transfer: true })]),
+      'GET /api/v1/transactions/t2': ok(tx('t2', { transfer_mark: null, possible_own_transfer: true })),
+      'GET /api/v1/organisation/transaction/t2': ok({ object_type: 'transaction', object_id: 't2', category: null, labels: [], removed_labels: [], buckets: [] }),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    expect(await within(panel).findByRole('button', { name: 'Not a transfer' }, T)).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Mark as own transfer' })).toBeInTheDocument()
+  })
+
+  it('is disabled offline but not when the bank data is stale; a pending transaction cannot be marked', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1'), tx('t2', { booking_status: 'pending' })]),
+      'GET /api/v1/transactions/t1': ok(tx('t1', { freshness: { ...tx('x').freshness, state: 'stale', stale: true } })),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    expect(await within(panel).findByRole('button', { name: 'Mark as own transfer' }, T)).toBeDisabled()
+    expect(within(panel).getByText('Not available offline')).toBeInTheDocument()
+  })
+
+  it('stays enabled with stale bank data while online', async () => {
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/t1': ok(tx('t1', { freshness: { ...tx('x').freshness, state: 'stale', stale: true } })),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    expect(await within(panel).findByRole('button', { name: 'Mark as own transfer' }, T)).toBeEnabled()
+  })
+
+  it('offers no mark for a pending transaction', async () => {
+    const p = tx('t1', { booking_status: 'pending' })
+    start('/transactions/t1', { 'GET /api/v1/transactions': txRoute([p]), 'GET /api/v1/transactions/t1': ok(p) })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    expect(await within(panel).findByText('Only a booked transaction can be marked.', {}, T)).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Mark as own transfer' })).toBeNull()
+  })
+})
+
+describe('category in the panel', () => {
+  it('a category set in the Organise sheet reads the list (its Category column, filter and counts) and the transaction again', async () => {
+    const user = userEvent.setup()
+    const soft = { id: '01JD3Y4C8V9M2Q7W5R6T0XZC01', kind: 'category', name: 'Software', parent_id: null, archived: false, archived_at: null, version: 1, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }
+    start('/transactions/t1', {
+      'GET /api/v1/transactions': txRoute([tx('t1')]),
+      'GET /api/v1/transactions/counts': ok({ total: 1, pending: 0, suggested: 0, unmatched: 1, matches_redacted: false, own_transfer: 0, possible_own_transfer: 0 }),
+      'GET /api/v1/transactions/t1': ok(tx('t1')),
+      'GET /api/v1/transactions/t1/transfer-mark': fail(404, 'not_found', 'no mark'),
+      'GET /api/v1/categories': ok({ items: [soft], next_cursor: null }),
+      'GET /api/v1/labels': ok({ items: [], next_cursor: null }),
+      'PUT /api/v1/organisation/transaction/t1/category': ok({ object_type: 'transaction', object_id: 't1', category: { category: soft, origin: 'user', source: null, by: { kind: 'user', user_id: 'u', via: 'session' }, at: '2026-11-21T10:00:00Z', inherited: false }, labels: [], removed_labels: [], buckets: [] }),
+    })
+    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    await user.click(await within(panel).findByRole('button', { name: /Change the category of/ }, T))
+    const sheet = await screen.findByRole('dialog', { name: 'Organise' }, T)
+    await user.selectOptions(await within(sheet).findByLabelText(/Category for/, {}, T), soft.id)
+    const lists = list().length
+    const counts = calls.filter((c) => c.path === '/api/v1/transactions/counts').length
+    const reads = calls.filter((c) => c.path === '/api/v1/transactions/t1').length
+    await user.click(within(sheet).getByRole('button', { name: 'Set category' }))
+    await waitFor(() => expect(list().length).toBeGreaterThan(lists))
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/transactions/counts').length).toBeGreaterThan(counts))
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/transactions/t1').length).toBeGreaterThan(reads))
+  })
+})
+
+describe('payment match in the panel', () => {
+  it('names the commitment and its due date, says a hint is never proof, and confirms with the match version', async () => {
+    const user = userEvent.setup()
+    const t2 = three()[1]!
+    const pm = { id: 'm2', occurrence_id: 'o2', transaction_id: 't2', amount: { amount: '3.20', currency: 'EUR' }, origin: 'auto_rule', state: 'suggested', counts_as_evidence: false, needs_review: false, bank_text_redacted: false, created_by: { kind: 'system', user_id: null }, decided_by: null, decided_at: null, reason: 'automatic match not confirmed: pending; description similarity 80/100 (a hint only)', transaction: null, history: [], version: 2, created_at: 'x', updated_at: 'x' }
+    start('/transactions/t2', {
+      'GET /api/v1/transactions': txRoute(three()),
+      'GET /api/v1/transactions/t2': ok(t2),
+      'GET /api/v1/payment-matches/m2': ok(pm),
+      'GET /api/v1/occurrences/o2': ok({ id: 'o2', commitment_id: 'c1', month: '2026-11', due_date: '2026-11-12', amount: { amount: '3.20', currency: 'EUR' }, version: 1, cancelled_at: null }),
+      'GET /api/v1/commitments/c1': ok({ id: 'c1', name: 'Coffee club' }),
+      'POST /api/v1/payment-matches/m2/confirm': ok({ ...pm, state: 'confirmed', version: 3 }),
+    })
+    const block = await screen.findByTestId('match-block', {}, T)
+    await waitFor(() => expect(block).toHaveTextContent('Coffee club'))
+    expect(block).toHaveTextContent('due 2026-11-12')
+    expect(block).toHaveTextContent(/3\.20\sEUR/)
+    expect(block).toHaveTextContent('hint, never proof')
+    expect(block).toHaveTextContent('80% similar')
+    await user.click(within(block).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/confirm') && c.headers['If-Match'] === '"2"')).toBe(true))
+    expect(await screen.findByText('Payment confirmed for Coffee club', {}, T)).toBeInTheDocument()
+  })
+})
+
+describe('phone', () => {
+  const phone = () =>
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, onchange: null, dispatchEvent: () => false }))
+
+  it('shows a feed by day; a row is a link to the transaction page', async () => {
+    phone()
+    start('/transactions', { 'GET /api/v1/transactions': txRoute(three()) })
+    const feed = await screen.findByTestId('tx-feed', {}, T)
+    expect(within(feed).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['18 NOV 2026', '17 NOV 2026'])
+    expect(screen.queryByRole('table')).toBeNull()
+    const link = within(feed).getByRole('link', { name: /Cafe/ })
+    expect(link).toHaveAttribute('href', '/transactions/t2')
+    expect(link).toHaveTextContent('Pending')
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
+  })
+
+  it('opens /transactions/:id as a page with the panel content, an h1 and the way back', async () => {
+    phone()
+    start('/transactions/t1?direction=out', { 'GET /api/v1/transactions/t1': ok(tx('t1')) })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Landlord Ltd' }, T)).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: /^Transactions$/ }).some((a) => a.getAttribute('href') === '/transactions?direction=out')).toBe(true)
+    expect(screen.getByRole('region', { name: 'What the bank reported' })).toBeInTheDocument()
+    expect(list()).toHaveLength(0)
+  })
+})
+
+describe('navigation', () => {
+  it('makes Transactions the current rail item on /transactions/:id', async () => {
+    start('/transactions/t1', { 'GET /api/v1/transactions': txRoute([tx('t1')]), 'GET /api/v1/transactions/t1': ok(tx('t1')) }, ALL_GRANTS)
+    const rail = await findRail()
+    expect(await within(rail).findByRole('link', { name: 'Transactions' }, T)).toHaveAttribute('aria-current', 'page')
+  })
+})

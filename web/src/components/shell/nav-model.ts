@@ -82,6 +82,7 @@ export const AREAS: Area[] = [
     active: /^\/(admin\/settings(\/.*)?|settings\/decisions|admin\/bank-applications|rates|admin\/users|admin\/roles|admin\/tokens)$/,
     pages: [
       { to: '/admin/settings', label: 'Runtime settings', visible: (g) => holds(g, 'settings:read') || holds(g, 'integrations:read') },
+      { to: '/admin/settings/purposes', label: 'Purposes', visible: can('connections:read') },
       { to: '/admin/bank-applications', label: 'Bank applications', visible: can('connections:read') },
       { to: '/rates', label: 'Exchange rates', visible: can('rates:read') },
       { to: '/admin/users', label: 'Users', visible: can('users:read') },
@@ -162,6 +163,7 @@ const TITLES: [RegExp, string][] = [
   [/^\/admin\/rules\/[^/]+$/, 'Matching rule'],
   [/^\/admin\/settings$/, 'Settings'],
   [/^\/admin\/settings\/deployment$/, 'Deployment settings'],
+  [/^\/admin\/settings\/purposes$/, 'Account purposes'],
   [/^\/admin\/settings\/[^/]+$/, 'Settings group'],
   [/^\/settings\/decisions$/, 'Decision settings'],
   [/^\/admin\/bank-applications$/, 'Bank applications'],

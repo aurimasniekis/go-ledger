@@ -7,6 +7,7 @@ import { CompareBars } from '@/components/charts'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { cn } from '@/lib/utils'
+import { isZeroAmount } from '@/features/month/month'
 import type { CashFlow } from '@/features/cash-flow/types'
 import { flowTileProps, incompleteNote, type FlowLine, type FlowTileProps } from './home-model'
 
@@ -62,20 +63,36 @@ function Incomplete({ text, testId, className }: { text: string | null; testId: 
 }
 
 /**
- * The weekly bars of one currency (spec W3/W4, ADR-0094): the period's weeks against compare_to's, from the server's
- * weeks only. The bars are geometry (Number of the server's strings, for drawing only) and hidden from screen readers;
- * the same weeks are an sr-only table with every amount as the server sent it. Nothing is drawn without weeks.
+ * The weekly bars of one currency (spec W3/W4, ADR-0094, ADR-0092 points 12 to 19): the period's weeks against
+ * compare_to's, from the server's weeks only. The bars are geometry (Number of the server's strings, for drawing only)
+ * and hidden from screen readers; each has a read-out with its days and the server's amount on hover and focus, and the
+ * same weeks are an sr-only table with every amount as the server sent it. Nothing is drawn without weeks, nor for a
+ * currency with nothing in any week.
  */
 function WeeklyBars({ kind, line, labels, periodLabel, compareLabel, size, className }: { kind: 'in' | 'out'; line: FlowLine; labels: [string, string]; periodLabel: string; compareLabel: string; size?: 'md' | 'sm'; className?: string }) {
   if (line.weeks.length === 0 && line.previousWeeks.length === 0) return null
-  const geometry = (ws: FlowLine['weeks']) => ws.map((w) => Number(w.amount.amount))
+  // Each bar: Number of the server's string for its height only, the week's days for its width, and a read-out with the
+  // server's amount and the week's dates as text.
+  const bars = (ws: FlowLine['weeks']) =>
+    ws.map((w) => ({
+      value: Number(w.amount.amount),
+      days: w.days,
+      offset: w.offset,
+      readout: (
+        <>
+          {w.label}: <Money amount={w.amount.amount} currency={w.amount.currency} size="inline" className="font-medium" />
+        </>
+      ),
+    }))
+  // A currency with nothing in either span draws no bars: its row already says "0.00 GBP" for both (the table stays).
+  const nothing = [...line.weeks, ...line.previousWeeks].every((w) => isZeroAmount(w.amount.amount))
   const groups = [
     { name: periodLabel, weeks: line.weeks },
     { name: compareLabel, weeks: line.previousWeeks },
   ]
   return (
-    <div className={className} data-testid={'flow-' + kind + '-weeks-' + line.currency}>
-      <CompareBars weeks={[geometry(line.weeks), geometry(line.previousWeeks)]} size={size} labels={labels} />
+    <div className="w-full" data-testid={'flow-' + kind + '-weeks-' + line.currency}>
+      {!nothing && <CompareBars weeks={[bars(line.weeks), bars(line.previousWeeks)]} size={size} labels={labels} name={TITLE[kind] + ' by week, ' + line.currency + ', bars'} className={className} />}
       {/* sr-only on the wrapper: a table ignores the 1 px width and would widen the page at 320 px. */}
       <div className="sr-only">
         <table>
@@ -141,7 +158,7 @@ export function FlowTileView({ kind, caption, compareLabel, compareWords, compar
       footer={
         <div className="space-y-1">
           {others.length > 0 && (
-            <ul className="space-y-1" data-testid={'flow-' + kind + '-others'}>
+            <ul className="space-y-2" data-testid={'flow-' + kind + '-others'}>
               {others.map((l) => (
                 <li key={l.currency} className="flex flex-wrap items-baseline justify-between gap-x-2">
                   <Money amount={l.amount.amount} currency={l.amount.currency} size="row" className="text-foreground" />
@@ -150,7 +167,7 @@ export function FlowTileView({ kind, caption, compareLabel, compareWords, compar
                     <span className="whitespace-nowrap">{compareSpan}:</span> <Money amount={l.previous.amount} currency={l.previous.currency} size="inline" />
                   </span>
                   <Incomplete text={incompleteNote(l, compareFrom, incompleteNote(lead!, compareFrom) !== null)} testId={'flow-' + kind + '-incomplete-' + l.currency} className="mt-0 w-full" />
-                  {weekly(l, 'w-full', 'sm')}
+                  {weekly(l, 'mt-1', 'sm')}
                 </li>
               ))}
             </ul>

@@ -79,22 +79,23 @@ async function waitFor(url) {
 
 // Each screen names something only loaded data shows, so a skeleton or an error screen is never captured.
 // main: the locator that must be visible; wait: 'networkidle' lets the queries settle first.
-// The frame of the month crops starts at the Occurrences heading where the page is long enough to scroll there (the next month: paid, upcoming and carried-in overdue rows in view). The previous month is too short, so its frame shows the bottom of the totals card above the rows.
-const monthFrame = (p) => p.getByRole('heading', { name: 'Occurrences' })
+// The frame of the month crops starts at the status filter pills where the page is long enough to scroll there (the next month: the pills, then the overdue, upcoming and paid rows in view). The previous month is too short, so its frame shows the bottom of the page.
+const monthFrame = (p) => p.getByTestId('status-filters')
 const screens = [
   { name: 'sign-in', path: '/sign-in', signedOut: true, ready: (p) => p.getByRole('button', { name: 'Sign in' }) },
   // The month and the outlook look at the next month: its occurrences are upcoming whatever day the script runs, and one is paid (see seed()).
   // clipTo: the capture ends above this element (a clean boundary for the phone image).
-  // frame: the landscape crop scrolls this element to 16 px below the top of the 1440x900 frame (the Occurrences heading, so the occurrence rows are in view). A page too short to scroll that far is scrolled to its end, so the crop shows its last 900 px; a page no taller than the frame is not scrolled and shows its top.
+  // frame: the landscape crop scrolls this element to 16 px below the top of the 1440x900 frame (the status pills, so the occurrence rows are in view). A page too short to scroll that far is scrolled to its end, so the crop shows its last 900 px; a page no taller than the frame is not scrolled and shows its top.
   // mobileFrom/mobileThrough: the phone image runs from the top of one element to the bottom of another, rows included.
-  { name: 'month', path: '/month?month=' + d.nextMonth, ready: (p) => p.getByRole('main').getByText('Streaming service').first(), frame: monthFrame, mobileFrom: monthFrame, mobileThrough: (p) => p.getByTestId('carried-in').getByRole('listitem').first() },
+  { name: 'month', path: '/month?month=' + d.nextMonth, ready: (p) => p.getByRole('main').getByText('Streaming service').first(), frame: monthFrame, mobileFrom: (p) => p.getByTestId('occurrence-row').first(), mobileThrough: (p) => p.getByTestId('occurrence-row').last() },
   { name: 'month-past', path: '/month?month=' + d.prevMonth, ready: (p) => p.getByRole('main').getByText('Rent').first(), frame: monthFrame },
   { name: 'outlook', path: '/outlook?through=' + d.nextMonth, ready: (p) => p.getByRole('main').getByTestId(/^account-/).first() },
   { name: 'matches', path: '/matches', ready: (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first() },
   { name: 'commitments', path: '/commitments', ready: (p) => p.getByRole('main').getByText('Rent').first() },
   { name: 'commitment-new', path: '/commitments/new', ready: (p) => p.getByLabel('Name', { exact: true }) },
-  { name: 'accounts', path: '/accounts', ready: (p) => p.getByRole('main').getByRole('article').first() },
-  { name: 'transactions', path: '/transactions', ready: (p) => p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1) },
+  { name: 'accounts', path: '/accounts', ready: (p) => p.getByRole('main').getByTestId('account-row').first() },
+  // open: the transactions crop selects the newest row, so the DetailPanel beside the list is in the picture (ADR-0098).
+  { name: 'transactions', path: '/transactions', ready: (p) => p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1), open: async (p) => { await p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1).click(); await expect(p.getByTestId('transaction-panel')).toBeVisible(); await p.waitForLoadState('networkidle') } },
   { name: 'connections', path: '/connections', ready: (p) => p.getByRole('article', { name: 'Example Bank' }) },
   { name: 'merchants', path: '/merchants', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'organisation', path: '/organisation', ready: (p) => p.getByRole('main').getByRole('heading').first() },
@@ -195,7 +196,10 @@ async function optimise(png, file) {
 
 // Chromium's --single-process mode (PLAYWRIGHT_SINGLE_PROCESS=1, which the shared build host sets, see web/e2e/fixtures.ts)
 // dies when its first browser context closes, so every context gets a browser of its own.
-const launch = () => chromium.launch({ args: process.env.PLAYWRIGHT_SINGLE_PROCESS === '1' ? ['--single-process'] : [] })
+// SM_CHROMIUM_ARGS (space-separated) adds flags for environments where Chromium's sandbox is unavailable; unset adds none.
+const launch = () => chromium.launch({
+  args: [...(process.env.PLAYWRIGHT_SINGLE_PROCESS === '1' ? ['--single-process'] : []), ...(process.env.SM_CHROMIUM_ARGS ?? '').split(' ').filter(Boolean)],
+})
 
 // viewportOnly: one viewport-sized frame from the top of the page (the landscape 16:10 crops), not the clipped full page.
 async function capture(theme, viewport, suffix, list, viewportOnly = false) {
@@ -222,6 +226,7 @@ async function capture(theme, viewport, suffix, list, viewportOnly = false) {
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     await page.waitForLoadState('networkidle')
     await expect(s.ready(page), s.name + ' holds its data').toBeVisible()
+    if (s.open) await s.open(page)
     await page.evaluate(() => document.fonts.ready)
     // Audit what is about to be published: a screenshot of a screen with an accessibility violation is not captured silently.
     const audit = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()
@@ -234,6 +239,9 @@ async function capture(theme, viewport, suffix, list, viewportOnly = false) {
       const through = await s.mobileThrough(page).boundingBox()
       top = Math.max(0, Math.round(from.y - 16))
       bottom = through.y + through.height
+      // The fixed tab bar stays at the first viewport's bottom in a full-page capture: hide it, or it lands over rows of the
+      // clipped region. The phone image shows the rows only.
+      await page.addStyleTag({ content: 'nav[aria-label="Main"].fixed { visibility: hidden !important; }' })
     }
     const height = Math.round(Math.min(Math.max(bottom + 24, 320), 2400)) - top
     if (viewportOnly && s.frame) {

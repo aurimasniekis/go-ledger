@@ -1,19 +1,35 @@
 import { QueryClient } from '@tanstack/react-query'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
-import { ALL_GRANTS, installApi, renderApp, signedIn, type Reply, type Req } from '@/test/fake-api'
+import { waitClickable } from '@/test/clickable'
+import { makeQueryClient } from '@/lib/query'
+import { installApi, renderApp, session, signedIn, type Reply, type Req } from '@/test/fake-api'
+import { manualPaymentsKey } from './api'
+import { bankPaidCount } from './month-model'
 import { item, payment, summary } from './fixtures'
+import type { MonthSummary } from './types'
 
-type Call = Req
-let calls: Call[]
-let responder: (c: Call) => Reply | Promise<Reply>
+// jsdom has no pointer capture; Radix Toast and DropdownMenu call it on pointer events (as in home-page.test).
+beforeAll(() => {
+  const p = Element.prototype as unknown as Record<string, unknown>
+  p.hasPointerCapture ??= () => false
+  p.setPointerCapture ??= () => {}
+  p.releasePointerCapture ??= () => {}
+  p.scrollIntoView ??= () => {}
+})
+
+
+let calls: Req[]
+let responder: (c: Req) => Reply | Promise<Reply>
 
 const json = (status: number, body: unknown): Reply => ({ status, json: body })
 const noContent = (): Reply => ({ status: 204 })
 const MONTH = '/api/v1/occurrences/summary'
 const PAY = '/api/v1/occurrences/a/manual-payments'
+const OVERRIDE = '/api/v1/occurrences/a/status-override'
+const saved = (version = 3, amount = '10.00') => json(201, { id: 'p1', occurrence_id: 'a', amount: { amount, currency: 'EUR' }, paid_on: '2026-11-21', version })
 
 beforeEach(() => {
   calls = installApi({
@@ -21,6 +37,8 @@ beforeEach(() => {
     ['GET ' + MONTH]: (r) => responder(r),
     ['POST ' + PAY]: (r) => responder(r),
     ['DELETE ' + PAY + '/p1']: (r) => responder(r),
+    ['PUT ' + OVERRIDE]: (r) => responder(r),
+    ['DELETE ' + OVERRIDE]: (r) => responder(r),
   })
 })
 afterEach(() => {
@@ -28,45 +46,36 @@ afterEach(() => {
   setCsrfToken(null)
 })
 
-const open = () => renderApp('/month?month=2026-11')
+const open = (client?: QueryClient) => renderApp('/month?month=2026-11', client)
+const sheet = (name = 'Record a payment') => screen.findByRole('dialog', { name })
+const toast = (text: string | RegExp) => screen.findAllByText(text).then((all) => all[0]!)
+// Undo in a Toast: wait until the button is clickable (no Sheet, menu or Toast viewport lock above it), then click.
+const clickUndo = async () => {
+  const undo = await screen.findByRole('button', { name: 'Undo' })
+  await waitClickable(undo)
+  await userEvent.click(undo)
+}
 
 describe('Month page', () => {
-  it('points an unpaid row with a waiting bank suggestion to the matches screen, and no other row', async () => {
-    responder = () => json(200, summary([item('a'), item('b')]))
-    calls = installApi({
-      ...signedIn(),
-      ['GET ' + MONTH]: (r) => responder(r),
-      'GET /api/v1/payment-matches': (r) => ({ json: { items: r.query.get('state') === 'suggested' ? [{ id: 'm1', occurrence_id: 'a' }] : [], next_cursor: null } }),
-    })
-    open()
-    const note = await screen.findByTestId('suggestion-waiting')
-    expect(note).toHaveTextContent('A bank suggestion is waiting for this occurrence')
-    expect(within(note).getByRole('link', { name: /Review it before recording a payment by hand/ })).toHaveAttribute('href', '/matches')
-    expect(screen.getAllByTestId('suggestion-waiting')).toHaveLength(1)
-    expect(note.closest('li')).toHaveTextContent('Rent a')
-  })
-
-  it('reads every page of the waiting suggestions, so a suggestion on a later page still gets its pointer', async () => {
-    responder = () => json(200, summary([item('a'), item('b')]))
-    calls = installApi({
-      ...signedIn(),
-      ['GET ' + MONTH]: (r) => responder(r),
-      'GET /api/v1/payment-matches': (r) => ({
-        json: r.query.get('state') !== 'suggested' ? { items: [], next_cursor: null }
-          : r.query.get('cursor') ? { items: [{ id: 'm2', occurrence_id: 'b' }], next_cursor: null }
-          : { items: [{ id: 'm1', occurrence_id: 'a' }], next_cursor: 'c2' },
-      }),
-    })
-    open()
-    await waitFor(() => expect(screen.getAllByTestId('suggestion-waiting')).toHaveLength(2))
-  })
-
-  it('loads the month from the summary endpoint and shows rows', async () => {
+  it('loads the month from the summary endpoint, with the month as h1 and its description', async () => {
     responder = () => json(200, summary([item('a')]))
     open()
     expect(await screen.findByText('Rent a')).toBeInTheDocument()
     expect(calls.find((c) => c.path === MONTH)!.query.get('month')).toBe('2026-11')
     expect(screen.getByRole('heading', { level: 1, name: 'November 2026' })).toBeInTheDocument()
+    expect(screen.getByText(/Statuses as of/)).toHaveTextContent('Statuses as of 2026-11-21')
+    expect(screen.getByTestId('month-bank-line')).toHaveTextContent('no bank connected')
+  })
+
+  it('names the neighbouring months on the arrows, and offers Today only away from the current month', async () => {
+    responder = (r) => json(200, summary([item('a')], { month: r.query.get('month') ?? '2026-11' }))
+    renderApp('/month?month=2026-10')
+    expect(await screen.findByRole('button', { name: 'Previous month, September 2026' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next month, November 2026' })).toBeInTheDocument()
+    // The signed-in fixture's reporting day is 2026-11-30.
+    await userEvent.click(await screen.findByRole('button', { name: 'Today, November 2026' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'November 2026' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Today/ })).toBeNull()
   })
 
   it('shows the failed state when the server errors, and recovers on retry', async () => {
@@ -78,243 +87,161 @@ describe('Month page', () => {
     expect(await screen.findByText('Rent a')).toBeInTheDocument()
   })
 
-  it('records a payment: Not saved yet while pending, saved only after the server answers, with undo', async () => {
+  it('a request that never reaches the server shows the offline state, not a failure', async () => {
+    responder = () => {
+      throw new TypeError('Failed to fetch')
+    }
+    open(new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+    expect(await screen.findByText(/No month has loaded yet/)).toBeInTheDocument()
+    expect(screen.queryByText('Could not load this month')).toBeNull()
+  })
+
+  it('records a payment in the Sheet: Not saved yet while pending, saved only after the server answers, then Undo from the Toast', async () => {
     let release: (r: Reply) => void = () => {}
     const posted = new Promise<Reply>((res) => (release = res))
-    let saved = false
+    let paid = false
     responder = (c) => {
       if (c.method === 'POST') return posted
-      if (c.method === 'DELETE') { saved = false; return noContent() }
-      return json(200, saved ? summary([item('a', { payment: payment({ status: 'paid' }) })]) : summary([item('a')]))
+      if (c.method === 'DELETE') {
+        paid = false
+        return noContent()
+      }
+      return json(200, paid ? summary([item('a', { payment: payment({ status: 'paid' }) })]) : summary([item('a')]))
     }
-    open()
+    const client = makeQueryClient()
+    open(client)
     await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
-    const form = await screen.findByRole('form', { name: 'Record a payment' })
+    const dialog = await sheet()
+    const form = within(dialog).getByRole('form', { name: 'Record a payment' })
     expect(within(form).getByLabelText(/Amount paid/)).toHaveValue('10.00') // the server's outstanding amount, not computed here
     expect(within(form).getByLabelText('Paid on (YYYY-MM-DD)')).toHaveValue('2026-11-21')
     await userEvent.click(within(form).getByRole('button', { name: 'Save payment' }))
-
     expect(await within(form).findByText('Not saved yet')).toBeInTheDocument()
-    expect(screen.queryByText(/paid on/)).toBeNull()
     const post = calls.find((c) => c.method === 'POST')!
-    expect(post.path).toBe('/api/v1/occurrences/a/manual-payments')
+    expect(post.path).toBe(PAY)
     expect(post.headers['X-CSRF-Token']).toBe('csrf-abc')
     expect(post.body).toEqual({ amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-21' })
 
-    saved = true
-    release(json(201, { id: 'p1', occurrence_id: 'a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-21', version: 3 }))
-    expect(await screen.findByText(/paid on/)).toHaveTextContent(/10\.00\sEUR10\.00 Euro paid on 2026-11-21 for Rent a/)
-    await waitFor(() => expect(screen.getAllByText('Paid').length).toBeGreaterThan(0))
+    paid = true
+    release(saved(3, '12.50')) // the server's answer, not the 10.00 typed in the form
+    const root = (await toast('Payment recorded for Rent a')).closest('li')!
+    // The Toast shows the amount the server saved (the POST answer), exact and with its currency.
+    expect(root.querySelector('[data-amount="visual"]')).toHaveTextContent('12.50' + '\u202f' + 'EUR', { normalizeWhitespace: false })
+    expect(within(root).getByText('12.50 Euro')).toHaveClass('sr-only')
+    expect(root).not.toHaveTextContent('10.00')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record a payment' })).toBeNull())
+    await waitFor(() => expect(screen.getByTestId('occurrence-row')).toHaveAttribute('data-group', 'paid'))
 
-    await userEvent.click(screen.getByRole('button', { name: 'Undo this payment' }))
-    expect(await screen.findByText(/Payment removed/)).toBeInTheDocument()
-    const del = calls.find((c) => c.method === 'DELETE')!
-    expect(del.path).toBe('/api/v1/occurrences/a/manual-payments/p1')
+    await clickUndo()
+    const del = await waitFor(() => calls.find((c) => c.method === 'DELETE')!)
+    expect(del.path).toBe(PAY + '/p1')
     expect(del.headers['If-Match']).toBe('"3"')
-    await waitFor(() => expect(screen.queryByText('Paid', { selector: '[data-status] *' })).toBeNull())
+    await waitFor(() => expect(screen.getByTestId('occurrence-row')).toHaveAttribute('data-group', 'upcoming'))
+    // A match card reads the occurrence's record list to say what counts again (X5k): Undo marks it stale too.
+    expect(client.getQueryState(manualPaymentsKey('a'))?.isInvalidated ?? true).toBe(true)
   })
 
   it('a failed save says it was not saved, keeps the typed values and changes no status', async () => {
     responder = (c) => (c.method === 'POST' ? json(422, { code: 'validation_failed', message: 'amount must be a decimal', field: 'amount', request_id: 'r' }) : json(200, summary([item('a')])))
     open()
     await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
-    const form = await screen.findByRole('form', { name: 'Record a payment' })
+    const form = within(await sheet()).getByRole('form', { name: 'Record a payment' })
     const amount = within(form).getByLabelText(/Amount paid/)
     await userEvent.clear(amount)
     await userEvent.type(amount, 'abc')
     await userEvent.click(within(form).getByRole('button', { name: 'Save payment' }))
     const alert = await within(form).findByRole('alert')
     expect(alert).toHaveTextContent('Payment not saved')
-    expect(alert).toHaveTextContent('Nothing was recorded')
     expect(amount).toHaveValue('abc')
-    expect(amount).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.queryByText(/paid on/)).toBeNull()
-    expect(screen.queryByText('Paid', { selector: '[data-status] *' })).toBeNull()
+    expect(screen.queryByText(/Payment recorded for/)).toBeNull()
   })
 
-  it('a request that never reaches the server shows the offline state, not a failure', async () => {
-    responder = () => {
-      throw new TypeError('Failed to fetch')
-    }
-    // No retries: a transport failure is retried by default, which would outlast the assertion below.
-    renderApp('/month?month=2026-11', new QueryClient({ defaultOptions: { queries: { retry: false } } }))
-    expect(await screen.findByText(/No month has loaded yet/)).toBeInTheDocument()
-    expect(screen.queryByText('Could not load this month')).toBeNull()
-  })
-
-  it('announces a failed payment once: in the form alert, not also in the live region', async () => {
-    responder = (c) => (c.method === 'POST' ? json(422, { code: 'validation_failed', message: 'amount must be a decimal', field: 'amount', request_id: 'r' }) : json(200, summary([item('a')])))
-    open()
-    await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
-    const form = await screen.findByRole('form', { name: 'Record a payment' })
-    await userEvent.click(within(form).getByRole('button', { name: 'Save payment' }))
-    await within(form).findByRole('alert')
-    await new Promise((r) => setTimeout(r, 100)) // the announcer writes its text 50 ms after a message
-    expect(document.querySelector('[data-announcer="assertive"]')!.textContent).toBe('')
-    expect(document.querySelector('[data-announcer="polite"]')!.textContent).toBe('')
-  })
-
-  it('a failed undo says the payment is still recorded', async () => {
+  it('a failed undo says the payment still stands, in the Toast', async () => {
     responder = (c) => {
-      if (c.method === 'POST') return json(201, { id: 'p1', occurrence_id: 'a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-21', version: 1 })
+      if (c.method === 'POST') return saved(1)
       if (c.method === 'DELETE') return json(409, { code: 'version_conflict', message: 'the payment changed', request_id: 'r' })
       return json(200, summary([item('a')]))
     }
     open()
     await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Save payment' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo this payment' }))
-    expect(await screen.findByText(/The payment is still recorded/)).toBeInTheDocument()
+    await userEvent.click(within(await sheet()).getByRole('button', { name: 'Save payment' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Record a payment' })).toBeNull())
+    await clickUndo()
+    expect(await toast(/Could not undo/)).toBeInTheDocument()
   })
 
-  it('opens the payment form under the row that opened it, naming that occurrence', async () => {
+  it('opens the Sheet from a row for that occurrence, and returns focus to the row button when it closes', async () => {
     responder = () => json(200, summary([item('a'), item('b')]))
     open()
-    await userEvent.click(await screen.findByRole('button', { name: /^Record payment for Rent b/ }))
-    const form = await screen.findByRole('form', { name: 'Record a payment' })
-    const row = screen.getByText('Rent b', { selector: 'p' }).closest('li')!
-    expect(row).toContainElement(form)
-    expect(within(form).getByTestId('panel-occurrence')).toHaveTextContent('Rent b')
-    expect(within(form).getByTestId('panel-occurrence')).toHaveTextContent('Upcoming')
-    await waitFor(() => expect(within(form).getByRole('heading', { name: 'Record a payment' })).toHaveFocus())
-  })
-
-  it('says why the primary action is disabled in an empty month', async () => {
-    responder = () => json(200, summary([]))
-    open()
-    expect(await screen.findByRole('button', { name: 'Record a payment' })).toBeDisabled()
-    expect(await screen.findByText(/nothing to record/)).toBeInTheDocument()
-  })
-
-  it('the primary action is disabled when every occurrence is paid', async () => {
-    responder = () => json(200, summary([item('a', { payment: payment({ status: 'paid' }) })]))
-    open()
-    expect(await screen.findByRole('button', { name: 'Record a payment' })).toBeDisabled()
-  })
-
-  it('moves focus to the undo notice after a save, then back to the opener after Dismiss', async () => {
-    responder = (c) =>
-      c.method === 'POST' ? json(201, { id: 'p1', occurrence_id: 'a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-21', version: 1 })
-      : c.method === 'DELETE' ? noContent() : json(200, summary([item('a')]))
-    open()
-    const opener = await screen.findByRole('button', { name: /^Record payment for Rent a/ })
+    const opener = await screen.findByRole('button', { name: /^Record payment for Rent b/ })
     await userEvent.click(opener)
-    await userEvent.click(await screen.findByRole('button', { name: 'Save payment' }))
-    const notice = await screen.findByText(/paid on/)
-    await waitFor(() => expect(notice.closest('[role="status"]')).toHaveFocus())
-    await userEvent.click(screen.getByRole('button', { name: 'Undo this payment' }))
-    await screen.findByText(/Payment removed/)
-    await waitFor(() => expect(screen.getByText(/Payment removed/).closest('[role="status"]')).toHaveFocus())
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Record payment for Rent a/ })).toHaveFocus())
+    const dialog = await sheet()
+    expect(within(dialog).getByTestId('panel-occurrence')).toHaveTextContent('Rent b')
+    expect(within(dialog).queryByLabelText('Occurrence')).toBeNull() // a row's form stays on that row
+    await waitFor(() => expect(within(dialog).getByLabelText(/Amount paid/)).toHaveFocus())
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(opener).toHaveFocus())
   })
 
-  it('returns focus to the opener when the form is cancelled', async () => {
+  it('returns focus to the row ⋯ button after a Sheet opened from its menu', async () => {
     responder = () => json(200, summary([item('a')]))
     open()
-    const opener = await screen.findByRole('button', { name: /^Record payment for Rent a/ })
-    await userEvent.click(opener)
-    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
-    expect(opener).toHaveFocus()
+    const menu = await screen.findByRole('button', { name: /^Actions for Rent a/ })
+    await userEvent.click(menu)
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Details' }))
+    const dialog = await sheet('Rent a')
+    expect(dialog).toHaveTextContent('Original due date 2026-11-25')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(menu).toHaveFocus())
   })
 
-  it('returns focus to the header button when the form opened from it is cancelled', async () => {
+  it('returns focus to the header button when the Sheet opened from it is cancelled', async () => {
     responder = () => json(200, summary([item('a')]))
     open()
     const header = await screen.findByRole('button', { name: 'Record a payment' })
     await userEvent.click(header)
-    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await userEvent.click(within(await sheet()).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(header).toHaveFocus())
   })
 
-  it('falls back to the heading, not the body, when paying the last unpaid occurrence leaves nothing to focus', async () => {
-    let paid = false
-    responder = (c) =>
-      c.method === 'POST'
-        ? ((paid = true), json(201, { id: 'p1', occurrence_id: 'a', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-21', version: 1 }))
-        : json(200, paid ? summary([item('a', { payment: payment({ status: 'paid' }) })]) : summary([item('a')]))
+  it('the Sheet opened from the header lets you choose the occurrence', async () => {
+    responder = () => json(200, summary([item('a'), item('b')]))
     open()
     await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Save payment' }))
-    await screen.findByText(/paid on/)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Record a payment' })).toBeDisabled())
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'November 2026' })).toHaveFocus())
+    const dialog = await sheet()
+    await userEvent.selectOptions(within(dialog).getByLabelText('Occurrence'), 'b')
+    expect(within(dialog).getByTestId('panel-occurrence')).toHaveTextContent('Rent b')
   })
 
-  it('does not switch occurrence when the selected one disappears: says so and cannot save', async () => {
+  it('the primary action is disabled in an empty month and when every occurrence is paid', async () => {
+    responder = () => json(200, summary([]))
+    const { unmount } = open()
+    expect(await screen.findByRole('button', { name: 'Record a payment' })).toBeDisabled()
+    unmount()
+    responder = () => json(200, summary([item('a', { payment: payment({ status: 'paid' }) })]))
+    open()
+    await screen.findByText('Rent a')
+    expect(screen.getByRole('button', { name: 'Record a payment' })).toBeDisabled()
+  })
+
+  it('does not switch occurrence when the one in the Sheet is paid elsewhere: says so and cannot save', async () => {
     let gone = false
     responder = () => json(200, summary(gone ? [item('b')] : [item('a'), item('b')]))
-    open()
+    const client = makeQueryClient()
+    open(client)
     await userEvent.click(await screen.findByRole('button', { name: /^Record payment for Rent a/ }))
-    const form = await screen.findByRole('form', { name: 'Record a payment' })
-    const amount = within(form).getByLabelText(/Amount paid/)
+    const dialog = await sheet()
+    const amount = within(dialog).getByLabelText(/Amount paid/)
     await userEvent.clear(amount)
     await userEvent.type(amount, '7.00')
     gone = true
-    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-    expect(await within(form).findByText(/is no longer unpaid/, { selector: 'p' })).toBeInTheDocument()
-    expect(within(form).getByRole('button', { name: 'Save payment' })).toBeDisabled()
-    expect(within(form).queryByLabelText('Occurrence')).toBeNull() // a form opened from a row stays on that row
+    await client.invalidateQueries({ queryKey: ['occurrences', 'summary'] })
+    expect(await within(dialog).findByText(/is no longer unpaid/, { selector: 'p' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Save payment' })).toBeDisabled()
     expect(amount).toHaveValue('7.00')
     expect(calls.some((c) => c.method === 'POST')).toBe(false)
   })
 
-  it('keeps an open form, with what was typed, and the Cancel way out when a refetch empties the month', async () => {
-    let empty = false
-    responder = () => json(200, summary(empty ? [] : [item('a')]))
-    open()
-    await userEvent.click(await screen.findByRole('button', { name: /^Record payment for Rent a/ }))
-    const form = await screen.findByRole('form', { name: 'Record a payment' })
-    const amount = within(form).getByLabelText(/Amount paid/)
-    await userEvent.clear(amount)
-    await userEvent.type(amount, '7.00')
-    empty = true
-    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-    expect(await screen.findByText(/no longer in this month's list/)).toBeInTheDocument()
-    expect(screen.getByRole('form', { name: 'Record a payment' })).toBe(form)
-    expect(amount).toHaveValue('7.00')
-    expect(within(form).getByRole('button', { name: 'Save payment' })).toBeDisabled()
-    await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByRole('form', { name: 'Record a payment' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Record a payment' })).toBeDisabled() // nothing left to record
-    expect(screen.getByText(/No commitments fall due/)).toBeInTheDocument()
-  })
-
-  it('the form opened from the header lets you choose the occurrence and stays put while you do', async () => {
-    responder = () => json(200, summary([item('a'), item('b')]))
-    open()
-    await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
-    const form = await screen.findByRole('form', { name: 'Record a payment' })
-    expect(form.closest('li')).toBeNull() // not under a row, so choosing cannot leave it under the wrong one
-    await userEvent.selectOptions(within(form).getByLabelText('Occurrence'), 'b')
-    expect(screen.getByRole('form', { name: 'Record a payment' })).toBe(form)
-    expect(within(form).getByTestId('panel-occurrence')).toHaveTextContent('Rent b')
-  })
-})
-
-describe('Month page: bank connections link', () => {
-  const withBank = () => {
-    const s = summary([item('a')])
-    return { ...s, freshness: { ...s.freshness, bank: { available: true, connections: 1, state: 'fresh', last_success_at: '2026-11-21T09:00:00Z', note: '' } } }
-  }
-  const openWith = (grants: string[]) => {
-    installApi({ ...signedIn(undefined, grants), ['GET ' + MONTH]: () => json(200, withBank()) })
-    open()
-  }
-  it('shows the link with connections:read', async () => {
-    openWith(ALL_GRANTS)
-    const line = await screen.findByTestId('month-bank-line')
-    expect(within(line).getByRole('link', { name: 'Bank connections' })).toHaveAttribute('href', '/connections')
-  })
-  it('hides the link without connections:read (a write grant implies it)', async () => {
-    openWith(ALL_GRANTS.filter((g) => !g.startsWith('connections:')))
-    const line = await screen.findByTestId('month-bank-line')
-    expect(within(line).queryByRole('link', { name: 'Bank connections' })).toBeNull()
-  })
-})
-
-describe('Month page: cancelled rows', () => {
   it('Record a payment skips a cancelled row and opens the first unpaid one', async () => {
     const cancelled = payment({ status: 'cancelled', derived_status: 'cancelled', timing: null, outstanding_amount: { amount: '0.00', currency: 'EUR' } })
     calls = installApi({
@@ -322,14 +249,165 @@ describe('Month page: cancelled rows', () => {
       ['GET ' + MONTH]: (r) => responder(r),
       ['POST /api/v1/occurrences/b/manual-payments']: (r) => responder(r),
     })
-    responder = (c) => (c.method === 'POST'
-      ? json(201, { id: 'p9', occurrence_id: 'b', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-21', version: 1 })
-      : json(200, summary([item('a', { payment: cancelled }), item('b')])))
+    responder = (c) => (c.method === 'POST' ? json(201, { id: 'p9', occurrence_id: 'b', amount: { amount: '10.00', currency: 'EUR' }, paid_on: '2026-11-21', version: 1 }) : json(200, summary([item('a', { payment: cancelled }), item('b')])))
+    open()
+    await screen.findByText('Rent a')
+    await userEvent.click(screen.getByRole('button', { name: 'Record a payment' }))
+    await userEvent.click(within(await sheet()).getByRole('button', { name: 'Save payment' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.path).toBe('/api/v1/occurrences/b/manual-payments'))
+  })
+})
+
+describe('Month page: suggestion pointers', () => {
+  it('points an unpaid row with a waiting bank suggestion to that occurrence on /matches, and no other row', async () => {
+    responder = () => json(200, summary([item('a'), item('b')]))
+    calls = installApi({
+      ...signedIn(),
+      ['GET ' + MONTH]: (r) => responder(r),
+      'GET /api/v1/payment-matches': (r) => ({ json: { items: r.query.get('state') === 'suggested' ? [{ id: 'm1', occurrence_id: 'a', transaction: { description: 'RENT NOV', amount: { amount: '-10.00', currency: 'EUR' } } }] : [], next_cursor: null } }),
+    })
+    open()
+    const pointer = await screen.findByTestId('suggestion-waiting')
+    expect(pointer).toHaveTextContent('A bank transaction may pay this: RENT NOV')
+    expect(pointer).toHaveAttribute('href', '/matches?occurrence=a')
+    expect(screen.getAllByTestId('suggestion-waiting')).toHaveLength(1)
+    expect(pointer.closest('li')).toHaveTextContent('Rent a')
+  })
+
+  it('reads every page of the waiting suggestions', async () => {
+    responder = () => json(200, summary([item('a'), item('b')]))
+    calls = installApi({
+      ...signedIn(),
+      ['GET ' + MONTH]: (r) => responder(r),
+      'GET /api/v1/payment-matches': (r) => ({
+        json: r.query.get('state') !== 'suggested' ? { items: [], next_cursor: null }
+          : r.query.get('cursor') ? { items: [{ id: 'm2', occurrence_id: 'b', transaction: null }], next_cursor: null }
+          : { items: [{ id: 'm1', occurrence_id: 'a', transaction: null }], next_cursor: 'c2' },
+      }),
+    })
+    open()
+    await waitFor(() => expect(screen.getAllByTestId('suggestion-waiting')).toHaveLength(2))
+  })
+})
+
+describe('Month page: the bank part of the description', () => {
+  const withBank = (state: string): MonthSummary => {
+    const s = summary([item('a', { payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) })])
+    return { ...s, freshness: { ...s.freshness, bank: { available: true, connections: 1, state: state as 'fresh', last_success_at: '2026-11-21T09:00:00Z', note: '' } } }
+  }
+  it('says current only for a fresh fetch, with the fetch age and the bank matches', async () => {
+    responder = () => json(200, withBank('fresh'))
+    open()
+    const line = await screen.findByTestId('month-bank-line')
+    expect(line).toHaveTextContent(/^bank data current, fetched/)
+    expect(screen.getByText('1 commitment paid by a bank match')).toBeInTheDocument()
+  })
+  it('never calls a failed fetch current', async () => {
+    responder = () => json(200, withBank('failed'))
+    open()
+    expect(await screen.findByTestId('month-bank-line')).toHaveTextContent(/^latest bank fetch failed/)
+  })
+  it('does not call unreadable connections "not connected"', async () => {
+    const s = summary([item('a')])
+    responder = () => json(200, { ...s, freshness: { ...s.freshness, bank: { available: false, connections: 0, state: 'unknown', last_success_at: null, note: '' } } })
+    open()
+    expect(await screen.findByTestId('month-bank-line')).toHaveTextContent('bank status unknown')
+  })
+})
+
+describe('Month page: status set by hand', () => {
+  const evidenced = () => summary([item('a', { version: 4, payment: payment({ status: 'partially_paid', manual_evidence_count: 1, evidence_count: 1, paid_amount: { amount: '5.00', currency: 'EUR' }, outstanding_amount: { amount: '5.00', currency: 'EUR' } }) })])
+
+  it('Mark paid… needs a reason, sends it with the version, and the Toast undoes it', async () => {
+    let marked = false
+    responder = (c) => {
+      if (c.method === 'PUT') {
+        marked = true
+        return json(200, { id: 'a', version: 5 })
+      }
+      if (c.method === 'DELETE') {
+        marked = false
+        return json(200, { id: 'a', version: 6 })
+      }
+      return json(200, marked ? summary([item('a', { version: 5, payment: payment({ status: 'paid', manual_evidence_count: 1, evidence_count: 1, override: { status: 'paid', reason: 'cash', set_at: '2026-11-21T10:00:00Z', applied: true } }) })]) : evidenced())
+    }
+    open()
+    await userEvent.click(await screen.findByRole('button', { name: /^Actions for Rent a/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark paid…' }))
+    const dialog = await sheet('Mark Rent a paid')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark paid' }))
+    expect(within(dialog).getByLabelText(/Reason/)).toHaveAttribute('aria-invalid', 'true')
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false)
+    await userEvent.type(within(dialog).getByLabelText(/Reason/), 'cash')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mark paid' }))
+    expect(await toast('Marked Rent a as paid')).toBeInTheDocument()
+    const put = calls.find((c) => c.method === 'PUT')!
+    expect(put.path).toBe(OVERRIDE)
+    expect(put.headers['If-Match']).toBe('"4"')
+    expect(put.body).toEqual({ status: 'paid', reason: 'cash' })
+    await waitFor(() => expect(document.querySelector('[data-provenance="override"]')).not.toBeNull())
+    await clickUndo()
+    await waitFor(() => expect(calls.find((c) => c.method === 'DELETE')?.headers['If-Match']).toBe('"5"'))
+    await waitFor(() => expect(document.querySelector('[data-provenance="override"]')).toBeNull())
+  })
+
+  it('Undo override sends the version and says what happened; its own Undo sets the override again', async () => {
+    const withOverride = summary([item('a', { version: 7, payment: payment({ status: 'paid', manual_evidence_count: 1, evidence_count: 1, override: { status: 'paid', reason: 'cash', set_at: '2026-11-21T10:00:00Z', applied: true } }) })])
+    responder = (c) => (c.method === 'DELETE' ? json(200, { id: 'a', version: 8 }) : c.method === 'PUT' ? json(200, { id: 'a', version: 9 }) : json(200, withOverride))
+    open()
+    await userEvent.click(await screen.findByRole('button', { name: /^Actions for Rent a/ }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Undo override' }))
+    expect(await toast('Override undone for Rent a')).toBeInTheDocument()
+    expect(calls.find((c) => c.method === 'DELETE')!.headers['If-Match']).toBe('"7"')
+    // The menu closed on the item's select; its modal layer clears the page's pointer-events only once it has unmounted.
+    await clickUndo()
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ status: 'paid', reason: 'cash' }))
+    expect(calls.find((c) => c.method === 'PUT')!.headers['If-Match']).toBe('"8"')
+  })
+})
+
+
+describe('Month page review round 2 (PR 293)', () => {
+  it('a read-only session (commitments:read and organisation:read only) gets no header Record a payment and no row actions that save', async () => {
+    calls = installApi({ ...signedIn(session(), ['commitments:read', 'organisation:read']), ['GET ' + MONTH]: () => json(200, summary([item('a'), item('b')])) })
     open()
     expect(await screen.findByText('Rent a')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Record a payment' }))
-    const form = await screen.findByRole('form', { name: 'Record a payment' })
-    await userEvent.click(within(form).getByRole('button', { name: 'Save payment' }))
-    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.path).toBe('/api/v1/occurrences/b/manual-payments'))
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/me')).toBe(true))
+    // Give /me time to land: the header must stay without the primary action.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByRole('button', { name: 'Record a payment' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Record payment for / })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Rent a/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Details' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Record payment' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Plan a later date' })).toBeNull()
+  })
+
+  it('counts only fully paid rows settled by bank evidence as "paid by a bank match"', () => {
+    const bank = { bank_evidence_count: 1, evidence_count: 1 }
+    expect(
+      bankPaidCount([
+        item('a', { payment: payment({ status: 'paid', ...bank }) }),
+        item('b', { payment: payment({ status: 'partially_paid', ...bank }) }),
+        item('c', { payment: payment({ status: 'upcoming', ...bank, unconverted_currencies: ['GBP'] }) }),
+        item('d', { payment: payment({ status: 'paid', ...bank, override: { status: 'paid', reason: 'x', set_at: '2026-11-20T10:00:00Z', applied: true } }) }),
+        item('e', { payment: payment({ status: 'paid', manual_evidence_count: 1, evidence_count: 1 }) }),
+      ]),
+    ).toBe(1)
+  })
+
+  it('the description does not call a partly paid bank-matched row paid by a bank match', async () => {
+    const s = summary([item('a', { payment: payment({ status: 'partially_paid', bank_evidence_count: 1, evidence_count: 1 }) })])
+    responder = () => json(200, { ...s, freshness: { ...s.freshness, bank: { available: true, connections: 1, state: 'fresh', last_success_at: '2026-11-21T09:00:00Z', note: '' } } })
+    open()
+    expect(await screen.findByText('no bank matches this month')).toBeInTheDocument()
+  })
+
+  it('keeps saving on with stale or failed bank data; only offline turns it off (C-UI-STALE-SAVE-1)', async () => {
+    const s = summary([item('a')])
+    responder = () => json(200, { ...s, freshness: { ...s.freshness, bank: { available: true, connections: 1, state: 'failed', last_success_at: '2026-11-01T09:00:00Z', note: '' } } })
+    open()
+    expect(await screen.findByRole('button', { name: 'Record a payment' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Record payment for Rent a/ })).toBeEnabled()
   })
 })

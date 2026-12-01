@@ -205,7 +205,42 @@ func evidenceTx(ctx context.Context, tx *sql.Tx, chunk []string, args []any, out
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	return withinToleranceTx(ctx, tx, chunk, args, out)
+	if err := withinToleranceTx(ctx, tx, chunk, args, out); err != nil {
+		return err
+	}
+	return bankFactsTx(ctx, tx, chunk, args, out)
+}
+
+// bankFactsTx attaches to each bank evidence the bank's own facts about its
+// transaction (ADR-0096): identifier, booking date and raw description, or,
+// once the transaction was purged (ADR-0082), the snapshot's booking date
+// and no bank text.
+func bankFactsTx(ctx context.Context, tx *sql.Tx, chunk []string, args []any, out map[string]payments.Facts) error {
+	rows, err := tx.QueryContext(ctx, "SELECT m.id, m.occurrence_id, m.transaction_id, CASE WHEN m.transaction_id IS NULL THEN m.evidence_booking_date ELSE t.booking_date END,"+
+		" t.raw_description FROM payment_matches m LEFT JOIN bank_transactions t ON t.id = m.transaction_id"+
+		" WHERE m.state = 'confirmed' AND m.occurrence_id IN ("+placeholders(len(chunk))+")", args...)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id, occ string
+		var txID, desc sql.NullString
+		var booking sql.Null[sqlvalue.Date]
+		if err := rows.Scan(&id, &occ, &txID, &booking, &desc); err != nil {
+			return err
+		}
+		f, ok := out[occ]
+		if !ok {
+			continue
+		}
+		for i := range f.Evidence {
+			if f.Evidence[i].Kind == payments.EvidenceBankTransaction && f.Evidence[i].ID == id {
+				f.Evidence[i].Bank = &payments.BankFacts{TransactionID: txID.String, BookingDate: booking.V.Date, Description: desc.String, DescriptionKnown: txID.Valid}
+			}
+		}
+	}
+	return rows.Err()
 }
 
 // withinToleranceTx attaches to each bank evidence the tolerance its match was

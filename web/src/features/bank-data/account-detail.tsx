@@ -1,90 +1,273 @@
-import { useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Button } from '@/components/ui/button'
-import { Amount, DateText, InstantText } from '@/components/formatted'
-import { EmptyState } from '@/components/state-panels'
-import { QueryState } from '@/components/query-state'
+import { useQuery } from '@tanstack/react-query'
+import { ChevronRight } from 'lucide-react'
+import { Section, cardLinkClass } from '@/components/card'
+import { FreshnessChip } from '@/components/chips'
+import { DateText, InstantText } from '@/components/formatted'
+import { Money } from '@/components/money'
 import { Mono } from '@/components/mono'
+import { PageHeader } from '@/components/page-header'
+import { RelativeTime, useNow } from '@/components/relative-time'
+import { FailedState } from '@/components/state-panels'
+import { Skeleton } from '@/components/skeleton'
+import { StatTile } from '@/components/stat-tile'
+import { apiFetch } from '@/lib/api'
+import { holds, useMe } from '@/lib/auth'
+import { SEP, formatInstantUtc } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import type { BankConnection } from '@/features/banking/types'
+import type { Page } from '@/lib/types'
+import { useConnections } from '@/features/banking/api'
 import { BALANCE_LABEL } from '@/features/banking/diagnosis'
-import { useBalanceHistory, useBankAccount } from './api'
-import { AccountCard, accountTitle, NOT_SPENDABLE } from './accounts-page'
-import { AfterTitle } from '@/components/shell/header-slots'
+import { worstFetch } from '@/features/home/home-model'
+import { useLoadAll } from '@/features/organisation/api'
+import { bankDataKey, useBankAccount } from './api'
+import { AccountName, ConsentDate, NOT_SPENDABLE } from './accounts-page'
+import { connectionWords, consentSoon, providerName, purposeOf } from './accounts-model'
+import { BalanceChart } from './balance-chart'
+import { freshnessNote } from './freshness'
+import { PurposeControl, PurposeSummary } from './purpose-control'
+import { PURPOSES, bankTypeLong, usePurposeSettings } from './purposes'
+import type { BankAccountEntry, BankTransaction } from './types'
 
-/** /accounts/$id: one account and its stored balance snapshots, newest first. History is append-only: a later figure never replaces an earlier one. */
-export function AccountDetailPage({ id }: { id: string }) {
-  const account = useBankAccount(id)
-  const history = useBalanceHistory(id)
-  // Load more keeps focus: the button stays focusable (aria-disabled) while loading, and focus moves to the count line once new rows are in.
-  const status = useRef<HTMLParagraphElement>(null)
-  const focusFrom = useRef<number | null>(null)
-  const loaded = history.data?.length ?? 0
-  useEffect(() => {
-    if (focusFrom.current === null || loaded <= focusFrom.current) return
-    focusFrom.current = null
-    status.current?.focus()
-  }, [loaded])
+/** The account's ten newest transactions, under the bank-data transactions prefix so a bank change refetches them. */
+function useAccountTransactions(id: string) {
+  return useQuery({
+    queryKey: [...bankDataKey, 'transactions', 'account', id, 10],
+    queryFn: async ({ signal }) =>
+      (await apiFetch<Page<BankTransaction>>(`/api/v1/transactions?${new URLSearchParams({ account_id: id, limit: '10' }).toString()}`, { signal })).items,
+  })
+}
+
+// The render's tile names (spec v2 6.2): "Booked balance" and "Available".
+const TILE_LABEL: Record<string, string> = { booked: 'Booked balance', available: 'Available', expected: 'Expected balance', other: 'Other balance' }
+
+/**
+ * Where the Bank data tile goes in the row: beside the balance tiles when the row has room for it, otherwise across a
+ * row of its own, so no grid cell is left empty (one booked balance: two tiles side by side, never a third blank one).
+ * A lone balance sits beside Bank data from sm (640 px) up; two or more balances sit side by side from 380 px (the 390
+ * render), so Booked and Available share a row on a phone. Below those breakpoints every tile stacks full width.
+ */
+function tileGrid(balances: number) {
+  const n = Math.max(1, balances)
+  if (n === 1) return { grid: 'sm:grid-cols-2', bank: '' }
+  if (n === 2) return { grid: 'min-[380px]:grid-cols-2 xl:grid-cols-3', bank: 'min-[380px]:col-span-2 xl:col-span-1' }
+  return { grid: 'min-[380px]:grid-cols-2 xl:grid-cols-3', bank: cn(n % 2 === 0 && 'min-[380px]:col-span-2', n % 3 === 1 ? 'xl:col-span-2' : n % 3 === 0 ? 'xl:col-span-3' : 'xl:col-span-1') }
+}
+
+function BalanceTiles({ a }: { a: BankAccountEntry }) {
+  const f = a.freshness
+  const note = freshnessNote(f.state)
+  const layout = tileGrid(a.balances.length)
   return (
-    <section className="space-y-4">
-      <p className="text-sm"><Link to="/accounts" className="underline underline-offset-4">← All accounts</Link></p>
-      <h1 className="text-2xl font-semibold break-words">{account.data ? accountTitle(account.data) : 'Account'}: balance history</h1>
-      <p className="text-sm text-muted-foreground">{NOT_SPENDABLE}</p>
-      <AfterTitle />
-      <QueryState query={account} label="the account">
-        {(a) => <AccountCard a={a} headingLevel={2} />}
-      </QueryState>
-      <h2 className="text-lg font-semibold">Balance snapshots</h2>
-      <QueryState query={history} label="balance history">
-        {(items) =>
-          items.length === 0 ? (
-            <EmptyState id="no-balances" title="No balance has been stored for this account">The bank has not reported one. Ledger does not guess one.</EmptyState>
-          ) : (
-            <>
-              <div role="region" aria-label="Balance snapshots table" tabIndex={0} className="overflow-x-auto rounded-md border border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                <table className="w-full min-w-[32rem] text-left text-sm">
-                  <caption className="sr-only">Stored balance snapshots, newest first</caption>
-                  <thead className="bg-muted text-xs uppercase text-muted-foreground">
-                    <tr>
-                      <th scope="col" className="px-3 py-2">Obtained</th>
-                      <th scope="col" className="px-3 py-2">Type</th>
-                      <th scope="col" className="px-3 py-2">Amount</th>
-                      <th scope="col" className="px-3 py-2">Bank date</th>
-                      <th scope="col" className="px-3 py-2">Bank's code</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {items.map((b) => (
-                      <tr key={b.id} className="border-t border-border align-top">
-                        <th scope="row" className="px-3 py-2 font-normal"><InstantText value={b.obtained_at} wrap /></th>
-                        <td className="px-3 py-2">{BALANCE_LABEL[b.type] ?? b.type}</td>
-                        <td className="px-3 py-2"><Amount amount={b.amount.amount} currency={b.amount.currency} className="tabular-nums" /></td>
-                        <td className="px-3 py-2">{b.reference_date ? <DateText value={b.reference_date} /> : '—'}</td>
-                        <td className="px-3 py-2"><Mono>{b.provider_type}</Mono></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p ref={status} tabIndex={-1} role="status" className="text-xs text-muted-foreground">
-                {items.length} snapshot{items.length === 1 ? '' : 's'} loaded{history.hasNextPage ? '; more are available' : '; that is all of them'}.
-              </p>
-              {history.hasNextPage && (
-                <Button
-                  variant="outline"
-                  className="h-auto min-h-9 whitespace-normal"
-                  aria-disabled={history.isFetchingNextPage}
-                  onClick={() => {
-                    if (history.isFetchingNextPage) return
-                    focusFrom.current = items.length
-                    void history.fetchNextPage()
-                  }}
-                >
-                  {history.isFetchingNextPage ? 'Loading…' : 'Load more snapshots'}
-                </Button>
+    // A lone balance and Bank data side by side from sm (640 px); two or more balances side by side from 380 px. Bank data beside them at xl, or under them.
+    <div className={cn('grid gap-4', layout.grid)} data-testid="account-tiles">
+      {a.balances.length === 0 && (
+        <StatTile label="Balance" value={<p className="text-small text-muted-foreground">The bank has not reported a balance for this account. Ledger does not guess one.</p>} />
+      )}
+      {a.balances.map((b) => (
+        <StatTile
+          key={b.type + b.amount.currency}
+          label={TILE_LABEL[b.type] ?? BALANCE_LABEL[b.type] ?? b.type}
+          value={<Money amount={b.amount.amount} currency={b.amount.currency} size="tile" />}
+          sub={
+            <p data-testid={'balance-' + b.type}>
+              {b.reference_date ? (
+                <>
+                  bank date <DateText value={b.reference_date} />
+                </>
+              ) : (
+                <>
+                  no bank date{SEP}fetched <InstantText value={b.obtained_at} />
+                </>
               )}
-            </>
-          )
+            </p>
+          }
+        />
+      ))}
+      <StatTile
+        className={layout.bank}
+        label="Bank data"
+        action={<FreshnessChip state={worstFetch([f.state])} fetchedAt={f.last_success_at ?? undefined} bankDate={a.balances.map((b) => b.reference_date).filter((d): d is string => !!d).sort()[0]} />}
+        value={<span className="text-tile-sm font-semibold tracking-tight lg:text-tile">{f.last_success_at ? <RelativeTime value={f.last_success_at} /> : 'Never'}</span>}
+        sub={
+          <>
+            <p>{f.last_success_at ? <>fetched {formatInstantUtc(f.last_success_at)}</> : 'Nothing has been fetched from this account yet.'}</p>
+            {a.transactions_through && (
+              <p>
+                transactions through <DateText value={a.transactions_through} />
+              </p>
+            )}
+            {note && <p className="text-foreground">{note}</p>}
+          </>
         }
-      </QueryState>
-    </section>
+      />
+    </div>
+  )
+}
+
+function LatestTransactions({ id }: { id: string }) {
+  const q = useAccountTransactions(id)
+  const action = (
+    <Link to="/transactions" search={{ account: id }} className={cardLinkClass}>
+      View all
+      <ChevronRight aria-hidden className="size-3.5" />
+    </Link>
+  )
+  let body: ReactNode
+  if (q.isPending) body = <Skeleton className="h-32 w-full" />
+  else if (!q.data) body = <FailedState bare title="Transactions not loaded" error={q.error} onRetry={() => void q.refetch()} />
+  else if (q.data.length === 0) body = <p className="text-small text-muted-foreground">The bank has reported no transactions for this account.</p>
+  else
+    body = (
+      <ul className="-my-1 divide-y divide-border">
+        {q.data.map((t) => (
+          <li key={t.id} className="relative flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+            <div className="min-w-[min(10rem,100%)] flex-1">
+              <p className="text-small font-semibold">
+                <Link to="/transactions/$id" params={{ id: t.id }} className="rounded-sm after:absolute after:inset-0 hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+                  {t.counterparty || t.description || (t.bank_text_redacted ? 'Bank text hidden' : 'Transaction')}
+                </Link>
+              </p>
+              <p className="text-label text-muted-foreground">
+                {t.counterparty && t.description ? <Mono className="text-label">{t.description}</Mono> : null}
+                {t.counterparty && t.description ? SEP : null}
+                <DateText value={t.date} />
+                {t.booking_status === 'pending' ? SEP + 'pending' : ''}
+              </p>
+            </div>
+            <Money amount={t.amount.amount} currency={t.amount.currency} signed direction />
+          </li>
+        ))}
+      </ul>
+    )
+  return (
+    <Section title="Latest transactions" action={action}>
+      {body}
+    </Section>
+  )
+}
+
+function BankFacts({ a, connection }: { a: BankAccountEntry; connection?: BankConnection }) {
+  const type = bankTypeLong(a.provider_account_type)
+  const now = useNow()
+  const soon = connection ? consentSoon(connection, now) : false
+  const row = (term: string, value: ReactNode) => (
+    <div className="flex flex-wrap justify-between gap-x-4 gap-y-0.5 py-2">
+      <dt className="text-muted-foreground">{term}</dt>
+      <dd className="text-right font-medium">{value}</dd>
+    </div>
+  )
+  return (
+    <Section title="Bank facts">
+      <dl className="-my-2 divide-y divide-border text-small" data-testid="bank-facts">
+        {row('Bank account type', a.purpose_source === 'not_read' ? 'not read yet' : type ? type : 'not given by the bank')}
+        {a.product && row('Product', a.product)}
+        {row('Currency', a.currency === 'XXX' ? 'several currencies' : a.currency)}
+        {a.identifier_hint &&
+          row(
+            'Account',
+            <>
+              <span aria-hidden>••</span>
+              <span className="sr-only">ending</span> {a.identifier_hint}
+            </>,
+          )}
+        {row('Bank', `${a.institution.name} (${a.institution.country})`)}
+        {row('Provider', providerName(a.provider))}
+        {connection?.consent_valid_until &&
+          row(
+            'Consent until',
+            // The same words and tone as the Banks card on /accounts: 14 days or fewer left is the stale tone.
+            <span data-testid="facts-consent" data-soon={soon ? 'true' : 'false'} className={cn(soon && 'font-semibold text-status-stale')}>
+              <ConsentDate c={connection} />
+            </span>,
+          )}
+        {row('First seen', <InstantText value={a.first_seen_at} />)}
+        {a.no_longer_reported && row('Reported', 'no longer reported by the bank')}
+      </dl>
+    </Section>
+  )
+}
+
+/**
+ * /accounts/$id (spec v2 6.2, slice S4): the account's booked and available balances with their bank dates, how fresh
+ * its data is, the booked balance over 90 days (chart or table), the latest transactions, and on the right the
+ * PurposeControl above the bank's facts. On a phone the purpose is a one-line card under the header.
+ */
+export function AccountDetailPage({ id }: { id: string }) {
+  const me = useMe()
+  const grants = me.data?.grants
+  const canWrite = holds(grants, 'connections:write')
+  const canAudit = holds(grants, 'audit:read')
+  const account = useBankAccount(id)
+  const settings = usePurposeSettings()
+  const connections = useConnections()
+  useLoadAll(connections)
+  const a = account.data
+  const connection = a ? connections.data?.find((c) => c.id === a.connection_id) : undefined
+
+  if (!a) {
+    return (
+      <div>
+        <nav aria-label="Breadcrumb" className="mb-1 text-small">
+          <Link to="/accounts" className="text-link hover:underline">
+            Accounts
+          </Link>
+        </nav>
+        <PageHeader title="Account" />
+        {account.isPending ? (
+          <div role="status">
+            <span className="sr-only">Loading the account…</span>
+            <Skeleton className="h-40 w-full rounded-card" />
+          </div>
+        ) : (
+          <FailedState title="Account not loaded" error={account.error} onRetry={() => void account.refetch()} />
+        )}
+      </div>
+    )
+  }
+  const purpose = PURPOSES[purposeOf(a)].label
+  return (
+    <div>
+      <nav aria-label="Breadcrumb" className="mb-1 text-small">
+        <ol className="flex flex-wrap items-center gap-1">
+          <li>
+            <Link to="/accounts" className="text-link hover:underline">
+              Accounts
+            </Link>
+          </li>
+          <li aria-hidden>
+            <ChevronRight className="size-3.5 text-muted-foreground" />
+          </li>
+          <li className="text-muted-foreground">{purpose}</li>
+        </ol>
+      </nav>
+      <PageHeader
+        title={<AccountName a={a} suffixClassName="text-[0.7em]" />}
+        description={
+          <>
+            {a.institution.name} · through {providerName(a.provider)} · {connectionWords(a.connection_status)}
+          </>
+        }
+      />
+      <PurposeSummary account={a} settings={settings.data} canWrite={canWrite} canAudit={canAudit} className="mb-4 lg:hidden" />
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0 space-y-4">
+          <BalanceTiles a={a} />
+          <BalanceChart id={a.id} />
+          <LatestTransactions id={a.id} />
+          <p className="text-small text-muted-foreground" data-testid="account-caveat">
+            {NOT_SPENDABLE}
+          </p>
+        </div>
+        <div className="space-y-4">
+          <div className="hidden lg:block">
+            <PurposeControl account={a} settings={settings.data} canWrite={canWrite} canAudit={canAudit} />
+          </div>
+          <BankFacts a={a} connection={connection} />
+        </div>
+      </div>
+    </div>
   )
 }

@@ -1526,3 +1526,50 @@ describe('a match whose bank transaction was purged (ADR-0082)', () => {
     expect(within(card).queryAllByRole('button')).toHaveLength(0)
   })
 })
+
+
+describe('opened for one occurrence from the Monthly view', () => {
+  it('asks the server for that occurrence only, so a suggestion beyond the first page of the queue is shown', async () => {
+    // The queue's first page holds occ-a and has more; occ-b's suggestion is only on a later page.
+    const later = match('b')
+    extra['GET /api/v1/payment-matches'] = (r) =>
+      r.query.get('occurrence_id') === 'occ-b'
+        ? ok({ items: r.query.get('state') === 'suggested' ? [later] : [], next_cursor: null })
+        : ok({ items: [match('a')], next_cursor: 'c2' })
+    extra['GET /api/v1/occurrences/occ-b'] = ok(occurrence('b'))
+    extra['GET /api/v1/commitments/c-b'] = ok({ id: 'c-b', name: 'Hosting' })
+    start('/matches?occurrence=occ-b')
+    expect(await screen.findByRole('article', { name: 'Hosting' }, { timeout: 5000 })).toBeInTheDocument()
+    const lists = calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/payment-matches')
+    expect(lists.length).toBeGreaterThan(0)
+    for (const c of lists) expect(c.query.get('occurrence_id')).toBe('occ-b')
+    expect(screen.queryByText('Nothing in this list for that occurrence.')).toBeNull()
+    expect(screen.getByTestId('matches-occurrence-note')).toHaveTextContent('Showing the suggestions for one occurrence')
+  })
+
+  it('opens the Confirmed list for a row paid by a bank match, filtered to that occurrence', async () => {
+    store = [match('a', { state: 'confirmed', counts_as_evidence: true, version: 2 }), match('c', { state: 'confirmed', occurrence_id: 'occ-c' })]
+    extra['GET /api/v1/payment-matches'] = (r) => ok({ items: store.filter((m) => m.state === r.query.get('state') && (!r.query.get('occurrence_id') || m.occurrence_id === r.query.get('occurrence_id'))), next_cursor: null })
+    start('/matches?occurrence=occ-a&view=confirmed')
+    expect(await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirmed' })).toHaveAttribute('aria-pressed', 'true')
+    const last = calls.filter((c) => c.path === '/api/v1/payment-matches').at(-1)!
+    expect(last.query.get('state')).toBe('confirmed')
+    expect(last.query.get('occurrence_id')).toBe('occ-a')
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByTestId('matches-occurrence-note')).toHaveTextContent('Showing the confirmed matches of one occurrence')
+    // "Show every match" drops the occurrence filter and stays in Confirmed.
+    expect(within(screen.getByTestId('matches-occurrence-note')).getByRole('link', { name: 'Show every match' })).toHaveAttribute('href', '/matches?view=confirmed')
+  })
+
+  it('narrows the Closed list to the occurrence too, and says so', async () => {
+    extra['GET /api/v1/payment-matches'] = () => ok({ items: [], next_cursor: null })
+    start('/matches?occurrence=occ-a&view=closed')
+    expect(await screen.findByTestId('closed-list', {}, { timeout: 5000 })).toBeInTheDocument()
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/payment-matches' && c.query.getAll('state').includes('rejected'))).toBe(true))
+    for (const c of calls.filter((c) => c.path === '/api/v1/payment-matches')) expect(c.query.get('occurrence_id')).toBe('occ-a')
+    const note = screen.getByTestId('matches-occurrence-note')
+    expect(note).toHaveTextContent('Showing the closed matches of one occurrence')
+    expect(within(note).getByRole('link', { name: 'Show every closed match' })).toHaveAttribute('href', '/matches?view=closed')
+  })
+})

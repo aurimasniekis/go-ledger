@@ -87,6 +87,26 @@ type BankTransactionMatch struct {
 	OccurrenceID string `json:"occurrence_id"`
 	State        string `json:"state"`
 	Amount       Money  `json:"amount"`
+	// CommitmentID, CommitmentName and DueDate (YYYY-MM-DD) name the
+	// occurrence the match links to.
+	CommitmentID   string `json:"commitment_id"`
+	CommitmentName string `json:"commitment_name"`
+	DueDate        string `json:"due_date"`
+}
+
+// BankTransactionTransferMark is the person's own-transfer mark on a listed
+// transaction: [TransferMark] without the transaction ID.
+type BankTransactionTransferMark struct {
+	Mark      string     `json:"mark"`
+	Version   int64      `json:"version"`
+	By        MatchActor `json:"by"`
+	DecidedAt string     `json:"decided_at"`
+}
+
+// BankTransactionCategory names a transaction's effective category.
+type BankTransactionCategory struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // BankTransactionLinks point at the transaction and what refers to it.
@@ -100,7 +120,10 @@ type BankTransactionLinks struct {
 // what the person decided about it. Amount is the source amount in the bank's
 // currency, signed (negative is money out). MatchState is confirmed,
 // suggested or unmatched, derived from Matches; MatchState and Matches are
-// nil without commitments:read (MatchesRedacted says so).
+// nil without commitments:read (MatchesRedacted says so). TransferMark is the
+// person's mark (nil when unmarked) and PossibleOwnTransfer the cash flow's
+// pairing suggestion; Category is nil without organisation:read
+// (CategoryRedacted says so) or when none is assigned.
 type BankTransaction struct {
 	Source           string                    `json:"source"`
 	ID               string                    `json:"id"`
@@ -124,7 +147,26 @@ type BankTransaction struct {
 	MatchState       *string                   `json:"match_state"`
 	Matches          []BankTransactionMatch    `json:"matches"`
 	MatchesRedacted  bool                      `json:"matches_redacted"`
-	Links            BankTransactionLinks      `json:"links"`
+	// TransferMark, PossibleOwnTransfer, Category and CategoryRedacted: see
+	// the type's comment.
+	TransferMark        *BankTransactionTransferMark `json:"transfer_mark"`
+	PossibleOwnTransfer bool                         `json:"possible_own_transfer"`
+	Category            *BankTransactionCategory     `json:"category"`
+	CategoryRedacted    bool                         `json:"category_redacted"`
+	Links               BankTransactionLinks         `json:"links"`
+}
+
+// BankTransactionCounts counts the transactions a [BankTransactionFilter]
+// selects. Suggested and Unmatched are nil without commitments:read
+// (MatchesRedacted says so).
+type BankTransactionCounts struct {
+	Total               int  `json:"total"`
+	Pending             int  `json:"pending"`
+	Suggested           *int `json:"suggested"`
+	Unmatched           *int `json:"unmatched"`
+	MatchesRedacted     bool `json:"matches_redacted"`
+	OwnTransfer         int  `json:"own_transfer"`
+	PossibleOwnTransfer int  `json:"possible_own_transfer"`
 }
 
 func addBool(q url.Values, key string, v *bool) {
@@ -320,7 +362,12 @@ func (c *Client) AllBankAccountBalances(ctx context.Context, accountID string, f
 type BankTransactionFilter struct {
 	ListOptions
 	// Oldest lists the oldest transaction first; the default is newest first.
-	Oldest     bool
+	Oldest bool
+	// Order, when set, is the order by name and wins over Oldest: newest,
+	// oldest, amount_asc or amount_desc. The amount orders sort by currency,
+	// then by the signed amount within it; amounts of different currencies
+	// are never compared.
+	Order      string
 	AccountIDs []string
 	// From and To bound the date that places a transaction (booking date, else
 	// value date, else transaction date), both inclusive, as YYYY-MM-DD.
@@ -335,6 +382,29 @@ type BankTransactionFilter struct {
 	Direction string
 	// MatchStates keeps confirmed, suggested or unmatched transactions.
 	MatchStates []string
+	// Transfers keeps own_transfer or not_own_transfer (the person's mark) or
+	// possible (one side of a possible transfer) transactions.
+	Transfers []string
+	// CategoryIDs keeps transactions whose effective category is one of them
+	// or a child of one (needs organisation:read).
+	CategoryIDs []string
+	// Search keeps transactions whose description or counterparty contains
+	// it, ignoring case (needs banking:read). It is bank text: do not log it.
+	Search string
+}
+
+// filters adds f's filters (not its paging or order) to q.
+func (f BankTransactionFilter) filters(q url.Values) {
+	addAll(q, "account_id", f.AccountIDs)
+	setIf(q, "date[gte]", f.From)
+	setIf(q, "date[lte]", f.To)
+	addAll(q, "status", f.Statuses)
+	addBool(q, "reported", f.Reported)
+	setIf(q, "direction", f.Direction)
+	addAll(q, "match_state", f.MatchStates)
+	addAll(q, "transfer", f.Transfers)
+	addAll(q, "category_id", f.CategoryIDs)
+	setIf(q, "q", f.Search)
 }
 
 // ListBankTransactions returns one page of imported transactions, newest first
@@ -343,18 +413,27 @@ func (c *Client) ListBankTransactions(ctx context.Context, f BankTransactionFilt
 	var p Page[BankTransaction]
 	q := url.Values{}
 	f.apply(q)
-	if f.Oldest {
+	switch {
+	case f.Order != "":
+		q.Set("order", f.Order)
+	case f.Oldest:
 		q.Set("order", "oldest")
 	}
-	addAll(q, "account_id", f.AccountIDs)
-	setIf(q, "date[gte]", f.From)
-	setIf(q, "date[lte]", f.To)
-	addAll(q, "status", f.Statuses)
-	addBool(q, "reported", f.Reported)
-	setIf(q, "direction", f.Direction)
-	addAll(q, "match_state", f.MatchStates)
+	f.filters(q)
 	err := c.do(ctx, request{op: opListTransactions, query: q}, &p)
 	return p, err
+}
+
+// CountBankTransactions counts the transactions f selects; its paging and
+// order are not sent.
+func (c *Client) CountBankTransactions(ctx context.Context, f BankTransactionFilter) (*BankTransactionCounts, error) {
+	q := url.Values{}
+	f.filters(q)
+	var out BankTransactionCounts
+	if err := c.do(ctx, request{op: opCountTransactions, query: q}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // AllBankTransactions walks every transaction matching f (its Cursor is ignored).

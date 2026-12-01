@@ -1652,9 +1652,18 @@ paths:
         outstanding is the full amount, so paid + outstanding can exceed due);
         overdue the
         part of outstanding on occurrences past their original due date (a
-        documented grace period does not reduce it); overpaid evidence above
+        documented grace period does not reduce it); upcoming the rest of
+        outstanding, still due and not overdue (due today or later), so
+        upcoming + overdue = outstanding (ADR-0096); overpaid evidence above
         an amount. They describe recorded commitments and recorded payments
         only: they are not a statement of money that is safe to spend.
+
+        Each item also carries its commitment's kind, its payment evidence and,
+        when paid, its paid date (ADR-0096). Manual payments are the person's
+        records; a bank match keeps the bank's own facts (transaction, booking
+        date, description) in its bank member, apart from the amount the match
+        allocated. The bank's description needs banking:read as well: without
+        it the description is null and bank_text_redacted is true. On this response bank_text_redacted is true exactly when description is null; on payment matches and bank transactions it says only whether the caller lacks banking:read.
 
         freshness says how current the view is. Statuses are derived on every
         read (computed_at, as_of). occurrences_changed_at is when the month's
@@ -3873,55 +3882,42 @@ paths:
         date[gte] and date[lte] (inclusive, on the date above), status
         (booked, pending, cancelled, other; repeat for any), reported (false lists
         what the provider stopped returning), direction (in or out, by the sign of the source amount), match_state (confirmed, suggested or
-        unmatched; repeat for any; needs commitments:read, else 403). Without commitments:read, match_state and matches are null and matches_redacted is true. The bank's own text (description, counterparty) is
+        unmatched; repeat for any; needs commitments:read, else 403), transfer
+        (own_transfer or not_own_transfer: the person's mark; possible: one side of a
+        possible transfer as the cash flow pairs them; repeat for any), category_id
+        (the effective category, a parent matching its children; repeat for any;
+        needs organisation:read, else 403) and q (text the description or the
+        counterparty contains, ignoring case; needs banking:read, else 403; never
+        logged). Without commitments:read, match_state and matches are null and matches_redacted is true. The bank's own text (description, counterparty) is
         null unless the caller holds banking:read (bank_text_redacted says so), as in
-        payment matches. Paging is by keyset on (date, ID), so a walk neither skips nor
-        repeats a transaction that existed when it began; a cursor is valid only with
-        the same order and filters.
+        payment matches; the category is null unless the caller holds organisation:read
+        (category_redacted says so). order=amount_asc or amount_desc sorts by currency
+        (always A to Z), then by the signed source amount within it, then by ID:
+        amounts of different currencies are never compared with each other (ADR-0099).
+        Paging is by keyset on (date, ID), or (currency, amount, ID) in an amount
+        order, so a walk neither skips nor repeats a transaction that existed when it
+        began; a cursor is valid only with the same order and filters.
       tags: [bank-data]
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
         - name: order
           in: query
+          description: newest and oldest order by date; amount_asc and amount_desc by currency, then signed source amount within it (never across currencies).
           schema:
             type: string
-            enum: [newest, oldest]
+            enum: [newest, oldest, amount_asc, amount_desc]
             default: newest
-        - name: account_id
-          in: query
-          schema:
-            $ref: "#/components/schemas/ID"
-        - name: date[gte]
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: date[lte]
-          in: query
-          schema:
-            type: string
-            format: date
-        - name: status
-          in: query
-          schema:
-            $ref: "#/components/schemas/BookingStatus"
-        - name: reported
-          in: query
-          description: true for transactions still reported by the provider, false for those it stopped returning.
-          schema:
-            type: boolean
-        - name: direction
-          in: query
-          description: in keeps incoming transactions (source amount zero or more), out keeps outgoing ones (negative source amount).
-          schema:
-            type: string
-            enum: [in, out]
-        - name: match_state
-          in: query
-          description: Needs commitments:read; without it the request is refused with 403.
-          schema:
-            $ref: "#/components/schemas/TransactionMatchState"
+        - $ref: "#/components/parameters/TransactionAccountID"
+        - $ref: "#/components/parameters/TransactionDateGte"
+        - $ref: "#/components/parameters/TransactionDateLte"
+        - $ref: "#/components/parameters/TransactionStatus"
+        - $ref: "#/components/parameters/TransactionReported"
+        - $ref: "#/components/parameters/TransactionDirection"
+        - $ref: "#/components/parameters/TransactionMatchState"
+        - $ref: "#/components/parameters/TransactionTransfer"
+        - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/TransactionSearch"
       responses:
         "200":
           description: One page of transactions.
@@ -3937,6 +3933,40 @@ paths:
                       $ref: "#/components/schemas/Transaction"
                   next_cursor:
                     type: [string, "null"]
+        default:
+          $ref: "#/components/responses/Error"
+  /transactions/counts:
+    get:
+      operationId: countTransactions
+      x-ledger-access: connections:read
+      summary: Count imported bank transactions
+      description: |
+        How many transactions the list's filters select (ADR-0099), with the same
+        filters and grants as GET /transactions: total, pending (booking status
+        pending), suggested and unmatched (match state), own_transfer (marked by the
+        person) and possible_own_transfer (one side of a possible transfer, a
+        suggestion only). The counts equal what walking the list with the same
+        filters returns. order, cursor and limit are refused. suggested and
+        unmatched are null without commitments:read (matches_redacted).
+      tags: [bank-data]
+      parameters:
+        - $ref: "#/components/parameters/TransactionAccountID"
+        - $ref: "#/components/parameters/TransactionDateGte"
+        - $ref: "#/components/parameters/TransactionDateLte"
+        - $ref: "#/components/parameters/TransactionStatus"
+        - $ref: "#/components/parameters/TransactionReported"
+        - $ref: "#/components/parameters/TransactionDirection"
+        - $ref: "#/components/parameters/TransactionMatchState"
+        - $ref: "#/components/parameters/TransactionTransfer"
+        - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/TransactionSearch"
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TransactionCounts"
         default:
           $ref: "#/components/responses/Error"
   /transactions/{id}:
@@ -7719,6 +7749,72 @@ components:
       name: __Host-ledger_session
       description: The browser session cookie set by sign-in. State-changing requests made with it also send X-CSRF-Token.
   parameters:
+    TransactionAccountID:
+      name: account_id
+      in: query
+      description: Only transactions of this account (repeat for any of several).
+      schema:
+        $ref: "#/components/schemas/ID"
+    TransactionDateGte:
+      name: date[gte]
+      in: query
+      description: Only transactions placed on or after this date (booking date, else value date, else transaction date).
+      schema:
+        type: string
+        format: date
+    TransactionDateLte:
+      name: date[lte]
+      in: query
+      description: Only transactions placed on or before this date.
+      schema:
+        type: string
+        format: date
+    TransactionStatus:
+      name: status
+      in: query
+      description: Only transactions of this booking status (repeat for any of several).
+      schema:
+        $ref: "#/components/schemas/BookingStatus"
+    TransactionReported:
+      name: reported
+      in: query
+      description: true for transactions still reported by the provider, false for those it stopped returning.
+      schema:
+        type: boolean
+    TransactionDirection:
+      name: direction
+      in: query
+      description: in keeps incoming transactions (source amount zero or more), out keeps outgoing ones (negative source amount).
+      schema:
+        type: string
+        enum: [in, out]
+    TransactionMatchState:
+      name: match_state
+      in: query
+      description: Needs commitments:read; without it the request is refused with 403.
+      schema:
+        $ref: "#/components/schemas/TransactionMatchState"
+    TransactionTransfer:
+      name: transfer
+      in: query
+      description: |
+        own_transfer and not_own_transfer keep the transactions the person marked so; possible keeps the ones that are one side of a
+        possible transfer as the cash flow pairs them (a suggestion only: booked, still reported, not superseded, unmarked). Repeat for any of
+        several.
+      schema:
+        type: string
+        enum: [own_transfer, not_own_transfer, possible]
+    TransactionSearch:
+      name: q
+      in: query
+      description: |
+        Only transactions whose description or counterparty contains this text, ignoring case and runs of white space (at most 200 bytes,
+        given once). Needs banking:read; without it the request is refused with 403. The text is bank text: it is never logged and error
+        messages never repeat it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
     CategoryFilter:
       name: category_id
       in: query
@@ -7727,7 +7823,7 @@ components:
         Only objects whose effective category is this one or one of its children (repeat for any of several). A category groups; it allocates no
         money. Combined with label_id, an object must satisfy both. Needs the organisation:read grant as well as the endpoint's own. For
         occurrences, the month view and its totals, the category is the commitment's; for payment matches it is the transaction's, including
-        what it inherits from the pending transaction it replaced. An unknown category is a validation error. A filter that matches more than
+        what it inherits from the pending transaction it replaced, and so it is for bank transactions. An unknown category is a validation error. A filter that matches more than
         5000 objects is refused: narrow it.
       schema:
         $ref: "#/components/schemas/ID"
@@ -8205,10 +8301,11 @@ components:
             - type: "null"
         items:
           type: array
-          description: Every occurrence of the month, by due date, then ID, each with its commitment's name.
+          description: Every occurrence of the month, by due date, then ID, each with its commitment's name and kind, its payment evidence and, when paid, its paid date (ADR-0096).
           items:
             allOf:
               - $ref: "#/components/schemas/Occurrence"
+              - $ref: "#/components/schemas/MonthSummaryItemDetails"
               - type: object
                 required: [commitment_name, deferral]
                 properties:
@@ -8226,6 +8323,7 @@ components:
           items:
             allOf:
               - $ref: "#/components/schemas/Occurrence"
+              - $ref: "#/components/schemas/MonthSummaryItemDetails"
               - type: object
                 required: [commitment_name, deferral]
                 properties:
@@ -8244,7 +8342,7 @@ components:
       type: object
       description: Exact totals of the occurrences in one currency. Evidence in another currency is not converted or counted.
       additionalProperties: false
-      required: [currency, due, paid, outstanding, overdue, overpaid, occurrence_count, overdue_count, unconverted_evidence_count, planned, deferred_out, carried_in, adjustments]
+      required: [currency, due, paid, outstanding, overdue, overpaid, upcoming, occurrence_count, overdue_count, upcoming_count, unconverted_evidence_count, planned, deferred_out, carried_in, adjustments]
       properties:
         currency:
           $ref: "#/components/schemas/Currency"
@@ -8258,10 +8356,17 @@ components:
           $ref: "#/components/schemas/Money"
         overpaid:
           $ref: "#/components/schemas/Money"
+        upcoming:
+          $ref: "#/components/schemas/Money"
+          description: "The part of outstanding still due and not overdue: occurrences not paid whose due date is today or later (ADR-0096). upcoming + overdue = outstanding."
         occurrence_count:
           type: integer
         overdue_count:
           type: integer
+        upcoming_count:
+          type: integer
+          minimum: 0
+          description: Occurrences counted in upcoming.
         unconverted_evidence_count:
           type: integer
           description: Occurrences with payment evidence in another currency, which no total includes.
@@ -8277,6 +8382,98 @@ components:
         adjustments:
           $ref: "#/components/schemas/Money"
           description: Fees and charges still planned this month (not removed, not marked paid).
+    MonthSummaryItemDetails:
+      type: object
+      description: What a monthly view item adds to an occurrence (ADR-0096).
+      required: [commitment_kind, evidence, paid]
+      properties:
+        commitment_kind:
+          description: The kind of the commitment the occurrence belongs to.
+          oneOf:
+            - $ref: "#/components/schemas/CommitmentKind"
+            - type: "null"
+        evidence:
+          type: array
+          description: Every piece of payment evidence of the occurrence, oldest first, in any currency. Manual payments are the person's records; a bank match's bank member holds the bank's own facts, apart from the allocated amount the match decided.
+          items:
+            $ref: "#/components/schemas/PaymentEvidence"
+        paid:
+          description: Null unless payment.status is paid. It is derived on every read, never stored.
+          oneOf:
+            - $ref: "#/components/schemas/MonthPaid"
+            - type: "null"
+    PaymentEvidence:
+      type: object
+      description: One piece of payment evidence of an occurrence.
+      additionalProperties: false
+      required: [kind, id, amount, date, counted, bank]
+      properties:
+        kind:
+          type: string
+          enum: [manual_payment, bank_transaction]
+          description: manual_payment is a payment the person recorded; bank_transaction is a confirmed payment match on a bank transaction.
+        id:
+          $ref: "#/components/schemas/ID"
+          description: The manual payment's or the payment match's identifier.
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: The amount allocated to this occurrence. For a bank match it is the match's amount, a decision, not the bank's transaction amount.
+        date:
+          $ref: "#/components/schemas/Date"
+          description: The date the evidence counts on. A manual payment's recorded paid_on date; for a bank match the transaction's booking date, else its value or transaction date.
+        counted:
+          type: boolean
+          description: False when the evidence is in another currency than the occurrence; it is then never converted or counted.
+        bank:
+          description: The bank's own facts behind a bank match; null for a manual payment.
+          oneOf:
+            - $ref: "#/components/schemas/PaymentEvidenceBank"
+            - type: "null"
+    PaymentEvidenceBank:
+      type: object
+      description: The bank transaction behind a bank match, as the provider reported it. No match decision changes it.
+      additionalProperties: false
+      required: [source, transaction_id, booking_date, description, bank_text_redacted, purged_at]
+      properties:
+        source:
+          type: string
+          enum: [bank]
+        transaction_id:
+          type: [string, "null"]
+          description: The bank transaction; null once it was purged (ADR-0082).
+        booking_date:
+          oneOf:
+            - $ref: "#/components/schemas/Date"
+            - type: "null"
+          description: The transaction's booking date; null when the bank gave none. After a purge, the evidence snapshot's booking date.
+        description:
+          type: [string, "null"]
+          description: "The bank's raw description, unchanged. Null whenever no bank text is shown: without the banking:read grant, once the transaction was purged (purged_at is then set), or when no bank facts were loaded. bank_text_redacted is then true."
+        bank_text_redacted:
+          type: boolean
+          description: "True exactly when description is null, that is whenever no bank text is shown: the caller lacks banking:read, the transaction was purged (ADR-0082), or no bank facts were loaded. It is never false while no bank text is shown. Here it means description is null; on payment matches and bank transactions it only says whether the caller lacks banking:read."
+        purged_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the transaction's bank evidence was purged; null otherwise.
+    MonthPaid:
+      type: object
+      description: When, and on what evidence, a paid occurrence was paid. It names the latest piece of evidence in the occurrence's currency or, when none is in that currency, the latest piece overall.
+      additionalProperties: false
+      required: [date, kind, evidence_id, by_override]
+      properties:
+        date:
+          $ref: "#/components/schemas/Date"
+          description: That evidence's date (see PaymentEvidence.date).
+        kind:
+          type: string
+          enum: [manual_payment, bank_transaction]
+        evidence_id:
+          $ref: "#/components/schemas/ID"
+          description: The id of that evidence in evidence.
+        by_override:
+          type: boolean
+          description: True when the paid status comes from the person's status override, not from evidence covering the amount.
     DeferralPlanType:
       type: string
       enum: [personal, creditor_agreed, documented_grace]
@@ -9652,7 +9849,8 @@ components:
             True when the caller lacks the banking:read grant, so
             transaction.description and transaction.counterparty are null.
             Everything else about the match stays visible under
-            commitments:read.
+            commitments:read. This is the grant alone: on the month summary
+            bank_text_redacted instead means that description is null.
         occurrence_version:
           type: integer
           format: int64
@@ -11831,13 +12029,25 @@ components:
         amount: {$ref: "#/components/schemas/SignedMoney"}
         reference_date: {type: [string, "null"], format: date, description: The date the bank says the figure applies to.}
         obtained_at: {type: string, format: date-time, description: When Ledger fetched the figure; its freshness.}
+    TransactionCounts:
+      type: object
+      description: How many transactions a set of list filters selects (ADR-0099).
+      required: [total, pending, suggested, unmatched, matches_redacted, own_transfer, possible_own_transfer]
+      properties:
+        total: {type: integer, minimum: 0}
+        pending: {type: integer, minimum: 0, description: Booking status pending.}
+        suggested: {type: [integer, "null"], minimum: 0, description: Match state suggested; null without commitments:read.}
+        unmatched: {type: [integer, "null"], minimum: 0, description: Match state unmatched; null without commitments:read.}
+        matches_redacted: {type: boolean, description: True when the caller lacks commitments:read, so suggested and unmatched are null.}
+        own_transfer: {type: integer, minimum: 0, description: Marked own_transfer by the person.}
+        possible_own_transfer: {type: integer, minimum: 0, description: One side of a possible transfer (a suggestion only).}
     Transaction:
       type: object
       description: |
         A bank transaction as the provider reported it (ADR-0081), apart from
         everything the person decided about it. Raw provider payloads, the dedupe
         key and session references are never returned.
-      required: [source, id, account_id, connection_id, booking_status, provider_status, amount, instructed_amount, date, booking_date, value_date, transaction_date, description, counterparty, bank_text_redacted, countable, superseded_by, provenance, freshness, match_state, matches, matches_redacted, links]
+      required: [source, id, account_id, connection_id, booking_status, provider_status, amount, instructed_amount, date, booking_date, value_date, transaction_date, description, counterparty, bank_text_redacted, countable, superseded_by, provenance, freshness, match_state, matches, matches_redacted, transfer_mark, possible_own_transfer, category, category_redacted, links]
       properties:
         source: {type: string, enum: [bank]}
         id: {$ref: "#/components/schemas/ID"}
@@ -11859,7 +12069,7 @@ components:
         transaction_date: {type: [string, "null"], format: date}
         description: {type: [string, "null"], description: The bank's raw description; null without banking:read.}
         counterparty: {type: [string, "null"], description: The counterparty name as reported; null without banking:read.}
-        bank_text_redacted: {type: boolean, description: True when the caller lacks banking:read, so description and counterparty are null.}
+        bank_text_redacted: {type: boolean, description: "True when the caller lacks banking:read, so description and counterparty are null. This is the grant alone: on the month summary bank_text_redacted instead means that description is null."}
         countable: {type: boolean, description: "True when booked, still reported and not superseded, so it may count as money moved."}
         superseded_by:
           description: The booked transaction a pending one became.
@@ -11901,12 +12111,37 @@ components:
           description: The payment matches that refer to this transaction, oldest first, every state; null without commitments:read. The decision itself is the payment match resource.
           items:
             type: object
-            required: [id, occurrence_id, state, amount]
+            required: [id, occurrence_id, state, amount, commitment_id, commitment_name, due_date]
             properties:
               id: {$ref: "#/components/schemas/ID"}
               occurrence_id: {$ref: "#/components/schemas/ID"}
               state: {$ref: "#/components/schemas/MatchState"}
               amount: {$ref: "#/components/schemas/PositiveMoney"}
+              commitment_id: {$ref: "#/components/schemas/ID"}
+              commitment_name: {type: string, description: The name of the occurrence's commitment.}
+              due_date: {type: string, format: date, description: The occurrence's due date.}
+        transfer_mark:
+          description: The person's own-transfer mark (ADR-0088), kept apart from the bank fact; null when unmarked. The same as the transfer-mark resource without transaction_id.
+          oneOf:
+            - type: object
+              required: [mark, version, by, decided_at]
+              properties:
+                mark: {$ref: "#/components/schemas/TransferMarkValue"}
+                version: {type: integer, format: int64, minimum: 1, description: The If-Match to replace or clear the mark.}
+                by: {$ref: "#/components/schemas/MatchActor"}
+                decided_at: {type: string, format: date-time}
+            - type: "null"
+        possible_own_transfer: {type: boolean, description: "True when the transaction is one side of a possible transfer as the cash flow pairs them: a suggestion for the person to check, never a mark. Always false once marked."}
+        category:
+          description: The effective category (the transaction's own, else what it inherits from the pending transaction it replaced); null when none, or when the caller lacks organisation:read.
+          oneOf:
+            - type: object
+              required: [id, name]
+              properties:
+                id: {$ref: "#/components/schemas/ID"}
+                name: {type: string}
+            - type: "null"
+        category_redacted: {type: boolean, description: True when the caller lacks organisation:read, so category is null.}
         links:
           type: object
           required: [self, payment_matches, merchant]

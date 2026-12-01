@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Toast as T } from 'radix-ui'
 import { CircleCheck, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -55,6 +55,32 @@ export function capToasts<T extends { open: boolean; retry?: unknown; failed?: u
 const ToastContext = createContext<Show>(() => {})
 
 /**
+ * Where the toasts go while a screen asks for it: `right` (px from the window's right edge, from lg up) keeps them
+ * off a side panel; `top` (below lg) puts them at the top of the screen, off the controls at the bottom of a page.
+ */
+export interface ToastPlace {
+  right?: number
+  top?: boolean
+}
+type Places = { add: (id: number, p: ToastPlace) => void; remove: (id: number) => void }
+const PlaceContext = createContext<Places>({ add: () => {}, remove: () => {} })
+let placeIds = 1
+
+/** Moves the toasts while the caller is mounted (null: no wish). The most recent wish wins; they return when it unmounts. */
+export function useToastPlacement(p: ToastPlace | null) {
+  const places = useContext(PlaceContext)
+  const right = p?.right
+  const top = p?.top
+  const wanted = p !== null
+  useEffect(() => {
+    if (!wanted) return
+    const id = placeIds++
+    places.add(id, { right, top })
+    return () => places.remove(id)
+  }, [places, wanted, right, top])
+}
+
+/**
  * Toasts (C-UI-AUDIT-ANSWERS 3): the outcome of a user action, with Undo where the action can be reversed. Built on
  * Radix Toast, which announces each toast politely, pauses its timer on hover and focus, closes on Escape and swipe,
  * and puts the stack behind the F8 hotkey. A toast never carries the only copy of an error that needs action: keep
@@ -73,6 +99,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       pending.clear()
     }
   }, [])
+  const [wishes, setWishes] = useState<[number, ToastPlace][]>([])
+  const places = useMemo<Places>(
+    () => ({
+      add: (id, p) => setWishes((all) => [...all.filter(([i]) => i !== id), [id, p]]),
+      remove: (id) => setWishes((all) => all.filter(([i]) => i !== id)),
+    }),
+    [],
+  )
+  const place = wishes.at(-1)?.[1]
   const show = useCallback<Show>((t) => {
     const id = next.current++
     setItems((all) => capToasts(all, { ...t, id, open: true }))
@@ -92,6 +127,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     removals.current.set(id, setTimeout(() => remove(id), 200))
   }
   return (
+    <PlaceContext.Provider value={places}>
     <ToastContext.Provider value={show}>
       <T.Provider swipeDirection="right" label="Notifications">
         {children}
@@ -109,9 +145,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           />
         ))}
         {/* Bottom right from lg; on phones above the tab bar (spec v2 2.4). */}
-        <T.Viewport className="fixed right-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-50 m-0 flex w-full max-w-full list-none flex-col gap-2 p-4 outline-none sm:w-[380px] lg:bottom-0" />
+        <T.Viewport
+          style={place?.right !== undefined ? ({ '--toast-right': place.right + 'px' } as CSSProperties) : undefined}
+          className={cn(
+            'fixed right-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-50 m-0 flex w-full max-w-full list-none flex-col gap-2 p-4 outline-none sm:w-[380px] lg:bottom-0',
+            place?.right !== undefined && 'lg:right-(--toast-right)',
+            place?.top && 'max-lg:top-[env(safe-area-inset-top)] max-lg:bottom-auto',
+          )}
+        />
       </T.Provider>
     </ToastContext.Provider>
+    </PlaceContext.Provider>
   )
 }
 
@@ -132,6 +176,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
   const [busy, setBusy] = useState(false)
   return (
     <T.Root
+      data-toast=""
       open={item.open}
       onOpenChange={onOpenChange}
       duration={item.retry || item.failed ? STICKY : (item.duration ?? (item.undo ? 8000 : 5000))}
@@ -144,19 +189,13 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
     >
       <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', error ? 'text-status-error' : 'text-status-paid')} />
       <div className="min-w-0 flex-1">
-        <T.Title className="text-sm font-semibold">
-          {error && <span className="sr-only">Error: </span>}
-          {item.title}
-        </T.Title>
-        {item.description && <T.Description className="mt-0.5 text-small text-muted-foreground">{item.description}</T.Description>}
-        {item.failed && (
-          // A new alert inside the toast is announced; the toast's own title stays, so it is clear what failed.
-          <p role="alert" className="mt-1 text-small text-status-error">
-            <span className="font-semibold">{item.failed.title}</span> {item.failed.description}
-          </p>
-        )}
-        {/* The actions sit under the text, so the text keeps the toast's full width (no four-line squeeze beside the buttons). */}
-        {(item.retry || item.undo) && <div className="-ml-2.5 mt-1.5 flex flex-wrap gap-1">
+        <div className="flex flex-wrap items-start justify-between gap-x-2">
+          <T.Title className="min-w-0 flex-1 basis-40 text-sm font-semibold">
+            {error && <span className="sr-only">Error: </span>}
+            {item.title}
+          </T.Title>
+          {/* The actions sit on the title's row (they wrap under it when the title needs the room), so the toast stays short on a phone; the description keeps the full width. */}
+          {(item.retry || item.undo) && <div className={cn('flex shrink-0 flex-wrap gap-1', item.retry && item.undo ? '-ml-2.5 basis-full' : '-my-1.5 max-lg:-my-3')}>
       {item.retry && (
         <T.Action altText="Press F8 to move to the notifications, then choose Retry." asChild>
           <button
@@ -209,6 +248,14 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
         </T.Action>
       )}
         </div>}
+        </div>
+        {item.description && <T.Description className="mt-0.5 text-small text-muted-foreground">{item.description}</T.Description>}
+        {item.failed && (
+          // A new alert inside the toast is announced; the toast's own title stays, so it is clear what failed.
+          <p role="alert" className="mt-1 text-small text-status-error">
+            <span className="font-semibold">{item.failed.title}</span> {item.failed.description}
+          </p>
+        )}
       </div>
       <T.Close
         aria-label="Dismiss notification"

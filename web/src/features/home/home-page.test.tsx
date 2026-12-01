@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, ok, renderApp, signedIn, admin, type Handler, type Req } from '@/test/fake-api'
 import { formatAmount, GROUP_SEPARATOR } from '@/lib/format'
+import { waitClickable } from '@/test/clickable'
 import { tx } from '@/features/bank-data/fixtures'
 import { makeQueryClient } from '@/lib/query'
 import { TODAY, acct, electricity, flowCurrency, gym, homeAttention, homeCashFlow, homeOutlook, homeSummary, streaming } from './fixtures'
@@ -59,7 +60,7 @@ describe('Home', () => {
     // W1 final wording: the caption names the counted purposes, the foot the ones left out (server purposes and groups).
     expect(within(balance).getByText('day-to-day accounts')).toBeInTheDocument()
     expect(within(balance).getByTestId('balance-uncounted')).toHaveTextContent('Savings, emergency fund and cards are not counted. See what counts')
-    expect(within(balance).getByRole('link', { name: 'See what counts' })).toHaveAttribute('href', '/outlook')
+    expect(within(balance).getByRole('link', { name: 'See what counts' })).toHaveAttribute('href', '/admin/settings/purposes')
     expect(balance.textContent).not.toMatch(/every account|all accounts/i)
     // Cards are only "Owed", never inside Balance; savings are not in it either.
     expect(amountText(balance)).not.toMatch(/412\.37|14.590\.55|5.000\.00/)
@@ -89,7 +90,7 @@ describe('Home', () => {
     renderApp('/')
     const balance = await screen.findByRole('region', { name: /Balance/ })
     expect(await within(balance).findByTestId('balance-uncounted')).toHaveTextContent(/^Savings, cards and loans are not counted\./)
-    expect(within(balance).getByRole('link', { name: 'See what counts' })).toHaveAttribute('href', '/outlook')
+    expect(within(balance).getByRole('link', { name: 'See what counts' })).toHaveAttribute('href', '/admin/settings/purposes')
   })
 
   it('names a single uncounted purpose from an uncounted by_purpose group', async () => {
@@ -303,12 +304,10 @@ describe('Home', () => {
     expect(keys).toContain(JSON.stringify(['occurrences']))
     expect(keys).toContain(JSON.stringify(['occurrences', 'summary', '2026-11']))
     expect(keys).toContain(JSON.stringify(['attention']))
-    // Undo from the toast reverses it through the server, and the figure comes back. The sheet is a Radix modal: it locks
-    // the body (pointer-events: none) until its layer has fully unmounted, which can lag the dialog leaving the tree.
-    // user-event refuses to click through that lock, so wait for it to lift rather than for a guessed time.
-    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'))
+    // Undo from the toast reverses it through the server, and the figure comes back. The sheet and the toast viewport lock
+    // the page (pointer-events: none) until they have unmounted; wait for the button to be clickable rather than guessing.
     const undo = await screen.findByRole('button', { name: 'Undo' })
-    await waitFor(() => expect(undo).toBeEnabled())
+    await waitClickable(undo)
     await user.click(undo)
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path.endsWith('/mp1'))).toBe(true))
     await waitFor(() => expect(upcoming()).toBe(shown({ amount: '92.29', currency: 'EUR' })))
@@ -390,6 +389,15 @@ describe('Home', () => {
       }
     }
     expect(within(moneyIn).getByRole('table', { name: 'Money in by week, EUR' })).toHaveTextContent('16–18 Nov')
+    // GBP money in is zero in every week of both spans: no bars, the row already says so; its table stays. Money out has GBP bars.
+    expect(within(moneyIn).getByTestId('flow-in-weeks-GBP').querySelector('[data-chart]')).toBeNull()
+    expect(within(moneyIn).getByRole('table', { name: 'Money in by week, GBP' })).toBeInTheDocument()
+    expect(within(moneyOut).getByTestId('flow-out-weeks-GBP').querySelectorAll('[data-bar]')).toHaveLength(7)
+    // A sighted read-out of a week: the chart is one tab stop, focus shows the period's latest week with the server's amount.
+    const chart = within(moneyIn).getByRole('group', { name: 'Money in by week, EUR, bars' })
+    act(() => chart.focus())
+    expect(amountText(chart.querySelector('[data-readout]')!)).toBe(shown(cf.currencies[0]!.weekly[3]!.money_in))
+    expect(chart.querySelector('[data-readout]')).toHaveTextContent(/^16–18 Nov: /)
     expect(within(moneyIn).queryByTestId('flow-in-incomplete')).toBeNull()
     // Two currencies give two figures: GBP is its own row, never added to EUR.
     expect(amountText(within(moneyOut).getByTestId('flow-out-others'))).toContain(shown(cf.currencies[1]!.money_out))

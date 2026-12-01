@@ -251,9 +251,19 @@ test('Money in and Money out are the cash-flow figures: marked transfers out, th
   for (const [tile, kind, field] of [[moneyIn, 'in', 'money_in'], [moneyOut, 'out', 'money_out']] as const) {
     for (const c of [eur, gbp]) {
       const weeks = tile.getByTestId('flow-' + kind + '-weeks-' + c.currency)
-      await expect(weeks.locator('[data-weeks=current] [data-bar]')).toHaveCount(c.weekly.length)
-      await expect(weeks.locator('[data-weeks=previous] [data-bar]')).toHaveCount(c.previous_weekly.length)
+      // A currency with nothing in any week of either span draws no bars (its row says 0.00 for both); the table stays.
+      const nothing = [...c.weekly, ...c.previous_weekly].every((w) => /^0(\.0*)?$/.test(w[field].amount))
+      await expect(weeks.locator('[data-weeks=current] [data-bar]')).toHaveCount(nothing ? 0 : c.weekly.length)
+      await expect(weeks.locator('[data-weeks=previous] [data-bar]')).toHaveCount(nothing ? 0 : c.previous_weekly.length)
       await expect(weeks.getByRole('table').locator('td [data-amount=visual]')).toHaveText([...c.weekly, ...c.previous_weekly].map((w) => shown(w[field])))
+      if (nothing) continue
+      // The sighted read-out: one tab stop per chart, focus shows the period's latest week, its dates and the server's amount.
+      const chart = weeks.getByRole('group', { name: (kind === 'in' ? 'Money in' : 'Money out') + ' by week, ' + c.currency + ', bars' })
+      await chart.focus()
+      const last = c.weekly[c.weekly.length - 1]!
+      await expect(chart.locator('[data-readout] [data-amount=visual]')).toHaveText(shown(last[field]))
+      await expect(chart.locator('[data-readout]')).toBeVisible()
+      await chart.blur()
     }
   }
   // The marked 250.00 pair is left out of both, and each tile says so with its own direction's amount; the 100.00 pair
@@ -386,4 +396,52 @@ test('setting an account to Savings moves its balance from Balance into Savings 
   await page.getByRole('button', { name: 'Refresh' }).click()
   await expect(lead).toHaveText(shown(eurOf(before).balance!))
   await expect(savingsRow).toHaveText(shown(savingsOf(before)))
+})
+
+// S4 (spec v2 4.1, 4.2): Settings › Purposes switches change what Balance counts once the server confirms. Both tests
+// change the seed and put it back through the UI, so they run last.
+test('Settings › Purposes: turning Savings on changes Balance after the server confirms, and turning it off restores it', async ({ page }) => {
+  await signIn(page)
+  const read = async () => (await (await page.request.get('/api/v1/outlook')).json()) as OutlookBody & { balances: { counted_purposes: string[] } }
+  const eurOf = (o: OutlookBody) => o.currencies.find((c) => c.currency === 'EUR')!
+  const lead = page.getByRole('region', { name: /^Balance/ }).locator('[data-amount=visual]').first()
+  const before = await read()
+  await page.goto('/admin/settings/purposes')
+  const sw = page.getByRole('switch', { name: 'Savings' })
+  await expect(sw).toHaveAttribute('aria-checked', 'false')
+  await sw.click()
+  await expect(page.locator('[data-toast]').filter({ hasText: 'Savings now counts in Balance' })).toBeVisible()
+  await expect(sw).toHaveAttribute('aria-checked', 'true')
+  const after = await read()
+  expect(after.balances.counted_purposes).toContain('savings')
+  expect(eurOf(after).balance!.amount).not.toBe(eurOf(before).balance!.amount)
+  // Home shows the server's new figure, never one worked out in the browser.
+  await page.goto('/')
+  await expect(lead).toHaveText(shown(eurOf(after).balance!))
+  await page.goto('/admin/settings/purposes')
+  await page.getByRole('switch', { name: 'Savings' }).click()
+  await expect(page.getByRole('switch', { name: 'Savings' })).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByText('Saving…')).toHaveCount(0)
+  expect(eurOf(await read()).balance!.amount).toBe(eurOf(before).balance!.amount)
+})
+
+test('the PurposeControl moves an account out of Balance after the server confirms, and Undo moves it back', async ({ page }) => {
+  await signIn(page)
+  const read = async () => (await (await page.request.get('/api/v1/outlook')).json()) as OutlookBody
+  const eurOf = (o: OutlookBody) => o.currencies.find((c) => c.currency === 'EUR')!
+  const before = await read()
+  const bills = await accountNamed(page, 'Bills account')
+  await page.goto('/accounts/' + bills)
+  const control = page.getByTestId('purpose-control')
+  await expect(control.getByRole('radio', { name: /^Day-to-day/ })).toBeChecked()
+  await control.getByRole('radio', { name: /^Savings/ }).click()
+  const toast = page.locator('[data-toast]').filter({ hasText: 'Purpose set to Savings' })
+  await expect(toast).toBeVisible()
+  await expect(page.getByTestId('purpose-set-by-you')).toContainText('You set Savings')
+  const after = await read()
+  expect(eurOf(after).balance!.amount).not.toBe(eurOf(before).balance!.amount)
+  await toast.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByTestId('purpose-set-by-you')).toHaveCount(0)
+  await expect(control.getByRole('radio', { name: /^Day-to-day/ })).toBeChecked()
+  expect(eurOf(await read()).balance!.amount).toBe(eurOf(before).balance!.amount)
 })

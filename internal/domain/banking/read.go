@@ -2,8 +2,12 @@ package banking
 
 import (
 	"context"
+	"strings"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 )
@@ -45,16 +49,51 @@ const (
 // Valid reports whether d is a known direction.
 func (d TransactionDirection) Valid() bool { return d == DirectionIn || d == DirectionOut }
 
-// TransactionOrder is the order of a transaction list: by the date that
-// places the transaction (booking, else value, else transaction date), then
-// by ID.
+// TransactionOrder is the order of a transaction list. The date orders go by
+// the date that places the transaction (booking, else value, else transaction
+// date), then by ID. The amount orders go by currency, then by the signed
+// source amount within it, then by ID: amounts of different currencies are
+// never compared (ADR-0099).
 type TransactionOrder string
 
 // Transaction orders. NewestFirst is the default.
 const (
-	NewestFirst TransactionOrder = "newest"
-	OldestFirst TransactionOrder = "oldest"
+	NewestFirst      TransactionOrder = "newest"
+	OldestFirst      TransactionOrder = "oldest"
+	AmountAscending  TransactionOrder = "amount_asc"
+	AmountDescending TransactionOrder = "amount_desc"
 )
+
+// ByAmount reports whether o is one of the amount orders.
+func (o TransactionOrder) ByAmount() bool { return o == AmountAscending || o == AmountDescending }
+
+// TransferFilter selects transactions by the person's transfer mark (ADR-0088)
+// or by the possible-transfer suggestion.
+type TransferFilter string
+
+// Transfer filters.
+const (
+	TransferOwn      TransferFilter = "own_transfer"
+	TransferNotOwn   TransferFilter = "not_own_transfer"
+	TransferPossible TransferFilter = "possible"
+)
+
+// Valid reports whether f is a known transfer filter.
+func (f TransferFilter) Valid() bool {
+	return f == TransferOwn || f == TransferNotOwn || f == TransferPossible
+}
+
+// MaxSearchLength bounds the search text of a transaction list, in bytes.
+const MaxSearchLength = 200
+
+// SearchKey is the form bank text is compared in by the transaction search:
+// composed (NFC), lower case, runs of white space as one space, trimmed. A
+// search matches when the key of the search text is part of the key of the
+// description or the counterparty.
+func SearchKey(s string) string {
+	s = strings.ToValidUTF8(s, "")
+	return norm.NFC.String(strings.ToLower(strings.Join(strings.Fields(norm.NFC.String(s)), " ")))
+}
 
 // TransactionListQuery selects transactions. Zero fields do not filter. After
 // (AfterDate, AfterID) is the last item of the previous page in Order.
@@ -69,10 +108,20 @@ type TransactionListQuery struct {
 	// Direction keeps only incoming or outgoing transactions, by the sign of
 	// the source amount; empty keeps both. A zero amount is incoming.
 	Direction TransactionDirection
-	Order     TransactionOrder
-	AfterDate calendar.Date
-	AfterID   TransactionID
-	Limit     int
+	// Transfers keeps the transactions any of the filters selects: marked
+	// own_transfer, marked not_own_transfer, or one side of a possible
+	// transfer (the cash flow's pairing, ADR-0088).
+	Transfers []TransferFilter
+	// Search keeps the transactions whose description or counterparty
+	// contains it, compared as [SearchKey]. It is bank text: never log it.
+	Search string
+	Order  TransactionOrder
+	// AfterDate (date orders) or AfterAmount (amount orders), with AfterID,
+	// is the last item of the previous page.
+	AfterDate   calendar.Date
+	AfterAmount money.Money
+	AfterID     TransactionID
+	Limit       int
 }
 
 // TransactionMatchLink is a payment match that refers to a transaction: just
@@ -82,6 +131,22 @@ type TransactionMatchLink struct {
 	OccurrenceID string
 	State        string
 	Amount       money.Money
+	// CommitmentID, CommitmentName and DueDate describe the occurrence the
+	// match links to, so a list can name it without another request.
+	CommitmentID   string
+	CommitmentName string
+	DueDate        calendar.Date
+}
+
+// TransactionTransferMark is the person's transfer mark of a transaction
+// (ADR-0088), read alongside the bank fact; it is never part of it.
+type TransactionTransferMark struct {
+	Mark        string
+	DecidedKind audit.ActorKind
+	DecidedUser string
+	DecidedVia  audit.Via
+	DecidedAt   time.Time
+	Version     int64
 }
 
 // TransactionRecord is a stored transaction with its connection and its
@@ -91,6 +156,24 @@ type TransactionRecord struct {
 	ConnectionID ConnectionID
 	MatchState   TransactionMatchState
 	Matches      []TransactionMatchLink
+	// TransferMark is nil when the person has not marked the transaction.
+	TransferMark *TransactionTransferMark
+	// PossibleOwnTransfer is true when the transaction is one side of a
+	// possible transfer: a suggestion only, never a mark.
+	PossibleOwnTransfer bool
+}
+
+// TransactionCounts counts the transactions a [TransactionListQuery] selects,
+// whatever its order, cursor and limit: all of them, the pending ones, the
+// suggested and unmatched ones (match state), the ones marked own_transfer
+// and the ones in a possible transfer.
+type TransactionCounts struct {
+	Total               int
+	Pending             int
+	Suggested           int
+	Unmatched           int
+	OwnTransfer         int
+	PossibleOwnTransfer int
 }
 
 // BalanceQuery selects the balance snapshots of one account, newest first
@@ -110,6 +193,9 @@ type BalanceQuery struct {
 type Reader interface {
 	// ListTransactions returns up to q.Limit transactions in q.Order.
 	ListTransactions(ctx context.Context, q TransactionListQuery) ([]TransactionRecord, error)
+	// CountTransactions counts what q selects; its order, cursor and limit
+	// are ignored.
+	CountTransactions(ctx context.Context, q TransactionListQuery) (TransactionCounts, error)
 	// TransactionRecord returns one transaction; [ErrNotFound] when none.
 	TransactionRecord(ctx context.Context, id TransactionID) (TransactionRecord, error)
 	// ListBalanceSnapshots returns up to q.Limit snapshots of one account;

@@ -3,10 +3,14 @@ package bankfacts
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/cashflow"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	"github.com/aurimasniekis/go-ledger/internal/store/sqlvalue"
 )
@@ -40,10 +44,10 @@ func prefixed(cols string) string {
 	return strings.Join(parts, ", ")
 }
 
-// ListTransactions implements [banking.Reader].
-func (s *Store) ListTransactions(ctx context.Context, q banking.TransactionListQuery) ([]banking.TransactionRecord, error) {
-	var where []string
-	var args []any
+// transactionWhere builds the WHERE terms of q's filters (not its cursor).
+// possible is the set [banking.TransferPossible] selects; it is only read
+// when q asks for it.
+func transactionWhere(q banking.TransactionListQuery, possible map[banking.TransactionID]bool) (where []string, args []any, err error) {
 	inList("bank_transactions.id", q.IDs, &where, &args)
 	inList("bank_transactions.account_id", q.AccountIDs, &where, &args)
 	inList("bank_transactions.booking_status", q.Statuses, &where, &args)
@@ -74,24 +78,152 @@ func (s *Store) ListTransactions(ctx context.Context, q banking.TransactionListQ
 			args = append(args, string(m))
 		}
 	}
-	op, dir := "<", " DESC"
-	if q.Order == banking.OldestFirst {
-		op, dir = ">", ""
+	if len(q.Transfers) > 0 {
+		var alts []string
+		for _, f := range q.Transfers {
+			switch f {
+			case banking.TransferOwn, banking.TransferNotOwn:
+				alts = append(alts, "EXISTS (SELECT 1 FROM transaction_transfer_marks tm WHERE tm.transaction_id = bank_transactions.id AND tm.mark = ?)")
+				args = append(args, string(f))
+			case banking.TransferPossible:
+				ids, err := idsJSON(possible)
+				if err != nil {
+					return nil, nil, err
+				}
+				alts = append(alts, "bank_transactions.id IN (SELECT value FROM json_each(?))")
+				args = append(args, ids)
+			default:
+				return nil, nil, fmt.Errorf("bankfacts: unknown transfer filter %q", f)
+			}
+		}
+		where = append(where, "("+strings.Join(alts, " OR ")+")")
 	}
-	if !q.AfterDate.IsZero() {
-		where = append(where, "("+placingDate+" "+op+" ? OR ("+placingDate+" = ? AND bank_transactions.id "+op+" ?))")
-		args = append(args, q.AfterDate.String(), q.AfterDate.String(), string(q.AfterID))
+	if q.Search != "" {
+		key := banking.SearchKey(q.Search)
+		where = append(where, "(instr(ledger_search_key(bank_transactions.raw_description), ?) > 0 OR instr(ledger_search_key(bank_transactions.counterparty_name), ?) > 0)")
+		args = append(args, key, key)
 	}
-	query := "SELECT " + prefixed(transactionColumns) + ", (SELECT connection_id FROM bank_accounts WHERE id = bank_transactions.account_id), " + matchStateSQL + " FROM bank_transactions"
-	if len(where) > 0 {
-		query += " WHERE " + strings.Join(where, " AND ")
+	return where, args, nil
+}
+
+// idsJSON is a JSON array of the IDs in set, for json_each: one bound
+// parameter however many IDs there are.
+func idsJSON(set map[banking.TransactionID]bool) (string, error) {
+	ids := make([]string, 0, len(set))
+	for id, in := range set {
+		if in {
+			ids = append(ids, string(id))
+		}
 	}
-	query += " ORDER BY " + placingDate + dir + ", bank_transactions.id" + dir
-	if q.Limit > 0 {
-		query += fmt.Sprintf(" LIMIT %d", q.Limit)
+	slices.Sort(ids)
+	b, err := json.Marshal(ids)
+	return string(b), err
+}
+
+// wantsPossible reports whether q filters by the possible-transfer suggestion.
+func wantsPossible(q banking.TransactionListQuery) bool {
+	return slices.Contains(q.Transfers, banking.TransferPossible)
+}
+
+// possibleTx returns the transactions placed from from through to (a zero end
+// is unbounded) that are one side of a possible transfer, from the rows of
+// [cashflow.PairSpan] of that span: the cash flow's pairing, so a list, its
+// counts and the cash flow agree.
+func possibleTx(ctx context.Context, tx *sql.Tx, from, to calendar.Date) (map[banking.TransactionID]bool, error) {
+	span, err := cashflow.PairSpan(cashflow.Span{From: from, To: to})
+	if err != nil {
+		return nil, err
 	}
+	// Only countable, unmarked rows can pair; the others are left out here.
+	where := []string{"bank_transactions.booking_status = 'booked'", "bank_transactions.no_longer_reported_at IS NULL",
+		"bank_transactions.superseded_by IS NULL", "NOT EXISTS (SELECT 1 FROM transaction_transfer_marks tm WHERE tm.transaction_id = bank_transactions.id)"}
+	var args []any
+	if !span.From.IsZero() {
+		where = append(where, placingDate+" >= ?")
+		args = append(args, span.From.String())
+	}
+	if !span.To.IsZero() {
+		where = append(where, placingDate+" <= ?")
+		args = append(args, span.To.String())
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT bank_transactions.id, bank_transactions.account_id, bank_transactions.source_amount, bank_transactions.source_currency, "+placingDate+
+		" FROM bank_transactions WHERE "+strings.Join(where, " AND "), args...)
+	if err != nil {
+		return nil, fmt.Errorf("bankfacts: read possible transfers: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var facts []cashflow.Row
+	for rows.Next() {
+		r := cashflow.Row{Status: banking.StatusBooked}
+		var amt sqlvalue.Amount
+		var cur sqlvalue.Currency
+		var date sqlvalue.Date
+		if err := rows.Scan(&r.ID, &r.AccountID, &amt, &cur, &date); err != nil {
+			return nil, fmt.Errorf("bankfacts: read possible transfer: %w", err)
+		}
+		if r.Amount, err = sqlvalue.Money(amt, cur); err != nil {
+			return nil, err
+		}
+		r.Date = date.Date
+		facts = append(facts, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// The set may name rows outside from..to (decided from too few of their
+	// neighbours); every caller only asks about rows inside it.
+	return cashflow.PossibleTransfers(facts), nil
+}
+
+// ListTransactions implements [banking.Reader].
+func (s *Store) ListTransactions(ctx context.Context, q banking.TransactionListQuery) ([]banking.TransactionRecord, error) {
 	var out []banking.TransactionRecord
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var possible map[banking.TransactionID]bool
+		if wantsPossible(q) {
+			var err error
+			if possible, err = possibleTx(ctx, tx, q.From, q.To); err != nil {
+				return err
+			}
+		}
+		where, args, err := transactionWhere(q, possible)
+		if err != nil {
+			return err
+		}
+		var order string
+		if q.Order.ByAmount() {
+			op, dir := ">", ""
+			if q.Order == banking.AmountDescending {
+				op, dir = "<", " DESC"
+			}
+			// Currency first, always ascending: amounts are compared within
+			// one currency only.
+			if q.AfterAmount.IsValid() {
+				where = append(where, "(bank_transactions.source_currency > ? OR (bank_transactions.source_currency = ? AND (ledger_amount_key(bank_transactions.source_amount) "+op+
+					" ? OR (ledger_amount_key(bank_transactions.source_amount) = ? AND bank_transactions.id "+op+" ?))))")
+				cur, key := q.AfterAmount.Currency().Code(), q.AfterAmount.Amount().SortKey()
+				args = append(args, cur, cur, key, key, string(q.AfterID))
+			}
+			order = "bank_transactions.source_currency, ledger_amount_key(bank_transactions.source_amount)" + dir + ", bank_transactions.id" + dir
+		} else {
+			op, dir := "<", " DESC"
+			if q.Order == banking.OldestFirst {
+				op, dir = ">", ""
+			}
+			if !q.AfterDate.IsZero() {
+				where = append(where, "("+placingDate+" "+op+" ? OR ("+placingDate+" = ? AND bank_transactions.id "+op+" ?))")
+				args = append(args, q.AfterDate.String(), q.AfterDate.String(), string(q.AfterID))
+			}
+			order = placingDate + dir + ", bank_transactions.id" + dir
+		}
+		query := "SELECT " + prefixed(transactionColumns) + ", (SELECT connection_id FROM bank_accounts WHERE id = bank_transactions.account_id), " + matchStateSQL + " FROM bank_transactions"
+		if len(where) > 0 {
+			query += " WHERE " + strings.Join(where, " AND ")
+		}
+		query += " ORDER BY " + order
+		if q.Limit > 0 {
+			query += fmt.Sprintf(" LIMIT %d", q.Limit)
+		}
 		rows, err := tx.QueryContext(ctx, query, args...)
 		if err != nil {
 			return fmt.Errorf("bankfacts: list transactions: %w", err)
@@ -110,9 +242,105 @@ func (s *Store) ListTransactions(ctx context.Context, q banking.TransactionListQ
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		return matchLinksTx(ctx, tx, out)
+		if err := matchLinksTx(ctx, tx, out); err != nil {
+			return err
+		}
+		if err := transferMarksTx(ctx, tx, out); err != nil {
+			return err
+		}
+		return possibleFlagsTx(ctx, tx, out, possible)
 	})
 	return out, err
+}
+
+// possibleFlagsTx sets PossibleOwnTransfer on the records. known is a set
+// already read for a span covering them, or nil to read one for the span of
+// the records' dates.
+func possibleFlagsTx(ctx context.Context, tx *sql.Tx, recs []banking.TransactionRecord, known map[banking.TransactionID]bool) error {
+	if len(recs) == 0 {
+		return nil
+	}
+	if known == nil {
+		from, to := recs[0].Date(), recs[0].Date()
+		for _, r := range recs[1:] {
+			if d := r.Date(); d.Before(from) {
+				from = d
+			} else if d.After(to) {
+				to = d
+			}
+		}
+		var err error
+		if known, err = possibleTx(ctx, tx, from, to); err != nil {
+			return err
+		}
+	}
+	for i := range recs {
+		recs[i].PossibleOwnTransfer = known[recs[i].ID]
+	}
+	return nil
+}
+
+// transferMarksTx fills in the transfer marks of the records.
+func transferMarksTx(ctx context.Context, tx *sql.Tx, recs []banking.TransactionRecord) error {
+	if len(recs) == 0 {
+		return nil
+	}
+	index := map[banking.TransactionID]int{}
+	args := make([]any, 0, len(recs))
+	for i, r := range recs {
+		index[r.ID] = i
+		args = append(args, string(r.ID))
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT transaction_id, mark, decided_kind, decided_user, decided_via, decided_at, version FROM transaction_transfer_marks WHERE transaction_id IN ("+placeholders(len(args))+")", args...)
+	if err != nil {
+		return fmt.Errorf("bankfacts: list transfer marks: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var tid string
+		var m banking.TransactionTransferMark
+		var user sql.Null[string]
+		var at store.Timestamp
+		if err := rows.Scan(&tid, &m.Mark, &m.DecidedKind, &user, &m.DecidedVia, &at, &m.Version); err != nil {
+			return fmt.Errorf("bankfacts: read transfer mark: %w", err)
+		}
+		m.DecidedUser, m.DecidedAt = user.V, at.Time
+		recs[index[banking.TransactionID(tid)]].TransferMark = &m
+	}
+	return rows.Err()
+}
+
+// CountTransactions implements [banking.Reader].
+func (s *Store) CountTransactions(ctx context.Context, q banking.TransactionListQuery) (banking.TransactionCounts, error) {
+	var c banking.TransactionCounts
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		// The possible set is needed for its own count whatever the filters.
+		possible, err := possibleTx(ctx, tx, q.From, q.To)
+		if err != nil {
+			return err
+		}
+		where, args, err := transactionWhere(q, possible)
+		if err != nil {
+			return err
+		}
+		ids, err := idsJSON(possible)
+		if err != nil {
+			return err
+		}
+		query := "SELECT count(*), coalesce(sum(bank_transactions.booking_status = 'pending'), 0), " +
+			"coalesce(sum((" + matchStateSQL + ") = 'suggested'), 0), coalesce(sum((" + matchStateSQL + ") = 'unmatched'), 0), " +
+			"coalesce(sum(EXISTS (SELECT 1 FROM transaction_transfer_marks tm WHERE tm.transaction_id = bank_transactions.id AND tm.mark = 'own_transfer')), 0), " +
+			"coalesce(sum(bank_transactions.id IN (SELECT value FROM json_each(?))), 0) FROM bank_transactions"
+		if len(where) > 0 {
+			query += " WHERE " + strings.Join(where, " AND ")
+		}
+		err = tx.QueryRowContext(ctx, query, append([]any{ids}, args...)...).Scan(&c.Total, &c.Pending, &c.Suggested, &c.Unmatched, &c.OwnTransfer, &c.PossibleOwnTransfer)
+		if err != nil {
+			return fmt.Errorf("bankfacts: count transactions: %w", err)
+		}
+		return nil
+	})
+	return c, err
 }
 
 // matchLinksTx fills in the payment-match links of the records.
@@ -126,7 +354,9 @@ func matchLinksTx(ctx context.Context, tx *sql.Tx, recs []banking.TransactionRec
 		index[r.ID] = i
 		args = append(args, string(r.ID))
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT transaction_id, id, occurrence_id, state, amount, currency FROM payment_matches WHERE transaction_id IN ("+placeholders(len(args))+") ORDER BY id", args...)
+	rows, err := tx.QueryContext(ctx, "SELECT m.transaction_id, m.id, m.occurrence_id, m.state, m.amount, m.currency, o.commitment_id, c.name, o.due_date"+
+		" FROM payment_matches m JOIN commitment_occurrences o ON o.id = m.occurrence_id JOIN commitments c ON c.id = o.commitment_id"+
+		" WHERE m.transaction_id IN ("+placeholders(len(args))+") ORDER BY m.id", args...)
 	if err != nil {
 		return fmt.Errorf("bankfacts: list match links: %w", err)
 	}
@@ -136,9 +366,11 @@ func matchLinksTx(ctx context.Context, tx *sql.Tx, recs []banking.TransactionRec
 		var l banking.TransactionMatchLink
 		var amt sqlvalue.Amount
 		var cur sqlvalue.Currency
-		if err := rows.Scan(&tid, &l.MatchID, &l.OccurrenceID, &l.State, &amt, &cur); err != nil {
+		var due sqlvalue.Date
+		if err := rows.Scan(&tid, &l.MatchID, &l.OccurrenceID, &l.State, &amt, &cur, &l.CommitmentID, &l.CommitmentName, &due); err != nil {
 			return fmt.Errorf("bankfacts: read match link: %w", err)
 		}
+		l.DueDate = due.Date
 		if l.Amount, err = sqlvalue.Money(amt, cur); err != nil {
 			return err
 		}

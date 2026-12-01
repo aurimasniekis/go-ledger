@@ -52,6 +52,40 @@ export interface MonthItem {
   payment: PaymentState
   /** The occurrence's active deferral plan (ADR-0050); null when it has none. It never changes the payment state beside it. */
   deferral?: DeferralPlan | null
+  /** The commitment's kind (ADR-0096): service, server, domain, subscription, debt_repayment. Absent from older servers. */
+  commitment_kind?: string | null
+  /** Every piece of payment evidence, oldest first (ADR-0096); bank facts stay in `bank`, apart from your records. */
+  evidence?: PaymentEvidence[]
+  /** Set only when the status is paid: the date and the evidence it is dated by (ADR-0096). */
+  paid?: MonthPaid | null
+}
+
+/** One piece of payment evidence of a month item (ADR-0096). */
+export interface PaymentEvidence {
+  kind: 'manual_payment' | 'bank_transaction'
+  id: string
+  amount: Money
+  date: string
+  /** False for evidence in another currency: it is never converted or counted. */
+  counted: boolean
+  /** The bank's own facts behind a bank match; null for a manual payment. */
+  bank: {
+    source: 'bank'
+    transaction_id: string | null
+    booking_date: string | null
+    /** Null without banking:read (bank_text_redacted) and after a purge. */
+    description: string | null
+    bank_text_redacted: boolean
+    purged_at: string | null
+  } | null
+}
+
+/** When a paid item was paid, by which evidence; by_override when your "paid" override, not the evidence, makes it paid. */
+export interface MonthPaid {
+  date: string
+  kind: 'manual_payment' | 'bank_transaction'
+  evidence_id: string
+  by_override: boolean
 }
 
 export interface MonthTotals {
@@ -64,6 +98,9 @@ export interface MonthTotals {
   occurrence_count: number
   overdue_count: number
   unconverted_evidence_count: number
+  /** Outstanding of occurrences not paid and not overdue (due today or later, ADR-0096): upcoming + overdue = outstanding. Absent from older servers. */
+  upcoming?: Money
+  upcoming_count?: number
   /** What is planned to be paid this month: outstanding − deferred_out + carried_in + adjustments (ADR-0050). Absent from older servers. */
   planned?: Money
   /** The part of outstanding whose plan falls in a later month. */

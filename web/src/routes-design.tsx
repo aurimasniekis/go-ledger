@@ -15,7 +15,7 @@ import { useToast } from '@/components/toast'
 import { Chip, CorrectionChip, FreshnessChip, FreshnessLine, StatusPill, SuggestionChip } from '@/components/chips'
 import { Caveat } from '@/components/caveat'
 import { Kbd } from '@/components/kbd'
-import { Bars, CompareBars, Spark } from '@/components/charts'
+import { AreaChart, Bars, CompareBars, Spark } from '@/components/charts'
 import { DateText } from '@/components/formatted'
 import { TOKEN_GROUPS } from '@/lib/tokens'
 import { AttentionStrip } from '@/components/attention-strip'
@@ -23,12 +23,17 @@ import { Sheet, SheetContent } from '@/components/sheet'
 import type { AttentionChip } from '@/features/home/home-model'
 import { FreshnessPillView, type PillReading } from '@/components/shell/freshness-pill'
 import { SearchPlaceholder } from '@/components/shell/top-bar'
+import { PurposeControl, PurposeSummary } from '@/features/bank-data/purpose-control'
+import { account as demoAccount, purposeSettings } from '@/features/bank-data/fixtures'
 
 // /design: the design-system gallery (spec v2, direction B). Static samples with invented demo data only: no request is
 // made and nothing here is a real account. The clock is fixed so the relative times read the same in every capture.
 const NOW = Date.parse('2026-11-18T09:00:00Z')
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
 const MIN = 60_000
+// The PurposeControl sample: a savings account the person set as their emergency fund.
+const DEMO_ACCOUNT = demoAccount('demo', { name: 'Emergency fund', identifier_hint: '0388', provider_account_type: 'SVGS', purpose: 'emergency_fund', purpose_source: 'user', default_purpose: 'savings', purpose_version: 1 })
+const DEMO_PURPOSES = purposeSettings()
 const HOUR = 60 * MIN
 
 // The pill's wordings for each state (spec v2 3.3), as pillReading words them; demo dates only.
@@ -382,7 +387,7 @@ export function DesignPage() {
               CompareBars: Nov so far <Money amount="3412.00" currency="EUR" size="inline" />; 1-18 Oct <Money amount="3342.00" currency="EUR" size="inline" />.
             </p>
             <CompareBars weeks={[[0, 1200, 2012, 200], [1500, 1842, 0]]} labels={['Nov', 'Oct']} className="mt-4" />
-            <p className="mt-2 text-xs text-muted-foreground">With weeks: the server's weeks of each span, named by month; a zero week is a 1 px line. The amounts go beside them as a table.</p>
+            <p className="mt-2 text-xs text-muted-foreground">With weeks: the server's weeks of each span, named by month, in equal slots per week; a zero week is a 1 px line, a short week is narrower and a single outlier is cut with a break mark. The amounts go beside them as a table and, with a name and read-outs, on hover and focus.</p>
           </Card>
         </div>
       </Entry>
@@ -526,6 +531,22 @@ export function DesignPage() {
 
       <Entry id="sheet" title="Sheet" note="A dialog from the right, 440 px from lg and full screen below. Focus is trapped inside, starts on the field marked data-autofocus, Escape closes it and focus returns to what opened it.">
         <SheetDemo />
+      </Entry>
+
+      <Entry
+        id="purpose-control"
+        title="PurposeControl and AreaChart"
+        note="An account's purpose (S4): seven radios, the bank default named, the chosen one dashed violet when it is your change. On an account page a choice saves at once with Saving…, then a Toast with Undo; here it stays on the page. The phone line opens the same control in the Sheet. AreaChart is the stepped 90-day balance; its Table view lists the same points."
+      >
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="space-y-4">
+            <PurposeSummary account={DEMO_ACCOUNT} settings={DEMO_PURPOSES} canWrite={false} canAudit={false} />
+            <Section level={3} title="Booked balance, last 90 days">
+              <AreaChart points={[500, 500, 1500, 2500, 2500, 3500, 5000].map((y, i) => ({ x: i, y }))} />
+            </Section>
+          </div>
+          <PurposeControl account={DEMO_ACCOUNT} settings={DEMO_PURPOSES} canWrite canAudit={false} demo />
+        </div>
       </Entry>
 
       {TOKEN_GROUPS.map((g) => (
