@@ -204,7 +204,7 @@ test.describe('actions', () => {
     await stub(page)
     await open(page)
     await context.setOffline(true)
-    await expect(page.getByRole('main').getByRole('region', { name: 'Data freshness' })).toContainText('Offline')
+    await expect(page.getByRole('main').getByRole('region', { name: 'Data freshness' })).toContainText("Refresh, Record, Plan and Mark paid are off until you're back online.")
     await expect(page.getByRole('button', { name: 'Record a payment' })).toBeDisabled()
     for (const b of await page.getByRole('button', { name: /^Record payment for / }).all()) await expect(b).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Refresh' })).toBeDisabled()

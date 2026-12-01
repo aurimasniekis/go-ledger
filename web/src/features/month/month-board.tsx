@@ -1,7 +1,7 @@
 import { Fragment, useId, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { DropdownMenu, Popover } from 'radix-ui'
-import { ChevronRight, Ellipsis, Info, Repeat, Sparkles, TriangleAlert } from 'lucide-react'
+import { ChevronRight, Ellipsis, Info, Repeat, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
@@ -20,8 +20,8 @@ import { carriedText, dateBlock, filterCounts, FILTERS, groupedRows, groupOf, mo
 import type { Money as MoneyT, MonthItem, MonthSummary, MonthTotals } from './types'
 import type { PaymentMatch } from '@/features/matches/types'
 
+/** The page's one offline sentence: every action that is off while offline points to it (aria-describedby). */
 export const OFFLINE_NOTE_ID = 'record-offline-note'
-export const REFRESH_OFFLINE_ID = 'refresh-offline-note'
 
 /**
  * How old fetched data may get before the view calls it stale. A placeholder:
@@ -47,7 +47,11 @@ export interface MonthBoardProps {
   onAction: (action: RowAction, item: MonthItem, trigger: HTMLElement | null) => void
   /** The reporting currency (GET /me): the tiles show it when the month has it. */
   reporting?: string | null
-  /** Whether the session may create commitments (commitments:write): the empty state then offers "New commitment". */
+  /**
+   * Whether the session may change commitments (commitments:write): the empty state then offers "New commitment", and
+   * only then do rows offer Record payment, Plan, Mark paid… and Undo override (the server refuses them otherwise).
+   * Unset counts as allowed only where no grants are known (component tests); the page always passes it.
+   */
   canWriteCommitments?: boolean
   /** Whether the session may read organisation (organisation:read): the ⋯ menu then offers Organise. */
   canOrganise?: boolean
@@ -107,7 +111,9 @@ export function MonthBoard(p: MonthBoardProps) {
 
 /**
  * Shown only when what is on screen may be out of date or cannot change: offline, a failed refresh, a stale fetch or
- * a refresh in flight. The normal case is said once, in the page description ("Statuses as of …").
+ * a refresh in flight. The normal case is said once, in the page description ("Statuses as of …"). Offline is already
+ * said by the shell (its banner and pill), so the strip adds only what is off on this page, in one line. Stale or
+ * failed data does not turn saving off: only offline does (C-UI-STALE-SAVE-1, ADR-0095).
  */
 function Freshness(p: MonthBoardProps & { data: MonthSummary }) {
   const fetchedAge = ageLabel(p.dataUpdatedAt, p.now)
@@ -118,7 +124,9 @@ function Freshness(p: MonthBoardProps & { data: MonthSummary }) {
     <section aria-label="Data freshness" className="space-y-1 rounded-card border border-border bg-surface px-4 py-3 text-small shadow-card">
       <div className="flex flex-wrap items-center gap-2">
         {p.offline ? (
-          <StatusBadge status="disconnected" label="Offline" />
+          <p id={OFFLINE_NOTE_ID} data-testid="month-offline-note">
+            Refresh, Record, Plan and Mark paid are off until you're back online.
+          </p>
         ) : failedRefresh ? (
           <StatusBadge status="error" label="Refresh failed" />
         ) : stale ? (
@@ -130,16 +138,6 @@ function Freshness(p: MonthBoardProps & { data: MonthSummary }) {
         <p role="alert">
           The latest refresh failed ({p.error?.message ?? 'request failed'}). You are looking at the last data received, fetched {fetchedAge}; it may be out of date.
         </p>
-      )}
-      {p.offline && (
-        <>
-          <p id={REFRESH_OFFLINE_ID} className="text-muted-foreground">
-            You are offline: the data shown is what was last fetched, and Refresh is off.
-          </p>
-          <p id={OFFLINE_NOTE_ID} className="text-muted-foreground">
-            Recording a payment, planning and marking paid are unavailable while you are offline: they could not be saved. They come back with the connection.
-          </p>
-        </>
       )}
     </section>
   )
@@ -187,7 +185,8 @@ function Totals({ data, reporting }: { data: MonthSummary; reporting?: string | 
           value={<span data-testid="tile-outstanding"><Money amount={t.outstanding.amount} currency={t.outstanding.currency} size="tile" /></span>}
           sub={
             <span data-testid="still-due-overdue">
-              {hasAmount(t.overdue) ? 'includes ' + formatAmount(t.overdue.amount) + ' overdue' : 'nothing overdue'}
+              {/* Carried-in rows are not in this month's overdue: name the month, so an Overdue group of carried-in rows below never contradicts it. */}
+              {hasAmount(t.overdue) ? 'includes ' + formatAmount(t.overdue.amount) + ' overdue' : 'nothing overdue from ' + monthNameOf(data.month)}
             </span>
           }
         />
@@ -354,7 +353,13 @@ function Occurrences(p: MonthBoardProps & { rows: MonthRow[] }) {
       <h2 id="month-occurrences" className="sr-only">
         Occurrences
       </h2>
-      <div role="group" aria-label="Show occurrences" data-testid="status-filters" className="flex flex-wrap gap-2">
+      {/* One row: it scrolls sideways on a phone (pills never shrink or wrap), with a fade at the edge; wraps from sm. */}
+      <div
+        role="group"
+        aria-label="Show occurrences"
+        data-testid="status-filters"
+        className="flex gap-2 max-sm:overflow-x-auto max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)] max-sm:[scrollbar-width:none] sm:flex-wrap"
+      >
         {FILTERS.map((f) => {
           const on = f.filter === p.filter
           return (
@@ -407,10 +412,14 @@ function GroupList(p: MonthBoardProps & { label: string; rows: MonthRow[] }) {
 
 const settledStatus = (i: MonthItem) => i.payment.status === 'paid' || i.payment.status === 'cancelled'
 
-/** A fact on a row's sub-line: its words (for the title) and how it renders (ISO dates as <time>, never broken). */
-type Fact = { text: string; node: ReactNode }
-const fact = (text: string): Fact => ({ text, node: text })
-const dated = (before: string, iso: string): Fact => ({
+/**
+ * A fact on a row's sub-line: its words (for the title) and how it renders (ISO dates as <time>, never broken). A key
+ * fact (dates, money, what is overdue) is never cut: the sub-line wraps instead. Only the free text (the reason you gave)
+ * truncates. `phone` 'sr-only' hides a fact visually below sm where the date block already says it.
+ */
+type Fact = { text: string; node: ReactNode; free?: boolean; tone?: 'overdue'; phone?: 'sr-only' }
+const fact = (text: string, more: Partial<Fact> = {}): Fact => ({ text, node: text, ...more })
+const dated = (before: string, iso: string, more: Partial<Fact> = {}): Fact => ({
   text: before + iso,
   node: (
     <>
@@ -418,6 +427,7 @@ const dated = (before: string, iso: string): Fact => ({
       <DateText value={iso} />
     </>
   ),
+  ...more,
 })
 
 /** The facts after the date on a row's sub-line, shortest form; the Details sheet says each in full. */
@@ -429,13 +439,16 @@ function subFacts(i: MonthItem, carried: boolean): Fact[] {
   } else if (p.timing === 'not_recorded') {
     facts.push(fact('Due before this commitment was created'), fact('not counted in totals'))
   } else {
-    facts.push(dated('Due ', i.due_date))
+    // The date block says the due date; on a phone the words are for screen readers only.
+    facts.push(dated('Due ', i.due_date, { phone: 'sr-only' }))
   }
   if (i.deferral) facts.push(dated('planned for ', i.deferral.planned_date))
   if (i.deferral?.missed) facts.push(fact('plan date passed'))
   if (p.status === 'partially_paid') {
-    facts.push(fact('outstanding ' + formatAmount(p.outstanding_amount.amount) + ' ' + p.outstanding_amount.currency))
-    if (p.timing === 'overdue') facts.push(fact('remainder overdue'))
+    const left = formatAmount(p.outstanding_amount.amount) + ' ' + p.outstanding_amount.currency
+    // The line may break after "outstanding", never inside the amount.
+    facts.push({ text: 'outstanding ' + left, node: <>outstanding <span className="whitespace-nowrap">{left}</span></> })
+    if (p.timing === 'overdue') facts.push(fact('remainder overdue', { tone: 'overdue' }))
     if (p.timing === 'due') facts.push(fact('remainder due today'))
   }
   if (p.timing === 'overdue') {
@@ -447,8 +460,49 @@ function subFacts(i: MonthItem, carried: boolean): Fact[] {
   if (p.status === 'paid' && !isZeroAmount(p.shortfall_amount.amount)) facts.push(fact(formatAmount(p.shortfall_amount.amount) + ' short, within tolerance'))
   if (!isZeroAmount(p.overpaid_amount.amount)) facts.push(fact(formatAmount(p.overpaid_amount.amount) + ' paid above the amount due'))
   if (p.unconverted_currencies.length > 0) facts.push(fact(p.unconverted_currencies.join(', ') + ' payments not counted'))
-  if (p.override?.applied) facts.push(fact('marked ' + p.override.status + ': ' + p.override.reason))
+  if (p.override?.applied) facts.push(fact('marked ' + p.override.status + ': ' + p.override.reason, { free: true }))
   return facts
+}
+
+/** A paid override over payments that do not cover the amount: the row still says what the payments show ("10.00 of 25.00"). */
+const overriddenShort = (i: MonthItem) => {
+  const p = i.payment
+  return !!p.override?.applied && p.override.status === 'paid' && p.derived_status === 'partially_paid'
+}
+
+/**
+ * A row's sub-line. The key facts and the provenance chip are never clamped away (they wrap); the free text after
+ * them is the only part that truncates, on one line.
+ */
+function SubLine({ facts, children, srDue }: { facts: Fact[]; children?: ReactNode; srDue?: string }) {
+  const key = facts.filter((f) => !f.free)
+  const free = facts.filter((f) => f.free)
+  // A separator before a fact is hidden on a phone when every fact before it is.
+  const sepClass = (n: number) => (key.slice(0, n).every((f) => f.phone === 'sr-only') ? 'max-sm:hidden' : undefined)
+  return (
+    <div className="flex flex-wrap items-center gap-x-1 text-label leading-4 text-muted-foreground lg:text-small lg:leading-6" title={facts.map((f) => f.text).join(' · ')}>
+      <p data-testid="row-key-facts">
+        {srDue && <span className="sr-only">{srDue}</span>}
+        {key.map((f, n) => (
+          <Fragment key={n}>
+            {n > 0 && <span className={sepClass(n)}>{' · '}</span>}
+            <span className={cn(f.phone === 'sr-only' && 'max-sm:sr-only', f.tone === 'overdue' && 'font-medium text-status-overdue')}>{f.node}</span>
+          </Fragment>
+        ))}
+        {children}
+      </p>
+      {free.length > 0 && (
+        <p data-testid="row-free-text" className="min-w-16 flex-1 basis-16 truncate">
+          {free.map((f, n) => (
+            <Fragment key={n}>
+              {n > 0 && ' · '}
+              {f.node}
+            </Fragment>
+          ))}
+        </p>
+      )}
+    </div>
+  )
 }
 
 const MENU_ITEM = 'flex min-h-11 cursor-default items-center rounded-lg px-3 outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted lg:min-h-9'
@@ -463,11 +517,18 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
   const { day, month } = dateBlock(i.due_date)
   const suggestions = settled ? undefined : p.waiting?.get(i.id)
   const menuId = 'occurrence-menu-' + (row.carried ? 'c-' : '') + i.id
-  const canPlan = !!i.deferral || (!settled && !isZeroAmount(pay.outstanding_amount.amount))
-  const canMarkPaid = !settled && pay.evidence_count > 0 && !pay.override?.applied
+  // Saving actions need commitments:write (payments.go); a read-only session is not offered them at all.
+  const canWrite = p.canWriteCommitments ?? true
+  const canRecord = canWrite && !settled
+  const canPlan = canWrite && (!!i.deferral || (!settled && !isZeroAmount(pay.outstanding_amount.amount)))
+  const canMarkPaid = canWrite && !settled && pay.evidence_count > 0 && !pay.override?.applied
+  const canUndoOverride = canWrite && !!pay.override
+  const saving = canRecord || canPlan || canMarkPaid || canUndoOverride
   const facts = subFacts(i, row.carried)
   const trigger = () => document.getElementById(menuId)
   const due = name + ', due ' + i.due_date
+  // View matches opens the view that holds this row's matches: its suggestions while any wait, else the confirmed ones.
+  const matchesSearch = !suggestions?.length && pay.bank_evidence_count > 0 ? { occurrence: i.id, view: 'confirmed' as const } : { occurrence: i.id }
   return (
     <li
       data-testid="occurrence-row"
@@ -476,62 +537,54 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
       data-group={group}
       className={cn('relative px-4 sm:px-5', isManual(provenance) && 'border-l-2 border-dashed border-l-manual pl-[14px] sm:pl-[18px]')}
     >
-      {/* Wraps only when the text is very large (200 %): the amount column then moves under the name instead of off screen. */}
-      <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 py-2 lg:flex-nowrap lg:gap-x-4 lg:py-2.5">
+      {/* The date block, the icon and the ⋯ keep their own columns; only the middle wraps (the amount moves under the name when it does not fit). */}
+      <div className="flex min-h-14 items-center gap-x-3 py-2 lg:gap-x-4 lg:py-2.5">
         <div aria-hidden className="w-9 shrink-0 text-center leading-tight">
           <div className="text-base font-semibold tabular-nums">{day}</div>
           <div className="text-label font-medium tracking-wide text-muted-foreground uppercase">{month}</div>
         </div>
-        <IconBox
-          icon={group === 'overdue' ? TriangleAlert : Repeat}
-          size="md"
-          className={cn('max-lg:hidden', group === 'overdue' ? 'bg-status-overdue-bg text-status-overdue' : 'bg-muted text-muted-foreground')}
-        />
-        <div className="min-w-0 flex-1 basis-12">
-          <Link
-            to="/commitments/$id"
-            params={{ id: i.commitment_id }}
-            className="block truncate rounded-sm text-small font-semibold max-[359px]:line-clamp-2 max-[359px]:whitespace-normal max-[359px]:break-words hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:text-base"
-          >
-            {name}
-          </Link>
-          {/* One line from sm; up to two on a phone, so the row stays within 72 px (S3) and still says the plan or the reason. */}
-          <p className="line-clamp-2 text-label leading-4 text-muted-foreground lg:line-clamp-1 lg:text-small lg:leading-6" title={facts.map((f) => f.text).join(' · ')}>
-            {(row.carried || pay.timing === 'not_recorded') && <span className="sr-only">Due {i.due_date}. </span>}
-            {facts.map((f, n) => (
-              <Fragment key={n}>
-                {n > 0 && ' · '}
-                {f.node}
-              </Fragment>
-            ))}
-            {provenance && (
-              <>
-                {' '}
-                <ProvenanceChips kind={provenance} compact />
-              </>
-            )}
-            {(pay.purged_evidence_count ?? 0) > 0 && pay.evidence_purged_at && (
-              <span className="max-sm:hidden">
-                {' '}
-                <PurgedEvidenceNote at={pay.evidence_purged_at} />
-              </span>
-            )}
-          </p>
-        </div>
-        <div className="ml-auto flex shrink-0 flex-col items-end gap-1 lg:flex-row-reverse lg:items-center lg:gap-4">
-          <span className="text-right lg:w-36">
-            {pay.status === 'partially_paid' ? (
-              <span className="text-small font-semibold whitespace-nowrap tabular-nums lg:text-base">
-                {formatAmount(pay.paid_amount.amount)} of <Money amount={i.amount.amount} currency={i.amount.currency} size="row" />
-              </span>
-            ) : (
-              <Money amount={i.amount.amount} currency={i.amount.currency} size="row" className="text-small lg:text-base" />
-            )}
-          </span>
-          <StatusPill status={pay.status} size="xs" className="lg:h-6 lg:px-2" />
+        {/* One icon per row: the overdue tint says overdue; the triangle is the status pill's. */}
+        <IconBox icon={Repeat} size="md" className={cn('max-lg:hidden', group === 'overdue' ? 'bg-status-overdue-bg text-status-overdue' : 'bg-muted text-muted-foreground')} />
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 lg:flex-nowrap lg:gap-x-4">
+          <div className="min-w-0 flex-1 basis-24">
+            <Link
+              to="/commitments/$id"
+              params={{ id: i.commitment_id }}
+              className="block truncate rounded-sm text-small font-semibold max-[359px]:line-clamp-2 max-[359px]:whitespace-normal max-[359px]:break-words hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:text-base"
+            >
+              {name}
+            </Link>
+            <SubLine facts={facts} srDue={row.carried || pay.timing === 'not_recorded' ? 'Due ' + i.due_date + '. ' : undefined}>
+              {provenance && (
+                <>
+                  {' '}
+                  <ProvenanceChips kind={provenance} compact />
+                </>
+              )}
+              {(pay.purged_evidence_count ?? 0) > 0 && pay.evidence_purged_at && (
+                <span className="max-sm:hidden">
+                  {' '}
+                  <PurgedEvidenceNote at={pay.evidence_purged_at} />
+                </span>
+              )}
+            </SubLine>
+          </div>
+          {/* Below lg the column is at most 7rem: "10.00 of" goes over "30.00 EUR" rather than squeezing the name. */}
+          <div className="ml-auto flex shrink-0 flex-col items-end gap-1 max-lg:max-w-28 lg:flex-row-reverse lg:items-center lg:gap-4">
+            <span className="text-right lg:w-36" data-testid="row-amount">
+              {pay.status === 'partially_paid' || overriddenShort(i) ? (
+                <span className="text-small font-semibold tabular-nums lg:text-base lg:whitespace-nowrap">
+                  <span className="whitespace-nowrap">{formatAmount(pay.paid_amount.amount)} of</span> <Money amount={i.amount.amount} currency={i.amount.currency} size="row" />
+                </span>
+              ) : (
+                <Money amount={i.amount.amount} currency={i.amount.currency} size="row" className="text-small lg:text-base" />
+              )}
+            </span>
+            <StatusPill status={pay.status} size="xs" className="lg:h-6 lg:px-2" />
+          </div>
         </div>
         <div className="hidden w-36 shrink-0 justify-end lg:flex">
-          {!settled && (
+          {canRecord && (
             <Button
               variant={group === 'overdue' ? 'outline' : 'ghost'}
               size="sm"
@@ -555,7 +608,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 min-w-52 rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
-              {!settled && (
+              {canRecord && (
                 <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('record', i, trigger())}>
                   Record payment
                 </DropdownMenu.Item>
@@ -570,13 +623,14 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
                   Mark paid…
                 </DropdownMenu.Item>
               )}
-              {pay.override && (
+              {canUndoOverride && (
                 <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('undo-override', i, trigger())}>
                   Undo override
                 </DropdownMenu.Item>
               )}
+              {saving && <DropdownMenu.Separator className="mx-1 my-1 h-px bg-border" />}
               <DropdownMenu.Item className={MENU_ITEM} asChild>
-                <Link to="/matches" search={{ occurrence: i.id }}>
+                <Link to="/matches" search={matchesSearch}>
                   View matches
                 </Link>
               </DropdownMenu.Item>
@@ -650,9 +704,33 @@ export function OccurrenceFacts({ item: i, carriedInto }: { item: MonthItem; car
         {carriedInto ? <>, in {monthLabel(i.month)}; carried into {monthLabel(carriedInto)}</> : null}. Amount <Amount amount={i.amount.amount} currency={i.amount.currency} />.
       </p>
       {p.override?.applied && (
-        <p>
-          Marked {p.override.status} by you: {p.override.reason}
-        </p>
+        <>
+          {/* What the payments show, then your change over it (ADR-0095 9): the override never hides the records behind it. */}
+          <div data-testid="details-payments" className="space-y-1">
+            <p className="font-semibold">What the payments show</p>
+            <p className="flex flex-wrap items-center gap-2">
+              <span>
+                <Amount amount={p.paid_amount.amount} currency={p.paid_amount.currency} /> of <Amount amount={i.amount.amount} currency={i.amount.currency} /> paid
+                {p.evidence_count === 0 ? ', no payment recorded' : ''}.
+              </span>
+              {p.bank_evidence_count > 0 && <ProvenanceChips kind="bank" />}
+              {p.manual_evidence_count > 0 && <ProvenanceChips kind="manual" />}
+            </p>
+            {p.derived_status !== p.status && (
+              <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                By the payments alone: <StatusPill status={p.derived_status} size="xs" />
+              </p>
+            )}
+          </div>
+          <div data-testid="details-override" className="space-y-1">
+            <p className="flex flex-wrap items-center gap-2 font-semibold">
+              Your change <ProvenanceChips kind="override" />
+            </p>
+            <p>
+              Marked {p.override.status} by you: {p.override.reason}
+            </p>
+          </div>
+        </>
       )}
       {p.timing === 'overdue' && p.grace_until && (
         <p>

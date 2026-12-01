@@ -14,7 +14,8 @@ const occ = (id: string, name: string, due: string, status: string, timing: stri
   id, commitment_id: 'c' + id, commitment_name: name, month: '2026-11', due_date: due, amount: eur('1124.19'), version: 1, payment: payment(status, timing, '1124.19'),
 })
 
-const allGrants = ['commitments:read', 'users:read', 'tokens:read', 'connections:read', 'merchants:read', 'organisation:read', 'decisions:read', 'rules:read', 'rates:read', 'settings:read']
+// commitments:write: the Monthly view offers Record a payment only with it (ADR-0095 8), and these tests measure that button.
+const allGrants = ['commitments:read', 'commitments:write', 'users:read', 'tokens:read', 'connections:read', 'merchants:read', 'organisation:read', 'decisions:read', 'rules:read', 'rates:read', 'settings:read']
 
 async function signedIn(page: Page, grants = allGrants) {
   const body = (json: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(json) })

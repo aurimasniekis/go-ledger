@@ -152,12 +152,13 @@ function RunMatching({ offline, result, setResult }: { offline?: boolean; result
 }
 
 /** The /matches screen: review suggestions, confirm or reject them, and correct what is confirmed. */
-export function MatchesPage({ occurrence }: { occurrence?: string } = {}) {
+export function MatchesPage({ occurrence, view: initialView }: { occurrence?: string; view?: 'confirmed' } = {}) {
   const online = useOnline()
-  const [state, setState] = useState<View>('suggested')
+  const [state, setState] = useState<View>(initialView ?? 'suggested')
   const view = VIEWS.find((v) => v.state === state)!
   const orgFilters = useOrgFilters('matches whose transaction is')
-  const q = usePagedList<PaymentMatch>(matchesKey, '/api/v1/payment-matches', { state: state === 'closed' ? undefined : state, ...orgFilters.params }, { enabled: state !== 'closed' })
+  // Opened from one occurrence on the Monthly view: the server lists only its matches (occurrence_id), on every page.
+  const q = usePagedList<PaymentMatch>(matchesKey, '/api/v1/payment-matches', { state: state === 'closed' ? undefined : state, occurrence_id: occurrence, ...orgFilters.params }, { enabled: state !== 'closed' })
   const [done, setDone] = useState<Done | null>(null)
   // The result of a run requested here carries its own rule-state note, so the stored latest-run state (which is that same run) is not shown beside it.
   const [manualRun, setManualRun] = useState<{ result: MatchingRunResult; at: number } | null>(null)
@@ -216,24 +217,23 @@ export function MatchesPage({ occurrence }: { occurrence?: string } = {}) {
         </p>
       )}
       {done && done.subject.replaced?.length ? <ReplacedNotice key={done.saved.id + done.saved.version} saved={done.saved} replaced={done.subject.replaced} where={subjectText(done.subject)} onDone={() => setDone(null)} /> : done && <DoneNotice key={done.saved.id + done.saved.version} done={done} onDone={() => setDone(null)} />}
-      {occurrence && state === 'suggested' && (
+      {occurrence && state !== 'closed' && (
         <p data-testid="matches-occurrence-note" className="text-sm text-muted-foreground">
-          Showing the suggestions for one occurrence, opened from the monthly view.{' '}
+          {state === 'suggested' ? 'Showing the suggestions for one occurrence' : 'Showing the confirmed matches of one occurrence'}, opened from the monthly view.{' '}
           <Link to="/matches" className="underline underline-offset-4">
-            Show every suggestion
+            {state === 'suggested' ? 'Show every suggestion' : 'Show every match'}
           </Link>
         </p>
       )}
       {state === 'closed' ? <ClosedList offline={offline} /> : <QueryState query={q} label="payment matches">
         {(items) => {
           const ids = new Set(items.map((m) => m.id))
-          const kept = Object.values(held).filter((h) => !ids.has(h.match.id) && h.view === state).map((h) => h.match)
-          if (items.length === 0 && kept.length === 0) return <p className="text-sm text-muted-foreground">{view.empty}</p>
+          const kept = Object.values(held)
+            .filter((h) => !ids.has(h.match.id) && h.view === state && (!occurrence || h.match.occurrence_id === occurrence))
+            .map((h) => h.match)
+          if (items.length === 0 && kept.length === 0) return <p className="text-sm text-muted-foreground">{occurrence ? 'Nothing in this list for that occurrence.' : view.empty}</p>
           // Suggestions for one occurrence sit together: more than one is an ambiguity the person has to settle.
-          const all = [...items, ...kept]
-          // Opened from one occurrence's pointer on the Monthly view: only its matches, with a way back to all of them.
-          const shown = occurrence && state === 'suggested' ? all.filter((m) => m.occurrence_id === occurrence) : all
-          if (shown.length === 0) return <p className="text-sm text-muted-foreground">Nothing in this list for that occurrence.</p>
+          const shown = [...items, ...kept]
           const perOccurrence = new Map<string, PaymentMatch[]>()
           for (const m of shown) perOccurrence.set(m.occurrence_id, [...(perOccurrence.get(m.occurrence_id) ?? []), m])
           const ordered = state === 'suggested' ? [...perOccurrence.values()].flat() : shown

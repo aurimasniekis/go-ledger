@@ -24,8 +24,8 @@ import { getPlan, undoPlan, useRefreshAfterPlanChange } from '@/features/deferra
 import { effectText } from '@/features/deferrals/deferral'
 import { deletePayment, manualPaymentsKey, setStatusOverride, undoStatusOverride, useMonthSummary } from './api'
 import { monthLabel, monthOf, shiftMonth } from './month'
-import { MonthBoard, OccurrenceFacts, OFFLINE_NOTE_ID, REFRESH_OFFLINE_ID, SuggestionPointer, type RowAction } from './month-board'
-import type { Filter } from './month-model'
+import { MonthBoard, OccurrenceFacts, OFFLINE_NOTE_ID, SuggestionPointer, type RowAction } from './month-board'
+import { bankPaidCount, type Filter } from './month-model'
 import { PaymentPanel } from './payment-panel'
 import { ReplacedRecords } from './replaced-records'
 import { OverrideForm } from './override-form'
@@ -52,7 +52,7 @@ const BANK_WORDS: Record<string, string> = {
  */
 function Description({ data, now }: { data: MonthSummary; now: number }) {
   const bank = data.freshness.bank
-  const matched = data.items.filter((i) => i.payment.bank_evidence_count > 0).length
+  const matched = bankPaidCount(data.items)
   const parts = [
     <span key="as-of" className="whitespace-nowrap">
       Statuses as of <DateText value={data.as_of} />
@@ -86,6 +86,8 @@ export function MonthPage({ month }: { month: string }) {
   const online = useOnline()
   const me = useMe()
   const grants = me.data?.grants
+  // Recording, planning and status overrides need commitments:write; without it they are not offered (the server refuses them).
+  const canWrite = holds(grants, 'commitments:write')
   const waiting = useSuggestionsByOccurrence()
   const bucketFilter = useBucketFilter()
   const refreshPlan = useRefreshAfterPlanChange()
@@ -123,12 +125,13 @@ export function MonthPage({ month }: { month: string }) {
     setSheet(null)
     toast({
       title: 'Payment recorded for ' + (item.commitment_name || 'the commitment'),
+      // Short, so the toast stays small on a phone: the month and the due date are on the screen behind it.
       description: (
         <>
           <span className="whitespace-nowrap">
             {formatAmount(payment.amount.amount)} {payment.amount.currency}
           </span>{' '}
-          paid on <DateText value={payment.paid_on} /> for the occurrence due <DateText value={item.due_date} />, in {monthLabel(item.month)}.
+          on <DateText value={payment.paid_on} />
         </>
       ),
       undo: async () => {
@@ -177,7 +180,7 @@ export function MonthPage({ month }: { month: string }) {
     const name = item.commitment_name || item.commitment_id
     toast({
       title: 'Marked ' + name + ' as paid',
-      description: 'Set by you, with your reason. The payments behind it stay as they are.',
+      description: 'Set by you. The payments behind it stay as they are.',
       undo: async () => {
         await undoStatusOverride(item.id, version)
         await refetchChanged()
@@ -258,20 +261,32 @@ export function MonthPage({ month }: { month: string }) {
                 </Button>
               )}
             </div>
-            <Button variant="outline" onClick={() => void q.refetch()} disabled={q.isFetching || !online} aria-describedby={online ? undefined : REFRESH_OFFLINE_ID}>
-              <RefreshCw aria-hidden className={'size-4' + (q.isFetching ? ' motion-safe:animate-spin' : '')} />
-              {q.isFetching && q.data ? 'Refreshing…' : 'Refresh'}
-            </Button>
+            {/* An icon button below sm (its name stays "Refresh"), so ‹ › ⟳ and the primary button share one row on a phone. */}
             <Button
-              ref={headerButton}
-              onClick={(e) => unpaid[0] && setSheet({ kind: 'record-any', item: unpaid[0], trigger: e.currentTarget })}
-              disabled={unpaid.length === 0 || !online}
+              variant="outline"
+              className="max-sm:size-11 max-sm:px-0"
+              onClick={() => void q.refetch()}
+              disabled={q.isFetching || !online}
               aria-describedby={online ? undefined : OFFLINE_NOTE_ID}
-              title={q.data && unpaid.length === 0 ? (q.data.items.length > 0 ? 'Every occurrence this month is marked paid' : 'No occurrences fall due this month') : undefined}
             >
-              <Plus aria-hidden className="size-4" />
-              Record a payment
+              <RefreshCw aria-hidden className={'size-4' + (q.isFetching ? ' motion-safe:animate-spin' : '')} />
+              <span className="max-sm:sr-only">{q.isFetching && q.data ? 'Refreshing…' : 'Refresh'}</span>
             </Button>
+            {canWrite && (
+              <Button
+                ref={headerButton}
+                onClick={(e) => unpaid[0] && setSheet({ kind: 'record-any', item: unpaid[0], trigger: e.currentTarget })}
+                disabled={unpaid.length === 0 || !online}
+                aria-describedby={online ? undefined : OFFLINE_NOTE_ID}
+                title={q.data && unpaid.length === 0 ? (q.data.items.length > 0 ? 'Every occurrence this month is marked paid' : 'No occurrences fall due this month') : undefined}
+              >
+                <Plus aria-hidden className="size-4" />
+                {/* "Record" on a phone when Today is shown too; the name stays "Record a payment". */}
+                <span>
+                  Record <span className={month !== current ? 'max-sm:sr-only' : undefined}>a payment</span>
+                </span>
+              </Button>
+            )}
           </>
         }
       />
@@ -294,7 +309,7 @@ export function MonthPage({ month }: { month: string }) {
           onRetry={() => void q.refetch()}
           onAction={onAction}
           reporting={me.data?.reporting?.currency}
-          canWriteCommitments={holds(grants, 'commitments:write')}
+          canWriteCommitments={canWrite}
           canOrganise={holds(grants, 'organisation:read')}
           offline={!online}
           waiting={waiting}

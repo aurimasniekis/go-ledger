@@ -116,6 +116,9 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
   })
 
   await test.step('correct the rent payment: only part of the transaction pays the occurrence', async () => {
+    // The pointer opened /matches for Server hosting only (every view is filtered by the server); Rent is another occurrence.
+    await page.getByRole('link', { name: 'Show every suggestion' }).click()
+    await expect(page.getByTestId('matches-occurrence-note')).toHaveCount(0)
     await page.getByRole('button', { name: 'Confirmed', exact: true }).click()
     const rent = page.getByRole('article').filter({ hasText: 'Rent' })
     await expect(rent.getByTestId('decision')).toContainText('Confirmed automatically by the matching engine')
@@ -128,7 +131,8 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
   })
 
   const expectCorrectedMonth = async () => {
-    await pills({ All: 3, Paid: 1, 'Not recorded': 1 })
+    // Rent is the one partly paid row; its remainder is not overdue, so it is listed under Upcoming.
+    await pills({ All: 3, Upcoming: 1, Paid: 1, 'Not recorded': 1 })
     await expect(occurrence('Rent')).toContainText('Partly paid')
     await expect(occurrence('Rent')).toContainText(/outstanding 300\.00\sEUR.*500\.00 of 800\.00\sEUR/s)
     await expect(occurrence('Server hosting')).toContainText('Paid')
@@ -208,7 +212,7 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
   await test.step('offline browser: the monthly view says so and recording a payment is off', async () => {
     await context.setOffline(true)
     // The month's own freshness region (the shell's phone pill under the title also says Offline, hidden on desktop).
-    await expect(page.getByRole('main').getByRole('region', { name: 'Data freshness' }).getByText('Offline', { exact: true })).toBeVisible()
+    await expect(page.getByRole('main').getByRole('region', { name: 'Data freshness' }).getByText("Refresh, Record, Plan and Mark paid are off until you're back online.")).toBeVisible()
     await expect(page.getByRole('button', { name: 'Record a payment' })).toBeDisabled()
     await expectCorrectedMonth() // what was fetched stays on screen
     await context.setOffline(false)

@@ -110,3 +110,11 @@ export function carriedText(carried: MonthItem[] | undefined, currency: string):
   const overdue = rows.every((i) => groupOf(i) === 'overdue')
   return `${rows.length} from ${from}${overdue ? ', overdue' : ''}`
 }
+
+/**
+ * The month's own occurrences settled by a bank match: paid, with bank evidence, and not by a status you set. A partly
+ * paid row, or one whose bank payment is in another currency (not counted), is not paid by it.
+ */
+export function bankPaidCount(items: MonthItem[]): number {
+  return items.filter((i) => i.payment.status === 'paid' && i.payment.bank_evidence_count > 0 && !i.payment.override?.applied).length
+}

@@ -113,14 +113,18 @@ const monthRoute = createRoute({
   },
 })
 
-// Payment matches. ?occurrence=<id> (from the Monthly view's suggestion pointer) narrows Needs review to that occurrence.
+// Payment matches. ?occurrence=<id> (from the Monthly view) asks the server for that occurrence's matches only;
+// ?view=confirmed opens the Confirmed list (a row already paid by a bank match).
 const matchesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/matches',
-  validateSearch: (s: Record<string, unknown>): { occurrence?: string } => (typeof s.occurrence === 'string' && s.occurrence ? { occurrence: s.occurrence } : {}),
+  validateSearch: (s: Record<string, unknown>): { occurrence?: string; view?: 'confirmed' } => ({
+    ...(typeof s.occurrence === 'string' && s.occurrence ? { occurrence: s.occurrence } : {}),
+    ...(s.view === 'confirmed' ? { view: 'confirmed' as const } : {}),
+  }),
   component: function MatchesRoute() {
-    const { occurrence } = matchesRoute.useSearch()
-    return <MatchesPage occurrence={occurrence} />
+    const { occurrence, view } = matchesRoute.useSearch()
+    return <MatchesPage key={(occurrence ?? '') + (view ?? '')} occurrence={occurrence} view={view} />
   },
 })
 

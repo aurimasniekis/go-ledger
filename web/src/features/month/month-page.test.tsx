@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
-import { installApi, renderApp, signedIn, type Reply, type Req } from '@/test/fake-api'
+import { installApi, renderApp, session, signedIn, type Reply, type Req } from '@/test/fake-api'
 import { manualPaymentsKey } from './api'
+import { bankPaidCount } from './month-model'
 import { item, payment, summary } from './fixtures'
 import type { MonthSummary } from './types'
 
@@ -349,5 +350,51 @@ describe('Month page: status set by hand', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ status: 'paid', reason: 'cash' }))
     expect(calls.find((c) => c.method === 'PUT')!.headers['If-Match']).toBe('"8"')
+  })
+})
+
+
+describe('Month page review round 2 (PR 293)', () => {
+  it('a read-only session (commitments:read and organisation:read only) gets no header Record a payment and no row actions that save', async () => {
+    calls = installApi({ ...signedIn(session(), ['commitments:read', 'organisation:read']), ['GET ' + MONTH]: () => json(200, summary([item('a'), item('b')])) })
+    open()
+    expect(await screen.findByText('Rent a')).toBeInTheDocument()
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/me')).toBe(true))
+    // Give /me time to land: the header must stay without the primary action.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByRole('button', { name: 'Record a payment' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Record payment for / })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Rent a/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Details' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Record payment' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Plan a later date' })).toBeNull()
+  })
+
+  it('counts only fully paid rows settled by bank evidence as "paid by a bank match"', () => {
+    const bank = { bank_evidence_count: 1, evidence_count: 1 }
+    expect(
+      bankPaidCount([
+        item('a', { payment: payment({ status: 'paid', ...bank }) }),
+        item('b', { payment: payment({ status: 'partially_paid', ...bank }) }),
+        item('c', { payment: payment({ status: 'upcoming', ...bank, unconverted_currencies: ['GBP'] }) }),
+        item('d', { payment: payment({ status: 'paid', ...bank, override: { status: 'paid', reason: 'x', set_at: '2026-11-20T10:00:00Z', applied: true } }) }),
+        item('e', { payment: payment({ status: 'paid', manual_evidence_count: 1, evidence_count: 1 }) }),
+      ]),
+    ).toBe(1)
+  })
+
+  it('the description does not call a partly paid bank-matched row paid by a bank match', async () => {
+    const s = summary([item('a', { payment: payment({ status: 'partially_paid', bank_evidence_count: 1, evidence_count: 1 }) })])
+    responder = () => json(200, { ...s, freshness: { ...s.freshness, bank: { available: true, connections: 1, state: 'fresh', last_success_at: '2026-11-21T09:00:00Z', note: '' } } })
+    open()
+    expect(await screen.findByText('no bank matches this month')).toBeInTheDocument()
+  })
+
+  it('keeps saving on with stale or failed bank data; only offline turns it off (C-UI-STALE-SAVE-1)', async () => {
+    const s = summary([item('a')])
+    responder = () => json(200, { ...s, freshness: { ...s.freshness, bank: { available: true, connections: 1, state: 'failed', last_success_at: '2026-11-01T09:00:00Z', note: '' } } })
+    open()
+    expect(await screen.findByRole('button', { name: 'Record a payment' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Record payment for Rent a/ })).toBeEnabled()
   })
 })

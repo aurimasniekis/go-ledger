@@ -73,9 +73,11 @@ describe('MonthBoard offline', () => {
       expect(b).toBeDisabled()
       expect(b).toHaveAttribute('aria-describedby', OFFLINE_NOTE_ID)
     }
+    // The shell says "offline" already; the page strip says only what is off here, in one line (design review 8).
     const strip = screen.getByRole('region', { name: 'Data freshness' })
-    expect(within(strip).getByText('Offline')).toBeInTheDocument()
-    expect(document.getElementById(OFFLINE_NOTE_ID)).toHaveTextContent('unavailable while you are offline')
+    expect(within(strip).queryByText('Offline')).toBeNull()
+    expect(within(strip).getByTestId('month-offline-note')).toHaveAttribute('id', OFFLINE_NOTE_ID)
+    expect(document.getElementById(OFFLINE_NOTE_ID)).toHaveTextContent("Refresh, Record, Plan and Mark paid are off until you're back online.")
   })
 
   it('keeps the actions enabled online and shows no freshness strip when nothing is wrong', () => {
@@ -163,7 +165,8 @@ describe('MonthBoard tiles and currency lines (server figures only)', () => {
     expect(screen.getByTestId('still-due-overdue')).toHaveTextContent('includes 20.00 overdue')
     view.unmount()
     board({ data: month(totals({ overdue: eur('0.00'), overdue_count: 0 })) })
-    expect(screen.getByTestId('still-due-overdue')).toHaveTextContent('nothing overdue')
+    // Carried-in rows are not in the month's overdue: the words name the month, so an Overdue group of carried-in rows never contradicts them.
+    expect(screen.getByTestId('still-due-overdue')).toHaveTextContent(/^nothing overdue from November$/)
   })
 
   it('shows what is planned and its parts, with the formula behind the info button', async () => {
@@ -418,5 +421,107 @@ describe('a manual record replaced by a bank match (D45)', () => {
     records()
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.queryByTestId('replaced-records')).toBeNull()
+  })
+})
+
+
+describe('MonthBoard review round 2 (PR 293)', () => {
+  const override = { status: 'paid' as const, reason: 'Paid the rest in cash at the shop, a long reason that a phone cuts', set_at: '2026-11-20T10:00:00Z', applied: true }
+  const water = item('w', {
+    commitment_name: 'Water bill', amount: eur('30.00'), due_date: '2026-11-20',
+    payment: payment({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: eur('10.00'), outstanding_amount: eur('20.00'), evidence_count: 1, manual_evidence_count: 1 }),
+  })
+  const internet = item('i', {
+    commitment_name: 'Internet', amount: eur('25.00'),
+    payment: payment({ status: 'paid', derived_status: 'partially_paid', timing: null, paid_amount: eur('10.00'), outstanding_amount: eur('0.00'), evidence_count: 1, manual_evidence_count: 1, override }),
+  })
+
+  it('never clamps the money, the overdue remainder or the provenance chip of a row; only the free text truncates', () => {
+    board({ data: summary([water, internet]) })
+    const w = row('Water bill')
+    const key = within(w).getByTestId('row-key-facts')
+    expect(key).toHaveTextContent(/outstanding 20\.00\sEUR · remainder overdue/)
+    expect(within(key).getByText('remainder overdue').className).toContain('text-status-overdue')
+    expect(key.querySelector('[data-provenance="manual"]')).toHaveTextContent('Recorded by you')
+    expect(within(w).queryByTestId('row-free-text')).toBeNull()
+    const i = row('Internet')
+    expect(within(i).getByTestId('row-key-facts').querySelector('[data-provenance="override"]')).toHaveTextContent('Set by you')
+    const free = within(i).getByTestId('row-free-text')
+    expect(free).toHaveTextContent('marked paid: Paid the rest in cash')
+    expect(free.className).toContain('truncate')
+    // Nothing on a row's sub-line is clamped by lines any more.
+    for (const r of [w, i]) expect(r.querySelector('[class*="line-clamp"]:not(a)')).toBeNull()
+  })
+
+  it('keeps the ⋯ button in its own column beside the wrapping middle, never inside it', () => {
+    board({ data: summary([water]) })
+    const trigger = within(row('Water bill')).getByRole('button', { name: /^Actions for Water bill/ })
+    expect(trigger.parentElement!.className).not.toContain('flex-wrap')
+    expect(trigger.parentElement!.contains(within(row('Water bill')).getByTestId('row-amount'))).toBe(true)
+    expect(within(row('Water bill')).getByTestId('row-amount').closest('.flex-wrap')).not.toBe(trigger.parentElement)
+  })
+
+  it('shows one warning icon per overdue row: the status pill keeps the triangle, the icon box only takes the tint', () => {
+    board({ data: summary([water]) })
+    const icons = row('Water bill').querySelectorAll('svg.lucide-triangle-alert, svg.lucide-alert-triangle')
+    expect(icons.length).toBeLessThanOrEqual(1)
+  })
+
+  it('an override row shows what the payments show: 10.00 of 25.00 on the row, the record above your change in Details', () => {
+    board({ data: summary([internet]) })
+    expect(within(row('Internet')).getByTestId('row-amount')).toHaveTextContent(/^10\.00 of 25\.00\sEUR/)
+    render(<OccurrenceFacts item={internet} />)
+    const payments = screen.getByTestId('details-payments')
+    expect(payments).toHaveTextContent(/What the payments show10\.00\sEUR.* of 25\.00\sEUR.* paid\./)
+    expect(payments.querySelector('[data-provenance="manual"]')).toHaveTextContent('Recorded by you')
+    expect(payments).toHaveTextContent('By the payments alone')
+    const yours = screen.getByTestId('details-override')
+    expect(yours).toHaveTextContent('Your change')
+    expect(yours.querySelector('[data-provenance="override"]')).toHaveTextContent('Set by you')
+    expect(payments.compareDocumentPosition(yours) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a read-only session (no commitments:write) is offered no saving action, only View matches, Organise and Details', async () => {
+    const data = summary([
+      item('a', { commitment_name: 'Gym', payment: payment({ status: 'partially_paid', evidence_count: 1, manual_evidence_count: 1, override: { ...override, status: 'unpaid' } }) }),
+    ])
+    board({ data, canWriteCommitments: false, canOrganise: true })
+    expect(screen.queryByRole('button', { name: /^Record payment for / })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Gym/ }))
+    expect(await screen.findByRole('menuitem', { name: 'View matches' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Organise' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Details' })).toBeInTheDocument()
+    for (const name of ['Record payment', 'Plan a later date', 'Manage plan', 'Mark paid…', 'Undo override']) expect(screen.queryByRole('menuitem', { name })).toBeNull()
+    expect(screen.queryByRole('separator')).toBeNull()
+  })
+
+  it('the same row with commitments:write offers the saving actions, set apart from navigation', async () => {
+    const data = summary([
+      item('a', { commitment_name: 'Gym', payment: payment({ status: 'partially_paid', evidence_count: 1, manual_evidence_count: 1, override: { ...override, status: 'unpaid' } }) }),
+    ])
+    board({ data: summary([...data.items, item('b', { commitment_name: 'Pool', payment: payment({ status: 'partially_paid', evidence_count: 1, manual_evidence_count: 1 }) })]), canWriteCommitments: true })
+    expect(screen.getAllByRole('button', { name: /^Record payment for / })).toHaveLength(2)
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Gym/ }))
+    for (const name of ['Record payment', 'Plan a later date', 'Undo override']) expect(await screen.findByRole('menuitem', { name })).toBeInTheDocument()
+    expect(screen.getByRole('separator')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Pool/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Mark paid…' })).toBeInTheDocument()
+  })
+
+  it('View matches opens the confirmed matches of a row paid by a bank match, and the suggestions while any wait', async () => {
+    const s = { id: 'm1', occurrence_id: 'b', transaction: null } as unknown as PaymentMatch
+    board({
+      data: summary([
+        item('a', { commitment_name: 'Rent', payment: payment({ status: 'paid', bank_evidence_count: 1, evidence_count: 1 }) }),
+        item('b', { commitment_name: 'Hosting' }),
+      ]),
+      waiting: new Map([['b', [s]]]),
+    })
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Rent/ }))
+    expect(await screen.findByRole('menuitem', { name: 'View matches' })).toHaveAttribute('href', '/matches?occurrence=a&view=confirmed')
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Hosting/ }))
+    expect(await screen.findByRole('menuitem', { name: 'View matches' })).toHaveAttribute('href', '/matches?occurrence=b')
   })
 })
