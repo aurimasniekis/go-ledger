@@ -2,6 +2,7 @@ package matches_test
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/payments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
+	"github.com/aurimasniekis/go-ledger/internal/store/storetest"
 )
 
 func (f *fixture) rejectAs(a audit.Actor, m matches.Match) matches.Match {
@@ -166,6 +168,24 @@ func TestUnrejectOnlyByTheDecider(t *testing.T) {
 	if _, err := f.ms.Unreject(f.ctx, alice, um.Match.ID, um.Match.Version, nil); !errors.Is(err, matches.ErrNotUnrejectable) || !errors.Is(err, matches.ErrTransition) {
 		t.Errorf("unmatched: %v", err)
 	}
+	// The database refuses it too: its newest history entry is the unmatch,
+	// not a rejection (migration 0043).
+	revive := "UPDATE payment_matches SET state = 'suggested', decided_by_kind = NULL, decided_by_user = NULL, decided_by_via = NULL, decided_at = NULL," +
+		" tolerance_amount = NULL, tolerance_currency = NULL, version = version + 1 WHERE id = ?"
+	if err := f.exec(revive, um.Match.ID); err == nil || !strings.Contains(err.Error(), "payment match state change not allowed") {
+		t.Errorf("an unmatched confirmation revived directly in the database: %v", err)
+	}
+	if got, _ := f.ms.Get(f.ctx, um.Match.ID); got.State != matches.StateRejected {
+		t.Errorf("unmatched match after a refused revival: %s", got.State)
+	}
+	// The same statement on a rejected suggestion is allowed (as Unreject
+	// writes it, before its history entry).
+	h0 := newFixture(t)
+	hs, _ := h0.suggestion()
+	hr := h0.rejectAs(alice, hs)
+	if err := h0.exec(revive, hr.ID); err != nil {
+		t.Errorf("a rejected suggestion revived directly in the database: %v", err)
+	}
 	// Only a rejected match can be unrejected.
 	h := newFixture(t)
 	s2, _ := h.suggestion()
@@ -302,5 +322,38 @@ func TestConcurrentUnreject(t *testing.T) {
 	}
 	if got.State != matches.StateSuggested || n != 1 {
 		t.Errorf("after the race: %s with %d unrejected entries", got.State, n)
+	}
+}
+
+// TestUnrejectPurgedEvidence: a rejected match whose bank evidence was purged
+// (ADR-0082) is kept as history only; un-rejecting it is refused with
+// ErrEvidencePurged and changes nothing.
+func TestUnrejectPurgedEvidence(t *testing.T) {
+	f := newFixture(t)
+	s, _ := f.suggestion()
+	r := f.rejectAs(alice, s)
+	if _, err := storetest.PurgeConnection(f.ctx, f.db, f.conn.ID, purgeAt); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	p, err := f.ms.Get(f.ctx, r.ID)
+	if err != nil {
+		t.Fatalf("the rejected match after the purge: %v", err)
+	}
+	if p.Purged == nil || p.State != matches.StateRejected {
+		t.Fatalf("after the purge: %+v", p)
+	}
+	if _, err := f.ms.Unreject(f.ctx, alice, p.ID, p.Version, nil); !errors.Is(err, matches.ErrEvidencePurged) || !errors.Is(err, matches.ErrTransition) {
+		t.Errorf("unreject of a purged match: %v", err)
+	}
+	got, err := f.ms.Get(f.ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != matches.StateRejected || got.Version != p.Version || len(got.History) != len(p.History) {
+		t.Errorf("after a refused unreject: %+v", got)
+	}
+	// Nor can the database revive it: a purged match has no transaction.
+	if err := f.exec("UPDATE payment_matches SET state = 'suggested', decided_by_kind = NULL, decided_by_user = NULL, decided_by_via = NULL, decided_at = NULL WHERE id = ?", p.ID); err == nil {
+		t.Error("a purged rejected match revived directly in the database")
 	}
 }

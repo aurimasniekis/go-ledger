@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -38,6 +39,29 @@ func init() {
 			return rows.Err()
 		})
 		if err != nil {
+			t.Fatal(err)
+		}
+		// An unmatched confirmation is stored as rejected, but its newest
+		// history entry is the unmatch: the database refuses to revive it.
+		// Rolled back, so the checks below start from the fixture.
+		errRollback := errors.New("rollback")
+		err = db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+			for _, q := range []string{
+				"UPDATE payment_matches SET state = 'rejected' WHERE id = '01JZ0000000000000000000170'",
+				"INSERT INTO payment_match_events (id, match_id, action, state, amount, currency, actor_kind, actor_user, reason, at, actor_via, occurrence_version)" +
+					" VALUES ('01JZ0000000000000000000180', '01JZ0000000000000000000170', 'unmatched', 'rejected', '12.50', 'EUR', 'user', '01JZ0000000000000000000030', NULL, '2026-01-27T06:00:00.000000000Z', 'session', 2)",
+			} {
+				if _, err := tx.ExecContext(ctx, q); err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+			}
+			_, err := tx.ExecContext(ctx, "UPDATE payment_matches SET state = 'suggested', decided_by_kind = NULL, decided_by_user = NULL, decided_by_via = NULL, decided_at = NULL WHERE id = '01JZ0000000000000000000170'")
+			if err == nil || !strings.Contains(err.Error(), "payment match state change not allowed") {
+				t.Errorf("unmatched -> suggested: %v, want it refused", err)
+			}
+			return errRollback
+		})
+		if !errors.Is(err, errRollback) {
 			t.Fatal(err)
 		}
 		err = db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {

@@ -136,17 +136,21 @@ D-REJECT-UNDO, recorded in work/decisions.md; it supersedes C-UI-S6-1 item 1). U
    second suggestion (one open match per pair) and does not drop it (a person is in its history, D33). See the
    ADR-0035 amendment.
 6. **Migration 0043** recreates `payment_matches_transitions` to allow `rejected -> suggested` for a match whose
-   bank evidence was not purged (reversed stays final; the purge's detach still works) and rebuilds
+   bank evidence was not purged and whose newest history entry (rowid order) is `rejected`, so an unmatched
+   confirmation (newest entry `unmatched`) stays final in the database too; the store updates the row before it
+   writes the `unrejected` entry, so the trigger still sees the rejection. Reversed stays final and the purge's
+   detach still works. It also rebuilds
    `payment_match_events` to accept the action `unrejected`, copying every row with its rowid so the history order
    is unchanged. `payment_matches_suggested_undecided` already refuses a suggestion that keeps a decision.
 
-**Limitations** (in addition to those above): the database allows `rejected -> suggested` for an unmatched
-confirmation too; only the store tells them apart, from the history. As for unconfirm, the server cannot see that the
+**Limitations** (in addition to those above): the database guard trusts the history order; the decider and window
+checks are the store's alone. As for unconfirm, the server cannot see that the
 Undo notice was dismissed, so the window can outlast it; the UI (task S6) decides when to offer Undo. The history of an
 un-rejected match is not protected by `history_kept` (it is a suggestion again), as for unconfirmed matches.
 
 **Checks:** `internal/store/matches/unreject_test.go` (restoration, the engine leaving an un-rejected pair alone,
-decider matrix, each window condition, concurrent un-rejects); `cmd/ledger/matches_unreject_test.go` (403, 409,
+decider matrix, each window condition, concurrent un-rejects, the database refusing to revive an unmatched
+confirmation, a match whose evidence was purged); `cmd/ledger/matches_unreject_test.go` (403, 409,
 428, If-Match, audit, `invalid_match_state` for an unmatched confirmation); `cmd/ledger/mcp_unreject_test.go`
 (MCP and token provenance, the stdio header, another person's token); the permission matrix; the MCP grant-parity
 test; the migration 0043 fixture check (`internal/store/match_unreject_schema_test.go`).

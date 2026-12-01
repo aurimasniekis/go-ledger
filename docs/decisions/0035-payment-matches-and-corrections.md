@@ -174,5 +174,5 @@ now reads, for rejections:
   open-pair index keeps the engine from creating a second one, and the engine never drops it because a person is in its
   history (D33, `refuseUndo`). If the person rejects it again, the pair is closed again.
 - Migration 0043 recreates the transition trigger to allow `rejected -> suggested` (only for a match whose bank
-  evidence was not purged) and widens the history action CHECK with `unrejected`. The database cannot tell an
-  unmatched confirmation from a rejected suggestion; the store does, from the history.
+  evidence was not purged and whose newest history entry is `rejected`) and widens the history action CHECK with
+  `unrejected`. An unmatched confirmation's newest entry is `unmatched`, so the database refuses to revive it too.

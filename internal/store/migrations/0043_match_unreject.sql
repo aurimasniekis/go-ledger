@@ -5,29 +5,17 @@
 -- 1. A rejected match may go back to suggested ("unrejected"), only for the
 --    person who rejected it and only inside the undo window the store checks,
 --    as for an unconfirm (ADR-0045). The transition trigger is recreated to
---    allow rejected -> suggested; reversed stays final, and so does an
---    unmatched confirmation (the store refuses it; the database cannot tell
---    it from a rejected suggestion). The purge's detach of a closed match
---    (ADR-0082) is still allowed.
+--    allow rejected -> suggested, and only while the match's newest history
+--    entry (rowid order) is the rejection: an unmatched confirmation is also
+--    stored as rejected, but its newest entry is 'unmatched', so it stays
+--    final here as in the store. The store updates the row before it writes
+--    the 'unrejected' entry, so the rejection is still the newest entry when
+--    the trigger runs. Reversed stays final. The purge's detach of a closed
+--    match (ADR-0082) is still allowed.
 -- 2. payment_match_events is rebuilt to widen its action CHECK with
 --    'unrejected'. Rows are copied with their rowids, so the history order
 --    (rowid order, ADR-0045 point 5) is unchanged; the index and triggers are
 --    recreated as they were.
-DROP TRIGGER payment_matches_transitions;
-CREATE TRIGGER payment_matches_transitions
-BEFORE UPDATE ON payment_matches
-WHEN (OLD.state = 'reversed' AND NOT (OLD.transaction_id IS NOT NULL AND NEW.transaction_id IS NULL AND OLD.evidence_purged_at IS NULL AND NEW.evidence_purged_at IS NOT NULL AND NEW.state = OLD.state))
-  OR (OLD.state = 'rejected'
-      AND NOT (OLD.transaction_id IS NOT NULL AND NEW.transaction_id IS NULL AND OLD.evidence_purged_at IS NULL AND NEW.evidence_purged_at IS NOT NULL AND NEW.state = OLD.state)
-      AND NOT (NEW.state = 'suggested' AND OLD.transaction_id IS NOT NULL AND NEW.transaction_id IS OLD.transaction_id AND NEW.evidence_purged_at IS NULL))
-  OR NOT (NEW.state = OLD.state
-       OR (OLD.state = 'suggested' AND NEW.state IN ('confirmed', 'rejected'))
-       OR (OLD.state = 'confirmed' AND NEW.state IN ('rejected', 'reversed', 'suggested'))
-       OR (OLD.state = 'rejected' AND NEW.state = 'suggested'))
-BEGIN
-    SELECT RAISE(ABORT, 'payment match state change not allowed');
-END;
-
 CREATE TABLE payment_match_events_v43 (
     id          TEXT PRIMARY KEY CHECK (length(id) = 26 AND id GLOB '[0-7][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z][0-9A-HJKMNP-TV-Z]'),
     match_id    TEXT NOT NULL REFERENCES payment_matches (id) ON DELETE CASCADE,
@@ -73,4 +61,22 @@ CREATE TRIGGER payment_match_events_append_only
 BEFORE UPDATE ON payment_match_events
 BEGIN
     SELECT RAISE(ABORT, 'payment match history is append-only');
+END;
+
+-- The transition trigger reads the rebuilt history table, so it is recreated
+-- after the rebuild.
+DROP TRIGGER payment_matches_transitions;
+CREATE TRIGGER payment_matches_transitions
+BEFORE UPDATE ON payment_matches
+WHEN (OLD.state = 'reversed' AND NOT (OLD.transaction_id IS NOT NULL AND NEW.transaction_id IS NULL AND OLD.evidence_purged_at IS NULL AND NEW.evidence_purged_at IS NOT NULL AND NEW.state = OLD.state))
+  OR (OLD.state = 'rejected'
+      AND NOT (OLD.transaction_id IS NOT NULL AND NEW.transaction_id IS NULL AND OLD.evidence_purged_at IS NULL AND NEW.evidence_purged_at IS NOT NULL AND NEW.state = OLD.state)
+      AND NOT (NEW.state = 'suggested' AND OLD.transaction_id IS NOT NULL AND NEW.transaction_id IS OLD.transaction_id AND NEW.evidence_purged_at IS NULL
+               AND (SELECT action FROM payment_match_events WHERE match_id = OLD.id ORDER BY rowid DESC LIMIT 1) IS 'rejected'))
+  OR NOT (NEW.state = OLD.state
+       OR (OLD.state = 'suggested' AND NEW.state IN ('confirmed', 'rejected'))
+       OR (OLD.state = 'confirmed' AND NEW.state IN ('rejected', 'reversed', 'suggested'))
+       OR (OLD.state = 'rejected' AND NEW.state = 'suggested'))
+BEGIN
+    SELECT RAISE(ABORT, 'payment match state change not allowed');
 END;
