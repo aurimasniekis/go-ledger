@@ -27,9 +27,6 @@ func (f *fixture) rowCounts(t *testing.T) string {
 	return fmt.Sprintf("occurrences=%d horizons=%d", occ, hz)
 }
 
-// TestReadOnlyListWritesNothingAndEqualsList: the read-only reader returns the
-// same occurrences (apart from their IDs, which are not stored yet) that List
-// returns after it has materialised them, and leaves the database untouched.
 // TestReadOnlyPendingCursorIsGoneOnceStored is the store-level repro of the
 // month read failing under a concurrent materialisation: a pending: cursor
 // stops existing the moment List stores the month (the caller restarts the
@@ -52,6 +49,9 @@ func TestReadOnlyPendingCursorIsGoneOnceStored(t *testing.T) {
 	}
 }
 
+// TestReadOnlyListWritesNothingAndEqualsList: the read-only reader returns the
+// same occurrences (apart from their IDs, which are not stored yet) that List
+// returns after it has materialised them, and leaves the database untouched.
 func TestReadOnlyListWritesNothingAndEqualsList(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t)
