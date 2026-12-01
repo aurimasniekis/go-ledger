@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -237,10 +238,20 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		apiErr = Internal(err)
 	}
+	log := logging.FromContext(r.Context())
+	if apiErr.Status >= 500 && clientGone(r, err) {
+		// The client cancelled the request (closed the connection or
+		// navigated away) and the failure is that cancellation, not a
+		// server fault: no internal_error, no error log line and no error
+		// metric. Nobody reads the reply; 499 marks it in the access log
+		// and the request metrics.
+		log.DebugContext(r.Context(), "request cancelled by the client", "error", errString(err))
+		w.WriteHeader(StatusClientClosedRequest)
+		return
+	}
 	if i := infoFrom(r.Context()); i != nil {
 		i.kind = string(apiErr.Code)
 	}
-	log := logging.FromContext(r.Context())
 	if apiErr.Status >= 500 {
 		log.ErrorContext(r.Context(), "request failed", "code", string(apiErr.Code), "error", errString(apiErr))
 	}
@@ -265,6 +276,18 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	w.WriteHeader(apiErr.Status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// StatusClientClosedRequest is the status recorded for a request whose client
+// went away before it was answered (nginx's 499 convention). It never reaches
+// a client.
+const StatusClientClosedRequest = 499
+
+// clientGone reports whether err is the request's own cancellation: the
+// request context was cancelled and err carries context.Canceled. A deadline,
+// or a cancellation while the request is still live, stays a server error.
+func clientGone(r *http.Request, err error) bool {
+	return errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled)
 }
 
 func errString(err error) string {

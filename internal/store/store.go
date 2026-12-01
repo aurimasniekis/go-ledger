@@ -335,6 +335,9 @@ func (db *DB) Ping(ctx context.Context) error {
 // [ErrNestedWriteTx] instead of deadlocking) and must not keep tx. A [DB.ReadTx]
 // started inside fn runs on another connection and does not see fn's
 // uncommitted writes.
+//
+// If ctx ends before the commit, the transaction is rolled back as a whole and
+// the error wraps ctx.Err() (context.Canceled or context.DeadlineExceeded).
 func (db *DB) WriteTx(ctx context.Context, fn func(ctx context.Context, tx *sql.Tx) error) error {
 	if ctx.Value(writeTxKey{}) != nil {
 		return ErrNestedWriteTx
@@ -366,6 +369,15 @@ func runTx(ctx context.Context, pool *sql.DB, txOpts *sql.TxOptions, fn func(ctx
 		return err
 	}
 	if err := tx.Commit(); err != nil {
+		// When ctx ends while the transaction is open, database/sql rolls it
+		// back on its own (Tx.awaitDone) and Commit then reports
+		// sql.ErrTxDone, or ctx.Err() if it gets there first. Either way no
+		// COMMIT reached SQLite and nothing was written. Name the
+		// cancellation so callers can tell "the caller went away" from a
+		// store fault.
+		if cerr := ctx.Err(); cerr != nil && errors.Is(err, sql.ErrTxDone) {
+			err = fmt.Errorf("%w: %w", cerr, err)
+		}
 		return fmt.Errorf("store: commit: %w", err)
 	}
 	return nil
