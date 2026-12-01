@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { cn } from '@/lib/utils'
 import { formatAmount, GROUP_SEPARATOR, spokenAmount } from '@/lib/format'
 
@@ -5,12 +6,30 @@ export type MoneySize = 'hero' | 'tile' | 'stat' | 'row' | 'inline'
 
 // Number and currency-code sizes per use (spec v2 2.2): the code is about 0.4x the number, medium weight and muted,
 // after a narrow no-break space. Hero 40 px on phones and 44 px from lg; tile 22 px on phones and 30 px from lg.
+// The figure is tracked tight (-0.025em); the group separators and the code reset that to normal (see Grouped and the code span).
 const SIZE: Record<MoneySize, { value: string; code: string }> = {
   hero: { value: 'text-hero-sm lg:text-hero font-semibold tracking-tight', code: 'text-base lg:text-lg font-medium' },
   tile: { value: 'text-tile-sm lg:text-tile font-semibold tracking-tight', code: 'text-label lg:text-xs font-medium' },
   stat: { value: 'text-stat font-semibold tracking-tight', code: 'text-label font-medium' },
   row: { value: 'font-semibold', code: 'text-label font-medium' },
   inline: { value: '', code: '' },
+}
+
+// A U+202F separator in its own span: normal tracking, and 0.07em of space before it, so the separator reads apart when
+// the figure is tracked tight (tile and hero sizes). Used between groups and before the currency code. The characters
+// are unchanged; only the spacing differs.
+const SEPARATOR_CLASS = 'tracking-normal pl-[0.07em]'
+
+/**
+ * The grouped figure text, with each U+202F group separator in its own span (see SEPARATOR_CLASS).
+ */
+function Grouped({ text }: { text: string }) {
+  return text.split(GROUP_SEPARATOR).map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && <span className={SEPARATOR_CLASS}>{GROUP_SEPARATOR}</span>}
+      {part}
+    </Fragment>
+  ))
 }
 
 /**
@@ -45,9 +64,9 @@ export function Money({
   return (
     <span className={cn('whitespace-nowrap tabular-nums', s.value, direction && !negative && !zero && 'text-status-paid', className)}>
       <span aria-hidden data-amount="visual">
-        {shown}
-        <span className={cn(s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
-          {GROUP_SEPARATOR}
+        <Grouped text={shown} />
+        <span className={SEPARATOR_CLASS}>{GROUP_SEPARATOR}</span>
+        <span className={cn('tracking-normal', s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
           {currency}
         </span>
       </span>
