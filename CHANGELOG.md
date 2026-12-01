@@ -35,6 +35,7 @@ The web UI's second redesign release: the Monthly view, the Accounts screens (ac
 
 - **Transactions API follow-ups** ([ADR-0099](docs/decisions/0099-transactions-list-transfers-search-counts.md)): the lookahead row that only tells whether a next page exists is neither viewed nor has its categories read; an amount-order page pairs every transaction it reads for the possible-transfer flag; the MCP description of `list_bank_transactions` names the amount order.
 - **Month summary bank text:** a purged transaction, or a bank member without bank facts, no longer reports `bank_text_redacted` as false while no description is shown.
+- **Test stability (not user-visible):** the Undo and Toast tests wait for the Toast viewport and the page's pointer events to clear before clicking, and the Money and Toast component tests read the spoken and sighted text separately (#306, #307).
 - **Monthly view and transactions screens:** review fixes for the layout at 1024 to 1440 px with the detail panel open, the Toast placement beside the panel, the grant-gated filters, and the Undo of an own-transfer mark when the server refuses it (the stale version is not resent).
 
 ## [0.1.1] - 2026-12-01
