@@ -11,14 +11,16 @@ import { test as base, type Browser, type BrowserContextOptions } from '@playwri
 // Limits of this mode: a test gets exactly ONE browser context (a second
 // newContext in the same test relaunches the browser and closes the first
 // context's pages), and the launchOptions of playwright.config.ts are ignored:
-// the relaunch below passes only --single-process.
+// the relaunch below passes only --single-process (and SM_CHROMIUM_ARGS).
 const singleProcess = process.env.PLAYWRIGHT_SINGLE_PROCESS === '1'
+// SM_CHROMIUM_ARGS (see playwright.config.ts) is passed on the relaunch too, so a sandbox-less host keeps its flags.
+const extraArgs = (process.env.SM_CHROMIUM_ARGS ?? '').split(' ').filter(Boolean)
 
 export const test = singleProcess
   ? base.extend<object, { browser: Browser }>({
       browser: [
         async ({ playwright, browserName }, use) => {
-          const launch = () => playwright[browserName].launch({ args: ['--single-process'] })
+          const launch = () => playwright[browserName].launch({ args: ['--single-process', ...extraArgs] })
           let current = await launch()
           let used = 0
           // Every property reads through to the current real browser, so Playwright's

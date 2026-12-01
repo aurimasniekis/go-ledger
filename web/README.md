@@ -10,6 +10,7 @@ pnpm typecheck
 pnpm test         # Vitest + Testing Library, offline
 pnpm build        # writes ../internal/web/dist, which the Go binary embeds
 pnpm test:e2e     # Playwright; needs the built binary: make e2e (run `pnpm exec playwright install chromium` once)
+# On hosts where Chromium's sandbox is unavailable, set SM_CHROMIUM_ARGS (space-separated extra Chromium arguments); see CONTRIBUTING.md.
 ```
 
 Server state belongs in TanStack Query only. Do not copy it into a client store.
