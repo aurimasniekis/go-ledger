@@ -45,7 +45,7 @@ describe('attentionChips (W0)', () => {
     expect(chips[2]).toMatchObject({ tone: 'upcoming', text: '2 payment matches to review' })
   })
   it('leaves out a chip whose member is null or zero', () => {
-    const zero = homeAttention({ matches: { suggested: 0, needs_review: 0 }, suggestions_pending: 0, alerts_open: [{ kind: 'duplicate_payment', count: 0 }],
+    const zero = homeAttention({ matches: { suggested: 0, needs_review: 0, to_review: 0 }, suggestions_pending: 0, alerts_open: [{ kind: 'duplicate_payment', count: 0 }],
       connections: { needs_action: 0, consent_expiring: 0 }, unmatched_outgoing: { count: 0, since: '2026-10-19' }, overdue: [{ currency: 'EUR', count: 0, amount: m('0.00') }] })
     expect(attentionChips(zero)).toEqual([])
     const none = homeAttention({ matches: null, suggestions_pending: null, alerts_open: null, connections: null, unmatched_outgoing: null, overdue: null })

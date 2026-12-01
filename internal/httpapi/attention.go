@@ -11,6 +11,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/bankconnect"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/outlook"
 )
@@ -25,9 +26,10 @@ const attentionWindowDays = 30
 // AttentionSource counts what needs attention (internal/store/attention).
 // Every count is exact.
 type AttentionSource interface {
-	// Matches returns the suggested matches and the open matches that need
-	// review (their bank transaction can no longer back them).
-	Matches(ctx context.Context) (suggested, needsReview int, err error)
+	// Matches returns the match counts: suggested, the open matches that
+	// need review (their bank transaction can no longer back them) and
+	// to_review, their union with each match once.
+	Matches(ctx context.Context) (matches.Counts, error)
 	// PendingSuggestions counts pending model suggestions.
 	PendingSuggestions(ctx context.Context) (int, error)
 	// OpenAlerts counts open alerts per kind.
@@ -40,6 +42,9 @@ type AttentionSource interface {
 type attentionMatchesJSON struct {
 	Suggested   int `json:"suggested"`
 	NeedsReview int `json:"needs_review"`
+	// ToReview is suggested plus the confirmed matches that need review: a
+	// suggested match that needs review counts once (decision C-UI-S6-1).
+	ToReview int `json:"to_review"`
 }
 
 type attentionAlertJSON struct {
@@ -124,12 +129,12 @@ func registerAttention(s *Server, src AttentionSource, base outlook.Service, ban
 			WriteError(w, r, err)
 		}
 		if p.Allows(grantCommitmentsRead) {
-			sug, rev, err := src.Matches(r.Context())
+			c, err := src.Matches(r.Context())
 			if err != nil {
 				fail(err)
 				return
 			}
-			out.Matches = &attentionMatchesJSON{Suggested: sug, NeedsReview: rev}
+			out.Matches = &attentionMatchesJSON{Suggested: c.Suggested, NeedsReview: c.NeedsReview, ToReview: c.ToReview}
 			o, err := svc.Build(r.Context(), outlook.Request{})
 			if err != nil {
 				fail(err)

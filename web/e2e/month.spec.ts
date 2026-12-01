@@ -72,7 +72,7 @@ async function stub(page: Page, calls: string[] = []) {
   await page.route('**/api/v1/me', (r) =>
     r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants, username: 'alice', display_name: 'Alice Example', reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-18' } })))
   await page.route('**/api/v1/attention', (r) =>
-    r.fulfill(body({ as_of: '2026-11-18', matches: { suggested: 1, needs_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
+    r.fulfill(body({ as_of: '2026-11-18', matches: { suggested: 1, needs_review: 0, to_review: 1 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
   // One connection, fetched 18 h ago with yesterday's bank date: the shell's pill agrees with the month's description.
   const fetched = '2026-11-17T21:00:00Z'
   const account = { id: 'a1', name: 'Current account', product: 'Current', currency: 'EUR', identifier_hint: '1234', no_longer_reported: false, transactions_through: '2026-11-17',

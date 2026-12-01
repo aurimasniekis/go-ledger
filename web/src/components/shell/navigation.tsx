@@ -33,13 +33,14 @@ export function useNavigation() {
 
 /**
  * The count on each Review page's segment (spec v2 6.5, C-UI-S2B-2), from the same members as the rail badge, so a
- * reader sees which page the badge's number is on: matches (suggested and needs review) on Payment matches, pending
+ * reader sees which page the badge's number is on: matches to review (the server's to_review: suggested or needing review,
+ * each match once) on Payment matches, pending
  * suggestions and open alerts on Suggestions and alerts. Undefined when the member is absent (no grant) or nothing waits.
  */
 export function reviewPageCount(to: string, a: Attention | undefined): number | undefined {
   if (!a) return undefined
   let n: number | undefined
-  if (to === '/matches' && a.matches) n = a.matches.suggested + a.matches.needs_review
+  if (to === '/matches' && a.matches) n = a.matches.to_review
   if (to === '/suggestions' && (a.suggestions_pending !== null || a.alerts_open !== null)) {
     n = (a.suggestions_pending ?? 0) + (a.alerts_open ?? []).reduce((s, x) => s + x.count, 0)
   }

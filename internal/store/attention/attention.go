@@ -11,6 +11,7 @@ import (
 	"database/sql"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	matchdom "github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	"github.com/aurimasniekis/go-ledger/internal/store/matches"
 )
@@ -28,17 +29,19 @@ func (s *Store) count(ctx context.Context, query string, args ...any) (n int, er
 	return n, err
 }
 
-// Matches returns the number of suggested matches (awaiting a decision) and
-// the number of open (suggested or confirmed) matches that need review: their
-// bank transaction can no longer back them ([matches.NeedsReviewSQL]).
-func (s *Store) Matches(ctx context.Context) (suggested, needsReview int, err error) {
-	err = s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT"+
-			" coalesce(sum(m.state = 'suggested'), 0),"+
-			" coalesce(sum("+matches.NeedsReviewSQL+"), 0)"+
-			" FROM payment_matches m LEFT JOIN bank_transactions t ON t.id = m.transaction_id").Scan(&suggested, &needsReview)
+// Matches returns the match counts: the suggested matches (awaiting a
+// decision), the open (suggested or confirmed) matches that need review
+// because their bank transaction can no longer back them
+// ([matches.NeedsReviewSQL]), and to_review, the union of the two with each
+// match once. It is the query of GET /payment-matches/counts.
+func (s *Store) Matches(ctx context.Context) (matchdom.Counts, error) {
+	var c matchdom.Counts
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		c, err = matches.CountsTx(ctx, tx)
+		return err
 	})
-	return suggested, needsReview, err
+	return c, err
 }
 
 // PendingSuggestions is the number of model suggestions still pending.

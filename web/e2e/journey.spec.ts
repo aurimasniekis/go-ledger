@@ -177,13 +177,14 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
   await test.step('outlook: balance with its date, payments recorded after it, the commitment still due', async () => {
     await page.goto('/outlook?through=' + d.nextMonth)
     const card = page.getByTestId('outlook-EUR')
-    await expect(page.getByRole('heading', { name: 'Outlook against recorded commitments' })).toBeVisible()
-    await expect(card.getByText('Bank balance, as of ' + d.day(1))).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Outlook' })).toBeVisible()
+    await expect(card.getByTestId('outlook-balance-meta-EUR')).toContainText('bank date ' + d.day(1))
     await expect(card).toContainText(/1\s250\.40\sEUR/)
-    await expect(value(card, 'Recorded commitments still due')).toContainText('15.00 EUR')
-    await expect(value(card, 'of which upcoming')).toContainText('15.00 EUR')
-    await expect(value(card, 'of which overdue (past original due date)')).toContainText('0.00 EUR')
-    await expect(card.getByText('Balance minus recorded commitments still due')).toBeVisible()
+    await expect(card.locator('dt[data-row="still-due"]')).toHaveText(/^Commitments still due through /)
+    await expect(card.locator('dt[data-row="still-due"] + dd')).toContainText('15.00 EUR')
+    await expect(value(card, 'Upcoming')).toContainText('15.00 EUR')
+    await expect(value(card, 'Overdue (past original due date)')).toContainText('0.00 EUR')
+    await expect(card.getByText('Balance minus commitments still due')).toBeVisible()
     await expect(card).toContainText(/1\s235\.40\sEUR/) // 1 250.40 balance minus 15.00 still due
     // 520.00 corrected rent + 20.00 hosting were recorded as paid after the balance's date.
     await expect(page.getByTestId('outlook-after-EUR')).toContainText('2 payments')
@@ -202,7 +203,7 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await expect(connection().locator('[data-amount="visual"]', { hasText: balance })).toBeVisible()
     await page.goto('/outlook?through=' + d.nextMonth)
     await expect(page.getByTestId('outlook-EUR')).toContainText('1 of 1 balance not fresh: 1 last refresh failed')
-    await expect(page.getByText('Last refresh failed', { exact: true })).toBeVisible()
+    await expect(page.getByTestId(/^account-/).first().getByText('Refresh failed', { exact: true })).toBeVisible()
     await expect(page.getByTestId('outlook-EUR')).toContainText(balance) // the last balance is kept, with its date
     await monthView()
     await expectCorrectedMonth() // local data is untouched by the outage

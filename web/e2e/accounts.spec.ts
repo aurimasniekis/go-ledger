@@ -106,7 +106,7 @@ async function stub(page: Page, o: Opts = {}) {
   await page.route('**/api/v1/me', (r) =>
     r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: o.grants ?? grantsAll, username: 'alice', display_name: 'Alice Lindqvist', reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-18' } })))
   await page.route('**/api/v1/attention', (r) =>
-    r.fulfill(body({ as_of: '2026-11-18', matches: { suggested: 4, needs_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
+    r.fulfill(body({ as_of: '2026-11-18', matches: { suggested: 4, needs_review: 0, to_review: 4 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
   await page.route('**/api/v1/outlook*', (r) => r.fulfill(body(outlook(state.savingsCounts))))
   await page.route('**/api/v1/bank-connections*', (r) =>
     r.fulfill(body({ items: [connection('k1', exampleBank, state.accounts.filter((a) => a.connection_id === 'k1')), connection('k2', northBank, state.accounts.filter((a) => a.connection_id === 'k2'), { freshness: 'stale', consent_valid_until: '2027-03-01T10:00:00Z', consent_expires_soon: false })], next_cursor: null })))
