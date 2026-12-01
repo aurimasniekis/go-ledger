@@ -10,8 +10,9 @@ import { cardLinkClass } from '@/components/card'
 import { EmptyState, FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { Button } from '@/components/ui/button'
+import { SEP } from '@/lib/format'
 import type { Outlook } from '@/features/outlook/types'
-import { balanceLines, convertedNote, countedLine, plural, uncountedLine } from './home-model'
+import { balanceCaption, balanceLines, convertedNote, countedLine, plural, uncountedLine } from './home-model'
 
 const accountsLink = (
   <Link to="/accounts" className={cardLinkClass}>
@@ -24,11 +25,13 @@ const accountsLink = (
  * W1 Balance (spec v2 5.3). The figure is the outlook's `currencies[].balance` exactly as the server sent it, the
  * reporting currency first; the short caveat sits directly under it, then the account count and the two clocks. Every
  * further currency has its own well with its own freshness; a converted figure is secondary, dashed and "≈". The outlook
- * counts by purpose (B8b): the foot names the counted purposes from the server and links the ones left out.
+ * counts by purpose (B8b): the caption names the counted purposes from the server ("day-to-day accounts") and the foot
+ * the ones left out ("Savings, emergency fund and cards are not counted."), with a link to where the counting shows.
  */
 export function BalanceTile({ query, reporting, canConnect, className }: { query: UseQueryResult<Outlook>; reporting?: string | null; canConnect: boolean; className?: string }) {
+  const caption = balanceCaption(query.data)
   const frame = (value: ReactNode, rest?: ReactNode) => (
-    <StatTile variant="hero" icon={Wallet} label="Balance" caption="counted accounts" action={accountsLink} value={value} className={className}>
+    <StatTile variant="hero" icon={Wallet} label="Balance" caption={caption} action={accountsLink} value={value} className={className}>
       {rest}
     </StatTile>
   )
@@ -80,32 +83,39 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
       variant="hero"
       icon={Wallet}
       label="Balance"
-      caption="counted accounts"
+      caption={caption}
       action={accountsLink}
       className={className}
-      value={<Money amount={lead!.balance.amount} currency={lead!.currency} size="hero" />}
+      value={
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Money amount={lead!.balance.amount} currency={lead!.currency} size="hero" />
+          {/* Any state but a fresh fetch with a recent bank date gets its chip, an old bank date included ("Old bank date"),
+              as on every further currency's well (C-UI-S1B-2); a fresh one says Fresh once, in the line below. */}
+          <FreshnessChip state={lead!.fetch} fetchedAt={lead!.fetchedAt} bankDate={lead!.bankDate} hideFresh />
+        </div>
+      }
       sub={
         <>
           <div data-testid="balance-caveat">
             <Caveat short />
           </div>
-          <p data-testid="balance-meta">
-            {plural(lead!.accountCount, 'account')} · <FreshnessLine state={lead!.fetch} fetchedAt={lead!.fetchedAt} bankDate={lead!.bankDate} oldest={lead!.oldest} />
+          <p data-testid="balance-meta" className="[&_span.whitespace-nowrap]:whitespace-normal">
+            {plural(lead!.accountCount, 'account')}
+            {SEP}
+            <FreshnessLine state={lead!.fetch} fetchedAt={lead!.fetchedAt} bankDate={lead!.bankDate} oldest={lead!.oldest} withState={lead!.fetch === 'fresh'} />
           </p>
         </>
       }
       footer={
-        counted || uncounted ? (
-          <>
-            {counted && <p data-testid="balance-counted">{counted}</p>}
-            {uncounted && (
-              <p data-testid="balance-uncounted">
-                <Link to="/outlook" className="underline underline-offset-4">
-                  {uncounted}
-                </Link>
-              </p>
-            )}
-          </>
+        uncounted ? (
+          <p data-testid="balance-uncounted">
+            {uncounted}{' '}
+            <Link to="/outlook" className="font-medium text-link underline-offset-4 hover:underline">
+              See what counts
+            </Link>
+          </p>
+        ) : counted ? (
+          <p data-testid="balance-counted">{counted}</p>
         ) : undefined
       }
     >
@@ -117,8 +127,10 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
                 <Money amount={l.balance.amount} currency={l.currency} size="tile" />
                 <FreshnessChip state={l.fetch} fetchedAt={l.fetchedAt} bankDate={l.bankDate} />
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {plural(l.accountCount, 'account')} · <FreshnessLine state={l.fetch} fetchedAt={l.fetchedAt} bankDate={l.bankDate} oldest={l.oldest} />
+              <p className="mt-1 text-xs text-muted-foreground [&_span.whitespace-nowrap]:whitespace-normal">
+                {plural(l.accountCount, 'account')}
+                {SEP}
+                <FreshnessLine state={l.fetch} fetchedAt={l.fetchedAt} bankDate={l.bankDate} oldest={l.oldest} withState={false} />
               </p>
             </li>
           ))}

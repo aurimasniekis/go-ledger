@@ -50,6 +50,43 @@ const deferralTransactions = [
   { ...debit('deferral-gym', 1, '50.00', 'Example Fitness Ltd', ['GYM MEMBERSHIP']), booking_date: dd.carried, value_date: dd.carried },
 ]
 const transactions = scenario === 'deferral' ? deferralTransactions : mainTransactions
+
+// The Home scenario (S1b, e2e/home.spec.ts and the design captures): one bank with six invented accounts in two
+// currencies, so Home shows a day-to-day balance, savings, an emergency fund, a card that is owed, an account whose
+// bank gives no type (counted as day-to-day) and a second currency. This month's transactions all sit on its first day
+// (never after today) and last month's salary on the same day, so the "same point last month" comparison has data.
+// Two transfers between the accounts form possible own-transfer pairs; the spec marks one of them.
+const cur = (n) => d.currentMonth + '-' + String(n).padStart(2, '0')
+const money = (amount, currency = 'EUR') => ({ currency, amount })
+const booked = (ref, date, amount, party, text, { currency = 'EUR', credit = false, status = 'BOOK' } = {}) => ({
+  entry_reference: ref, transaction_amount: money(amount, currency), credit_debit_indicator: credit ? 'CRDT' : 'DBIT', status, booking_date: date, value_date: date,
+  ...(credit ? { debtor: { name: party } } : { creditor: { name: party } }), remittance_information: [text],
+})
+const homeAccounts = [
+  { key: 'eur', details: 'Everyday account', product: 'Current account', type: 'CACC', balance: '1250.40', transactions: [
+    ...mainTransactions,
+    booked('home-salary-prev', d.day(1), '3342.00', 'Example Employer', 'SALARY', { credit: true }),
+    booked('home-salary', cur(1), '3412.00', 'Example Employer', 'SALARY', { credit: true }),
+    booked('home-grocer', cur(1), '86.45', 'Corner Grocer', 'CARD PURCHASE'),
+    booked('home-to-savings', cur(1), '250.00', 'Rainy-day savings', 'OWN TRANSFER'),
+    booked('home-to-emergency', cur(1), '100.00', 'Emergency fund', 'OWN TRANSFER'),
+    booked('home-pending', cur(1), '23.40', 'Corner Grocer', 'CARD PURCHASE', { status: 'PDNG' }),
+  ] },
+  // The bank reports no account type: Ledger counts it as day-to-day and says so.
+  { key: 'bills', details: 'Bills account', product: 'Current account', type: null, balance: '312.00', transactions: [] },
+  { key: 'savings', details: 'Rainy-day savings', product: 'Savings account', type: 'SVGS', balance: '9590.55', transactions: [
+    booked('home-from-everyday', cur(1), '250.00', 'Everyday account', 'OWN TRANSFER', { credit: true }),
+  ] },
+  { key: 'emergency', details: 'Emergency fund', product: 'Savings account', type: 'SVGS', balance: '5000.00', transactions: [
+    booked('home-from-everyday-2', cur(1), '100.00', 'Everyday account', 'OWN TRANSFER', { credit: true }),
+  ] },
+  { key: 'card', details: 'Example card', product: 'Credit card', type: 'CARD', balance: '-412.37', transactions: [booked('home-card-shop', cur(1), '64.30', 'Example Shop Ltd', 'CARD PURCHASE')] },
+  { key: 'gbp', details: 'Pounds', product: 'Current account', type: 'CACC', currency: 'GBP', balance: '1284.90', transactions: [
+    booked('home-rail', cur(1), '118.40', 'Example Rail', 'TICKETS', { currency: 'GBP' }),
+  ] },
+]
+const homeAccount = (uid) => homeAccounts.find((a) => uid.endsWith('-' + a.key))
+const accountUids = (uid) => (scenario === 'home' ? homeAccounts.map((a) => uid + '-' + a.key) : [uid])
 const control = { outage: false, revoked: false }
 const state = { sessions: new Map(), n: 0, redirectByState: new Map(), refreshes: 0 }
 
@@ -86,10 +123,21 @@ const bank = createServer((req, res) => {
       return fail(res, 400, 'MALFORMED_JSON')
     }
     if (body === null || typeof body !== 'object' || Array.isArray(body)) return fail(res, 400, 'BODY_NOT_AN_OBJECT')
-    const account = (uid) => ({
-      account_id: { iban: 'XX00JOURNEY0000000001' }, name: 'Journey Holder', details: 'Everyday account', product: 'Current account', currency: 'EUR',
-      cash_account_type: 'CACC', uid, identification_hash: 'journey-hash-eur', identification_hashes: ['journey-hash-eur'],
-    })
+    const account = (uid) => {
+      const h = scenario === 'home' ? homeAccount(uid) : undefined
+      if (!h) {
+        return {
+          account_id: { iban: 'XX00JOURNEY0000000001' }, name: 'Journey Holder', details: 'Everyday account', product: 'Current account', currency: 'EUR',
+          cash_account_type: 'CACC', uid, identification_hash: 'journey-hash-eur', identification_hashes: ['journey-hash-eur'],
+        }
+      }
+      const n = homeAccounts.indexOf(h) + 1
+      return {
+        account_id: { iban: 'XX00JOURNEY000000000' + n }, name: 'Journey Holder', details: h.details, product: h.product, currency: h.currency ?? 'EUR',
+        ...(h.type ? { cash_account_type: h.type } : {}), uid, identification_hash: 'journey-hash-' + h.key, identification_hashes: ['journey-hash-' + h.key],
+      }
+    }
+    const hash = (uid) => account(uid).identification_hash
     if (req.method === 'GET' && path === '/application') {
       return json(res, 200, { name: 'Journey application', kid: APP_ID, environment: 'SANDBOX', redirect_urls: [], active: true, countries: ['FI'], services: ['AIS'] })
     }
@@ -107,7 +155,7 @@ const bank = createServer((req, res) => {
       const uid = 'journey-uid-' + state.n
       state.sessions.set(id, { uid })
       const validUntil = new Date(Date.now() + 90 * 864e5).toISOString()
-      return json(res, 200, { session_id: id, accounts: [account(uid)], aspsp: { name: 'Example Bank', country: 'FI' }, psu_type: 'personal', access: { valid_until: validUntil } })
+      return json(res, 200, { session_id: id, accounts: accountUids(uid).map(account), aspsp: { name: 'Example Bank', country: 'FI' }, psu_type: 'personal', access: { valid_until: validUntil } })
     }
     const sm = /^\/sessions\/([^/]+)$/.exec(path)
     if (sm) {
@@ -115,7 +163,8 @@ const bank = createServer((req, res) => {
       if (!s) return fail(res, 404, 'SESSION_DOES_NOT_EXIST')
       if (req.method === 'DELETE') return json(res, 200, { message: 'OK' })
       const validUntil = new Date(Date.now() + 90 * 864e5).toISOString()
-      return json(res, 200, { status: control.revoked ? 'REVOKED' : 'AUTHORIZED', accounts: [s.uid], accounts_data: [{ uid: s.uid, identification_hash: 'journey-hash-eur', identification_hashes: ['journey-hash-eur'] }], aspsp: { name: 'Example Bank', country: 'FI' }, psu_type: 'personal', psu_id_hash: 'journey-psu', created: new Date().toISOString(), access: { valid_until: validUntil } })
+      const uids = accountUids(s.uid)
+      return json(res, 200, { status: control.revoked ? 'REVOKED' : 'AUTHORIZED', accounts: uids, accounts_data: uids.map((u) => ({ uid: u, identification_hash: hash(u), identification_hashes: [hash(u)] })), aspsp: { name: 'Example Bank', country: 'FI' }, psu_type: 'personal', psu_id_hash: 'journey-psu', created: new Date().toISOString(), access: { valid_until: validUntil } })
     }
     const am = /^\/accounts\/([^/]+)\/(details|balances|transactions)$/.exec(path)
     if (req.method === 'GET' && am) {
@@ -125,10 +174,13 @@ const bank = createServer((req, res) => {
       if (am[2] === 'balances') {
         // The balance is as of the first day of the previous month: payments recorded since are not in it.
         // JOURNEY_BALANCE_DATE (YYYY-MM-DD) overrides it; only site/scripts/screenshots.mjs sets it.
-        return json(res, 200, { balances: [{ name: 'Closing booked', balance_amount: eur('1250.40'), balance_type: 'CLBD', reference_date: process.env.JOURNEY_BALANCE_DATE || d.day(1) }] })
+        const h = scenario === 'home' ? homeAccount(am[1]) : undefined
+        const amount = h ? money(h.balance, h.currency ?? 'EUR') : eur('1250.40')
+        return json(res, 200, { balances: [{ name: 'Closing booked', balance_amount: amount, balance_type: 'CLBD', reference_date: process.env.JOURNEY_BALANCE_DATE || d.day(1) }] })
       }
       // One page, then done: the first request has no continuation key.
-      return json(res, 200, { transactions: url.searchParams.get('continuation_key') ? [] : transactions, continuation_key: null })
+      const list = scenario === 'home' ? (homeAccount(am[1])?.transactions ?? []) : transactions
+      return json(res, 200, { transactions: url.searchParams.get('continuation_key') ? [] : list, continuation_key: null })
     }
     return fail(res, 404, 'WRONG_REQUEST_PARAMETERS')
   })

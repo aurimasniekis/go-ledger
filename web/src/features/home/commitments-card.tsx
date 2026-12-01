@@ -132,7 +132,6 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
           money={fig.paid}
           sub={live.length ? `${paidCount} of ${live.length} this month` : 'Nothing due this month'}
           testId="figure-paid"
-          none="None"
         />
         <Figure
           label="Upcoming"

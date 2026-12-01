@@ -15,7 +15,7 @@ import { useToast } from '@/components/toast'
 import { Chip, CorrectionChip, FreshnessChip, FreshnessLine, StatusPill, SuggestionChip } from '@/components/chips'
 import { Caveat } from '@/components/caveat'
 import { Kbd } from '@/components/kbd'
-import { Bars, Spark } from '@/components/charts'
+import { Bars, CompareBars, Spark } from '@/components/charts'
 import { DateText } from '@/components/formatted'
 import { TOKEN_GROUPS } from '@/lib/tokens'
 import { AttentionStrip } from '@/components/attention-strip'
@@ -144,7 +144,7 @@ function BentoSample() {
           }
           footer={
             <>
-              <Bars values={[0, 0, 0, 0, 1, 0, 0, 3412]} className="mb-3" />
+              <CompareBars current={3412} previous={3342} className="mb-3" />
               <span className="flex justify-between">
                 <span>GBP</span>
                 <Money amount="0.00" currency="GBP" className="text-foreground" />
@@ -166,7 +166,7 @@ function BentoSample() {
           }
           footer={
             <>
-              <Bars values={[120, 140, 600, 90, 210, 480, 130, 240]} className="mb-3" />
+              <CompareBars current={2186.45} previous={2386.1} className="mb-3" />
               <span className="flex justify-between">
                 <span>GBP</span>
                 <Money amount="118.40" currency="GBP" className="text-foreground" />
@@ -364,8 +364,8 @@ export function DesignPage() {
         </Card>
       </Entry>
 
-      <Entry id="charts" title="Spark and Bars" note="Hand-drawn SVG, decorative: the values they draw are always beside them as text.">
-        <div className="grid gap-4 sm:grid-cols-2">
+      <Entry id="charts" title="Spark, Bars and CompareBars" note="Hand-drawn SVG and bars, decorative: the values they draw are always beside them as text. CompareBars draws two server figures, never their difference.">
+        <div className="grid gap-4 sm:grid-cols-3">
           <Card className="p-5">
             <Spark values={[3510, 3490, 3300, 3310, 3295, 3280, 3420, 3295]} fill fluid height={48} />
             <p className="mt-2 text-xs text-muted-foreground">
@@ -375,6 +375,12 @@ export function DesignPage() {
           <Card className="p-5">
             <Bars values={[120, 140, 600, 90, 210, 480, 130, 240]} />
             <p className="mt-2 text-xs text-muted-foreground">Money out by week, last 8 weeks; this week 240.00 EUR.</p>
+          </Card>
+          <Card className="p-5">
+            <CompareBars current={3412} previous={3342} />
+            <p className="mt-2 text-xs text-muted-foreground">
+              CompareBars: Nov so far <Money amount="3412.00" currency="EUR" size="inline" />; 1-18 Oct <Money amount="3342.00" currency="EUR" size="inline" />.
+            </p>
           </Card>
         </div>
       </Entry>
