@@ -222,7 +222,7 @@ func TestCallHasNoOverallDeadline(t *testing.T) {
 func TestPerRequestTimeoutStillApplies(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
-		case <-time.After(5 * time.Second):
+		case <-time.After(serveWait):
 		case <-r.Context().Done():
 		}
 	}))
