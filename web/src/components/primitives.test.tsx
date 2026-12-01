@@ -65,12 +65,54 @@ describe('Money', () => {
   })
   it('keeps the small code size next to a muted colour (named sizes survive class merging)', () => {
     const { container } = render(<Money amount="969.99" currency="EUR" size="stat" />)
-    const code = container.querySelector('[data-amount] > span')!
+    const code = container.querySelector('[data-amount] > span:last-child')!
     expect(code).toHaveClass('text-label')
     expect(code).toHaveClass('text-muted-foreground')
     expect(container.firstElementChild).toHaveClass('text-stat')
     expect(cn('text-label', 'text-muted-foreground')).toBe('text-label text-muted-foreground')
     expect(cn('text-small', 'text-label')).toBe('text-label')
+  })
+  it('sets each group separator in its own span with normal tracking and space before it, and keeps the characters', () => {
+    const { container } = render(<Money amount="1234567.891" currency="EUR" size="tile" />)
+    const seps = [...container.querySelectorAll('[data-amount] span')].filter((el) => el.textContent === NNBSP)
+    // Two group separators and the one before the currency code.
+    expect(seps).toHaveLength(3)
+    for (const sep of seps) {
+      expect(sep).toHaveClass('tracking-normal')
+      expect(sep).toHaveClass('pl-[0.07em]')
+    }
+    // The visual text is the same string as before the split: groups, decimals and the code are all there.
+    expect(container.querySelector('[data-amount]')!.textContent).toBe('1' + NNBSP + '234' + NNBSP + '567.891' + NNBSP + 'EUR')
+  })
+  it('gives an ungrouped figure no group separator span, only the one before the code', () => {
+    const { container } = render(<Money amount="969.99" currency="EUR" size="tile" />)
+    expect(container.querySelectorAll('[data-amount] > span')).toHaveLength(2)
+    expect(container.querySelector('[data-amount]')!.textContent).toBe('969.99' + NNBSP + 'EUR')
+  })
+  it('resets the tight figure tracking on the currency code, at every size', () => {
+    for (const size of ['hero', 'tile', 'stat', 'row', 'inline'] as const) {
+      const { container, unmount } = render(<Money amount="3512.00" currency="EUR" size={size} />)
+      expect(container.querySelector('[data-amount] > span:last-child')).toHaveClass('tracking-normal')
+      unmount()
+    }
+  })
+  it('puts the U+202F before the code in its own separator span, outside the code span, at every size', () => {
+    for (const size of ['hero', 'tile', 'stat', 'row', 'inline'] as const) {
+      const { container, unmount } = render(<Money amount="1562.40" currency="EUR" size={size} />)
+      const code = container.querySelector('[data-amount] > span:last-child')!
+      const sep = code.previousElementSibling as HTMLElement
+      expect(sep.textContent).toBe(NNBSP)
+      expect(sep).toHaveClass('tracking-normal')
+      expect(sep).toHaveClass('pl-[0.07em]')
+      // The code span holds only the currency, so its small size never sets the gap before the code.
+      expect(code.textContent).toBe('EUR')
+      unmount()
+    }
+  })
+  it('speaks the grouped amount and the currency name, unchanged by the separator spans', () => {
+    const { container } = render(<Money amount="1234567.891" currency="EUR" size="tile" />)
+    expect(container.querySelector('.sr-only')!.textContent).toBe('1' + NNBSP + '234' + NNBSP + '567.891 Euro')
+    expect(container.querySelector('[data-amount]')!.getAttribute('aria-hidden')).toBe('true')
   })
 })
 
