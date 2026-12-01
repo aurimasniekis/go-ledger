@@ -3,6 +3,7 @@ import {
   createRoute,
   createRouter,
   Link,
+  useParams,
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
 import { lazy, Suspense } from 'react'
@@ -40,7 +41,6 @@ import { ConsentCallbackPage } from '@/features/banking/callback-page'
 import { AccountsPage } from '@/features/bank-data/accounts-page'
 import { AccountDetailPage } from '@/features/bank-data/account-detail'
 import { TransactionsPage } from '@/features/bank-data/transactions-page'
-import { TransactionDetailPage } from '@/features/bank-data/transaction-detail'
 import { isIsoDate } from '@/lib/format'
 import type { TxSearch } from '@/features/bank-data/types'
 import { AfterTitle } from '@/components/shell/header-slots'
@@ -154,6 +154,8 @@ const accountDetailRoute = createRoute({
     return <AccountDetailPage id={accountDetailRoute.useParams().id} />
   },
 })
+// /transactions is a layout so the list stays mounted while /transactions/$id selects a row (the DetailPanel); its
+// search (filters and order) applies to both.
 const transactionsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/transactions',
@@ -164,19 +166,20 @@ const transactionsRoute = createRoute({
     ...(oneOf(s.status, ['booked', 'pending'] as const) ? { status: oneOf(s.status, ['booked', 'pending'] as const) } : {}),
     ...(oneOf(s.reported, ['yes', 'no'] as const) ? { reported: oneOf(s.reported, ['yes', 'no'] as const) } : {}),
     ...(oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) ? { match: oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) } : {}),
+    ...(oneOf(s.direction, ['in', 'out'] as const) ? { direction: oneOf(s.direction, ['in', 'out'] as const) } : {}),
+    ...(oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) ? { transfer: oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) } : {}),
+    ...(typeof s.category === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.category) ? { category: s.category } : {}),
+    ...(typeof s.q === 'string' && s.q.trim() ? { q: s.q.trim().slice(0, 200) } : {}),
     ...(s.order === 'oldest' ? { order: 'oldest' as const } : {}),
+    ...(oneOf(s.order, ['amount_asc', 'amount_desc'] as const) ? { order: oneOf(s.order, ['amount_asc', 'amount_desc'] as const) } : {}),
   }),
   component: function TransactionsRoute() {
-    return <TransactionsPage search={transactionsRoute.useSearch()} />
+    const params = useParams({ strict: false }) as { id?: string }
+    return <TransactionsPage search={transactionsRoute.useSearch()} id={params.id} />
   },
 })
-const transactionDetailRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/transactions/$id',
-  component: function TransactionDetailRoute() {
-    return <TransactionDetailPage id={transactionDetailRoute.useParams().id} />
-  },
-})
+const transactionsIndexRoute = createRoute({ getParentRoute: () => transactionsRoute, path: '/', component: () => null })
+const transactionDetailRoute = createRoute({ getParentRoute: () => transactionsRoute, path: '$id', component: () => null })
 
 // The outlook (FX3): ?through=YYYY-MM and ?currency=XXX are optional; the server defaults them. ?bucket=<id> slices it by a bucket (O3).
 const outlookRoute = createRoute({
@@ -245,8 +248,7 @@ const routeTree = rootRoute.addChildren([
     connectionsCallbackRoute,
     child('/accounts', AccountsPage),
     accountDetailRoute,
-    transactionsRoute,
-    transactionDetailRoute,
+    transactionsRoute.addChildren([transactionsIndexRoute, transactionDetailRoute]),
     outlookRoute,
     child('/merchants', MerchantsPage),
     merchantRoute,

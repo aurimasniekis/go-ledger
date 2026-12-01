@@ -94,7 +94,8 @@ const screens = [
   { name: 'commitments', path: '/commitments', ready: (p) => p.getByRole('main').getByText('Rent').first() },
   { name: 'commitment-new', path: '/commitments/new', ready: (p) => p.getByLabel('Name', { exact: true }) },
   { name: 'accounts', path: '/accounts', ready: (p) => p.getByRole('main').getByTestId('account-row').first() },
-  { name: 'transactions', path: '/transactions', ready: (p) => p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1) },
+  // open: the transactions crop selects the newest row, so the DetailPanel beside the list is in the picture (ADR-0098).
+  { name: 'transactions', path: '/transactions', ready: (p) => p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1), open: async (p) => { await p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1).click(); await expect(p.getByTestId('transaction-panel')).toBeVisible(); await p.waitForLoadState('networkidle') } },
   { name: 'connections', path: '/connections', ready: (p) => p.getByRole('article', { name: 'Example Bank' }) },
   { name: 'merchants', path: '/merchants', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'organisation', path: '/organisation', ready: (p) => p.getByRole('main').getByRole('heading').first() },
@@ -225,6 +226,7 @@ async function capture(theme, viewport, suffix, list, viewportOnly = false) {
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     await page.waitForLoadState('networkidle')
     await expect(s.ready(page), s.name + ' holds its data').toBeVisible()
+    if (s.open) await s.open(page)
     await page.evaluate(() => document.fonts.ready)
     // Audit what is about to be published: a screenshot of a screen with an accessibility violation is not captured silently.
     const audit = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze()

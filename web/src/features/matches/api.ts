@@ -82,8 +82,8 @@ export function useSuggestionsByOccurrence(enabled = true): ReadonlyMap<string, 
   }, [q.data, hasNextPage])
 }
 
-export function useOccurrence(id: string) {
-  return useQuery({ queryKey: ['occurrences', 'detail', id], queryFn: ({ signal }) => apiFetch<OccurrenceLite>(`/api/v1/occurrences/${encodeURIComponent(id)}`, { signal }) })
+export function useOccurrence(id: string, enabled = true) {
+  return useQuery({ queryKey: ['occurrences', 'detail', id], enabled, queryFn: ({ signal }) => apiFetch<OccurrenceLite>(`/api/v1/occurrences/${encodeURIComponent(id)}`, { signal }) })
 }
 
 export function useCommitmentName(id: string | undefined) {

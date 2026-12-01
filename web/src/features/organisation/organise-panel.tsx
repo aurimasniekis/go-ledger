@@ -66,19 +66,34 @@ export function OrganiseDisclosure({ objectType, objectId, subject, locked, inli
   )
 }
 
-export function OrganisePanel({ objectType, objectId, subject, canWrite, locked }: { objectType: ObjectType; objectId: string; subject: string; canWrite: boolean; locked?: string }) {
+export function OrganisePanel({
+  objectType,
+  objectId,
+  subject,
+  canWrite,
+  locked,
+  onChanged,
+}: {
+  objectType: ObjectType
+  objectId: string
+  subject: string
+  canWrite: boolean
+  locked?: string
+  /** Runs after a confirmed change, for the caller's own views of this object (a list's category column, say). */
+  onChanged?: () => unknown
+}) {
   const q = useObjectOrganisation(objectType, objectId, true)
   return (
     <div className="space-y-3 rounded-md border border-border bg-muted/40 p-3 text-sm" aria-label={`Organisation of ${subject}`} role="group">
       {locked && <p className="text-xs text-muted-foreground">{locked}</p>}
       <QueryState query={q} label={`categories, labels and buckets of ${subject}`}>
-        {(a) => <Assignments a={a} objectType={objectType} objectId={objectId} subject={subject} canWrite={canWrite} />}
+        {(a) => <Assignments a={a} objectType={objectType} objectId={objectId} subject={subject} canWrite={canWrite} onChanged={onChanged} />}
       </QueryState>
     </div>
   )
 }
 
-function Assignments({ a, objectType, objectId, subject, canWrite }: { a: ObjectAssignments; objectType: ObjectType; objectId: string; subject: string; canWrite: boolean }) {
+function Assignments({ a, objectType, objectId, subject, canWrite, onChanged }: { a: ObjectAssignments; objectType: ObjectType; objectId: string; subject: string; canWrite: boolean; onChanged?: () => unknown }) {
   const qc = useQueryClient()
   const [saved, setSaved] = useState<string>()
   const status = useRef<HTMLParagraphElement>(null)
@@ -93,6 +108,7 @@ function Assignments({ a, objectType, objectId, subject, canWrite }: { a: Object
       if (next) qc.setQueryData(objectKey(objectType, objectId), next)
       else await qc.invalidateQueries({ queryKey: objectKey(objectType, objectId) })
       void qc.invalidateQueries({ queryKey: [...orgKey, 'members'] })
+      void onChanged?.()
       setSaved(c.done)
     },
   })
