@@ -2147,7 +2147,15 @@ paths:
         manual_payment.recorded (identifier and currency, never the amount
         or note). Records are not edited: delete a mistaken one and record
         it again.
+
+        If-Match is optional here. When given, it names the occurrence's
+        version the record is based on (its ETag); any other version is a
+        409 version_conflict with the occurrence as it is now, and nothing is
+        recorded. Every record moves the occurrence's version on, so a client
+        that sends it cannot record the same payment twice (ADR-0101).
       tags: [occurrences]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:

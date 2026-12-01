@@ -306,24 +306,42 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                     </>
                   )
                 const lostItems = lost.data ?? []
+                // Integrity first: a lost-match list that is still loading or failed is said, never silently left out.
+                const lostState = lost.isError ? (
+                  <p role="alert" className="text-small" data-testid="lost-state">
+                    <StatusBadge status="save_failed" label="Not loaded" /> Could not check for confirmed matches whose bank transaction is gone, so some may need review and are not shown here. Nothing was changed.{' '}
+                    <Button size="sm" variant="ghost" onClick={() => void lost.refetch()}>Try again</Button>
+                  </p>
+                ) : lost.isPending ? (
+                  <p role="status" className="text-small text-muted-foreground" data-testid="lost-state">Checking for confirmed matches whose bank transaction is gone…</p>
+                ) : null
                 // Suggestions for one occurrence sit together: more than one is an ambiguity the person has to settle.
                 const perOccurrence = new Map<string, PaymentMatch[]>()
                 for (const m of shown) perOccurrence.set(m.occurrence_id, [...(perOccurrence.get(m.occurrence_id) ?? []), m])
                 const groups = [...perOccurrence.values()]
                 if (groups.length === 0 && lostItems.length === 0)
                   return (
+                    <>
+                    {lostState}
                     <EmptyState level={2} id="matches-empty" title={occurrence ? 'Nothing in this list for that occurrence.' : 'Nothing to review'} icon={Inbox}>
                       {occurrence ? null : 'No suggestions are waiting. Run matching to look again, or record a payment from the monthly view.'}
                     </EmptyState>
+                    </>
                   )
                 return (
                   <>
+                    {lostState}
                     <div ref={queue} className="space-y-3" role="list" aria-label="To review">
                       {lostItems.map((m, i) => (
                         <div role="listitem" key={'lost-' + m.id}>
                           <LostMatchCard match={m} offline={offline} current={current === 'lost-' + m.id} onFocus={() => focusCard('lost-' + m.id, i)} />
                         </div>
                       ))}
+                      {lost.hasNextPage && (
+                        <div role="listitem">
+                          <LoadMore q={lost} label="Load more lost matches" />
+                        </div>
+                      )}
                       {groups.map((g, i) => {
                         const key = 'occ-' + g[0]!.occurrence_id
                         return (
@@ -349,10 +367,10 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
   )
 }
 
-function LoadMore({ q }: { q: { isFetchingNextPage: boolean; fetchNextPage: () => unknown } }) {
+function LoadMore({ q, label = 'Load more' }: { q: { isFetchingNextPage: boolean; fetchNextPage: () => unknown }; label?: string }) {
   return (
     <Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
-      {q.isFetchingNextPage ? 'Loading…' : 'Load more'}
+      {q.isFetchingNextPage ? 'Loading…' : label}
     </Button>
   )
 }

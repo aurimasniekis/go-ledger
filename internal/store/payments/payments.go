@@ -426,6 +426,9 @@ func (s *Store) RecordManual(ctx context.Context, actor audit.Actor, occurrenceI
 		if err != nil {
 			return err
 		}
+		if in.ExpectedOccurrenceVersion != 0 && o.Version != in.ExpectedOccurrenceVersion {
+			return &resource.VersionConflictError{Expected: in.ExpectedOccurrenceVersion, Current: o.Version}
+		}
 		if o.CancelledAt != nil {
 			return occurrences.ErrCancelled
 		}

@@ -4,8 +4,8 @@ import { CircleCheck, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export interface ToastInput {
-  /** What happened, in a few words ("Marked Rent as paid"). */
-  title: string
+  /** What happened, in a few words ("Marked Rent as paid"); text, or text with a nowrap date. */
+  title: ReactNode
   /** Plain text, or text with a <DateText> so an ISO date never breaks at its hyphen. */
   description?: ReactNode
   /** 'error' for a failure; the icon and words say so, never the colour alone. */
@@ -180,6 +180,15 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
   const error = item.tone === 'error' || !!item.failed
   const Icon = error ? OctagonX : CircleCheck
   const [busy, setBusy] = useState(false)
+  // A refused Undo removes its own button: focus moves to Dismiss, in the same toast, rather than falling to the page.
+  const close = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (refocus.current && !item.undo) {
+      refocus.current = false
+      close.current?.focus()
+    }
+  }, [item.undo])
   return (
     <T.Root
       data-toast=""
@@ -241,7 +250,10 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
                 onOpenChange(false)
               } catch (err) {
                 // A final refusal: the toast says why and no longer offers an Undo that cannot work.
-                if (err instanceof UndoRefused) update(item.id, { undo: undefined, failed: { title: 'Not undone', description: err.message } })
+                if (err instanceof UndoRefused) {
+                  update(item.id, { undo: undefined, failed: { title: 'Not undone', description: err.message } })
+                  refocus.current = true
+                }
                 // The change still stands: this toast says so and keeps its Undo, and is no longer evicted or timed out.
                 else update(item.id, { failed: { title: 'Could not undo', description: 'The change still stands. Try Undo again.' } })
               } finally {
@@ -266,6 +278,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
         )}
       </div>
       <T.Close
+        ref={close}
         aria-label="Dismiss notification"
         className="grid size-11 shrink-0 place-items-center lg:size-8 rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >

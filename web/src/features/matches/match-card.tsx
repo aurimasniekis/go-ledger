@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { MerchantDisclosure } from '@/features/merchants/transaction-merchant'
 import { OrganiseDisclosure } from '@/features/organisation/organise-panel'
 import { useQueryClient } from '@tanstack/react-query'
@@ -145,6 +145,8 @@ export interface MatchCardProps {
   extraActions?: ReactNode
   /** A form to open when the card mounts (the Confirmed table's "Unmatch…"). */
   initialForm?: MatchAction
+  /** Told when a save of this card starts and ends, so a review card can make its other controls inert meanwhile. */
+  onPending?: (pending: boolean) => void
 }
 
 /**
@@ -202,7 +204,7 @@ function PurgedMatchCard({ match: m }: { match: PaymentMatch }) {
 }
 
 /** A match whose bank transaction is still stored: the reviewable card. */
-function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept, layout = 'full', confirmLabel, hideReject, extraActions, initialForm }: MatchCardProps) {
+function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept, layout = 'full', confirmLabel, hideReject, extraActions, initialForm, onPending }: MatchCardProps) {
   const qc = useQueryClient()
   const uid = useId()
   const me = useSession().data?.user_id
@@ -231,6 +233,10 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   })
   const pending = save.phase === 'pending'
   const failed = save.phase === 'failed'
+  useEffect(() => {
+    onPending?.(pending)
+  }, [pending, onPending])
+  useEffect(() => () => onPending?.(false), [onPending])
   const err = save.error instanceof ApiError ? save.error : null
   const conflict = isVersionConflict(save.error)
   const rebased = save.vars && err && conflict ? rebaseInput(save.vars, err) : undefined
@@ -377,16 +383,29 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   ].filter(Boolean).join(' ')
   const ordered = (alreadyPaid ? [...actions].sort((a, b) => Number(b === 'reject') - Number(a === 'reject')) : actions).filter((a) => !(choice && hideReject && a === 'reject'))
   const primary = alreadyPaid ? (paidBy === 'bank' || paidBy === 'unknown' ? 'reject' : '') : 'confirm'
-  const actionRow = (ordered.length > 0 || (!!extraActions && !staleUnknown)) && (
+  const extra = !staleUnknown && extraActions ? <Fragment key="extra">{extraActions}</Fragment> : null
+  const rowButtons: ReactNode[] = []
+  for (const a of ordered) {
+    rowButtons.push(btn(a, a === primary ? 'default' : choice && a === 'correct' ? 'ghost' : 'outline'))
+    if (a === 'confirm' && extra) rowButtons.push(extra)
+  }
+  if (extra && !ordered.includes('confirm')) rowButtons.push(extra)
+  const actionRow = (ordered.length > 0 || !!extra) && (
     <div className="flex flex-wrap items-center gap-2">
       {replaceBtn}
-      {ordered.map((a) => btn(a, a === primary ? 'default' : choice && a === 'correct' ? 'ghost' : 'outline'))}
-      {!staleUnknown && extraActions}
-      {choice && (
-        <Button size="sm" variant="ghost" className={CTRL} aria-expanded={more} aria-controls={`${uid}-more`} onClick={() => setMore((o) => !o)}>
-          <Ellipsis aria-hidden className="size-4" />
-          <span className="sr-only">More: history, merchant and organise</span>
-        </Button>
+      {/* One order on every card (design review R1): Confirm, Reject (the review card's "Reject both"), Correct amount, then ⋯. */}
+      {rowButtons.slice(0, -1)}
+      {/* The last action and ⋯ wrap together, so ⋯ never sits alone on a row on a phone. */}
+      {(rowButtons.length > 0 || choice) && (
+        <span className="inline-flex max-w-full min-w-0 items-center gap-2">
+          {rowButtons.at(-1)}
+          {choice && (
+            <Button size="sm" variant="ghost" className={CTRL} aria-expanded={more} aria-controls={`${uid}-more`} onClick={() => setMore((o) => !o)}>
+              <Ellipsis aria-hidden className="size-4" />
+              <span className="sr-only">More: history, merchant and organise</span>
+            </Button>
+          )}
+        </span>
       )}
       {pending && form === null && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
     </div>

@@ -1813,3 +1813,75 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     expect(screen.queryByText(/Try Undo again/)).not.toBeInTheDocument()
   })
 })
+
+describe('staff review round 1: the lost list, refused Undo focus and the correction Undo', () => {
+  const lostMatch = (id = 'lost') =>
+    match(id, { occurrence_id: 'occ-a', state: 'confirmed', version: 2, needs_review: true, counts_as_evidence: false, transaction: { ...match('a').transaction!, id: 'tx-' + id, countable: false, no_longer_reported_at: '2026-11-25T00:00:00Z' } })
+
+  it('says so when the lost-match list fails to load, and Try again loads it', async () => {
+    let broken = true
+    extra['GET /api/v1/payment-matches'] = (r) => {
+      if (r.query.get('needs_review') === 'true') return broken ? fail(500, 'internal', 'boom') : ok({ items: [lostMatch()], next_cursor: null })
+      return ok({ items: [match('a')], next_cursor: null })
+    }
+    start()
+    const state = await screen.findByTestId('lost-state', {}, { timeout: 5000 })
+    await waitFor(() => expect(state).toHaveTextContent('Could not check for confirmed matches whose bank transaction is gone'))
+    expect(state).toHaveAttribute('role', 'alert')
+    broken = false
+    await userEvent.click(within(screen.getByTestId('lost-state')).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByTestId('lost-state')).not.toBeInTheDocument())
+    const first = (await within(screen.getByRole('list', { name: 'To review' })).findAllByRole('article'))[0]!
+    expect(first).toHaveAttribute('data-needs-review')
+  })
+
+  it('reads every page of lost matches with Load more', async () => {
+    extra['GET /api/v1/payment-matches'] = (r) => {
+      if (r.query.get('needs_review') === 'true')
+        return r.query.get('cursor') ? ok({ items: [lostMatch('lost2')], next_cursor: null }) : ok({ items: [lostMatch()], next_cursor: 'p2' })
+      return ok({ items: [], next_cursor: null })
+    }
+    start()
+    const more = await screen.findByRole('button', { name: 'Load more lost matches' }, { timeout: 5000 })
+    await userEvent.click(more)
+    await waitFor(() => expect(document.querySelectorAll('[data-needs-review]')).toHaveLength(2))
+    expect(screen.queryByRole('button', { name: 'Load more lost matches' })).not.toBeInTheDocument()
+  })
+
+  it('moves focus to Dismiss in the same notification when a refused Undo removes its button', async () => {
+    extra['POST /api/v1/payment-matches/a/confirm'] = () => {
+      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true })]
+      return ok(store[0])
+    }
+    extra['POST /api/v1/payment-matches/a/unconfirm'] = () => fail(409, 'match_undo_window_closed', 'raw server text')
+    start()
+    await userEvent.click(within(await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })).getByRole('button', { name: 'Confirm' }))
+    await clickWhenClickable('Undo')
+    await screen.findByRole('alert')
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('aria-label', 'Dismiss notification'))
+    expect(document.activeElement!.closest('[data-toast]')).toHaveTextContent('Undo is no longer possible')
+  })
+
+  it('the correction Undo sends the old amount and currency on the saved version', async () => {
+    store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, amount: { amount: '10.00', currency: 'EUR' } })]
+    extra['POST /api/v1/payment-matches/a/correct'] = (r) => {
+      const amount = (r.body as { amount: { amount: string } }).amount.amount
+      store = [match('a', { state: 'confirmed', version: amount === '10.00' ? 4 : 3, counts_as_evidence: true, amount: { amount, currency: 'EUR' } })]
+      return ok(store[0])
+    }
+    start()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Confirmed' }))
+    const card = await details('Rent')
+    await user.click(within(card).getByRole('button', { name: 'Correct amount' }))
+    await user.clear(within(card).getByLabelText(/Allocated amount/))
+    await user.type(within(card).getByLabelText(/Allocated amount/), '7.50')
+    await user.click(within(card).getByRole('button', { name: 'Save correction' }))
+    await clickWhenClickable('Undo')
+    expect((await screen.findAllByText(/Undone: the amount for Rent, November 2026 is back to 10\.00 EUR/))[0]).toBeInTheDocument()
+    const corrects = posts().filter((p) => p.path === '/api/v1/payment-matches/a/correct')
+    expect(corrects).toHaveLength(2)
+    expect(corrects[1]!.body).toEqual({ version: 3, amount: { amount: '10.00', currency: 'EUR' } })
+    expect(corrects[1]!.headers['If-Match']).toBe('"3"')
+  })
+})

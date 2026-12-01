@@ -58,7 +58,7 @@ function useAccountNames(): ReadonlyMap<string, string> {
 }
 
 /** The frame of one card in the review queue: J and K move focus between these, and the focused one is current. */
-function ReviewCard({ labelledBy, current, onFocus, tone, attrs, children }: { labelledBy: string; current: boolean; onFocus: () => void; tone?: 'error'; attrs: Record<string, string | undefined>; children: ReactNode }) {
+function ReviewCard({ labelledBy, current, onFocus, tone, busy, attrs, children }: { labelledBy: string; current: boolean; onFocus: () => void; tone?: 'error'; busy?: boolean; attrs: Record<string, string | undefined>; children: ReactNode }) {
   return (
     <article
       {...attrs}
@@ -66,6 +66,7 @@ function ReviewCard({ labelledBy, current, onFocus, tone, attrs, children }: { l
       tabIndex={-1}
       aria-labelledby={labelledBy}
       aria-current={current ? 'true' : undefined}
+      aria-busy={busy || undefined}
       onFocus={onFocus}
       className={cn(
         'min-w-0 scroll-mt-4 rounded-card border border-border bg-surface p-4 shadow-card outline-none sm:p-5',
@@ -129,11 +130,13 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
   const commitment = useCommitmentLite(occ.data?.commitment_id)
   const accounts = useAccountNames()
   const [chosen, setChosen] = useState(first.id)
+  // While the chosen match's save is out, the whole card is inert (C-UI-S6-2): no other choice, no Reject both, no keys.
+  const [busy, setBusy] = useState(false)
   const selected = matches.find((m) => m.id === chosen) ?? first
   const n = matches.length
   const name = commitment.data?.name ?? (occ.isError || commitment.isError ? 'Unnamed commitment' : 'Loading commitment…')
   return (
-    <ReviewCard labelledBy={uid + '-h'} current={current} onFocus={onFocus} attrs={{ 'data-occurrence-id': first.occurrence_id }}>
+    <ReviewCard labelledBy={uid + '-h'} current={current} onFocus={onFocus} busy={busy} attrs={{ 'data-occurrence-id': first.occurrence_id }}>
       <div className="flex min-w-0 items-start gap-3">
         <IconBox icon={kindIcon(commitment.data?.kind)} size="md" className="max-sm:hidden" />
         <div className="min-w-0 flex-1 space-y-3">
@@ -174,7 +177,7 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
                   )}
                 >
                   <TxLine m={m} account={accounts.get(m.transaction!.account_id)}>
-                    <input type="radio" name={uid + '-pick'} value={m.id} checked={m.id === selected.id} onChange={() => setChosen(m.id)} className="mt-1 size-4 shrink-0 accent-primary" />
+                    <input type="radio" name={uid + '-pick'} value={m.id} checked={m.id === selected.id} disabled={busy} onChange={() => { if (!busy) setChosen(m.id) }} className="mt-1 size-4 shrink-0 accent-primary" />
                   </TxLine>
                 </label>
               ))}
@@ -193,9 +196,10 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
             offline={offline}
             onSaved={onSaved}
             onHold={onHold}
+            onPending={setBusy}
             confirmLabel={n > 1 ? 'Confirm selected' : 'Confirm'}
             hideReject={n > 1}
-            extraActions={n > 1 ? <RejectAll matches={matches} name={commitment.data?.name} month={occ.data?.month} offline={offline} /> : undefined}
+            extraActions={n > 1 ? <RejectAll matches={matches} kept={kept} name={commitment.data?.name} month={occ.data?.month} offline={offline} busy={busy} /> : undefined}
           />
         </div>
       </div>
@@ -207,7 +211,9 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
  * "Reject both": none of the competing transactions is the payment. A reject is final (ADR-0035: the pair is never
  * suggested again), so it opens a short form first, as a single Reject does; each reject is its own save, in order.
  */
-function RejectAll({ matches, name, month, offline }: { matches: PaymentMatch[]; name?: string; month?: string; offline?: boolean }) {
+function RejectAll({ matches: all, kept, name, month, offline, busy }: { matches: PaymentMatch[]; kept: ReadonlySet<string>; name?: string; month?: string; offline?: boolean; busy?: boolean }) {
+  // A match held on the page after a failed save may have changed elsewhere: it is settled on its own, never rejected here (C-UI-S6-2).
+  const matches = all.filter((m) => !kept.has(m.id))
   const qc = useQueryClient()
   const toast = useToast()
   const uid = useId()
@@ -215,7 +221,7 @@ function RejectAll({ matches, name, month, offline }: { matches: PaymentMatch[];
   const [reason, setReason] = useState('')
   const field = useRef<HTMLInputElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
-  const label = matches.length === 2 ? 'Reject both' : 'Reject all ' + matches.length
+  const label = matches.length === 1 ? 'Reject the other' : matches.length === 2 ? 'Reject both' : 'Reject all ' + matches.length
   const where = [name ?? 'this commitment', month ? monthLabel(month) : ''].filter(Boolean).join(', ')
   const run = useMutation({
     mutationFn: async () => {
@@ -251,15 +257,15 @@ function RejectAll({ matches, name, month, offline }: { matches: PaymentMatch[];
   const failed = run.error as (Error & { done?: number }) | null
   return (
     <>
-      <Button ref={opener} size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1 text-left" data-key="x" aria-keyshortcuts="X" aria-expanded={open} aria-controls={open ? uid : undefined}
-        disabled={!!offline} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined} onClick={() => (open ? close() : setOpen(true))}>
+      <Button ref={opener} size="sm" variant="outline" className="h-auto min-h-8 whitespace-normal py-1 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50" data-key="x" aria-keyshortcuts="X" aria-expanded={open} aria-controls={open ? uid : undefined}
+        aria-disabled={busy || undefined} disabled={!!offline || matches.length === 0} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined} onClick={() => { if (busy) return; if (open) close(); else setOpen(true) }}>
         {label}…
         <span aria-hidden className="max-lg:hidden"><Kbd>X</Kbd></span>
       </Button>
       {open && (
-        <form id={uid} noValidate aria-label={label} className="basis-full space-y-2 rounded-xl border border-border-control p-3"
+        <form id={uid} noValidate aria-label={label} className="order-last basis-full space-y-2 rounded-xl border border-border-control p-3"
           onKeyDown={(e) => { if (e.key === 'Escape' && !run.isPending) { e.stopPropagation(); close() } }}
-          onSubmit={(e) => { e.preventDefault(); if (!run.isPending && !offline) run.mutate() }}>
+          onSubmit={(e) => { e.preventDefault(); if (!run.isPending && !offline && !busy && matches.length > 0) run.mutate() }}>
           <p className="text-muted-foreground">None of these transactions is the payment for {where}. Each pair stays closed: automatic matching will not suggest it again. This is final.</p>
           <label className="grid min-w-0 gap-1">
             Reason (optional)
@@ -267,7 +273,7 @@ function RejectAll({ matches, name, month, offline }: { matches: PaymentMatch[];
               className="h-auto min-h-9 w-full min-w-0 rounded-md border border-border-control bg-surface px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" />
           </label>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" size="sm" aria-disabled={run.isPending || undefined}>{run.isPending ? 'Saving…' : label + ' now'}</Button>
+            <Button type="submit" size="sm" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-disabled={run.isPending || busy || undefined}>{run.isPending ? 'Saving…' : label + ' now'}</Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => { if (!run.isPending) close() }}>Cancel</Button>
             {run.isPending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
           </div>
@@ -304,26 +310,50 @@ export function LostMatchCard({ match: m, offline, current, onFocus }: { match: 
   const where = [name.data ?? 'this commitment', occ.data ? monthLabel(occ.data.month) : ''].filter(Boolean).join(', ')
   const pay = occ.data?.payment
   const manual = (pay?.manual_evidence_count ?? 0) > 0
+  const paid = pay?.status === 'paid'
   const write = holds(grants, 'commitments:write')
-  const canKeep = write && !!occ.data && !occ.data.cancelled_at && pay?.status !== 'paid'
+  // Keep records at most one payment (C-UI-S6-2). From the press it stays off until the occurrence, loaded again, has
+  // moved past the version it was pressed on (the record, or its Undo, moves it on); the server refuses a second record
+  // on that version anyway (If-Match). It is never offered on top of a manual record: that one is changed instead.
+  const [pressedOn, setPressedOn] = useState<number | null>(null)
+  const settled = pressedOn === null || (occ.data?.version ?? 0) > pressedOn
+  const canKeep = write && !!occ.data && !occ.data.cancelled_at && !paid && !manual
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: matchesKey })
     void qc.invalidateQueries({ queryKey: ['occurrences'] })
   }
   const keep = useMutation({
-    mutationFn: () => recordPayment(m.occurrence_id, { amount: m.amount.amount, currency: m.amount.currency, paid_on: when }),
+    mutationFn: (version: number) => recordPayment(m.occurrence_id, { amount: m.amount.amount, currency: m.amount.currency, paid_on: when }, version),
     onSuccess: (saved) => {
       toast({
-        title: 'Recorded: ' + where + ' paid ' + amountText(m.amount) + ' on ' + when,
-        description: 'Your manual record counts as the payment. The confirmed match stays until you unmatch it.',
+        title: <>Recorded: {where} paid {amountText(m.amount)} on <span className="whitespace-nowrap">{when}</span></>,
+        description: 'Your manual record counts as the payment.',
         undo: async () => {
-          await deletePayment(saved)
-          invalidate()
+          try {
+            await deletePayment(saved)
+          } catch (e) {
+            const status = e instanceof ApiError ? e.status : 0
+            if (status === 404) throw new UndoRefused('The record is no longer there: it was deleted elsewhere. Nothing else changed.')
+            if (isVersionConflict(e)) throw new UndoRefused('The record changed elsewhere since you made it, so it was not deleted. Change it from the Monthly view.')
+            throw e
+          } finally {
+            invalidate()
+          }
         },
       })
     },
+    // A conflict means the occurrence moved on (perhaps a record already exists): the lock lifts when it reloads. Any
+    // other failure recorded nothing, so Keep comes back at once.
+    onError: (e) => {
+      if (!isVersionConflict(e)) setPressedOn(null)
+    },
     onSettled: invalidate,
   })
+  const press = () => {
+    if (keep.isPending || !settled || !occ.data) return
+    setPressedOn(occ.data.version)
+    keep.mutate(occ.data.version)
+  }
   return (
     <ReviewCard labelledBy={uid + '-h'} current={current} onFocus={onFocus} tone="error" attrs={{ 'data-match-id': m.id, 'data-state': m.state, 'data-needs-review': '' }}>
       <div className="flex min-w-0 items-start gap-3">
@@ -341,9 +371,11 @@ export function LostMatchCard({ match: m, offline, current, onFocus }: { match: 
             {t.superseded_by ? ', it was replaced by another transaction' : ''}.{' '}
             {m.counts_as_evidence
               ? label + ' shows as paid because of this match.'
-              : manual
+              : manual && paid
                 ? 'This match no longer counts as payment; your manual record of the payment does.'
-                : 'This match no longer counts as payment, so ' + (name.data ?? 'the commitment') + ' is not paid by it and may show as unpaid or overdue.'}
+                : manual
+                  ? 'This match no longer counts as payment. Your manual record counts toward ' + (name.data ?? 'the commitment') + ', but it is not fully paid.'
+                  : 'This match no longer counts as payment, so ' + (name.data ?? 'the commitment') + ' is not paid by it and may show as unpaid or overdue.'}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {holds(grants, 'connections:read') && (
@@ -354,17 +386,24 @@ export function LostMatchCard({ match: m, offline, current, onFocus }: { match: 
             <Button size="sm" variant="outline" className="text-status-error" disabled={offline} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined} onClick={() => setUnmatching(true)}>
               Unmatch…
             </Button>
-            {canKeep && (
-              <Button size="sm" variant="ghost" className="text-link" disabled={offline} aria-disabled={keep.isPending || undefined} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
-                onClick={() => { if (!keep.isPending) keep.mutate() }}>
+            {canKeep && (keep.isPending || settled) && (
+              <Button size="sm" variant="ghost" className="text-link aria-disabled:cursor-not-allowed aria-disabled:opacity-50" disabled={offline} aria-disabled={keep.isPending || undefined} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
+                onClick={press}>
                 {keep.isPending ? 'Saving…' : 'Keep, it was paid'}
               </Button>
             )}
             {keep.isPending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {!keep.isPending && !settled && <span role="status" className="text-small text-muted-foreground">Recorded. Loading the occurrence again…</span>}
           </div>
+          {write && manual && !paid && !m.counts_as_evidence && occ.data && !occ.data.cancelled_at && (
+            <p className="text-small text-muted-foreground" data-testid="keep-partial">
+              This occurrence already has a manual record of a payment, so Keep is not offered: it would add the full amount on top. Change that record in the{' '}
+              <Link to="/month" search={{ month: occ.data.month }} className="font-medium text-link underline-offset-4 hover:underline">Monthly view</Link>.
+            </p>
+          )}
           {keep.isError && (
             <p role="alert" className="text-small">
-              <StatusBadge status="save_failed" label="Not saved" /> {keep.error.message} Nothing was recorded.
+              <StatusBadge status="save_failed" label="Not saved" /> {isVersionConflict(keep.error) ? 'The occurrence changed since it loaded (a payment may already be recorded).' : keep.error.message} Nothing was recorded.
             </p>
           )}
         </div>
@@ -534,6 +573,8 @@ export function useReviewKeys(root: RefObject<HTMLElement | null>, enabled: bool
         return
       }
       if (at < 0) return
+      // A card whose save is out takes no key at all (C-UI-S6-2): its buttons say "Saving…" and nothing else may start.
+      if (card!.getAttribute('aria-busy') === 'true') return
       if (k === 'c' || k === 'x') {
         const b = card!.querySelector<HTMLButtonElement>('[data-key="' + k + '"]')
         if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true' || b.getAttribute('aria-expanded') === 'true') return

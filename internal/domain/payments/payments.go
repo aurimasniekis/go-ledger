@@ -407,6 +407,12 @@ type NewManual struct {
 	Amount money.Money
 	PaidOn calendar.Date
 	Note   *string
+	// ExpectedOccurrenceVersion, when not zero, is the occurrence version
+	// the record is based on (the API's optional If-Match). A record on any
+	// other version is refused with a version conflict, so a client cannot
+	// record the same payment twice (C-UI-S6-2, ADR-0101): every record
+	// moves the occurrence's version on.
+	ExpectedOccurrenceVersion int64
 }
 
 // Validate checks n against the occurrence it pays and today's date in the
