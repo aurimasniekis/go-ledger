@@ -1,11 +1,21 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { installApi, renderApp, signedIn, type Reply, type Req } from '@/test/fake-api'
 import { item, payment, summary } from '@/features/month/fixtures'
 import type { MonthItem, MonthSummary } from '@/features/month/types'
 import { fee, plan } from './fixtures'
+
+// jsdom has no pointer capture; Radix Toast and DropdownMenu call it on pointer events (as in home-page.test).
+beforeAll(() => {
+  const p = Element.prototype as unknown as Record<string, unknown>
+  p.hasPointerCapture ??= () => false
+  p.setPointerCapture ??= () => {}
+  p.releasePointerCapture ??= () => {}
+  p.scrollIntoView ??= () => {}
+})
+
 
 const MONTH = '/api/v1/occurrences/summary'
 const PLANS = '/api/v1/deferral-plans'
@@ -36,6 +46,18 @@ afterEach(() => {
 })
 
 const open = () => renderApp('/month?month=2026-11')
+/** Opens a row's ⋯ menu and chooses an item (the plan actions live there since S3). */
+const choose = async (name: string, item: string) => {
+  await userEvent.click(await screen.findByRole('button', { name: new RegExp('^Actions for ' + name) }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: item }))
+}
+/** The Details sheet of a row: the full plan summary, grace and records. */
+const details = async (name = 'Rent a') => {
+  await choose(name, 'Details')
+  return screen.findByRole('dialog', { name })
+}
+/** The visible toast with this text (Radix also renders a copy for its live announcement). */
+const toast = (text: string | RegExp) => screen.findAllByText(text).then((all) => all[0]!.closest('li')!)
 const withPlan = (p = plan(), over: Partial<MonthItem> = {}) => {
   month = summary([item('a', { due_date: '2026-11-05', payment: payment({ status: 'overdue', timing: 'overdue', outstanding_amount: eur('10.00') }), deferral: p, ...over })])
 }
@@ -45,8 +67,9 @@ describe('Planning a later payment date', () => {
     let release: (r: Reply) => void = () => {}
     routes['POST ' + PLANS] = () => new Promise<Reply>((res) => (release = res))
     open()
-    await userEvent.click(await screen.findByRole('button', { name: /Plan a later date for Rent a/ }))
-    const form = screen.getByRole('form', { name: 'Plan a later payment date' })
+    await choose('Rent a', 'Plan a later date')
+    const form = await screen.findByRole('form', { name: 'Plan a later payment date' })
+    expect(form.closest('[role=dialog]')).toHaveAccessibleName('Plan a later date')
     expect(form).toHaveTextContent('does not mark anything paid')
     await userEvent.type(within(form).getByLabelText(/Planned date/), '2026-12-05')
     expect(within(form).getByTestId('plan-effect')).toHaveTextContent('In November 2026 it stays owed and keeps its original due date and overdue status')
@@ -55,29 +78,30 @@ describe('Planning a later payment date', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Save plan' }))
     // Pending: not saved, inputs locked, nothing claims it is planned.
     expect(await within(form).findByText('Not saved yet')).toBeInTheDocument()
-    expect(screen.queryByTestId('plan-notice')).toBeNull()
+    expect(screen.queryByText('Plan saved')).toBeNull()
     expect(within(form).getByLabelText(/Planned date/)).toBeDisabled()
     const post = calls.find((c) => c.method === 'POST' && c.path === PLANS)!
     expect(post.body).toEqual({ occurrence_id: 'a', plan_type: 'personal', planned_date: '2026-12-05', reason: 'salary arrives late' })
     withPlan(plan({ planned_date: '2026-12-05', reason: 'salary arrives late' }))
     release(json(201, plan({ planned_date: '2026-12-05', reason: 'salary arrives late' })))
-    const notice = await screen.findByTestId('plan-notice')
-    expect(notice).toHaveTextContent('Plan saved')
+    const notice = await toast('Plan saved')
     expect(notice).toHaveTextContent('planned for 2026-12-05')
     expect(notice).toHaveTextContent('Nothing is marked paid')
+    expect(within(notice).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
     // The row keeps its overdue status and shows the plan beside it.
-    const row = screen.getByText('Rent a').closest('li')!
+    const row = screen.getByRole('link', { name: 'Rent a' }).closest('li')!
+    await waitFor(() => expect(row).toHaveTextContent('planned for 2026-12-05'))
     expect(within(row).getByText('Overdue')).toBeInTheDocument()
-    expect(within(row).getByText('Planned for 2026-12-05')).toBeInTheDocument()
-    expect(within(row).getByTestId('plan-summary')).toHaveTextContent('Original due date2026-11-05; overdue since this date')
-    expect(within(row).getByTestId('plan-summary')).toHaveTextContent('Planned catch-up date2026-12-05')
+    const sheet = await details()
+    expect(within(sheet).getByTestId('plan-summary')).toHaveTextContent('Original due date2026-11-05; overdue since this date')
+    expect(within(sheet).getByTestId('plan-summary')).toHaveTextContent('Planned catch-up date2026-12-05')
   })
 
   it('refuses an impossible date before sending, and keeps what was typed when the server refuses', async () => {
     routes['POST ' + PLANS] = () => json(409, { code: 'nothing_outstanding', message: 'nothing is outstanding', request_id: 'r' })
     open()
-    await userEvent.click(await screen.findByRole('button', { name: /Plan a later date for/ }))
-    const form = screen.getByRole('form', { name: 'Plan a later payment date' })
+    await choose('Rent a', 'Plan a later date')
+    const form = await screen.findByRole('form', { name: 'Plan a later payment date' })
     const date = within(form).getByLabelText(/Planned date/)
     await userEvent.type(date, '2026-11-05')
     await userEvent.click(within(form).getByRole('button', { name: 'Save plan' }))
@@ -96,8 +120,9 @@ describe('Planning a later payment date', () => {
   it('offers no plan button for a paid occurrence', async () => {
     month = summary([item('a', { payment: payment({ status: 'paid', timing: null, outstanding_amount: eur('0.00') }) })])
     open()
-    await screen.findByText('Rent a')
-    expect(screen.queryByRole('button', { name: /Plan a later date/ })).toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: /^Actions for Rent a/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Details' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Plan a later date' })).toBeNull()
   })
 })
 
@@ -105,24 +130,24 @@ describe('A plan on the month view', () => {
   it('keeps original due date, overdue, planned date and documented grace as separate labelled facts', async () => {
     withPlan(plan({ plan_type: 'documented_grace', planned_date: '2026-11-28', planned_month: '2026-11', grace_until: '2026-11-28', within_grace: true }))
     open()
-    const summaryBox = await screen.findByTestId('plan-summary')
+    const summaryBox = within(await details()).getByTestId('plan-summary')
     expect(summaryBox).toHaveTextContent('Original due date2026-11-05; overdue since this date')
     expect(summaryBox).toHaveTextContent('Planned catch-up date2026-11-28 (November 2026); documented grace period')
     expect(summaryBox).toHaveTextContent('Documented graceWithin documented grace until 2026-11-28')
     expect(summaryBox).toHaveTextContent('A plan is not a payment')
     // An unknown grace period stays its own sentence, separate from the plan.
-    const row = summaryBox.closest('li')!
-    expect(within(row).queryByTestId('leeway-unknown')).toBeNull()
+    expect(within(summaryBox.closest('[role=dialog]') as HTMLElement).queryByTestId('leeway-unknown')).toBeNull()
   })
 
   it('says why a plan is missed, for the amount and for a fee, in words', async () => {
     withPlan(plan({ missed: true, missed_reason: 'principal' }))
     const { unmount } = open()
-    expect(await screen.findByText('Plan date passed, still owed')).toBeInTheDocument()
+    expect(await screen.findByText(/plan date passed/)).toBeInTheDocument() // on the row
+    expect(within(await details()).getByText('Plan date passed, still owed')).toBeInTheDocument()
     unmount()
     withPlan(plan({ missed: true, missed_reason: 'fee', occurrence_status: 'paid' }), { payment: payment({ status: 'paid', timing: null, outstanding_amount: eur('0.00') }) })
     open()
-    expect(await screen.findByText('Plan date passed, fee still planned')).toBeInTheDocument()
+    expect(within(await details()).getByText('Plan date passed, fee still planned')).toBeInTheDocument()
   })
 
   it('lists carried-in occurrences apart with their own month and due date, and the planned figures beside the obligation totals', async () => {
@@ -134,30 +159,33 @@ describe('A plan on the month view', () => {
       }],
     })
     open()
-    const carried = await screen.findByTestId('carried-in')
-    expect(within(carried).getByRole('heading', { name: 'Carried in from earlier months' })).toBeInTheDocument()
-    expect(carried).toHaveTextContent('Original due date 2026-10-05, in October 2026')
-    expect(carried).toHaveTextContent('Planned for 2026-11-20 in November 2026')
-    expect(within(carried).getByRole('link', { name: 'October 2026' })).toHaveAttribute('href', '/month?month=2026-10')
-    // The month's own list holds its own occurrence only; the carried-in one is never merged into it.
-    const own = screen.getByRole('region', { name: 'Occurrences' })
-    expect(within(own).getByText('Gym')).toBeInTheDocument()
-    expect(within(own).queryByText('Rent a')).toBeNull()
+    // Listed with the month's rows, under its status, but its own row: carried in, with its own month, due date and plan.
+    const carried = (await screen.findByRole('link', { name: 'Rent a' })).closest('li')!
+    expect(carried).toHaveAttribute('data-carried')
+    expect(carried).toHaveTextContent('Carried in from October · planned for 2026-11-20')
+    expect(carried).toHaveTextContent('Oct')
+    const own = screen.getByRole('link', { name: 'Gym' }).closest('li')!
+    expect(own).not.toHaveAttribute('data-carried')
+    expect(screen.getAllByTestId('occurrence-row')).toHaveLength(2)
+    const sheet = await details()
+    expect(sheet).toHaveTextContent('Original due date 2026-10-05, in October 2026; carried into November 2026')
+    await userEvent.keyboard('{Escape}')
     const figures = screen.getByTestId('plan-figures-EUR')
-    expect(figures).toHaveTextContent('Carried in from earlier months')
-    expect(figures).toHaveTextContent('Fees and charges still planned')
-    expect(figures).not.toHaveTextContent('Deferred to a later month')
-    const totals = screen.getByRole('heading', { level: 3, name: 'EUR' }).closest('li')!
-    expect(within(totals).getByText('Outstanding').nextElementSibling).toHaveTextContent('10.00 EUR')
-    expect(within(totals).getByTestId('planned-EUR')).toHaveTextContent('25.00 EUR')
+    expect(figures).toHaveTextContent('carried in 10.00')
+    expect(figures).toHaveTextContent('fees 5.00')
+    expect(figures).toHaveTextContent('deferred out 0.00')
+    expect(screen.getByTestId('tile-outstanding')).toHaveTextContent(/^10\.00\sEUR/)
+    expect(screen.getByTestId('planned-EUR')).toHaveTextContent('25.00 EUR')
+    expect(screen.getByTestId('tile-carried-in')).toHaveTextContent(/^10\.00\sEUR/)
   })
 })
 
 describe('Changing and undoing a plan', () => {
   const manage = async () => {
     open()
-    await userEvent.click(await screen.findByRole('button', { name: /Manage plan for Rent a/ }))
-    return screen.getByRole('heading', { name: 'Plan for Rent a' }).closest('section')!
+    await choose('Rent a', 'Manage plan')
+    const sheet = await screen.findByRole('dialog', { name: 'Manage the plan' })
+    return within(sheet).getByRole('heading', { name: 'Plan for Rent a' }).closest('section')!
   }
 
   it('says why undo is unavailable while a fee is planned, then lets a marked-paid fee through', async () => {
@@ -184,10 +212,10 @@ describe('Changing and undoing a plan', () => {
     await waitFor(() => expect(within(panel).getByRole('button', { name: 'Undo plan' })).toBeEnabled())
     await userEvent.click(within(panel).getByRole('button', { name: 'Undo plan' }))
     await userEvent.click(within(panel).getByRole('group', { name: 'Undo this plan' }).querySelector('button')!)
-    const notice = await screen.findByTestId('plan-notice')
-    expect(notice).toHaveTextContent('Plan undone')
+    const notice = await toast('Plan undone')
     expect(notice).toHaveTextContent('Nothing was marked paid')
-    expect(screen.queryByTestId('plan-summary')).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Manage the plan' })).toBeNull())
+    expect(screen.getByRole('link', { name: 'Rent a' }).closest('li')).not.toHaveTextContent('planned for')
   })
 
   it('keeps the fee form open with what was typed, and focuses it, when the server refuses; closes it only on success', async () => {

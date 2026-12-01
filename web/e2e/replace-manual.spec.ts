@@ -105,10 +105,13 @@ for (const size of [{ name: '320', width: 320, height: 800 }, { name: '1280', wi
 
       // The month view shows the record apart from the bank payment.
       await page.goto('/month?month=2026-11')
-      const records = page.getByTestId('replaced-records')
-      await expect(records).toContainText('Manual record replaced')
       await expect(page.locator('[data-provenance="bank"]').first()).toBeVisible()
       await noOverflow(page)
+      // Since S3 the replaced records are in the row's Details sheet (the row itself stays one line).
+      await page.getByRole('button', { name: /^Actions for Flat rent/ }).click()
+      await page.getByRole('menuitem', { name: 'Details' }).click()
+      const records = page.getByRole('dialog', { name: 'Flat rent' }).getByTestId('replaced-records')
+      await expect(records).toContainText('Manual record replaced')
       await shot(page, 'month-replaced-' + size.name)
 
       // Undo (unconfirm) brings the record back.

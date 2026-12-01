@@ -60,12 +60,26 @@ export function useLatestRun() {
  */
 /** Occurrences with a suggested match waiting for review. `enabled` false (no commitments:read) makes no request. */
 export function useWaitingSuggestions(enabled = true): ReadonlySet<string> | undefined {
+  const byOccurrence = useSuggestionsByOccurrence(enabled)
+  return useMemo(() => (byOccurrence ? new Set(byOccurrence.keys()) : undefined), [byOccurrence])
+}
+
+/**
+ * The same waiting suggestions, by occurrence: the Monthly view's pointer names the bank transaction (description and
+ * amount as the provider reported them). Undefined until every page has loaded.
+ */
+export function useSuggestionsByOccurrence(enabled = true): ReadonlyMap<string, PaymentMatch[]> | undefined {
   const q = usePagedList<PaymentMatch>(matchesKey, base, { state: 'suggested' }, { enabled })
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = q
   useEffect(() => {
     if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage()
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
-  return useMemo(() => (q.data && !hasNextPage ? new Set(q.data.map((m) => m.occurrence_id)) : undefined), [q.data, hasNextPage])
+  return useMemo(() => {
+    if (!q.data || hasNextPage) return undefined
+    const m = new Map<string, PaymentMatch[]>()
+    for (const s of q.data) m.set(s.occurrence_id, [...(m.get(s.occurrence_id) ?? []), s])
+    return m
+  }, [q.data, hasNextPage])
 }
 
 export function useOccurrence(id: string) {
