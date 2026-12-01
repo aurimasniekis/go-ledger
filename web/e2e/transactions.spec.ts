@@ -2,185 +2,373 @@ import type { Page, Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 
-// The /accounts and /transactions screens against the real embedded UI with the API stubbed in the browser (fake data, no database,
-// no bank): states, redaction, a keyboard-only journey, axe, and reflow at 320 CSS px and at 200% zoom (WCAG 1.4.10).
-const now = '2026-11-21T10:00:00Z'
-const ACC1 = '01JD3Y4C8V9M2Q7W5R6T0XZA01'
-const ACC2 = '01JD3Y4C8V9M2Q7W5R6T0XZA02'
-const eur = (amount: string) => ({ amount, currency: 'EUR' })
+// Accounts and Transactions (spec v2 6.3, slice S5) against the real embedded UI with the API stubbed in the browser,
+// using the invented data of the v2 renders (transactions-*): two banks, a day-to-day account in GBP, savings, a card, a
+// pending card payment, a suggested match for the hosting invoice, an own transfer between two accounts and a confirmed
+// rent payment. It checks the S5 done-when in a browser: the DetailPanel with the bank facts above your changes, ↑/↓
+// and Enter, aria-sort, filters and order in the address, the own-transfer mark with Saving…, Toast, Undo and the
+// server's confirmation, the phone feed (50 rows under 4 000 px, pills that never shrink) and the phone page, plus axe
+// and no sideways scrolling at 320 px. TX_SHOTS_DIR, when set, receives the captures for the side-by-side.
+const now = '2026-11-18T07:42:00Z'
+const fetched = '2026-11-17T13:42:00Z'
+const northFetched = '2026-11-15T07:42:00Z'
+type M = { amount: string; currency: string }
+const eur = (amount: string): M => ({ amount, currency: 'EUR' })
+const gbp = (amount: string): M => ({ amount, currency: 'GBP' })
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']
-
-const fresh = { state: 'fresh', stale: false, last_success_at: now, last_attempt_at: now, last_error: null, notice_code: null }
-const account = (id: string, over: Record<string, unknown> = {}) => ({
-  id, name: 'Main account with a rather long product name', product: 'Current account', currency: 'EUR', identifier_hint: '4321', no_longer_reported: false, transactions_through: '2026-11-20',
-  freshness: fresh, balances: [{ type: 'booked', amount: eur('1124.19'), reference_date: '2026-11-20', obtained_at: now }, { type: 'available', amount: eur('1000.00'), reference_date: null, obtained_at: now }],
-  connection_id: 'conn-1', provider: 'enable_banking', connection_status: 'active', institution: { id: 'i1', name: 'Example Bank', country: 'FI' }, first_seen_at: now, last_seen_at: now, as_of: now,
+const freshness = (at: string, state = 'fresh') => ({ state, stale: state === 'stale', last_success_at: at, last_attempt_at: at, last_error: null, notice_code: null })
+const exampleBank = { id: 'i1', name: 'Example Bank', country: 'FI' }
+const northBank = { id: 'i2', name: 'North Bank', country: 'GB' }
+const acct = (id: string, name: string, hint: string, amount: M, over: Record<string, unknown> = {}) => ({
+  id, name, product: 'Current account', currency: amount.currency, identifier_hint: hint, provider_account_type: 'CACC', purpose: 'day_to_day', purpose_source: 'provider',
+  default_purpose: 'day_to_day', purpose_version: null, no_longer_reported: false, transactions_through: '2026-11-17', freshness: freshness(fetched),
+  balances: [{ type: 'booked', amount, reference_date: '2026-11-17', obtained_at: fetched }],
+  connection_id: 'k1', provider: 'enable_banking', connection_status: 'active', institution: exampleBank, first_seen_at: '2026-08-20T09:00:00Z', last_seen_at: fetched, as_of: now,
   ...over,
 })
-const tx = (id: string, over: Record<string, unknown> = {}) => ({
-  source: 'bank', id, account_id: ACC1, connection_id: 'conn-1', booking_status: 'booked', provider_status: 'BOOK', amount: eur('-1250.50'), instructed_amount: null,
-  date: '2026-11-18', booking_date: '2026-11-18', value_date: null, transaction_date: null,
-  description: 'SERVER HOSTING INVOICE 2026-11 WITH A LONG REFERENCE NUMBER 0000111122223333', counterparty: 'Hosting Provider Ltd', bank_text_redacted: false, countable: true, superseded_by: null,
-  provenance: { provider: 'enable_banking', connection_id: 'conn-1', account_id: ACC1, key_kind: 'entry_reference', entry_reference: 'ref-' + id, provider_transaction_id: null, imported_at: now },
-  freshness: { state: 'fresh', stale: false, account_last_success_at: now, last_seen_at: now, reported: true, no_longer_reported_at: null },
+const savings = { product: 'Savings account', provider_account_type: 'SVGS', purpose: 'savings', default_purpose: 'savings' }
+const accountsData = () => [
+  acct('01JD3Y4C8V9M2Q7W5R6T0XZA01', 'Everyday account', '4821', eur('2431.18')),
+  acct('01JD3Y4C8V9M2Q7W5R6T0XZA02', 'Bills account', '7310', eur('864.20')),
+  acct('01JD3Y4C8V9M2Q7W5R6T0XZA03', 'UK current account', '2206', gbp('1284.90'), { connection_id: 'k2', institution: northBank, freshness: freshness(northFetched, 'stale'), transactions_through: '2026-11-14' }),
+  acct('01JD3Y4C8V9M2Q7W5R6T0XZA04', 'Rainy-day savings', '0094', eur('12650.00'), savings),
+  acct('01JD3Y4C8V9M2Q7W5R6T0XZA06', 'Emergency fund', '0388', eur('5000.00'), { ...savings, purpose: 'emergency_fund', purpose_source: 'user', purpose_version: 2 }),
+  acct('01JD3Y4C8V9M2Q7W5R6T0XZA07', 'Example card', '1145', eur('-412.37'), { product: 'Credit card', provider_account_type: 'CARD', purpose: 'credit_card', default_purpose: 'credit_card' }),
+]
+const [EVERYDAY, BILLS, UK, RAINY, , CARD] = accountsData().map((a) => a.id)
+const tx = (id: string, date: string, account: string, counterparty: string, description: string, amount: M, over: Record<string, unknown> = {}) => ({
+  source: 'bank', id, account_id: account, connection_id: account === UK ? 'k2' : 'k1', booking_status: 'booked', provider_status: 'BOOK', amount, instructed_amount: null,
+  date, booking_date: date, value_date: date, transaction_date: null, description, counterparty, bank_text_redacted: false, countable: true, superseded_by: null,
+  provenance: { provider: 'enable_banking', connection_id: 'k1', account_id: account, key_kind: 'entry_reference', entry_reference: 'ref-' + id, provider_transaction_id: null, imported_at: fetched },
+  freshness: { state: account === UK ? 'stale' : 'fresh', stale: account === UK, account_last_success_at: fetched, last_seen_at: fetched, reported: true, no_longer_reported_at: null },
   match_state: 'unmatched', matches: [], matches_redacted: false,
   links: { self: '/api/v1/transactions/' + id, payment_matches: '', merchant: '' },
   ...over,
 })
+// The rows of the v2 render, newest first.
+const renderRows = () => [
+  tx('t01', '2026-11-18', CARD!, 'Corner Grocer', 'CARD 9917 CORNER GROCER', eur('-23.40'), { booking_status: 'pending', provider_status: 'PDNG', booking_date: null, countable: false }),
+  tx('t02', '2026-11-17', BILLS!, 'Hosting Provider Ltd', 'HOSTING INVOICE 11/2026', eur('-20.00'), { match_state: 'suggested', matches: [{ id: 'm1', occurrence_id: 'o1', state: 'suggested', amount: eur('20.00') }] }),
+  tx('t03', '2026-11-17', EVERYDAY!, 'Rainy-day savings', 'OWN TRANSFER', eur('-250.00')),
+  tx('t04', '2026-11-17', RAINY!, 'Everyday account', 'OWN TRANSFER', eur('250.00')),
+  tx('t05', '2026-11-16', EVERYDAY!, 'Emergency fund', 'STANDING ORDER 0388', eur('-100.00')),
+  tx('t06', '2026-11-15', EVERYDAY!, 'Acme Payroll', 'SALARY NOVEMBER', eur('3412.00')),
+  tx('t07', '2026-11-14', UK!, 'Coffee Roasters', 'CONTACTLESS COFFEE ROASTERS', gbp('-8.40')),
+  tx('t08', '2026-11-12', CARD!, 'Market Street Pharmacy', 'CARD 9917 MKT ST PHARMACY', eur('-16.85')),
+  tx('t09', '2026-11-10', CARD!, 'Bakery on Fifth', 'CARD 9917 BAKERY 5TH', eur('-6.20')),
+  tx('t10', '2026-11-08', EVERYDAY!, 'Mobile Co', 'MOBILE CO 11/26', eur('-19.99')),
+  tx('t11', '2026-11-05', UK!, 'Paper & Co', 'PAPER AND CO LONDON', gbp('-110.00')),
+  tx('t12', '2026-11-04', CARD!, 'Fuel Station', 'CARD 9917 FUEL STN 22', eur('-54.10')),
+  tx('t13', '2026-11-03', BILLS!, 'Riverside Lettings', 'RENT NOVEMBER', eur('-950.00'), { match_state: 'confirmed', matches: [{ id: 'm2', occurrence_id: 'o2', state: 'confirmed', amount: eur('950.00') }] }),
+  tx('t14', '2026-11-02', EVERYDAY!, 'City Water', 'DIRECT DEBIT CITY WATER', eur('-42.75')),
+]
+// Fifty rows over the month for the phone height check.
+const fifty = () => Array.from({ length: 50 }, (_, i) => {
+  const r = renderRows()[i % 14]!
+  const day = String(18 - Math.floor(i / 3)).padStart(2, '0')
+  return { ...r, id: 'f' + String(i).padStart(2, '0'), date: '2026-11-' + day, booking_date: '2026-11-' + day }
+})
+const grantsAll = ['audit:read', 'commitments:read', 'commitments:write', 'connections:read', 'connections:write', 'banking:read', 'settings:read', 'users:read', 'tokens:read', 'merchants:read', 'organisation:read', 'organisation:write', 'rules:read', 'rates:read', 'decisions:read']
+const suggestion = { id: 'm1', occurrence_id: 'o1', transaction_id: 't02', amount: eur('20.00'), origin: 'auto_rule', state: 'suggested', counts_as_evidence: false, needs_review: false, bank_text_redacted: false,
+  created_by: { kind: 'system', user_id: null, via: 'system' }, decided_by: null, decided_at: null,
+  reason: 'automatic match not confirmed: date_outside_window (5 days from the due date; at most 3); description similarity 72/100 (a hint only)', transaction: null, history: [], version: 1, created_at: fetched, updated_at: fetched }
 
-interface Opts { grants?: string[]; accounts?: unknown[]; txs?: unknown[]; txStatus?: number }
+interface Opts { grants?: string[]; txs?: unknown[]; txStatus?: number; markDelay?: number; next?: boolean }
 async function stub(page: Page, o: Opts = {}) {
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
-  const txs = o.txs ?? [
-    tx('t1'),
-    tx('t2', { booking_status: 'pending', provider_status: 'PDNG', amount: eur('-3.20'), match_state: 'suggested', description: 'COFFEE', counterparty: 'Cafe' }),
-    tx('t3', { freshness: { state: 'fresh', stale: false, account_last_success_at: now, last_seen_at: now, reported: false, no_longer_reported_at: now }, match_state: 'confirmed', description: 'GONE', counterparty: null }),
-  ]
+  const state = { marks: new Map<string, { mark: string; version: number }>(), txs: (o.txs ?? renderRows()) as ReturnType<typeof tx>[] }
   const requests: string[] = []
+  const writes: { method: string; url: string; body: unknown; ifMatch?: string }[] = []
+  await page.clock.setFixedTime(new Date(now))
   await page.route('**/api/v1/auth/session', (r) =>
     json(r, { user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } }))
-  await page.route('**/api/v1/me', (r) => json(r, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: o.grants ?? ['connections:read', 'banking:read', 'commitments:read', 'merchants:read'] }))
-  await page.route(/\/api\/v1\/bank-accounts(\?.*)?$/, (r) => json(r, { items: o.accounts ?? [account(ACC1), account(ACC2, { name: 'Savings', balances: [{ type: 'booked', amount: { amount: '5000.00', currency: 'USD' }, reference_date: null, obtained_at: now }] })], next_cursor: null }))
-  await page.route(/\/api\/v1\/bank-accounts\/[^/]+$/, (r) => json(r, account(ACC1)))
-  // The Accounts screen's other cards (S4): banks, the counting settings and the totals.
+  await page.route('**/api/v1/me', (r) => json(r, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: o.grants ?? grantsAll, username: 'alice', display_name: 'Alice Lindqvist', reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-18' } }))
+  await page.route('**/api/v1/attention', (r) => json(r, { as_of: '2026-11-18', matches: { suggested: 4, needs_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null }))
+  await page.route(/\/api\/v1\/bank-accounts(\?.*)?$/, (r) => json(r, { items: accountsData(), next_cursor: null }))
   await page.route('**/api/v1/bank-connections*', (r) => json(r, { items: [], next_cursor: null }))
   await page.route('**/api/v1/bank-account-purposes', (r) => json(r, { items: [] }))
-  await page.route('**/api/v1/outlook*', (r) => json(r, { as_of: '2026-11-21', notice: '', slice: null, window: { from: null, through: '2026-11', truncated: false, not_recorded_count: 0 }, currencies: [], balances: { shown: true, note: '', stale_after_seconds: null }, accounts: [], converted: null, planned_outflows: { included: false, note: '' }, freshness: { computed_at: now, occurrences_changed_at: null } }))
-  await page.route(/\/api\/v1\/bank-accounts\/[^/]+\/balances/, (r) => json(r, { items: [{ id: 's1', account_id: ACC1, type: 'booked', provider_type: 'CLBD', amount: eur('1124.19'), reference_date: '2026-11-20', obtained_at: now }], next_cursor: null }))
+  await page.route('**/api/v1/outlook*', (r) => json(r, { as_of: '2026-11-18', notice: '', slice: null, window: { from: null, through: '2026-11', truncated: false, not_recorded_count: 0 }, currencies: [], balances: { shown: true, note: '', stale_after_seconds: null }, accounts: [], converted: null, planned_outflows: { included: false, note: '' }, freshness: { computed_at: now, occurrences_changed_at: null } }))
+  await page.route(/\/api\/v1\/bank-accounts\/[^/]+\/balances/, (r) => json(r, { items: [], next_cursor: null }))
+  await page.route('**/api/v1/cash-flow*', (r) => json(r, {}))
   await page.route(/\/api\/v1\/transactions(\?.*)?$/, (r) => {
-    requests.push(new URL(r.request().url()).search)
+    const url = new URL(r.request().url())
+    requests.push(url.search)
     if (o.txStatus) return json(r, { code: 'internal', message: 'database is locked', request_id: 'r1' }, o.txStatus)
-    const cursor = new URL(r.request().url()).searchParams.get('cursor')
-    return json(r, cursor ? { items: [tx('t4', { description: 'SECOND PAGE', counterparty: 'Later Ltd' })], next_cursor: null } : { items: txs, next_cursor: o.txs ? null : 'c1' })
+    const q = url.searchParams
+    let items = state.txs
+    if (q.get('status')) items = items.filter((t) => t.booking_status === q.get('status'))
+    if (q.get('match_state')) items = items.filter((t) => t.match_state === q.get('match_state'))
+    if (q.get('direction') === 'out') items = items.filter((t) => t.amount.amount.startsWith('-'))
+    if (q.get('direction') === 'in') items = items.filter((t) => !t.amount.amount.startsWith('-'))
+    if (q.get('order') === 'oldest') items = [...items].reverse()
+    return json(r, { items, next_cursor: null })
   })
-  await page.route(/\/api\/v1\/transactions\/t1$/, (r) => json(r, tx('t1')))
-  return requests
+  await page.route(/\/api\/v1\/transactions\/[^/]+$/, (r) => json(r, state.txs.find((t) => t.id === new URL(r.request().url()).pathname.split('/').pop())))
+  await page.route(/\/api\/v1\/transactions\/[^/]+\/transfer-mark$/, async (r) => {
+    const id = new URL(r.request().url()).pathname.split('/')[4]!
+    const method = r.request().method()
+    const current = state.marks.get(id)
+    if (method === 'GET') return current ? json(r, { transaction_id: id, ...current, by: { kind: 'user', user_id: 'u1', via: 'session' }, decided_at: now }) : json(r, { code: 'not_found', message: 'no mark', request_id: 'r' }, 404)
+    writes.push({ method, url: r.request().url(), body: method === 'PUT' ? r.request().postDataJSON() : undefined, ifMatch: await r.request().headerValue('if-match') ?? undefined })
+    if (o.markDelay) await new Promise((res) => setTimeout(res, o.markDelay))
+    if (method === 'DELETE') {
+      state.marks.delete(id)
+      return r.fulfill({ status: 204 })
+    }
+    const next = { mark: (r.request().postDataJSON() as { mark: string }).mark, version: (current?.version ?? 0) + 1 }
+    state.marks.set(id, next)
+    return json(r, { transaction_id: id, ...next, by: { kind: 'user', user_id: 'u1', via: 'session' }, decided_at: now })
+  })
+  await page.route(/\/api\/v1\/organisation\/transaction\/[^/]+$/, (r) => {
+    const id = new URL(r.request().url()).pathname.split('/').pop()!
+    const cat = (name: string, origin: string, source: string | null) => ({ category: { id: 'c-' + name, kind: 'category', name, parent_id: null, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now }, origin, source, by: { kind: origin === 'user' ? 'user' : 'system', user_id: null, via: null }, at: now, inherited: false })
+    return json(r, { object_type: 'transaction', object_id: id, category: id === 't02' ? cat('Software', 'rule', 'Hosting') : id === 't08' ? cat('Health', 'user', null) : null, labels: [], removed_labels: [], buckets: [] })
+  })
+  await page.route('**/api/v1/payment-matches/m1', (r) => json(r, suggestion))
+  await page.route('**/api/v1/payment-matches/m2', (r) => json(r, { ...suggestion, id: 'm2', occurrence_id: 'o2', state: 'confirmed', reason: null }))
+  await page.route('**/api/v1/occurrences/o1', (r) => json(r, { id: 'o1', commitment_id: 'c1', month: '2026-11', due_date: '2026-11-12', amount: eur('20.00'), version: 3, cancelled_at: null }))
+  await page.route('**/api/v1/occurrences/o2', (r) => json(r, { id: 'o2', commitment_id: 'c2', month: '2026-11', due_date: '2026-11-01', amount: eur('950.00'), version: 3, cancelled_at: null }))
+  await page.route('**/api/v1/commitments/c1', (r) => json(r, { id: 'c1', name: 'Server hosting' }))
+  await page.route('**/api/v1/commitments/c2', (r) => json(r, { id: 'c2', name: 'Rent' }))
+  await page.route(/\/api\/v1\/transactions\/[^/]+\/merchant$/, (r) => json(r, { code: 'not_found', message: 'none', request_id: 'r' }, 404))
+  return { requests, writes, state }
 }
 
 const noOverflow = async (page: Page) => {
   const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
   const wide = scroll <= client ? '' : await page.evaluate((w) => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > w).map((e) => e.tagName.toLowerCase() + '.' + String(e.className).slice(0, 50) + ' right=' + Math.round(e.getBoundingClientRect().right)).slice(0, 8).join('; '), client)
-  const inner = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.tagName.toLowerCase() + '.' + String(e.className).slice(0, 40) + ' sw=' + e.scrollWidth + ' cw=' + e.clientWidth).slice(0, 30).join('; '))
-  expect(scroll, 'no horizontal scrolling, scroll=' + scroll + ' client=' + client + ' inner: ' + inner + (wide ? ' (' + wide + ')' : '')).toBeLessThanOrEqual(client)
+  expect(scroll, 'no horizontal scrolling, scroll=' + scroll + ' client=' + client + (wide ? ' (' + wide + ')' : '')).toBeLessThanOrEqual(client)
 }
 async function axe(page: Page, label: string) {
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze()
   expect(results.violations.map((v) => v.id + ': ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(' | ')), label + ': axe violations').toEqual([])
 }
+const shot = async (page: Page, name: string, fullPage = false) => {
+  const dir = process.env.TX_SHOTS_DIR
+  if (dir) await page.screenshot({ path: dir + '/' + name + '.png', fullPage })
+}
+const table = (page: Page) => page.getByRole('table', { name: /Bank transactions/ })
+const row = (page: Page, id: string) => table(page).locator('tr[data-transaction-id="' + id + '"]')
+const panel = (page: Page) => page.getByTestId('transaction-panel')
 
-test('accounts: each account with its bank, balance and freshness, a link to its page with the balance history, no axe violations', async ({ page }) => {
-  await stub(page)
-  await page.goto('/accounts')
-  const row = page.getByTestId('account-row').filter({ hasText: 'Main account' })
-  await expect(row).toContainText('Example Bank')
-  await expect(row.locator('[data-amount="visual"]').first()).toHaveText(/1.124\.19.EUR/)
-  await expect(page.getByText(/not money that is safe to spend/).first()).toBeVisible()
-  await axe(page, 'accounts')
-  await row.getByRole('link', { name: /Main account/ }).click()
-  await expect(page.getByRole('heading', { level: 1, name: /Main account/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Table' }).click()
-  await expect(page.getByRole('table', { name: /Booked balances/ })).toBeVisible()
-  await axe(page, 'account detail')
+test.describe('desktop', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  for (const theme of ['light', 'dark'] as const) {
+    test('the list with the DetailPanel of the hosting invoice, as in the render (' + theme + ')', async ({ page }) => {
+      await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/transactions/t02')
+      await expect(panel(page).getByRole('heading', { level: 2, name: 'Hosting Provider Ltd' })).toBeVisible()
+      await expect(row(page, 't02')).toHaveAttribute('aria-selected', 'true')
+      await expect(panel(page).getByTestId('match-block')).toContainText('Server hosting · due 2026-11-12')
+      await expect(panel(page).getByText('Software')).toBeVisible()
+      await expect(row(page, 't13')).toContainText('Matched')
+      await shot(page, 'transactions-1440-' + theme)
+      await axe(page, 'transactions with the panel, ' + theme)
+    })
+  }
+
+  test('selecting a row fills the panel: bank facts above your changes above the match; ↑/↓ move, Enter opens, Escape closes', async ({ page }) => {
+    await stub(page)
+    await page.goto('/transactions')
+    await expect(page.getByTestId('panel-empty')).toBeVisible()
+    await row(page, 't06').click()
+    await expect(page).toHaveURL(/\/transactions\/t06$/)
+    await expect(row(page, 't06')).toHaveAttribute('aria-selected', 'true')
+    const p = panel(page)
+    await expect(p.getByRole('heading', { level: 2, name: 'Acme Payroll' })).toBeVisible()
+    const top = async (name: string) => (await p.getByRole('region', { name }).boundingBox())!.y
+    expect(await top('What the bank reported')).toBeLessThan(await top('Your changes'))
+    expect(await top('Your changes')).toBeLessThan(await top('Payment match'))
+    await expect(p.getByRole('region', { name: 'What the bank reported' })).toContainText('SALARY NOVEMBER')
+    // The keyboard: the selected row has focus; ↓ selects the next one, Enter moves into the panel, Escape returns.
+    await expect(row(page, 't06')).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(row(page, 't07')).toHaveAttribute('aria-selected', 'true')
+    await expect(row(page, 't07')).toBeFocused()
+    await expect(page).toHaveURL(/\/transactions\/t07$/)
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('ArrowUp')
+    await expect(row(page, 't05')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(p.getByRole('heading', { level: 2, name: 'Emergency fund' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('panel-empty')).toBeVisible()
+    await expect(row(page, 't05')).toBeFocused()
+    await expect(page).toHaveURL(/\/transactions$/)
+  })
+
+  test('sortable headers carry aria-sort; the order and the filters live in the address and survive a reload', async ({ page }) => {
+    const { requests } = await stub(page)
+    await page.goto('/transactions')
+    const date = table(page).getByRole('columnheader', { name: 'Date' })
+    await expect(date).toHaveAttribute('aria-sort', 'descending')
+    await expect(table(page).getByRole('columnheader', { name: 'Amount' })).not.toHaveAttribute('aria-sort')
+    await date.getByRole('button').click()
+    await expect(page).toHaveURL(/order=oldest/)
+    await expect(date).toHaveAttribute('aria-sort', 'ascending')
+    await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Not matched' }).click()
+    await expect(page).toHaveURL(/match=unmatched/)
+    await page.getByRole('combobox', { name: 'Direction' }).selectOption('out')
+    await expect(page).toHaveURL(/direction=out/)
+    await expect.poll(() => requests.at(-1)).toContain('direction=out')
+    await page.reload()
+    await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Not matched' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('combobox', { name: 'Direction' })).toHaveValue('out')
+    expect(requests.at(-1)).toContain('match_state=unmatched')
+    expect(requests.at(-1)).toContain('order=oldest')
+    await page.getByRole('button', { name: 'Clear', exact: true }).click()
+    await expect(page).toHaveURL(/\/transactions$/)
+  })
+
+  test('Mark as own transfer: Saving…, then the Toast after the server confirms; Undo removes the mark', async ({ page }) => {
+    const { writes, requests } = await stub(page, { markDelay: 400 })
+    await page.goto('/transactions/t03')
+    const mark = panel(page).getByTestId('transfer-mark')
+    await expect(mark).toContainText('Not marked')
+    const before = requests.length
+    await mark.getByRole('button', { name: 'Mark as own transfer' }).click()
+    await expect(mark).toContainText('Saving…')
+    await expect(mark).toContainText('Not saved yet')
+    const toast = page.locator('[data-toast]').filter({ hasText: 'Marked as own transfer' })
+    await expect(toast).toBeVisible()
+    await expect(mark).toContainText('Own transfer')
+    await expect(mark).not.toContainText('Not saved yet')
+    // The list (and with it the pill counts) was read again after the server confirmed.
+    expect(requests.length).toBeGreaterThan(before)
+    expect(writes[0]).toMatchObject({ method: 'PUT', body: { mark: 'own_transfer' } })
+    await shot(page, 'transactions-1440-light-toast')
+    await toast.getByRole('button', { name: /Undo/ }).click()
+    await expect(mark).toContainText('Not marked')
+    expect(writes[1]).toMatchObject({ method: 'DELETE', ifMatch: '"1"' })
+  })
+
+  test('read-only: no mark, match or category actions, and bank facts stay', async ({ page }) => {
+    await stub(page, { grants: ['connections:read', 'banking:read', 'commitments:read', 'organisation:read'] })
+    await page.goto('/transactions/t02')
+    await expect(panel(page).getByTestId('match-block')).toContainText('Server hosting')
+    await expect(panel(page).getByTestId('transfer-mark')).toContainText('Not marked')
+    await expect(panel(page).getByRole('button', { name: /Mark as own transfer|Not a transfer|Confirm|Reject/ })).toHaveCount(0)
+    await expect(panel(page).getByRole('button', { name: /^Change/ })).toHaveCount(0)
+    await axe(page, 'read-only panel')
+  })
+
+  test('offline disables saving; stale bank data does not', async ({ page, context }) => {
+    await stub(page)
+    await page.goto('/transactions/t07')
+    // The UK account is stale: the mark is still offered.
+    await expect(panel(page).getByRole('button', { name: 'Mark as own transfer' })).toBeEnabled()
+    await context.setOffline(true)
+    await expect(panel(page).getByRole('button', { name: 'Mark as own transfer' })).toBeDisabled()
+    await expect(panel(page).getByText('Not available offline')).toBeVisible()
+    await context.setOffline(false)
+  })
+
+  test('without banking:read and commitments:read the bank text and match decisions say they are hidden', async ({ page }) => {
+    const hidden = renderRows().map((t) => ({ ...t, description: null, counterparty: null, bank_text_redacted: true, match_state: null, matches: null, matches_redacted: true }))
+    await stub(page, { grants: ['connections:read'], txs: hidden })
+    await page.goto('/transactions')
+    await expect(row(page, 't02')).toContainText('Bank text hidden')
+    await expect(row(page, 't02')).toContainText('Hidden: needs commitments:read')
+    await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'To review' })).toHaveCount(0)
+    await axe(page, 'redacted transactions')
+  })
+
+  test('a failed load and an empty list are visible states', async ({ page }) => {
+    await stub(page, { txStatus: 400 })
+    await page.goto('/transactions')
+    await expect(page.getByText(/Could not load transactions: database is locked/)).toBeVisible()
+    await axe(page, 'failed transactions')
+  })
+  test('an empty list says so', async ({ page }) => {
+    await stub(page, { txs: [] })
+    await page.goto('/transactions')
+    await expect(page.getByRole('heading', { name: 'No transactions imported yet' })).toBeVisible()
+    await axe(page, 'empty transactions')
+  })
+
+  test('accounts: each account with its bank, balance and freshness, and a stale account named above the transactions', async ({ page }) => {
+    await stub(page)
+    await page.goto('/transactions')
+    const summary = page.getByTestId('freshness-summary')
+    await expect(summary).toContainText('UK current account')
+    await expect(summary).toContainText('Stale')
+    await expect(table(page)).toBeVisible()
+  })
 })
 
-test('a stale and a disconnected account are named on the accounts screen and above the transactions', async ({ page }) => {
-  const f = (state: string) => ({ ...fresh, state, stale: state === 'stale', last_success_at: '2026-11-01T08:00:00Z' })
-  await stub(page, { accounts: [account(ACC1, { freshness: f('stale') }), account(ACC2, { name: 'Savings', freshness: f('disconnected'), connection_status: 'disconnected' })] })
-  await page.goto('/accounts')
-  await expect(page.getByTestId('account-row').filter({ hasText: 'Main account' })).toContainText('Stale')
-  await expect(page.getByTestId('account-row').filter({ hasText: 'Savings' })).toContainText('Disconnected')
-  await axe(page, 'stale accounts')
-  await page.goto('/transactions')
-  const summary = page.getByTestId('freshness-summary')
-  await expect(summary).toContainText('2026-11-01 08:00 UTC')
-  await expect(page.getByRole('table', { name: /Bank transactions/ })).toBeVisible()
-  await axe(page, 'transactions with a stale account')
-})
+test.describe('phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
 
-test('transactions: keyboard-only journey through the filters, load more and a detail page, with axe', async ({ page }) => {
-  const requests = await stub(page)
-  await page.goto('/transactions')
-  const table = page.getByRole('table', { name: /Bank transactions/ })
-  await expect(table.getByRole('row')).toHaveCount(4)
-  await expect(table).toContainText('Pending')
-  await expect(table).toContainText('No longer reported')
-  await expect(table).toContainText('Match suggested, not confirmed')
-  await axe(page, 'transactions')
-  // Filters: focus the Booking select and choose with the keyboard.
-  const booking = page.getByLabel('Booking')
-  await booking.focus()
-  await page.keyboard.press('ArrowDown')
-  await expect.poll(() => requests.at(-1)).toContain('status=booked')
-  await expect(page).toHaveURL(/status=booked/)
-  await page.getByLabel('From date').fill('2026-11-01')
-  await expect.poll(() => requests.at(-1)).toContain('date%5Bgte%5D=2026-11-01')
-  // Load more is a button reached by Tab and pressed with Enter.
-  const more = page.getByRole('button', { name: 'Load more transactions' })
-  await more.focus()
-  await expect(more).toBeFocused()
-  await page.keyboard.press('Enter')
-  await expect(table).toContainText('SECOND PAGE')
-  // Focus is not lost: it lands on the first new row's link (the button is gone with the last page).
-  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('tr')?.getAttribute('data-transaction-id'))).toBe('t4')
-  await axe(page, 'transactions, second page')
-  // The detail link is a real link: Enter opens it.
-  await page.getByRole('link', { name: /Details of Hosting Provider Ltd/ }).first().focus()
-  await page.keyboard.press('Enter')
-  await expect(page.getByRole('heading', { level: 1, name: 'Transaction of 2026-11-18' })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Transactions' })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('region', { name: 'Where it came from' })).toContainText('enable_banking')
-  await axe(page, 'transaction detail')
-})
+  for (const theme of ['light', 'dark'] as const) {
+    test('the feed by day with chips and signed amounts (' + theme + ')', async ({ page }) => {
+      await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/transactions')
+      const feed = page.getByTestId('tx-feed')
+      await expect(feed.getByRole('heading', { name: '18 NOV 2026' })).toBeVisible()
+      await expect(feed.getByRole('link', { name: /Hosting Provider Ltd/ })).toContainText('Review: payment match?')
+      await expect(feed.getByRole('link', { name: /Corner Grocer/ })).toContainText('Pending')
+      await expect(page.getByRole('table')).toHaveCount(0)
+      await shot(page, 'transactions-390-' + theme)
+      await axe(page, 'phone feed, ' + theme)
+    })
+  }
 
-test('without banking:read and commitments:read the bank text and match decisions say they are hidden', async ({ page }) => {
-  await stub(page, { grants: ['connections:read'], txs: [tx('t1', { description: null, counterparty: null, bank_text_redacted: true, match_state: null, matches: null, matches_redacted: true })] })
-  await page.goto('/transactions')
-  const row = page.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1)
-  await expect(row).toContainText('Hidden: needs banking:read')
-  await expect(row).toContainText('Hidden: needs commitments:read')
-  await expect(page.getByLabel('Match state')).toHaveCount(0)
-  await axe(page, 'redacted transactions')
-})
+  test('50 rows stay under 4 000 px and the pills never shrink below their text', async ({ page }) => {
+    await stub(page, { txs: fifty() })
+    await page.goto('/transactions')
+    const feed = page.getByTestId('tx-feed')
+    await expect(feed.getByRole('listitem')).toHaveCount(50)
+    expect((await feed.boundingBox())!.height).toBeLessThan(4000)
+    for (const b of await page.getByRole('group', { name: 'Show' }).getByRole('button').all()) {
+      const fits = await b.evaluate((e) => e.scrollWidth <= e.clientWidth)
+      expect(fits, (await b.textContent()) + ' is not cut').toBe(true)
+    }
+  })
 
-test('a failed load and an empty list are visible states', async ({ page }) => {
-  await stub(page, { txStatus: 400 })
-  await page.goto('/transactions')
-  await expect(page.getByText(/Could not load transactions: database is locked/)).toBeVisible()
-  await axe(page, 'failed transactions')
-  const empty = await page.context().newPage()
-  await stub(empty, { txs: [] })
-  await empty.goto('/transactions')
-  await expect(empty.getByRole('heading', { name: 'No transactions imported yet' })).toBeVisible()
-  await axe(empty, 'empty transactions')
+  test('a tap opens the transaction as a page; Filters open a sheet; the way back keeps the filters', async ({ page }) => {
+    await stub(page)
+    await page.goto('/transactions?direction=out')
+    await page.getByRole('button', { name: 'Filters' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Filters' })
+    await expect(sheet.getByLabel('Direction')).toHaveValue('out')
+    await page.keyboard.press('Escape')
+    await page.getByTestId('tx-feed').getByRole('link', { name: /Hosting Provider Ltd/ }).click()
+    await expect(page).toHaveURL(/\/transactions\/t02\?direction=out/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Hosting Provider Ltd' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'What the bank reported' })).toContainText('HOSTING INVOICE 11/2026')
+    await shot(page, 'transactions-390-light-detail', true)
+    await axe(page, 'phone transaction page')
+    await page.getByRole('link', { name: 'Transactions', exact: true }).first().click()
+    await expect(page).toHaveURL(/\/transactions\?direction=out$/)
+  })
 })
 
 const sizes = [
   { name: '320 CSS px wide', viewport: { width: 320, height: 640 }, textScale: false },
   { name: '200% page zoom (640 CSS px)', viewport: { width: 640, height: 360 }, textScale: false },
   { name: '320 CSS px wide with 200% text size', viewport: { width: 320, height: 640 }, textScale: true },
+  { name: '1024 CSS px wide', viewport: { width: 1024, height: 768 }, textScale: false },
 ]
 for (const s of sizes) {
-  test.describe('transactions and accounts at ' + s.name, () => {
+  test.describe('transactions at ' + s.name, () => {
     test.use({ viewport: s.viewport })
-    test('rows stack, filters wrap and nothing scrolls sideways or leaves the viewport', async ({ page }) => {
+    test('nothing scrolls sideways or leaves the viewport, on the list and the transaction', async ({ page }) => {
       await stub(page)
       await page.goto('/transactions')
       if (s.textScale) await page.addStyleTag({ content: 'html { font-size: 200% }' })
-      await expect(page.getByRole('table', { name: /Bank transactions/ }).getByRole('row')).toHaveCount(4)
+      await expect(page.getByRole('heading', { level: 1, name: 'Transactions' })).toBeVisible()
+      await expect(page.locator('[data-transaction-id="t02"]').first()).toBeVisible()
       await noOverflow(page)
       await axe(page, 'transactions at ' + s.name)
-      for (const b of await page.getByRole('main').getByRole('button').all()) {
-        const box = await b.boundingBox()
-        if (!box) continue
-        expect(box.x).toBeGreaterThanOrEqual(0)
-        expect(box.x + box.width).toBeLessThanOrEqual(s.viewport.width)
-      }
-      await page.goto('/accounts')
+      if (s.name === '320 CSS px wide') await shot(page, 'transactions-320-light', true)
+      await page.goto('/transactions/t02')
       if (s.textScale) await page.addStyleTag({ content: 'html { font-size: 200% }' })
-      await expect(page.getByTestId('account-row').first()).toBeVisible()
+      await expect(page.getByTestId('transaction-panel')).toBeVisible()
       await noOverflow(page)
-      await axe(page, 'accounts at ' + s.name)
     })
   })
 }

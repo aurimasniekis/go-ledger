@@ -24,10 +24,15 @@ To change it, open the account and choose a purpose in the **Purpose** card (on 
 
 An account's page shows its booked and available balances with their bank dates, how fresh its data is, the booked balance over the last 90 days as a chart (or, with **Table**, every balance the bank reported), its latest transactions, its purpose and the bank's facts about it (account type, product, currency, consent date).
 
-<Shot name="transactions-hero" alt="The transactions table with date, counterparty, description, amount with currency and match state" caption="Transactions with their match state" />
+## Transactions
 
-Amounts stay in the original currency, and each row says whether a commitment was matched.
+<Shot name="transactions-hero" alt="The transactions list with date, payee and bank text, account, match state and signed amount, and beside it the selected transaction: what the bank reported, your changes and its payment match" caption="Transactions with the selected one beside the list" />
 
-Open a transaction to see its detail, its match decision and, when set, its merchant. Importing again is idempotent: the same transaction is never stored twice.
+Each row shows the date, who the payment was with and the bank's own text, the account, whether it was matched to a commitment and the amount, signed and in its own currency (money in is green; money out is not coloured as a problem). Pending transactions say **Pending** under the amount and are never treated as settled.
 
-Bank text and match decisions are hidden from people who lack the matching grants; the screen says so instead of showing nothing.
+- **Filters.** The pills at the top show All, Pending, To review (a suggested match) and Not matched. Under them: the account (grouped by purpose), the dates, the direction (in, out or both) and whether the bank still reports the transaction. **Clear** removes them all. Every filter and the order are kept in the address, so a filtered list can be bookmarked and Back works. Click **Date** to switch between newest and oldest first.
+- **The panel.** Click a row (or move with ↑ and ↓ and press Enter) to see it beside the list: first **What the bank reported** (booking and value dates, the bank's text, the counterparty, the amount, its status and when it was imported; under **Where it came from**, the provider's identifiers). This part is the bank's record and is never edited. Then **Your changes**: its category and who set it, its merchant, and whether it is a transfer between your own accounts. Then **Payment match**: the commitment a suggested or confirmed match points at, with its due date, the reason in plain words and **Confirm** or **Reject**. A similar description is a hint, never proof. Escape closes the panel. The address names the selected transaction, so it can be shared or reopened.
+- **Own transfers.** Choose **Mark as own transfer** for money moved between two of your accounts: it is then left out of money in and money out on Home. **Not a transfer** keeps it counted and stops it being offered as a possible transfer. The change shows **Saving…** until the server has confirmed it, then a notice offers **Undo**. Only a booked transaction can be marked, and marking needs a connection to the server; old bank data does not stop you.
+- **On a phone** the list is a feed grouped by day; **Filters** opens the same filters in a sheet, and tapping a transaction opens it as its own page.
+
+Importing again is idempotent: the same transaction is never stored twice. Bank text and match decisions are hidden from people who lack the matching grants; the screen says so instead of showing nothing.

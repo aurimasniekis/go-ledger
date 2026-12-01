@@ -1,230 +1,72 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Ban, CircleCheck, CircleHelp, Clock, EyeOff, Link2, Replace } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Popover } from 'radix-ui'
+import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, Search, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
+import { Card } from '@/components/card'
 import { Field } from '@/components/field'
-import { Amount, DateText, InstantText } from '@/components/formatted'
+import { DateText, InstantText } from '@/components/formatted'
+import { Money } from '@/components/money'
+import { PageHeader } from '@/components/page-header'
+import { Sheet, SheetContent } from '@/components/sheet'
 import { EmptyState } from '@/components/state-panels'
 import { QueryState } from '@/components/query-state'
 import { StatusBadge } from '@/components/status-badge'
+import { apiFetch } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { isIsoDate } from '@/lib/format'
+import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
-import { MerchantDisclosure } from '@/features/merchants/transaction-merchant'
-import { useBankAccounts, useTransactions } from './api'
-import { accountLabel, accountTitle } from './accounts-page'
+import { useAllDefinitions } from '@/features/organisation/api'
+import { bankDataKey, txParams, useBankAccounts, useTransactions } from './api'
+import { accountTitle } from './accounts-page'
+import { purposeOf } from './accounts-model'
 import { FreshnessBadge } from './freshness'
-import type { BankAccountEntry, BankTransaction, TxMatchState, TxSearch } from './types'
-import { AfterTitle } from '@/components/shell/header-slots'
+import { PURPOSE_ORDER, purposeLabel } from './purposes'
+import { MatchingChip, TransactionPanel, bookingLabel } from './transaction-panel'
+import { TX_LIST_FEATURES, withoutPill, activePill, byDay, dayHeading, orderWords, payee, payeeInitials, refinements, visiblePills, type TxListFeatures } from './transactions-model'
+import type { BankAccountEntry, BankTransaction, TransactionCounts, TxSearch } from './types'
 
-/** Said wherever bank text would be: the session may see amounts and dates (bank facts) but not the bank's own words. */
-export const TEXT_HIDDEN = 'Hidden: needs banking:read'
-export const MATCH_HIDDEN = 'Hidden: needs commitments:read'
+export { TEXT_HIDDEN, MATCH_HIDDEN, bookingLabel, matchStateLabel } from './transaction-panel'
 
-/** The words for a booking status, the same in the list badges and on the detail page. */
-export function bookingLabel(t: Pick<BankTransaction, 'booking_status' | 'provider_status'>): string {
-  return t.booking_status === 'pending' ? 'Pending' : t.booking_status === 'booked' ? 'Booked' : t.booking_status === 'cancelled' ? 'Cancelled' : `Status: ${t.provider_status || 'other'}`
-}
-
-/** The words for a payment match's state ("confirmed" becomes "Confirmed"); an unknown state keeps the server's word, spaced. */
-export function matchStateLabel(state: string): string {
-  const s = state.replace(/_/g, ' ')
-  return s.charAt(0).toUpperCase() + s.slice(1)
-}
-
-export function Tag({ icon: Icon, children, className }: { icon: typeof Clock; children: ReactNode; className?: string }) {
-  return (
-    <span className={cn('inline-flex items-center gap-1 rounded-sm border border-border-control px-1.5 py-0.5 text-xs font-medium', className)}>
-      <Icon aria-hidden className="size-3.5" />
-      {children}
-    </span>
-  )
-}
-
-const MATCH_LABEL: Record<TxMatchState, { label: string; icon: typeof Clock }> = {
-  confirmed: { label: 'Matched: confirmed', icon: CircleCheck },
-  suggested: { label: 'Match suggested, not confirmed', icon: CircleHelp },
-  unmatched: { label: 'Not matched', icon: Link2 },
-}
-
-/** The badges that say what kind of bank record this is, each with words and an icon: pending vs booked, no longer reported, replaced, cancelled. */
-export function TransactionBadges({ t }: { t: BankTransaction }) {
-  return (
-    <span className="flex flex-wrap gap-1">
-      {t.booking_status === 'pending' ? (
-        <Tag icon={Clock}>{bookingLabel(t)}</Tag>
-      ) : t.booking_status === 'booked' ? (
-        <Tag icon={CircleCheck}>{bookingLabel(t)}</Tag>
-      ) : t.booking_status === 'cancelled' ? (
-        <Tag icon={Ban}>{bookingLabel(t)}</Tag>
-      ) : (
-        <Tag icon={CircleHelp}>{bookingLabel(t)}</Tag>
-      )}
-      {!t.freshness.reported && <Tag icon={EyeOff}>No longer reported</Tag>}
-      {t.superseded_by && <Tag icon={Replace}>Replaced by a booked entry</Tag>}
-    </span>
-  )
-}
-
-export function MatchCell({ t }: { t: BankTransaction }) {
-  if (t.matches_redacted || t.match_state === null) return <span className="text-muted-foreground">{MATCH_HIDDEN}</span>
-  const m = MATCH_LABEL[t.match_state]
-  return (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <Tag icon={m.icon}>{m.label}</Tag>
-      {t.match_state !== 'unmatched' && <Link to="/matches" className="text-xs underline underline-offset-4">Payment matches <span className="sr-only">(for the transaction of {t.date})</span></Link>}
-    </span>
-  )
-}
-
-/** The bank's words for a transaction, or the honest reason they are not shown. */
-export function BankText({ t }: { t: BankTransaction }) {
-  if (t.bank_text_redacted) return <span className="text-muted-foreground" data-testid="bank-text-hidden">{TEXT_HIDDEN}</span>
-  if (!t.description && !t.counterparty) return <span className="text-muted-foreground">The bank gave no description.</span>
-  return (
-    <span data-testid="bank-text" className="break-words">
-      {t.counterparty && <span className="font-medium">{t.counterparty}</span>}
-      {t.counterparty && t.description && <span aria-hidden> · </span>}
-      {t.description}
-    </span>
-  )
-}
-
-function SearchFilters({ s, accounts, canMatch, set, count }: { s: TxSearch; accounts: BankAccountEntry[]; canMatch: boolean; set: (n: TxSearch) => void; count: number }) {
-  const bad = s.from && s.to && s.from > s.to ? 'The start date is after the end date, so nothing can match.' : undefined
-  const dateField = (key: 'from' | 'to', label: string) => (
-    <Field label={label} name={'tx-' + key} className="w-full sm:w-40" error={key === 'to' ? bad : undefined}>
-      {(p) => (
-        <Input
-          {...p}
-          type="date"
-          value={s[key] ?? ''}
-          onChange={(e) => {
-            const v = e.target.value
-            // A half-typed date reads as empty: apply only whole, real dates (or none).
-            if (v === '' || isIsoDate(v)) set({ ...s, [key]: v || undefined })
-          }}
-        />
-      )}
-    </Field>
-  )
-  return (
-    <form aria-label="Filter transactions" className="flex flex-wrap items-start gap-3" onSubmit={(e) => e.preventDefault()}>
-      <Field label="Account" name="tx-account" className="w-full sm:w-auto sm:min-w-[min(12rem,100%)] sm:max-w-xs sm:grow">
-        {(p) => (
-          <Select {...p} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
-            <option value="">All accounts</option>
-            {/* A filter the list applies must show: an account not (yet) loaded, or unknown, still names itself. */}
-            {s.account && !accounts.some((a) => a.id === s.account) && <option value={s.account}>Account {s.account} (not loaded)</option>}
-            {accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
-          </Select>
-        )}
-      </Field>
-      {dateField('from', 'From date')}
-      {dateField('to', 'To date')}
-      <Field label="Booking" name="tx-status" className="w-full sm:w-36">
-        {(p) => (
-          <Select {...p} value={s.status ?? ''} onChange={(e) => set({ ...s, status: (e.target.value || undefined) as TxSearch['status'] })}>
-            <option value="">Booked and pending</option>
-            <option value="booked">Booked only</option>
-            <option value="pending">Pending only</option>
-          </Select>
-        )}
-      </Field>
-      <Field label="Reporting" name="tx-reported" className="w-full sm:w-44">
-        {(p) => (
-          <Select {...p} value={s.reported ?? ''} onChange={(e) => set({ ...s, reported: (e.target.value || undefined) as TxSearch['reported'] })}>
-            <option value="">Reported or not</option>
-            <option value="yes">Still reported</option>
-            <option value="no">No longer reported</option>
-          </Select>
-        )}
-      </Field>
-      {canMatch && (
-        <Field label="Match state" name="tx-match" className="w-full sm:w-44">
-          {(p) => (
-            <Select {...p} value={s.match ?? ''} onChange={(e) => set({ ...s, match: (e.target.value || undefined) as TxSearch['match'] })}>
-              <option value="">Any</option>
-              <option value="confirmed">Confirmed</option>
-              <option value="suggested">Suggested</option>
-              <option value="unmatched">Not matched</option>
-            </Select>
-          )}
-        </Field>
-      )}
-      <Field label="Order" name="tx-order" className="w-full sm:w-36">
-        {(p) => (
-          <Select {...p} value={s.order ?? ''} onChange={(e) => set({ ...s, order: (e.target.value || undefined) as TxSearch['order'] })}>
-            <option value="">Newest first</option>
-            <option value="oldest">Oldest first</option>
-          </Select>
-        )}
-      </Field>
-      <div className="flex items-end sm:min-h-[3.75rem]">
-        <Button type="button" variant="outline" disabled={count === 0} onClick={() => set({})}>
-          Clear filters
-        </Button>
-      </div>
-    </form>
-  )
-}
-
-const cell = 'px-3 py-2 align-top max-md:flex max-md:flex-wrap max-md:gap-x-2 max-md:px-0 max-md:py-1 max-md:before:min-w-20 max-md:before:shrink-0 max-md:before:text-xs max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)]'
-
-function Row({ t, account }: { t: BankTransaction; account?: BankAccountEntry }) {
-  const label = t.bank_text_redacted ? `Transaction of ${t.date}` : t.counterparty || t.description || `Transaction of ${t.date}`
-  const stale = t.freshness.state !== 'fresh'
-  return (
-    <tr role="row" aria-label={`${label}, ${t.date}`} data-transaction-id={t.id} data-booking-status={t.booking_status} className="border-t border-border max-md:block max-md:rounded-md max-md:border max-md:p-3">
-      <th role="rowheader" scope="row" data-label="Date" className={cn(cell, 'font-normal')}><DateText value={t.date} /></th>
-      <td role="cell" data-label="Bank text" className={cell}>
-        <span className="block space-y-1">
-          <BankText t={t} />
-          <span className="block"><Link to="/transactions/$id" params={{ id: t.id }} className="text-xs underline underline-offset-4">Details <span className="sr-only">of {label}</span></Link></span>
-        </span>
-      </td>
-      <td role="cell" data-label="Account" className={cell}>
-        <span className="block break-words">{account ? <><span>{accountTitle(account)}</span><span className="block text-xs text-muted-foreground">{account.institution.name}</span></> : <span className="text-muted-foreground">Unknown account</span>}</span>
-      </td>
-      <td role="cell" data-label="Amount" className={cn(cell, 'md:text-right')}>
-        <Amount amount={t.amount.amount} currency={t.amount.currency} className="font-medium tabular-nums" />
-      </td>
-      <td role="cell" data-label="Status" className={cell}>
-        <span className="flex flex-col gap-1">
-          <TransactionBadges t={t} />
-          {stale && <span className="flex flex-wrap items-center gap-1 text-xs"><FreshnessBadge state={t.freshness.state} /><span className="text-muted-foreground">account data</span></span>}
-        </span>
-      </td>
-      <td role="cell" data-label="Matching" className={cell}><MatchCell t={t} /></td>
-      <td role="cell" data-label="Merchant" className={cell}>
-        <MerchantDisclosure transactionId={t.id} subject={label} />
-      </td>
-    </tr>
-  )
+/** GET /transactions/counts (S5-API), with the account, dates, direction, category and text applied. Off until it exists. */
+function useCounts(s: TxSearch, canMatch: boolean, enabled: boolean) {
+  const rest = withoutPill(s)
+  delete rest.order
+  const params = txParams(rest, canMatch)
+  return useQuery({
+    queryKey: [...bankDataKey, 'transactions', 'counts', params],
+    enabled,
+    queryFn: ({ signal }) => {
+      const q = new URLSearchParams()
+      for (const [k, v] of Object.entries(params)) if (typeof v === 'string' && v) q.set(k, v)
+      return apiFetch<TransactionCounts>('/api/v1/transactions/counts' + (q.size ? '?' + q.toString() : ''), { signal })
+    },
+  })
 }
 
 /** Accounts in scope that are not fresh, so a stale list is never mistaken for a current one. */
 function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccountEntry[]; scope?: string; complete: boolean }) {
   const inScope = scope ? accounts.filter((a) => a.id === scope) : accounts
   const notFresh = inScope.filter((a) => a.freshness.state !== 'fresh' || a.no_longer_reported)
-  if (inScope.length === 0) return null
-  if (notFresh.length === 0) {
-    // "All fresh" is only claimed for a complete set of accounts: an unloaded or failed page may hold a stale one.
-    if (!complete && !scope) return <p className="text-xs text-muted-foreground">The {inScope.length} accounts loaded so far are fresh; more accounts have not loaded, so this is not yet a statement about all of them.</p>
-    return <p className="text-xs text-muted-foreground">{inScope.length === 1 ? 'This account is' : `All ${inScope.length} accounts are`} fresh: the transactions are as of the last successful import of each.</p>
-  }
+  if (inScope.length === 0 || notFresh.length === 0) return null
   return (
-    <div role="region" aria-label="Data freshness" data-testid="freshness-summary" className="space-y-1 rounded-md border border-border-control bg-surface p-3 text-sm">
-      <p className="font-medium">Some of this data may be out of date. Transactions are only as current as their account's last successful import.</p>
-      {!complete && !scope && <p className="text-xs text-muted-foreground">More accounts have not loaded yet; others may be out of date too.</p>}
+    <div role="region" aria-label="Data freshness" data-testid="freshness-summary" className="space-y-1 rounded-card border border-status-stale bg-status-stale-bg p-3 text-small">
+      <p className="font-semibold">
+        {notFresh.length} of {inScope.length} account{inScope.length === 1 ? '' : 's'} may be out of date: transactions are only as current as their account's last successful import.
+      </p>
+      {!complete && !scope && <p className="text-label text-muted-foreground">More accounts have not loaded yet; others may be out of date too.</p>}
       <ul className="space-y-1">
         {notFresh.map((a) => (
           <li key={a.id} className="flex flex-wrap items-center gap-2">
-            <span>{accountTitle(a)} ({a.institution.name})</span>
+            <span>
+              {accountTitle(a)} ({a.institution.name})
+            </span>
             <FreshnessBadge state={a.freshness.state} error={a.freshness.last_error} />
             {a.no_longer_reported && <StatusBadge status="stale" label="No longer reported by the bank" />}
-            <span className="text-xs text-muted-foreground">last success {a.freshness.last_success_at ? <InstantText value={a.freshness.last_success_at} wrap /> : 'never'}</span>
+            <span className="text-label text-muted-foreground">last success {a.freshness.last_success_at ? <InstantText value={a.freshness.last_success_at} wrap /> : 'never'}</span>
           </li>
         ))}
       </ul>
@@ -232,82 +74,632 @@ function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccount
   )
 }
 
-/** /transactions: the imported bank transactions of every account, or of one (?account=). The address holds the filters. */
-export function TransactionsPage({ search }: { search: TxSearch }) {
+/** Accounts grouped by purpose for the Account filter (spec v2 6.3), in the purpose order of the Accounts screen. */
+function AccountOptions({ accounts, selected }: { accounts: BankAccountEntry[]; selected?: string }) {
+  return (
+    <>
+      <option value="">All accounts</option>
+      {/* A filter the list applies must show: an account not (yet) loaded, or unknown, still names itself. */}
+      {selected && !accounts.some((a) => a.id === selected) && <option value={selected}>Account {selected} (not loaded)</option>}
+      {PURPOSE_ORDER.map((p) => {
+        const group = accounts.filter((a) => purposeOf(a) === p)
+        if (group.length === 0) return null
+        return (
+          <optgroup key={p} label={purposeLabel(p)}>
+            {group.map((a) => (
+              <option key={a.id} value={a.id}>
+                {accountTitle(a)}
+                {a.identifier_hint ? ' ·· ' + a.identifier_hint : ''}
+              </option>
+            ))}
+          </optgroup>
+        )
+      })}
+    </>
+  )
+}
+
+const PILLISH =
+  'h-11 w-auto min-w-0 rounded-full border-border bg-surface pr-8 pl-3.5 text-small font-medium lg:h-9 max-lg:h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+
+function datesText(s: TxSearch): string {
+  if (s.from && s.to) return s.from + ' – ' + s.to
+  if (s.from) return 'From ' + s.from
+  if (s.to) return 'Through ' + s.to
+  return 'Any dates'
+}
+
+/** From and To: whole, real dates only (a half-typed date is ignored). */
+function DateFields({ s, set, inline }: { s: TxSearch; set: (n: TxSearch) => void; inline?: boolean }) {
+  const bad = s.from && s.to && s.from > s.to ? 'The start date is after the end date, so nothing can match.' : undefined
+  const field = (key: 'from' | 'to', label: string) => (
+    <Field label={label} name={'tx-' + key + (inline ? '-i' : '')} className={inline ? 'w-full' : 'w-full sm:w-40'} error={key === 'to' ? bad : undefined}>
+      {(p) => (
+        <Input
+          {...p}
+          type="date"
+          value={s[key] ?? ''}
+          onChange={(e) => {
+            const v = e.target.value
+            if (v === '' || isIsoDate(v)) set({ ...s, [key]: v || undefined })
+          }}
+        />
+      )}
+    </Field>
+  )
+  return (
+    <div className="flex flex-wrap gap-3">
+      {field('from', 'From date')}
+      {field('to', 'To date')}
+    </div>
+  )
+}
+
+function CategorySelect({ s, set, className, id }: { s: TxSearch; set: (n: TxSearch) => void; className?: string; id?: string }) {
+  const cats = useAllDefinitions('category')
+  return (
+    <Select id={id} aria-label={id ? undefined : 'Category'} className={className} value={s.category ?? ''} onChange={(e) => set({ ...s, category: e.target.value || undefined })}>
+      <option value="">Any category</option>
+      {cats.items.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+    </Select>
+  )
+}
+
+function SearchBox({ s, set, className }: { s: TxSearch; set: (n: TxSearch) => void; className?: string }) {
+  const [text, setText] = useState(s.q ?? '')
+  // The address is the truth: a Clear or a back step replaces what is typed.
+  const [seen, setSeen] = useState(s.q)
+  if (seen !== s.q) {
+    setSeen(s.q)
+    setText(s.q ?? '')
+  }
+  return (
+    <form
+      role="search"
+      className={cn('relative', className)}
+      onSubmit={(e) => {
+        e.preventDefault()
+        set({ ...s, q: text.trim() || undefined })
+      }}
+    >
+      <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input aria-label="Payee or bank text" placeholder="Payee or bank text" value={text} onChange={(e) => setText(e.target.value)} className="rounded-full pl-9" />
+    </form>
+  )
+}
+
+/** The desktop filter bar (spec v2 6.3): Account, Dates, [Category], Direction, Reporting, [search], Clear; the loaded count on the right. */
+function FilterBar({ s, set, accounts, features, summary, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxListFeatures; summary: string; clear: (() => void) | null }) {
+  return (
+    <div role="group" aria-label="Filter transactions" className="mb-4 flex flex-wrap items-center gap-2">
+      <Select aria-label="Account" className={PILLISH + ' max-w-56'} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
+        <AccountOptions accounts={accounts} selected={s.account} />
+      </Select>
+      <Popover.Root>
+        <Popover.Trigger className="inline-flex h-11 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 text-small font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-9">
+          <CalendarDays aria-hidden className="size-4 text-muted-foreground" />
+          <span className="sr-only">Dates: </span>
+          {datesText(s)}
+          <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content align="start" sideOffset={6} collisionPadding={12} className="z-50 w-[22rem] max-w-[calc(100vw-24px)] space-y-3 rounded-xl border border-border bg-surface-raised p-4 shadow-card">
+            <p className="text-small font-semibold">Dates</p>
+            <p className="text-label text-muted-foreground">The date that places a transaction: booking date, else value date, else transaction date.</p>
+            <DateFields s={s} set={set} inline />
+            {(s.from || s.to) && (
+              <Button size="sm" variant="ghost" onClick={() => set({ ...s, from: undefined, to: undefined })}>
+                Any dates
+              </Button>
+            )}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      {features.categoryFilter && <CategorySelect s={s} set={set} className={PILLISH} />}
+      <Select aria-label="Direction" className={PILLISH} value={s.direction ?? ''} onChange={(e) => set({ ...s, direction: (e.target.value || undefined) as TxSearch['direction'] })}>
+        <option value="">In and out</option>
+        <option value="in">In</option>
+        <option value="out">Out</option>
+      </Select>
+      <Select aria-label="Reporting" className={PILLISH} value={s.reported ?? ''} onChange={(e) => set({ ...s, reported: (e.target.value || undefined) as TxSearch['reported'] })}>
+        <option value="">Reported or not</option>
+        <option value="yes">Still reported</option>
+        <option value="no">No longer reported</option>
+      </Select>
+      {features.search && <SearchBox s={s} set={set} className="w-64" />}
+      {clear && (
+        <Button variant="ghost" size="sm" className="font-semibold text-link" onClick={clear}>
+          Clear
+        </Button>
+      )}
+      <p className="ml-auto text-small text-muted-foreground" data-testid="tx-summary">
+        {summary}
+      </p>
+    </div>
+  )
+}
+
+/** The phone's Filters button and bottom sheet with the same filters as fields. */
+function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxListFeatures; clear: (() => void) | null }) {
+  const [open, setOpen] = useState(false)
+  const n = refinements(s)
+  const catId = useId()
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <Button variant="outline" className="rounded-full" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <SlidersHorizontal aria-hidden className="size-4" />
+        Filters{n > 0 && <span className="tabular-nums"> · {n}</span>}
+      </Button>
+      <SheetContent title="Filters" description="Narrow the list. Every filter is kept in the address.">
+        <div className="space-y-4">
+          {features.search && <SearchBox s={s} set={set} />}
+          <Field label="Account" name="tx-account">
+            {(p) => (
+              <Select {...p} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
+                <AccountOptions accounts={accounts} selected={s.account} />
+              </Select>
+            )}
+          </Field>
+          <DateFields s={s} set={set} />
+          {features.categoryFilter && (
+            <div className="space-y-1">
+              <label htmlFor={catId} className="text-sm font-medium">
+                Category
+              </label>
+              <CategorySelect s={s} set={set} id={catId} />
+            </div>
+          )}
+          <Field label="Direction" name="tx-direction">
+            {(p) => (
+              <Select {...p} value={s.direction ?? ''} onChange={(e) => set({ ...s, direction: (e.target.value || undefined) as TxSearch['direction'] })}>
+                <option value="">In and out</option>
+                <option value="in">In</option>
+                <option value="out">Out</option>
+              </Select>
+            )}
+          </Field>
+          <Field label="Reporting" name="tx-reported">
+            {(p) => (
+              <Select {...p} value={s.reported ?? ''} onChange={(e) => set({ ...s, reported: (e.target.value || undefined) as TxSearch['reported'] })}>
+                <option value="">Reported or not</option>
+                <option value="yes">Still reported</option>
+                <option value="no">No longer reported</option>
+              </Select>
+            )}
+          </Field>
+          <Field label="Order" name="tx-order">
+            {(p) => (
+              <Select {...p} value={s.order ?? ''} onChange={(e) => set({ ...s, order: (e.target.value || undefined) as TxSearch['order'] })}>
+                <option value="">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                {features.amountSort && <option value="amount_desc">Largest amount first</option>}
+                {features.amountSort && <option value="amount_asc">Smallest amount first</option>}
+              </Select>
+            )}
+          </Field>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => setOpen(false)}>Show transactions</Button>
+            {clear && (
+              <Button variant="outline" onClick={clear}>
+                Clear filters
+              </Button>
+            )}
+          </div>
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+/** The status pills with the server's counts (spec v2 6.3); one row that scrolls sideways on a phone, never shrinking. */
+function Pills({ s, set, canMatch, features, counts }: { s: TxSearch; set: (n: TxSearch) => void; canMatch: boolean; features: TxListFeatures; counts?: TransactionCounts }) {
+  const on = activePill(s)
+  return (
+    <div role="group" aria-label="Show" className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0">
+      {visiblePills(canMatch, features).map((p) => {
+        const pressed = on === p.key
+        const n = counts ? p.count(counts) : null
+        return (
+          <button
+            key={p.key}
+            type="button"
+            aria-pressed={pressed}
+            data-pill={p.key}
+            onClick={() => set(p.apply(s))}
+            className={cn(
+              'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-small font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-9',
+              pressed ? 'border-transparent bg-primary text-primary-foreground' : 'border-border bg-surface text-foreground hover:bg-muted',
+            )}
+          >
+            {p.label}
+            {n !== null && <span className="tabular-nums">{n}</span>}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreground uppercase'
+
+function SortHeader({ label, dir, onClick, className }: { label: string; dir: 'ascending' | 'descending' | 'none'; onClick: () => void; className?: string }) {
+  const Icon = dir === 'ascending' ? ArrowUp : dir === 'descending' ? ArrowDown : ArrowDownUp
+  return (
+    <th scope="col" aria-sort={dir} className={cn(TH, className)}>
+      <button type="button" onClick={onClick} className="-mx-1 inline-flex items-center gap-1 rounded-sm px-1 uppercase hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        {label}
+        <Icon aria-hidden className="size-3.5" />
+      </button>
+    </th>
+  )
+}
+
+/** The category cell (S5-API): the effective category's name; who set it is in the DetailPanel. */
+function CategoryCell({ t }: { t: BankTransaction }) {
+  if (t.category_redacted) return <span className="text-label text-muted-foreground">Hidden</span>
+  if (!t.category) return <span className="text-muted-foreground">—</span>
+  return <span className="block truncate">{t.category.name}</span>
+}
+
+interface ListProps {
+  items: BankTransaction[]
+  accounts: Map<string, BankAccountEntry>
+  selected?: string
+  search: TxSearch
+  select: (id: string) => void
+  open: (id: string) => void
+}
+
+/**
+ * The desktop table (spec v2 6.3): 52 px rows; clicking a row selects it (secondary tint, 3 px primary bar,
+ * aria-selected) and fills the DetailPanel; ↑/↓ move the selection, Home/End jump, Enter opens the panel. One row is
+ * in the tab order (the selected one, else the first).
+ */
+function TxTable({ items, accounts, selected, search, select, open, setOrder, features, tbody }: ListProps & { setOrder: (o: TxSearch['order']) => void; features: TxListFeatures; tbody: React.RefObject<HTMLTableSectionElement | null> }) {
+  const hasCategory = items.some((t) => t.category !== undefined && !t.category_redacted)
+  const tabbable = selected && items.some((t) => t.id === selected) ? selected : items[0]?.id
+  const dateDir = search.order === 'oldest' ? 'ascending' : !search.order ? 'descending' : 'none'
+  const amountDir = search.order === 'amount_asc' ? 'ascending' : search.order === 'amount_desc' ? 'descending' : 'none'
+  const move = (e: KeyboardEvent<HTMLTableRowElement>, i: number) => {
+    const to = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : null
+    if (to !== null) {
+      e.preventDefault()
+      const t = items[Math.max(0, Math.min(items.length - 1, to))]
+      if (!t) return
+      select(t.id)
+      tbody.current?.querySelector<HTMLElement>('tr[data-transaction-id="' + t.id + '"]')?.focus()
+    } else if (e.key === 'Enter' && e.target === e.currentTarget) {
+      e.preventDefault()
+      open(items[i]!.id)
+    }
+  }
+  return (
+    <Card className="overflow-hidden">
+      <table className="w-full table-fixed text-left text-small">
+        <caption className="sr-only">Bank transactions, {orderWords(search)}. Select a row to see its details beside the list.</caption>
+        <thead className="border-b border-border">
+          <tr>
+            <SortHeader label="Date" dir={dateDir} onClick={() => setOrder(search.order === undefined ? 'oldest' : undefined)} className="w-32 pl-5" />
+            <th scope="col" className={TH}>
+              Payee and bank text
+            </th>
+            <th scope="col" className={cn(TH, 'hidden w-40 xl:table-cell')}>
+              Account
+            </th>
+            {hasCategory && (
+              <th scope="col" className={cn(TH, 'hidden w-32 2xl:table-cell')}>
+                Category
+              </th>
+            )}
+            <th scope="col" className={cn(TH, 'w-44')}>
+              Matching
+            </th>
+            {features.amountSort ? (
+              <SortHeader label="Amount" dir={amountDir} onClick={() => setOrder(search.order === 'amount_desc' ? 'amount_asc' : 'amount_desc')} className="w-36 pr-5 text-right [&>button]:ml-auto [&>button]:flex" />
+            ) : (
+              <th scope="col" className={cn(TH, 'w-36 pr-5 text-right')}>
+                Amount
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody ref={tbody} className="divide-y divide-border">
+          {items.map((t, i) => {
+            const on = t.id === selected
+            const account = accounts.get(t.account_id)
+            const name = payee(t)
+            return (
+              <tr
+                key={t.id}
+                tabIndex={t.id === tabbable ? 0 : -1}
+                aria-selected={on}
+                data-transaction-id={t.id}
+                data-booking-status={t.booking_status}
+                onClick={() => select(t.id)}
+                onKeyDown={(e) => move(e, i)}
+                className={cn(
+                  'h-13 cursor-pointer align-middle outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                  on ? 'bg-secondary/60 [&>td:first-child]:shadow-[inset_3px_0_0_var(--color-primary)]' : 'hover:bg-muted/60',
+                )}
+              >
+                <td className="py-2 pr-3 pl-5 whitespace-nowrap text-muted-foreground">
+                  <DateText value={t.date} />
+                </td>
+                <td className="px-3 py-2">
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
+                      {payeeInitials(t)}
+                    </span>
+                    <span className="min-w-0">
+                      <Link
+                        to="/transactions/$id"
+                        params={{ id: t.id }}
+                        search={search}
+                        tabIndex={-1}
+                        className={cn('block truncate font-semibold hover:underline', t.bank_text_redacted && 'font-medium text-muted-foreground')}
+                      >
+                        {name}
+                      </Link>
+                      <span className="block truncate font-mono text-label text-muted-foreground">
+                        {t.bank_text_redacted ? '' : t.counterparty && t.description ? t.description : ''}
+                        <span className="xl:hidden">{account ? (t.counterparty && t.description && !t.bank_text_redacted ? ' · ' : '') + accountTitle(account) : ''}</span>
+                      </span>
+                    </span>
+                  </span>
+                </td>
+                <td className="hidden truncate px-3 py-2 text-muted-foreground xl:table-cell">{account ? accountTitle(account) : 'Unknown account'}</td>
+                {hasCategory && (
+                  <td className="hidden px-3 py-2 2xl:table-cell">
+                    <CategoryCell t={t} />
+                  </td>
+                )}
+                <td className="px-3 py-2">
+                  <span className="flex min-w-0">
+                    <MatchingChip t={t} />
+                  </span>
+                </td>
+                <td className="py-2 pr-5 pl-3 text-right">
+                  <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="block" />
+                  {t.booking_status !== 'booked' && <span className="block text-label font-semibold text-status-stale">{bookingLabel(t)}</span>}
+                  {!t.freshness.reported && <span className="block text-label text-muted-foreground">No longer reported</span>}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </Card>
+  )
+}
+
+/** The phone feed (spec v2 6.3): day headings, rows of avatar · payee · account (· Pending) · chips · signed amount; a tap opens the page. */
+function TxFeed({ items, accounts, search, list }: Pick<ListProps, 'items' | 'accounts' | 'search'> & { list: React.RefObject<HTMLDivElement | null> }) {
+  return (
+    <Card className="overflow-hidden py-1" data-testid="tx-feed">
+      <div ref={list}>
+        {byDay(items).map((d) => (
+          <section key={d.date} aria-label={dayHeading(d.date)}>
+            <h2 className="px-4 pt-3 pb-1 text-label font-semibold tracking-wider text-muted-foreground">
+              <time dateTime={d.date}>{dayHeading(d.date)}</time>
+            </h2>
+            <ul>
+              {d.items.map((t) => {
+                const account = accounts.get(t.account_id)
+                return (
+                  <li key={t.id} data-transaction-id={t.id}>
+                    <Link
+                      to="/transactions/$id"
+                      params={{ id: t.id }}
+                      search={search}
+                      className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <span aria-hidden className="row-span-2 grid size-9 place-items-center self-start rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
+                        {payeeInitials(t)}
+                      </span>
+                      <span className="min-w-0">
+                        <span className={cn('block truncate text-small font-semibold', t.bank_text_redacted && 'font-medium text-muted-foreground')}>{payee(t)}</span>
+                        <span className="block truncate text-label text-muted-foreground">
+                          {account ? accountTitle(account) : 'Unknown account'}
+                          {t.booking_status !== 'booked' && (
+                            <>
+                              {' · '}
+                              <span className="font-semibold text-status-stale">{bookingLabel(t)}</span>
+                            </>
+                          )}
+                          {!t.freshness.reported && ' · No longer reported'}
+                        </span>
+                      </span>
+                      <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="self-start text-small" />
+                      <span className="col-start-2 col-end-4 flex min-w-0 empty:hidden">
+                        <MatchingChip t={t} compact />
+                      </span>
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </Card>
+  )
+}
+
+/** /transactions/:id below lg: the panel's content as its own page, with the way back to the list and its filters. */
+function PhoneDetail({ id, search, accounts }: { id: string; search: TxSearch; accounts: BankAccountEntry[] }) {
+  return (
+    <div className="space-y-4">
+      <Link to="/transactions" search={search} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-small font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        <ArrowLeft aria-hidden className="size-4" />
+        Transactions
+      </Link>
+      <Card className="p-4">
+        <TransactionPanel id={id} accounts={accounts} level={1} />
+      </Card>
+    </div>
+  )
+}
+
+/**
+ * /transactions and /transactions/:id (spec v2 6.3, ADR-0098): the imported bank transactions exactly as the banks
+ * reported them. Desktop: pills, the filter bar, the table and the DetailPanel of the selected row (the address names it,
+ * so /transactions/:id deep-links into the panel). Phone: pills, a Filters sheet and the day feed; /transactions/:id is
+ * the panel's content as a page. Filters and order live in the address.
+ */
+export function TransactionsPage({ search, id, features: offered = TX_LIST_FEATURES }: { search: TxSearch; id?: string; features?: TxListFeatures }) {
   const navigate = useNavigate()
+  const desktop = useMediaQuery(DESKTOP)
   const me = useMe()
-  const canMatch = holds(me.data?.grants, 'commitments:read')
+  const grants = me.data?.grants
+  const canMatch = holds(grants, 'commitments:read')
+  // The text search needs banking:read and the category filter organisation:read (the server refuses them otherwise).
+  const features: TxListFeatures = { ...offered, search: offered.search && holds(grants, 'banking:read'), categoryFilter: offered.categoryFilter && holds(grants, 'organisation:read') }
   const accounts = useBankAccounts()
-  const list = useTransactions(search, canMatch, !!me.data)
-  const byId = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a])), [accounts.data])
-  const filtersActive = Object.values(search).filter(Boolean).length
-  const set = (n: TxSearch) => void navigate({ to: '/transactions', search: n, replace: true })
-  // Load more keeps focus: the button stays focusable (aria-disabled) while loading, and focus moves to the first new row's link.
+  const all = useMemo(() => accounts.data ?? [], [accounts.data])
+  const byId = useMemo(() => new Map(all.map((a) => [a.id, a])), [all])
+  const list = useTransactions(search, canMatch, !!me.data && (desktop || !id))
+  const counts = useCounts(search, canMatch, features.counts && !!me.data)
   const tbody = useRef<HTMLTableSectionElement>(null)
+  const feed = useRef<HTMLDivElement>(null)
+  const panelHeading = useRef<HTMLHeadingElement>(null)
+  const setSearch = (n: TxSearch) => void navigate({ to: id ? '/transactions/$id' : '/transactions', params: id ? { id } : {}, search: n, replace: true })
+  const select = (to: string) => void navigate({ to: '/transactions/$id', params: { id: to }, search, replace: true })
+  const open = (to: string) => {
+    select(to)
+    requestAnimationFrame(() => panelHeading.current?.focus())
+  }
+  const close = () => {
+    const was = id
+    void navigate({ to: '/transactions', search, replace: true })
+    requestAnimationFrame(() => tbody.current?.querySelector<HTMLElement>('tr[data-transaction-id="' + was + '"]')?.focus())
+  }
+  // Load more keeps focus: the button stays focusable (aria-disabled) while loading, and focus moves to the first new row.
   const focusFrom = useRef<number | null>(null)
   const loaded = list.data?.length ?? 0
   useEffect(() => {
     const from = focusFrom.current
     if (from === null || loaded <= from) return
     focusFrom.current = null
-    tbody.current?.querySelectorAll('tr')[from]?.querySelector('a')?.focus()
-  }, [loaded])
-  const selected = search.account ? byId.get(search.account) : undefined
+    const rows = desktop ? tbody.current?.querySelectorAll<HTMLElement>('tr') : feed.current?.querySelectorAll<HTMLElement>('li a')
+    rows?.[from]?.focus()
+  }, [loaded, desktop])
+  // A deep link selects a row that may be further down: bring it into view once.
+  const scrolled = useRef(false)
+  useEffect(() => {
+    if (scrolled.current || !id || !desktop || !list.data) return
+    scrolled.current = true
+    tbody.current?.querySelector('tr[data-transaction-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' })
+  }, [id, desktop, list.data])
+
+  if (!desktop && id) return <PhoneDetail id={id} search={search} accounts={all} />
+
+  const n = refinements(search)
+  const pill = activePill(search)
+  const clear = n > 0 || pill !== 'all' || search.order ? () => setSearch({}) : null
+  const total = counts.data?.total
+  const summary = list.data ? (total !== undefined ? list.data.length + ' of ' + total : list.data.length + ' loaded') + ' · ' + orderWords(search) : ''
+  const selectedAccount = search.account ? byId.get(search.account) : undefined
+
   return (
-    <section className="space-y-4">
-      <h1 className="text-2xl font-semibold break-words">Transactions{selected ? `: ${accountTitle(selected)}` : search.account ? ': one account (not loaded)' : ''}</h1>
-      <p className="text-sm text-muted-foreground">
-        Bank transactions exactly as the bank reported them: the source amount in the bank's own currency, never converted or added together. Matching to commitments is shown but never changed here.
-      </p>
-      <AfterTitle />
-      <p className="text-sm"><Link to="/accounts" className="underline underline-offset-4">Accounts and balances</Link></p>
-      <SearchFilters s={search} accounts={accounts.data ?? []} canMatch={canMatch} set={set} count={filtersActive} />
-      {accounts.isError && <p role="alert" className="text-sm">Could not load {accounts.data ? 'every one of the' : 'the'} accounts, so {accounts.data ? 'some' : ''} account names and freshness may be missing below.</p>}
-      {accounts.data && <FreshnessSummary accounts={accounts.data} scope={search.account} complete={!accounts.hasNextPage} />}
-      <QueryState query={list} label="transactions">
-        {(items) =>
-          items.length === 0 ? (
-            <EmptyState id="no-transactions" level={2} title={filtersActive ? 'No transactions fit these filters' : 'No transactions imported yet'}>
-              {filtersActive ? 'Clear a filter to see more. Nothing is hidden by Ledger beyond the filters above.' : <>Transactions appear after a bank is connected and an import has run. <Link to="/connections" className="underline underline-offset-4">Go to bank connections</Link>.</>}
-            </EmptyState>
-          ) : (
-            <>
-              <p role="status" className="text-xs text-muted-foreground">
-                {items.length} transaction{items.length === 1 ? '' : 's'} loaded{list.hasNextPage ? '; more are available' : '; that is all of them'}.
-              </p>
-              <div className="overflow-hidden rounded-md md:border md:border-border">
-                <table role="table" className="w-full text-left text-sm max-md:block">
-                  <caption className="sr-only">Bank transactions, {search.order === 'oldest' ? 'oldest' : 'newest'} first</caption>
-                  <thead role="rowgroup" className="bg-muted text-xs uppercase text-muted-foreground max-md:block max-md:sr-only">
-                    <tr role="row" className="max-md:block">
-                      <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Date</th>
-                      <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Bank text</th>
-                      <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Account</th>
-                      <th scope="col" role="columnheader" className="px-3 py-2 text-right max-md:block">Amount</th>
-                      <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Status</th>
-                      <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Matching</th>
-                      <th scope="col" role="columnheader" className="px-3 py-2 max-md:block">Merchant</th>
-                    </tr>
-                  </thead>
-                  <tbody ref={tbody} role="rowgroup" className="max-md:block max-md:space-y-2">
-                    {items.map((t) => <Row key={t.id} t={t} account={byId.get(t.account_id)} />)}
-                  </tbody>
-                </table>
-              </div>
-              {list.hasNextPage && (
-                <Button variant="outline" className="h-auto min-h-9 whitespace-normal" aria-disabled={list.isFetchingNextPage} onClick={() => {
-                  if (list.isFetchingNextPage) return
-                  focusFrom.current = items.length
-                  void list.fetchNextPage()
-                }}>
-                  {list.isFetchingNextPage ? 'Loading…' : 'Load more transactions'}
-                </Button>
+    <>
+      <PageHeader
+        title="Transactions"
+        description={selectedAccount ? 'Exactly as ' + accountTitle(selectedAccount) + ' reported them, in its own currency.' : 'Exactly as each bank reported them, in their own currency.'}
+        actions={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} /> : undefined}
+      />
+      <Pills s={search} set={setSearch} canMatch={canMatch} features={features} counts={counts.data} />
+      {desktop && <FilterBar s={search} set={setSearch} accounts={all} features={features} summary={summary} clear={clear} />}
+      {accounts.isError && (
+        <p role="alert" className="mb-3 text-small">
+          Could not load {accounts.data ? 'every one of the' : 'the'} accounts, so {accounts.data ? 'some' : ''} account names and freshness may be missing below.
+        </p>
+      )}
+      {accounts.data && (
+        <div className="mb-4 empty:hidden">
+          <FreshnessSummary accounts={accounts.data} scope={search.account} complete={!accounts.hasNextPage} />
+        </div>
+      )}
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0 space-y-3">
+          <QueryState query={list} label="transactions">
+            {(items) =>
+              items.length === 0 ? (
+                <Card className="p-2">
+                  <EmptyState id="no-transactions" level={2} title={n || pill !== 'all' ? 'No transactions fit these filters' : 'No transactions imported yet'}>
+                    {n || pill !== 'all' ? (
+                      'Clear a filter to see more. Nothing is hidden by Ledger beyond the filters above.'
+                    ) : (
+                      <>
+                        Transactions appear after a bank is connected and an import has run.{' '}
+                        <Link to="/connections" className="underline underline-offset-4">
+                          Go to bank connections
+                        </Link>
+                        .
+                      </>
+                    )}
+                  </EmptyState>
+                </Card>
+              ) : (
+                <>
+                  {desktop ? (
+                    <TxTable items={items} accounts={byId} selected={id} search={search} select={select} open={open} setOrder={(o) => setSearch({ ...search, order: o })} features={features} tbody={tbody} />
+                  ) : (
+                    <TxFeed items={items} accounts={byId} search={search} list={feed} />
+                  )}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <p role="status" className="text-small text-muted-foreground">
+                      {items.length} loaded{list.hasNextPage ? ', more available' : ', that is all of them'}
+                    </p>
+                    {list.hasNextPage && (
+                      <Button
+                        variant="outline"
+                        className="h-auto min-h-9 whitespace-normal"
+                        aria-disabled={list.isFetchingNextPage}
+                        onClick={() => {
+                          if (list.isFetchingNextPage) return
+                          focusFrom.current = items.length
+                          void list.fetchNextPage()
+                        }}
+                      >
+                        {list.isFetchingNextPage ? 'Loading…' : 'Load more'}
+                      </Button>
+                    )}
+                  </div>
+                  {list.isFetchNextPageError && (
+                    <p role="alert" className="text-small">
+                      Could not load more transactions. The ones above are unchanged; try again.
+                    </p>
+                  )}
+                </>
+              )
+            }
+          </QueryState>
+        </div>
+        {desktop && (
+          <aside
+            aria-label="Transaction details"
+            className="sticky top-4 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-card"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && id && !e.defaultPrevented) close()
+            }}
+          >
+            <Card className="p-5">
+              {id ? (
+                <TransactionPanel key={id} id={id} placeholder={list.data?.find((t) => t.id === id)} accounts={all} onClose={close} headingRef={panelHeading} />
+              ) : (
+                <div className="space-y-2 py-6 text-center" data-testid="panel-empty">
+                  <h2 className="text-heading font-semibold">No transaction selected</h2>
+                  <p className="text-small text-muted-foreground">Select a row, or move with ↑ and ↓ and press Enter, to see what the bank reported and your changes beside the list.</p>
+                </div>
               )}
-              {list.isFetchNextPageError && <p role="alert" className="text-sm">Could not load more transactions. The ones above are unchanged; try again.</p>}
-            </>
-          )
-        }
-      </QueryState>
-    </section>
+            </Card>
+          </aside>
+        )}
+      </div>
+    </>
   )
 }
