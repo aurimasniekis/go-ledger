@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -390,6 +390,15 @@ describe('Home', () => {
       }
     }
     expect(within(moneyIn).getByRole('table', { name: 'Money in by week, EUR' })).toHaveTextContent('16–18 Nov')
+    // GBP money in is zero in every week of both spans: no bars, the row already says so; its table stays. Money out has GBP bars.
+    expect(within(moneyIn).getByTestId('flow-in-weeks-GBP').querySelector('[data-chart]')).toBeNull()
+    expect(within(moneyIn).getByRole('table', { name: 'Money in by week, GBP' })).toBeInTheDocument()
+    expect(within(moneyOut).getByTestId('flow-out-weeks-GBP').querySelectorAll('[data-bar]')).toHaveLength(7)
+    // A sighted read-out of a week: the chart is one tab stop, focus shows the period's latest week with the server's amount.
+    const chart = within(moneyIn).getByRole('group', { name: 'Money in by week, EUR, bars' })
+    act(() => chart.focus())
+    expect(amountText(chart.querySelector('[data-readout]')!)).toBe(shown(cf.currencies[0]!.weekly[3]!.money_in))
+    expect(chart.querySelector('[data-readout]')).toHaveTextContent(/^16–18 Nov: /)
     expect(within(moneyIn).queryByTestId('flow-in-incomplete')).toBeNull()
     // Two currencies give two figures: GBP is its own row, never added to EUR.
     expect(amountText(within(moneyOut).getByTestId('flow-out-others'))).toContain(shown(cf.currencies[1]!.money_out))

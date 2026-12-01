@@ -476,6 +476,10 @@ export interface FlowWeek {
   to: string
   /** "2–8 Nov", "1 Nov": the week's days as the server cut them. */
   label: string
+  /** How many days the server's week covers (1 to 7): the first and last week of a span may be short. */
+  days: number
+  /** The days of its Monday-start week before its first day (0 Monday to 6 Sunday): where a short first week sits. */
+  offset: number
   amount: Money
 }
 
@@ -527,11 +531,20 @@ export interface FlowTileProps {
   notes: FlowNote[]
 }
 
+const isoDayUtc = (iso: string) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)))
+
+/** The calendar days of a week's dates, for the bar's width and place only: no amount is involved. */
+export function weekDays(span: DateSpan): { days: number; offset: number } {
+  const days = Math.round((isoDayUtc(span.to) - isoDayUtc(span.from)) / 86_400_000) + 1
+  return { days, offset: (new Date(isoDayUtc(span.from)).getUTCDay() + 6) % 7 }
+}
+
 /** A server week as one bar: its own dates and this direction's amount, the very Money object the server sent. */
 const week = (w: CashFlowWeek, kind: 'in' | 'out'): FlowWeek => ({
   from: w.from,
   to: w.to,
   label: spanLabel(w, true),
+  ...weekDays(w),
   amount: kind === 'in' ? w.money_in : w.money_out,
 })
 
