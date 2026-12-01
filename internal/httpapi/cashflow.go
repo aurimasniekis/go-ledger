@@ -67,6 +67,13 @@ type cashFlowCoverageJSON struct {
 	HistoryStartsAfterCompareStart int `json:"history_starts_after_compare_start"`
 }
 
+// cashFlowWeekJSON is one Monday-start week of a span, cut at the span's ends.
+type cashFlowWeekJSON struct {
+	From calendar.Date `json:"from"`
+	To   calendar.Date `json:"to"`
+	cashFlowFlowJSON
+}
+
 type cashFlowLineJSON struct {
 	Currency                 money.Currency       `json:"currency"`
 	MoneyIn                  money.Money          `json:"money_in"`
@@ -75,6 +82,8 @@ type cashFlowLineJSON struct {
 	PreviousMoneyIn          money.Money          `json:"previous_money_in"`
 	PreviousMoneyOut         money.Money          `json:"previous_money_out"`
 	PreviousTransactionCount int                  `json:"previous_transaction_count"`
+	Weekly                   []cashFlowWeekJSON   `json:"weekly"`
+	PreviousWeekly           []cashFlowWeekJSON   `json:"previous_weekly"`
 	OwnTransfersExcluded     cashFlowFlowJSON     `json:"own_transfers_excluded"`
 	PossibleOwnTransfers     cashFlowPossibleJSON `json:"possible_own_transfers"`
 	Excluded                 cashFlowExcludedJSON `json:"excluded"`
@@ -103,6 +112,14 @@ func toFlowJSON(f cashflow.Flow) cashFlowFlowJSON {
 	return cashFlowFlowJSON{Count: f.Count, MoneyIn: f.In, MoneyOut: f.Out}
 }
 
+func toWeeksJSON(ws []cashflow.Week) []cashFlowWeekJSON {
+	out := make([]cashFlowWeekJSON, len(ws))
+	for i, w := range ws {
+		out[i] = cashFlowWeekJSON{From: w.From, To: w.To, cashFlowFlowJSON: toFlowJSON(w.Flow)}
+	}
+	return out
+}
+
 func toCashFlowJSON(r cashflow.Result) cashFlowJSON {
 	out := cashFlowJSON{Month: r.Month, AsOf: r.AsOf, PartialMonth: r.Partial,
 		Period: cashFlowSpanJSON{From: r.Period.From, To: r.Period.To}, CompareTo: cashFlowSpanJSON{From: r.Compare.From, To: r.Compare.To},
@@ -110,6 +127,7 @@ func toCashFlowJSON(r cashflow.Result) cashFlowJSON {
 		Currencies:        make([]cashFlowLineJSON, len(r.Lines)), Notice: cashflow.Notice}
 	for i, l := range r.Lines {
 		lj := cashFlowLineJSON{Currency: l.Currency, MoneyIn: l.Counted.In, MoneyOut: l.Counted.Out, TransactionCount: l.Counted.Count,
+			Weekly: toWeeksJSON(l.Weeks), PreviousWeekly: toWeeksJSON(l.PreviousWeeks),
 			PreviousMoneyIn: l.Previous.In, PreviousMoneyOut: l.Previous.Out, PreviousTransactionCount: l.Previous.Count,
 			OwnTransfersExcluded: toFlowJSON(l.OwnTransfers),
 			PossibleOwnTransfers: cashFlowPossibleJSON{cashFlowFlowJSON: toFlowJSON(l.Possible), Pairs: make([]cashFlowPairJSON, len(l.Pairs))},

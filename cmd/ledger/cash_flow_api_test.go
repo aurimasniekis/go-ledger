@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking/bankingtest"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	moneypkg "github.com/aurimasniekis/go-ledger/internal/domain/money"
 )
 
 // TestCashFlowAPI drives GET /cash-flow and the transfer-mark routes (task
@@ -57,6 +59,14 @@ func TestCashFlowAPI(t *testing.T) {
 	if money(eur["money_in"]) != "0.00 EUR" || money(eur["money_out"]) != "0.00 EUR" || eur["transaction_count"] != float64(0) ||
 		money(eur["previous_money_in"]) != "2500.00 EUR" || money(eur["previous_money_out"]) != "843.16 EUR" || eur["previous_transaction_count"] != float64(6) {
 		t.Errorf("EUR November so far: %v", eur)
+	}
+	// The weekly series carries the same figures: Monday-start weeks tile
+	// both spans (November 1 is a Sunday, October 1 a Thursday).
+	if wk := asList(t, eur["weekly"]); len(wk) != 4 || asMap(t, wk[0])["from"] != "2026-11-01" || asMap(t, wk[3])["to"] != "2026-11-21" {
+		t.Errorf("EUR weekly: %v", eur["weekly"])
+	}
+	if wk := asList(t, eur["previous_weekly"]); len(wk) != 4 || asMap(t, wk[0])["from"] != "2026-10-01" || asMap(t, wk[3])["to"] != "2026-10-21" {
+		t.Errorf("EUR previous_weekly: %v", eur["previous_weekly"])
 	}
 	// Last imported on November 1: stale by the 21st, and the counterparty
 	// identifiers are never there.
@@ -210,6 +220,115 @@ func TestCashFlowAPI(t *testing.T) {
 		for _, leak := range []string{bankingtest.SyntheticIBANEUR, bankingtest.SyntheticIBANGBP, "RENT", "Example Landlord"} {
 			if strings.Contains(rec.Body.String(), leak) {
 				t.Errorf("the cash flow carries %q", leak)
+			}
+		}
+	}
+}
+
+// TestCashFlowWeeksFollowTheReportingZone pins the weekly series (ADR-0094)
+// at the edge of a month and a zone: the same instant is October 31 in UTC
+// and November 1 (a Sunday) in Pacific/Kiritimati, so the current month, its
+// span and its weeks follow the reporting zone. In every case the weeks tile
+// period and compare_to, and per currency they add up exactly to the totals.
+func TestCashFlowWeeksFollowTheReportingZone(t *testing.T) {
+	instant := time.Date(2026, 10, 31, 10, 30, 0, 0, time.UTC)
+	for _, c := range []struct {
+		zone, month, from, to, compareFrom, compareTo string
+		weeks                                         int
+	}{
+		{"UTC", "2026-10", "2026-10-01", "2026-10-31", "2026-09-01", "2026-09-30", 5},
+		{"Pacific/Kiritimati", "2026-11", "2026-11-01", "2026-11-01", "2026-10-01", "2026-10-01", 1},
+	} {
+		t.Run(c.zone, func(t *testing.T) {
+			f := newAPIFixtureIn(t, calendar.MustLoadZone(c.zone))
+			f.now = instant
+			importFakeBank(t, f)
+			admin := bankCall{t: t, f: f, hdr: f.signIn(t, "alice")}
+			code, cf, _ := admin.do("GET", "/api/v1/cash-flow", "")
+			if code != 200 || cf["month"] != c.month {
+				t.Fatalf("current month: %d %v", code, cf)
+			}
+			p, cmp := asMap(t, cf["period"]), asMap(t, cf["compare_to"])
+			if p["from"] != c.from || p["to"] != c.to || cmp["from"] != c.compareFrom || cmp["to"] != c.compareTo {
+				t.Errorf("spans: %v %v", p, cmp)
+			}
+			for _, l := range asList(t, cf["currencies"]) {
+				if wk := asList(t, asMap(t, l)["weekly"]); len(wk) != c.weeks {
+					t.Errorf("%v weekly: %d weeks, want %d: %v", asMap(t, l)["currency"], len(wk), c.weeks, wk)
+				}
+			}
+			checkCashFlowWeeks(t, cf)
+			// A completed month in the same zone: October, compared with September.
+			code, cf, _ = admin.do("GET", "/api/v1/cash-flow?month=2026-10", "")
+			if code != 200 {
+				t.Fatalf("October: %d %v", code, cf)
+			}
+			checkCashFlowWeeks(t, cf)
+			for _, l := range asList(t, cf["currencies"]) {
+				lm := asMap(t, l)
+				if lm["currency"] == "EUR" && (asMap(t, lm["money_in"])["amount"] != "2500.00" || asMap(t, lm["money_out"])["amount"] != "843.16") {
+					t.Errorf("EUR October: %v", lm)
+				}
+			}
+		})
+	}
+}
+
+// checkCashFlowWeeks asserts that, per currency, the weekly series tile the
+// spans from Monday and add up exactly (decimal, never float) to the totals.
+func checkCashFlowWeeks(t *testing.T, cf map[string]any) {
+	t.Helper()
+	for _, s := range []struct{ series, span, in, out, count string }{
+		{"weekly", "period", "money_in", "money_out", "transaction_count"},
+		{"previous_weekly", "compare_to", "previous_money_in", "previous_money_out", "previous_transaction_count"},
+	} {
+		span := asMap(t, cf[s.span])
+		for _, l := range asList(t, cf["currencies"]) {
+			lm := asMap(t, l)
+			cur := lm["currency"].(string)
+			in, out, count := moneypkg.NewDecimal(0, 0), moneypkg.NewDecimal(0, 0), 0.0
+			next := span["from"]
+			weeks := asList(t, lm[s.series])
+			for i, w := range weeks {
+				wm := asMap(t, w)
+				if wm["from"] != next {
+					t.Errorf("%s %s week %d starts %v, want %v", cur, s.series, i, wm["from"], next)
+				}
+				to, err := calendar.ParseDate(wm["to"].(string))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if i < len(weeks)-1 && to.Weekday() != time.Sunday {
+					t.Errorf("%s %s week %d ends on %v, not a Sunday", cur, s.series, i, to.Weekday())
+				}
+				nd, err := to.AddDays(1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				next = nd.String()
+				for _, side := range []struct {
+					key string
+					sum *moneypkg.Decimal
+				}{{"money_in", &in}, {"money_out", &out}} {
+					m := asMap(t, wm[side.key])
+					if m["currency"] != cur {
+						t.Errorf("%s %s week %d %s currency %v", cur, s.series, i, side.key, m["currency"])
+					}
+					*side.sum = side.sum.Add(moneypkg.MustParseDecimal(m["amount"].(string)))
+				}
+				count += wm["count"].(float64)
+			}
+			if len(weeks) == 0 || asMap(t, weeks[len(weeks)-1])["to"] != span["to"] {
+				t.Errorf("%s %s does not end at %v: %v", cur, s.series, span["to"], weeks)
+			}
+			if want := moneypkg.MustParseDecimal(asMap(t, lm[s.in])["amount"].(string)); !in.Equal(want) {
+				t.Errorf("%s %s money in: weeks %s, total %s", cur, s.series, in, want)
+			}
+			if want := moneypkg.MustParseDecimal(asMap(t, lm[s.out])["amount"].(string)); !out.Equal(want) {
+				t.Errorf("%s %s money out: weeks %s, total %s", cur, s.series, out, want)
+			}
+			if count != lm[s.count].(float64) {
+				t.Errorf("%s %s count: weeks %v, total %v", cur, s.series, count, lm[s.count])
 			}
 		}
 	}
