@@ -132,6 +132,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
   const [busy, setBusy] = useState(false)
   return (
     <T.Root
+      data-toast=""
       open={item.open}
       onOpenChange={onOpenChange}
       duration={item.retry || item.failed ? STICKY : (item.duration ?? (item.undo ? 8000 : 5000))}

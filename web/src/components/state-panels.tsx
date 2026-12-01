@@ -106,7 +106,7 @@ export function FailedState({
         {api?.requestId ? (
           <>
             {' '}
-            Reference <code>{api.requestId}</code>.
+            Reference <code className="break-all">{api.requestId}</code>.
           </>
         ) : null}
       </p>

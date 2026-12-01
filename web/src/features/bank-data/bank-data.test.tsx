@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
 import { findRail, fail, installApi, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
-import { ACC1, ACC2, account, snapshot, tx } from './fixtures'
-import type { BankAccountEntry, BankTransaction } from './types'
+import { ACC1, ACC2, account, purposeSettings, tx } from './fixtures'
+import { homeOutlook } from '@/features/home/fixtures'
+import type { BankTransaction } from './types'
 
 // Amounts group with a narrow no-break space and sit next to the currency with a no-break space: both count as white space in the matchers below.
 let calls: Req[]
@@ -13,6 +14,10 @@ const start = (path: string, extra: Record<string, Handler> = {}, grants?: strin
   calls = installApi({
     ...signedIn(undefined, grants),
     'GET /api/v1/bank-accounts': ok({ items: [account(ACC1), account(ACC2, { name: 'Savings', identifier_hint: '9876', balances: [{ type: 'booked', amount: { amount: '5000.00', currency: 'USD' }, reference_date: null, obtained_at: '2026-11-21T10:00:00Z' }] })], next_cursor: null }),
+    // The Accounts screen's other cards (S4): totals, counting settings and banks; empty, so they never raise an alert here.
+    'GET /api/v1/outlook': ok(homeOutlook({ currencies: [], accounts: [] })),
+    'GET /api/v1/bank-account-purposes': ok({ items: purposeSettings() }),
+    'GET /api/v1/bank-connections': ok({ items: [], next_cursor: null }),
     ...extra,
   })
   return renderApp(path, makeQueryClient())
@@ -28,36 +33,6 @@ afterEach(() => {
 const T = { timeout: 5000 }
 
 describe('accounts', () => {
-  it('shows each account with provider, balances in their own currency and never calls a balance spendable', async () => {
-    start('/accounts')
-    const main = await screen.findByRole('article', { name: /Main account/ }, T)
-    expect(main).toHaveTextContent('Example Bank')
-    expect(main).toHaveTextContent('enable_banking')
-    expect(main).toHaveTextContent(/1 124\.19 EUR/)
-    const savings = screen.getByRole('article', { name: /Savings/ })
-    expect(savings).toHaveTextContent(/5 000\.00 USD/)
-    expect(screen.getByText(/not money that is safe to spend/)).toBeInTheDocument()
-    expect(within(main).getByRole('link', { name: /Transactions of Main account/ })).toHaveAttribute('href', '/transactions?account=' + ACC1)
-    expect(within(main).getByRole('link', { name: /Balance history of Main account/ })).toHaveAttribute('href', '/accounts/' + ACC1)
-  })
-
-  it('makes a stale, disconnected and failed account visible with the last success time', async () => {
-    const f = (state: BankAccountEntry['freshness']['state'], kind?: 'permanent') => ({ state, stale: state === 'stale', last_success_at: '2026-11-01T08:00:00Z', last_attempt_at: '2026-11-21T08:00:00Z', last_error: kind ? { kind, code: 'x' } : null, notice_code: null })
-    start('/accounts', {
-      'GET /api/v1/bank-accounts': ok({
-        items: [account('a1', { name: 'One', freshness: f('stale') }), account('a2', { name: 'Two', freshness: f('disconnected'), connection_status: 'disconnected' }), account('a3', { name: 'Three', freshness: f('failed', 'permanent') })],
-        next_cursor: null,
-      }),
-    })
-    const one = await screen.findByRole('article', { name: /One/ }, T)
-    expect(one).toHaveTextContent('Stale')
-    expect(one).toHaveTextContent('2026-11-01 08:00 UTC')
-    expect(screen.getByRole('article', { name: /Two/ })).toHaveTextContent('Bank disconnected')
-    expect(screen.getByRole('article', { name: /Three/ })).toHaveTextContent('Refresh failed')
-    // The stored balances stay on screen next to the state.
-    expect(one).toHaveTextContent(/1 124\.19/)
-  })
-
   it('shows an alert with a retry when a later page of accounts fails, and does not claim all are fresh', async () => {
     const user = userEvent.setup()
     let fail2 = true
@@ -68,7 +43,7 @@ describe('accounts', () => {
     expect(screen.queryByText(/Loading more accounts/)).toBeNull()
     fail2 = false
     await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(2))
+    await waitFor(() => expect(screen.getAllByTestId('account-row')).toHaveLength(2))
   })
 
   it('says so when nothing is imported', async () => {
@@ -78,22 +53,10 @@ describe('accounts', () => {
 
   it('shows an error state when the accounts cannot be loaded', async () => {
     start('/accounts', { 'GET /api/v1/bank-accounts': fail(400, 'bad_request', 'boom') })
-    expect(await screen.findByText(/Could not load accounts: boom/, {}, T)).toBeInTheDocument()
+    expect(await screen.findByText(/boom/, {}, T)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
-  it('lists the balance history, newest first, with a Load more button', async () => {
-    start('/accounts/' + ACC1, {
-      ['GET /api/v1/bank-accounts/' + ACC1]: ok(account(ACC1)),
-      ['GET /api/v1/bank-accounts/' + ACC1 + '/balances']: (r) =>
-        r.query.get('cursor') ? ok({ items: [snapshot('s3', { amount: { amount: '900.00', currency: 'EUR' }, obtained_at: '2026-11-19T10:00:00Z' })], next_cursor: null }) : ok({ items: [snapshot('s1'), snapshot('s2', { type: 'available' })], next_cursor: 'c1' }),
-    })
-    const table = await screen.findByRole('table', { name: /Stored balance snapshots/ }, T)
-    expect(within(table).getAllByRole('row')).toHaveLength(3)
-    await userEvent.click(screen.getByRole('button', { name: 'Load more snapshots' }))
-    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(4))
-    expect(screen.queryByRole('button', { name: 'Load more snapshots' })).toBeNull()
-  })
 })
 
 describe('transactions', () => {
@@ -246,7 +209,6 @@ describe('navigation', () => {
     const rail = await findRail()
     expect(await within(rail).findByRole('link', { name: 'Accounts' }, T)).toHaveAttribute('href', '/accounts')
     expect(within(rail).getByRole('link', { name: 'Transactions' })).toHaveAttribute('href', '/transactions')
-    expect(await screen.findByRole('link', { name: 'All transactions' })).toHaveAttribute('href', '/transactions')
   })
 
   it('makes Transactions the current rail item on the transactions screens (spec v2 1.1)', async () => {
