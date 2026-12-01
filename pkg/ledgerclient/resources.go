@@ -257,6 +257,16 @@ func (c *Client) GetOutlook(ctx context.Context, o OutlookOptions) (*Outlook, er
 	return &out, nil
 }
 
+// GetPaymentMatchCounts returns the exact payment match counts per review
+// segment.
+func (c *Client) GetPaymentMatchCounts(ctx context.Context) (*PaymentMatchCounts, error) {
+	var out PaymentMatchCounts
+	if err := c.do(ctx, request{op: opMatchCounts}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetAttention returns the counts of what needs attention. A member the token
 // holds no grant for is nil, which is not zero. The counts say what to look at,
 // not that money is safe to spend.

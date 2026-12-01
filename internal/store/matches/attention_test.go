@@ -159,10 +159,11 @@ func TestAttentionCounts(t *testing.T) {
 	needs, _ := f.reviewScenario()
 	at := attention.New(f.db)
 
-	suggested, review, err := at.Matches(f.ctx)
+	c, err := at.Matches(f.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
+	suggested, review := c.Suggested, c.NeedsReview
 	listed, err := f.ms.List(f.ctx, matches.ListFilter{States: []matches.State{matches.StateSuggested}})
 	if err != nil {
 		t.Fatal(err)
@@ -244,5 +245,78 @@ func TestAttentionCounts(t *testing.T) {
 	got, err := at.OpenAlerts(f.ctx)
 	if err != nil || len(got) != 2 || got["unmatched_overdue"] != 1 || got["consent_expiring"] != 1 {
 		t.Errorf("open alerts: %v %v", got, err)
+	}
+}
+
+// TestMatchCounts checks GET /payment-matches/counts' store query against the
+// Go methods over every state: to_review is the union of suggested and needs
+// review with each match once (a suggested match on a lost transaction is in
+// both), confirmed every confirmed match, closed rejected plus reversed. The
+// attention counts read the same query.
+func TestMatchCounts(t *testing.T) {
+	f := newFixture(t)
+	if c, err := f.ms.Counts(f.ctx); err != nil || c != (matches.Counts{}) {
+		t.Fatalf("empty: %+v %v", c, err)
+	}
+	f.reviewScenario()
+	// Reverse a healthy confirmed match, so closed holds both final states.
+	listed, err := f.ms.List(f.ctx, matches.ListFilter{States: []matches.State{matches.StateConfirmed}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var healthy *matches.Match
+	for i := range listed {
+		if !listed[i].NeedsReview() {
+			healthy = &listed[i]
+			break
+		}
+	}
+	if healthy == nil {
+		t.Fatal("scenario has no healthy confirmed match")
+	}
+	if _, err := f.ms.Reverse(f.ctx, alice, healthy.ID, healthy.Version, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := f.ms.List(f.ctx, matches.ListFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want matches.Counts
+	both := 0
+	for _, m := range all {
+		review := m.NeedsReview()
+		switch m.State {
+		case matches.StateSuggested:
+			want.Suggested++
+		case matches.StateConfirmed:
+			want.Confirmed++
+		case matches.StateRejected, matches.StateReversed:
+			want.Closed++
+		}
+		if review {
+			want.NeedsReview++
+		}
+		if m.State == matches.StateSuggested || review {
+			want.ToReview++
+		}
+		if m.State == matches.StateSuggested && review {
+			both++
+		}
+	}
+	// The scenario: 4 suggested (2 on lost transactions), 2 confirmed (both
+	// on lost transactions), 2 rejected and 1 reversed.
+	if want != (matches.Counts{Suggested: 4, NeedsReview: 4, ToReview: 6, Confirmed: 2, Closed: 3}) || both != 2 {
+		t.Fatalf("scenario changed: %+v, %d suggested and needing review", want, both)
+	}
+	got, err := f.ms.Counts(f.ctx)
+	if err != nil || got != want {
+		t.Errorf("Counts = %+v %v, want %+v", got, err, want)
+	}
+	if got.ToReview != got.Suggested+got.NeedsReview-both {
+		t.Errorf("to_review %d counts a suggested match needing review twice", got.ToReview)
+	}
+	if at, err := attention.New(f.db).Matches(f.ctx); err != nil || at != want {
+		t.Errorf("attention matches = %+v %v, want %+v", at, err, want)
 	}
 }

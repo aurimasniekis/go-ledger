@@ -574,6 +574,21 @@ func AuditEvent(a Action, actor audit.Actor, m Match, from State, at time.Time) 
 	return audit.Event{Action: auditActions[a], Actor: actor, TargetType: TargetType, TargetID: m.ID, At: at, Details: d}
 }
 
+// Counts are the exact numbers of payment matches per review segment
+// (decision C-UI-S6-1). Suggested and NeedsReview overlap: a suggested match
+// whose bank transaction can no longer back it is in both. ToReview is their
+// union, each match once: every suggested match, plus every confirmed match
+// that needs review. Confirmed counts every confirmed match, so a confirmed
+// match that needs review is in ToReview and in Confirmed. Closed counts the
+// rejected and reversed matches.
+type Counts struct {
+	Suggested   int
+	NeedsReview int
+	ToReview    int
+	Confirmed   int
+	Closed      int
+}
+
 // ListFilter selects matches. Empty fields select everything; After is the
 // last ID of the previous page; Limit rows are returned at most.
 type ListFilter struct {
@@ -621,6 +636,8 @@ type Change struct {
 type Store interface {
 	// List returns matches by ID (creation order).
 	List(ctx context.Context, f ListFilter) ([]Match, error)
+	// Counts returns the exact match counts per review segment.
+	Counts(ctx context.Context) (Counts, error)
 	// Get returns a match or resource.ErrNotFound.
 	Get(ctx context.Context, id string) (Match, error)
 	// Create stores a new match: a user's confirmed match, or a suggestion

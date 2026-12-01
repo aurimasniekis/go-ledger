@@ -405,6 +405,17 @@ func decodeMatchBody(doc map[string]json.RawMessage, allowed, required []string)
 	return b, errs
 }
 
+// paymentMatchCountsJSON is GET /payment-matches/counts (decision
+// C-UI-S6-1): to_review counts every suggested match and every confirmed match
+// that needs review, each once; confirmed counts every confirmed match (one
+// that needs review is in to_review too); closed counts the rejected and
+// reversed matches.
+type paymentMatchCountsJSON struct {
+	ToReview  int `json:"to_review"`
+	Confirmed int `json:"confirmed"`
+	Closed    int `json:"closed"`
+}
+
 // registerMatches registers the payment match routes (task X1, ADR-0035).
 // Matches are decisions about commitment occurrences, like manual payments
 // (ADR-0031 point 9), so they need the commitments grants.
@@ -473,6 +484,21 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 			out[i] = toPaymentMatchJSON(m, bankText(r))
 		}
 		WriteJSON(w, http.StatusOK, NewPage(out, q, func(m paymentMatchJSON) string { return matchCursorKey(f.Order, m) }))
+	}))
+
+	// GET /payment-matches/counts: the exact counts of the review segments
+	// (decision C-UI-S6-1), gated like the list.
+	s.HandleAPI("GET "+PaymentMatchesPath+"/counts", Requires(grantCommitmentsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Query()) > 0 {
+			WriteError(w, r, Validation("query", "payment match counts take no parameters"))
+			return
+		}
+		c, err := st.Counts(r.Context())
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, paymentMatchCountsJSON{ToReview: c.ToReview, Confirmed: c.Confirmed, Closed: c.Closed})
 	}))
 
 	s.HandleAPI("POST "+PaymentMatchesPath, Requires(grantCommitmentsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

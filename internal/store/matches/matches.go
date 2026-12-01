@@ -320,6 +320,33 @@ func (s *Store) Get(ctx context.Context, id string) (matches.Match, error) {
 const NeedsReviewSQL = "(m.state IN ('suggested', 'confirmed') AND t.id IS NOT NULL AND" +
 	" (t.no_longer_reported_at IS NOT NULL OR t.superseded_by IS NOT NULL OR t.booking_status NOT IN ('booked', 'pending')))"
 
+// CountsTx reads the exact match counts in one query (decision C-UI-S6-1).
+// The review membership is [NeedsReviewSQL], so a match counts once in
+// to_review even when it is suggested and needs review.
+func CountsTx(ctx context.Context, tx *sql.Tx) (matches.Counts, error) {
+	var c matches.Counts
+	err := tx.QueryRowContext(ctx, "SELECT"+
+		" coalesce(sum(m.state = 'suggested'), 0),"+
+		" coalesce(sum("+NeedsReviewSQL+"), 0),"+
+		" coalesce(sum(m.state = 'suggested' OR "+NeedsReviewSQL+"), 0),"+
+		" coalesce(sum(m.state = 'confirmed'), 0),"+
+		" coalesce(sum(m.state IN ('rejected', 'reversed')), 0)"+
+		" FROM payment_matches m LEFT JOIN bank_transactions t ON t.id = m.transaction_id").
+		Scan(&c.Suggested, &c.NeedsReview, &c.ToReview, &c.Confirmed, &c.Closed)
+	return c, err
+}
+
+// Counts returns the exact match counts per review segment.
+func (s *Store) Counts(ctx context.Context) (matches.Counts, error) {
+	var c matches.Counts
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		c, err = CountsTx(ctx, tx)
+		return err
+	})
+	return c, err
+}
+
 func inList[T ~string](col string, vals []T, where *[]string, args *[]any) {
 	if len(vals) == 0 {
 		return

@@ -433,7 +433,7 @@ The monthly view: every occurrence of the month with its payment state, its comm
 
 ### `get_attention`
 
-Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested) and open matches whose bank transaction can no longer back them (matches.needs_review), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.
+Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested), open matches whose bank transaction can no longer back them (matches.needs_review) and their union with each match once (matches.to_review; the two overlap, so do not add them), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.
 
 - Kind: read
 - Operation: `GET /api/v1/attention`
@@ -1140,6 +1140,26 @@ List links between bank transactions and commitment occurrences, one page at a t
       "type": "array"
     }
   },
+  "type": "object"
+}
+```
+
+</details>
+
+### `get_payment_match_counts`
+
+Exact counts of payment matches: to_review is every suggested match plus every confirmed match whose bank transaction can no longer back it, each match counted once; confirmed is every confirmed match (one that needs review is also in to_review); closed is the rejected and reversed matches. Use it instead of counting pages of list_payment_matches. The counts say what to look at; they are not amounts and never a statement of money that is safe to spend.
+
+- Kind: read
+- Operation: `GET /api/v1/payment-matches/counts`
+- Grant: `commitments:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
   "type": "object"
 }
 ```
