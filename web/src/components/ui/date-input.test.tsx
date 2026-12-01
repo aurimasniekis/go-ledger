@@ -15,14 +15,25 @@ describe('parseDateEntry', () => {
 })
 
 describe('DateInput', () => {
-  function Harness({ onChange, onEntry }: { onChange: (v: string) => void; onEntry: (ok: boolean) => void }) {
-    const [v, setV] = useState('2026-11-01')
+  // Clear empties the value and bumps resetKey, as the Filters Clear does: an empty field may already be empty.
+  function Harness({
+    onChange,
+    onEntry,
+    initial = '2026-11-01',
+  }: {
+    onChange: (v: string) => void
+    onEntry: (ok: boolean) => void
+    initial?: string
+  }) {
+    const [v, setV] = useState(initial)
+    const [clears, setClears] = useState(0)
     return (
       <>
         <label htmlFor="d">From date</label>
         <DateInput
           id="d"
           value={v}
+          resetKey={clears}
           pickerLabel="Choose the from date"
           onEntry={onEntry}
           onChange={(n) => {
@@ -30,7 +41,13 @@ describe('DateInput', () => {
             setV(n)
           }}
         />
-        <button type="button" onClick={() => setV('')}>
+        <button
+          type="button"
+          onClick={() => {
+            setV('')
+            setClears((c) => c + 1)
+          }}
+        >
           Clear
         </button>
       </>
@@ -58,5 +75,33 @@ describe('DateInput', () => {
     expect(input).toHaveValue('2026-11-17')
     await user.click(screen.getByRole('button', { name: 'Clear' }))
     expect(input).toHaveValue('')
+  })
+
+  it('reports usable again when Clear replaces an applied date that was half-typed over', async () => {
+    const user = userEvent.setup()
+    const onEntry = vi.fn()
+    render(<Harness onChange={vi.fn()} onEntry={onEntry} />)
+    const input = screen.getByRole('textbox', { name: 'From date' })
+    await user.type(input, '{backspace}')
+    expect(input).toHaveValue('2026-11-0')
+    expect(onEntry).toHaveBeenLastCalledWith(false)
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(input).toHaveValue('')
+    expect(onEntry).toHaveBeenLastCalledWith(true)
+  })
+
+  it('drops half-typed text from an empty field on Clear and reports it usable', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const onEntry = vi.fn()
+    render(<Harness onChange={onChange} onEntry={onEntry} initial="" />)
+    const input = screen.getByRole('textbox', { name: 'From date' })
+    await user.type(input, '2026-1')
+    expect(input).toHaveValue('2026-1')
+    expect(onEntry).toHaveBeenLastCalledWith(false)
+    await user.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(input).toHaveValue('')
+    expect(onEntry).toHaveBeenLastCalledWith(true)
+    expect(onChange).not.toHaveBeenCalled()
   })
 })

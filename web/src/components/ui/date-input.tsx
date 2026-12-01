@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentProps } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import { CalendarDays } from 'lucide-react'
 import { isIsoDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -15,10 +15,12 @@ export function parseDateEntry(text: string): string | null {
  * A calendar date as the rest of Ledger writes it, YYYY-MM-DD, whatever the browser's locale (a native date input shows
  * mm/dd/yyyy in en-US beside ISO dates everywhere else). Typed text is kept until it is a whole, real date; only then,
  * or when it is emptied, does `onChange` get it. The calendar button opens the browser's own date picker, so choosing a
- * date by pointer or touch still works. `onEntry` says whether the text is usable (empty or a real date) on each change.
+ * date by pointer or touch still works. `onEntry` says whether the text is usable (empty or a real date) on each change,
+ * and that a value replaced from outside (a Clear, a back step) is usable.
  */
 export function DateInput({
   value,
+  resetKey,
   onChange,
   onEntry,
   pickerLabel,
@@ -26,6 +28,8 @@ export function DateInput({
   ...props
 }: Omit<ComponentProps<'input'>, 'value' | 'onChange' | 'type'> & {
   value: string
+  /** Changing it discards what is typed and shows the value again, also when the value itself stays the same (a Clear of an empty field). */
+  resetKey?: number | string
   onChange: (iso: string) => void
   onEntry?: (usable: boolean) => void
   /** The calendar button's accessible name ("Choose the From date"). */
@@ -33,11 +37,20 @@ export function DateInput({
 }) {
   const [text, setText] = useState(value)
   // The value is the truth: a Clear or a back step replaces what is typed.
-  const [seen, setSeen] = useState(value)
-  if (seen !== value) {
-    setSeen(value)
+  const [seen, setSeen] = useState({ value, resetKey })
+  if (seen.value !== value || seen.resetKey !== resetKey) {
+    setSeen({ value, resetKey })
     setText(value)
   }
+  // A value replaced from outside is a usable one, so an error left by a half-typed edit goes away with it. Typed dates
+  // reach here too, and they are usable as well. onEntry is read through a ref so a new callback identity does not re-fire.
+  const entered = useRef(onEntry)
+  useEffect(() => {
+    entered.current = onEntry
+  })
+  useEffect(() => {
+    entered.current?.(true)
+  }, [value, resetKey])
   const picker = useRef<HTMLInputElement>(null)
   const enter = (next: string) => {
     setText(next)

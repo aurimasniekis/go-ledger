@@ -133,7 +133,7 @@ function datesText(s: TxSearch): string {
 }
 
 /** From and To as YYYY-MM-DD (as every date in Ledger): whole, real dates only; a half-typed date is not applied and says so. */
-function DateFields({ s, set, inline }: { s: TxSearch; set: (n: TxSearch) => void; inline?: boolean }) {
+function DateFields({ s, set, inline, resetKey }: { s: TxSearch; set: (n: TxSearch) => void; inline?: boolean; resetKey: number }) {
   const [unusable, setUnusable] = useState<{ from?: boolean; to?: boolean }>({})
   const order = s.from && s.to && s.from > s.to ? 'The start date is after the end date, so nothing can match.' : undefined
   const field = (key: 'from' | 'to', label: string) => (
@@ -147,6 +147,7 @@ function DateFields({ s, set, inline }: { s: TxSearch; set: (n: TxSearch) => voi
         <DateInput
           {...p}
           value={s[key] ?? ''}
+          resetKey={resetKey}
           pickerLabel={'Choose the ' + label.toLowerCase()}
           onEntry={(usable) => setUnusable((u) => (!!u[key] === !usable ? u : { ...u, [key]: !usable }))}
           onChange={(v) => set({ ...s, [key]: v || undefined })}
@@ -200,7 +201,7 @@ function SearchBox({ s, set, className }: { s: TxSearch; set: (n: TxSearch) => v
 }
 
 /** The desktop filter bar (spec v2 6.3): Account, Dates, [Category], Direction, Reporting, [search], Clear. The count sits on the pills' row, so Clear never moves it. */
-function FilterBar({ s, set, accounts, features, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null }) {
+function FilterBar({ s, set, accounts, features, clear, clears }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null; clears: number }) {
   return (
     <div role="group" aria-label="Filter transactions" className="mb-4 flex flex-wrap items-center gap-2">
       <Select aria-label="Account" className={PILLISH + ' max-w-56'} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
@@ -217,7 +218,7 @@ function FilterBar({ s, set, accounts, features, clear }: { s: TxSearch; set: (n
           <Popover.Content aria-label="Dates" align="start" sideOffset={6} collisionPadding={12} className="z-50 w-[22rem] max-w-[calc(100vw-24px)] space-y-3 rounded-xl border border-border bg-surface-raised p-4 shadow-card">
             <p className="text-small font-semibold">Dates</p>
             <p className="text-label text-muted-foreground">The date that places a transaction: booking date, else value date, else transaction date.</p>
-            <DateFields s={s} set={set} inline />
+            <DateFields s={s} set={set} inline resetKey={clears} />
             {(s.from || s.to) && (
               <Button size="sm" variant="ghost" onClick={() => set({ ...s, from: undefined, to: undefined })}>
                 Any dates
@@ -248,7 +249,7 @@ function FilterBar({ s, set, accounts, features, clear }: { s: TxSearch; set: (n
 }
 
 /** The phone's Filters button and bottom sheet with the same filters as fields. */
-function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null }) {
+function PhoneFilters({ s, set, accounts, features, clear, clears }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null; clears: number }) {
   const [open, setOpen] = useState(false)
   const n = refinements(s, features)
   const catId = useId()
@@ -268,7 +269,7 @@ function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set:
               </Select>
             )}
           </Field>
-          <DateFields s={s} set={set} />
+          <DateFields s={s} set={set} resetKey={clears} />
           {features.category && (
             <div className="space-y-1">
               <label htmlFor={catId} className="text-sm font-medium">
@@ -656,6 +657,8 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
   const panelHeading = useRef<HTMLHeadingElement>(null)
   const aside = useRef<HTMLElement>(null)
   useToastBeside(aside, desktop)
+  // Counts Clear presses, so a date field whose value is already empty still drops what was typed in it.
+  const [clears, setClears] = useState(0)
   const setSearch = (n: TxSearch) => void navigate({ to: id ? '/transactions/$id' : '/transactions', params: id ? { id } : {}, search: n, replace: true })
   const select = (to: string) => void navigate({ to: '/transactions/$id', params: { id: to }, search, replace: true })
   const open = (to: string) => {
@@ -691,7 +694,10 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
   // counts in "Filters (n)" nor brings up Clear.
   const n = refinements(search, features)
   const pill = activePill(canMatch ? search : { ...search, match: undefined })
-  const clear = n > 0 || pill !== 'all' || search.order ? () => setSearch({}) : null
+  const clear = n > 0 || pill !== 'all' || search.order ? () => {
+    setClears((c) => c + 1)
+    setSearch({})
+  } : null
   const total = counts.data?.total
   const summary = list.data ? (total !== undefined ? list.data.length + ' of ' + total : list.data.length + ' loaded') + ' · ' + orderWords(search) : ''
   const selectedAccount = search.account ? byId.get(search.account) : undefined
@@ -707,7 +713,7 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
         set={setSearch}
         canMatch={canMatch}
         counts={counts.data}
-        lead={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} /> : undefined}
+        lead={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} clears={clears} /> : undefined}
         trail={
           desktop ? (
             <p className="ml-auto self-center text-small whitespace-nowrap text-muted-foreground" data-testid="tx-summary">
@@ -716,7 +722,7 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
           ) : undefined
         }
       />
-      {desktop && <FilterBar s={search} set={setSearch} accounts={all} features={features} clear={clear} />}
+      {desktop && <FilterBar s={search} set={setSearch} accounts={all} features={features} clear={clear} clears={clears} />}
       {accounts.isError && (
         <p role="alert" className="mb-3 text-small">
           Could not load {accounts.data ? 'every one of the' : 'the'} accounts, so {accounts.data ? 'some' : ''} account names and freshness may be missing below.

@@ -336,6 +336,7 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
         {suggested && (
           <span className="text-muted-foreground">
             {full.data && (reason.lines.length > 0 || reason.verbatim) ? ' ' : ' · '}
+            {/* The server's hint is an English sentence; this rewrite matches its exact wording, and any other wording is shown as it is. */}
             {reason.hint ? reason.hint.replace(/^The description looks (\d+)% similar\. That is a hint, not proof\.$/, 'Description $1% similar: a hint, never proof.') : 'A similar description or amount is a hint, never proof.'}
           </span>
         )}
