@@ -31,6 +31,50 @@ export function ProvenanceMarker({ kind }: { kind: Provenance }) {
 }
 
 /**
+ * The provenance chip of a Monthly view row (spec v2 6.4): a bank fact is a neutral chip with the Landmark ("Bank
+ * match"); what you did is the dashed violet correction chip, a Hand for a payment you recorded ("Recorded by you") or a
+ * pen for a status you set ("Set by you"). A row settled by both shows both. `compact` keeps only the icon visible below
+ * sm (the words stay for screen readers and in the title), so a phone row stays one line.
+ */
+export function ProvenanceChips({ kind, compact = false }: { kind: Provenance; compact?: boolean }) {
+  const words = compact ? 'max-sm:sr-only' : undefined
+  const bank = (
+    <span
+      key="bank"
+      data-provenance="bank"
+      title={MARKERS.bank.hint}
+      className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-border px-1.5 text-label font-medium whitespace-nowrap text-muted-foreground"
+    >
+      <Landmark aria-hidden className="size-3" />
+      <span className={words}>Bank match</span>
+    </span>
+  )
+  const mine = (set: boolean) => (
+    <span
+      key={set ? 'override' : 'manual'}
+      data-provenance={set ? 'override' : 'manual'}
+      title={set ? MARKERS.override.hint : MARKERS.manual.hint}
+      className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-dashed border-manual px-1.5 text-label font-medium whitespace-nowrap text-manual"
+    >
+      {set ? <PenLine aria-hidden className="size-3" /> : <Hand aria-hidden className="size-3" />}
+      <span className={words}>{set ? 'Set by you' : 'Recorded by you'}</span>
+    </span>
+  )
+  if (kind === 'bank') return bank
+  if (kind === 'manual') return mine(false)
+  if (kind === 'override') return mine(true)
+  return (
+    <>
+      {bank}
+      {mine(false)}
+    </>
+  )
+}
+
+/** Rows settled by what you did (a payment recorded by hand, a status set by hand) carry the dashed manual left border. */
+export const isManual = (k: Provenance | null) => k === 'manual' || k === 'both' || k === 'override'
+
+/**
  * A bank match still settles the row, but the bank transaction behind it was purged ("ledger purge connection",
  * ADR-0082): the match keeps a snapshot of the evidence. Shown next to the provenance so a paid row never hides
  * that its bank evidence is gone.

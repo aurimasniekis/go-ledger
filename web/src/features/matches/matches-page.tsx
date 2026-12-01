@@ -152,7 +152,7 @@ function RunMatching({ offline, result, setResult }: { offline?: boolean; result
 }
 
 /** The /matches screen: review suggestions, confirm or reject them, and correct what is confirmed. */
-export function MatchesPage() {
+export function MatchesPage({ occurrence }: { occurrence?: string } = {}) {
   const online = useOnline()
   const [state, setState] = useState<View>('suggested')
   const view = VIEWS.find((v) => v.state === state)!
@@ -216,13 +216,24 @@ export function MatchesPage() {
         </p>
       )}
       {done && done.subject.replaced?.length ? <ReplacedNotice key={done.saved.id + done.saved.version} saved={done.saved} replaced={done.subject.replaced} where={subjectText(done.subject)} onDone={() => setDone(null)} /> : done && <DoneNotice key={done.saved.id + done.saved.version} done={done} onDone={() => setDone(null)} />}
+      {occurrence && state === 'suggested' && (
+        <p data-testid="matches-occurrence-note" className="text-sm text-muted-foreground">
+          Showing the suggestions for one occurrence, opened from the monthly view.{' '}
+          <Link to="/matches" className="underline underline-offset-4">
+            Show every suggestion
+          </Link>
+        </p>
+      )}
       {state === 'closed' ? <ClosedList offline={offline} /> : <QueryState query={q} label="payment matches">
         {(items) => {
           const ids = new Set(items.map((m) => m.id))
           const kept = Object.values(held).filter((h) => !ids.has(h.match.id) && h.view === state).map((h) => h.match)
           if (items.length === 0 && kept.length === 0) return <p className="text-sm text-muted-foreground">{view.empty}</p>
           // Suggestions for one occurrence sit together: more than one is an ambiguity the person has to settle.
-          const shown = [...items, ...kept]
+          const all = [...items, ...kept]
+          // Opened from one occurrence's pointer on the Monthly view: only its matches, with a way back to all of them.
+          const shown = occurrence && state === 'suggested' ? all.filter((m) => m.occurrence_id === occurrence) : all
+          if (shown.length === 0) return <p className="text-sm text-muted-foreground">Nothing in this list for that occurrence.</p>
           const perOccurrence = new Map<string, PaymentMatch[]>()
           for (const m of shown) perOccurrence.set(m.occurrence_id, [...(perOccurrence.get(m.occurrence_id) ?? []), m])
           const ordered = state === 'suggested' ? [...perOccurrence.values()].flat() : shown

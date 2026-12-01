@@ -32,11 +32,15 @@ const monthly = (name: string, kind: string, amount: string, day: number) => ({
 test('import, commitments, monthly view, match, correction, reload, outlook and degraded states', async ({ page, context }) => {
   test.setTimeout(120_000)
   const occurrence = (name: string) => page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
-  const totals = (currency: string) => page.getByRole('heading', { level: 3, name: currency }).locator('..')
-  const value = (scope: ReturnType<typeof totals>, label: string) => scope.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]')
+  // The month's figures are the S3 tiles (one currency here: EUR); the status counts are the filter pills, each equal to its rows.
+  const value = (scope: ReturnType<typeof page.getByTestId>, label: string) => scope.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]')
+  const tile = (testId: 'tile-due' | 'tile-paid' | 'tile-outstanding') => page.getByTestId(testId)
+  const pills = async (counts: Record<string, number>) => {
+    for (const [label, n] of Object.entries(counts)) await expect(page.getByTestId('status-filters').getByRole('button', { name: new RegExp('^' + label + ' \\d') })).toHaveText(label + ' ' + n)
+  }
   const monthView = async () => {
     await page.goto('/month?month=' + d.prevMonth)
-    await expect(page.getByTestId('status-summary')).toBeVisible()
+    await expect(page.getByTestId('status-filters')).toBeVisible()
   }
   const connection = () => page.getByRole('article', { name: 'Example Bank' })
   const balance = /1\s250\.40\s+EUR/
@@ -82,22 +86,22 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
 
   await test.step('monthly view: bank-matched rent is paid, hosting waits for a person, older occurrences are not recorded', async () => {
     await monthView()
-    await expect(page.getByTestId('status-summary')).toHaveText('1 paid · 2 not recorded')
+    await pills({ All: 3, Paid: 1, 'Not recorded': 2 })
     // A bank is connected and was just fetched: the month view must not claim otherwise.
-    await expect(page.getByText('No bank data connected yet')).toHaveCount(0)
-    await expect(page.getByTestId('month-bank-line')).toContainText('Bank data is current')
+    await expect(page.getByTestId('month-bank-line')).not.toContainText('no bank connected')
+    await expect(page.getByTestId('month-bank-line')).toContainText('bank data current')
     await expect(occurrence('Rent')).toContainText('Paid')
     await expect(occurrence('Rent')).toContainText('Bank match')
     await expect(occurrence('Server hosting')).toContainText('Not recorded')
     await expect(occurrence('Server hosting').getByTestId('suggestion-waiting')).toBeVisible()
     await expect(occurrence('Insurance')).toContainText('Due before this commitment was created')
-    await expect(value(totals('EUR'), 'Scheduled this month')).toContainText('920.00 EUR')
-    await expect(value(totals('EUR'), 'Paid')).toContainText('800.00 EUR')
-    await expect(value(totals('EUR'), 'Outstanding')).toContainText('0.00 EUR')
+    await expect(tile('tile-due')).toContainText('920.00 EUR')
+    await expect(tile('tile-paid')).toContainText('800.00 EUR')
+    await expect(tile('tile-outstanding')).toContainText('0.00 EUR')
   })
 
   await test.step('review the ambiguous suggestions: confirm one transaction, reject the other', async () => {
-    await page.getByRole('link', { name: /Review it before recording/ }).first().click()
+    await page.getByRole('link', { name: /Review (it|them) before recording/ }).first().click()
     await expect(page).toHaveURL(/\/matches/)
     const cards = page.getByRole('article')
     await expect(cards).toHaveCount(2)
@@ -124,19 +128,20 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
   })
 
   const expectCorrectedMonth = async () => {
-    await expect(page.getByTestId('status-summary')).toHaveText('1 partly paid · 1 paid · 1 not recorded')
-    await expect(occurrence('Rent')).toContainText(/Paid 500\.00\sEUR.*outstanding 300\.00\sEUR/s)
+    await pills({ All: 3, Paid: 1, 'Not recorded': 1 })
+    await expect(occurrence('Rent')).toContainText('Partly paid')
+    await expect(occurrence('Rent')).toContainText(/outstanding 300\.00\sEUR.*500\.00 of 800\.00\sEUR/s)
     await expect(occurrence('Server hosting')).toContainText('Paid')
     await expect(occurrence('Server hosting').getByTestId('suggestion-waiting')).toHaveCount(0)
-    await expect(value(totals('EUR'), 'Paid')).toContainText('520.00 EUR')
+    await expect(tile('tile-paid')).toContainText('520.00 EUR')
     // A not-recorded remainder is left out of outstanding (ADR-0042).
-    await expect(value(totals('EUR'), 'Outstanding')).toContainText('0.00 EUR')
+    await expect(tile('tile-outstanding')).toContainText('0.00 EUR')
   }
   await test.step('monthly view and a reload agree: statuses and totals after the correction', async () => {
     await monthView()
     await expectCorrectedMonth()
     await page.reload()
-    await expect(page.getByTestId('status-summary')).toBeVisible()
+    await expect(page.getByTestId('status-filters')).toBeVisible()
     await expectCorrectedMonth()
   })
 
@@ -144,15 +149,17 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     const res = await post(page, '/api/v1/categories', { name: 'Housing' })
     expect(res.status(), await res.text()).toBe(201)
     await monthView()
-    await occurrence('Rent').getByRole('button', { name: 'Organise Rent' }).click()
+    await occurrence('Rent').getByRole('button', { name: /^Actions for Rent/ }).click()
+    await page.getByRole('menuitem', { name: 'Organise' }).click()
     const panel = page.getByRole('group', { name: 'Organisation of Rent' })
     await expect(panel.getByText('No category yet')).toBeVisible()
     await panel.getByLabel('Category for Rent').selectOption({ label: 'Housing' })
     await panel.getByRole('button', { name: 'Set category' }).click()
     await expect(panel.getByText('Saved: Housing is your choice for Rent.')).toBeVisible()
     await page.reload()
-    await expect(page.getByTestId('status-summary')).toBeVisible()
-    await occurrence('Rent').getByRole('button', { name: 'Organise Rent' }).click()
+    await expect(page.getByTestId('status-filters')).toBeVisible()
+    await occurrence('Rent').getByRole('button', { name: /^Actions for Rent/ }).click()
+    await page.getByRole('menuitem', { name: 'Organise' }).click()
     const again = page.getByRole('group', { name: 'Organisation of Rent' })
     await expect(again.locator('strong', { hasText: 'Housing' })).toBeVisible()
     await expect(again.getByText(/Your choice/)).toBeVisible()
