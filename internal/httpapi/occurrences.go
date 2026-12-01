@@ -221,8 +221,10 @@ type paymentEvidenceJSON struct {
 }
 
 // evidenceBankJSON is the bank fact behind a bank match, unchanged by any
-// decision. Description is null without banking:read (bank_text_redacted is
-// then true) and once the transaction was purged (purged_at is then set).
+// decision. Description is null whenever no bank text is shown: without
+// banking:read, once the transaction was purged (purged_at is then set), or
+// when no bank facts were loaded. BankTextRedacted is then true, so it is true
+// exactly when Description is null (ADR-0096 point 3).
 type evidenceBankJSON struct {
 	Source           string         `json:"source"`
 	TransactionID    *string        `json:"transaction_id"`

@@ -64,8 +64,10 @@ type PaymentEvidence struct {
 }
 
 // PaymentEvidenceBank is the bank transaction behind a bank match, as the
-// bank reported it. Description is nil without banking:read
-// (BankTextRedacted) and once the transaction was purged (PurgedAt).
+// bank reported it. Description is nil whenever no bank text is shown: without
+// banking:read, once the transaction was purged (PurgedAt is then set), or when
+// no bank facts were loaded. BankTextRedacted is then true, so on the month
+// summary it is true exactly when Description is nil (ADR-0096 point 3).
 type PaymentEvidenceBank struct {
 	Source           string  `json:"source"`
 	TransactionID    *string `json:"transaction_id"`
