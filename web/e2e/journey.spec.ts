@@ -134,7 +134,7 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     // Rent is the one partly paid row; its remainder is not overdue, so it is listed under Upcoming.
     await pills({ All: 3, Upcoming: 1, Paid: 1, 'Not recorded': 1 })
     await expect(occurrence('Rent')).toContainText('Partly paid')
-    await expect(occurrence('Rent')).toContainText(/outstanding 300\.00\sEUR.*500\.00 of 800\.00\sEUR/s)
+    await expect(occurrence('Rent')).toContainText(/outstanding 300\.00\sEUR.*500\.00\sEUR.*of 800\.00/s)
     await expect(occurrence('Server hosting')).toContainText('Paid')
     await expect(occurrence('Server hosting').getByTestId('suggestion-waiting')).toHaveCount(0)
     await expect(tile('tile-paid')).toContainText('520.00 EUR')
