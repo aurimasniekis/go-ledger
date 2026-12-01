@@ -2,6 +2,8 @@
 
 Status: Accepted (task X4c, 2026-11-21). Decisions D33, D37, D41 3a and D42 1a/3a are the operator's; the window rules
 in point 2 are this ADR's reading of them, accepted as written with no time limit by the operator's decision D44.
+Amended by the operator's decision D-REJECT-UNDO (2026-12-01): the same undo applies to a rejection (amendment at the
+end).
 
 ## Context
 
@@ -94,3 +96,57 @@ ADR-0043 point 5 undid a confirmation by unmatching, which is final; ADR-0035 ha
   `cmd/ledger/matches_unconfirm_test.go` and `cmd/ledger/mcp_unconfirm_test.go` (403/409/428, provenance over session,
   token, in-process MCP and the stdio header, audit); the permission matrix; the MCP grant-parity test; the migration
   0023 fixture check (`internal/store/match_unconfirm_provenance_test.go`).
+
+## Amendment: un-reject (operator decision D-REJECT-UNDO, 2026-12-01)
+
+The operator decided that a rejected payment match is undoable ("Add un-reject with a time window and Undo",
+D-REJECT-UNDO, recorded in work/decisions.md; it supersedes C-UI-S6-1 item 1). Un-reject mirrors unconfirm:
+
+1. **The transition.** `POST /api/v1/payment-matches/{id}/unreject` (grant `commitments:write`, If-Match or body
+   `version`, optional `reason`) moves a rejected suggestion back to `suggested` and returns the match with its
+   new version and `occurrence_version`. The store method `Unreject` runs in one write transaction and puts the
+   match back as the suggestion was: `decided_by`, `decided_at` and `decided_by_via` are cleared and `reason` is
+   the suggestion's again (the newest history reason not written by a confirmation, a rejection or the undo of
+   either; unconfirm now skips rejections and un-rejects the same way). The amount is unchanged. A suggestion is never
+   evidence, so the occurrence's payment state does not change, but its version increases as for every match change.
+   The history gains an `unrejected` entry carrying the reason given, and the audit log a
+   `payment_match.unrejected` entry (same details as the other `payment_match.*` actions, `from: rejected`).
+2. **Who and when.** The same rules as point 2, read for a rejection, all checked inside the write transaction:
+   - The caller is the person who rejected it, by session, API token or MCP; anyone else gets 403
+     `match_undo_not_decider`. Automation is refused outright (`ErrActorUndo`), and a rejection automation made (the
+     engine dropping its own stale suggestion) has no person to undo it.
+   - The rejection is the match's latest change and was a rejection of a suggestion: an unmatched confirmation, a
+     match in any other state, gets 409 `invalid_match_state`.
+   - It is still the person's latest match decision (no later history entry by that user on any match, later by
+     insertion order or by time).
+   - Nothing else changed the occurrence since: its version is the one the rejection recorded. A new match of the same
+     pair bumps it too; the store also checks that the pair has no other open match. A rejection recorded before
+     migration 0023 has no recorded version, so its window is closed.
+   Outside the window: 409 `match_undo_window_closed`, and the rejection is final. A stale version is 409
+   `version_conflict` with the current match. **There is no clock limit**, as for unconfirm (D37, D44): the
+   operator's "time window" is read as this same server-side undo window. A wall-clock limit would be a new
+   decision.
+3. **Provenance** is recorded exactly as in point 3: `via` on the history entry and the audit entry.
+4. **Client, MCP and docs.** `ledgerclient.Client.UnrejectPaymentMatch`; the MCP tool `unreject_payment_match` maps
+   to the route (marked a write, not destructive: the suggestion can be rejected again). The `reject_payment_match`
+   description now says the rejection is final once the window has passed. The Terraform provider does not model
+   payment matches or their decisions (they are user decisions on bank facts, not configuration), so it does not change.
+5. **What it means for "never suggested again"** (ADR-0035 points 5 and 11): a standing rejection still closes the
+   pair for the matching engine. An un-rejected match is the pair's live suggestion: the engine does not create a
+   second suggestion (one open match per pair) and does not drop it (a person is in its history, D33). See the
+   ADR-0035 amendment.
+6. **Migration 0043** recreates `payment_matches_transitions` to allow `rejected -> suggested` for a match whose
+   bank evidence was not purged (reversed stays final; the purge's detach still works) and rebuilds
+   `payment_match_events` to accept the action `unrejected`, copying every row with its rowid so the history order
+   is unchanged. `payment_matches_suggested_undecided` already refuses a suggestion that keeps a decision.
+
+**Limitations** (in addition to those above): the database allows `rejected -> suggested` for an unmatched
+confirmation too; only the store tells them apart, from the history. As for unconfirm, the server cannot see that the
+Undo notice was dismissed, so the window can outlast it; the UI (task S6) decides when to offer Undo. The history of an
+un-rejected match is not protected by `history_kept` (it is a suggestion again), as for unconfirmed matches.
+
+**Checks:** `internal/store/matches/unreject_test.go` (restoration, the engine leaving an un-rejected pair alone,
+decider matrix, each window condition, concurrent un-rejects); `cmd/ledger/matches_unreject_test.go` (403, 409,
+428, If-Match, audit, `invalid_match_state` for an unmatched confirmation); `cmd/ledger/mcp_unreject_test.go`
+(MCP and token provenance, the stdio header, another person's token); the permission matrix; the MCP grant-parity
+test; the migration 0043 fixture check (`internal/store/match_unreject_schema_test.go`).

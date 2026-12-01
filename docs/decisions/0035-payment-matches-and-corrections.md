@@ -2,7 +2,8 @@
 
 Status: Points 1 to 4, 6 and 7 Accepted as proposed (operator, 2026-11-21, decision D28), and the bank-text rule of
 point 9 decided by the operator (D28 5b). The other "proposed" marks (points 5, 9 apart from bank text, 11) stay until
-the operator decides them.
+the operator decides them. Point 5 is amended by the operator's decision D-REJECT-UNDO (2026-12-01): a rejected
+suggestion is final only after its undo window (amendment at the end).
 
 ## Context
 
@@ -155,3 +156,23 @@ The matching engine of ADR-0039 uses point 11 as written: it writes as `audit.Sy
 automation (a system or anonymous actor) cannot confirm a `model_suggestion` (`matches.ErrAutoModel`), as point 5 and
 decision D9 require. A rejected match is what the engine consults: a pair a person rejected, unmatched or reversed is never
 suggested again.
+
+## Amendment: a rejection can be taken back inside its undo window (operator decision D-REJECT-UNDO, 2026-12-01)
+
+The operator decided "Add un-reject with a time window and Undo" (D-REJECT-UNDO, recorded in work/decisions.md). Point 5
+now reads, for rejections:
+
+- A **rejected suggestion** is final only after its undo window. Until then the person who rejected it can take it back
+  with `POST /payment-matches/{id}/unreject`: the match is a suggestion again, exactly as it was before the rejection
+  (To review). The window, the decider rule, the provenance and the errors are those of unconfirm (ADR-0045, as amended
+  there).
+- An **unmatched** confirmation is stored as `rejected` too, but it stays final: un-reject refuses it with 409
+  `invalid_match_state` (unmatch is the "it was wrong" decision on a confirmed match, ADR-0043 point 5, not a
+  rejected suggestion). **Reversed** stays final.
+- **"A pair a person rejected is never suggested again"** (points 5 and 11, and the X2 amendment above) holds for a
+  rejection that stands. After an un-reject the same match row is open again, so it is the pair's live suggestion: the
+  open-pair index keeps the engine from creating a second one, and the engine never drops it because a person is in its
+  history (D33, `refuseUndo`). If the person rejects it again, the pair is closed again.
+- Migration 0043 recreates the transition trigger to allow `rejected -> suggested` (only for a match whose bank
+  evidence was not purged) and widens the history action CHECK with `unrejected`. The database cannot tell an
+  unmatched confirmation from a rejected suggestion; the store does, from the history.

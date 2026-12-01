@@ -1073,17 +1073,8 @@ func (s *Store) Unconfirm(ctx context.Context, actor audit.Actor, id string, exp
 			return err
 		default:
 			before = &entryState{state: matches.State(beforeState)}
-			// The suggestion's reason is the newest one not written by a
-			// decision: confirmations and earlier undos carry the person's
-			// text, not the engine's.
-			var beforeReason sql.Null[string]
-			if err := tx.QueryRowContext(ctx, "SELECT reason FROM payment_match_events WHERE match_id = ? AND rowid < ? AND action NOT IN (?, ?) ORDER BY rowid DESC LIMIT 1",
-				m.ID, lastRow, string(matches.ActionConfirmed), string(matches.ActionUnconfirmed)).Scan(&beforeReason); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			if before.reason, err = suggestionReason(ctx, tx, m.ID, lastRow); err != nil {
 				return err
-			}
-			if beforeReason.Valid {
-				r := beforeReason.V
-				before.reason = &r
 			}
 		}
 		if m.Origin == matches.OriginUser || (matches.Action(lastAction) == matches.ActionConfirmed && (before == nil || before.state != matches.StateSuggested)) {

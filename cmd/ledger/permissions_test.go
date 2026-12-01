@@ -118,6 +118,7 @@ var permissionMatrix = map[string]string{
 	"POST /api/v1/payment-matches/{id}/correct":                           "commitments:write",
 	"POST /api/v1/payment-matches/{id}/reverse":                           "commitments:write",
 	"POST /api/v1/payment-matches/{id}/unconfirm":                         "commitments:write",
+	"POST /api/v1/payment-matches/{id}/unreject":                          "commitments:write",
 	"POST /api/v1/payment-matches/{id}/confirm-replacing":                 "commitments:write",
 	"GET /api/v1/deferral-plans":                                          "commitments:read",
 	"POST /api/v1/deferral-plans":                                         "commitments:write",

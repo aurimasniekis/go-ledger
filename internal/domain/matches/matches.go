@@ -110,6 +110,10 @@ const (
 	// ActionUnconfirmed is a confirmation taken back by the person who made
 	// it, inside the undo window (ADR-0045): the match is a suggestion again.
 	ActionUnconfirmed Action = "unconfirmed"
+	// ActionUnrejected is a rejection taken back by the person who made it,
+	// inside the undo window (decision D-REJECT-UNDO, ADR-0045 amendment):
+	// the match is a suggestion again.
+	ActionUnrejected Action = "unrejected"
 )
 
 // MaxReason is the longest reason, in characters.
@@ -387,6 +391,18 @@ var (
 	// ErrNotUnconfirmable refuses an unconfirm of a match that was never a
 	// suggestion: a match a person created confirmed is undone by unmatching.
 	ErrNotUnconfirmable = fmt.Errorf("%w: only a confirmed suggestion can go back to suggested; unmatch a match created confirmed", ErrTransition)
+	// ErrUnrejectNotDecider refuses an un-reject by anyone but the person
+	// who rejected the suggestion (a token acts as its owner), and any
+	// un-reject of a rejection automation made (decision D-REJECT-UNDO).
+	ErrUnrejectNotDecider = errors.New("only the person who rejected this suggestion can un-reject it")
+	// ErrUnrejectWindow refuses an un-reject outside the undo window: the
+	// rejection is no longer the person's latest match decision, or something
+	// else changed the occurrence (or the pair) since. The rejection is final
+	// then (ADR-0035 point 5 as amended).
+	ErrUnrejectWindow = errors.New("the undo window for this rejection has closed: something changed since; the rejection is final")
+	// ErrNotUnrejectable refuses an un-reject of a rejected match that was
+	// not a rejected suggestion: an unmatched confirmation stays final.
+	ErrNotUnrejectable = fmt.Errorf("%w: only a rejected suggestion can go back to suggested; an unmatched match is final", ErrTransition)
 	// ErrActorReplace refuses a confirmation that replaces manual payments
 	// by automation: only a person says a bank payment is the one they
 	// recorded (decision D45).
@@ -538,6 +554,7 @@ var auditActions = map[Action]audit.Action{
 	ActionCorrected:   audit.PaymentMatchCorrected,
 	ActionReversed:    audit.PaymentMatchReversed,
 	ActionUnconfirmed: audit.PaymentMatchUnconfirmed,
+	ActionUnrejected:  audit.PaymentMatchUnrejected,
 }
 
 // AuditEvent is the audit entry for a change of m (after the change). It
@@ -624,6 +641,11 @@ type Store interface {
 	// person who confirmed it may, and only inside the undo window. Manual
 	// payments the confirmation replaced count again.
 	Unconfirm(ctx context.Context, actor audit.Actor, id string, expected int64, reason *string) (Change, error)
+	// Unreject takes back a rejection: the match is a suggestion again, as
+	// it was before it was rejected (decision D-REJECT-UNDO, ADR-0045
+	// amendment). Only the person who rejected it may, and only inside the
+	// undo window.
+	Unreject(ctx context.Context, actor audit.Actor, id string, expected int64, reason *string) (Change, error)
 	// ConfirmReplacing confirms a suggestion "as the payment I recorded"
 	// (decision D45, ADR-0049): in the same write it marks the listed manual
 	// payments of the match's occurrence replaced by the match, so they stop

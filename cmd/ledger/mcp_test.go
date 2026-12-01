@@ -700,6 +700,9 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"unconfirm_payment_match": func() (string, string, string) {
 			return "POST", "/payment-matches/" + fakeID + "/unconfirm", `{"version":1}`
 		},
+		"unreject_payment_match": func() (string, string, string) {
+			return "POST", "/payment-matches/" + fakeID + "/unreject", `{"version":1}`
+		},
 		"confirm_payment_match_replacing": func() (string, string, string) {
 			return "POST", "/payment-matches/" + fakeID + "/confirm-replacing", `{"version":1,"manual_payment_ids":["` + fakeID + `"]}`
 		},
@@ -949,6 +952,7 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"unmatch_payment_match":               {"id": fakeID, "version": 1},
 		"reverse_payment_match":               {"id": fakeID, "version": 1},
 		"unconfirm_payment_match":             {"id": fakeID, "version": 1},
+		"unreject_payment_match":              {"id": fakeID, "version": 1},
 		"confirm_payment_match_replacing":     {"id": fakeID, "version": 1, "manual_payment_ids": []string{fakeID}},
 		"run_payment_matching":                nil,
 		"get_latest_payment_matching_run":     nil,
