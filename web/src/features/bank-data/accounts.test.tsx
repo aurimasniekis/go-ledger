@@ -83,7 +83,7 @@ describe('/accounts', () => {
     expect(within(tiles).getByRole('region', { name: 'Balance · GBP' })).toHaveTextContent(/1 284\.90\sGBP/)
     expect(text(within(tiles).getByTestId('tile-savings'))).toMatch(/14 590\.55 EUR/)
     expect(text(within(tiles).getByTestId('tile-emergency_fund'))).toMatch(/5 000\.00 EUR/)
-    expect(within(tiles).getByRole('region', { name: 'Owed' })).toHaveTextContent(/Never added to Balance/)
+    expect(within(tiles).getByRole('region', { name: 'Owed' })).toHaveTextContent(/never in Balance/)
     expect(screen.getByText(/it is not money that is safe to spend/)).toBeInTheDocument()
   })
 
@@ -148,6 +148,12 @@ describe('/accounts', () => {
     expect(rows[0]!.className).toMatch(/text-status-stale/)
     expect(rows[1]).toHaveAttribute('data-soon', 'false')
     expect(rows[1]).toHaveTextContent('in 103 days')
+  })
+
+  it('offers Refresh all only with connections:write', async () => {
+    start('/accounts', {}, ALL_GRANTS.filter((g) => g !== 'connections:write'))
+    await screen.findAllByTestId('bank-row', {}, T)
+    expect(screen.queryByRole('button', { name: /Refresh all/ })).toBeNull()
   })
 
   it('lists what counts in Balance from the server settings and links to Settings › Purposes', async () => {
@@ -289,7 +295,91 @@ describe('/accounts/:id and the PurposeControl', () => {
   })
 })
 
+describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
+  const meIn = (tz: string, grants = ALL_GRANTS) => ok({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants, username: 'alice', display_name: 'Alice', reporting: { timezone: tz, currency: 'EUR', today: '2026-11-21' } })
+  const detail = (a: BankAccountEntry, extra: Record<string, Handler> = {}, grants = ALL_GRANTS) =>
+    start('/accounts/' + a.id, { ['GET /api/v1/bank-accounts/' + a.id]: ok(a), ['GET /api/v1/bank-accounts/' + a.id + '/balances']: ok({ items: [], next_cursor: null }), ...extra }, grants)
+  const setEntry = (id: string, at: string, purpose: string) => ({ id, action: 'bank_account.purpose_set', actor_kind: 'user', at, details: { purpose, previous: 'savings' } })
+
+  it('without audit:read: no History, no /audit request and no set date', async () => {
+    detail(emergency, {}, ALL_GRANTS.filter((g) => g !== 'audit:read'))
+    await screen.findByTestId('purpose-control', {}, T)
+    await waitFor(() => expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund.'))
+    expect(text(screen.getByTestId('purpose-set-by-you'))).not.toMatch(/ on /)
+    expect(screen.queryByRole('button', { name: 'History' })).toBeNull()
+    expect(calls.some((c) => c.path === '/api/v1/audit')).toBe(false)
+  })
+
+  it('reads every page of the purpose history and shows the set date as a reporting-zone day', async () => {
+    const user = userEvent.setup()
+    detail(emergency, {
+      // UTC+14: 18:20 UTC on 2 November is already 3 November in the reporting zone.
+      'GET /api/v1/me': meIn('Pacific/Kiritimati'),
+      'GET /api/v1/audit': (r) =>
+        r.query.get('cursor') === 'p2'
+          ? ok({ items: [setEntry('au2', '2026-11-02T18:20:00Z', 'emergency_fund')], next_cursor: null })
+          : ok({ items: [setEntry('au1', '2026-10-01T08:00:00Z', 'investment')], next_cursor: 'p2' }),
+    })
+    await waitFor(() => expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund on 2026-11-03.'), T)
+    expect(calls.filter((c) => c.path === '/api/v1/audit').map((c) => c.query.get('cursor'))).toEqual([null, 'p2'])
+    await user.click(screen.getAllByRole('button', { name: 'History' })[0]!)
+    const list = await screen.findByRole('list', { name: /Purpose changes/ })
+    expect(within(list).getAllByRole('listitem').map(text)).toEqual([expect.stringMatching(/^Set to Emergency fund/), expect.stringMatching(/^Set to Investment/)])
+  })
+
+  for (const state of ['stale', 'failed'] as const) {
+    it(`still saves the purpose of a ${state} account (C-UI-STALE-SAVE-1)`, async () => {
+      const user = userEvent.setup()
+      const old = { ...rainy, freshness: { state, stale: state === 'stale', last_success_at: '2026-11-10T10:00:00Z', last_attempt_at: fetched, last_error: null, notice_code: null } }
+      let current: BankAccountEntry = old
+      detail(old, {
+        ['GET /api/v1/bank-accounts/a4']: () => ok(current),
+        ['PUT /api/v1/bank-accounts/a4/purpose']: () => {
+          current = { ...old, purpose: 'emergency_fund', purpose_source: 'user', purpose_version: 1 }
+          return ok(current)
+        },
+      })
+      const group = await screen.findByTestId('purpose-control', {}, T)
+      const radio = within(group).getByRole('radio', { name: /Emergency fund/ })
+      expect(radio).toBeEnabled()
+      await user.click(radio)
+      expect(await screen.findByText('Purpose set to Emergency fund', {}, T)).toBeInTheDocument()
+      expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ purpose: 'emergency_fund' })
+    })
+  }
+
+  it('says "one balance so far" instead of drawing a single snapshot, and leaves an owed series unfilled', async () => {
+    const owed = { ...card, id: 'a7' }
+    detail(owed, {
+      ['GET /api/v1/bank-accounts/a7/balances']: ok({ items: [snapshot('s1', { account_id: 'a7', amount: eur('-412.37'), reference_date: '2026-11-28', obtained_at: '2026-11-28T09:00:00Z' })], next_cursor: null }),
+    })
+    const one = await screen.findByTestId('balance-chart-single', {}, T)
+    expect(text(one)).toMatch(/One balance so far: −412\.37 EUR.*, bank date 2026-11-28\. The chart starts with the second\./)
+    expect(document.querySelector('[data-chart="area"]')).toBeNull()
+  })
+
+  it('puts Bank data beside a lone booked balance, and shows the consent like the Banks card', async () => {
+    const inDays = (d: number) => new Date(Date.now() + d * 86_400_000 + 3_600_000).toISOString()
+    detail(rainy, { 'GET /api/v1/bank-connections': ok({ items: [conn({ accounts: [rainy], consent_valid_until: inDays(14), consent_expires_soon: true })], next_cursor: null }) })
+    const tiles = await screen.findByTestId('account-tiles', {}, T)
+    expect(tiles.className).not.toMatch(/xl:grid-cols-3/)
+    expect(within(tiles).getByRole('region', { name: 'Bank data' }).className).not.toMatch(/col-span/)
+    const consent = await screen.findByTestId('facts-consent', {}, T)
+    expect(consent).toHaveTextContent('(in 14 days)')
+    expect(consent).toHaveAttribute('data-soon', 'true')
+    expect(consent.className).toMatch(/text-status-stale/)
+  })
+})
+
 describe('Settings › Purposes', () => {
+  it('explains the missing connections:read grant instead of a generic failure', async () => {
+    // connections:write also allows reading (ADR-0021), so both go.
+    start('/admin/settings/purposes', {}, ALL_GRANTS.filter((g) => !g.startsWith('connections:')))
+    expect(await screen.findByTestId('purposes-no-access', {}, T)).toHaveTextContent('needs the connections:read grant')
+    expect(calls.some((c) => c.path === '/api/v1/bank-account-purposes')).toBe(false)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('turns a purpose on, shows Saving… until the server confirmed and the outlook was refetched, then offers Undo', async () => {
     const user = userEvent.setup()
     let release: () => void = () => {}

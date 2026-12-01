@@ -206,6 +206,9 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('bank-consent').first()).toHaveAttribute('data-soon', 'true')
       await noSideways(page)
       await shot(page, 'accounts-1440-' + theme)
+      // The tile row stays near the render's 195 px (design review S4 S1): no tile grows past 200 px.
+      const heights = await page.evaluate(() => [...document.querySelectorAll('[data-testid="accounts-tiles"] > section')].map((s) => Math.round(s.getBoundingClientRect().height)))
+      expect(Math.max(...heights), 'tile row height ' + heights.join(', ')).toBeLessThanOrEqual(200)
       if (theme === 'light') await axe(page, 'accounts 1440')
     })
     test('account detail: tiles, chart and the purpose control', async ({ page }) => {
@@ -216,6 +219,15 @@ for (const theme of ['light', 'dark'] as const) {
       await noSideways(page)
       await shot(page, 'account-1440-' + theme)
       if (theme === 'light') await axe(page, 'account 1440')
+    })
+    test('Settings › Purposes: switches drawn inside their tracks', async ({ page }) => {
+      await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/admin/settings/purposes')
+      await expect(page.getByRole('switch', { name: 'Savings' })).toBeVisible()
+      expect(await switchGeometry(page, 'Savings')).toEqual({ inside: true, side: 'left' })
+      await shot(page, 'purposes-1440-' + theme)
+      if (theme === 'dark') await axe(page, 'purposes 1440 dark')
     })
   })
   test.describe('390x844, ' + theme, () => {
@@ -230,6 +242,10 @@ for (const theme of ['light', 'dark'] as const) {
       await noSideways(page)
       await shot(page, 'account-390-' + theme)
       if (theme === 'dark') await axe(page, 'account 390 dark')
+      await page.goto('/admin/settings/purposes')
+      expect(await switchGeometry(page, 'Savings')).toEqual({ inside: true, side: 'left' })
+      await noSideways(page)
+      await shot(page, 'purposes-390-' + theme)
     })
   })
 }
@@ -243,12 +259,20 @@ test.describe('320 px', () => {
     await shot(page, 'accounts-320-light')
     await openAccount(page)
     await noSideways(page)
+    // "•• 0388" stays on one line after the name.
+    const lines = await page.getByRole('heading', { level: 1 }).locator('.whitespace-nowrap').evaluate((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))
+    expect(lines, 'the masked suffix sits on one line').toBeLessThan(1.5)
     await shot(page, 'account-320-light')
     await page.getByTestId('purpose-summary').getByRole('button', { name: 'Change purpose' }).click()
     const sheet = page.getByRole('dialog', { name: 'Purpose' })
     await expect(sheet.getByRole('radio', { name: /^Emergency fund/ })).toBeChecked()
     await noSideways(page)
     await shot(page, 'account-320-sheet-light')
+    await page.keyboard.press('Escape')
+    await openAccounts(page, 'dark')
+    await shot(page, 'accounts-320-dark')
+    await openAccount(page, 'dark')
+    await shot(page, 'account-320-dark')
   })
 })
 
@@ -313,7 +337,7 @@ test.describe('the PurposeControl', () => {
     await expect(page.getByTestId('purpose-control').getByRole('radio', { name: /^Emergency fund/ })).toBeChecked()
   })
 
-  test('offline disables the radios; read-only shows text only', async ({ page, context }) => {
+  test('offline disables the radios and says so', async ({ page, context }) => {
     await stub(page)
     await openAccount(page)
     await context.setOffline(true)
@@ -339,15 +363,61 @@ test.describe('the PurposeControl', () => {
   })
 })
 
+test.describe('the PurposeControl on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+  for (const theme of ['light', 'dark'] as const) {
+    test('choosing in the sheet closes it once saved, focus returns to Change, and Undo is reachable (' + theme + ')', async ({ page }) => {
+      const state = await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/accounts/a4')
+      const change = page.getByTestId('purpose-summary').getByRole('button', { name: 'Change purpose' })
+      await change.click()
+      const sheet = page.getByRole('dialog', { name: 'Purpose' })
+      await sheet.getByRole('radio', { name: /^Emergency fund/ }).click()
+      const toast = page.locator('[data-toast]').filter({ hasText: 'Purpose set to Emergency fund' })
+      await expect(toast).toBeVisible()
+      await expect(sheet).toHaveCount(0)
+      await expect(change).toBeFocused()
+      await shot(page, 'toast-390-' + theme)
+      // The Toast is on top: what is under its Undo is the Undo itself (toBeVisible alone passes while covered).
+      const undo = toast.getByRole('button', { name: 'Undo' })
+      const hit = await undo.evaluate((b) => {
+        const r = b.getBoundingClientRect()
+        return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      })
+      expect(hit, 'Undo is the element at its own centre').toBe(true)
+      await undo.click()
+      await expect(page.getByTestId('purpose-summary')).toContainText('Savings')
+      await expect(page.getByTestId('purpose-summary')).toContainText('bank default')
+      expect(state.accounts.find((a) => a.id === 'a4')!.purpose).toBe('savings')
+    })
+  }
+})
+
+/** The switch's thumb lies inside its track, its centre in the left half when off and the right half when on. */
+async function switchGeometry(page: Page, name: string) {
+  const sw = page.getByRole('switch', { name })
+  const [track, thumb] = await Promise.all([sw.locator('[data-switch-track]').boundingBox(), sw.locator('[data-switch-thumb]').boundingBox()])
+  expect(track && thumb, 'track and thumb are drawn').toBeTruthy()
+  const mid = track!.x + track!.width / 2
+  return {
+    inside: thumb!.x >= track!.x - 0.5 && thumb!.x + thumb!.width <= track!.x + track!.width + 0.5 && thumb!.y >= track!.y - 0.5 && thumb!.y + thumb!.height <= track!.y + track!.height + 0.5,
+    side: thumb!.x + thumb!.width / 2 < mid - 4 ? 'left' : thumb!.x + thumb!.width / 2 > mid + 4 ? 'right' : 'middle',
+  }
+}
+
 test('Settings › Purposes: turning Savings on changes Balance once the server confirms', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await stub(page)
   await page.goto('/admin/settings/purposes')
   const sw = page.getByRole('switch', { name: 'Savings' })
   await expect(sw).toHaveAttribute('aria-checked', 'false')
+  expect(await switchGeometry(page, 'Savings')).toEqual({ inside: true, side: 'left' })
+  expect(await switchGeometry(page, 'Day-to-day')).toEqual({ inside: true, side: 'right' })
   await sw.click()
   await expect(page.locator('[data-toast]').filter({ hasText: 'Savings now counts in Balance' })).toBeVisible()
   await expect(sw).toHaveAttribute('aria-checked', 'true')
+  await expect.poll(() => switchGeometry(page, 'Savings')).toEqual({ inside: true, side: 'right' })
   await page.goto('/accounts')
   await expect(page.getByRole('region', { name: 'Balance · EUR' })).toContainText('17 885.93')
   await expect(page.getByTestId('group-savings')).toContainText('Counts in Balance')

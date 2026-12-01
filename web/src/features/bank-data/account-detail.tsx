@@ -8,21 +8,23 @@ import { DateText, InstantText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { Mono } from '@/components/mono'
 import { PageHeader } from '@/components/page-header'
-import { RelativeTime } from '@/components/relative-time'
+import { RelativeTime, useNow } from '@/components/relative-time'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { StatTile } from '@/components/stat-tile'
 import { apiFetch } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { SEP, formatInstantUtc } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import type { BankConnection } from '@/features/banking/types'
 import type { Page } from '@/lib/types'
 import { useConnections } from '@/features/banking/api'
 import { BALANCE_LABEL } from '@/features/banking/diagnosis'
 import { worstFetch } from '@/features/home/home-model'
 import { useLoadAll } from '@/features/organisation/api'
 import { bankDataKey, useBankAccount } from './api'
-import { AccountName, NOT_SPENDABLE } from './accounts-page'
-import { connectionWords, providerName, purposeOf } from './accounts-model'
+import { AccountName, ConsentDate, NOT_SPENDABLE } from './accounts-page'
+import { connectionWords, consentSoon, providerName, purposeOf } from './accounts-model'
 import { BalanceChart } from './balance-chart'
 import { freshnessNote } from './freshness'
 import { PurposeControl, PurposeSummary } from './purpose-control'
@@ -41,12 +43,24 @@ function useAccountTransactions(id: string) {
 // The render's tile names (spec v2 6.2): "Booked balance" and "Available".
 const TILE_LABEL: Record<string, string> = { booked: 'Booked balance', available: 'Available', expected: 'Expected balance', other: 'Other balance' }
 
+/**
+ * Where the Bank data tile goes in the row: beside the balance tiles when the row has room for it, otherwise across a
+ * row of its own, so no grid cell is left empty (one booked balance: two tiles side by side, never a third blank one).
+ */
+function tileGrid(balances: number) {
+  const n = Math.max(1, balances)
+  if (n === 1) return { grid: 'min-[380px]:grid-cols-2', bank: '' }
+  if (n === 2) return { grid: 'min-[380px]:grid-cols-2 xl:grid-cols-3', bank: 'min-[380px]:col-span-2 xl:col-span-1' }
+  return { grid: 'min-[380px]:grid-cols-2 xl:grid-cols-3', bank: cn(n % 2 === 0 && 'min-[380px]:col-span-2', n % 3 === 1 ? 'xl:col-span-2' : n % 3 === 0 ? 'xl:col-span-3' : 'xl:col-span-1') }
+}
+
 function BalanceTiles({ a }: { a: BankAccountEntry }) {
   const f = a.freshness
   const note = freshnessNote(f.state)
+  const layout = tileGrid(a.balances.length)
   return (
-    // Booked and available side by side from 380 px (the 390 render); Bank data takes the row under them until xl.
-    <div className="grid gap-4 min-[380px]:grid-cols-2 xl:grid-cols-3" data-testid="account-tiles">
+    // Booked and available side by side from 380 px (the 390 render); Bank data beside them at xl, or under them.
+    <div className={cn('grid gap-4', layout.grid)} data-testid="account-tiles">
       {a.balances.length === 0 && (
         <StatTile label="Balance" value={<p className="text-small text-muted-foreground">The bank has not reported a balance for this account. Ledger does not guess one.</p>} />
       )}
@@ -71,7 +85,7 @@ function BalanceTiles({ a }: { a: BankAccountEntry }) {
         />
       ))}
       <StatTile
-        className="min-[380px]:col-span-2 xl:col-span-1"
+        className={layout.bank}
         label="Bank data"
         action={<FreshnessChip state={worstFetch([f.state])} fetchedAt={f.last_success_at ?? undefined} bankDate={a.balances.map((b) => b.reference_date).filter((d): d is string => !!d).sort()[0]} />}
         value={<span className="text-tile-sm font-semibold tracking-tight lg:text-tile">{f.last_success_at ? <RelativeTime value={f.last_success_at} /> : 'Never'}</span>}
@@ -133,8 +147,10 @@ function LatestTransactions({ id }: { id: string }) {
   )
 }
 
-function BankFacts({ a, consentUntil }: { a: BankAccountEntry; consentUntil?: string | null }) {
+function BankFacts({ a, connection }: { a: BankAccountEntry; connection?: BankConnection }) {
   const type = bankTypeLong(a.provider_account_type)
+  const now = useNow()
+  const soon = connection ? consentSoon(connection, now) : false
   const row = (term: string, value: ReactNode) => (
     <div className="flex flex-wrap justify-between gap-x-4 gap-y-0.5 py-2">
       <dt className="text-muted-foreground">{term}</dt>
@@ -157,7 +173,14 @@ function BankFacts({ a, consentUntil }: { a: BankAccountEntry; consentUntil?: st
           )}
         {row('Bank', `${a.institution.name} (${a.institution.country})`)}
         {row('Provider', providerName(a.provider))}
-        {consentUntil && row('Consent until', <DateText value={consentUntil.slice(0, 10)} />)}
+        {connection?.consent_valid_until &&
+          row(
+            'Consent until',
+            // The same words and tone as the Banks card on /accounts: 14 days or fewer left is the stale tone.
+            <span data-testid="facts-consent" data-soon={soon ? 'true' : 'false'} className={cn(soon && 'font-semibold text-status-stale')}>
+              <ConsentDate c={connection} />
+            </span>,
+          )}
         {row('First seen', <InstantText value={a.first_seen_at} />)}
         {a.no_longer_reported && row('Reported', 'no longer reported by the bank')}
       </dl>
@@ -219,7 +242,7 @@ export function AccountDetailPage({ id }: { id: string }) {
         </ol>
       </nav>
       <PageHeader
-        title={<AccountName a={a} />}
+        title={<AccountName a={a} suffixClassName="text-[0.7em]" />}
         description={
           <>
             {a.institution.name} · through {providerName(a.provider)} · {connectionWords(a.connection_status)}
@@ -240,7 +263,7 @@ export function AccountDetailPage({ id }: { id: string }) {
           <div className="hidden lg:block">
             <PurposeControl account={a} settings={settings.data} canWrite={canWrite} canAudit={canAudit} />
           </div>
-          <BankFacts a={a} consentUntil={connection?.consent_valid_until} />
+          <BankFacts a={a} connection={connection} />
         </div>
       </div>
     </div>

@@ -99,17 +99,34 @@ export function BalanceChart({ id, className }: { id: string; className?: string
     const series = byCurrency(q.data)
     body = (
       <div className="space-y-4" data-testid="balance-chart">
-        {series.map(([currency, items]) => (
-          <figure key={currency} className="space-y-1">
-            {series.length > 1 && <figcaption className="text-label font-semibold text-muted-foreground">{currency}</figcaption>}
-            <AreaChart points={items.map(geometry)} />
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-label text-muted-foreground">
-              <DateText value={dateOf(items[0]!)} />
-              <span className="order-last w-full text-center sm:order-none sm:w-auto">From the balances the bank reported; the table lists each one</span>
-              <DateText value={dateOf(items[items.length - 1]!)} />
-            </div>
-          </figure>
-        ))}
+        {series.map(([currency, items]) =>
+          items.length < 2 ? (
+            // One snapshot is a point, not a line: say it in words instead of drawing a flat line across 90 days.
+            <p key={currency} className="text-small text-muted-foreground" data-testid="balance-chart-single">
+              One balance so far: <Money amount={items[0]!.amount.amount} currency={items[0]!.amount.currency} className="font-semibold text-foreground" />
+              {items[0]!.reference_date ? (
+                <>
+                  , bank date <DateText value={items[0]!.reference_date} />
+                </>
+              ) : (
+                <>
+                  , fetched <InstantText value={items[0]!.obtained_at} />
+                </>
+              )}
+              . The chart starts with the second.
+            </p>
+          ) : (
+            <figure key={currency} className="space-y-1">
+              {series.length > 1 && <figcaption className="text-label font-semibold text-muted-foreground">{currency}</figcaption>}
+              <AreaChart points={items.map(geometry)} />
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-label text-muted-foreground">
+                <DateText value={dateOf(items[0]!)} />
+                <span className="order-last w-full text-center sm:order-none sm:w-auto">From the balances the bank reported; the table lists each one</span>
+                <DateText value={dateOf(items[items.length - 1]!)} />
+              </div>
+            </figure>
+          ),
+        )}
       </div>
     )
   } else {
@@ -138,7 +155,7 @@ export function BalanceChart({ id, className }: { id: string; className?: string
     )
   }
   return (
-    <Section title="Booked balance, last 90 days" action={toggle} className={className}>
+    <Section title="Booked balance, last 90 days" action={toggle} keepAction className={className}>
       {body}
     </Section>
   )

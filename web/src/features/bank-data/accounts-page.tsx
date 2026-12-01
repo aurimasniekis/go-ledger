@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, CreditCard, Landmark, PiggyBank, RefreshCw, Wallet } from 'lucide-react'
+import { ChevronRight, Landmark, RefreshCw, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { IconBox, Section, cardLinkClass } from '@/components/card'
 import { Chip, CorrectionChip, FreshnessChip, FreshnessLine } from '@/components/chips'
@@ -47,16 +47,19 @@ export function accountLabel(a: BankAccountEntry): string {
 }
 
 /** "Everyday account •• 4821": the masked identifier is read as "ending 4821". */
-export function AccountName({ a, className }: { a: Pick<BankAccountEntry, 'name' | 'product' | 'identifier_hint'>; className?: string }) {
+export function AccountName({ a, className, suffixClassName }: { a: Pick<BankAccountEntry, 'name' | 'product' | 'identifier_hint'>; className?: string; suffixClassName?: string }) {
   return (
     <span className={className}>
       {accountTitle(a)}
       {a.identifier_hint && (
-        <span className="font-normal text-muted-foreground">
+        <>
           {' '}
-          <span aria-hidden>••</span>
-          <span className="sr-only">ending</span> {a.identifier_hint}
-        </span>
+          {/* "•• 0388" never breaks apart (320 px); the space before it may. */}
+          <span className={cn('font-normal whitespace-nowrap text-muted-foreground', suffixClassName)}>
+            <span aria-hidden>••</span>
+            <span className="sr-only">ending</span> {a.identifier_hint}
+          </span>
+        </>
       )}
     </span>
   )
@@ -76,7 +79,7 @@ function BalanceTileView({ line, caption, converted }: { line: BalanceLine; capt
         <p data-testid={'balance-meta-' + line.currency} className="[&_span.whitespace-nowrap]:whitespace-normal">
           {formatAmount(String(n))} {n === 1 ? caption.replace(/accounts$/, 'account') : caption}
           {SEP}
-          <FreshnessLine state={line.fetch} fetchedAt={line.fetchedAt} bankDate={line.bankDate} oldest={line.oldest} withState={false} />
+          <FreshnessLine state={line.fetch} fetchedAt={line.fetchedAt} bankDate={line.bankDate} oldest={line.oldest} withState={false} stackBankDate />
         </p>
       }
       footer={
@@ -93,22 +96,25 @@ function BalanceTileView({ line, caption, converted }: { line: BalanceLine; capt
   )
 }
 
-function PurposeTile({ label, icon, rows, empty, note }: { label: string; icon: typeof Wallet; rows: PurposeRow[]; empty: string; note?: string }) {
+function PurposeTile({ label, rows, empty, note }: { label: string; rows: PurposeRow[]; empty: string; note?: string }) {
   const fresh = rowsFreshness(rows)
   return (
     <StatTile
+      // Label and state chip on one line, like the Balance tiles (an icon would push the label onto two lines at 1440).
       label={label}
-      icon={icon}
+      // The state as a chip top right, as on the Balance tiles; the line under the figures carries the two clocks.
+      action={rows.length > 0 ? <FreshnessChip state={fresh.fetch} fetchedAt={fresh.fetch === 'fresh' ? fresh.fetchedAt : undefined} bankDate={fresh.bankDate} /> : undefined}
       value={
         rows.length === 0 ? (
           <p className="text-small text-muted-foreground">{empty}</p>
         ) : (
-          <ul className="space-y-2">
-            {rows.map((r) => (
+          <ul className="space-y-1">
+            {rows.map((r, i) => (
               <li key={r.purpose} data-testid={'tile-' + r.purpose}>
                 <div className="flex flex-wrap gap-x-3">
                   {r.totals.map((m) => (
-                    <Money key={m.currency} amount={m.amount} currency={m.currency} size="tile" />
+                    // The first purpose's figure leads; the next (the emergency fund under savings) is a step smaller, as in the render.
+                    <Money key={m.currency} amount={m.amount} currency={m.currency} size={i === 0 ? 'tile' : 'stat'} />
                   ))}
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -125,7 +131,7 @@ function PurposeTile({ label, icon, rows, empty, note }: { label: string; icon: 
         rows.length > 0 ? (
           <>
             <p className="[&_span.whitespace-nowrap]:whitespace-normal">
-              <FreshnessLine state={fresh.fetch} fetchedAt={fresh.fetchedAt} bankDate={fresh.bankDate} oldest={rows.reduce((n, r) => n + r.accountCount, 0) > 1} />
+              <FreshnessLine state={fresh.fetch} fetchedAt={fresh.fetchedAt} bankDate={fresh.bankDate} oldest={rows.reduce((n, r) => n + r.accountCount, 0) > 1} withState={false} />
             </p>
             {note && <p>{note}</p>}
           </>
@@ -159,8 +165,8 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
       ) : (
         lines.map((l, i) => <BalanceTileView key={l.currency} line={l} caption={caption} converted={i === 0 ? converted : null} />)
       )}
-      <PurposeTile label="Savings and emergency fund" icon={PiggyBank} rows={saved} empty="No account has the Savings or Emergency fund purpose." />
-      <PurposeTile label="Owed" icon={CreditCard} rows={owed} empty="No card or loan account." note="As your bank reports it. Never added to Balance." />
+      <PurposeTile label="Savings and emergency fund" rows={saved} empty="No account has the Savings or Emergency fund purpose." />
+      <PurposeTile label="Owed" rows={owed} empty="No card or loan account." note="As your bank reports it · never in Balance" />
     </div>
   )
 }
@@ -225,6 +231,8 @@ function CountsChip({ g }: { g: AccountGroup }) {
   )
 }
 
+const GROUP_HINT: Partial<Record<AccountGroup['purpose'], string>> = { credit_card: 'Cards you pay off', loan: 'Loans you pay back' }
+
 function GroupCard({ g }: { g: AccountGroup }) {
   const id = useId()
   return (
@@ -238,7 +246,8 @@ function GroupCard({ g }: { g: AccountGroup }) {
             </h2>
             <CountsChip g={g} />
           </div>
-          <p className="text-small text-muted-foreground">{PURPOSES[g.purpose].hint}</p>
+          {/* The chip already says an owed group is never in Balance; the hint describes the accounts instead. */}
+          <p className="text-small text-muted-foreground">{GROUP_HINT[g.purpose] ?? PURPOSES[g.purpose].hint}</p>
         </div>
         {/* Row-size figures at 16 px: a stat-size figure does not fit a 320 px screen at 200 % text. */}
         <div className="ml-auto flex flex-col items-end gap-0.5 text-base" data-testid={'group-totals-' + g.purpose}>
@@ -264,9 +273,25 @@ function bankFetch(c: BankConnection) {
   return worstFetch([c.freshness])
 }
 
-function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof useConnections>; canWrite: boolean }) {
+/**
+ * "2026-12-02 (in 14 days)": the consent's end as a reporting-zone day with the days left. The caller gives the stale
+ * tone from consentSoon (14 days or fewer left), so the Banks card and Bank facts read the same.
+ */
+export function ConsentDate({ c }: { c: Pick<BankConnection, 'consent_valid_until'> }) {
   const now = useNow()
   const zone = useReportingZone()
+  if (!c.consent_valid_until) return null
+  const left = consentDaysLeft(c, now)
+  return (
+    <>
+      <DateText value={calendarDateIn(Date.parse(c.consent_valid_until), zone)} />
+      {left !== undefined && <> ({left === 0 ? 'ends today' : `in ${plural(left, 'day')}`})</>}
+    </>
+  )
+}
+
+function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof useConnections>; canWrite: boolean }) {
+  const now = useNow()
   const qc = useQueryClient()
   const toast = useToast()
   const online = useOnline()
@@ -305,7 +330,6 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
           {items.map((c) => {
             const bankDate = c.accounts.map(accountBankDate).filter((d): d is string => !!d).sort()[0]
             const fetchedAt = c.accounts.map((a) => a.freshness.last_success_at).filter((d): d is string => !!d).sort()[0]
-            const left = consentDaysLeft(c, now)
             const soon = consentSoon(c, now)
             return (
               <li key={c.id} className="space-y-0.5 py-3 first:pt-0" data-testid="bank-row">
@@ -318,8 +342,7 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
                 </p>
                 {c.consent_valid_until && (
                   <p data-testid="bank-consent" data-soon={soon ? 'true' : 'false'} className={cn('text-label', soon ? 'font-semibold text-status-stale' : 'text-muted-foreground')}>
-                    Consent until <DateText value={calendarDateIn(Date.parse(c.consent_valid_until), zone)} />
-                    {left !== undefined && <> ({left === 0 ? 'ends today' : `in ${plural(left, 'day')}`})</>}
+                    Consent until <ConsentDate c={c} />
                   </p>
                 )}
                 {c.needs_reconnect && (

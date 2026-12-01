@@ -155,6 +155,8 @@ export function FreshnessLine({
   className,
   oldest = false,
   withState = true,
+  leadingState = false,
+  stackBankDate = false,
 }: {
   state: FetchState
   fetchedAt?: string
@@ -166,6 +168,10 @@ export function FreshnessLine({
   oldest?: boolean
   /** False when a FreshnessChip beside the line already names the state, so "Fresh" or "Stale" is not said twice. */
   withState?: boolean
+  /** The state comes first, as one unit with the clocks: "✓ fetched 18 h ago · bank date …" (the word Fresh is read out, not shown). */
+  leadingState?: boolean
+  /** The bank date goes on a line of its own, so the two clocks never break apart mid-phrase in a narrow tile. */
+  stackBankDate?: boolean
 }) {
   const ctxZone = useReportingZone()
   const zone = timeZone ?? ctxZone
@@ -183,7 +189,7 @@ export function FreshnessLine({
     parts.push(
       <span key="s" className="text-nowrap text-status-paid">
         <CircleCheck aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
-        Fresh
+        {leadingState ? <span className="sr-only">Fresh, </span> : 'Fresh'}
       </span>,
     )
   } else if (state === 'fresh' && reading === 'old-bank-date') {
@@ -204,9 +210,20 @@ export function FreshnessLine({
       </span>,
     )
   }
+  // Leading: the state's icon (and word, unless Fresh) goes in front, with no separator after a bare icon.
+  // "1 607 days old" has no icon and stays last.
+  const lead = leadingState && withState && parts.length > 0 && !(state === 'fresh' && reading === 'old-bank-date')
+  const ordered = lead ? [parts[parts.length - 1]!, ...parts.slice(0, -1)] : parts
+  const bare = lead && state === 'fresh' && reading === 'fresh'
+  const bankAt = validBank ? ordered.findIndex((p) => (p as { key?: string }).key === 'b') : -1
   return (
     <span className={className}>
-      {parts.flatMap((p, i) => (i ? [<span key={'d' + i} aria-hidden>{SEP}</span>, p] : [p]))}
+      {ordered.flatMap((p, i) => {
+        if (i === bankAt && stackBankDate) return [<span key="bb" className="block">{p}</span>]
+        if (i === 0) return [p]
+        if (i === 1 && bare) return [p]
+        return [<span key={'d' + i} aria-hidden>{SEP}</span>, p]
+      })}
     </span>
   )
 }

@@ -471,6 +471,16 @@ describe('freshness: two clocks', () => {
     const { container } = render(<FreshnessLine state="fresh" fetchedAt={fetched(18)} bankDate="2026-11-17" now={now} />)
     expect(container).toHaveTextContent(/fetched 18 h ago.*bank date 2026-11-17.*Fresh/)
   })
+  it('can lead with the state icon and put the bank date on its own line (a narrow tile)', () => {
+    const { container } = render(<FreshnessLine state="fresh" fetchedAt={fetched(18)} bankDate="2026-11-17" now={now} leadingState stackBankDate />)
+    // "Fresh" is read out first but not shown; no separator follows the icon or precedes the stacked date.
+    expect(container.textContent).toMatch(/^Fresh, fetched 18 h ago.*bank date 2026-11-17$/)
+    expect(container.querySelector('.sr-only')).toHaveTextContent('Fresh')
+    expect(container.querySelector('span.block')).toHaveTextContent(/^bank date 2026-11-17$/)
+    expect(container.textContent).not.toMatch(/·/)
+    const stale = render(<FreshnessLine state="stale" fetchedAt={fetched(72)} bankDate="2026-11-14" now={now} leadingState />)
+    expect(stale.container.textContent).toMatch(/^Stale\s·\sfetched 3 days ago.*\s·\sbank date 2026-11-14$/)
+  })
   it.each([
     ['stale', 'Stale'],
     ['failed', 'Refresh failed'],
