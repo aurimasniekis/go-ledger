@@ -4,6 +4,7 @@ Final verification report for Ledger's initial build, with the decision log. It 
 
 - Report date: 2026-11-29.
 - Code verified: `aurimasniekis/go-ledger` at `597f35e` (tip of the `work` branch; this report is documentation-only on top of it) and `aurimasniekis/terraform-provider-ledger` at `9a0c2f0` (tip of its `work` branch). The provider pins go-ledger `92a9c06`; `597f35e` adds only UI (the accounts and transactions screens) on top of that.
+- This report was written for v0.1.0. There is no separate verification record for v0.1.1, the current release; its additional limitations are in [its release notes](release-notes/v0.1.1.md).
 - Ledger is a record of commitments and balances. Its outlook is **never** a statement of money that is safe to spend, and nothing in this report says otherwise.
 
 ## Summary
@@ -72,7 +73,7 @@ Final verification report for Ledger's initial build, with the decision log. It 
 | --- | --- | --- |
 | Terraform provider in its own repository (31 resources, 46 data sources, import, write-only secrets, API compatibility check) | `terraform-provider-ledger` ADRs 0001 to 0019, in particular 0005 (coverage inventory, with the exceptions and their reasons), 0008 (API version check), 0015 (API tokens); generated docs in that repository's `docs/` | provider unit tests (`make test`), acceptance tests against a Ledger built from go-ledger at the commit pinned in `internal/ledgertest/ledger.pin` (`make acceptance`), `make inventory-check`, `make docs-check` |
 | CI | [ADR-0007](decisions/0007-ci-validation-workflow.md); `.github/workflows/ci.yml`: workflow-lint, go-format-lint, go-test, go-build, e2e, govulncheck, frontend, dependency-review. The provider repository's CI adds docs, acceptance and release-config jobs | **Not run in this report**: no CI result is recorded here; check the jobs on the pull request. The same checks are what `make check` and `make e2e` run locally |
-| Release binaries, SBOMs, container image | [ADR-0018](decisions/0018-release-workflow.md), [docs/release.md](release.md); `.goreleaser.yaml`, `.github/workflows/release.yml` | `make release-check`, `make release-dry-run` (see section 2). **Publishing is not done** |
+| Release binaries, SBOMs, container image | [ADR-0018](decisions/0018-release-workflow.md), [docs/release.md](release.md); `.goreleaser.yaml`, `.github/workflows/release.yml` | `make release-check`, `make release-dry-run` (see section 2). The v0.1.0 and v0.1.1 releases were published by the release workflow, not as part of this report |
 | Licences: Apache-2.0, NOTICE, third-party licence report | [ADR-0073](decisions/0073-licence-report-and-notices.md), [docs/licences.md](licences.md), `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md` | `make licences-test` (generator tests and drift of `THIRD_PARTY_LICENSES.md` from the compiled Go set and production web set; part of `make check`) |
 | Workflow permission policy | [ADR-0007](decisions/0007-ci-validation-workflow.md); `scripts/check-workflow-permissions.sh` | `make workflow-policy` (part of `make check`) |
 
