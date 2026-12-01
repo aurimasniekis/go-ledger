@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -325,6 +325,45 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
     await user.click(screen.getAllByRole('button', { name: 'History' })[0]!)
     const list = await screen.findByRole('list', { name: /Purpose changes/ })
     expect(within(list).getAllByRole('listitem').map(text)).toEqual([expect.stringMatching(/^Set to Emergency fund/), expect.stringMatching(/^Set to Investment/)])
+  })
+
+  it('keeps the chosen radio focused while its save is pending, and ignores a second choice meanwhile', async () => {
+    const user = userEvent.setup()
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    let current: BankAccountEntry = rainy
+    detail(rainy, {
+      ['GET /api/v1/bank-accounts/a4']: () => ok(current),
+      ['PUT /api/v1/bank-accounts/a4/purpose']: async () => {
+        await gate
+        current = { ...rainy, purpose: 'emergency_fund', purpose_source: 'user', purpose_version: 1 }
+        return ok(current)
+      },
+    })
+    const group = await screen.findByTestId('purpose-control', {}, T)
+    const emergencyRadio = within(group).getByRole('radio', { name: /Emergency fund/ })
+    await user.click(emergencyRadio)
+    await screen.findByText('Saving…')
+    expect(emergencyRadio).toHaveFocus()
+    expect(emergencyRadio).toHaveAttribute('aria-disabled', 'true')
+    // fireEvent does not move focus: a second choice while saving is ignored, and the focus stays where it was.
+    fireEvent.click(within(group).getByRole('radio', { name: /^Savings/ }))
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1)
+    expect(emergencyRadio).toHaveFocus()
+    await act(async () => release())
+    await screen.findByText('Purpose set to Emergency fund', {}, T)
+    expect(emergencyRadio).toHaveFocus()
+  })
+
+  it('stops with the history unloaded, not a loop, when the audit log repeats a page cursor', async () => {
+    detail(emergency, {
+      'GET /api/v1/audit': () => ok({ items: [setEntry('au1', '2026-10-01T08:00:00Z', 'investment')], next_cursor: 'p2' }),
+    })
+    await screen.findByTestId('purpose-control', {}, T)
+    await new Promise((r) => setTimeout(r, 200))
+    expect(calls.filter((c) => c.path === '/api/v1/audit').map((c) => c.query.get('cursor'))).toEqual([null, 'p2'])
+    // Without the history the "You set" line says when no date is known, rather than a wrong one.
+    expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund.')
   })
 
   for (const state of ['stale', 'failed'] as const) {

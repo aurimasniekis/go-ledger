@@ -50,9 +50,15 @@ function usePurposeHistory(id: string, enabled: boolean) {
     enabled,
     queryFn: async ({ signal }) => {
       const items: AuditEntry[] = []
+      const seen = new Set<string>()
       let cursor: string | null = null
       // The log is oldest first; the newest change (the one "You set … on" names) is on the last page, so follow them all.
       do {
+        // A cursor the log has already handed out would fetch the same page again, forever: fail instead of looping.
+        if (cursor) {
+          if (seen.has(cursor)) throw new Error('The audit log repeated a page cursor, so the purpose history is incomplete.')
+          seen.add(cursor)
+        }
         const q = new URLSearchParams({ target_type: 'bank_account', target_id: id, 'action[prefix]': 'bank_account.purpose', limit: '100' })
         if (cursor) q.set('cursor', cursor)
         const page: { items: AuditEntry[]; next_cursor: string | null } = await apiFetch<{ items: AuditEntry[]; next_cursor: string | null }>('/api/v1/audit?' + q.toString(), { signal })
@@ -154,13 +160,16 @@ export function PurposeControl({
 
   const choose = (p: AccountPurpose) => {
     if (demo) return setDemoPick(p)
-    if (save.phase === 'pending' || p === current) return
+    if (busy || p === current) return
     const previous = { purpose: current, user: mine }
     // Choosing the bank's default removes your choice rather than storing a copy of the default.
     if (mine && p === bankDefault) save.save({ purpose: p, reset: true, version: account.purpose_version ?? null, previous })
     else save.save({ purpose: p, reset: false, version: account.purpose_version ?? null, previous })
   }
   const pending = save.phase === 'pending' ? save.vars : undefined
+  // While a save is pending the controls stay focusable (aria-disabled, not disabled): a disabled control drops keyboard
+  // focus to the page top. The handlers ignore a choice made meanwhile.
+  const busy = save.phase === 'pending'
   const shown = pending?.purpose ?? current
   const type = bankTypeLong(account.provider_account_type)
   const setOn = canAudit ? [...(audit.data ?? [])].reverse().find((e) => e.action === 'bank_account.purpose_set' && e.details.purpose === current)?.at : undefined
@@ -238,7 +247,7 @@ export function PurposeControl({
       </div>
     )
   } else {
-    const disabled = !online || save.phase === 'pending'
+    const disabled = !online
     body = (
       <div className="space-y-3">
         <fieldset aria-describedby={!online ? hintId : undefined} data-testid="purpose-control">
@@ -257,6 +266,7 @@ export function PurposeControl({
                     'flex min-h-13 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
                     correction ? 'border-dashed border-manual bg-manual-bg' : selected ? 'border-primary bg-secondary/50' : 'border-transparent hover:bg-muted',
                     disabled && 'cursor-not-allowed',
+                    busy && 'cursor-progress',
                   )}
                 >
                   <input
@@ -265,6 +275,7 @@ export function PurposeControl({
                     value={p}
                     checked={selected}
                     disabled={disabled}
+                    aria-disabled={busy || undefined}
                     onChange={() => choose(p)}
                     className="size-4 shrink-0 accent-primary"
                   />
@@ -312,8 +323,14 @@ export function PurposeControl({
               variant="outline"
               size="sm"
               disabled={disabled}
+              aria-disabled={busy || undefined}
+              className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
               title={!online ? 'Not available offline' : undefined}
-              onClick={() => (demo ? setDemoPick(bankDefault) : save.save({ purpose: bankDefault, reset: true, version: account.purpose_version ?? null, previous: { purpose: current, user: true } }))}
+              onClick={() => {
+                if (busy) return
+                if (demo) setDemoPick(bankDefault)
+                else save.save({ purpose: bankDefault, reset: true, version: account.purpose_version ?? null, previous: { purpose: current, user: true } })
+              }}
             >
               <RotateCcw aria-hidden className="size-4" />
               Use bank default
@@ -355,19 +372,24 @@ export function PurposeSummary({ account, settings, canWrite, canAudit, classNam
   const current = account.purpose ?? 'day_to_day'
   const type = bankTypeLong(account.provider_account_type)
   return (
-    <div className={cn('flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-border bg-surface px-4 py-2 shadow-card', className)} data-testid="purpose-summary">
+    <div className={cn('grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-card border border-border bg-surface px-4 py-2 shadow-card', className)} data-testid="purpose-summary">
       <span className="text-small text-muted-foreground">Purpose</span>
-      {userSet(account) ? (
-        <CorrectionChip bankValue={type ?? undefined}>{purposeLabel(current)}</CorrectionChip>
-      ) : (
-        <span className="text-small font-semibold">
-          {purposeLabel(current)} <span className="font-normal text-muted-foreground">· bank default</span>
-        </span>
-      )}
+      {/* The value may wrap inside its column, so "Change" keeps the line at 320 px. */}
+      <div className="min-w-0">
+        {userSet(account) ? (
+          <CorrectionChip bankValue={type ?? undefined} className="h-auto max-w-full py-0.5 text-left whitespace-normal">
+            {purposeLabel(current)}
+          </CorrectionChip>
+        ) : (
+          <span className="text-small font-semibold">
+            {purposeLabel(current)} <span className="font-normal text-muted-foreground">· bank default</span>
+          </span>
+        )}
+      </div>
       {canWrite && (
         <Sheet open={open} onOpenChange={setOpen}>
           {/* Closing the sheet once the server confirmed returns focus to Change and leaves the Toast with Undo on top. */}
-          <Button variant="ghost" size="sm" className="ml-auto text-link" onClick={() => setOpen(true)} aria-haspopup="dialog">
+          <Button variant="ghost" size="sm" className="text-link" onClick={() => setOpen(true)} aria-haspopup="dialog">
             Change<span className="sr-only"> purpose</span>
           </Button>
           <SheetContent title="Purpose" description="What this account is for. It sets the group it appears in and whether it counts in Balance and the outlook.">
