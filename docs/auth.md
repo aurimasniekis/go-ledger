@@ -56,7 +56,7 @@ authentication.
 
 Use these when the identity provider is down, passwords are off, or nobody can sign in. They run on the machine that holds
 the database, with `ledger serve` **stopped**: each command takes the instance lock and refuses to run while the server
-holds it. Each one is audited as done by the host.
+holds it. Each one is audited as done by the host. In a container, use the recipes in [operations](operations.md#host-commands-and-the-instance-lock).
 
 | Situation | Command | Effect |
 | --- | --- | --- |
@@ -107,7 +107,7 @@ ledger token create --create administrator --root --name bootstrap --expires 216
   `--grant`, not both.
 - `--expires` takes an RFC 3339 time or a duration such as `2160h`. Without it the token never expires.
 - The summary, the root warning and the "shown once" notice go to standard error.
-- The host command needs the server stopped. Day-to-day tokens are created through the API or the web UI.
+- The host command needs the server stopped (in a container, see [host commands](operations.md#host-commands-and-the-instance-lock)). Day-to-day tokens are created through the API or the web UI.
 
 ### Creating tokens through the API
 

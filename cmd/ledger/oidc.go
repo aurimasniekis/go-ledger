@@ -89,7 +89,7 @@ func hostCommand(name, usage string, args []string, stderr io.Writer, env opsEnv
 	}
 	lock, err := store.LockInstance(cfg.Database.Path)
 	if err != nil {
-		say(stderr, "ledger auth: "+err.Error()+"; stop it first")
+		say(stderr, "ledger auth: "+err.Error()+stopItFirst)
 		return apiParts{}, nil, nil, auth.Credential{}, nil, 1
 	}
 	ctx := context.Background()

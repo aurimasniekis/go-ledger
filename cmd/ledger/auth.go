@@ -250,7 +250,7 @@ func runAuth(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	lock, err := store.LockInstance(cfg.Database.Path)
 	if err != nil {
-		say(stderr, "ledger auth: "+err.Error()+"; stop it first")
+		say(stderr, "ledger auth: "+err.Error()+stopItFirst)
 		return 1
 	}
 	defer func() { _ = lock.Close() }()
@@ -326,7 +326,7 @@ func runReset2FA(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	}
 	lock, err := store.LockInstance(cfg.Database.Path)
 	if err != nil {
-		say(stderr, "ledger auth: "+err.Error()+"; stop it first")
+		say(stderr, "ledger auth: "+err.Error()+stopItFirst)
 		return 1
 	}
 	defer func() { _ = lock.Close() }()

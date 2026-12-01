@@ -141,7 +141,11 @@ func runServe(ctx context.Context, args []string, stderr io.Writer, env serveEnv
 	// if the process dies (ADR-0019).
 	lock, err := store.LockInstance(cfg.Database.Path)
 	if err != nil {
-		log.Error("cannot use the database", "path", cfg.Database.Path, "error", err.Error())
+		attrs := []any{"path", cfg.Database.Path, "error", err.Error()}
+		if errors.Is(err, store.ErrInstanceLocked) {
+			attrs = append(attrs, "see", instanceLockDocs)
+		}
+		log.Error("cannot use the database", attrs...)
 		return 1
 	}
 	defer func() { _ = lock.Close() }()

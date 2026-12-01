@@ -14,7 +14,24 @@ ledger version
 
 ## Container
 
-Multi-architecture images (linux/amd64 and linux/arm64) are published for releases as `docker.io/aurimasniekis/ledger`, tagged with the version (and `latest` for stable releases). The image runs as a non-root user, listens on `:8080` inside the container and keeps its database in `/data`:
+Multi-architecture images (linux/amd64 and linux/arm64) are published for releases as `docker.io/aurimasniekis/ledger`, tagged with the version (and `latest` for stable releases). The image runs as a non-root user, listens on `:8080` inside the container and keeps its database in `/data`.
+
+Create the administrator before the first start, with the same image version as the server. The server is not running yet, so there is no downtime:
+
+```sh
+docker volume create ledger-data
+read -rs PASSWORD                  # type the administrator's password: nothing is echoed
+printf '%s\n' "$PASSWORD" | docker run --rm -i \
+  -v ledger-data:/data \
+  -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
+  -e LEDGER_KEK_FILE=/run/secrets/ledger-kek \
+  -v "$PWD/ledger.kek:/run/secrets/ledger-kek:ro" \
+  docker.io/aurimasniekis/ledger:0.1.0 \
+  auth set-password --create administrator alice
+unset PASSWORD
+```
+
+Then start the server:
 
 ```sh
 docker run -d --name ledger \
@@ -26,7 +43,7 @@ docker run -d --name ledger \
   docker.io/aurimasniekis/ledger:0.1.0
 ```
 
-The image runs as uid 65532, so that user must be able to read the key file: `chown 65532 ledger.kek && chmod 400 ledger.kek` before starting (the `chown` needs root, and afterwards your own account can no longer read the file; a key file owned by you with mode 0600 is unreadable inside the container). A Docker or Compose secret works too.
+The image runs as uid 65532, so that user must be able to read the key file: `chown 65532 ledger.kek && chmod 400 ledger.kek` before starting (the `chown` needs root, and afterwards your own account can no longer read the file; a key file owned by you with mode 0600 is unreadable inside the container). A Docker or Compose secret works too. Host commands after the first start (a break-glass fix, or a token made on the host) need the server stopped: [operations](/operators/operations#host-commands-and-the-instance-lock) has the stop, run once, start recipes for Docker and Compose.
 
 Publish the management port (`9090`) only to your scraper's network, never publicly. See [operations](/operators/operations).
 
