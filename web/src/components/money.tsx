@@ -19,6 +19,8 @@ const SIZE: Record<MoneySize, { value: string; code: string }> = {
  *
  * - `size`: hero (the Balance), tile (stat tiles), stat (inline stats such as Paid / Upcoming), row (lists), inline (in a sentence).
  * - `signed`: show "+" before a positive amount (money in). A negative amount is shown with U+2212 and spoken as "minus".
+ * - `code`: false leaves the currency code out of the sighted text ("of 2 318.45" under "1 200.00 EUR"), where the code
+ *   is already beside it; the spoken text keeps it.
  * - `direction`: tint incoming amounts in the paid colour, for transaction lists only. Outgoing amounts are never
  *   coloured as an error: money direction is not good or bad.
  * Amounts in different currencies are never combined here.
@@ -29,6 +31,7 @@ export function Money({
   size = 'row',
   signed = false,
   direction = false,
+  code = true,
   className,
 }: {
   amount: string
@@ -36,6 +39,7 @@ export function Money({
   size?: MoneySize
   signed?: boolean
   direction?: boolean
+  code?: boolean
   className?: string
 }) {
   const negative = amount.trim().startsWith('-')
@@ -46,10 +50,12 @@ export function Money({
     <span className={cn('whitespace-nowrap tabular-nums', s.value, direction && !negative && !zero && 'text-status-paid', className)}>
       <span aria-hidden data-amount="visual">
         {shown}
-        <span className={cn(s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
-          {GROUP_SEPARATOR}
-          {currency}
-        </span>
+        {code && (
+          <span className={cn(s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
+            {GROUP_SEPARATOR}
+            {currency}
+          </span>
+        )}
       </span>
       <span className="sr-only">
         {spokenAmount(shown, currency)}

@@ -1,7 +1,7 @@
 import { Fragment, useId, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { DropdownMenu, Popover } from 'radix-ui'
-import { ChevronRight, Ellipsis, Info, Repeat, Sparkles } from 'lucide-react'
+import { ChevronRight, Ellipsis, Globe, HandCoins, Info, Repeat, Server, Sparkles, Wrench, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
@@ -186,7 +186,13 @@ function Totals({ data, reporting }: { data: MonthSummary; reporting?: string | 
           sub={
             <span data-testid="still-due-overdue">
               {/* Carried-in rows are not in this month's overdue: name the month, so an Overdue group of carried-in rows below never contradicts it. */}
-              {hasAmount(t.overdue) ? 'includes ' + formatAmount(t.overdue.amount) + ' overdue' : 'nothing overdue from ' + monthNameOf(data.month)}
+              {hasAmount(t.overdue) ? (
+                <>
+                  includes <Money amount={t.overdue.amount} currency={t.overdue.currency} size="inline" code={false} /> overdue
+                </>
+              ) : (
+                'nothing overdue from ' + monthNameOf(data.month)
+              )}
             </span>
           }
         />
@@ -214,21 +220,40 @@ function Totals({ data, reporting }: { data: MonthSummary; reporting?: string | 
   )
 }
 
-/** One currency: its split bar (paid, then still due with its overdue part) and what is planned this month. */
+/** One currency: its split bar (paid, overdue, upcoming) or, for another currency, the same figures in words, and what is planned this month. */
 function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
-  const money = (m: MoneyT) => formatAmount(m.amount)
+  // Inline Money without the code: the line starts with its currency.
+  const money = (m: MoneyT) => <Money amount={m.amount} currency={m.currency} size="inline" code={false} />
+  const nothingPaidOrOverdue = !hasAmount(t.paid) && !hasAmount(t.overdue)
   return (
     <div data-testid={'currency-' + t.currency} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-3 text-small">
       <span className="w-10 shrink-0 font-semibold">{t.currency}</span>
       {lead ? (
         <SplitBar t={t} className="min-w-0 flex-1 basis-40" />
+      ) : t.upcoming && nothingPaidOrOverdue ? (
+        <span className="min-w-0 flex-1 basis-48 text-muted-foreground">
+          <span className="whitespace-nowrap">
+            <Money amount={t.upcoming.amount} currency={t.upcoming.currency} size="inline" /> upcoming
+          </span>
+          {' · '}
+          <span className="whitespace-nowrap">nothing paid yet</span>
+        </span>
       ) : (
         <span className="min-w-0 flex-1 basis-48 text-muted-foreground">
-          <span className="whitespace-nowrap">{money(t.due)} {t.currency} scheduled</span> · <span className="whitespace-nowrap">{money(t.paid)} paid</span> ·{' '}
-          <span className="whitespace-nowrap">{money(t.outstanding)} still due</span>
+          {/* The separators sit outside the no-wrap parts, so the line can break between them. */}
+          <span className="whitespace-nowrap">{money(t.due)} scheduled</span>
+          {' · '}
+          <span className="whitespace-nowrap">{money(t.paid)} paid</span>
+          {' · '}
+          {t.upcoming ? (
+            <span className="whitespace-nowrap">{money(t.upcoming)} upcoming</span>
+          ) : (
+            <span className="whitespace-nowrap">{money(t.outstanding)} still due</span>
+          )}
           {hasAmount(t.overdue) && (
             <>
-              , <span className="whitespace-nowrap">includes {money(t.overdue)} overdue</span>
+              {' · '}
+              <span className="whitespace-nowrap">includes {money(t.overdue)} overdue</span>
             </>
           )}
         </span>
@@ -238,9 +263,8 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
           <span data-testid={'plan-figures-' + t.currency} className="min-w-0">
             Planned this month{' '}
             <strong data-testid={'planned-' + t.currency} className="font-semibold whitespace-nowrap text-foreground">
-              {money(t.planned)} {t.planned.currency}
+              <Money amount={t.planned.amount} currency={t.planned.currency} size="inline" />
             </strong>
-            {/* The separators sit outside the no-wrap parts, so the line can break between them. */}
             {t.deferred_out && (
               <>
                 {' · '}
@@ -265,7 +289,11 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
       )}
       {(hasAmount(t.overpaid) || t.unconverted_evidence_count > 0) && (
         <p className="basis-full text-label text-muted-foreground">
-          {hasAmount(t.overpaid) && <>Includes {money(t.overpaid)} {t.currency} paid above the amounts due. </>}
+          {hasAmount(t.overpaid) && (
+            <>
+              Includes <Money amount={t.overpaid.amount} currency={t.overpaid.currency} size="inline" /> paid above the amounts due.{' '}
+            </>
+          )}
           {t.unconverted_evidence_count > 0 && (
             <>
               {t.unconverted_evidence_count} {t.unconverted_evidence_count === 1 ? 'occurrence has' : 'occurrences have'} payments in another currency, which are not counted here.
@@ -278,15 +306,33 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
 }
 
 /**
- * Paid, then still due (its overdue part first), as one bar. The widths are geometry only (Number is used for nothing
- * else); the image's name and the tiles carry the server's figures as text, so nothing depends on seeing the bar.
+ * Paid, overdue, then upcoming, as one bar (the server's upcoming; an older server without it gets paid, then still due
+ * with its overdue part). The widths are geometry only (Number is used for nothing else); the image's name and the tiles
+ * carry the server's figures as text, so nothing depends on seeing the bar.
  */
 function SplitBar({ t, className }: { t: MonthTotals; className?: string }) {
   const w = (a: string) => Math.max(0, Math.abs(Number(a)) || 0)
   const paid = w(t.paid.amount)
+  const overdue = w(t.overdue.amount)
+  const name =
+    t.currency +
+    ': paid ' +
+    formatAmount(t.paid.amount) +
+    (t.upcoming
+      ? (hasAmount(t.overdue) ? ', overdue ' + formatAmount(t.overdue.amount) : '') + ', upcoming ' + formatAmount(t.upcoming.amount)
+      : ', still due ' + formatAmount(t.outstanding.amount) + (hasAmount(t.overdue) ? ', of which ' + formatAmount(t.overdue.amount) + ' overdue' : ''))
+  if (t.upcoming) {
+    const upcoming = w(t.upcoming.amount)
+    return (
+      <div role="img" aria-label={name} className={cn('flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-chart-track', className)}>
+        {paid > 0 && <span className="bg-status-paid" style={{ flexGrow: paid, flexBasis: 0, minWidth: 2 }} />}
+        {overdue > 0 && <span className="bg-status-overdue" style={{ flexGrow: overdue, flexBasis: 0, minWidth: 2 }} />}
+        {upcoming > 0 && <span className="bg-chart-1" style={{ flexGrow: upcoming, flexBasis: 0, minWidth: 2 }} />}
+      </div>
+    )
+  }
   const due = w(t.outstanding.amount)
-  const overdueShare = due > 0 ? Math.min(100, (w(t.overdue.amount) / due) * 100) : 0
-  const name = t.currency + ': paid ' + formatAmount(t.paid.amount) + ', still due ' + formatAmount(t.outstanding.amount) + (hasAmount(t.overdue) ? ', of which ' + formatAmount(t.overdue.amount) + ' overdue' : '')
+  const overdueShare = due > 0 ? Math.min(100, (overdue / due) * 100) : 0
   return (
     <div role="img" aria-label={name} className={cn('flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-chart-track', className)}>
       {paid > 0 && <span className="bg-status-paid" style={{ flexGrow: paid, flexBasis: 0, minWidth: 2 }} />}
@@ -413,11 +459,13 @@ function GroupList(p: MonthBoardProps & { label: string; rows: MonthRow[] }) {
 const settledStatus = (i: MonthItem) => i.payment.status === 'paid' || i.payment.status === 'cancelled'
 
 /**
- * A fact on a row's sub-line: its words (for the title) and how it renders (ISO dates as <time>, never broken). A key
- * fact (dates, money, what is overdue) is never cut: the sub-line wraps instead. Only the free text (the reason you gave)
- * truncates. `phone` 'sr-only' hides a fact visually below sm where the date block already says it.
+ * A fact on a row's sub-line: its words (for the title) and how it renders (ISO dates as <time>, money as Money, never
+ * broken). A key fact (dates, money, what is overdue) is never cut: the sub-line wraps instead. Only the free text (the
+ * reason you gave, the bank's description) truncates. `phone` 'sr-only' hides a fact visually below sm where the date
+ * block already says it; `at` keeps a fact to phones (below sm) or to wider screens, where the two say the same thing
+ * in a different length.
  */
-type Fact = { text: string; node: ReactNode; free?: boolean; tone?: 'overdue'; phone?: 'sr-only' }
+type Fact = { text: string; node: ReactNode; free?: boolean; tone?: 'overdue'; phone?: 'sr-only'; at?: 'phone' | 'wide' }
 const fact = (text: string, more: Partial<Fact> = {}): Fact => ({ text, node: text, ...more })
 const dated = (before: string, iso: string, more: Partial<Fact> = {}): Fact => ({
   text: before + iso,
@@ -429,15 +477,37 @@ const dated = (before: string, iso: string, more: Partial<Fact> = {}): Fact => (
   ),
   ...more,
 })
+const moneyFact = (before: string, m: MoneyT, after: string, more: Partial<Fact> = {}): Fact => ({
+  text: before + formatAmount(m.amount) + ' ' + m.currency + after,
+  node: (
+    <>
+      {before}
+      <Money amount={m.amount} currency={m.currency} size="inline" />
+      {after}
+    </>
+  ),
+  ...more,
+})
+
+/** The bank's own description of the evidence a paid row is dated by (null when redacted, purged or not a bank match). */
+function paidDescription(i: MonthItem): string | null {
+  const id = i.paid?.evidence_id
+  const e = id ? i.evidence?.find((x) => x.id === id) : undefined
+  return e?.bank?.description ?? null
+}
 
 /** The facts after the date on a row's sub-line, shortest form; the Details sheet says each in full. */
 function subFacts(i: MonthItem, carried: boolean): Fact[] {
   const p = i.payment
   const facts: Fact[] = []
+  // A paid row says when and how it was paid (ADR-0096); the date block keeps the due date.
+  const paid = p.status === 'paid' && i.paid && !i.paid.by_override ? i.paid : undefined
   if (carried) {
     facts.push(fact('Carried in from ' + monthNameOf(i.month)))
   } else if (p.timing === 'not_recorded') {
     facts.push(fact('Due before this commitment was created'), fact('not counted in totals'))
+  } else if (paid) {
+    facts.push(dated(paid.kind === 'bank_transaction' ? 'Paid ' : 'Recorded ', paid.date))
   } else {
     // The date block says the due date; on a phone the words are for screen readers only.
     facts.push(dated('Due ', i.due_date, { phone: 'sr-only' }))
@@ -445,10 +515,10 @@ function subFacts(i: MonthItem, carried: boolean): Fact[] {
   if (i.deferral) facts.push(dated('planned for ', i.deferral.planned_date))
   if (i.deferral?.missed) facts.push(fact('plan date passed'))
   if (p.status === 'partially_paid') {
-    const left = formatAmount(p.outstanding_amount.amount) + ' ' + p.outstanding_amount.currency
-    // The line may break after "outstanding", never inside the amount.
-    facts.push({ text: 'outstanding ' + left, node: <>outstanding <span className="whitespace-nowrap">{left}</span></> })
-    if (p.timing === 'overdue') facts.push(fact('remainder overdue', { tone: 'overdue' }))
+    // On a phone one fact says it: "1 118.45 EUR overdue" (or outstanding); wider screens say both parts.
+    facts.push(moneyFact('', p.outstanding_amount, p.timing === 'overdue' ? ' overdue' : ' outstanding', { at: 'phone', tone: p.timing === 'overdue' ? 'overdue' : undefined }))
+    facts.push(moneyFact('outstanding ', p.outstanding_amount, '', { at: 'wide' }))
+    if (p.timing === 'overdue') facts.push(fact('remainder overdue', { tone: 'overdue', at: 'wide' }))
     if (p.timing === 'due') facts.push(fact('remainder due today'))
   }
   if (p.timing === 'overdue') {
@@ -457,10 +527,12 @@ function subFacts(i: MonthItem, carried: boolean): Fact[] {
     else if (p.leeway === 'none') facts.push(fact('no grace'))
     else if (p.leeway === 'deadline') facts.push(fact('grace deadline does not cover it'))
   }
-  if (p.status === 'paid' && !isZeroAmount(p.shortfall_amount.amount)) facts.push(fact(formatAmount(p.shortfall_amount.amount) + ' short, within tolerance'))
-  if (!isZeroAmount(p.overpaid_amount.amount)) facts.push(fact(formatAmount(p.overpaid_amount.amount) + ' paid above the amount due'))
+  if (p.status === 'paid' && !isZeroAmount(p.shortfall_amount.amount)) facts.push(moneyFact('', p.shortfall_amount, ' short, within tolerance'))
+  if (!isZeroAmount(p.overpaid_amount.amount)) facts.push(moneyFact('', p.overpaid_amount, ' paid above the amount due'))
   if (p.unconverted_currencies.length > 0) facts.push(fact(p.unconverted_currencies.join(', ') + ' payments not counted'))
   if (p.override?.applied) facts.push(fact('marked ' + p.override.status + ': ' + p.override.reason, { free: true }))
+  const description = paid?.kind === 'bank_transaction' ? paidDescription(i) : null
+  if (description) facts.push(fact(description, { free: true }))
   return facts
 }
 
@@ -477,16 +549,34 @@ const overriddenShort = (i: MonthItem) => {
 function SubLine({ facts, children, srDue }: { facts: Fact[]; children?: ReactNode; srDue?: string }) {
   const key = facts.filter((f) => !f.free)
   const free = facts.filter((f) => f.free)
-  // A separator before a fact is hidden on a phone when every fact before it is.
-  const sepClass = (n: number) => (key.slice(0, n).every((f) => f.phone === 'sr-only') ? 'max-sm:hidden' : undefined)
+  const onPhone = (f: Fact) => f.at !== 'wide' && f.phone !== 'sr-only'
+  const onWide = (f: Fact) => f.at !== 'phone'
+  // A separator shows where its fact and some fact before it both show.
+  const sepClass = (n: number) =>
+    cn(!(onPhone(key[n]!) && key.slice(0, n).some(onPhone)) && 'max-sm:hidden', !(onWide(key[n]!) && key.slice(0, n).some(onWide)) && 'sm:hidden')
   return (
-    <div className="flex flex-wrap items-center gap-x-1 text-label leading-4 text-muted-foreground lg:text-small lg:leading-6" title={facts.map((f) => f.text).join(' · ')}>
+    <div
+      className="flex flex-wrap items-center gap-x-1 text-label leading-4 text-muted-foreground lg:text-small lg:leading-6"
+      title={facts
+        .filter((f) => f.at !== 'phone')
+        .map((f) => f.text)
+        .join(' · ')}
+    >
       <p data-testid="row-key-facts">
         {srDue && <span className="sr-only">{srDue}</span>}
         {key.map((f, n) => (
           <Fragment key={n}>
-            {n > 0 && <span className={sepClass(n)}>{' · '}</span>}
-            <span className={cn(f.phone === 'sr-only' && 'max-sm:sr-only', f.tone === 'overdue' && 'font-medium text-status-overdue')}>{f.node}</span>
+            {n > 0 && <span className={sepClass(n) || undefined}>{' · '}</span>}
+            <span
+              className={cn(
+                f.phone === 'sr-only' && 'max-sm:sr-only',
+                f.at === 'phone' && 'sm:hidden',
+                f.at === 'wide' && 'max-sm:hidden',
+                f.tone === 'overdue' && 'font-medium text-status-overdue',
+              )}
+            >
+              {f.node}
+            </span>
           </Fragment>
         ))}
         {children}
@@ -504,6 +594,10 @@ function SubLine({ facts, children, srDue }: { facts: Fact[]; children?: ReactNo
     </div>
   )
 }
+
+/** The icon box's icon for the commitment's kind (ADR-0096); an unknown or missing kind keeps the recurring icon. */
+const KIND_ICON: Record<string, LucideIcon> = { server: Server, domain: Globe, subscription: Repeat, service: Wrench, debt_repayment: HandCoins }
+const kindIcon = (kind: string | null | undefined) => (kind && KIND_ICON[kind]) || Repeat
 
 const MENU_ITEM = 'flex min-h-11 cursor-default items-center rounded-lg px-3 outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted lg:min-h-9'
 
@@ -544,7 +638,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
           <div className="text-label font-medium tracking-wide text-muted-foreground uppercase">{month}</div>
         </div>
         {/* One icon per row: the overdue tint says overdue; the triangle is the status pill's. */}
-        <IconBox icon={Repeat} size="md" className={cn('max-lg:hidden', group === 'overdue' ? 'bg-status-overdue-bg text-status-overdue' : 'bg-muted text-muted-foreground')} />
+        <IconBox icon={kindIcon(i.commitment_kind)} size="md" className={cn('max-lg:hidden', group === 'overdue' ? 'bg-status-overdue-bg text-status-overdue' : 'bg-muted text-muted-foreground')} />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 lg:flex-nowrap lg:gap-x-4">
           <div className="min-w-0 flex-1 basis-24">
             <Link
@@ -554,7 +648,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
             >
               {name}
             </Link>
-            <SubLine facts={facts} srDue={row.carried || pay.timing === 'not_recorded' ? 'Due ' + i.due_date + '. ' : undefined}>
+            <SubLine facts={facts} srDue={row.carried || pay.timing === 'not_recorded' || (pay.status === 'paid' && i.paid && !i.paid.by_override) ? 'Due ' + i.due_date + '. ' : undefined}>
               {provenance && (
                 <>
                   {' '}
@@ -569,12 +663,15 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
               )}
             </SubLine>
           </div>
-          {/* Below lg the column is at most 7rem: "10.00 of" goes over "30.00 EUR" rather than squeezing the name. */}
+          {/* A part payment stacks at every width: what is paid as the figure, "of" the amount muted under it. */}
           <div className="ml-auto flex shrink-0 flex-col items-end gap-1 max-lg:max-w-28 lg:flex-row-reverse lg:items-center lg:gap-4">
             <span className="text-right lg:w-36" data-testid="row-amount">
               {pay.status === 'partially_paid' || overriddenShort(i) ? (
-                <span className="text-small font-semibold tabular-nums lg:text-base lg:whitespace-nowrap">
-                  <span className="whitespace-nowrap">{formatAmount(pay.paid_amount.amount)} of</span> <Money amount={i.amount.amount} currency={i.amount.currency} size="row" />
+                <span className="flex flex-col items-end">
+                  <Money amount={pay.paid_amount.amount} currency={pay.paid_amount.currency} size="row" className="text-small leading-5 lg:text-base lg:leading-6" />{' '}
+                  <span data-testid="row-amount-of" className="text-label leading-4 whitespace-nowrap text-muted-foreground lg:text-small lg:leading-5">
+                    of <Money amount={i.amount.amount} currency={i.amount.currency} size="inline" code={false} />
+                  </span>
                 </span>
               ) : (
                 <Money amount={i.amount.amount} currency={i.amount.currency} size="row" className="text-small lg:text-base" />

@@ -152,7 +152,7 @@ function RunMatching({ offline, result, setResult }: { offline?: boolean; result
 }
 
 /** The /matches screen: review suggestions, confirm or reject them, and correct what is confirmed. */
-export function MatchesPage({ occurrence, view: initialView }: { occurrence?: string; view?: 'confirmed' } = {}) {
+export function MatchesPage({ occurrence, view: initialView }: { occurrence?: string; view?: 'confirmed' | 'closed' } = {}) {
   const online = useOnline()
   const [state, setState] = useState<View>(initialView ?? 'suggested')
   const view = VIEWS.find((v) => v.state === state)!
@@ -217,15 +217,16 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
         </p>
       )}
       {done && done.subject.replaced?.length ? <ReplacedNotice key={done.saved.id + done.saved.version} saved={done.saved} replaced={done.subject.replaced} where={subjectText(done.subject)} onDone={() => setDone(null)} /> : done && <DoneNotice key={done.saved.id + done.saved.version} done={done} onDone={() => setDone(null)} />}
-      {occurrence && state !== 'closed' && (
+      {occurrence && (
         <p data-testid="matches-occurrence-note" className="text-sm text-muted-foreground">
-          {state === 'suggested' ? 'Showing the suggestions for one occurrence' : 'Showing the confirmed matches of one occurrence'}, opened from the monthly view.{' '}
-          <Link to="/matches" className="underline underline-offset-4">
-            {state === 'suggested' ? 'Show every suggestion' : 'Show every match'}
+          {state === 'suggested' ? 'Showing the suggestions for one occurrence' : state === 'confirmed' ? 'Showing the confirmed matches of one occurrence' : 'Showing the closed matches of one occurrence'}, opened from the monthly view.{' '}
+          {/* "Show every …" keeps the list you are in; only the occurrence filter goes. */}
+          <Link to="/matches" search={state === 'suggested' ? {} : { view: state }} className="underline underline-offset-4">
+            {state === 'suggested' ? 'Show every suggestion' : state === 'confirmed' ? 'Show every match' : 'Show every closed match'}
           </Link>
         </p>
       )}
-      {state === 'closed' ? <ClosedList offline={offline} /> : <QueryState query={q} label="payment matches">
+      {state === 'closed' ? <ClosedList offline={offline} occurrence={occurrence} /> : <QueryState query={q} label="payment matches">
         {(items) => {
           const ids = new Set(items.map((m) => m.id))
           const kept = Object.values(held)

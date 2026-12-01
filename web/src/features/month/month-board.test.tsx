@@ -35,6 +35,15 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 const T0 = Date.parse('2026-11-21T12:00:00Z')
 const eur = (amount: string) => ({ amount, currency: 'EUR' })
 const NNBSP = String.fromCharCode(0x202f)
+/**
+ * The text a sighted person reads at a width: without the screen-reader-only words, and without the facts kept to the
+ * other width (jsdom applies no media queries). Spaces are normalised (U+202F reads as a space).
+ */
+function seen(el: Element, at: 'wide' | 'phone' = 'wide'): string {
+  const c = el.cloneNode(true) as Element
+  c.querySelectorAll(at === 'wide' ? '.sr-only, [class~="sm:hidden"]' : '.sr-only, [class~="max-sm:hidden"], [class~="max-sm:sr-only"]').forEach((n) => n.remove())
+  return (c.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
 
 function board(over: Partial<MonthBoardProps> = {}, client: QueryClient = makeQueryClient()) {
   const props: MonthBoardProps = {
@@ -162,7 +171,10 @@ describe('MonthBoard tiles and currency lines (server figures only)', () => {
 
   it('Still due says how much of it is overdue whenever overdue is above zero, and says none otherwise', () => {
     const { view } = board({ data: month() })
-    expect(screen.getByTestId('still-due-overdue')).toHaveTextContent('includes 20.00 overdue')
+    expect(seen(screen.getByTestId('still-due-overdue'))).toBe('includes 20.00 overdue')
+    // The figure is the shared Money (grouped, spoken with its currency), never a string built here.
+    expect(screen.getByTestId('still-due-overdue').querySelector('[data-amount="visual"]')).toHaveTextContent('20.00')
+    expect(screen.getByTestId('still-due-overdue')).toHaveTextContent('20.00 Euro')
     view.unmount()
     board({ data: month(totals({ overdue: eur('0.00'), overdue_count: 0 })) })
     // Carried-in rows are not in the month's overdue: the words name the month, so an Overdue group of carried-in rows never contradicts them.
@@ -184,7 +196,7 @@ describe('MonthBoard tiles and currency lines (server figures only)', () => {
     const gbp = totals({ currency: 'GBP', due: { amount: '34.00', currency: 'GBP' }, paid: { amount: '0.00', currency: 'GBP' }, outstanding: { amount: '34.00', currency: 'GBP' }, overdue: { amount: '0.00', currency: 'GBP' }, overpaid: { amount: '0.00', currency: 'GBP' }, planned: undefined, deferred_out: undefined, carried_in: undefined, adjustments: undefined, occurrence_count: 1 })
     board({ data: { ...month(), totals: [totals(), gbp] } })
     expect(screen.getByTestId('tile-due')).toHaveTextContent('EUR')
-    expect(screen.getByTestId('currency-GBP')).toHaveTextContent('34.00 GBP scheduled · 0.00 paid · 34.00 still due')
+    expect(seen(screen.getByTestId('currency-GBP'))).toBe('GBP34.00 scheduled · 0.00 paid · 34.00 still due')
   })
 
   it('names the split bar with the same server figures it draws', () => {
@@ -234,7 +246,7 @@ describe('MonthBoard filters and groups', () => {
     expect(carried).toHaveTextContent('Carried in from October')
     expect(carried).toHaveTextContent('Oct')
     expect(row('Gym')).toHaveTextContent('remainder overdue')
-    expect(row('Gym')).toHaveTextContent('5.00 of 10.00')
+    expect(seen(within(row('Gym')).getByTestId('row-amount'))).toBe('5.00 EUR of 10.00')
   })
 
   it('a cancelled row is listed under Cancelled, never overdue, and offers no payment', () => {
@@ -440,8 +452,10 @@ describe('MonthBoard review round 2 (PR 293)', () => {
     board({ data: summary([water, internet]) })
     const w = row('Water bill')
     const key = within(w).getByTestId('row-key-facts')
-    expect(key).toHaveTextContent(/outstanding 20\.00\sEUR · remainder overdue/)
+    expect(seen(key)).toBe('Due 2026-11-20 · outstanding 20.00 EUR · remainder overdue Recorded by you')
     expect(within(key).getByText('remainder overdue').className).toContain('text-status-overdue')
+    // The outstanding figure is the shared Money, not a string built with formatAmount.
+    expect(key.querySelector('[data-amount="visual"]')).toHaveTextContent('20.00')
     expect(key.querySelector('[data-provenance="manual"]')).toHaveTextContent('Recorded by you')
     expect(within(w).queryByTestId('row-free-text')).toBeNull()
     const i = row('Internet')
@@ -469,7 +483,7 @@ describe('MonthBoard review round 2 (PR 293)', () => {
 
   it('an override row shows what the payments show: 10.00 of 25.00 on the row, the record above your change in Details', () => {
     board({ data: summary([internet]) })
-    expect(within(row('Internet')).getByTestId('row-amount')).toHaveTextContent(/^10\.00 of 25\.00\sEUR/)
+    expect(seen(within(row('Internet')).getByTestId('row-amount'))).toBe('10.00 EUR of 25.00')
     render(<OccurrenceFacts item={internet} />)
     const payments = screen.getByTestId('details-payments')
     expect(payments).toHaveTextContent(/What the payments show10\.00\sEUR.* of 25\.00\sEUR.* paid\./)
@@ -523,5 +537,81 @@ describe('MonthBoard review round 2 (PR 293)', () => {
     await userEvent.keyboard('{Escape}')
     await userEvent.click(screen.getByRole('button', { name: /^Actions for Hosting/ }))
     expect(await screen.findByRole('menuitem', { name: 'View matches' })).toHaveAttribute('href', '/matches?occurrence=b')
+  })
+})
+
+describe('MonthBoard review round 3 (PR 293)', () => {
+  const loan = item('l', {
+    commitment_name: 'Car loan', amount: eur('2318.45'), due_date: '2026-11-05', commitment_kind: 'debt_repayment',
+    payment: payment({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: eur('1200.00'), outstanding_amount: eur('1118.45'), evidence_count: 1, manual_evidence_count: 1 }),
+  })
+  const rentPaid = item('r', {
+    commitment_name: 'Rent', amount: eur('950.00'), due_date: '2026-11-01', commitment_kind: 'service',
+    payment: payment({ status: 'paid', derived_status: 'paid', timing: null, paid_amount: eur('950.00'), outstanding_amount: eur('0.00'), evidence_count: 1, bank_evidence_count: 1 }),
+    evidence: [{ kind: 'bank_transaction', id: 'm-r', amount: eur('950.00'), date: '2026-11-03', counted: true,
+      bank: { source: 'bank', transaction_id: 't-r', booking_date: '2026-11-03', description: 'RENT NOVEMBER REF 2211', bank_text_redacted: false, purged_at: null } }],
+    paid: { date: '2026-11-03', kind: 'bank_transaction', evidence_id: 'm-r', by_override: false },
+  })
+  const mobile = item('m', {
+    commitment_name: 'Mobile plan', amount: eur('19.99'), due_date: '2026-11-08', commitment_kind: 'subscription',
+    payment: payment({ status: 'paid', derived_status: 'paid', timing: null, paid_amount: eur('19.99'), outstanding_amount: eur('0.00'), evidence_count: 1, manual_evidence_count: 1 }),
+    evidence: [{ kind: 'manual_payment', id: 'mp-m', amount: eur('19.99'), date: '2026-11-09', counted: true, bank: null }],
+    paid: { date: '2026-11-09', kind: 'manual_payment', evidence_id: 'mp-m', by_override: false },
+  })
+
+  it('stacks a part payment at every width: the paid figure over a muted "of" the amount, both through Money', () => {
+    board({ data: summary([loan]) })
+    const amount = within(row('Car loan')).getByTestId('row-amount')
+    expect(seen(amount)).toBe('1 200.00 EUR of 2 318.45')
+    const of = within(amount).getByTestId('row-amount-of')
+    expect(of.className).toContain('text-muted-foreground')
+    expect(of.querySelector('[data-amount="visual"]')).toHaveTextContent(/^2\s318\.45$/)
+    expect(of).toHaveTextContent(/of 2\s318\.45\s?2\s318\.45 Euro/)
+  })
+
+  it('says one overdue fact on a phone and both parts on wider screens, with the chip on the same line', () => {
+    board({ data: summary([loan]) })
+    const key = within(row('Car loan')).getByTestId('row-key-facts')
+    expect(seen(key, 'phone')).toBe('1 118.45 EUR overdue Recorded by you')
+    expect(seen(key, 'wide')).toBe('Due 2026-11-05 · outstanding 1 118.45 EUR · remainder overdue Recorded by you')
+    // The title (the full text on hover) says it once, in the wide form.
+    expect(key.parentElement!.getAttribute('title')).toBe('Due 2026-11-05 · outstanding 1' + NNBSP + '118.45 EUR · remainder overdue')
+  })
+
+  it('shows the commitment kind in the icon box, the recurring icon when it is unknown', () => {
+    board({ data: summary([loan, rentPaid, mobile, item('x', { commitment_name: 'Other', commitment_kind: null })]) })
+    expect(row('Car loan').querySelector('svg.lucide-hand-coins')).not.toBeNull()
+    expect(row('Rent').querySelector('svg.lucide-wrench')).not.toBeNull()
+    expect(row('Mobile plan').querySelector('svg.lucide-repeat')).not.toBeNull()
+    expect(row('Other').querySelector('svg.lucide-repeat')).not.toBeNull()
+  })
+
+  it('dates a paid row by its evidence: the bank date and description apart from your own record', () => {
+    board({ data: summary([rentPaid, mobile]) })
+    const rent = row('Rent')
+    expect(seen(within(rent).getByTestId('row-key-facts'))).toBe('Paid 2026-11-03 Bank match')
+    const free = within(rent).getByTestId('row-free-text')
+    expect(free).toHaveTextContent('RENT NOVEMBER REF 2211')
+    expect(free.className).toContain('truncate')
+    // The due date stays in the date block and is said to a screen reader.
+    expect(within(rent).getByTestId('row-key-facts')).toHaveTextContent('Due 2026-11-01.')
+    expect(seen(within(row('Mobile plan')).getByTestId('row-key-facts'))).toBe('Recorded 2026-11-09 Recorded by you')
+    expect(within(row('Mobile plan')).queryByTestId('row-free-text')).toBeNull()
+  })
+
+  it('shows no bank description when the server withholds it', () => {
+    const redacted = { ...rentPaid, evidence: [{ ...rentPaid.evidence![0]!, bank: { ...rentPaid.evidence![0]!.bank!, description: null, bank_text_redacted: true } }] }
+    board({ data: summary([redacted]) })
+    expect(within(row('Rent')).queryByTestId('row-free-text')).toBeNull()
+    expect(seen(within(row('Rent')).getByTestId('row-key-facts'))).toBe('Paid 2026-11-03 Bank match')
+  })
+
+  it('draws upcoming from the server and words another currency with it', () => {
+    const gbp = totals({ currency: 'GBP', due: { amount: '34.00', currency: 'GBP' }, paid: { amount: '0.00', currency: 'GBP' }, outstanding: { amount: '34.00', currency: 'GBP' }, overdue: { amount: '0.00', currency: 'GBP' }, overpaid: { amount: '0.00', currency: 'GBP' }, upcoming: { amount: '34.00', currency: 'GBP' }, upcoming_count: 1, planned: undefined, deferred_out: undefined, carried_in: undefined, adjustments: undefined, occurrence_count: 1 })
+    const usd = totals({ currency: 'USD', due: { amount: '34.00', currency: 'USD' }, paid: { amount: '10.00', currency: 'USD' }, outstanding: { amount: '24.00', currency: 'USD' }, overdue: { amount: '5.00', currency: 'USD' }, overpaid: { amount: '0.00', currency: 'USD' }, upcoming: { amount: '19.00', currency: 'USD' }, upcoming_count: 1, planned: undefined, deferred_out: undefined, carried_in: undefined, adjustments: undefined, occurrence_count: 2 })
+    board({ data: summary([loan], { totals: [totals({ upcoming: eur('92.29'), upcoming_count: 4 }), gbp, usd] }) })
+    expect(seen(screen.getByTestId('currency-GBP'))).toBe('GBP34.00 GBP upcoming · nothing paid yet')
+    expect(seen(screen.getByTestId('currency-USD'))).toBe('USD34.00 scheduled · 10.00 paid · 19.00 upcoming · includes 5.00 overdue')
+    expect(within(screen.getByTestId('currency-EUR')).getByRole('img')).toHaveAccessibleName('EUR: paid 969.99, overdue 20.00, upcoming 92.29')
   })
 })
