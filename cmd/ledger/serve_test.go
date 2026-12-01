@@ -390,6 +390,12 @@ type served struct {
 
 // startServe runs "ledger serve" against a temp database and returns what a
 // test needs to probe and stop it. dbPath is the database file.
+// serveWait is a failure guard for starting or stopping a served process, not a
+// pace: a graceful shutdown waits for the servers, the background passes and the
+// store close with no fixed bound of its own, and under -race with the CPU
+// shared a few seconds is not enough for it. A hang still fails, after a minute.
+const serveWait = time.Minute
+
 func startServe(t *testing.T, dbPath string, extraEnv map[string]string, host func() (string, bool)) *served {
 	t.Helper()
 	env := map[string]string{"LEDGER_KEK_VALUE": cmdSentinel, "LEDGER_DATABASE_PATH": dbPath}
@@ -412,7 +418,7 @@ func startServe(t *testing.T, dbPath string, extraEnv map[string]string, host fu
 	case s.addr = <-addrc:
 	case code := <-s.done:
 		t.Fatalf("exited %d: %s", code, s.logs.String())
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("server did not start")
 	}
 	return s
@@ -426,7 +432,7 @@ func (s *served) stop(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit %d: %s", code, s.logs.String())
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("did not shut down")
 	}
 }
