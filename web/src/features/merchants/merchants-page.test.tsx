@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
+import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, installApi, none, ok, renderApp, signedIn } from '@/test/fake-api'
 import { alias, merchant } from './fixtures'
 
@@ -190,7 +191,9 @@ describe('merchant record', () => {
     renderApp('/merchants/' + LIDL.id)
     await user.click(await screen.findByRole('button', { name: 'Remove the alias Lidl Vilnius' }))
     expect(await screen.findByText(/The alias Lidl Vilnius was removed.*Undo adds it back as an alias you added/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    const undoButton = screen.getByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     await vi.waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/aliases'))?.body).toEqual({ name: 'Lidl Vilnius' }))
   })
 
@@ -280,7 +283,9 @@ describe('merchant record', () => {
     )
     renderApp('/merchants/' + LIDL.id)
     await user.click(await screen.findByRole('button', { name: 'Archive' }))
-    await user.click(await screen.findByRole('button', { name: 'Undo' }))
+    const undoButton = await screen.findByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     const saving = await screen.findByText(/Saving… this change is not saved until the server confirms it/)
     await vi.waitFor(() => expect(document.activeElement).toBe(saving))
     release()
@@ -299,7 +304,9 @@ describe('merchant record', () => {
     )
     renderApp('/merchants/' + LIDL.id)
     await user.click(await screen.findByRole('button', { name: 'Archive' }))
-    await user.click(await screen.findByRole('button', { name: 'Undo' }))
+    const undoButton = await screen.findByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     const problem = await screen.findByText(/Nothing was changed/)
     await vi.waitFor(() => expect(document.activeElement).toBe(problem.closest('[role="alert"]')))
   })

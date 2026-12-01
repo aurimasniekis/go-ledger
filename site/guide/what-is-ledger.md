@@ -31,6 +31,6 @@ Ledger is a self-hosted personal finance application for one technically comfort
 
 ## Status
 
-The current release is **0.1.1**. See the [known limitations](/development/limitations) and the [verification report](https://github.com/aurimasniekis/go-ledger/blob/main/docs/verification-report.md) for what was and was not verified.
+The current published release is **0.1.1**; **0.1.2** is being prepared. See the [known limitations](/development/limitations) and the [verification report](https://github.com/aurimasniekis/go-ledger/blob/main/docs/verification-report.md) for what was and was not verified.
 
 Next: [Concepts](/guide/concepts).

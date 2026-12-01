@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { waitClickable } from '@/test/clickable'
 import { fail, installApi, ok, renderApp, signedIn, token, user as mkUser } from '@/test/fake-api'
 import { setCsrfToken } from '@/lib/api'
 
@@ -57,7 +58,9 @@ describe('users', () => {
     expect(patch.headers['If-Match']).toBe('"1"')
     expect(patch.headers['Content-Type']).toBe('application/merge-patch+json')
     expect(patch.body).toEqual({ disabled: true })
-    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    const undoButton = screen.getByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     expect(await screen.findByText(/bob is enabled again/)).toBeInTheDocument()
     expect(calls.filter((c) => c.method === 'PATCH')[1]!.headers['If-Match']).toBe('"2"')
   })
