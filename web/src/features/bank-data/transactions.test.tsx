@@ -76,10 +76,10 @@ describe('desktop list', () => {
     expect(r3).toHaveTextContent(/\+3\s412\.00\sEUR/)
     expect(r3).toHaveTextContent('No longer reported')
     expect(r3).toHaveTextContent('Matched')
-    // Date is the sortable header (newest first by default); Amount is not sortable on this server.
+    // Date and Amount are sortable; the list is newest first by default.
     const [date, , , , amount] = within(t).getAllByRole('columnheader')
     expect(date).toHaveAttribute('aria-sort', 'descending')
-    expect(amount).not.toHaveAttribute('aria-sort')
+    expect(amount).toHaveAttribute('aria-sort', 'none')
     expect(screen.getByTestId('panel-empty')).toHaveTextContent('No transaction selected')
   })
 
@@ -169,15 +169,13 @@ describe('filters', () => {
     expect([...select.querySelectorAll('optgroup')].map((g) => g.label)).toEqual(['Day-to-day', 'Savings'])
   })
 
-  it('shows no counts, no transfer pills, no search and no category filter until the list API offers them', async () => {
-    start('/transactions', { 'GET /api/v1/transactions': txRoute(three()) })
+  it('offers the search with banking:read and the category filter with organisation:read, and not without them', async () => {
+    start('/transactions', { 'GET /api/v1/transactions': txRoute(three()), 'GET /api/v1/categories': ok({ items: [], next_cursor: null }) }, ['connections:read', 'commitments:read'])
     await table()
-    const pills = screen.getByRole('group', { name: 'Show' })
-    expect(within(pills).getAllByRole('button').map((b) => b.textContent)).toEqual(['All', 'Pending', 'To review', 'Not matched'])
-    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Payee or bank text' })).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Category' })).toBeNull()
-    expect(calls.some((c) => c.path === '/api/v1/transactions/counts')).toBe(false)
-    expect(screen.getByTestId('tx-summary')).toHaveTextContent('3 loaded · newest first')
+    // The counts are asked once the server has none for a pill: without a counts reply the pills show no number.
+    expect(within(screen.getByRole('group', { name: 'Show' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['All', 'Pending', 'To review', 'Not matched', 'Own transfers', 'Possible transfers'])
   })
 
   it('pages with a cursor on request and moves focus to the first new row', async () => {

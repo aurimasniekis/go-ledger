@@ -26,12 +26,18 @@ import { purposeOf } from './accounts-model'
 import { FreshnessBadge } from './freshness'
 import { PURPOSE_ORDER, purposeLabel } from './purposes'
 import { MatchingChip, TransactionPanel, bookingLabel } from './transaction-panel'
-import { TX_LIST_FEATURES, withoutPill, activePill, byDay, dayHeading, orderWords, payee, payeeInitials, refinements, visiblePills, type TxListFeatures } from './transactions-model'
+import { withoutPill, activePill, byDay, dayHeading, orderWords, payee, payeeInitials, refinements, visiblePills } from './transactions-model'
 import type { BankAccountEntry, BankTransaction, TransactionCounts, TxSearch } from './types'
 
 export { TEXT_HIDDEN, MATCH_HIDDEN, bookingLabel, matchStateLabel } from './transaction-panel'
 
-/** GET /transactions/counts (S5-API), with the account, dates, direction, category and text applied. Off until it exists. */
+/** What the screen may offer this person: the text search needs banking:read, the category filter organisation:read. */
+interface TxCan {
+  search: boolean
+  category: boolean
+}
+
+/** GET /transactions/counts (ADR-0099), with the account, dates, direction, category and text applied, never the pill's own filter. */
 function useCounts(s: TxSearch, canMatch: boolean, enabled: boolean) {
   const rest = withoutPill(s)
   delete rest.order
@@ -180,7 +186,7 @@ function SearchBox({ s, set, className }: { s: TxSearch; set: (n: TxSearch) => v
 }
 
 /** The desktop filter bar (spec v2 6.3): Account, Dates, [Category], Direction, Reporting, [search], Clear; the loaded count on the right. */
-function FilterBar({ s, set, accounts, features, summary, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxListFeatures; summary: string; clear: (() => void) | null }) {
+function FilterBar({ s, set, accounts, features, summary, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxCan; summary: string; clear: (() => void) | null }) {
   return (
     <div role="group" aria-label="Filter transactions" className="mb-4 flex flex-wrap items-center gap-2">
       <Select aria-label="Account" className={PILLISH + ' max-w-56'} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
@@ -206,7 +212,7 @@ function FilterBar({ s, set, accounts, features, summary, clear }: { s: TxSearch
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
-      {features.categoryFilter && <CategorySelect s={s} set={set} className={PILLISH} />}
+      {features.category && <CategorySelect s={s} set={set} className={PILLISH} />}
       <Select aria-label="Direction" className={PILLISH} value={s.direction ?? ''} onChange={(e) => set({ ...s, direction: (e.target.value || undefined) as TxSearch['direction'] })}>
         <option value="">In and out</option>
         <option value="in">In</option>
@@ -231,7 +237,7 @@ function FilterBar({ s, set, accounts, features, summary, clear }: { s: TxSearch
 }
 
 /** The phone's Filters button and bottom sheet with the same filters as fields. */
-function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxListFeatures; clear: (() => void) | null }) {
+function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxCan; clear: (() => void) | null }) {
   const [open, setOpen] = useState(false)
   const n = refinements(s)
   const catId = useId()
@@ -252,7 +258,7 @@ function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set:
             )}
           </Field>
           <DateFields s={s} set={set} />
-          {features.categoryFilter && (
+          {features.category && (
             <div className="space-y-1">
               <label htmlFor={catId} className="text-sm font-medium">
                 Category
@@ -283,8 +289,8 @@ function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set:
               <Select {...p} value={s.order ?? ''} onChange={(e) => set({ ...s, order: (e.target.value || undefined) as TxSearch['order'] })}>
                 <option value="">Newest first</option>
                 <option value="oldest">Oldest first</option>
-                {features.amountSort && <option value="amount_desc">Largest amount first</option>}
-                {features.amountSort && <option value="amount_asc">Smallest amount first</option>}
+                <option value="amount_desc">Largest amount first</option>
+                <option value="amount_asc">Smallest amount first</option>
               </Select>
             )}
           </Field>
@@ -303,13 +309,13 @@ function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set:
 }
 
 /** The status pills with the server's counts (spec v2 6.3); one row that scrolls sideways on a phone, never shrinking. */
-function Pills({ s, set, canMatch, features, counts, lead }: { s: TxSearch; set: (n: TxSearch) => void; canMatch: boolean; features: TxListFeatures; counts?: TransactionCounts; lead?: ReactNode }) {
+function Pills({ s, set, canMatch, counts, lead }: { s: TxSearch; set: (n: TxSearch) => void; canMatch: boolean; counts?: TransactionCounts; lead?: ReactNode }) {
   const on = activePill(s)
   return (
     <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0">
       {lead && <div className="shrink-0">{lead}</div>}
       <div role="group" aria-label="Show" className="flex shrink-0 gap-2 lg:flex-wrap">
-      {visiblePills(canMatch, features).map((p) => {
+      {visiblePills(canMatch).map((p) => {
         const pressed = on === p.key
         const n = counts ? p.count(counts) : null
         return (
@@ -325,7 +331,12 @@ function Pills({ s, set, canMatch, features, counts, lead }: { s: TxSearch; set:
             )}
           >
             {p.label}
-            {n !== null && <span className="tabular-nums">{n}</span>}
+            {n !== null && (
+              <>
+                {' '}
+                <span className="tabular-nums">{n}</span>
+              </>
+            )}
           </button>
         )
       })}
@@ -369,7 +380,7 @@ interface ListProps {
  * aria-selected) and fills the DetailPanel; ↑/↓ move the selection, Home/End jump, Enter opens the panel. One row is
  * in the tab order (the selected one, else the first).
  */
-function TxTable({ items, accounts, selected, search, select, open, setOrder, features, tbody }: ListProps & { setOrder: (o: TxSearch['order']) => void; features: TxListFeatures; tbody: React.RefObject<HTMLTableSectionElement | null> }) {
+function TxTable({ items, accounts, selected, search, select, open, setOrder, tbody }: ListProps & { setOrder: (o: TxSearch['order']) => void; tbody: React.RefObject<HTMLTableSectionElement | null> }) {
   const hasCategory = items.some((t) => t.category !== undefined && !t.category_redacted)
   const tabbable = selected && items.some((t) => t.id === selected) ? selected : items[0]?.id
   const dateDir = search.order === 'oldest' ? 'ascending' : !search.order ? 'descending' : 'none'
@@ -397,24 +408,18 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, fe
             <th scope="col" className={TH}>
               Payee and bank text
             </th>
-            <th scope="col" className={cn(TH, 'hidden w-40 xl:table-cell')}>
+            <th scope="col" className={cn(TH, 'hidden w-36 xl:table-cell')}>
               Account
             </th>
             {hasCategory && (
-              <th scope="col" className={cn(TH, 'hidden w-32 2xl:table-cell')}>
+              <th scope="col" className={cn(TH, 'hidden w-28 xl:table-cell')}>
                 Category
               </th>
             )}
-            <th scope="col" className={cn(TH, 'w-52')}>
+            <th scope="col" className={cn(TH, 'w-48')}>
               Matching
             </th>
-            {features.amountSort ? (
-              <SortHeader label="Amount" dir={amountDir} onClick={() => setOrder(search.order === 'amount_desc' ? 'amount_asc' : 'amount_desc')} className="w-36 pr-5 text-right [&>button]:ml-auto [&>button]:flex" />
-            ) : (
-              <th scope="col" className={cn(TH, 'w-36 pr-5 text-right')}>
-                Amount
-              </th>
-            )}
+            <SortHeader label="Amount" dir={amountDir} onClick={() => setOrder(search.order === 'amount_desc' ? 'amount_asc' : 'amount_desc')} className="w-32 pr-5 text-right [&>button]:ml-auto [&>button]:flex" />
           </tr>
         </thead>
         <tbody ref={tbody} className="divide-y divide-border">
@@ -463,7 +468,7 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, fe
                 </td>
                 <td className="hidden truncate px-3 py-2 text-muted-foreground xl:table-cell">{account ? accountTitle(account) : 'Unknown account'}</td>
                 {hasCategory && (
-                  <td className="hidden px-3 py-2 2xl:table-cell">
+                  <td className="hidden px-3 py-2 xl:table-cell">
                     <CategoryCell t={t} />
                   </td>
                 )}
@@ -573,19 +578,19 @@ function PhoneDetail({ id, search, accounts }: { id: string; search: TxSearch; a
  * so /transactions/:id deep-links into the panel). Phone: pills, a Filters sheet and the day feed; /transactions/:id is
  * the panel's content as a page. Filters and order live in the address.
  */
-export function TransactionsPage({ search, id, features: offered = TX_LIST_FEATURES }: { search: TxSearch; id?: string; features?: TxListFeatures }) {
+export function TransactionsPage({ search, id }: { search: TxSearch; id?: string }) {
   const navigate = useNavigate()
   const desktop = useMediaQuery(DESKTOP)
   const me = useMe()
   const grants = me.data?.grants
   const canMatch = holds(grants, 'commitments:read')
   // The text search needs banking:read and the category filter organisation:read (the server refuses them otherwise).
-  const features: TxListFeatures = { ...offered, search: offered.search && holds(grants, 'banking:read'), categoryFilter: offered.categoryFilter && holds(grants, 'organisation:read') }
+  const features: TxCan = { search: holds(grants, 'banking:read'), category: holds(grants, 'organisation:read') }
   const accounts = useBankAccounts()
   const all = useMemo(() => accounts.data ?? [], [accounts.data])
   const byId = useMemo(() => new Map(all.map((a) => [a.id, a])), [all])
   const list = useTransactions(search, canMatch, !!me.data && (desktop || !id))
-  const counts = useCounts(search, canMatch, features.counts && !!me.data)
+  const counts = useCounts(search, canMatch, !!me.data && (desktop || !id))
   const tbody = useRef<HTMLTableSectionElement>(null)
   const feed = useRef<HTMLDivElement>(null)
   const panelHeading = useRef<HTMLHeadingElement>(null)
@@ -633,7 +638,7 @@ export function TransactionsPage({ search, id, features: offered = TX_LIST_FEATU
         title="Transactions"
         description={selectedAccount ? 'Exactly as ' + accountTitle(selectedAccount) + ' reported them, in its own currency.' : 'Exactly as each bank reported them, in their own currency.'}
       />
-      <Pills s={search} set={setSearch} canMatch={canMatch} features={features} counts={counts.data} lead={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} /> : undefined} />
+      <Pills s={search} set={setSearch} canMatch={canMatch} counts={counts.data} lead={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} /> : undefined} />
       {desktop && <FilterBar s={search} set={setSearch} accounts={all} features={features} summary={summary} clear={clear} />}
       {accounts.isError && (
         <p role="alert" className="mb-3 text-small">
@@ -668,7 +673,7 @@ export function TransactionsPage({ search, id, features: offered = TX_LIST_FEATU
               ) : (
                 <>
                   {desktop ? (
-                    <TxTable items={items} accounts={byId} selected={id} search={search} select={select} open={open} setOrder={(o) => setSearch({ ...search, order: o })} features={features} tbody={tbody} />
+                    <TxTable items={items} accounts={byId} selected={id} search={search} select={select} open={open} setOrder={(o) => setSearch({ ...search, order: o })} tbody={tbody} />
                   ) : (
                     <TxFeed items={items} accounts={byId} search={search} list={feed} />
                   )}

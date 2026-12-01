@@ -35,7 +35,7 @@ export function txParams(s: TxSearch, canFilterMatch: boolean): Record<string, s
     reported: s.reported === 'yes' ? 'true' : s.reported === 'no' ? 'false' : undefined,
     match_state: canFilterMatch ? s.match : undefined,
     direction: s.direction,
-    // S5-API filters (C-UI-S5-API-1); the address only carries them once the list offers them (TX_LIST_FEATURES).
+    // The transfer, category and text filters (ADR-0099).
     transfer: s.transfer,
     category_id: s.category,
     q: s.q,

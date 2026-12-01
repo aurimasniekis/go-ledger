@@ -7,13 +7,8 @@ import { installApi, ok, renderApp, signedIn, type Reply, type Req } from '@/tes
 import { ACC1, account, tx } from './fixtures'
 import type { BankTransaction } from './types'
 
-// The S5-API slice (decision C-UI-S5-API-1) switched on: counts on the pills, the transfer pills, the text search, the
-// category column and filter, amount order and the per-row fields. Until that slice is merged the flags are off on
-// work; this test keeps the screen ready for it (ADR-0098).
-vi.mock('./transactions-model', async (orig) => ({
-  ...(await orig<typeof import('./transactions-model')>()),
-  TX_LIST_FEATURES: { counts: true, transferFilters: true, search: true, categoryFilter: true, amountSort: true },
-}))
+// The list API of ADR-0099: counts on the pills, the transfer pills, the text search, the category column and filter,
+// amount order and the per-row fields (transfer mark, possible pair, category, the commitment of a match).
 
 let calls: Req[]
 const T = { timeout: 5000 }
@@ -48,11 +43,11 @@ afterEach(() => {
   setCsrfToken(null)
 })
 
-describe('with the S5-API list', () => {
+describe('with the transactions list API of ADR-0099', () => {
   it('shows the server counts on every pill, the transfer pills and "N of total"; counts are asked without the pill filters or the order', async () => {
     start('/transactions?status=pending&order=oldest&direction=out')
     const pills = await screen.findByRole('group', { name: 'Show' }, T)
-    await waitFor(() => expect(within(pills).getAllByRole('button').map((b) => b.textContent)).toEqual(['All48', 'Pending1', 'To review1', 'Not matched38', 'Own transfers2', 'Possible transfers1']))
+    await waitFor(() => expect(within(pills).getAllByRole('button').map((b) => b.textContent)).toEqual(['All 48', 'Pending 1', 'To review 1', 'Not matched 38', 'Own transfers 2', 'Possible transfers 1']))
     const c = calls.find((x) => x.path === '/api/v1/transactions/counts')!
     expect(Object.fromEntries(c.query)).toEqual({ direction: 'out' })
     expect(screen.getByTestId('tx-summary')).toHaveTextContent('4 of 48 · oldest first')

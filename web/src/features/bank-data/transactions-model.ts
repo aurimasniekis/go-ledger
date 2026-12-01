@@ -4,22 +4,6 @@ import { MONTH_NAMES } from '@/lib/format'
 import { initials } from './accounts-model'
 import type { BankTransaction, TransactionCounts, TxSearch } from './types'
 
-/**
- * What the transaction list API offers beyond filters by account, date, status, reporting, direction and match state.
- * The S5-API slice (decision C-UI-S5-API-1) adds the counts, the transfer and category filters, the text search and the
- * amount order; until it is merged these stay off and the screen shows none of those controls, rather than counting
- * pages in the browser or sending filters the server does not apply. Per-row fields (transfer_mark, category,
- * commitment_name) need no switch: the screen shows them whenever the server sends them.
- */
-export const TX_LIST_FEATURES = {
-  counts: false,
-  transferFilters: false,
-  search: false,
-  categoryFilter: false,
-  amountSort: false,
-} as const
-export type TxListFeatures = { [K in keyof typeof TX_LIST_FEATURES]: boolean }
-
 export type PillKey = 'all' | 'pending' | 'review' | 'unmatched' | 'own' | 'possible'
 
 export interface Pill {
@@ -27,12 +11,10 @@ export interface Pill {
   label: string
   /** The search this pill shows: the other filters (account, dates, direction, text) stay. */
   apply: (s: TxSearch) => TxSearch
-  /** The server's count for it, when the counts endpoint is there. */
+  /** The server's count for it (GET /transactions/counts). */
   count: (c: TransactionCounts) => number | null
   /** Needs commitments:read (the match state is hidden without it). */
   match?: boolean
-  /** Needs the transfer filters of S5-API. */
-  transfer?: boolean
 }
 
 /** The search without the pill's own filters (status, match state, transfer). */
@@ -50,8 +32,8 @@ export const PILLS: readonly Pill[] = [
   { key: 'pending', label: 'Pending', apply: (s) => ({ ...base(s), status: 'pending' }), count: (c) => c.pending },
   { key: 'review', label: 'To review', apply: (s) => ({ ...base(s), match: 'suggested' }), count: (c) => c.suggested, match: true },
   { key: 'unmatched', label: 'Not matched', apply: (s) => ({ ...base(s), match: 'unmatched' }), count: (c) => c.unmatched, match: true },
-  { key: 'own', label: 'Own transfers', apply: (s) => ({ ...base(s), transfer: 'own_transfer' }), count: (c) => c.own_transfer, transfer: true },
-  { key: 'possible', label: 'Possible transfers', apply: (s) => ({ ...base(s), transfer: 'possible' }), count: (c) => c.possible_own_transfer, transfer: true },
+  { key: 'own', label: 'Own transfers', apply: (s) => ({ ...base(s), transfer: 'own_transfer' }), count: (c) => c.own_transfer },
+  { key: 'possible', label: 'Possible transfers', apply: (s) => ({ ...base(s), transfer: 'possible' }), count: (c) => c.possible_own_transfer },
 ]
 
 /** The pill the address shows, or none when it holds a filter no pill stands for (status=booked from an older link, say). */
@@ -67,9 +49,9 @@ export function activePill(s: TxSearch): PillKey | null {
   return null
 }
 
-/** The pills this person and this server can use. */
-export function visiblePills(canMatch: boolean, features: TxListFeatures): Pill[] {
-  return PILLS.filter((p) => (!p.match || canMatch) && (!p.transfer || features.transferFilters))
+/** The pills this person can use. */
+export function visiblePills(canMatch: boolean): Pill[] {
+  return PILLS.filter((p) => !p.match || canMatch)
 }
 
 /** Filters in force beyond the pill and the sort (for "Clear" and the phone's Filters button). */

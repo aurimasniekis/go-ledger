@@ -42,24 +42,27 @@ const tx = (id: string, date: string, account: string, counterparty: string, des
   provenance: { provider: 'enable_banking', connection_id: 'k1', account_id: account, key_kind: 'entry_reference', entry_reference: 'ref-' + id, provider_transaction_id: null, imported_at: fetched },
   freshness: { state: account === UK ? 'stale' : 'fresh', stale: account === UK, account_last_success_at: fetched, last_seen_at: fetched, reported: true, no_longer_reported_at: null },
   match_state: 'unmatched', matches: [], matches_redacted: false,
+  transfer_mark: null as null | { mark: string; version: number; by: unknown; decided_at: string }, possible_own_transfer: false, category: null as null | { id: string; name: string }, category_redacted: false,
   links: { self: '/api/v1/transactions/' + id, payment_matches: '', merchant: '' },
   ...over,
 })
+const mark = (m: string, version = 1) => ({ mark: m, version, by: { kind: 'user', user_id: 'u1', via: 'session' }, decided_at: fetched })
+const cat = (name: string) => ({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC' + name.slice(0, 2).toUpperCase().replace(/[^0-9A-HJKMNP-TV-Z]/g, '0'), name })
 // The rows of the v2 render, newest first.
 const renderRows = () => [
   tx('t01', '2026-11-18', CARD!, 'Corner Grocer', 'CARD 9917 CORNER GROCER', eur('-23.40'), { booking_status: 'pending', provider_status: 'PDNG', booking_date: null, countable: false }),
-  tx('t02', '2026-11-17', BILLS!, 'Hosting Provider Ltd', 'HOSTING INVOICE 11/2026', eur('-20.00'), { match_state: 'suggested', matches: [{ id: 'm1', occurrence_id: 'o1', state: 'suggested', amount: eur('20.00') }] }),
-  tx('t03', '2026-11-17', EVERYDAY!, 'Rainy-day savings', 'OWN TRANSFER', eur('-250.00')),
-  tx('t04', '2026-11-17', RAINY!, 'Everyday account', 'OWN TRANSFER', eur('250.00')),
-  tx('t05', '2026-11-16', EVERYDAY!, 'Emergency fund', 'STANDING ORDER 0388', eur('-100.00')),
-  tx('t06', '2026-11-15', EVERYDAY!, 'Acme Payroll', 'SALARY NOVEMBER', eur('3412.00')),
-  tx('t07', '2026-11-14', UK!, 'Coffee Roasters', 'CONTACTLESS COFFEE ROASTERS', gbp('-8.40')),
-  tx('t08', '2026-11-12', CARD!, 'Market Street Pharmacy', 'CARD 9917 MKT ST PHARMACY', eur('-16.85')),
+  tx('t02', '2026-11-17', BILLS!, 'Hosting Provider Ltd', 'HOSTING INVOICE 11/2026', eur('-20.00'), { category: cat('Software'), match_state: 'suggested', matches: [{ id: 'm1', occurrence_id: 'o1', state: 'suggested', amount: eur('20.00'), commitment_id: 'c1', commitment_name: 'Server hosting', due_date: '2026-11-12' }] }),
+  tx('t03', '2026-11-17', EVERYDAY!, 'Rainy-day savings', 'OWN TRANSFER', eur('-250.00'), { transfer_mark: mark('own_transfer'), category: cat('Transfer') }),
+  tx('t04', '2026-11-17', RAINY!, 'Everyday account', 'OWN TRANSFER', eur('250.00'), { transfer_mark: mark('own_transfer'), category: cat('Transfer') }),
+  tx('t05', '2026-11-16', EVERYDAY!, 'Emergency fund', 'STANDING ORDER 0388', eur('-100.00'), { possible_own_transfer: true, category: cat('Transfer') }),
+  tx('t06', '2026-11-15', EVERYDAY!, 'Acme Payroll', 'SALARY NOVEMBER', eur('3412.00'), { category: cat('Income') }),
+  tx('t07', '2026-11-14', UK!, 'Coffee Roasters', 'CONTACTLESS COFFEE ROASTERS', gbp('-8.40'), { category: cat('Eating out') }),
+  tx('t08', '2026-11-12', CARD!, 'Market Street Pharmacy', 'CARD 9917 MKT ST PHARMACY', eur('-16.85'), { category: cat('Health') }),
   tx('t09', '2026-11-10', CARD!, 'Bakery on Fifth', 'CARD 9917 BAKERY 5TH', eur('-6.20')),
   tx('t10', '2026-11-08', EVERYDAY!, 'Mobile Co', 'MOBILE CO 11/26', eur('-19.99')),
   tx('t11', '2026-11-05', UK!, 'Paper & Co', 'PAPER AND CO LONDON', gbp('-110.00')),
   tx('t12', '2026-11-04', CARD!, 'Fuel Station', 'CARD 9917 FUEL STN 22', eur('-54.10')),
-  tx('t13', '2026-11-03', BILLS!, 'Riverside Lettings', 'RENT NOVEMBER', eur('-950.00'), { match_state: 'confirmed', matches: [{ id: 'm2', occurrence_id: 'o2', state: 'confirmed', amount: eur('950.00') }] }),
+  tx('t13', '2026-11-03', BILLS!, 'Riverside Lettings', 'RENT NOVEMBER', eur('-950.00'), { category: cat('Housing'), match_state: 'confirmed', matches: [{ id: 'm2', occurrence_id: 'o2', state: 'confirmed', amount: eur('950.00'), commitment_id: 'c2', commitment_name: 'Rent', due_date: '2026-11-01' }] }),
   tx('t14', '2026-11-02', EVERYDAY!, 'City Water', 'DIRECT DEBIT CITY WATER', eur('-42.75')),
 ]
 // Fifty rows over the month for the phone height check.
@@ -98,33 +101,60 @@ async function stub(page: Page, o: Opts = {}) {
   await page.route('**/api/v1/outlook*', (r) => json(r, { as_of: '2026-11-18', notice: '', slice: null, window: { from: null, through: '2026-11', truncated: false, not_recorded_count: 0 }, currencies: [], balances: { shown: true, note: '', stale_after_seconds: null }, accounts: [], converted: null, planned_outflows: { included: false, note: '' }, freshness: { computed_at: now, occurrences_changed_at: null } }))
   await page.route(/\/api\/v1\/bank-accounts\/[^/]+\/balances/, (r) => json(r, { items: [], next_cursor: null }))
   await page.route('**/api/v1/cash-flow*', (r) => json(r, {}))
-  await page.route(/\/api\/v1\/transactions(\?.*)?$/, (r) => {
-    const url = new URL(r.request().url())
-    requests.push(url.search)
-    if (o.txStatus) return json(r, { code: 'internal', message: 'database is locked', request_id: 'r1' }, o.txStatus)
-    const q = url.searchParams
+  // The list and its counts apply the same filters, as the server does (ADR-0099).
+  const filtered = (q: URLSearchParams) => {
     let items = state.txs
     if (q.get('status')) items = items.filter((t) => t.booking_status === q.get('status'))
     if (q.get('match_state')) items = items.filter((t) => t.match_state === q.get('match_state'))
     if (q.get('direction') === 'out') items = items.filter((t) => t.amount.amount.startsWith('-'))
     if (q.get('direction') === 'in') items = items.filter((t) => !t.amount.amount.startsWith('-'))
-    if (q.get('order') === 'oldest') items = [...items].reverse()
+    if (q.get('transfer') === 'own_transfer') items = items.filter((t) => t.transfer_mark?.mark === 'own_transfer')
+    if (q.get('transfer') === 'possible') items = items.filter((t) => t.possible_own_transfer)
+    if (q.get('category_id')) items = items.filter((t) => t.category?.id === q.get('category_id'))
+    const text = q.get('q')?.toLowerCase()
+    if (text) items = items.filter((t) => (t.description + ' ' + t.counterparty).toLowerCase().includes(text))
+    return items
+  }
+  await page.route(/\/api\/v1\/transactions\/counts(\?.*)?$/, (r) => {
+    const items = filtered(new URL(r.request().url()).searchParams)
+    return json(r, { total: items.length, pending: items.filter((t) => t.booking_status === 'pending').length, suggested: items.filter((t) => t.match_state === 'suggested').length,
+      unmatched: items.filter((t) => t.match_state === 'unmatched').length, matches_redacted: false, own_transfer: items.filter((t) => t.transfer_mark?.mark === 'own_transfer').length,
+      possible_own_transfer: items.filter((t) => t.possible_own_transfer).length })
+  })
+  await page.route(/\/api\/v1\/transactions(\?.*)?$/, (r) => {
+    const url = new URL(r.request().url())
+    requests.push(url.search)
+    if (o.txStatus) return json(r, { code: 'internal', message: 'database is locked', request_id: 'r1' }, o.txStatus)
+    let items = filtered(url.searchParams)
+    const order = url.searchParams.get('order')
+    if (order === 'oldest') items = [...items].reverse()
+    // By currency, then the signed amount (the stub compares within one currency only, as the server does).
+    if (order === 'amount_asc' || order === 'amount_desc') items = [...items].sort((a, b) => a.amount.currency.localeCompare(b.amount.currency) || (order === 'amount_asc' ? 1 : -1) * (Number(a.amount.amount) - Number(b.amount.amount)))
     return json(r, { items, next_cursor: null })
   })
-  await page.route(/\/api\/v1\/transactions\/[^/]+$/, (r) => json(r, state.txs.find((t) => t.id === new URL(r.request().url()).pathname.split('/').pop())))
+  await page.route('**/api/v1/categories*', (r) => json(r, { items: [...new Map(state.txs.filter((t) => t.category).map((t) => [t.category!.id, { ...t.category!, kind: 'category', parent_id: null, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now }])).values()], next_cursor: null }))
+  // One transaction; /transactions/counts falls through to its own route above (the last route registered is tried first).
+  await page.route(/\/api\/v1\/transactions\/[^/]+$/, (r) => {
+    const id = new URL(r.request().url()).pathname.split('/').pop()
+    return id === 'counts' ? r.fallback() : json(r, state.txs.find((t) => t.id === id))
+  })
   await page.route(/\/api\/v1\/transactions\/[^/]+\/transfer-mark$/, async (r) => {
     const id = new URL(r.request().url()).pathname.split('/')[4]!
     const method = r.request().method()
-    const current = state.marks.get(id)
+    const row = state.txs.find((t) => t.id === id)!
+    const current = state.marks.get(id) ?? (row.transfer_mark ? { mark: row.transfer_mark.mark, version: row.transfer_mark.version } : undefined)
     if (method === 'GET') return current ? json(r, { transaction_id: id, ...current, by: { kind: 'user', user_id: 'u1', via: 'session' }, decided_at: now }) : json(r, { code: 'not_found', message: 'no mark', request_id: 'r' }, 404)
     writes.push({ method, url: r.request().url(), body: method === 'PUT' ? r.request().postDataJSON() : undefined, ifMatch: await r.request().headerValue('if-match') ?? undefined })
     if (o.markDelay) await new Promise((res) => setTimeout(res, o.markDelay))
     if (method === 'DELETE') {
       state.marks.delete(id)
+      row.transfer_mark = null
       return r.fulfill({ status: 204 })
     }
     const next = { mark: (r.request().postDataJSON() as { mark: string }).mark, version: (current?.version ?? 0) + 1 }
     state.marks.set(id, next)
+    row.transfer_mark = mark(next.mark, next.version)
+    row.possible_own_transfer = false
     return json(r, { transaction_id: id, ...next, by: { kind: 'user', user_id: 'u1', via: 'session' }, decided_at: now })
   })
   await page.route(/\/api\/v1\/organisation\/transaction\/[^/]+$/, (r) => {
@@ -171,7 +201,14 @@ test.describe('desktop', () => {
       await expect(row(page, 't02')).toHaveAttribute('aria-selected', 'true')
       await expect(panel(page).getByTestId('match-block')).toContainText('Server hosting · due 2026-11-12')
       await expect(panel(page).getByText('Software')).toBeVisible()
-      await expect(row(page, 't13')).toContainText('Matched')
+      await expect(row(page, 't13')).toContainText('Rent')
+      await expect(row(page, 't03')).toContainText('Own transfer')
+      await expect(row(page, 't05')).toContainText('Possible own transfer?')
+      await expect(row(page, 't02')).toContainText('Review: Server hosting?')
+      const pills = page.getByRole('group', { name: 'Show' })
+      await expect(pills.getByRole('button', { name: 'All 14' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(pills.getByRole('button', { name: 'Own transfers 2' })).toBeVisible()
+      await expect(page.getByTestId('tx-summary')).toHaveText('14 of 14 · newest first')
       await shot(page, 'transactions-1440-' + theme)
       await axe(page, 'transactions with the panel, ' + theme)
     })
@@ -212,7 +249,14 @@ test.describe('desktop', () => {
     await page.goto('/transactions')
     const date = table(page).getByRole('columnheader', { name: 'Date' })
     await expect(date).toHaveAttribute('aria-sort', 'descending')
-    await expect(table(page).getByRole('columnheader', { name: 'Amount' })).not.toHaveAttribute('aria-sort')
+    const amount = table(page).getByRole('columnheader', { name: 'Amount' })
+    await expect(amount).toHaveAttribute('aria-sort', 'none')
+    await amount.getByRole('button').click()
+    await expect(page).toHaveURL(/order=amount_desc/)
+    await expect(amount).toHaveAttribute('aria-sort', 'descending')
+    await expect(date).toHaveAttribute('aria-sort', 'none')
+    await date.getByRole('button').click()
+    await expect(date).toHaveAttribute('aria-sort', 'descending')
     await date.getByRole('button').click()
     await expect(page).toHaveURL(/order=oldest/)
     await expect(date).toHaveAttribute('aria-sort', 'ascending')
@@ -230,9 +274,30 @@ test.describe('desktop', () => {
     await expect(page).toHaveURL(/\/transactions$/)
   })
 
+  test('the transfer pills, the text search and the category filter go to the server and live in the address', async ({ page }) => {
+    const { requests } = await stub(page)
+    await page.goto('/transactions')
+    await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Own transfers/ }).click()
+    await expect(page).toHaveURL(/transfer=own_transfer/)
+    await expect(table(page).locator('tbody tr')).toHaveCount(2)
+    await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^All/ }).click()
+    await page.getByRole('textbox', { name: 'Payee or bank text' }).fill('hosting')
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/q=hosting/)
+    await expect(table(page).locator('tbody tr')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Clear', exact: true }).click()
+    await page.getByRole('combobox', { name: 'Category' }).selectOption({ label: 'Transfer' })
+    await expect(page).toHaveURL(/category=/)
+    await expect.poll(() => requests.at(-1)).toContain('category_id=')
+    await expect(table(page).locator('tbody tr')).toHaveCount(3)
+  })
+
   test('Mark as own transfer: Saving…, then the Toast after the server confirms; Undo removes the mark', async ({ page }) => {
     const { writes, requests } = await stub(page, { markDelay: 400 })
-    await page.goto('/transactions/t03')
+    await page.goto('/transactions/t05')
+    const own = page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Own transfers/ })
+    await expect(own).toHaveText('Own transfers 2')
+    await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Possible transfers/ })).toHaveText('Possible transfers 1')
     const mark = panel(page).getByTestId('transfer-mark')
     await expect(mark).not.toContainText('Own transfer')
     const before = requests.length
@@ -243,6 +308,10 @@ test.describe('desktop', () => {
     await expect(toast).toBeVisible()
     await expect(mark).toContainText('Own transfer')
     await expect(mark).not.toContainText('Not saved yet')
+    // The pill counts are the server's, read again after the confirmation; the row's chip follows.
+    await expect(own).toHaveText('Own transfers 3')
+    await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Possible transfers/ })).toHaveText('Possible transfers 0')
+    await expect(row(page, 't05')).toContainText('Own transfer')
     // The list (and with it the pill counts) was read again after the server confirmed.
     expect(requests.length).toBeGreaterThan(before)
     expect(writes[0]).toMatchObject({ method: 'PUT', body: { mark: 'own_transfer' } })
@@ -250,6 +319,7 @@ test.describe('desktop', () => {
     await toast.getByRole('button', { name: /Undo/ }).click()
     await expect(mark).not.toContainText('Own transfer')
     await expect(mark.getByRole('button', { name: 'Mark as own transfer' })).toBeEnabled()
+    await expect(own).toHaveText('Own transfers 2')
     expect(writes[1]).toMatchObject({ method: 'DELETE', ifMatch: '"1"' })
   })
 
@@ -317,7 +387,8 @@ test.describe('phone', () => {
       await page.goto('/transactions')
       const feed = page.getByTestId('tx-feed')
       await expect(feed.getByRole('heading', { name: '18 NOV 2026' })).toBeVisible()
-      await expect(feed.getByRole('link', { name: /Hosting Provider Ltd/ })).toContainText('Review: payment match?')
+      await expect(feed.getByRole('link', { name: /Hosting Provider Ltd/ })).toContainText('Review: Server hosting?')
+      await expect(feed.getByRole('link', { name: /^Rainy-day savings/ })).toContainText('Own transfer')
       await expect(feed.getByRole('link', { name: /Corner Grocer/ })).toContainText('Pending')
       await expect(page.getByRole('table')).toHaveCount(0)
       await shot(page, 'transactions-390-' + theme)

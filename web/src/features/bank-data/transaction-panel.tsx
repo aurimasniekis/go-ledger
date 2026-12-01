@@ -246,10 +246,10 @@ function usePaymentMatch(id: string) {
   return useQuery({ queryKey: [...matchesKey, 'one', id], queryFn: ({ signal }) => apiFetch<PaymentMatch>('/api/v1/payment-matches/' + encodeURIComponent(id), { signal }) })
 }
 
-/** The match's commitment and due date: carried on the link (S5-API), else read for this one match. */
+/** The match's commitment and due date: carried on the link (ADR-0099), else read for this one match (an older server). */
 function useMatchSubject(link: TransactionMatchLink) {
-  const occ = useOccurrence(link.occurrence_id)
-  const carried = link.commitment_name !== undefined
+  const carried = link.commitment_name !== undefined && link.due_date !== undefined
+  const occ = useOccurrence(link.occurrence_id, !carried)
   const name = useCommitmentName(carried ? undefined : occ.data?.commitment_id)
   return {
     name: carried ? link.commitment_name : name.data,

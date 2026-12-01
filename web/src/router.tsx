@@ -41,7 +41,6 @@ import { ConsentCallbackPage } from '@/features/banking/callback-page'
 import { AccountsPage } from '@/features/bank-data/accounts-page'
 import { AccountDetailPage } from '@/features/bank-data/account-detail'
 import { TransactionsPage } from '@/features/bank-data/transactions-page'
-import { TX_LIST_FEATURES } from '@/features/bank-data/transactions-model'
 import { isIsoDate } from '@/lib/format'
 import type { TxSearch } from '@/features/bank-data/types'
 import { AfterTitle } from '@/components/shell/header-slots'
@@ -156,7 +155,7 @@ const accountDetailRoute = createRoute({
   },
 })
 // /transactions is a layout so the list stays mounted while /transactions/$id selects a row (the DetailPanel); its
-// search (filters and order) applies to both. Filters of the S5-API slice are only read once the list offers them.
+// search (filters and order) applies to both.
 const transactionsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/transactions',
@@ -168,11 +167,11 @@ const transactionsRoute = createRoute({
     ...(oneOf(s.reported, ['yes', 'no'] as const) ? { reported: oneOf(s.reported, ['yes', 'no'] as const) } : {}),
     ...(oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) ? { match: oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) } : {}),
     ...(oneOf(s.direction, ['in', 'out'] as const) ? { direction: oneOf(s.direction, ['in', 'out'] as const) } : {}),
-    ...(TX_LIST_FEATURES.transferFilters && oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) ? { transfer: oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) } : {}),
-    ...(TX_LIST_FEATURES.categoryFilter && typeof s.category === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.category) ? { category: s.category } : {}),
-    ...(TX_LIST_FEATURES.search && typeof s.q === 'string' && s.q.trim() ? { q: s.q.trim().slice(0, 200) } : {}),
+    ...(oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) ? { transfer: oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) } : {}),
+    ...(typeof s.category === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.category) ? { category: s.category } : {}),
+    ...(typeof s.q === 'string' && s.q.trim() ? { q: s.q.trim().slice(0, 200) } : {}),
     ...(s.order === 'oldest' ? { order: 'oldest' as const } : {}),
-    ...(TX_LIST_FEATURES.amountSort && oneOf(s.order, ['amount_asc', 'amount_desc'] as const) ? { order: oneOf(s.order, ['amount_asc', 'amount_desc'] as const) } : {}),
+    ...(oneOf(s.order, ['amount_asc', 'amount_desc'] as const) ? { order: oneOf(s.order, ['amount_asc', 'amount_desc'] as const) } : {}),
   }),
   component: function TransactionsRoute() {
     const params = useParams({ strict: false }) as { id?: string }
