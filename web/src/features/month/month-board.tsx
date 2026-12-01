@@ -245,15 +245,26 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
           {' · '}
           <span className="whitespace-nowrap">{money(t.paid)} paid</span>
           {' · '}
+          {/* Upcoming excludes overdue (ADR-0096), so overdue is named before it, not as part of it. */}
           {t.upcoming ? (
-            <span className="whitespace-nowrap">{money(t.upcoming)} upcoming</span>
-          ) : (
-            <span className="whitespace-nowrap">{money(t.outstanding)} still due</span>
-          )}
-          {hasAmount(t.overdue) && (
             <>
-              {' · '}
-              <span className="whitespace-nowrap">includes {money(t.overdue)} overdue</span>
+              {hasAmount(t.overdue) && (
+                <>
+                  <span className="whitespace-nowrap">{money(t.overdue)} overdue</span>
+                  {' · '}
+                </>
+              )}
+              <span className="whitespace-nowrap">{money(t.upcoming)} upcoming</span>
+            </>
+          ) : (
+            <>
+              <span className="whitespace-nowrap">{money(t.outstanding)} still due</span>
+              {hasAmount(t.overdue) && (
+                <>
+                  {' · '}
+                  <span className="whitespace-nowrap">includes {money(t.overdue)} overdue</span>
+                </>
+              )}
             </>
           )}
         </span>
@@ -492,8 +503,10 @@ const moneyFact = (before: string, m: MoneyT, after: string, more: Partial<Fact>
 /** The bank's own description of the evidence a paid row is dated by (null when redacted, purged or not a bank match). */
 function paidDescription(i: MonthItem): string | null {
   const id = i.paid?.evidence_id
-  const e = id ? i.evidence?.find((x) => x.id === id) : undefined
-  return e?.bank?.description ?? null
+  const bank = id ? i.evidence?.find((x) => x.id === id)?.bank : undefined
+  // Shown only when the server sent the text: not withheld (no banking:read) and not purged (ADR-0082).
+  if (!bank || bank.bank_text_redacted || bank.purged_at) return null
+  return bank.description ?? null
 }
 
 /** The facts after the date on a row's sub-line, shortest form; the Details sheet says each in full. */
