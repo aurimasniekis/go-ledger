@@ -10,7 +10,7 @@ Final verification report for Ledger's initial build, with the decision log. It 
 
 - The specified capabilities are implemented in the two repositories. The one gap in the specification's wording that is not closed by code is the **presets**, and the one unconfirmed legal item is Enable Banking's Terms of Service (see [Limitations](#4-limitations-and-unresolved-items)).
 - Everything below was verified **offline**: unit and integration tests with fixtures and test doubles, a Playwright end-to-end suite against the real binary and a simulated bank, and the Terraform provider's acceptance tests against a locally built Ledger. No live bank, exchange-rate service, decision provider, identity provider, container registry or production deployment was contacted.
-- The following were **not** run: live Enable Banking, live decision providers, a manual keyboard and screen-reader pass (needs a person), real Terraform Registry publishing (the v0.1.0 GitHub release and Docker Hub image are published; see section 3), a deployment behind real proxies. See [section 3](#3-checks-not-executed).
+- The following were **not** run: live Enable Banking, live decision providers, a manual keyboard and screen-reader pass (needs a person), real Terraform Registry publishing (the v0.1.0 and v0.1.1 GitHub releases and Docker Hub images are published; see section 3), a deployment behind real proxies. See [section 3](#3-checks-not-executed).
 - Results of the executed commands are in [section 2](#2-commands-executed-for-this-report). On the executed commands: every one exited 0. Nothing failed and nothing was skipped within the commands listed.
 
 ## 1. Scope coverage
@@ -125,7 +125,7 @@ Terraform provider: `make fmt`, `make docs`, `make notices` (`make fmt` and `mak
 | Manual keyboard and screen-reader accessibility pass | Needs a person and assistive technology | Automated axe run only; every manual row in [docs/accessibility.md](accessibility.md) reads "not run". Nothing is inferred from the automated result |
 | Real browsers other than Chromium; real device testing | Not available | Playwright with Chromium, 320 px and 640 px viewports |
 | Real zoom (200% text-only resize, 400%), OS reduced-motion setting | Playwright emulates them | Emulated viewports and media queries, as stated in [docs/accessibility-verification.md](accessibility-verification.md) |
-| Release signing and attestation; Terraform Registry publishing | Needs a signing key and an operator step. Not done for v0.1.0: the GitHub release (archives, checksums, SBOMs) and the Docker Hub container image are published, but the image is not signed or attested | Local configuration checks and snapshot builds (section 2). The provider has a GitHub release; its Registry listing is a manual operator step (`RELEASING.md` in the provider repository) |
+| Release signing and attestation; Terraform Registry publishing | Needs a signing key and an operator step. Not done for v0.1.0 or v0.1.1: the GitHub releases (archives, checksums, SBOMs) and the Docker Hub container images are published, but the images are not signed or attested | Local configuration checks and snapshot builds (section 2). The provider has a GitHub release; its Registry listing is a manual operator step (`RELEASING.md` in the provider repository) |
 | CI runs of the workflows | Workflows run on GitHub, not on the build machine | The same make targets, locally. The workflow files themselves are checked by `make workflow-policy` |
 | A live deployment behind a real reverse proxy or TLS terminator | None available | Operations guide only ([docs/operations.md](operations.md)); the management listener is unauthenticated by design and must stay on loopback or a private network |
 | Load, soak and large-database behaviour; behaviour under large clock jumps | Not measured | None |
@@ -166,7 +166,7 @@ From the ADRs and documentation; nothing here is hidden behind a claim of comple
 
 **Delivery**
 
-- Release 0.1.0 is published on GitHub (archives, checksums and SBOMs) and as a container image on Docker Hub. It is not signed or attested. The Terraform Registry listing of the provider is not done yet: the provider has a GitHub release, which `terraform init` cannot fetch from the Registry.
+- Releases 0.1.0 and 0.1.1 are published on GitHub (archives, checksums and SBOMs) and as container images on Docker Hub; 0.1.1 is the current release. They are not signed or attested. The Terraform Registry listing of the provider is not done yet: the provider has a GitHub release, which `terraform init` cannot fetch from the Registry.
 - Accessibility: automated results only; the manual results are pending a person.
 - The ADR index in [decisions/README.md](decisions/README.md) previously missed ADR-0068 and ADR-0070; both lines were added with this report.
 - [docs/plan.md](plan.md) is the early delivery plan and is **badly out of date**: it was last updated on 2026-11-20 and lists only the repository skeleton as done. It now carries a banner pointing here. This report, the decision log below and the ADRs are the current record.
@@ -215,7 +215,7 @@ Decisions were taken by the operator, in most cases by accepting a written recom
 | Terraform review actions | Maintainers' decision: the provider keeps review actions (confirming matches, merchant merges) as documented exceptions | provider repository ADR-0005 |
 | Terraform coverage | Blanket coverage of settings and objects, with explicit exceptions for bank facts, consent, sessions, credentials, two-factor and interactive flows; API token values are write-once; the provider checks the supported API major version | provider repository ADR-0005, 0008, 0015, 0016 |
 | Configuration schema | A JSON Schema (draft 2020-12) generated from the typed configuration beside the examples; secrets marked write-only and invalid in the file; limits stated | [ADR-0084](decisions/0084-configuration-json-schema.md) |
-| Releases | Registry for container images is Docker Hub (the v0.1.0 image is published there); the Terraform provider is signed by a GPG key, and its Terraform Registry listing is not done yet. Binaries for linux amd64 and arm64 and darwin arm64, checksums and SBOMs | [ADR-0018](decisions/0018-release-workflow.md), [docs/release.md](release.md) |
+| Releases | Registry for container images is Docker Hub (the v0.1.0 and v0.1.1 images are published there); the Terraform provider is signed by a GPG key, and its Terraform Registry listing is not done yet. Binaries for linux amd64 and arm64 and darwin arm64, checksums and SBOMs | [ADR-0018](decisions/0018-release-workflow.md), [docs/release.md](release.md) |
 | Secrets | Never in files, commits, prompts, logs or reports; live integration checks need an operator-approved secret source | [docs/settings.md](settings.md), [ADR-0004](decisions/0004-configuration.md) |
 | Presets | Titles only; the build follows the brief's explicit statements | section 1 |
 
