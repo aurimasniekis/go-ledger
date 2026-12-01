@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
@@ -47,29 +47,36 @@ function useCounts(s: TxSearch, canMatch: boolean, enabled: boolean) {
   })
 }
 
-/** Accounts in scope that are not fresh, so a stale list is never mistaken for a current one. */
+/** Accounts in scope that are not fresh, named in one line, so a stale list is never mistaken for a current one. */
 function FreshnessSummary({ accounts, scope, complete }: { accounts: BankAccountEntry[]; scope?: string; complete: boolean }) {
   const inScope = scope ? accounts.filter((a) => a.id === scope) : accounts
   const notFresh = inScope.filter((a) => a.freshness.state !== 'fresh' || a.no_longer_reported)
   if (inScope.length === 0 || notFresh.length === 0) return null
   return (
-    <div role="region" aria-label="Data freshness" data-testid="freshness-summary" className="space-y-1 rounded-card border border-status-stale bg-status-stale-bg p-3 text-small">
-      <p className="font-semibold">
-        {notFresh.length} of {inScope.length} account{inScope.length === 1 ? '' : 's'} may be out of date: transactions are only as current as their account's last successful import.
-      </p>
-      {!complete && !scope && <p className="text-label text-muted-foreground">More accounts have not loaded yet; others may be out of date too.</p>}
-      <ul className="space-y-1">
-        {notFresh.map((a) => (
-          <li key={a.id} className="flex flex-wrap items-center gap-2">
-            <span>
+    <div role="region" aria-label="Data freshness" data-testid="freshness-summary" className="rounded-xl border border-status-stale/40 bg-status-stale-bg px-3 py-1.5 text-small">
+      <ul className="inline">
+        {notFresh.map((a, i) => (
+          <li key={a.id} className="inline">
+            {i > 0 && '; '}
+            <span className="font-semibold">
               {accountTitle(a)} ({a.institution.name})
-            </span>
+            </span>{' '}
             <FreshnessBadge state={a.freshness.state} error={a.freshness.last_error} />
-            {a.no_longer_reported && <StatusBadge status="stale" label="No longer reported by the bank" />}
-            <span className="text-label text-muted-foreground">last success {a.freshness.last_success_at ? <InstantText value={a.freshness.last_success_at} wrap /> : 'never'}</span>
+            {a.no_longer_reported && (
+              <>
+                {' '}
+                <StatusBadge status="stale" label="No longer reported by the bank" />
+              </>
+            )}{' '}
+            <span className="text-muted-foreground">last success {a.freshness.last_success_at ? <InstantText value={a.freshness.last_success_at} wrap /> : 'never'}</span>
           </li>
         ))}
       </ul>
+      <span className="text-muted-foreground">
+        {' '}
+        · {notFresh.length} of {inScope.length} account{inScope.length === 1 ? '' : 's'} may be out of date: transactions are only as current as their account's last successful import.
+        {!complete && !scope && ' More accounts have not loaded yet; others may be out of date too.'}
+      </span>
     </div>
   )
 }
@@ -230,7 +237,7 @@ function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set:
   const catId = useId()
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <Button variant="outline" className="rounded-full" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Button variant="outline" className="h-11 shrink-0 rounded-full" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <SlidersHorizontal aria-hidden className="size-4" />
         Filters{n > 0 && <span className="tabular-nums"> · {n}</span>}
       </Button>
@@ -296,10 +303,12 @@ function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set:
 }
 
 /** The status pills with the server's counts (spec v2 6.3); one row that scrolls sideways on a phone, never shrinking. */
-function Pills({ s, set, canMatch, features, counts }: { s: TxSearch; set: (n: TxSearch) => void; canMatch: boolean; features: TxListFeatures; counts?: TransactionCounts }) {
+function Pills({ s, set, canMatch, features, counts, lead }: { s: TxSearch; set: (n: TxSearch) => void; canMatch: boolean; features: TxListFeatures; counts?: TransactionCounts; lead?: ReactNode }) {
   const on = activePill(s)
   return (
-    <div role="group" aria-label="Show" className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0">
+    <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:px-0">
+      {lead && <div className="shrink-0">{lead}</div>}
+      <div role="group" aria-label="Show" className="flex shrink-0 gap-2 lg:flex-wrap">
       {visiblePills(canMatch, features).map((p) => {
         const pressed = on === p.key
         const n = counts ? p.count(counts) : null
@@ -320,6 +329,7 @@ function Pills({ s, set, canMatch, features, counts }: { s: TxSearch; set: (n: T
           </button>
         )
       })}
+      </div>
     </div>
   )
 }
@@ -383,7 +393,7 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, fe
         <caption className="sr-only">Bank transactions, {orderWords(search)}. Select a row to see its details beside the list.</caption>
         <thead className="border-b border-border">
           <tr>
-            <SortHeader label="Date" dir={dateDir} onClick={() => setOrder(search.order === undefined ? 'oldest' : undefined)} className="w-32 pl-5" />
+            <SortHeader label="Date" dir={dateDir} onClick={() => setOrder(search.order === undefined ? 'oldest' : undefined)} className="w-28 pl-5" />
             <th scope="col" className={TH}>
               Payee and bank text
             </th>
@@ -395,7 +405,7 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, fe
                 Category
               </th>
             )}
-            <th scope="col" className={cn(TH, 'w-44')}>
+            <th scope="col" className={cn(TH, 'w-52')}>
               Matching
             </th>
             {features.amountSort ? (
@@ -497,7 +507,7 @@ function TxFeed({ items, accounts, search, list }: Pick<ListProps, 'items' | 'ac
                       search={search}
                       className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     >
-                      <span aria-hidden className="row-span-2 grid size-9 place-items-center self-start rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
+                      <span aria-hidden className="row-span-2 grid size-9 place-items-center self-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
                         {payeeInitials(t)}
                       </span>
                       <span className="min-w-0">
@@ -513,8 +523,8 @@ function TxFeed({ items, accounts, search, list }: Pick<ListProps, 'items' | 'ac
                           {!t.freshness.reported && ' · No longer reported'}
                         </span>
                       </span>
-                      <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="self-start text-small" />
-                      <span className="col-start-2 col-end-4 flex min-w-0 empty:hidden">
+                      <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="row-span-2 self-center text-small" />
+                      <span className="col-start-2 flex min-w-0 pt-1 empty:hidden">
                         <MatchingChip t={t} compact />
                       </span>
                     </Link>
@@ -526,6 +536,19 @@ function TxFeed({ items, accounts, search, list }: Pick<ListProps, 'items' | 'ac
         ))}
       </div>
     </Card>
+  )
+}
+
+/**
+ * The list once loaded is shown as it is (the shell already says how fresh the bank data is); loading, a failed first
+ * load and a failed refetch with data kept go through QueryState, which says so.
+ */
+function Listed<T>({ query, children }: { query: Parameters<typeof QueryState<T>>[0]['query']; children: (data: T) => ReactNode }) {
+  if (query.data !== undefined && !query.isError) return <>{children(query.data)}</>
+  return (
+    <QueryState query={query} label="transactions">
+      {children}
+    </QueryState>
   )
 }
 
@@ -609,9 +632,8 @@ export function TransactionsPage({ search, id, features: offered = TX_LIST_FEATU
       <PageHeader
         title="Transactions"
         description={selectedAccount ? 'Exactly as ' + accountTitle(selectedAccount) + ' reported them, in its own currency.' : 'Exactly as each bank reported them, in their own currency.'}
-        actions={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} /> : undefined}
       />
-      <Pills s={search} set={setSearch} canMatch={canMatch} features={features} counts={counts.data} />
+      <Pills s={search} set={setSearch} canMatch={canMatch} features={features} counts={counts.data} lead={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} /> : undefined} />
       {desktop && <FilterBar s={search} set={setSearch} accounts={all} features={features} summary={summary} clear={clear} />}
       {accounts.isError && (
         <p role="alert" className="mb-3 text-small">
@@ -625,7 +647,7 @@ export function TransactionsPage({ search, id, features: offered = TX_LIST_FEATU
       )}
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-3">
-          <QueryState query={list} label="transactions">
+          <Listed query={list}>
             {(items) =>
               items.length === 0 ? (
                 <Card className="p-2">
@@ -677,7 +699,7 @@ export function TransactionsPage({ search, id, features: offered = TX_LIST_FEATU
                 </>
               )
             }
-          </QueryState>
+          </Listed>
         </div>
         {desktop && (
           <aside

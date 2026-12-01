@@ -86,7 +86,14 @@ async function stub(page: Page, o: Opts = {}) {
   await page.route('**/api/v1/me', (r) => json(r, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: o.grants ?? grantsAll, username: 'alice', display_name: 'Alice Lindqvist', reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-18' } }))
   await page.route('**/api/v1/attention', (r) => json(r, { as_of: '2026-11-18', matches: { suggested: 4, needs_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null }))
   await page.route(/\/api\/v1\/bank-accounts(\?.*)?$/, (r) => json(r, { items: accountsData(), next_cursor: null }))
-  await page.route('**/api/v1/bank-connections*', (r) => json(r, { items: [], next_cursor: null }))
+  // Two banks, North Bank stale (as in the render): the shell's pill says "1 of 2 banks stale".
+  const conn = (id: string, institution: typeof exampleBank, fresh: string, at: string) => ({
+    id, provider: 'enable_banking', application: 'app', mode: 'app', environment: 'production', account_access: 'all', institution, status: 'active', needs_reconnect: false, freshness: fresh,
+    consent_granted_at: '2026-09-03T10:00:00Z', consent_valid_until: '2027-03-01T10:00:00Z', consent_expires_soon: false, last_error: null,
+    accounts: accountsData().filter((a) => a.connection_id === id), last_refresh_run: { id: 'r-' + id, started_at: at, finished_at: at, outcome: 'succeeded', error: null, accounts_failed: 0, transactions_inserted: 0, transactions_rejected: 0 },
+    refresh_running: false, refresh_available_at: null, schedule: null, as_of: now, version: 1, created_at: '2026-09-03T10:00:00Z', updated_at: at,
+  })
+  await page.route('**/api/v1/bank-connections*', (r) => json(r, { items: [conn('k1', exampleBank, 'fresh', fetched), conn('k2', northBank, 'stale', northFetched)], next_cursor: null }))
   await page.route('**/api/v1/bank-account-purposes', (r) => json(r, { items: [] }))
   await page.route('**/api/v1/outlook*', (r) => json(r, { as_of: '2026-11-18', notice: '', slice: null, window: { from: null, through: '2026-11', truncated: false, not_recorded_count: 0 }, currencies: [], balances: { shown: true, note: '', stale_after_seconds: null }, accounts: [], converted: null, planned_outflows: { included: false, note: '' }, freshness: { computed_at: now, occurrences_changed_at: null } }))
   await page.route(/\/api\/v1\/bank-accounts\/[^/]+\/balances/, (r) => json(r, { items: [], next_cursor: null }))
@@ -227,7 +234,7 @@ test.describe('desktop', () => {
     const { writes, requests } = await stub(page, { markDelay: 400 })
     await page.goto('/transactions/t03')
     const mark = panel(page).getByTestId('transfer-mark')
-    await expect(mark).toContainText('Not marked')
+    await expect(mark).not.toContainText('Own transfer')
     const before = requests.length
     await mark.getByRole('button', { name: 'Mark as own transfer' }).click()
     await expect(mark).toContainText('Saving…')
@@ -241,7 +248,8 @@ test.describe('desktop', () => {
     expect(writes[0]).toMatchObject({ method: 'PUT', body: { mark: 'own_transfer' } })
     await shot(page, 'transactions-1440-light-toast')
     await toast.getByRole('button', { name: /Undo/ }).click()
-    await expect(mark).toContainText('Not marked')
+    await expect(mark).not.toContainText('Own transfer')
+    await expect(mark.getByRole('button', { name: 'Mark as own transfer' })).toBeEnabled()
     expect(writes[1]).toMatchObject({ method: 'DELETE', ifMatch: '"1"' })
   })
 

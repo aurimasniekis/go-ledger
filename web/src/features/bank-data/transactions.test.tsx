@@ -276,7 +276,8 @@ describe('transfer mark', () => {
     expect(list().length).toBeGreaterThan(listReads)
     await user.click(within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ }))
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.headers['If-Match'] === '"1"')).toBe(true))
-    await waitFor(() => expect(within(panel).getByText('Not marked')).toBeInTheDocument())
+    await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).not.toHaveTextContent('Own transfer'))
+    expect(within(panel).getByRole('button', { name: 'Mark as own transfer' })).toBeEnabled()
   })
 
   it('replaces a mark with its version and says so on a version conflict', async () => {

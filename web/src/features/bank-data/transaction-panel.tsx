@@ -22,7 +22,7 @@ import { PAYMENT_KEYS } from '@/features/home/api'
 import { matchAction, matchesKey, useCommitmentName, useOccurrence } from '@/features/matches/api'
 import { plainReason } from '@/features/matches/explain'
 import type { PaymentMatch } from '@/features/matches/types'
-import { MerchantDisclosure } from '@/features/merchants/transaction-merchant'
+import { MerchantPanel } from '@/features/merchants/transaction-merchant'
 import { useObjectOrganisation } from '@/features/organisation/api'
 import { OrganisePanel } from '@/features/organisation/organise-panel'
 import { bankDataKey, deleteTransferMark, putTransferMark, transferMarkKey, useTransaction, useTransferMark } from './api'
@@ -138,17 +138,21 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
       )}
     </button>
   )
+  const writable = canWrite && t.booking_status === 'booked'
   return (
     <div className="space-y-1" data-testid="transfer-mark">
-      <p className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
-        {shown ? <CorrectionChip>{MARK_WORDS[shown].chip}</CorrectionChip> : <span className="text-small text-muted-foreground">Not marked</span>}
-        {pending && (
-          <span role="status" className="text-label font-semibold text-muted-foreground">
-            Not saved yet
-          </span>
-        )}
-      </p>
-      {canWrite && t.booking_status === 'booked' && (
+      {/* With nothing marked and the actions offered, the actions are the value (as in the render); otherwise the value says it. */}
+      {(shown || !writable || pending) && (
+        <p className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+          {shown ? <CorrectionChip>{MARK_WORDS[shown].chip}</CorrectionChip> : <span className="text-small text-muted-foreground">Not marked</span>}
+          {pending && (
+            <span role="status" className="text-label font-semibold text-muted-foreground">
+              Not saved yet
+            </span>
+          )}
+        </p>
+      )}
+      {writable && (
         <p className="flex flex-wrap justify-end gap-x-3">
           {/* The actions follow the saved mark, so the one pressed stays in place showing Saving… */}
           {saved !== 'own_transfer' && action('own_transfer', 'Mark as own transfer')}
@@ -187,21 +191,24 @@ function Fact({ term, children, mono }: { term: string; children: ReactNode; mon
   )
 }
 
-function Mine({ term, children }: { term: string; children: ReactNode }) {
+// The value keeps its natural width (no flex-1), so at large text it wraps under the term rather than overflow.
+function Mine({ term, children, wide }: { term: string; children: ReactNode; wide?: boolean }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-1.5">
       <dt className="pt-0.5 text-small text-muted-foreground">{term}</dt>
-      <dd className="min-w-0 flex-1 text-right text-small">{children}</dd>
+      <dd className={cn('ml-auto max-w-full min-w-0 text-right text-small', wide && 'w-full')}>{children}</dd>
     </div>
   )
 }
 
-function SectionTitle({ id, icon: Icon, tone, children }: { id: string; icon: typeof Landmark; tone?: string; children: ReactNode }) {
+/** A section of the panel: h3 under the panel's h2, h2 on the phone page where the payee is the h1. */
+function SectionTitle({ id, icon: Icon, tone, level, children }: { id: string; icon: typeof Landmark; tone?: string; level: 2 | 3; children: ReactNode }) {
+  const H = level === 2 ? 'h2' : 'h3'
   return (
-    <h3 id={id} className={cn('flex items-center gap-1.5 text-label font-semibold tracking-wider uppercase', tone ?? 'text-muted-foreground')}>
+    <H id={id} className={cn('flex items-center gap-1.5 text-label font-semibold tracking-wider uppercase', tone ?? 'text-muted-foreground')}>
       <Icon aria-hidden className="size-3.5" />
       {children}
-    </h3>
+    </H>
   )
 }
 
@@ -430,7 +437,7 @@ export function TransactionPanel({
       </header>
 
       <section aria-labelledby={headingId + '-bank'} className="space-y-1">
-        <SectionTitle id={headingId + '-bank'} icon={Landmark}>
+        <SectionTitle level={level === 1 ? 2 : 3} id={headingId + '-bank'} icon={Landmark}>
           What the bank reported
         </SectionTitle>
         <dl>
@@ -512,22 +519,18 @@ export function TransactionPanel({
       </section>
 
       <section aria-labelledby={headingId + '-mine'} className="space-y-2">
-        <SectionTitle id={headingId + '-mine'} icon={PenLine} tone="text-manual">
+        <SectionTitle level={level === 1 ? 2 : 3} id={headingId + '-mine'} icon={PenLine} tone="text-manual">
           Your changes
         </SectionTitle>
         <dl className="rounded-xl border border-dashed border-manual px-3 py-1.5">
           <Mine term="Category">
-            <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
+            <span className="inline-flex flex-wrap items-center justify-end gap-x-1">
               <CategoryValue t={t} />
               {holds(grants, 'organisation:read') && <OrganiseButton t={t} name={name} canWrite={holds(grants, 'organisation:write')} />}
             </span>
           </Mine>
           {holds(grants, 'merchants:read') && (
-            <Mine term="Merchant">
-              <span className="inline-flex flex-wrap justify-end">
-                <MerchantDisclosure transactionId={t.id} subject={name} />
-              </span>
-            </Mine>
+            <MerchantRow id={t.id} name={name} canWrite={holds(grants, 'merchants:write')} />
           )}
           <Mine term="Own transfer">
             <TransferMarkControl t={t} canWrite={holds(grants, 'connections:write')} />
@@ -536,7 +539,7 @@ export function TransactionPanel({
       </section>
 
       <section aria-labelledby={headingId + '-match'} className="space-y-2">
-        <SectionTitle id={headingId + '-match'} icon={Sparkles} tone="text-status-upcoming">
+        <SectionTitle level={level === 1 ? 2 : 3} id={headingId + '-match'} icon={Sparkles} tone="text-status-upcoming">
           Payment match
         </SectionTitle>
         <div className="space-y-4 rounded-xl border border-dashed border-status-upcoming p-3">
@@ -553,6 +556,29 @@ export function TransactionPanel({
   )
 }
 
+/** The merchant (merchants:read): a quiet "Show" that opens the existing merchant panel under the row. */
+function MerchantRow({ id, name, canWrite }: { id: string; name: string; canWrite: boolean }) {
+  const [open, setOpen] = useState(false)
+  const panel = useId()
+  return (
+    <Mine term="Merchant" wide={open}>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panel}
+          onClick={() => setOpen(!open)}
+          className="inline-flex min-h-11 items-center rounded-sm text-small font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-7"
+        >
+          {open ? 'Hide' : 'Show'}
+          <span className="sr-only"> the merchant of {name}</span>
+        </button>
+        <div id={panel} hidden={!open} className="pt-1 pb-2 text-left">
+          {open && <MerchantPanel transactionId={id} canWrite={canWrite} />}
+        </div>
+    </Mine>
+  )
+}
+
 function OrganiseButton({ t, name, canWrite }: { t: BankTransaction; name: string; canWrite: boolean }) {
   const [open, setOpen] = useState(false)
   return (
@@ -561,10 +587,10 @@ function OrganiseButton({ t, name, canWrite }: { t: BankTransaction; name: strin
         type="button"
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-        className="inline-flex min-h-11 items-center rounded-sm text-small font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-7"
+        className="-my-1 grid size-11 place-items-center rounded-lg text-link hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-7"
       >
-        {canWrite ? 'Change' : 'Details'}
-        <span className="sr-only"> category of {name}</span>
+        <PenLine aria-hidden className="size-3.5" />
+        <span className="sr-only">{canWrite ? 'Change the category' : 'Category details'} of {name}</span>
       </button>
       <SheetContent title="Organise" description={'Category and labels of ' + name + '. The bank’s record is never changed.'}>
         <OrganisePanel objectType="transaction" objectId={t.id} subject={name} canWrite={canWrite} />
