@@ -321,6 +321,8 @@ it('Undo goes back to the previous mark with the version the save made (PUT with
     const panel = await screen.findByTestId('transaction-panel', {}, T)
     await user.click(await within(panel).findByRole('button', { name: 'Not a transfer' }, T))
     const toast = await screen.findByText('Marked as not a transfer', { selector: '[data-toast] *' }, T)
+    // A Radix layer can hold pointer-events: none on the body for a moment under load (as in home-page.test.tsx).
+    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'))
     await user.click(within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ }))
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2))
     const [first, undo] = calls.filter((c) => c.method === 'PUT')
@@ -352,6 +354,7 @@ it('Undo goes back to the previous mark with the version the save made (PUT with
     await user.click(await within(panel).findByRole('button', { name: 'Mark as own transfer' }, T))
     const toast = await screen.findByText('Marked as own transfer', { selector: '[data-toast] *' }, T)
     const markReads = calls.filter((c) => c.method === 'GET' && c.path.endsWith('/transfer-mark')).length
+    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'))
     await user.click(within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ }))
     expect(await screen.findByText('Could not undo', { selector: '[data-toast] *' }, T)).toBeInTheDocument()
     expect(screen.getByText(/changed elsewhere; showing the latest\. Nothing was undone\./)).toBeInTheDocument()
