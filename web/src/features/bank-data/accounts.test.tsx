@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
+import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler, type Req } from '@/test/fake-api'
 import type { BankConnection } from '@/features/banking/types'
 import { homeOutlook } from '@/features/home/fixtures'
@@ -203,7 +204,9 @@ describe('/accounts/:id and the PurposeControl', () => {
     const putAt = calls.findIndex((c) => c.method === 'PUT')
     expect(calls.slice(putAt).some((c) => c.method === 'GET' && c.path === '/api/v1/bank-accounts/a4')).toBe(true)
     await waitFor(() => expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund'))
-    await user.click(within(toast).getByRole('button', { name: 'Undo' }))
+    const undoButton = within(toast).getByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true))
     expect(calls.find((c) => c.method === 'DELETE')!.headers['If-Match']).toBe('"1"')
     await waitFor(() => expect(screen.queryByTestId('purpose-set-by-you')).toBeNull())
@@ -456,7 +459,9 @@ describe('Settings › Purposes', () => {
     expect(await screen.findByText('Savings now counts in Balance', {}, T)).toBeInTheDocument()
     expect(calls.filter((c) => c.path === '/api/v1/outlook').length).toBeGreaterThanOrEqual(outlookBefore)
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Savings' })).toHaveAttribute('aria-checked', 'true'))
-    await user.click(screen.getByRole('button', { name: 'Undo' }))
+    const undoButton = screen.getByRole('button', { name: 'Undo' })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2))
     const undo = calls.filter((c) => c.method === 'PUT')[1]!
     expect(undo.body).toEqual({ counts_toward_balance: false })
