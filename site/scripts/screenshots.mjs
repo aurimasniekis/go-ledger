@@ -87,7 +87,7 @@ const screens = [
   // clipTo: the capture ends above this element (a clean boundary for the phone image).
   // frame: the landscape crop scrolls this element to 16 px below the top of the 1440x900 frame (the status pills, so the occurrence rows are in view). A page too short to scroll that far is scrolled to its end, so the crop shows its last 900 px; a page no taller than the frame is not scrolled and shows its top.
   // mobileFrom/mobileThrough: the phone image runs from the top of one element to the bottom of another, rows included.
-  { name: 'month', path: '/month?month=' + d.nextMonth, ready: (p) => p.getByRole('main').getByText('Streaming service').first(), frame: monthFrame, mobileFrom: monthFrame, mobileThrough: (p) => p.locator('[data-testid="occurrence-row"][data-carried]').first() },
+  { name: 'month', path: '/month?month=' + d.nextMonth, ready: (p) => p.getByRole('main').getByText('Streaming service').first(), frame: monthFrame, mobileFrom: (p) => p.getByTestId('occurrence-row').first(), mobileThrough: (p) => p.getByTestId('occurrence-row').last() },
   { name: 'month-past', path: '/month?month=' + d.prevMonth, ready: (p) => p.getByRole('main').getByText('Rent').first(), frame: monthFrame },
   { name: 'outlook', path: '/outlook?through=' + d.nextMonth, ready: (p) => p.getByRole('main').getByTestId(/^account-/).first() },
   { name: 'matches', path: '/matches', ready: (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first() },
@@ -234,6 +234,9 @@ async function capture(theme, viewport, suffix, list, viewportOnly = false) {
       const through = await s.mobileThrough(page).boundingBox()
       top = Math.max(0, Math.round(from.y - 16))
       bottom = through.y + through.height
+      // The fixed tab bar stays at the first viewport's bottom in a full-page capture: hide it, or it lands over rows of the
+      // clipped region. The phone image shows the rows only.
+      await page.addStyleTag({ content: 'nav[aria-label="Main"].fixed { visibility: hidden !important; }' })
     }
     const height = Math.round(Math.min(Math.max(bottom + 24, 320), 2400)) - top
     if (viewportOnly && s.frame) {

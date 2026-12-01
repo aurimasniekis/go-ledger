@@ -32,7 +32,7 @@ The rent was matched to an imported bank payment and confirmed automatically (ma
 
 Use the month controls to move between months (Today goes back to the current one). On a phone the figures take two rows of two, each row keeps its date, the status sits under the amount, and the actions are in ⋯:
 
-<Shot name="month-mobile" alt="The monthly view on a 390 pixel wide phone, from the filter pills: the overdue hosting payment carried in, two upcoming payments and a paid domain renewal" :width="390" />
+<Shot name="month-mobile" alt="The rows of the monthly view on a 390 pixel wide phone: the overdue hosting payment carried in, with its pointer to a bank suggestion, two upcoming payments and a paid domain renewal" :width="390" />
 
 ## Correcting an occurrence
 

@@ -10,7 +10,7 @@ Inventory of the images on the documentation site ([ADR-0086](decisions/0086-doc
 | `month-hero` | Monthly view at 1440x900 (landscape crop from the status pills: overdue, upcoming and paid rows) | `/month` | current |
 | `month-past` | Previous month, full page | `/month` | current |
 | `month-past-hero` | Previous month at 1440x900 (the end of the page: its last rows) | `/month` | current |
-| `month-mobile` | Monthly view at 390 px (from the status pills through the carried-in row) | `/month` | current |
+| `month-mobile` | Monthly view at 390 px (its rows, from the carried-in overdue row through the last paid one) | `/month` | current |
 | `outlook-hero` | Outlook at 1440x900 | `/outlook` | current |
 | `matches-hero` | Payment matches at 1440x900 | `/matches` | current |
 | `commitments-hero` | Commitments list at 1440x900 | `/commitments` | current |
