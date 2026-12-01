@@ -42,6 +42,16 @@ The S1b deviation "No weekly bars" is withdrawn: `GET /cash-flow` now returns ea
 
 Spec v2 draws "8 weekly bars" as one series; a month has four to six Monday-start weeks, so the tile draws as many bars as the server has weeks for each span (on the 1st, one bar each).
 
+## Weekly bars polish (amendment)
+
+From the design review of the weekly bars (#289). Points 12 to 14 stand, with these changes:
+
+15. **Slots by days.** Each group has the same number of equal slots (six, a month's most Monday-start weeks, or more if the server sends more), so a week is equally wide in both groups whatever the tile's width, and a group's empty slots are the rest of the month still to come. A bar covers the days of its slot that the server's week counts, placed where they fall: "1 Nov" (a Sunday) is a seventh of a slot at its end, "14–17 Dec" four sevenths at its start. A cut week never reads as a quiet full week. The days come from the week's `from` and `to` dates (`weekDays`), never from amounts.
+16. **One outlier is cut, visibly.** The scale is linear to the largest week unless that week is more than three times the next largest; then the scale tops at 1.5 times the next largest, so that week stands at two thirds of the height and the rest keep their resolution. Only the outlier is cut: it is drawn at full height with a break mark (a gap in the tile's colour near its top), and its read-out adds "bar shortened to fit". Every other bar stays proportional to every other. Two or more large weeks are never cut. Considered and rejected: a square-root or log scale (no bar would be proportional), a taller chart (the 1440x900 fold has no room for a second line).
+17. **A sighted read-out.** With its read-outs the chart is one tab stop (`role="group"`, named "Money in by week, EUR, bars"). Hover, or focus and the arrow keys, Home and End, show one week above the bars: its days and the server's amount ("7–13 Dec: 640.15 EUR"); Escape or leaving hides it. The read-out is a polite live region. The bars stay `aria-hidden` and the screen-reader table of point 13 stays.
+18. **Nothing to draw.** A currency whose weeks are all zero in both spans draws no bars (its row already says "0.00 GBP" for both); its table stays.
+19. **Spacing.** A further currency's bars sit 4 px under its caveat line (about 6 px to the text with the line's leading) and the currency rows are 8 px apart. With the S1b fold guard's pinned span the outlook caveat now ends at about 884 px at 1440x900 (the seed's all-zero GBP money in draws no bars).
+
 ## Limitations (left for S5/S6)
 
 From the S1a code review, recorded rather than fixed in S1a:
