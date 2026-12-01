@@ -150,6 +150,9 @@ var (
 	opReviewTransactionMerchant      = operation{ID: "reviewTransactionMerchant", Method: http.MethodPut, Path: "/transactions/{id}/merchant/review"}
 	opClearTransactionMerchantReview = operation{ID: "clearTransactionMerchantReview", Method: http.MethodDelete, Path: "/transactions/{id}/merchant/review"}
 
+	// Monthly view (task C4, ADR-0034, ADR-0096).
+	opGetMonthSummary = operation{ID: "getOccurrencesSummary", Method: http.MethodGet, Path: "/occurrences/summary", Query: []string{"category_id", "label_id", "month"}}
+
 	// Cash flow and own-transfer marks (task B6a, ADR-0088).
 	opGetCashFlow       = operation{ID: "getCashFlow", Method: http.MethodGet, Path: "/cash-flow", Query: []string{"month"}}
 	opGetTransferMark   = operation{ID: "getTransactionTransferMark", Method: http.MethodGet, Path: "/transactions/{id}/transfer-mark"}
@@ -215,6 +218,7 @@ var operations = []operation{
 	opListCategories, opCreateCategory, opGetCategory, opUpdateCategory, opArchiveCategory, opUnarchiveCategory, opDeleteCategory, opListLabels, opCreateLabel, opGetLabel, opUpdateLabel, opArchiveLabel, opUnarchiveLabel, opDeleteLabel, opListBuckets, opCreateBucket, opGetBucket, opUpdateBucket, opArchiveBucket, opUnarchiveBucket, opDeleteBucket, opListBucketMembers, opAddBucketMember, opRemoveBucketMember, opGetObjectOrg, opSetObjectCategory, opResetObjectCategory, opAddObjectLabel, opRemoveObjectLabel,
 	opListMerchants, opCreateMerchant, opGetMerchant, opUpdateMerchant, opDeleteMerchant, opArchiveMerchant, opUnarchiveMerchant, opAddMerchantAlias, opRemoveMerchantAlias, opMergeMerchants, opListMerchantSources,
 	opGetTransactionMerchant, opReviewTransactionMerchant, opClearTransactionMerchantReview,
+	opGetMonthSummary,
 	opGetCashFlow, opGetTransferMark, opSetTransferMark, opClearTransferMark,
 	opListSuggestions, opGetSuggestion, opAcceptSuggestion, opCorrectSuggestion, opRejectSuggestion, opRevertSuggestion, opListAlerts, opGetAlert, opDismissAlert,
 	opListDecisionConsents, opGetDecisionConsent, opGrantDecisionConsent, opRevokeDecisionConsent,

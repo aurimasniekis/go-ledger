@@ -38,6 +38,9 @@ type Row struct {
 	// CommitmentName is the name of the commitment the occurrence belongs
 	// to; empty when the Service has no Commitments.
 	CommitmentName string
+	// CommitmentKind is that commitment's kind (ADR-0096); empty when the
+	// Service has no Commitments.
+	CommitmentKind commitments.Kind
 	// Evidence is the payment evidence behind State (manual payments and
 	// confirmed bank matches, in any currency), newest facts as stored.
 	Evidence []payments.Evidence
@@ -46,6 +49,50 @@ type Row struct {
 	// State: a deferred occurrence keeps its due date, its outstanding amount
 	// and, past its due date, its overdue status (D7).
 	Deferral *deferrals.Plan
+	// Paid says when and on what evidence a paid occurrence was paid
+	// (ADR-0096); nil unless State.Status is paid.
+	Paid *Paid
+}
+
+// Paid dates a paid occurrence by one piece of its payment evidence
+// (ADR-0096). It is derived on every read, like the status, never stored.
+type Paid struct {
+	// Date is the date of Evidence: a manual payment's recorded date, or the
+	// date a bank match counts on (the transaction's booking date, else its
+	// value or transaction date).
+	Date calendar.Date
+	// Evidence is the latest piece of evidence in the occurrence's currency,
+	// or, when none is in that currency (a "paid" status override over
+	// evidence in another currency), the latest piece overall.
+	Evidence payments.Evidence
+	// ByOverride is true when the paid status comes from the user's status
+	// override, not from the evidence covering the amount.
+	ByOverride bool
+}
+
+// PaidOf derives [Paid] for an occurrence whose payment state is st; nil
+// unless st is paid and some evidence exists. Evidence is read in the order
+// the payments store returns it (by date, then identifier), so the last one
+// is the latest.
+func PaidOf(o occurrences.Occurrence, st payments.State, evidence []payments.Evidence) *Paid {
+	if st.Status != payments.StatusPaid || len(evidence) == 0 {
+		return nil
+	}
+	pick := -1
+	for i, e := range evidence {
+		if e.Amount.Currency() == o.Amount.Currency() && (pick < 0 || !e.Date.Before(evidence[pick].Date)) {
+			pick = i
+		}
+	}
+	if pick < 0 {
+		for i, e := range evidence {
+			if pick < 0 || !e.Date.Before(evidence[pick].Date) {
+				pick = i
+			}
+		}
+	}
+	e := evidence[pick]
+	return &Paid{Date: e.Date, Evidence: e, ByOverride: st.Derived != payments.StatusPaid}
 }
 
 // CurrencyTotals are the exact totals of the occurrences of one currency.
@@ -64,6 +111,9 @@ type Row struct {
 //   - Overdue is the part of Outstanding that belongs to occurrences past their
 //     original due date, whether or not a grace period is documented (D7).
 //   - Overpaid is informational: evidence above an occurrence's amount.
+//   - Upcoming is the part of Outstanding that is not overdue: occurrences
+//     not paid whose due date is today or later (ADR-0096). Upcoming +
+//     Overdue = Outstanding.
 //
 // Evidence in a different currency is never converted and is counted in none
 // of the totals; Unconverted counts the occurrences that have some.
@@ -94,13 +144,16 @@ type CurrencyTotals struct {
 	Outstanding  money.Money
 	Overdue      money.Money
 	Overpaid     money.Money
+	Upcoming     money.Money
 	Occurrences  int
 	OverdueCount int
-	Unconverted  int
-	Planned      money.Money
-	DeferredOut  money.Money
-	CarriedIn    money.Money
-	Adjustments  money.Money
+	// UpcomingCount counts the occurrences in Upcoming.
+	UpcomingCount int
+	Unconverted   int
+	Planned       money.Money
+	DeferredOut   money.Money
+	CarriedIn     money.Money
+	Adjustments   money.Money
 }
 
 // Summary is one reporting month.
@@ -194,20 +247,20 @@ func (s Service) monthScopedOnce(ctx context.Context, month calendar.YearMonth, 
 		return Summary{}, occurrences.ErrBeyondHorizon
 	}
 	out := Summary{Month: month, AsOf: today, Rows: []Row{}, CarriedIn: []Row{}, Totals: []CurrencyTotals{}}
-	names := map[string]string{}
-	nameOf := func(id string) (string, error) {
+	names := map[string]commitments.Commitment{}
+	nameOf := func(id string) (commitments.Commitment, error) {
 		if s.Commitments == nil {
-			return "", nil
+			return commitments.Commitment{}, nil
 		}
-		if n, ok := names[id]; ok {
-			return n, nil
+		if c, ok := names[id]; ok {
+			return c, nil
 		}
 		c, err := s.Commitments.Get(ctx, id)
 		if err != nil {
-			return "", err
+			return commitments.Commitment{}, err
 		}
-		names[id] = c.Name
-		return c.Name, nil
+		names[id] = c
+		return c, nil
 	}
 	after := ""
 	for {
@@ -238,11 +291,11 @@ func (s Service) monthScopedOnce(ctx context.Context, month calendar.YearMonth, 
 				if !in(o.CommitmentID) {
 					continue
 				}
-				name, err := nameOf(o.CommitmentID)
+				c, err := nameOf(o.CommitmentID)
 				if err != nil {
 					return Summary{}, err
 				}
-				row := Row{Occurrence: o, State: payments.Derive(ctx, o, facts[o.ID], today, s.Grace), CommitmentName: name, Evidence: facts[o.ID].Evidence}
+				row := newRow(ctx, o, facts[o.ID], today, s.Grace, c)
 				if p, ok := plans[o.ID]; ok {
 					row.Deferral = &p
 				}
@@ -267,7 +320,7 @@ func (s Service) monthScopedOnce(ctx context.Context, month calendar.YearMonth, 
 
 // carriedIn reads the occurrences of earlier months whose active plan falls in
 // month, with their payment state as of today.
-func (s Service) carriedIn(ctx context.Context, month calendar.YearMonth, today calendar.Date, nameOf func(string) (string, error), in func(string) bool) ([]Row, error) {
+func (s Service) carriedIn(ctx context.Context, month calendar.YearMonth, today calendar.Date, nameOf func(string) (commitments.Commitment, error), in func(string) bool) ([]Row, error) {
 	plans, err := s.Deferrals.PlannedIn(ctx, month)
 	if err != nil {
 		return nil, err
@@ -294,12 +347,14 @@ func (s Service) carriedIn(ctx context.Context, month calendar.YearMonth, today 
 		if o.Month.Compare(month) >= 0 || !in(o.CommitmentID) {
 			continue // planned within its own month: already a row; or outside the scope
 		}
-		name, err := nameOf(o.CommitmentID)
+		c, err := nameOf(o.CommitmentID)
 		if err != nil {
 			return nil, err
 		}
 		p := byID[id]
-		out = append(out, Row{Occurrence: o, State: payments.Derive(ctx, o, facts[id], today, s.Grace), CommitmentName: name, Evidence: facts[id].Evidence, Deferral: &p})
+		row := newRow(ctx, o, facts[id], today, s.Grace, c)
+		row.Deferral = &p
+		out = append(out, row)
 	}
 	slices.SortStableFunc(out, func(a, b Row) int {
 		if c := a.Occurrence.DueDate.Compare(b.Occurrence.DueDate); c != 0 {
@@ -310,10 +365,17 @@ func (s Service) carriedIn(ctx context.Context, month calendar.YearMonth, today 
 	return out, nil
 }
 
+// newRow derives a row's payment state, and its paid date when paid, from
+// its facts; c is its commitment (the zero value without Commitments).
+func newRow(ctx context.Context, o occurrences.Occurrence, f payments.Facts, today calendar.Date, grace payments.GraceFunc, c commitments.Commitment) Row {
+	st := payments.Derive(ctx, o, f, today, grace)
+	return Row{Occurrence: o, State: st, CommitmentName: c.Name, CommitmentKind: c.Kind, Evidence: f.Evidence, Paid: PaidOf(o, st, f.Evidence)}
+}
+
 type accum struct {
-	due, paid, outstanding, overdue, overpaid    money.Totals
-	planned, deferredOut, carriedIn, adjustments money.Totals
-	n, overdueN, unconverted                     int
+	due, paid, outstanding, overdue, overpaid, upcoming money.Totals
+	planned, deferredOut, carriedIn, adjustments        money.Totals
+	n, overdueN, upcomingN, unconverted                 int
 }
 
 // owed is what a row still owes in the totals: its outstanding amount, but
@@ -352,7 +414,7 @@ func totalsOf(month calendar.YearMonth, rows, carried []Row) ([]CurrencyTotals, 
 		}
 		// Every total gets an entry (a zero when nothing applies) so each
 		// currency reports all figures.
-		for _, t := range []*money.Totals{&a.due, &a.paid, &a.outstanding, &a.overdue, &a.overpaid, &a.planned, &a.deferredOut, &a.carriedIn, &a.adjustments} {
+		for _, t := range []*money.Totals{&a.due, &a.paid, &a.outstanding, &a.overdue, &a.overpaid, &a.upcoming, &a.planned, &a.deferredOut, &a.carriedIn, &a.adjustments} {
 			_ = t.Add(zero)
 		}
 		return a
@@ -384,11 +446,18 @@ func totalsOf(month calendar.YearMonth, rows, carried []Row) ([]CurrencyTotals, 
 		cur := o.Amount.Currency()
 		zero, _ := money.Zero(cur, o.Amount.Amount().Scale())
 		a := get(cur, zero)
-		overdue := zero
+		overdue, upcoming := zero, zero
 		outstanding := owed(st, zero)
-		if st.Status != payments.StatusPaid && st.Timing == payments.StatusOverdue {
+		switch {
+		case st.Status == payments.StatusPaid:
+		case st.Timing == payments.StatusOverdue:
 			overdue = st.Outstanding
 			a.overdueN++
+		case st.Timing == payments.StatusUpcoming || st.Timing == payments.StatusDue:
+			// Still due and not overdue (ADR-0096); "not recorded" owes
+			// nothing and is neither.
+			upcoming = outstanding
+			a.upcomingN++
 		}
 		if deferrals.PlannedMonth(o, r.Deferral) != month {
 			_ = a.deferredOut.Add(outstanding)
@@ -403,6 +472,7 @@ func totalsOf(month calendar.YearMonth, rows, carried []Row) ([]CurrencyTotals, 
 		_ = a.outstanding.Add(outstanding)
 		_ = a.overdue.Add(overdue)
 		_ = a.overpaid.Add(st.Overpaid)
+		_ = a.upcoming.Add(upcoming)
 		a.n++
 		if len(st.Unconverted) > 0 {
 			a.unconverted++
@@ -432,7 +502,7 @@ func totalsOf(month calendar.YearMonth, rows, carried []Row) ([]CurrencyTotals, 
 		a := by[cur]
 		get := func(t *money.Totals) money.Money { m, _ := t.Get(cur); return m }
 		out = append(out, CurrencyTotals{Currency: cur, Due: get(&a.due), Paid: get(&a.paid), Outstanding: get(&a.outstanding),
-			Overdue: get(&a.overdue), Overpaid: get(&a.overpaid), Occurrences: a.n, OverdueCount: a.overdueN, Unconverted: a.unconverted,
+			Overdue: get(&a.overdue), Overpaid: get(&a.overpaid), Upcoming: get(&a.upcoming), Occurrences: a.n, OverdueCount: a.overdueN, UpcomingCount: a.upcomingN, Unconverted: a.unconverted,
 			Planned: get(&a.planned), DeferredOut: get(&a.deferredOut), CarriedIn: get(&a.carriedIn), Adjustments: get(&a.adjustments)})
 	}
 	if latest.IsZero() {
