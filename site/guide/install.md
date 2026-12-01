@@ -20,7 +20,7 @@ Create the administrator before the first start, with the same image version as 
 
 ```sh
 docker volume create ledger-data
-read -rs PASSWORD                  # type the administrator's password: nothing is echoed
+printf 'administrator password: ' >&2; stty -echo; read -r PASSWORD; stty echo; echo >&2   # POSIX sh: nothing is echoed
 printf '%s\n' "$PASSWORD" | docker run --rm -i \
   -v ledger-data:/data \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
@@ -43,7 +43,17 @@ docker run -d --name ledger \
   docker.io/aurimasniekis/ledger:0.1.0
 ```
 
-The image runs as uid 65532, so that user must be able to read the key file: `chown 65532 ledger.kek && chmod 400 ledger.kek` before starting (the `chown` needs root, and afterwards your own account can no longer read the file; a key file owned by you with mode 0600 is unreadable inside the container). A Docker or Compose secret works too. Host commands after the first start (a break-glass fix, or a token made on the host) need the server stopped: [operations](/operators/operations#host-commands-and-the-instance-lock) has the stop, run once, start recipes for Docker and Compose.
+The image runs as uid 65532, so that user must be able to read the key file. On rootful Docker, run `chown 65532 ledger.kek && chmod 400 ledger.kek` before starting (the `chown` needs root, and afterwards your own account can no longer read the file; a key file owned by you with mode 0600 is unreadable inside the container).
+
+On rootless Docker a host `chown 65532` fails, because your account cannot give a file to the subordinate host uid that container uid 65532 maps to. Run the same `chown` and `chmod` in a helper container instead, which is root inside the rootless namespace:
+
+```sh
+docker run --rm -v "$PWD:/k" busybox sh -c 'chown 65532 /k/ledger.kek && chmod 400 /k/ledger.kek'
+```
+
+Checked on rootless Docker with a throwaway key: a 0600 file failed with `permission denied`, and after this helper step `auth set-password` exited 0. Not checked: rootful Docker with the helper, and Podman.
+
+A Compose file secret is a bind mount too, so it keeps the host owner and mode: give it the same owner and mode as above. Only Docker Swarm secrets set an owner and mode of their own (not tested here). Host commands after the first start (a break-glass fix, or a token made on the host) need the server stopped: [operations](/operators/operations#host-commands-and-the-instance-lock) has the stop, run once, start recipes for Docker and Compose.
 
 Publish the management port (`9090`) only to your scraper's network, never publicly. See [operations](/operators/operations).
 

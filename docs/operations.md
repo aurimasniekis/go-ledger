@@ -176,14 +176,14 @@ the server again. Three rules apply to every recipe:
 ### Containers
 
 The examples use the published image `docker.io/aurimasniekis/ledger:0.1.0` and a named volume `ledger-data` mounted at `/data`,
-with the key file from [install](/guide/install). Use the names from your own `docker run`.
+with the key file from [install](../site/guide/install.md). Use the names from your own `docker run`.
 
 **First administrator, before the first start.** Create the administrator with a one-shot container on the same volume, then
 start the server. Nothing is running yet, so there is no downtime:
 
 ```sh
 docker volume create ledger-data
-read -rs PASSWORD                  # type the administrator's password: nothing is echoed
+printf 'administrator password: ' >&2; stty -echo; read -r PASSWORD; stty echo; echo >&2   # POSIX sh: nothing is echoed
 printf '%s\n' "$PASSWORD" | docker run --rm -i \
   -v ledger-data:/data \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
@@ -256,12 +256,17 @@ volumes:
   ledger-data:
 ```
 
+**Key file permissions.** A Compose file secret is a bind mount of the host file, so the container sees the host file's owner and
+mode. A `ledger.kek` you own at mode 0600 fails with `kek.file: cannot read the file: permission denied`. The image user (uid 65532)
+must be able to read it: on rootful Docker, `chown 65532 ledger.kek && chmod 400 ledger.kek` before the first `up`. On rootless Docker,
+run that `chown` and `chmod` in a helper container, as in [install](../site/guide/install.md).
+
 `docker compose run` starts a one-off container from the service definition (its volumes, secrets and environment) and runs
 your arguments in place of `serve`. Use `-T` when you pipe input, because there is no terminal.
 
 ```sh
 # first administrator, before the first `docker compose up`
-read -rs PASSWORD
+printf 'administrator password: ' >&2; stty -echo; read -r PASSWORD; stty echo; echo >&2
 printf '%s\n' "$PASSWORD" | docker compose run --rm -T ledger auth set-password --create administrator alice
 unset PASSWORD
 docker compose up -d

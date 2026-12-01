@@ -89,7 +89,7 @@ Create the administrator before the first start, with the same image version as 
 
 ```sh
 docker volume create ledger-data
-read -rs PASSWORD                  # type the administrator's password: nothing is echoed
+printf 'administrator password: ' >&2; stty -echo; read -r PASSWORD; stty echo; echo >&2   # POSIX sh: nothing is echoed
 printf '%s\n' "$PASSWORD" | docker run --rm -i \
   -v ledger-data:/data \
   -e LEDGER_REPORTING_TIMEZONE=Europe/Vilnius \
