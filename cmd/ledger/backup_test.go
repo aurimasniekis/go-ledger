@@ -156,7 +156,7 @@ func TestServeRefusesSecondInstance(t *testing.T) {
 	case <-up:
 	case code := <-done:
 		t.Fatalf("first instance exited %d: %s", code, first.String())
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("first instance did not start")
 	}
 	second := &syncBuffer{}
@@ -168,7 +168,7 @@ func TestServeRefusesSecondInstance(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("first instance did not stop")
 	}
 	// After a clean stop the lock is free again.

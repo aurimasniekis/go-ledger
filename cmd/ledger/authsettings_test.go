@@ -1079,7 +1079,7 @@ func TestUserUnlinkWaitsForASettingsWrite(t *testing.T) {
 		if strings.HasPrefix(got, "204") {
 			t.Fatalf("unlink after password sign-in was disabled: %s, want a refusal", got)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(serveWait):
 		t.Fatal("the unlink never finished")
 	}
 	if _, err := e.parts.auth.OIDCLinkOf(context.Background(), e.ids["alice"]); err != nil {
