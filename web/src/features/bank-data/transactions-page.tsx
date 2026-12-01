@@ -1,9 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
 import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, Search, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { DateInput } from '@/components/ui/date-input'
 import { Input, Select } from '@/components/ui/input'
 import { Card } from '@/components/card'
 import { Field } from '@/components/field'
@@ -17,7 +18,6 @@ import { StatusBadge } from '@/components/status-badge'
 import { useToastPlacement } from '@/components/toast'
 import { apiFetch } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
-import { isIsoDate } from '@/lib/format'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
 import { useAllDefinitions } from '@/features/organisation/api'
@@ -132,20 +132,24 @@ function datesText(s: TxSearch): string {
   return 'Any dates'
 }
 
-/** From and To: whole, real dates only (a half-typed date is ignored). */
+/** From and To as YYYY-MM-DD (as every date in Ledger): whole, real dates only; a half-typed date is not applied and says so. */
 function DateFields({ s, set, inline }: { s: TxSearch; set: (n: TxSearch) => void; inline?: boolean }) {
-  const bad = s.from && s.to && s.from > s.to ? 'The start date is after the end date, so nothing can match.' : undefined
+  const [unusable, setUnusable] = useState<{ from?: boolean; to?: boolean }>({})
+  const order = s.from && s.to && s.from > s.to ? 'The start date is after the end date, so nothing can match.' : undefined
   const field = (key: 'from' | 'to', label: string) => (
-    <Field label={label} name={'tx-' + key + (inline ? '-i' : '')} className={inline ? 'w-full' : 'w-full sm:w-40'} error={key === 'to' ? bad : undefined}>
+    <Field
+      label={label}
+      name={'tx-' + key + (inline ? '-i' : '')}
+      className={inline ? 'w-full' : 'w-full sm:w-44'}
+      error={unusable[key] ? 'Not applied: write the date as YYYY-MM-DD.' : key === 'to' ? order : undefined}
+    >
       {(p) => (
-        <Input
+        <DateInput
           {...p}
-          type="date"
           value={s[key] ?? ''}
-          onChange={(e) => {
-            const v = e.target.value
-            if (v === '' || isIsoDate(v)) set({ ...s, [key]: v || undefined })
-          }}
+          pickerLabel={'Choose the ' + label.toLowerCase()}
+          onEntry={(usable) => setUnusable((u) => (!!u[key] === !usable ? u : { ...u, [key]: !usable }))}
+          onChange={(v) => set({ ...s, [key]: v || undefined })}
         />
       )}
     </Field>
@@ -210,7 +214,7 @@ function FilterBar({ s, set, accounts, features, clear }: { s: TxSearch; set: (n
           <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content align="start" sideOffset={6} collisionPadding={12} className="z-50 w-[22rem] max-w-[calc(100vw-24px)] space-y-3 rounded-xl border border-border bg-surface-raised p-4 shadow-card">
+          <Popover.Content aria-label="Dates" align="start" sideOffset={6} collisionPadding={12} className="z-50 w-[22rem] max-w-[calc(100vw-24px)] space-y-3 rounded-xl border border-border bg-surface-raised p-4 shadow-card">
             <p className="text-small font-semibold">Dates</p>
             <p className="text-label text-muted-foreground">The date that places a transaction: booking date, else value date, else transaction date.</p>
             <DateFields s={s} set={set} inline />
@@ -246,7 +250,7 @@ function FilterBar({ s, set, accounts, features, clear }: { s: TxSearch; set: (n
 /** The phone's Filters button and bottom sheet with the same filters as fields. */
 function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null }) {
   const [open, setOpen] = useState(false)
-  const n = refinements(s)
+  const n = refinements(s, features)
   const catId = useId()
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -578,11 +582,13 @@ function Listed<T>({ query, children }: { query: Parameters<typeof QueryState<T>
 
 /** /transactions/:id below lg: the panel's content as its own page, with the way back to the list and its filters. */
 function PhoneDetail({ id, search, accounts }: { id: string; search: TxSearch; accounts: BankAccountEntry[] }) {
-  // A Toast at the bottom would cover "Your changes", the row it confirms: on this page it shows at the top.
-  useToastPlacement(TOAST_TOP)
+  // A Toast at the bottom would cover "Your changes", the row it confirms: on this page it shows near the top, below the
+  // back link, so the way back stays in reach while it is open.
+  const back = useRef<HTMLAnchorElement>(null)
+  useToastPlacement({ top: useCallback(() => below(back.current), []) })
   return (
     <div className="space-y-4">
-      <Link to="/transactions" search={search} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-small font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+      <Link ref={back} to="/transactions" search={search} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-small font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         <ArrowLeft aria-hidden className="size-4" />
         Transactions
       </Link>
@@ -593,7 +599,14 @@ function PhoneDetail({ id, search, accounts }: { id: string; search: TxSearch; a
   )
 }
 
-const TOAST_TOP = { top: true } as const
+/**
+ * Where the toasts go (below lg) to stay under the element: its bottom edge in the page at the top of the scroll. Read
+ * when a toast shows, after the shell above has loaded; the element only moves up as the page scrolls, so it stays clear.
+ */
+function below(el: HTMLElement | null): number {
+  const r = el?.getBoundingClientRect()
+  return r ? Math.max(0, Math.round(r.bottom + window.scrollY)) : 0
+}
 
 /**
  * Keeps the Toast off the DetailPanel on desktop: the toasts sit at the bottom right of the list column, just left of
@@ -674,8 +687,10 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
 
   if (!desktop && id) return <PhoneDetail id={id} search={search} accounts={all} />
 
-  const n = refinements(search)
-  const pill = activePill(search)
+  // Count only what the list applies: a filter the session lacks the grant for is never sent (txParams), so it neither
+  // counts in "Filters (n)" nor brings up Clear.
+  const n = refinements(search, features)
+  const pill = activePill(canMatch ? search : { ...search, match: undefined })
   const clear = n > 0 || pill !== 'all' || search.order ? () => setSearch({}) : null
   const total = counts.data?.total
   const summary = list.data ? (total !== undefined ? list.data.length + ' of ' + total : list.data.length + ' loaded') + ' · ' + orderWords(search) : ''

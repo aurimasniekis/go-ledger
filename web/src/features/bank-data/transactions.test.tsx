@@ -5,7 +5,7 @@ import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
 import { ALL_GRANTS, fail, findRail, installApi, none, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
 import { ACC1, ACC2, account, tx } from './fixtures'
-import { byDay, dayHeading, activePill, PILLS } from './transactions-model'
+import { byDay, dayHeading, activePill, PILLS, refinements } from './transactions-model'
 import type { BankTransaction } from './types'
 
 // The Transactions screen (spec v2 6.3, ADR-0098): the desktop table with the DetailPanel, the phone feed and page, the
@@ -45,6 +45,13 @@ const table = () => screen.findByRole('table', { name: /Bank transactions/ }, T)
 const bodyRows = (t: HTMLElement) => within(t).getAllByRole('row').slice(1)
 
 describe('model', () => {
+  it('counts only the refinements the list applies: the search and the category need their grants', () => {
+    const s = { account: ACC1, q: 'rent', category: 'c1', direction: 'out' as const }
+    expect(refinements(s, { search: true, category: true })).toBe(4)
+    expect(refinements(s, { search: false, category: true })).toBe(3)
+    expect(refinements({ q: 'rent', category: 'c1' }, { search: false, category: false })).toBe(0)
+  })
+
   it('names the pill the address shows and keeps the other filters when a pill is chosen', () => {
     expect(activePill({})).toBe('all')
     expect(activePill({ status: 'pending', account: ACC1 })).toBe('pending')
@@ -289,47 +296,52 @@ describe('transfer mark', () => {
     expect(within(panel).getByRole('button', { name: 'Mark as own transfer' })).toBeEnabled()
   })
 
-  it('replaces a mark with its version and says so on a version conflict', async () => {
+  it('removes a mark with its version and says so on a version conflict', async () => {
     const user = userEvent.setup()
     start('/transactions/t1', {
       'GET /api/v1/transactions': txRoute([tx('t1')]),
       'GET /api/v1/transactions/t1': ok(tx('t1')),
       'GET /api/v1/transactions/t1/transfer-mark': ok(marked('own_transfer', 3)),
-      'PUT /api/v1/transactions/t1/transfer-mark': fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 4 } }),
+      'DELETE /api/v1/transactions/t1/transfer-mark': fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 4 } }),
     })
     const panel = await screen.findByTestId('transaction-panel', {}, T)
-    await user.click(await within(panel).findByRole('button', { name: 'Not a transfer' }, T))
+    await user.click(await within(panel).findByRole('button', { name: 'Remove mark' }, T))
     expect(await within(panel).findByText(/changed elsewhere/)).toBeInTheDocument()
-    const put = calls.find((c) => c.method === 'PUT')!
-    expect(put.body).toEqual({ mark: 'not_own_transfer', version: 3 })
-    expect(put.headers['If-Match']).toBe('"3"')
+    const del = calls.find((c) => c.method === 'DELETE')!
+    expect(del.headers['If-Match']).toBe('"3"')
   })
 
-it('Undo goes back to the previous mark with the version the save made (PUT with If-Match)', async () => {
+  it('a mark offers one way back: Remove mark, and its Undo puts the mark back as it was (PUT, no version: there is none)', async () => {
     const user = userEvent.setup()
-    let current = marked('own_transfer', 3)
+    let current: ReturnType<typeof marked> | null = marked('not_own_transfer', 3)
     start('/transactions/t1', {
       'GET /api/v1/transactions': txRoute([tx('t1')]),
-      'GET /api/v1/transactions/t1': ok(tx('t1')),
-      'GET /api/v1/transactions/t1/transfer-mark': () => ok(current),
+      'GET /api/v1/transactions/t1': ok(tx('t1', { possible_own_transfer: true })),
+      'GET /api/v1/transactions/t1/transfer-mark': () => (current ? ok(current) : fail(404, 'not_found', 'no mark')),
+      'DELETE /api/v1/transactions/t1/transfer-mark': () => {
+        current = null
+        return none()
+      },
       'PUT /api/v1/transactions/t1/transfer-mark': (r) => {
-        current = marked((r.body as { mark: 'own_transfer' | 'not_own_transfer' }).mark, current.version + 1)
+        current = marked((r.body as { mark: 'own_transfer' | 'not_own_transfer' }).mark, 1)
         return ok(current)
       },
       'GET /api/v1/cash-flow': ok({}),
     })
     const panel = await screen.findByTestId('transaction-panel', {}, T)
-    await user.click(await within(panel).findByRole('button', { name: 'Not a transfer' }, T))
-    const toast = await screen.findByText('Marked as not a transfer', { selector: '[data-toast] *' }, T)
-    // A Radix layer can hold pointer-events: none on the body for a moment under load (as in home-page.test.tsx).
+    await within(panel).findByRole('button', { name: 'Remove mark' }, T)
+    const mark = within(panel).getByTestId('transfer-mark')
+    expect(within(mark).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Remove mark'])
+    await user.click(within(panel).getByRole('button', { name: 'Remove mark' }))
+    const toast = await screen.findByText('Transfer mark removed', { selector: '[data-toast] *' }, T)
+    expect(calls.find((c) => c.method === 'DELETE')!.headers['If-Match']).toBe('"3"')
     await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'))
     await user.click(within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ }))
-    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(2))
-    const [first, undo] = calls.filter((c) => c.method === 'PUT')
-    expect(first!.body).toEqual({ mark: 'not_own_transfer', version: 3 })
-    expect(undo!.body).toEqual({ mark: 'own_transfer', version: 4 })
-    expect(undo!.headers['If-Match']).toBe('"4"')
-    await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Own transfer (set by you)'))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1))
+    const undo = calls.find((c) => c.method === 'PUT')!
+    expect(undo.body).toEqual({ mark: 'not_own_transfer' })
+    expect(undo.headers['If-Match']).toBeUndefined()
+    await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Not a transfer (set by you)'))
   })
 
   it('a failed Undo after the mark changed elsewhere (409) reads the mark again, says nothing was undone and never resends the old version', async () => {

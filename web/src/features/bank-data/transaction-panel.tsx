@@ -65,7 +65,8 @@ const MARK_WORDS: Record<TransferMarkValue, { chip: string; done: string; effect
 type MarkVars = { next: TransferMarkValue | null; version: number | null; previous: TransferMarkValue | null }
 
 /**
- * The own-transfer mark (ADR-0088) as "your change": Mark as own transfer, Not a transfer, Remove mark. Saving shows
+ * The own-transfer mark (ADR-0088) as "your change", on one line: unmarked, Mark as own transfer (and Not a transfer when
+ * the cash flow offers the row as a possible pair); marked, the mark's chip and its one reversal, Remove mark. Saving shows
  * "Saving…" until the server has confirmed and the lists, counts and money in and out were read again; then a Toast
  * offers Undo, which goes back to the previous mark through the same audited API. A version conflict reloads the mark.
  * Offline the actions are disabled; stale bank data never disables them. Without connections:write it is text only.
@@ -129,11 +130,12 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
   const saved = mark?.mark ?? null
   const shown = pending ? pending.next : saved
   const disabled = !online || save.phase === 'pending'
-  const action = (next: TransferMarkValue | null, label: string) => (
+  const action = (next: TransferMarkValue | null, label: string, name?: string) => (
     <button
       type="button"
       disabled={disabled}
       aria-describedby={!online ? hintId : undefined}
+      aria-label={name && !(pending && pending.next === next) ? name : undefined}
       onClick={() => choose(next)}
       className="inline-flex min-h-11 items-center gap-1 rounded-sm text-small font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline lg:min-h-7"
     >
@@ -148,12 +150,13 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
     </button>
   )
   const writable = canWrite && t.booking_status === 'booked'
-  // "Not a transfer" answers something: a mark to reverse or the cash flow's pairing suggestion. Otherwise it is not offered.
-  const offerNot = saved === 'own_transfer' || (saved === null && !!t.possible_own_transfer)
+  // "Not a transfer" answers the cash flow's pairing suggestion; a mark is reversed only by Remove mark (one way back, so
+  // the marked row stays one line and never offers two equal-looking undos).
+  const offerNot = saved === null && !!t.possible_own_transfer
   return (
     <div className="space-y-1" data-testid="transfer-mark">
       {/* One line: the state, then its actions. The actions follow the saved mark, so the one pressed stays in place showing Saving… */}
-      <p className="flex flex-wrap items-center justify-end gap-x-3">
+      <p className="flex flex-wrap items-center justify-end gap-x-2">
         {/* Unmarked with an action offered, the action is the visible value (as in the render) so the row stays one line; the state is still read out. */}
         {shown ? <CorrectionChip>{MARK_WORDS[shown].chip}</CorrectionChip> : <span className={cn('text-small text-muted-foreground', writable && !pending && 'sr-only')}>Not marked</span>}
         {pending && (
@@ -161,9 +164,10 @@ export function TransferMarkControl({ t, canWrite }: { t: BankTransaction; canWr
             Not saved yet
           </span>
         )}
-        {writable && saved !== 'own_transfer' && action('own_transfer', 'Mark as own transfer')}
-        {writable && saved !== 'not_own_transfer' && offerNot && action('not_own_transfer', 'Not a transfer')}
-        {writable && saved && action(null, 'Remove mark')}
+        {writable && saved === null && action('own_transfer', 'Mark as own transfer')}
+        {writable && offerNot && action('not_own_transfer', 'Not a transfer')}
+        {/* "Remove" (read out as "Remove mark"): the chip and its one way back fit beside the term on a 360 px phone. */}
+        {writable && saved && action(null, 'Remove', 'Remove mark')}
       </p>
       {canWrite && t.booking_status !== 'booked' && <p className="text-right text-label text-muted-foreground">Only a booked transaction can be marked.</p>}
       {canWrite && !online && (
@@ -200,7 +204,7 @@ function Fact({ term, children, mono }: { term: string; children: ReactNode; mon
 // flex-1), so at large text it wraps under the term rather than overflow.
 function Mine({ term, children, wide }: { term: string; children: ReactNode; wide?: boolean }) {
   return (
-    <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 py-0.5">
+    <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 py-0.5 lg:min-h-7">
       <dt className="text-small text-muted-foreground">{term}</dt>
       <dd className={cn('ml-auto max-w-full min-w-0 text-right text-small', wide && 'w-full')}>{children}</dd>
     </div>
@@ -323,16 +327,19 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
         {' · '}
         <Money amount={link.amount.amount} currency={link.amount.currency} size="inline" />
       </p>
+      {/* One paragraph: the state, the engine's reason and, for a suggestion, that a similarity is a hint, never proof. Run
+          together, the lines share their ends, which keeps Confirm and Reject above the fold on a laptop (1440x900). */}
       <p className="text-small">
         <span className="font-medium">{matchStateLabel(link.state)}</span>
         {full.data && reason.lines.length > 0 && <span className="text-muted-foreground"> · {reason.lines.map((l) => l.text).join(' ')}</span>}
         {full.data && reason.verbatim && <span className="text-muted-foreground"> · {reason.verbatim}</span>}
+        {suggested && (
+          <span className="text-muted-foreground">
+            {full.data && (reason.lines.length > 0 || reason.verbatim) ? ' ' : ' · '}
+            {reason.hint ? reason.hint.replace(/^The description looks (\d+)% similar\. That is a hint, not proof\.$/, 'Description $1% similar: a hint, never proof.') : 'A similar description or amount is a hint, never proof.'}
+          </span>
+        )}
       </p>
-      {suggested && (
-        <p className="text-small text-muted-foreground">
-          {reason.hint ? reason.hint.replace(/ That is a hint, not proof\.$/, '') + ' ' : ''}A similar description or amount is a hint, never proof.
-        </p>
-      )}
       {suggested && canWrite && (
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={!online || !full.data || !!busy} onClick={() => void act('confirm')}>
@@ -604,7 +611,7 @@ function MerchantRow({ id, name, canWrite }: { id: string; name: string; canWrit
           aria-expanded={open}
           aria-controls={panel}
           onClick={() => setOpen(!open)}
-          className="inline-flex min-h-11 items-center rounded-sm text-small font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-8"
+          className="inline-flex min-h-11 items-center rounded-sm text-small font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-7"
         >
           {open ? 'Hide merchant' : canWrite ? 'Set merchant' : 'Show merchant'}
           <span className="sr-only"> of {name}</span>

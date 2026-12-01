@@ -80,6 +80,8 @@ interface Opts { grants?: string[]; txs?: unknown[]; txStatus?: number; markDela
 async function stub(page: Page, o: Opts = {}) {
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
   const state = { marks: new Map<string, { mark: string; version: number }>(), txs: (o.txs ?? renderRows()) as ReturnType<typeof tx>[] }
+  // The cash flow's pairing suggestion, as the server computes it for an unmarked row: a mark hides it, removing the mark brings it back.
+  const possible = new Map(state.txs.map((t) => [t.id, t.possible_own_transfer]))
   const requests: string[] = []
   const writes: { method: string; url: string; body: unknown; ifMatch?: string }[] = []
   await page.clock.setFixedTime(new Date(now))
@@ -149,6 +151,7 @@ async function stub(page: Page, o: Opts = {}) {
     if (method === 'DELETE') {
       state.marks.delete(id)
       row.transfer_mark = null
+      row.possible_own_transfer = possible.get(id) ?? false
       return r.fulfill({ status: 204 })
     }
     const next = { mark: (r.request().postDataJSON() as { mark: string }).mark, version: (current?.version ?? 0) + 1 }
@@ -190,6 +193,14 @@ const shot = async (page: Page, name: string, fullPage = false) => {
 const table = (page: Page) => page.getByRole('table', { name: /Bank transactions/ })
 const row = (page: Page, id: string) => table(page).locator('tr[data-transaction-id="' + id + '"]')
 const panel = (page: Page) => page.getByTestId('transaction-panel')
+// The Own transfer row of Your changes on one line: the term and the mark share a centre line, and the row is one target tall.
+const expectOneLine = async (page: Page) => {
+  const mark = panel(page).getByTestId('transfer-mark')
+  const term = panel(page).locator('dt', { hasText: 'Own transfer' })
+  const [m, d] = [(await mark.boundingBox())!, (await term.boundingBox())!]
+  expect(Math.abs(m.y + m.height / 2 - (d.y + d.height / 2)), 'the mark is on the term\'s line').toBeLessThanOrEqual(4)
+  expect((await term.locator('..').boundingBox())!.height, 'the row is one line').toBeLessThanOrEqual(48)
+}
 
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
@@ -322,6 +333,10 @@ test.describe('desktop', () => {
     await expect(mark.getByRole('button', { name: 'Mark as own transfer' })).toBeEnabled()
     await expect(own).toHaveText('Own transfers 2')
     expect(writes[1]).toMatchObject({ method: 'DELETE', ifMatch: '"1"' })
+    // Unmarked again, the row is the cash flow's possible pair once more: its chip and the pill count come back.
+    await expect(row(page, 't05')).toContainText('Possible own transfer?')
+    await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Possible transfers/ })).toHaveText('Possible transfers 1')
+    await expect(mark.getByRole('button', { name: 'Not a transfer' })).toBeVisible()
   })
 
   test('read-only: no mark, match or category actions, and bank facts stay', async ({ page }) => {
@@ -415,6 +430,12 @@ test.describe('phone', () => {
     await page.getByRole('button', { name: 'Filters' }).click()
     const sheet = page.getByRole('dialog', { name: 'Filters' })
     await expect(sheet.getByLabel('Direction')).toHaveValue('out')
+    // The sheet's selects draw the design system's chevron; its dates read YYYY-MM-DD.
+    await expect(sheet.getByRole('textbox', { name: 'From date' })).toHaveAttribute('placeholder', 'YYYY-MM-DD')
+    await shot(page, 'transactions-390-light-filters')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await shot(page, 'transactions-390-dark-filters')
+    await page.emulateMedia({ colorScheme: 'light' })
     await page.keyboard.press('Escape')
     await page.getByTestId('tx-feed').getByRole('link', { name: /Hosting Provider Ltd/ }).click()
     await expect(page).toHaveURL(/\/transactions\/t02\?direction=out/)
@@ -466,7 +487,9 @@ test.describe('the DetailPanel at 1440x900', () => {
     expect(await bottom(p.getByRole('heading', { name: 'Payment match' }))).toBeLessThanOrEqual(900)
     expect(await bottom(block.getByText('Server hosting · due'))).toBeLessThanOrEqual(900)
     expect(await bottom(block.getByText(/hint, never proof/))).toBeLessThanOrEqual(900)
-    expect(await bottom(block.getByRole('button', { name: 'Confirm' }))).toBeLessThanOrEqual(900)
+    // Not just in view: at least 24 px clear of the fold, so a longer name or reason still fits (design review r2).
+    expect(await bottom(block.getByRole('button', { name: 'Confirm' })), 'Confirm ends 24 px above the fold').toBeLessThanOrEqual(876)
+    expect(await bottom(block.getByRole('button', { name: 'Reject' }))).toBeLessThanOrEqual(876)
     // The stale banner is one line here; what it means is one click away.
     const banner = page.getByTestId('freshness-summary')
     expect((await banner.boundingBox())!.height).toBeLessThanOrEqual(46)
@@ -486,6 +509,8 @@ test.describe('the DetailPanel at 1440x900', () => {
     await stub(page, { markDelay: 200 })
     await page.goto('/transactions/t05')
     const summary = page.getByTestId('tx-summary')
+    // Measured once it has its text: an empty line sits at the row's centre, 9 px lower.
+    await expect(summary).toHaveText('14 of 14 · newest first')
     const y0 = (await summary.boundingBox())!.y
     await panel(page).getByTestId('transfer-mark').getByRole('button', { name: 'Mark as own transfer' }).click()
     const toast = page.locator('[data-toast]').filter({ hasText: 'Marked as own transfer' })
@@ -503,6 +528,49 @@ test.describe('the DetailPanel at 1440x900', () => {
     await expect(page).toHaveURL(/\/transactions\/t07\?/)
     expect(await page.evaluate(() => history.length)).toBe(before)
   })
+
+  for (const theme of ['light', 'dark'] as const) {
+    test('a marked own transfer is one line with one way back, Remove mark (' + theme + ')', async ({ page }) => {
+      await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/transactions/t03')
+      const mark = panel(page).getByTestId('transfer-mark')
+      await expect(mark).toContainText('Own transfer')
+      await expectOneLine(page)
+      await expect(mark.getByRole('button')).toHaveCount(1)
+      await expect(mark.getByRole('button', { name: 'Remove mark' })).toBeVisible()
+      await expect(mark.getByRole('button', { name: 'Not a transfer' })).toHaveCount(0)
+      await shot(page, 'transactions-1440-' + theme + '-marked')
+    })
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test('the filter bar: one chevron style, dates as YYYY-MM-DD with a calendar button (' + theme + ')', async ({ page }) => {
+      await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/transactions')
+      // Every select of the bar draws the design system's chevron, not the browser's arrow.
+      for (const name of ['Account', 'Category', 'Direction', 'Reporting']) {
+        const look = await page.getByRole('combobox', { name }).evaluate((e) => { const s = getComputedStyle(e); return { appearance: s.appearance, image: s.backgroundImage.startsWith('url(') } })
+        expect(look, name).toEqual({ appearance: 'none', image: true })
+      }
+      await page.getByRole('button', { name: /^Dates/ }).click()
+      const from = page.getByRole('textbox', { name: 'From date' })
+      await expect(from).toHaveAttribute('placeholder', 'YYYY-MM-DD')
+      await expect(page.getByRole('button', { name: 'Choose the from date' })).toBeVisible()
+      await from.fill('20261101')
+      await expect(page).toHaveURL(/from=2026-11-01/)
+      const to = page.getByRole('textbox', { name: 'To date' })
+      await to.fill('2026-11')
+      await expect(page.getByText('Not applied: write the date as YYYY-MM-DD.')).toBeVisible()
+      await expect(page).not.toHaveURL(/to=/)
+      await shot(page, 'transactions-1440-' + theme + '-dates')
+      await to.fill('2026-11-10')
+      await expect(page).toHaveURL(/to=2026-11-10/)
+      await expect(page.getByRole('button', { name: /^Dates/ })).toContainText('2026-11-01 – 2026-11-10')
+      await axe(page, 'dates popover, ' + theme)
+    })
+  }
 
   test('the amount order says what it does: high to low, per currency', async ({ page }) => {
     await stub(page)
@@ -530,6 +598,40 @@ test.describe('phone round 1 fixes', () => {
     await shot(page, 'transactions-390-light-toast')
   })
 })
+
+// Design review round 2 (PR #302): on the phone page the Toast sits below the back link, and a marked own transfer is
+// one line with one way back at 390, 360 and 320.
+for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 780 }, { width: 320, height: 640 }]) {
+  test.describe('the transaction page at ' + vp.width, () => {
+    test.use({ viewport: vp, deviceScaleFactor: 2 })
+    for (const theme of vp.width === 390 ? (['light', 'dark'] as const) : (['dark'] as const)) {
+      test('the marked row is one line; the Toast after Remove leaves the back link and the row in view (' + theme + ')', async ({ page }) => {
+        await stub(page, { markDelay: 200 })
+        await page.emulateMedia({ colorScheme: theme })
+        await page.goto('/transactions/t03')
+        const mark = page.getByTestId('transfer-mark')
+        await expect(mark).toContainText('Own transfer')
+        await mark.scrollIntoViewIfNeeded()
+        // At 320 the chip and Remove wrap under the term (no room beside it); from 360 up they share its line.
+        if (vp.width >= 360) await expectOneLine(page)
+        await expect(mark.getByRole('button')).toHaveCount(1)
+        await shot(page, 'transactions-' + vp.width + '-' + theme + '-marked')
+        await mark.getByRole('button', { name: 'Remove mark' }).click()
+        const toast = page.locator('[data-toast]').filter({ hasText: 'Transfer mark removed' })
+        await expect(toast).toBeVisible()
+        const t = (await toast.boundingBox())!
+        const back = (await page.getByRole('link', { name: 'Transactions', exact: true }).first().boundingBox())!
+        expect(t.y, 'the Toast starts below the back link').toBeGreaterThanOrEqual(back.y + back.height)
+        const m = (await mark.boundingBox())!
+        expect(t.y + t.height <= m.y || t.y >= m.y + m.height, 'the Toast does not cover the Own transfer row').toBe(true)
+        await shot(page, 'transactions-' + vp.width + '-' + theme + '-toast')
+        // Undo from the Toast puts the mark back (the Toast is reachable: nothing covers its button).
+        await toast.getByRole('button', { name: /Undo/ }).click()
+        await expect(mark.getByRole('button', { name: 'Remove mark' })).toBeVisible()
+      })
+    }
+  })
+}
 
 test.describe('transactions at 320 (chip)', () => {
   test.use({ viewport: { width: 320, height: 640 } })
