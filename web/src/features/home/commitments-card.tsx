@@ -126,7 +126,7 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
     .filter((x): x is string => !!x)
   return (
     <Section title={title} action={action} className={p.className} bodyClassName="space-y-4">
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(6rem,100%),1fr))] gap-3">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(6rem,100%),1fr))] gap-x-4 gap-y-3">
         <Figure
           label="Paid"
           dot="bg-status-paid"

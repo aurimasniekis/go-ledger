@@ -590,6 +590,74 @@ test('Home overdue rows: a partly paid overdue commitment and an overdue one sta
   }
 })
 
+test('Home figures keep a gap at 320 and 390 px, 100% and 200% text, and the overdue chip groups its amount', async ({ page }) => {
+  // Paid and Upcoming sit side by side in the commitments card (or one above the other when the card is too narrow). The
+  // visible amounts of the two never touch: at least the 16 px column gap across a row (gap-x-4), 8 px down a column.
+  test.setTimeout(120_000)
+  await signIn(page)
+  for (const width of [390, 320]) {
+    for (const size of [100, 200]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.reload()
+      await page.waitForLoadState('networkidle')
+      if (size === 200) await text200(page)
+      await page.waitForTimeout(300)
+      const gap = await page.evaluate(() => {
+        const drawn = (id: string) => {
+          const visual = document.querySelector('[data-testid="' + id + '"] [data-amount="visual"]')!
+          const range = document.createRange()
+          range.selectNodeContents(visual)
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0)
+          return {
+            left: Math.min(...rects.map((r) => r.left)), right: Math.max(...rects.map((r) => r.right)),
+            top: Math.min(...rects.map((r) => r.top)), bottom: Math.max(...rects.map((r) => r.bottom)),
+          }
+        }
+        const p = drawn('figure-paid')
+        const u = drawn('figure-upcoming')
+        const sideBySide = Math.min(p.bottom, u.bottom) - Math.max(p.top, u.top) > 4
+        return sideBySide
+          ? { axis: 'across', gap: Math.max(u.left - p.right, p.left - u.right), min: 16 }
+          : { axis: 'down', gap: Math.max(u.top - p.bottom, p.top - u.bottom), min: 8 }
+      })
+      expect(gap.gap, width + ' px, ' + size + '% text: Paid and Upcoming ' + gap.axis).toBeGreaterThanOrEqual(gap.min)
+      if (size === 200) await expectNoSideways(page, 'Home figures at ' + width + ' px, 200% text')
+    }
+  }
+  // The overdue chip shows its amount through Money: grouped, never a four-digit integer run together.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await page.waitForLoadState('networkidle')
+  // The chip's amount is the server's overdue Money for that currency, drawn with Money: grouped as shown() groups it.
+  const attention = (await (await page.request.get('/api/v1/attention')).json()) as { overdue?: { count: number; amount: M }[] }
+  const over = attention.overdue?.find((o) => o.count > 0)
+  expect(over, 'the attention feed has an overdue entry').toBeDefined()
+  const chip = page.getByTestId('attention-strip').getByRole('link', { name: /overdue · / })
+  const visual = (await chip.locator('[data-amount="visual"]').textContent()) ?? ''
+  expect(visual).toBe(shown(over!.amount))
+})
+
+test('Home figures: captures of the commitments card and the attention strip', async ({ page }) => {
+  const dir = process.env.FIGURE_SHOTS_DIR
+  test.skip(!dir, 'FIGURE_SHOTS_DIR is not set')
+  test.setTimeout(240_000)
+  await signIn(page)
+  for (const theme of reflowThemes) {
+    await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
+    for (const [width, height, size] of [[1440, 900, 100], [390, 844, 100], [390, 844, 200], [320, 844, 200]] as const) {
+      await page.setViewportSize({ width, height })
+      await page.reload()
+      await page.waitForLoadState('networkidle')
+      if (size === 200) await text200(page)
+      await page.waitForTimeout(300)
+      const name = 'home-figures-' + width + 'x' + height + '-' + size + '-' + theme
+      await page.screenshot({ path: dir + '/' + name + '.png', fullPage: true })
+      await page.getByTestId('figure-paid').locator('xpath=ancestor::section[1]').screenshot({ path: dir + '/' + name + '-commitments.png' })
+      await page.getByTestId('attention-strip').screenshot({ path: dir + '/' + name + '-attention.png' })
+    }
+  }
+})
+
 test('Bento type scale: captures of every page', async ({ page }) => {
   const dir = process.env.TYPE_SHOTS_DIR
   test.skip(!dir, 'TYPE_SHOTS_DIR is not set')
