@@ -85,7 +85,9 @@ describe('with the transactions list API of ADR-0099', () => {
     start('/transactions/t1')
     const panel = await screen.findByTestId('transaction-panel', {}, T)
     expect(await within(panel).findByTestId('transfer-mark')).toHaveTextContent('Own transfer (set by you)')
-    expect(within(panel).getByRole('button', { name: 'Not a transfer' })).toBeInTheDocument()
+    // A mark has one way back, Remove mark; "Not a transfer" answers a possible pair only.
+    expect(within(panel).getByRole('button', { name: 'Remove mark' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Not a transfer' })).toBeNull()
     expect(calls.some((c) => c.path.endsWith('/transfer-mark'))).toBe(false)
   })
 })

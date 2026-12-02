@@ -55,8 +55,9 @@ export function visiblePills(canMatch: boolean): Pill[] {
 }
 
 /** Filters in force beyond the pill and the sort (for "Clear" and the phone's Filters button). */
-export function refinements(s: TxSearch): number {
-  return [s.account, s.from, s.to, s.reported, s.direction, s.category, s.q].filter(Boolean).length
+export function refinements(s: TxSearch, can: { search: boolean; category: boolean }): number {
+  // Only what is applied counts: the text search and the category filter are never sent without their grant.
+  return [s.account, s.from, s.to, s.reported, s.direction, can.category && s.category, can.search && s.q].filter(Boolean).length
 }
 
 /** Who the row is about: the counterparty, else the bank text, else honest words when the text is hidden or missing. */

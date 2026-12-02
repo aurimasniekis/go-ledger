@@ -62,11 +62,13 @@ export class UndoRefused extends Error {}
 
 /**
  * Where the toasts go while a screen asks for it: `right` (px from the window's right edge, from lg up) keeps them
- * off a side panel; `top` (below lg) puts them at the top of the screen, off the controls at the bottom of a page.
+ * off a side panel; `top` (px from the top of the window, below lg) puts them near the top of the screen, off the
+ * controls at the bottom of a page, and under whatever the page keeps above that offset (a back link, say).
  */
 export interface ToastPlace {
   right?: number
-  top?: boolean
+  /** A number, or a stable function read each time the toasts render (so it measures the page when a toast shows). */
+  top?: number | (() => number)
 }
 type Places = { add: (id: number, p: ToastPlace) => void; remove: (id: number) => void }
 const PlaceContext = createContext<Places>({ add: () => {}, remove: () => {} })
@@ -114,6 +116,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [],
   )
   const place = wishes.at(-1)?.[1]
+  const top = typeof place?.top === 'function' ? place.top() : place?.top
   const show = useCallback<Show>((t) => {
     const id = next.current++
     setItems((all) => capToasts(all, { ...t, id, open: true }))
@@ -152,11 +155,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         ))}
         {/* Bottom right from lg; on phones above the tab bar (spec v2 2.4). */}
         <T.Viewport
-          style={place?.right !== undefined ? ({ '--toast-right': place.right + 'px' } as CSSProperties) : undefined}
+          style={
+            place?.right !== undefined || top !== undefined
+              ? ({ '--toast-right': place?.right !== undefined ? place.right + 'px' : undefined, '--toast-top': top !== undefined ? top + 'px' : undefined } as CSSProperties)
+              : undefined
+          }
           className={cn(
-            'fixed right-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-50 m-0 flex w-full max-w-full list-none flex-col gap-2 p-4 outline-none sm:w-[380px] lg:bottom-0',
+            'pointer-events-none fixed right-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-50 m-0 flex w-full max-w-full list-none flex-col gap-2 p-4 outline-none sm:w-[380px] lg:bottom-0',
             place?.right !== undefined && 'lg:right-(--toast-right)',
-            place?.top && 'max-lg:top-[env(safe-area-inset-top)] max-lg:bottom-auto',
+            top !== undefined && 'max-lg:top-[max(var(--toast-top),env(safe-area-inset-top))] max-lg:bottom-auto',
           )}
         />
       </T.Provider>
@@ -197,7 +204,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
       duration={item.retry || item.failed ? STICKY : (item.duration ?? (item.undo ? 8000 : 5000))}
       type={error ? 'foreground' : 'background'}
       className={cn(
-        'flex items-start gap-3 rounded-xl border border-border bg-surface-raised py-3 pr-1.5 pl-3 text-foreground shadow-card lg:pr-2',
+        'pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-surface-raised py-3 pr-1.5 pl-3 text-foreground shadow-card lg:pr-2',
         'data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=end]:translate-x-full',
         'motion-safe:transition-transform',
       )}
