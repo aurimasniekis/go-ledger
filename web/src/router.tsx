@@ -130,6 +130,17 @@ const matchesRoute = createRoute({
   },
 })
 
+// Suggestions and alerts (spec v2 6.8): ?tab=alerts opens the alerts, the Review pages row's "Alerts" segment.
+const suggestionsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/suggestions',
+  validateSearch: (s: Record<string, unknown>): { tab?: 'alerts' } => (s.tab === 'alerts' ? { tab: 'alerts' } : {}),
+  component: function SuggestionsRoute() {
+    const { tab } = suggestionsRoute.useSearch()
+    return <SuggestionsPage key={tab ?? ''} tab={tab} />
+  },
+})
+
 // Bank connections (B4). The callback is where a bank sends the user back after consent: its address carries a
 // single-use state and code, which the page uses once and removes from the address.
 const connectionsRoute = createRoute({ getParentRoute: () => appRoute, path: '/connections', component: ConnectionsPage })
@@ -254,7 +265,7 @@ const routeTree = rootRoute.addChildren([
     designRoute,
     monthRoute,
     matchesRoute,
-    child('/suggestions', SuggestionsPage),
+    suggestionsRoute,
     connectionsRoute,
     connectionsCallbackRoute,
     child('/accounts', AccountsPage),

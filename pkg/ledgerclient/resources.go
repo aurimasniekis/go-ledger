@@ -500,6 +500,14 @@ func (c *Client) UnconfirmPaymentMatch(ctx context.Context, id string, version i
 	return c.matchAction(ctx, opUnconfirmMatch, id, version, MatchDecision{Reason: reason})
 }
 
+// UnrejectPaymentMatch takes back a rejection: the match is a suggestion
+// again (decision D-REJECT-UNDO). Only the person who rejected it may, and
+// only inside the server's undo window (ADR-0045 amendment); otherwise the
+// server answers match_undo_not_decider or match_undo_window_closed.
+func (c *Client) UnrejectPaymentMatch(ctx context.Context, id string, version int64, reason *string) (*PaymentMatch, error) {
+	return c.matchAction(ctx, opUnrejectMatch, id, version, MatchDecision{Reason: reason})
+}
+
 // ConfirmPaymentMatchReplacing confirms a suggested match "as the payment I
 // recorded" (ADR-0049): the listed manual payments of its occurrence are
 // marked replaced by it and stop counting, so the payment is not counted

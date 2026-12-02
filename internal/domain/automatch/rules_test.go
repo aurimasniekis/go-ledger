@@ -260,7 +260,8 @@ func TestRuleBudgetStopsTheRun(t *testing.T) {
 		snap.Transactions = append(snap.Transactions, booked(fmt.Sprintf("t%04d", i), "-50.00", "2026-10-01", ""))
 		snap.Occurrences = append(snap.Occurrences, occ(fmt.Sprintf("o%04d", i), "Streaming", "12.99", "2026-10-01"))
 	}
-	r := planFull(context.Background(), snap)
+	// The deadline is out of reach, so the budget alone stops the run.
+	r := planWithDeadline(context.Background(), snap, time.Hour)
 	if !r.ruleBudget || r.candidates != RuleBudget {
 		t.Fatalf("budget reached %v, candidates %d, want %d", r.ruleBudget, r.candidates, RuleBudget)
 	}

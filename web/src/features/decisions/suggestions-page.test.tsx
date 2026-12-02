@@ -90,7 +90,7 @@ describe('suggestions review', () => {
       return ok(suggestion('a', { state: 'rejected' }))
     }
     start()
-    await user.click(await screen.findByRole('button', { name: 'Correct…' }, T))
+    await user.click(await screen.findByRole('button', { name: 'Give my own…' }, T))
     await user.selectOptions(await screen.findByLabelText('Your category'), 'cat-home')
     await user.click(screen.getByRole('button', { name: 'Save my answer' }))
     expect(await screen.findByText(/Corrected: your own answer/, undefined, T)).toBeInTheDocument()
@@ -102,7 +102,7 @@ describe('suggestions review', () => {
     sugs = [suggestion('l', { task: 'label_suggestion', decision: { choice: null, choices: ['lab-a'], confidence: null } })]
     extra['POST /api/v1/suggestions/sg-l/correct'] = () => ok(suggestion('l', { state: 'rejected' }))
     start()
-    await user.click(await screen.findByRole('button', { name: 'Correct…' }, T))
+    await user.click(await screen.findByRole('button', { name: 'Give my own…' }, T))
     expect(screen.getByRole('button', { name: 'Save my answer' })).toBeDisabled()
     await user.click(screen.getByLabelText('Shared'))
     await user.click(screen.getByRole('button', { name: 'Save my answer' }))
@@ -134,13 +134,13 @@ describe('suggestions review', () => {
     expect(note).toHaveFocus()
   })
 
-  it('moves focus into the Correct form and back to Correct… on Cancel', async () => {
+  it('moves focus into the Give my own form and back to its button on Cancel', async () => {
     const user = userEvent.setup()
     start()
-    await user.click(await screen.findByRole('button', { name: 'Correct…' }, T))
+    await user.click(await screen.findByRole('button', { name: 'Give my own…' }, T))
     expect(await screen.findByLabelText('Your category')).toHaveFocus()
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Correct…' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Give my own…' })).toHaveFocus())
   })
 
   it('says before the click that a decision cannot be undone from here', async () => {
@@ -169,7 +169,7 @@ describe('suggestions review', () => {
     start()
     await screen.findByRole('button', { name: 'Reject' }, T)
     expect(screen.queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Correct…' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Give my own…' })).not.toBeInTheDocument()
     expect(screen.getByText(/also needs the organisation write grant/)).toBeInTheDocument()
   })
 
@@ -204,15 +204,19 @@ describe('alerts', () => {
       alerts = [alert('a', { state: 'dismissed', closed_at: '2026-11-22T10:00:00Z' })]
       return ok(alerts[0])
     }
-    start()
-    await user.click(await screen.findByRole('button', { name: 'Open alerts' }, T))
+    // Alerts are the third Review segment: /suggestions?tab=alerts (spec v2 6.5, 6.8).
+    start('/suggestions?tab=alerts')
     const card = await screen.findByRole('article', { name: /Overdue with no matched payment/ }, T)
     expect(card).toHaveTextContent('Rent is 4 days overdue')
     expect(card).toHaveTextContent('120.00 EUR')
+    // The facts read as words, not as a key/value table (design review R1).
+    expect(within(card).getByTestId('alert-facts')).toHaveTextContent('amount: 120.00 EUR · 4 days overdue')
+    // The h1 names the Review segment.
+    expect(screen.getByRole('heading', { level: 1, name: 'Alerts' })).toBeInTheDocument()
     expect(within(card).getByTestId('model-text')).toHaveTextContent('worded by testprov/test-model')
     await user.click(within(card).getByRole('button', { name: 'Dismiss' }))
     expect(await screen.findByText(/Dismissed: "Overdue with no matched payment"/, undefined, T)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Closed alerts' }))
+    await user.click(screen.getByRole('button', { name: 'Closed' }))
     expect(await screen.findByText('Dismissed', { selector: 'span' }, T)).toBeInTheDocument()
   })
 
@@ -223,8 +227,8 @@ describe('alerts', () => {
       alerts = [alert('a', { state: 'dismissed', closed_at: '2026-11-22T10:00:00Z' })]
       return fail(409, 'alert_not_open', 'x')
     }
-    start()
-    await user.click(await screen.findByRole('button', { name: 'Open alerts' }, T))
+    // Alerts are the third Review segment: /suggestions?tab=alerts (spec v2 6.5, 6.8).
+    start('/suggestions?tab=alerts')
     await user.click(await screen.findByRole('button', { name: 'Dismiss' }, T))
     expect(await screen.findByRole('alert', undefined, T)).toHaveTextContent('already closed')
     await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument(), T)
@@ -234,9 +238,8 @@ describe('alerts', () => {
   it('hides Dismiss without decisions:write', async () => {
     grants = ['decisions:read']
     alerts = [alert('a')]
-    const user = userEvent.setup()
-    start()
-    await user.click(await screen.findByRole('button', { name: 'Open alerts' }, T))
+    // Alerts are the third Review segment: /suggestions?tab=alerts (spec v2 6.5, 6.8).
+    start('/suggestions?tab=alerts')
     await screen.findByRole('article', undefined, T)
     expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
   })
