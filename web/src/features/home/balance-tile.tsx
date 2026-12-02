@@ -126,7 +126,7 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
               {/* A size container, so the tile figure fits this well and not the viewport (see FIT in money.tsx). */}
               <div className="@container">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <Money amount={l.balance.amount} currency={l.currency} size="tile" />
+                <Money amount={l.balance.amount} currency={l.currency} size="tile" secondary />
                 <FreshnessChip state={l.fetch} fetchedAt={l.fetchedAt} bankDate={l.bankDate} />
               </div>
               </div>
