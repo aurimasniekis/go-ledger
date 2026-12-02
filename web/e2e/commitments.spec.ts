@@ -6,11 +6,31 @@ import { COMMITMENTS_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, deferralDates 
 // edited (the occurrence follows), ended with an Undo and deleted. Nothing is stubbed and nothing reaches a live bank.
 // Next month is used so the occurrence is upcoming on any day of the year (days stay at or below 28).
 test.use({ baseURL: `http://127.0.0.1:${COMMITMENTS_LEDGER_PORT}`, timezoneId: 'UTC' })
+// One worker runs the file in order: the last test adds commitments of its own, which the first one's counts must not see.
+test.describe.configure({ mode: 'default' })
 
 const d = deferralDates()
 
 test('create a commitment in the UI, see its occurrence, edit, end with undo and delete it', async ({ page }) => {
   test.setTimeout(120_000)
+  const listRow = () => page.getByRole('table', { name: /^Commitments/ }).getByRole('row').filter({ has: page.getByRole('link', { name: 'Web hosting', exact: true }) })
+  const csrf = async () => ((await (await page.request.get('/api/v1/auth/session')).json()) as { csrf_token: string }).csrf_token
+  // The pills split exactly what GET /commitments returns, by the server's reporting today (end dates are inclusive).
+  const expectCountsOfTheApi = async () => {
+    const me = (await (await page.request.get('/api/v1/me')).json()) as { reporting: { today: string } }
+    const items: { end_date: string | null }[] = []
+    let cursor = ''
+    do {
+      const body = (await (await page.request.get('/api/v1/commitments' + (cursor ? '?cursor=' + cursor : ''))).json()) as { items: { end_date: string | null }[]; next_cursor: string | null }
+      items.push(...body.items)
+      cursor = body.next_cursor ?? ''
+    } while (cursor)
+    const ended = items.filter((c) => c.end_date !== null && c.end_date < me.reporting.today).length
+    const pills = page.getByRole('group', { name: 'Show commitments' })
+    await expect(pills.getByRole('button', { name: /^Active/ })).toHaveText('Active ' + (items.length - ended))
+    await expect(pills.getByRole('button', { name: /^Ended/ })).toHaveText('Ended ' + ended)
+    await expect(pills.getByRole('button', { name: /^All/ })).toHaveText('All ' + items.length)
+  }
   const monthRow = () => page.getByRole('region', { name: 'Occurrences' }).getByRole('listitem').filter({ has: page.getByText('Web hosting', { exact: true }) })
 
   await test.step('sign in; the empty month view offers New commitment', async () => {
@@ -43,6 +63,8 @@ test('create a commitment in the UI, see its occurrence, edit, end with undo and
     await page.getByRole('button', { name: 'Create commitment' }).click()
     await expect(page.getByText(/Enter the start date as YYYY-MM-DD/)).toBeVisible()
     await page.getByLabel('Start date').fill(d.month + '-01')
+    // The Preview card holds the schedule sentence only: the dates as typed, no due date worked out in the browser.
+    await expect(page.getByTestId('schedule-preview')).toHaveText('Monthly on the 20th, from ' + d.month + '-01, with no end date.')
     await page.getByRole('button', { name: 'Create commitment' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Web hosting' })).toBeVisible()
     await expect(page.getByRole('status').filter({ hasText: 'Commitment created.' })).toBeVisible()
@@ -59,12 +81,16 @@ test('create a commitment in the UI, see its occurrence, edit, end with undo and
     await expect(monthRow()).toContainText(d.month + '-20')
   })
 
-  await test.step('the list shows amount and schedule; an edit moves the future occurrence', async () => {
+  await test.step('the list shows amount, schedule, next due and the pill counts of GET /commitments; an edit moves the future occurrence', async () => {
     await page.goto('/commitments')
-    const row = page.getByRole('list', { name: 'Commitments' }).getByRole('listitem').filter({ hasText: 'Web hosting' })
+    const row = listRow()
     await expect(row).toContainText('Monthly on the 20th')
+    // Next due is the server's occurrence; this month it has not started yet.
+    await expect(row).toContainText(d.month + '-20')
+    await expect(row).toContainText('Starts ' + d.month + '-01')
+    await expectCountsOfTheApi()
     await expect(row).toContainText(/19\.900\s+EUR/)
-    await row.getByRole('link', { name: 'Edit Web hosting' }).click()
+    await row.getByRole('link', { name: 'Web hosting', exact: true }).click()
     await page.getByLabel('Day of the month').fill('25')
     await expect(page.getByTestId('occurrence-note')).toContainText('Occurrences already marked paid never change')
     await page.getByRole('button', { name: 'Save changes' }).click()
@@ -75,29 +101,53 @@ test('create a commitment in the UI, see its occurrence, edit, end with undo and
 
   await test.step('end the commitment, then undo', async () => {
     await page.goto('/commitments')
-    await page.getByRole('link', { name: 'Edit Web hosting' }).click()
+    await listRow().getByRole('link', { name: 'Web hosting', exact: true }).click()
     await page.getByRole('button', { name: 'End commitment' }).click()
     const dialog = page.getByRole('dialog', { name: 'End Web hosting' })
     await dialog.getByLabel('End date').fill(d.month + '-10')
     await dialog.getByRole('button', { name: 'End commitment' }).click()
-    await expect(page.getByRole('status').filter({ hasText: /now ends on/ })).toBeVisible()
+    // The notice and its Undo appear where End was pressed (the Stop card), in view and focused.
+    const notice = page.getByRole('region', { name: 'Stop this commitment' }).getByRole('status').filter({ hasText: /now ends on/ })
+    await expect(notice).toBeVisible()
+    await expect(notice).toBeInViewport()
+    await expect(notice).toBeFocused()
     // The occurrence on the 25th falls after the new end date, so the server removed it.
     const occurrences = async () => ((await (await page.request.get('/api/v1/occurrences?month=' + d.month)).json()) as { items: unknown[] }).items.length
     expect(await occurrences()).toBe(0)
     await page.getByRole('button', { name: /Undo/ }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'End date restored.' })).toBeVisible()
+    const restored = page.getByRole('region', { name: 'Stop this commitment' }).getByRole('status').filter({ hasText: 'End date restored.' })
+    await expect(restored).toBeInViewport()
+    await expect(restored).toBeFocused()
     expect(await occurrences()).toBe(1)
     await page.goto('/month?month=' + d.month)
     await expect(monthRow()).toBeVisible()
   })
 
+  await test.step('an ended commitment moves to the Ended pill, and the counts still equal GET /commitments', async () => {
+    const res = await page.request.post('/api/v1/commitments', {
+      headers: { 'X-CSRF-Token': await csrf() },
+      data: { name: 'Old gym', kind: 'subscription', amount: { amount: '34.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 3 }, start_date: '2020-01-01', end_date: '2020-12-31' },
+    })
+    expect(res.status()).toBe(201)
+    await page.goto('/commitments')
+    await expect(listRow()).toBeVisible()
+    await expectCountsOfTheApi()
+    await expect(page.getByRole('table', { name: /^Commitments/ }).getByRole('link', { name: 'Old gym' })).toHaveCount(0)
+    await page.getByRole('group', { name: 'Show commitments' }).getByRole('button', { name: /^Ended/ }).click()
+    await expect(page).toHaveURL(/show=ended/)
+    const gym = page.getByRole('table', { name: /^Commitments/ }).getByRole('row').filter({ has: page.getByRole('link', { name: 'Old gym', exact: true }) })
+    await expect(gym).toContainText('Ended 2020-12-31')
+    await expect(listRow()).toHaveCount(0)
+  })
+
   await test.step('delete it after a confirmation', async () => {
     await page.goto('/commitments')
-    await page.getByRole('link', { name: 'Edit Web hosting' }).click()
+    await listRow().getByRole('link', { name: 'Web hosting', exact: true }).click()
     await page.getByRole('button', { name: 'Delete commitment' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete commitment' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Commitments' })).toBeVisible()
-    await expect(page.getByText('No commitments yet')).toBeVisible()
+    await expect(page.getByText('No active commitments')).toBeVisible()
+    await expectCountsOfTheApi()
   })
 })
 
@@ -113,4 +163,78 @@ test('the form fits a 390 px screen without sideways scrolling', async ({ page }
   await page.getByLabel('Grace').selectOption('period')
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(overflow).toBeLessThanOrEqual(0)
+})
+
+// The phone feed's geometry (design review of S8, MUST 1 and 2): at 390 and 320 px, with 100 % and 200 % text, every
+// row's name is visible with real width, and no text of the schedule / next due lines runs under the amount or the pill.
+// overflowX alone passed while every name was 0 px wide, so the boxes are measured.
+test('the phone feed keeps each name visible and its text clear of the amount and pill at 390 and 320 px, at 100 % and 200 % text', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/month')
+  await page.getByLabel('Username').fill(JOURNEY_USER)
+  await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/\/month/)
+  const csrf = ((await (await page.request.get('/api/v1/auth/session')).json()) as { csrf_token: string }).csrf_token
+  const today = ((await (await page.request.get('/api/v1/me')).json()) as { reporting: { today: string } }).reporting.today
+  const [y, m] = today.split('-').map(Number) as [number, number]
+  const monthOf = (off: number) => {
+    const t = new Date(Date.UTC(y, m - 1 + off, 1))
+    return t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0')
+  }
+  const monthly = (day: number, interval = 1) => ({ version: 1, frequency: 'monthly', interval, day })
+  const seed = [
+    { name: 'Car insurance', kind: 'service', amount: { amount: '186.40', currency: 'EUR' }, schedule: monthly(15, 3), start_date: monthOf(-2) + '-15', end_date: null },
+    // Yearly in a month outside the window: "Not before <end of next month>" (the longest next-due line).
+    { name: 'Domain renewal', kind: 'domain', amount: { amount: '15.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'annual', month: ((m + 5) % 12) + 1, day: 5 }, start_date: '2025-01-01', end_date: null },
+    { name: 'Student loan', kind: 'debt_repayment', amount: { amount: '120.00', currency: 'EUR' }, schedule: monthly(28), start_date: monthOf(1) + '-01', end_date: null },
+    { name: 'Professional liability insurance for the consulting business', kind: 'service', amount: { amount: '1250.00', currency: 'EUR' }, schedule: monthly(9), start_date: monthOf(-1) + '-01', end_date: null },
+    { name: 'Streaming service', kind: 'subscription', amount: { amount: '12.99', currency: 'EUR' }, schedule: monthly(20), start_date: monthOf(-6) + '-01', end_date: monthOf(-2) + '-20' },
+  ]
+  for (const data of seed) {
+    const res = await page.request.post('/api/v1/commitments', { headers: { 'X-CSRF-Token': csrf }, data })
+    expect(res.status(), await res.text()).toBe(201)
+  }
+  for (const [width, height] of [
+    [390, 844],
+    [320, 720],
+  ] as const) {
+    for (const text of ['100%', '200%']) {
+      const label = width + ' px, ' + text + ' text'
+      await page.setViewportSize({ width, height })
+      await page.goto('/commitments?show=all')
+      const feed = page.getByTestId('commitments-feed')
+      await expect(feed.getByRole('link', { name: 'Domain renewal' })).toBeVisible()
+      // The occurrence reads are in (no "…" left), so the lines have their final text.
+      await expect(feed.getByText('Not before', { exact: false }).first()).toBeVisible()
+      await expect(feed.getByText('…')).toHaveCount(0)
+      if (text === '200%') await page.addStyleTag({ content: 'html { font-size: 200% !important }' })
+      const rows = await feed.locator('li[data-commitment]').evaluateAll((lis) =>
+        lis.map((li) => {
+          const box = (e: Element) => e.getBoundingClientRect()
+          const textRects = (e: Element) => {
+            const r = document.createRange()
+            r.selectNodeContents(e)
+            return [...r.getClientRects()].filter((x) => x.width > 0 && x.height > 0)
+          }
+          const name = li.querySelector('a')!
+          const meta = li.querySelector('[data-part="meta"]')!
+          const figures = [li.querySelector('[data-part="amount"]'), li.querySelector('[data-part="status"]')].filter((e): e is Element => !!e).flatMap((e) => [...e.querySelectorAll('*')].concat(e)).map(box).filter((b) => b.width > 0)
+          let overlap = 0
+          for (const t of textRects(meta)) for (const f of figures) overlap = Math.max(overlap, Math.min(Math.min(t.right, f.right) - Math.max(t.left, f.left), Math.min(t.bottom, f.bottom) - Math.max(t.top, f.top)))
+          const liBox = box(li)
+          const n = box(name)
+          return { name: name.textContent, nameWidth: Math.round(n.width), nameInside: n.left >= liBox.left - 1 && n.right <= liBox.right + 1, overlap: Math.round(overlap) }
+        }),
+      )
+      expect(rows.length, label).toBeGreaterThanOrEqual(5)
+      for (const r of rows) {
+        expect.soft(r.nameWidth, label + ': ' + r.name + ' name width').toBeGreaterThanOrEqual(64)
+        expect.soft(r.nameInside, label + ': ' + r.name + ' name inside its row').toBe(true)
+        expect.soft(r.overlap, label + ': ' + r.name + ' text under the amount or pill').toBeLessThanOrEqual(0)
+      }
+      const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      expect.soft(sideways, label + ': sideways scroll').toBeLessThanOrEqual(0)
+    }
+  }
 })

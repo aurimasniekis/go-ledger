@@ -34,7 +34,10 @@ const screens: [string, string, (page: Page) => Locator, string?][] = [
   ['accounts', '/accounts', (p) => p.getByRole('main').getByTestId('account-row').first()],
   // The table from lg, the day feed below it (ADR-0098).
   ['transactions', '/transactions', (p) => p.getByRole('table', { name: /Bank transactions/ }).getByRole('row').nth(1).or(p.getByTestId('tx-feed').getByRole('listitem').first())],
-  ['commitments', '/commitments', (p) => p.getByRole('main').getByText('Rent').first()],
+  // The default Active view: Phone plan runs on with no end date (and Gym starts next month), so it always has active rows.
+  ['commitments', '/commitments', (p) => p.getByRole('main').getByRole('link', { name: 'Phone plan', exact: true })],
+  // All: Rent and Server hosting end in the fixture month, so on a later day they are under Ended; All audits both kinds of row.
+  ['commitments, all', '/commitments?show=all', (p) => p.getByRole('main').getByRole('link', { name: 'Rent', exact: true })],
   ['new commitment', '/commitments/new', (p) => p.getByLabel('Name', { exact: true }), 'New commitment'],
   ['bank connections', '/connections', (p) => p.getByRole('article', { name: 'Example Bank' })],
   ['settings', '/admin/settings', (p) => p.getByRole('list', { name: 'Settings groups' }).getByRole('link').first(), 'Settings'],
@@ -115,6 +118,12 @@ test.describe('setup', () => {
       data: { name: 'Server hosting', kind: 'server', amount: { amount: '20.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 12 }, start_date: d.day(1), end_date: d.day(28) },
     })
     expect(host.status(), await host.text()).toBe(201)
+    // An ongoing commitment with no end date, so the default Active view of /commitments has a running row to audit.
+    const phone = await page.request.post('/api/v1/commitments', {
+      headers,
+      data: { name: 'Phone plan', kind: 'subscription', amount: { amount: '7.77', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 9 }, start_date: d.day(1), end_date: null },
+    })
+    expect(phone.status(), await phone.text()).toBe(201)
     // A deferred occurrence for the monthly views: Gym falls due in the next month (upcoming, so it can be planned) and its plan
     // moves the payment to the 3rd of the month after, so the next month shows the "moved" line and the later month lists it as carried in.
     // Plans are saved through the API only; the UI is the deferral journey's job.
