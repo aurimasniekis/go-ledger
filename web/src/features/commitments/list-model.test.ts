@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { item, payment } from '@/features/month/fixtures'
+import { nextDue } from './fixtures'
 import { dueShown, isEnded, isPastDue, isUnpaid, nextDueBy, notStarted, showCounts, shown, sortCommitments, thisMonthBy } from './list-model'
 
 const today = '2026-11-30'
@@ -42,30 +43,30 @@ describe('commitments list model', () => {
       item('m3', { commitment_id: 'c3', due_date: '2026-11-30', payment: payment({ status: 'partially_paid', timing: 'due' }) }),
     ])
     const next = nextDueBy([
-      item('n1', { commitment_id: 'c1', due_date: '2026-12-01', payment: payment({ status: 'upcoming' }) }),
-      item('n3', { commitment_id: 'c3', due_date: '2026-11-30', payment: payment({ status: 'partially_paid', timing: 'due' }) }),
+      { id: 'c1', next_due: nextDue('2026-12-01', 'n1') },
+      { id: 'c3', next_due: nextDue('2026-11-30', 'n3', 'partially_paid') },
     ])
     expect(dueShown({ id: 'c1' }, today, next, month)).toMatchObject({ pastDue: true, item: { id: 'm1', due_date: '2026-11-01' } })
     expect(dueShown({ id: 'c2' }, today, next, month)).toMatchObject({ pastDue: true, item: { id: 'm2' } })
-    expect(dueShown({ id: 'c3' }, today, next, month)).toMatchObject({ pastDue: false, item: { id: 'n3' } })
+    expect(dueShown({ id: 'c3' }, today, next, month)).toMatchObject({ pastDue: false, item: { due_date: '2026-11-30', occurrence_id: 'n3' } })
     expect(isPastDue(month.get('c3'))).toBe(false)
     // An ended commitment shows its owed occurrence; with nothing owed, no date.
     expect(dueShown({ id: 'c3', end_date: '2026-11-29' }, today, next, month)).toMatchObject({ pastDue: false, item: { id: 'm3' } })
     expect(dueShown({ id: 'c9', end_date: '2026-11-29' }, today, next, month)).toBeUndefined()
   })
 
-  it('takes the earliest not-yet-due occurrence per commitment as next due', () => {
-    const range = [
-      item('a', { commitment_id: 'c1', due_date: '2026-12-02', payment: payment({ status: 'paid' }) }),
-      item('b', { commitment_id: 'c1', due_date: '2027-01-02', payment: payment({ status: 'upcoming' }) }),
-      item('c', { commitment_id: 'c1', due_date: '2026-12-20', payment: payment({ status: 'partially_paid' }) }),
-      item('d', { commitment_id: 'c2', due_date: '2026-11-30', payment: payment({ status: 'due' }) }),
-      item('e', { commitment_id: 'c3', due_date: '2026-11-29', payment: payment({ status: 'overdue' }) }),
-    ]
-    const m = nextDueBy(range)
-    expect(m.get('c1')?.id).toBe('c')
-    expect(m.get('c2')?.id).toBe('d')
+  it("takes each commitment's server-computed next_due, and leaves out the ones with nothing more due (C-UI-S8-1)", () => {
+    const m = nextDueBy([
+      { id: 'c1', next_due: nextDue('2027-08-10') },
+      { id: 'c2', next_due: nextDue('2026-11-30', 'o2', 'due') },
+      { id: 'c3', next_due: null },
+      { id: 'c4' },
+    ])
+    expect(m.get('c1')).toEqual(nextDue('2027-08-10'))
+    expect(m.get('c2')?.occurrence_id).toBe('o2')
     expect(m.has('c3')).toBe(false)
+    expect(m.has('c4')).toBe(false)
+    expect(nextDueBy(undefined).size).toBe(0)
   })
 
   it("prefers an overdue occurrence for this month's status", () => {
@@ -91,8 +92,8 @@ describe('commitments list model', () => {
       { id: 'early', name: 'Early' },
     ]
     const next = nextDueBy([
-      item('x', { commitment_id: 'late', due_date: '2026-12-20', payment: payment({ status: 'upcoming' }) }),
-      item('y', { commitment_id: 'early', due_date: '2026-12-01', payment: payment({ status: 'upcoming' }) }),
+      { id: 'late', next_due: nextDue('2026-12-20') },
+      { id: 'early', next_due: nextDue('2026-12-01') },
     ])
     const ids = (s: Parameters<typeof sortCommitments>[1], n = next as Map<string, never> | undefined) => sortCommitments(rows, s, n, today).map((r) => r.id)
     expect(ids({ key: 'next', dir: 'asc' })).toEqual(['early', 'late', 'n1', 'n2', 'e'])
@@ -120,9 +121,9 @@ describe('commitments list model', () => {
       item('c', { commitment_id: 'clean', due_date: '2026-11-30', payment: payment({ status: 'partially_paid', timing: 'due' }) }),
     ])
     const next = nextDueBy([
-      item('n9', { commitment_id: 'up9', due_date: '2026-12-09', payment: payment({ status: 'upcoming' }) }),
-      item('n12', { commitment_id: 'up12', due_date: '2026-12-12', payment: payment({ status: 'upcoming' }) }),
-      item('np', { commitment_id: 'phone', due_date: '2026-12-03', payment: payment({ status: 'upcoming' }) }),
+      { id: 'up9', next_due: nextDue('2026-12-09') },
+      { id: 'up12', next_due: nextDue('2026-12-12') },
+      { id: 'phone', next_due: nextDue('2026-12-03') },
     ])
     const ids = (dir: 'asc' | 'desc') => sortCommitments(rows, { key: 'next', dir }, next, today, month).map((r) => r.id)
     expect(ids('asc')).toEqual(['gym', 'phone', 'clean', 'up9', 'up12', 'none', 'gone'])
