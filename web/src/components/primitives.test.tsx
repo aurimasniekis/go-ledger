@@ -103,8 +103,9 @@ describe('Money', () => {
       const root = container.firstElementChild as HTMLElement
       expect(root).toHaveAttribute('data-money-fit')
       expect(root).not.toHaveClass('whitespace-nowrap')
-      // "−1 562.40" is 9 characters at about 0.6 em each.
-      expect(root.style.fontSize).toBe('min(var(--money-size), 100cqi / 5.4)')
+      // "−1 562.40" is 9 characters at about 0.6 em each, plus 0.3 em for the separator; the code has its own room. When
+      // that is smaller than the 100 % size, the figure keeps the 100 % size (or the width) and the code wraps.
+      expect(root.style.fontSize).toBe('max(min(var(--money-size), (100cqi - var(--money-code)) / 5.7), min(var(--money-size), 100cqi / 5.4, var(--money-base)))')
       expect(container.querySelectorAll('[data-amount] wbr')).toHaveLength(1)
       unmount()
     }

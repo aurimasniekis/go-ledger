@@ -17,16 +17,26 @@ const SIZE: Record<MoneySize, { value: string; code: string }> = {
 
 // Hero and tile figures fit their container (WCAG 1.4.4 with 1.4.10): they grow with the text size like every other
 // size, up to the width the figure has. The font size is the smaller of the size token (--money-size, rem) and the
-// container's inline size divided by the figure's width in em (about 0.6 em per character, tabular digits), so a
-// 320 px phone at 200 % text never scrolls sideways; and the currency code may move under the figure (a <wbr> after
-// its separator) when the line is still too long. The figure itself never breaks: U+202F, digits, the point and a
+// container's inline size, less the room for the currency code at its own size (--money-code, rem: three letters),
+// divided by the figure's width in em (about 0.6 em per character with tabular digits, 0.3 em for the separator), so a
+// 320 px phone at 200 % text never scrolls sideways and the amount stays on one line. When that would make the figure
+// smaller than at 100 % text (--money-base, px), the figure keeps its 100 % size (or the whole width, if less) and the
+// currency code moves under it instead (a <wbr> after its separator). The figure itself never breaks: U+202F, digits, the point and a
 // leading sign give no break opportunity. Below hero and tile sizes an amount stays on one line, as before. The nearest
 // @container is the tile's figure slot (StatTile); without one, cqi falls back to the small viewport width.
 const FIT: Partial<Record<MoneySize, { value: string }>> = {
-  hero: { value: '[--money-size:var(--text-hero-sm)] lg:[--money-size:var(--text-hero)]' },
-  tile: { value: '[--money-size:var(--text-tile-sm)] lg:[--money-size:var(--text-tile)]' },
+  hero: { value: '[--money-size:var(--text-hero-sm)] [--money-base:40px] [--money-code:2.25rem] lg:[--money-size:var(--text-hero)] lg:[--money-base:44px] lg:[--money-code:2.5rem]' },
+  tile: { value: '[--money-size:var(--text-tile-sm)] [--money-base:22px] [--money-code:1.75rem] lg:[--money-size:var(--text-tile)] lg:[--money-base:30px] lg:[--money-code:2rem]' },
 }
 const FIT_TENTHS_EM_PER_CHARACTER = 6
+const FIT_TENTHS_EM_SEPARATOR = 3
+
+/** The fitted font size of a figure of n characters (see FIT). */
+function fitSize(n: number) {
+  const withCode = (n * FIT_TENTHS_EM_PER_CHARACTER + FIT_TENTHS_EM_SEPARATOR) / 10
+  const alone = (n * FIT_TENTHS_EM_PER_CHARACTER) / 10
+  return 'max(min(var(--money-size), (100cqi - var(--money-code)) / ' + withCode + '), min(var(--money-size), 100cqi / ' + alone + ', var(--money-base)))'
+}
 
 // A U+202F separator in its own span: normal tracking, and 0.07em of space before it, so the separator reads apart when
 // the figure is tracked tight (tile and hero sizes). Used between groups and before the currency code. The characters
@@ -83,7 +93,7 @@ export function Money({
     <span
       className={cn('tabular-nums', fit ? fit.value : 'whitespace-nowrap', s.value, direction && !negative && !zero && 'text-status-paid', className)}
       data-money-fit={fit ? '' : undefined}
-      style={fit ? { fontSize: 'min(var(--money-size), 100cqi / ' + (shown.length * FIT_TENTHS_EM_PER_CHARACTER) / 10 + ')' } : undefined}
+      style={fit ? { fontSize: fitSize(shown.length) } : undefined}
     >
       <span aria-hidden data-amount="visual">
         <Grouped text={shown} />

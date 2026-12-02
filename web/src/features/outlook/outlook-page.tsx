@@ -166,7 +166,7 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
       {data && shownThrough && (
         <div role="group" aria-label="Commitments counted through" className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
           {/* The select comes first in the DOM, so Tab order (select, ‹, ›) is the visual order. The group needs about 12.5 rem (the month and the arrows; rem grows with the text size). When the action row is narrower than that, as on a phone at 200 % text, the month takes a row of its own and the arrows sit beneath it, so the month is not cut. At 100 % text a phone keeps them on one row. */}
-          <LabelledSelect label="Through" className="@max-[12.5rem]:basis-full" labelClassName="max-sm:sr-only" value={shownThrough} onChange={(v) => go({ through: v })}>
+          <LabelledSelect label="Through" className="@max-[12.5rem]:basis-full" labelClassName="max-sm:sr-only" selectClassName={NARROW_SELECT} value={shownThrough} onChange={(v) => go({ through: v })}>
             {throughMonths(data.as_of, shownThrough).map((m) => (
               <option key={m} value={m}>
                 {monthLabel(m)}
@@ -290,14 +290,18 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
 }
 
 /** A native select with its visible label in front, pill-shaped like the other action-row controls (spec v2 6.6). */
-function LabelledSelect({ label, value, onChange, children, className, labelClassName }: { label: string; value: string; onChange: (v: string) => void; children: ReactNode; className?: string; labelClassName?: string }) {
+// In an action row narrower than 12.5rem (a phone at 200 % text) the month select keeps its padding and chevron at their
+// 100 % size, so the whole month name ("November 2026") fits the row at 320 px; its text still follows the text size.
+const NARROW_SELECT = '@max-[12.5rem]:pl-[8px] @max-[12.5rem]:pr-[28px] @max-[12.5rem]:bg-size-[14px] @max-[12.5rem]:bg-position-[right_8px_center]'
+
+function LabelledSelect({ label, value, onChange, children, className, labelClassName, selectClassName }: { label: string; value: string; onChange: (v: string) => void; children: ReactNode; className?: string; labelClassName?: string; selectClassName?: string }) {
   const id = useId()
   return (
     <span className={cn('inline-flex max-w-full min-w-0 items-center gap-2', className)}>
       <label htmlFor={id} className={cn('text-small whitespace-nowrap text-muted-foreground', labelClassName)}>
         {label}
       </label>
-      <Select id={id} className={cn(PILLISH, 'min-w-0')} value={value} onChange={(e) => onChange(e.target.value)}>
+      <Select id={id} className={cn(PILLISH, selectClassName)} value={value} onChange={(e) => onChange(e.target.value)}>
         {children}
       </Select>
     </span>

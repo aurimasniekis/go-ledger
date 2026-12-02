@@ -48,7 +48,7 @@ export function Section({
   action?: ReactNode
   level?: 2 | 3
   flush?: boolean
-  /** Keep the action beside the title from 360 px, letting the title wrap instead (a phone chart's Chart/Table toggle). */
+  /** Keep the action beside the title while the title has 8rem, letting the title wrap instead (a phone chart's Chart/Table toggle). */
   keepAction?: boolean
   className?: string
   bodyClassName?: string
@@ -58,10 +58,12 @@ export function Section({
   const H = level === 2 ? 'h2' : 'h3'
   return (
     <section aria-labelledby={id} className={cn('min-w-0 rounded-card border border-border bg-surface shadow-card', !flush && 'p-4 sm:p-5', className)}>
-      {/* The action wraps under the title when both do not fit (320 px at 200 % text); otherwise it sits on the right. */}
-      <div className={cn('mb-3 flex flex-wrap items-center gap-2', keepAction && 'min-[360px]:flex-nowrap', flush && 'px-4 pt-4 sm:px-5 sm:pt-5')}>
+      {/* The action wraps under the title when both do not fit (320 px at 200 % text); otherwise it sits on the right. With
+          keepAction the title wraps first and the action moves under it only when the title would have less than 8rem
+          (rem grows with the text size, so this also holds at 200 % text). */}
+      <div className={cn('mb-3 flex flex-wrap items-center gap-2', flush && 'px-4 pt-4 sm:px-5 sm:pt-5')}>
         {icon && <IconBox icon={icon} />}
-        <H id={id} className={cn('text-heading font-semibold', keepAction && 'min-w-0')}>
+        <H id={id} className={cn('text-heading font-semibold', keepAction && 'min-w-[min(8rem,100%)] flex-1')}>
           {title}
           {count !== undefined && (
             <>

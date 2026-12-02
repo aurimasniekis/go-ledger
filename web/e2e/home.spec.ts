@@ -463,6 +463,9 @@ const bentoPages: [string, string][] = [
   ['/admin/rules', 'rules'],
 ]
 
+/** The Bento pages and one account's page (Accounts › account). */
+const withAccount = async (page: Page): Promise<[string, string][]> => [...bentoPages, ['/accounts/' + (await accountNamed(page, 'Emergency fund')), 'account']]
+
 async function settled(page: Page, path: string) {
   await page.goto(path)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
@@ -482,10 +485,10 @@ test('Bento type scale: text on every page doubles at 200%, and nothing scrolls 
     try {
       await what()
     } catch (e) {
-      failures.push((e as Error).message.split('\n').slice(0, 3).join(' '))
+      failures.push((e as Error).message.split('\n').filter((l) => l.trim()).slice(0, 12).join(' '))
     }
   }
-  for (const [path, name] of bentoPages) {
+  for (const [path, name] of await withAccount(page)) {
     await page.setViewportSize({ width: 390, height: 844 })
     await settled(page, path)
     await check(() => expectTextScales(page, name))
@@ -506,7 +509,7 @@ test('Bento type scale: captures of every page', async ({ page }) => {
   await signIn(page)
   for (const theme of reflowThemes) {
     await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
-    for (const [path, name] of bentoPages) {
+    for (const [path, name] of await withAccount(page)) {
       await page.setViewportSize({ width: 390, height: 844 })
       await settled(page, path)
       await text200(page)

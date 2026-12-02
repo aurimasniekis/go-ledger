@@ -375,10 +375,13 @@ export function PurposeSummary({ account, settings, canWrite, canAudit, classNam
   const current = account.purpose ?? 'day_to_day'
   const type = bankTypeLong(account.provider_account_type)
   return (
-    <div className={cn('grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-card border border-border bg-surface px-4 py-2 shadow-card', className)} data-testid="purpose-summary">
+    // A size container: narrower than 16rem (a phone at 200 % text), the value takes a line of its own under "Purpose"
+    // and "Change", which keep the first line.
+    <div className={cn('@container', className)}>
+    <div className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-card border border-border bg-surface px-4 py-2 shadow-card @max-[16rem]:grid-cols-[minmax(0,1fr)_auto]" data-testid="purpose-summary">
       <span className="text-small text-muted-foreground">Purpose</span>
       {/* The value may wrap inside its column, so "Change" keeps the line at 320 px. */}
-      <div className="min-w-0">
+      <div className="min-w-0 @max-[16rem]:col-span-full @max-[16rem]:row-start-2">
         {userSet(account) ? (
           <CorrectionChip bankValue={type ?? undefined} className="h-auto max-w-full py-0.5 text-left whitespace-normal">
             {purposeLabel(current)}
@@ -400,6 +403,7 @@ export function PurposeSummary({ account, settings, canWrite, canAudit, classNam
           </SheetContent>
         </Sheet>
       )}
+    </div>
     </div>
   )
 }
