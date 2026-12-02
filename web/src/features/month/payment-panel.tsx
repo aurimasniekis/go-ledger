@@ -3,7 +3,7 @@ import { Money } from '@/components/money'
 import type { QueryKey } from '@tanstack/react-query'
 import { useOptimisticSave } from '@/lib/optimistic-save'
 import { Button } from '@/components/ui/button'
-import { StatusBadge } from '@/components/status-badge'
+import { StatusBadge, paymentLabel } from '@/components/status-badge'
 import { ApiError } from '@/lib/api'
 import { Amount, DateText } from '@/components/formatted'
 import { formatAmount, isIsoDate } from '@/lib/format'
@@ -106,7 +106,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
       <div data-testid="panel-occurrence" className="grid gap-1 rounded-lg border border-border bg-surface px-3 py-2 text-sm">
         <p className="flex flex-wrap items-center justify-between gap-2">
           <span className="min-w-0 font-medium break-words">{item.commitment_name || item.commitment_id}</span>
-          <StatusBadge status={item.payment.status} />
+          <StatusBadge status={item.payment.status} label={paymentLabel(item.payment)} />
         </p>
         <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-muted-foreground">
           <span>

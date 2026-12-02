@@ -2557,7 +2557,7 @@ Fetch the connection's accounts, balances and transactions from the bank now, on
 
 ### `list_bank_accounts`
 
-List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint. Each account has a purpose (day_to_day, savings, emergency_fund, credit_card, loan, investment or other) with purpose_source (user when the person set it; provider, a default from the bank's own provider_account_type code, day_to_day when that is null because the bank gave no usable type; or not_read, the bank's type has not been read yet so the default day_to_day applies until the next successful import) and purpose_version (the version of the person's choice, null without one); the purpose decides whether the account counts in the outlook's balance (only purposes whose counting setting is on; credit_card and loan never).
+List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint. Each account has a purpose (day_to_day, savings, emergency_fund, credit_card, loan, investment or other) with purpose_source (user when the person set it; provider, a default from the bank's own provider_account_type code, day_to_day when that is null because the bank gave no usable type; or not_read, the bank's type has not been read yet so the default day_to_day applies until the next successful import) purpose_version (the version of the person's choice, null without one) and purpose_set_at (when the person made that choice, UTC, null without one); the purpose decides whether the account counts in the outlook's balance (only purposes whose counting setting is on; credit_card and loan never).
 
 - Kind: read
 - Operation: `GET /api/v1/bank-accounts`
@@ -5870,7 +5870,7 @@ Get one bank-data provider application by name: its mode (app or developer: the 
 
 ### `list_rules`
 
-List the expression rules used for payment matching, one page at a time, each with its name, expression, purpose, confirming flag, priority, whether it is enabled or archived and its version. A rule that is not confirming only suggests a match for a person to decide; a confirming rule can confirm a payment without a person, still subject to every matching safeguard. Expressions may hold fragments of bank text, which is why rules are administrator-only.
+List the expression rules used for payment matching, one page at a time, each with its name, expression, purpose, confirming flag, priority, whether it is enabled or archived, its version and last_run: its outcome in the latest matching run that evaluated it (complete, incomplete or failed, with the pairs evaluated and matched, failed evaluations and reason codes), or null when no run has. A rule that is not confirming only suggests a match for a person to decide; a confirming rule can confirm a payment without a person, still subject to every matching safeguard. Expressions may hold fragments of bank text, which is why rules are administrator-only.
 
 - Kind: read
 - Operation: `GET /api/v1/rules`
@@ -6011,7 +6011,7 @@ Dry-run an expression on a sample transaction and occurrence and see whether it 
 
 ### `get_rule`
 
-Get one rule with its version (needed to change, archive or delete it).
+Get one rule with its version (needed to change, archive or delete it) and last_run, its outcome in the latest matching run that evaluated it (null when none has). A matched count is of candidate pairs, not payments: the matching safeguards still decide.
 
 - Kind: read
 - Operation: `GET /api/v1/rules/{id}`

@@ -330,7 +330,9 @@ func truncate(s string) string {
 
 // Compiled is an active rule ready to evaluate.
 type Compiled struct {
-	ID         string
+	ID string
+	// Version is the stored rule's version that was compiled.
+	Version    int64
 	Name       string
 	Confirming bool
 	Priority   int

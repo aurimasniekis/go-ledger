@@ -133,6 +133,27 @@ it('shows an ended commitment that still owes this month with that pill, and "En
     expect(row(t, 'Old gym')).toHaveTextContent('Ended 2026-10-31')
   })
 
+  it('says "Partly paid, overdue" on a partly paid pill whose remainder is overdue, and "Partly paid" otherwise (paymentLabel)', async () => {
+    installApi(
+      routes({
+        'GET /api/v1/occurrences/summary': ok(
+          summary(
+            [
+              item('o-rent-11', { commitment_id: 'c-rent', due_date: '2026-11-02', payment: payment({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue' }) }),
+              item('o-ins-11', { commitment_id: 'c-ins', due_date: '2026-11-05', payment: payment({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'due' }) }),
+            ],
+            { month: '2026-11' },
+          ),
+        ),
+      }),
+    )
+    renderApp('/commitments')
+    const t = await table()
+    await waitFor(() => expect(within(row(t, 'Rent')).getByText('Partly paid, overdue')).toBeInTheDocument())
+    expect(within(row(t, 'Insurance')).getByText('Partly paid')).toBeInTheDocument()
+    expect(within(row(t, 'Insurance')).queryByText(/overdue/)).toBeNull()
+  })
+
   it('waits for the reporting today before counting or splitting: a loading state, never "Ended 0" (C-UI-S8-2)', async () => {
     let release: () => void = () => {}
     const meLoaded = new Promise<void>((r) => (release = r))

@@ -304,30 +304,41 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
     start('/accounts/' + a.id, { ['GET /api/v1/bank-accounts/' + a.id]: ok(a), ['GET /api/v1/bank-accounts/' + a.id + '/balances']: ok({ items: [], next_cursor: null }), ...extra }, grants)
   const setEntry = (id: string, at: string, purpose: string) => ({ id, action: 'bank_account.purpose_set', actor_kind: 'user', at, details: { purpose, previous: 'savings' } })
 
-  it('without audit:read: no History, no /audit request and no set date', async () => {
-    detail(emergency, {}, ALL_GRANTS.filter((g) => g !== 'audit:read'))
+  it('without audit:read: no History and no /audit request, and the set date still comes from the account', async () => {
+    detail({ ...emergency, purpose_set_at: '2026-11-02T12:00:00Z' }, {}, ALL_GRANTS.filter((g) => g !== 'audit:read'))
     await screen.findByTestId('purpose-control', {}, T)
-    await waitFor(() => expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund.'))
-    expect(text(screen.getByTestId('purpose-set-by-you'))).not.toMatch(/ on /)
+    await waitFor(() => expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund on 2026-11-02.'))
     expect(screen.queryByRole('button', { name: 'History' })).toBeNull()
     expect(calls.some((c) => c.path === '/api/v1/audit')).toBe(false)
   })
 
-  it('reads every page of the purpose history and shows the set date as a reporting-zone day', async () => {
+  it('shows purpose_set_at as a reporting-zone day without the audit log, which is read (every page) only when History opens', async () => {
     const user = userEvent.setup()
-    detail(emergency, {
+    detail(
       // UTC+14: 18:20 UTC on 2 November is already 3 November in the reporting zone.
-      'GET /api/v1/me': meIn('Pacific/Kiritimati'),
-      'GET /api/v1/audit': (r) =>
-        r.query.get('cursor') === 'p2'
-          ? ok({ items: [setEntry('au2', '2026-11-02T18:20:00Z', 'emergency_fund')], next_cursor: null })
-          : ok({ items: [setEntry('au1', '2026-10-01T08:00:00Z', 'investment')], next_cursor: 'p2' }),
-    })
+      { ...emergency, purpose_set_at: '2026-11-02T18:20:00Z' },
+      {
+        'GET /api/v1/me': meIn('Pacific/Kiritimati'),
+        'GET /api/v1/audit': (r) =>
+          r.query.get('cursor') === 'p2'
+            ? ok({ items: [setEntry('au2', '2026-11-02T18:20:00Z', 'emergency_fund')], next_cursor: null })
+            : ok({ items: [setEntry('au1', '2026-10-01T08:00:00Z', 'investment')], next_cursor: 'p2' }),
+      },
+    )
     await waitFor(() => expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund on 2026-11-03.'), T)
-    expect(calls.filter((c) => c.path === '/api/v1/audit').map((c) => c.query.get('cursor'))).toEqual([null, 'p2'])
+    expect(calls.some((c) => c.path === '/api/v1/audit')).toBe(false)
     await user.click(screen.getAllByRole('button', { name: 'History' })[0]!)
-    const list = await screen.findByRole('list', { name: /Purpose changes/ })
+    const list = await screen.findByRole('list', { name: /Purpose changes/ }, T)
     expect(within(list).getAllByRole('listitem').map(text)).toEqual([expect.stringMatching(/^Set to Emergency fund/), expect.stringMatching(/^Set to Investment/)])
+    expect(calls.filter((c) => c.path === '/api/v1/audit').map((c) => c.query.get('cursor'))).toEqual([null, 'p2'])
+  })
+
+  it('says no date, rather than a wrong one, when the server gives none (a server from before purpose_set_at)', async () => {
+    detail(emergency)
+    await screen.findByTestId('purpose-control', {}, T)
+    await waitFor(() => expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund.'))
+    expect(text(screen.getByTestId('purpose-set-by-you'))).not.toMatch(/ on /)
+    expect(calls.some((c) => c.path === '/api/v1/audit')).toBe(false)
   })
 
   it('keeps the chosen radio focused while its save is pending, and ignores a second choice meanwhile', async () => {
@@ -356,17 +367,6 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
     await act(async () => release())
     await screen.findByText('Purpose set to Emergency fund', {}, T)
     expect(emergencyRadio).toHaveFocus()
-  })
-
-  it('stops with the history unloaded, not a loop, when the audit log repeats a page cursor', async () => {
-    detail(emergency, {
-      'GET /api/v1/audit': () => ok({ items: [setEntry('au1', '2026-10-01T08:00:00Z', 'investment')], next_cursor: 'p2' }),
-    })
-    await screen.findByTestId('purpose-control', {}, T)
-    await new Promise((r) => setTimeout(r, 200))
-    expect(calls.filter((c) => c.path === '/api/v1/audit').map((c) => c.query.get('cursor'))).toEqual([null, 'p2'])
-    // Without the history the "You set" line says when no date is known, rather than a wrong one.
-    expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund.')
   })
 
   it('shows the history alert when History is opened after the audit log repeated a cursor', async () => {

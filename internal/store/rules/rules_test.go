@@ -304,16 +304,17 @@ func TestActiveOrdersByPriorityAndSkipsInactive(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A stored expression that no longer compiles (written under an older
-	// policy) is skipped and counted, never evaluated.
+	// policy) is skipped and named, never evaluated.
+	old := resource.NewID()
 	if _, err := f.exec("INSERT INTO matching_rules (id, name, name_key, expression, created_at, updated_at) VALUES (?, 'old', 'old', '1.5 > 1', ?, ?)",
-		resource.NewID(), "2026-11-01T09:00:00.000000000Z", "2026-11-01T09:00:00.000000000Z"); err != nil {
+		old, "2026-11-01T09:00:00.000000000Z", "2026-11-01T09:00:00.000000000Z"); err != nil {
 		t.Fatal(err)
 	}
 	out, skipped, err := f.rs.Active(f.ctx)
-	if err != nil || skipped != 1 || len(out) != 2 {
-		t.Fatalf("Active = %d rules, %d skipped, %v", len(out), skipped, err)
+	if err != nil || !slices.Equal(skipped, []rules.Ref{{ID: old, Version: 1}}) || len(out) != 2 {
+		t.Fatalf("Active = %d rules, %v skipped, %v", len(out), skipped, err)
 	}
-	if out[0].ID != first.ID || !out[0].Confirming || out[1].ID != late.ID || out[0].Program == nil {
+	if out[0].ID != first.ID || !out[0].Confirming || out[1].ID != late.ID || out[0].Program == nil || out[0].Version != first.Version {
 		t.Errorf("order %+v", out)
 	}
 }
@@ -331,5 +332,143 @@ func TestSchemaRefusesWhatTheDomainRefuses(t *testing.T) {
 		if _, err := f.exec(q, resource.NewID(), ts, ts); err == nil {
 			t.Errorf("case %d accepted", i)
 		}
+	}
+}
+
+// A rule has no last run until one is recorded; a record replaces the earlier
+// one, keeps the rule's version and audits nothing, survives reopening the
+// database, is ignored for a rule deleted meanwhile and goes with its rule.
+func TestRecordRunsLastRun(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "ledger.db")
+	db, err := store.Open(ctx, path, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{}
+	rs := rulestore.New(db, rec, func() time.Time { return t0 }, nil)
+	a, err := rs.Create(ctx, alice, fields("a", "tx.currency == 'EUR'"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := rs.Create(ctx, alice, fields("b", "tx.currency == 'EUR'"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := rs.Get(ctx, a.ID); got.LastRun != nil {
+		t.Fatalf("never run: %+v", got.LastRun)
+	}
+	audited := len(rec.events)
+
+	at := t0.Add(time.Hour)
+	runs := []rules.RunRecord{
+		{RuleID: a.ID, LastRun: rules.LastRun{At: at, RuleVersion: 1, Outcome: rules.RunIncomplete, Counts: &rules.RunCounts{Evaluated: 7, Matched: 2, Errors: 1},
+			Reasons: []string{"evaluation_errors"}}},
+		{RuleID: b.ID, LastRun: rules.LastRun{At: at, RuleVersion: 1, Outcome: rules.RunFailed, Reasons: []string{rules.ReasonRunFailed}}},
+		{RuleID: resource.NewID(), LastRun: rules.LastRun{At: at, RuleVersion: 1, Outcome: rules.RunComplete, Counts: &rules.RunCounts{}}}, // deleted meanwhile
+	}
+	if err := rs.RecordRuns(ctx, runs); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.events) != audited {
+		t.Errorf("recording a run audited %d events", len(rec.events)-audited)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A restart: a new store on the same file.
+	db, err = store.Open(ctx, path, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	rs = rulestore.New(db, rec, func() time.Time { return t0 }, nil)
+	got, err := rs.Get(ctx, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := rules.LastRun{At: at, RuleVersion: 1, Outcome: rules.RunIncomplete, Counts: &rules.RunCounts{Evaluated: 7, Matched: 2, Errors: 1}, Reasons: []string{"evaluation_errors"}}
+	if lr := got.LastRun; lr == nil || !lr.At.Equal(want.At) || lr.RuleVersion != 1 || lr.Outcome != want.Outcome || *lr.Counts != *want.Counts || !slices.Equal(lr.Reasons, want.Reasons) {
+		t.Fatalf("after reopening: %+v", lr)
+	}
+	if got.Version != a.Version {
+		t.Errorf("recording changed the rule's version: %d, want %d", got.Version, a.Version)
+	}
+	list, err := rs.List(ctx, rules.ListFilter{})
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list %v %v", list, err)
+	}
+	for _, r := range list {
+		if r.ID == b.ID && (r.LastRun == nil || r.LastRun.Outcome != rules.RunFailed || r.LastRun.Counts != nil || !slices.Equal(r.LastRun.Reasons, []string{rules.ReasonRunFailed})) {
+			t.Errorf("failed run in the list: %+v", r.LastRun)
+		}
+	}
+	var n int
+	if err := db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT count(*) FROM matching_rule_runs").Scan(&n)
+	}); err != nil || n != 2 {
+		t.Fatalf("rows %d %v: the record of a deleted rule must be ignored", n, err)
+	}
+
+	// A later run replaces the outcome.
+	later := at.Add(time.Hour)
+	if err := rs.RecordRuns(ctx, []rules.RunRecord{{RuleID: a.ID, LastRun: rules.LastRun{At: later, RuleVersion: 1, Outcome: rules.RunComplete, Counts: &rules.RunCounts{Evaluated: 3}}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := rs.Get(ctx, a.ID); got.LastRun == nil || got.LastRun.Outcome != rules.RunComplete || !got.LastRun.At.Equal(later) || len(got.LastRun.Reasons) != 0 || got.LastRun.Reasons == nil {
+		t.Errorf("replaced: %+v", got.LastRun)
+	}
+
+	// Refused before writing: an unknown outcome, counts on a failure, none
+	// on a success.
+	for i, r := range []rules.LastRun{
+		{At: later, RuleVersion: 1, Outcome: "odd", Counts: &rules.RunCounts{}},
+		{At: later, RuleVersion: 1, Outcome: rules.RunFailed, Counts: &rules.RunCounts{}, Reasons: []string{rules.ReasonRunFailed}},
+		{At: later, RuleVersion: 1, Outcome: rules.RunComplete},
+	} {
+		if err := rs.RecordRuns(ctx, []rules.RunRecord{{RuleID: a.ID, LastRun: r}}); err == nil {
+			t.Errorf("case %d accepted", i)
+		}
+	}
+
+	// Deleting the rule removes its run.
+	if err := rs.Delete(ctx, alice, a.ID, a.Version); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT count(*) FROM matching_rule_runs WHERE rule_id = ?", a.ID).Scan(&n)
+	}); err != nil || n != 0 {
+		t.Errorf("run rows of a deleted rule: %d %v", n, err)
+	}
+}
+
+// The schema holds a run to its shape: counts exactly when not failed,
+// reasons exactly when not complete, matched and errors within evaluated.
+func TestSchemaRefusesMalformedRuns(t *testing.T) {
+	f := open(t)
+	r, err := f.rs.Create(f.ctx, alice, fields("a", "true"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ts = "2026-11-01T09:00:00.000000000Z"
+	ins := "INSERT INTO matching_rule_runs (rule_id, rule_version, ran_at, outcome, evaluated, matched, errors, reasons) VALUES (?, 1, ?, "
+	for i, q := range []string{
+		"'failed', 1, 0, 0, '[\"run_failed\"]')",
+		"'complete', NULL, NULL, NULL, '[]')",
+		"'complete', 1, 0, 0, '[\"x\"]')",
+		"'incomplete', 1, 0, 0, '[]')",
+		"'complete', 1, 2, 0, '[]')",
+		"'complete', 1, 0, 2, '[]')",
+		"'complete', 1, NULL, 0, '[]')",
+		"'done', 1, 0, 0, '[]')",
+		"'complete', 1, 0, 0, '{}')",
+	} {
+		if _, err := f.exec(ins+q, r.ID, ts); err == nil {
+			t.Errorf("case %d accepted", i)
+		}
+	}
+	if _, err := f.exec(ins+"'incomplete', 3, 1, 1, '[\"evaluation_errors\"]')", r.ID, ts); err != nil {
+		t.Errorf("a well-formed run: %v", err)
 	}
 }

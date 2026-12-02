@@ -108,6 +108,19 @@ const noSideways = async (page: Page) => {
   })
   expect(scroll, 'no horizontal scrolling: ' + wide).toBeLessThanOrEqual(client)
 }
+// A status pill keeps its whole label on its line and its icon's width: a label clipped by its column or an icon squeezed
+// to nothing fails here (the phone's amount column is narrow, so the longest pill label, "Partly paid, overdue", needs room).
+const pillFits = async (page: Page, name: string) => {
+  const pill = row(page, name).locator('[data-status="partially_paid"]')
+  await expect(pill).toBeVisible()
+  const { scroll, client, icon } = await pill.evaluate((el) => ({
+    scroll: el.scrollWidth,
+    client: el.clientWidth,
+    icon: el.querySelector('svg')?.getBoundingClientRect().width ?? 0,
+  }))
+  expect(scroll, name + ' pill label is not clipped').toBeLessThanOrEqual(client)
+  expect(icon, name + ' pill icon is visible').toBeGreaterThan(0)
+}
 const open = async (page: Page, theme: 'light' | 'dark' = 'light') => {
   await page.emulateMedia({ colorScheme: theme })
   await page.goto('/month?month=2026-11')
@@ -134,6 +147,8 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(row(page, 'Mobile plan').locator('[data-provenance="manual"]')).toContainText('Recorded by you')
       await expect(row(page, 'Mobile plan')).toHaveClass(/border-dashed/)
       await expect(row(page, 'Rent')).not.toHaveClass(/border-dashed/)
+      // A partly paid row whose remainder is overdue says so in its pill; the colour and icon stay the partly paid ones.
+      await expect(row(page, 'Car loan').locator('[data-status="partially_paid"]')).toContainText('Partly paid, overdue')
       await expect(page.getByTestId('suggestion-waiting')).toHaveAttribute('href', '/matches?occurrence=host')
       await expect(page.getByTestId('suggestion-waiting')).toContainText('HOSTING INVOICE 11/2026')
       // No figure in an amount cell runs under the row's button, even for a part payment of a total over 1 000.
@@ -152,6 +167,12 @@ for (const theme of ['light', 'dark'] as const) {
 
   test.describe('390x844, ' + theme, () => {
     test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+    test('the Car loan pill keeps its label and icon', async ({ page }) => {
+      await stub(page)
+      await open(page, theme)
+      await pillFits(page, 'Car loan')
+    })
+
     test('rows stay within 72 px without a pointer (84 px for a part payment or an override over one), and nothing scrolls sideways', async ({ page }) => {
       await stub(page)
       await open(page, theme)
@@ -175,12 +196,15 @@ for (const theme of ['light', 'dark'] as const) {
 
 test.describe('320 px', () => {
   test.use({ viewport: { width: 320, height: 700 } })
-  test('reflows without sideways scrolling', async ({ page }) => {
-    await stub(page)
-    await open(page)
-    await noSideways(page)
-    if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-320-light-full.png', fullPage: true })
-  })
+  for (const theme of ['light', 'dark'] as const) {
+    test('reflows without sideways scrolling, ' + theme, async ({ page }) => {
+      await stub(page)
+      await open(page, theme)
+      await noSideways(page)
+      await pillFits(page, 'Car loan')
+      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-320-' + theme + '-full.png', fullPage: true })
+    })
+  }
 })
 
 test.describe('actions', () => {

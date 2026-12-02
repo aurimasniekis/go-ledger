@@ -23,16 +23,19 @@ type BankAccountEntryInstitution struct {
 // current its data is (Freshness) and its latest balances. IdentifierHint is
 // only the last four characters of the account number.
 type BankAccountEntry struct {
-	ID                  string                      `json:"id"`
-	Name                string                      `json:"name"`
-	Product             string                      `json:"product"`
-	Currency            string                      `json:"currency"`
-	IdentifierHint      *string                     `json:"identifier_hint"`
-	ProviderAccountType *string                     `json:"provider_account_type"`
-	Purpose             string                      `json:"purpose"`
-	PurposeSource       string                      `json:"purpose_source"`
-	DefaultPurpose      string                      `json:"default_purpose"`
-	PurposeVersion      *int64                      `json:"purpose_version"`
+	ID                  string  `json:"id"`
+	Name                string  `json:"name"`
+	Product             string  `json:"product"`
+	Currency            string  `json:"currency"`
+	IdentifierHint      *string `json:"identifier_hint"`
+	ProviderAccountType *string `json:"provider_account_type"`
+	Purpose             string  `json:"purpose"`
+	PurposeSource       string  `json:"purpose_source"`
+	DefaultPurpose      string  `json:"default_purpose"`
+	PurposeVersion      *int64  `json:"purpose_version"`
+	// PurposeSetAt is when the person made the current purpose choice (UTC,
+	// RFC 3339); nil without one.
+	PurposeSetAt        *string                     `json:"purpose_set_at"`
 	NoLongerReported    bool                        `json:"no_longer_reported"`
 	TransactionsThrough *string                     `json:"transactions_through"`
 	Freshness           BankFreshness               `json:"freshness"`
@@ -261,6 +264,8 @@ type AccountPurposeDetail struct {
 	ProviderAccountType *string `json:"provider_account_type"`
 	// Version is the person's choice's version; nil without one.
 	Version *int64 `json:"version"`
+	// SetAt is when the person made the choice (UTC, RFC 3339); nil without one.
+	SetAt *string `json:"set_at"`
 }
 
 // GetBankAccountPurpose returns an account's purpose.

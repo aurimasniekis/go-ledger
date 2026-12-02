@@ -1,6 +1,15 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { COMMITMENT_STATUSES, DATA_STATES, STATUSES, StatusBadge, type Status } from '@/components/status-badge'
+import { COMMITMENT_STATUSES, DATA_STATES, STATUSES, StatusBadge, paymentLabel, type Status } from '@/components/status-badge'
+
+describe('paymentLabel', () => {
+  it('cues an overdue remainder on a partly paid pill and keeps the default label otherwise', () => {
+    expect(paymentLabel({ status: 'partially_paid', timing: 'overdue' })).toBe('Partly paid, overdue')
+    expect(paymentLabel({ status: 'partially_paid', timing: 'due' })).toBeUndefined()
+    expect(paymentLabel({ status: 'partially_paid', timing: 'upcoming' })).toBeUndefined()
+    expect(paymentLabel({ status: 'overdue', timing: 'overdue' })).toBeUndefined()
+  })
+})
 
 describe('StatusBadge', () => {
   for (const s of Object.keys(STATUSES) as Status[]) {
