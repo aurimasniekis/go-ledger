@@ -64,7 +64,7 @@ func TestCLIRules(t *testing.T) {
 	c.fail(adminToken, 2, "--archived must be true or false", "rules", "list", "--archived", "x")
 
 	// get shows the expression; update with an implicit and a stale version.
-	if rc, out, _ := c.run(adminToken, "rules", "get", plain.ID); rc != 0 || !strings.Contains(out, "netflix") {
+	if rc, out, _ := c.run(adminToken, "rules", "get", plain.ID); rc != 0 || !strings.Contains(out, "netflix") || !strings.Contains(out, "last run:    never") {
 		t.Fatalf("get: %s", out)
 	}
 	var got ruleResp
