@@ -651,10 +651,12 @@ function OrganiseButton({ t, name, canWrite }: { t: BankTransaction; name: strin
 
 /** The matching chip of a row: own transfer, a possible pair, a suggestion (a question), a confirmed payment, or not matched. */
 export function MatchingChip({ t, compact = false, className }: { t: BankTransaction; compact?: boolean; className?: string }) {
+  // A chip that wraps (compact, 200 % text) keeps its padding on both sides: its words wrap inside it, never to its edge.
   if (t.transfer_mark?.mark === 'own_transfer')
     return (
-      <Chip icon={ArrowLeftRight}>
-        Own transfer<span className="sr-only"> (set by you)</span>
+      <Chip icon={ArrowLeftRight} className={cn('min-w-0', compact && 'h-auto min-h-6 py-0.5 whitespace-normal', className)}>
+        <span className={compact ? 'break-words' : 'truncate'}>Own transfer</span>
+        <span className="sr-only"> (set by you)</span>
       </Chip>
     )
   if (t.matches_redacted || t.match_state === null) return compact ? null : <span className="text-label text-muted-foreground">{MATCH_HIDDEN}</span>
@@ -663,8 +665,9 @@ export function MatchingChip({ t, compact = false, className }: { t: BankTransac
   if (t.match_state === 'suggested')
     return (
       <span
+        data-chip
         className={cn(
-          'inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-dashed border-status-upcoming px-2 text-label font-semibold text-status-upcoming',
+          'inline-flex max-w-full min-w-0 items-center gap-1 rounded-chip border border-dashed border-status-upcoming px-2 text-label font-semibold text-status-upcoming',
           compact ? 'min-h-6 py-0.5' : 'h-6',
         )}
       >
@@ -683,7 +686,7 @@ export function MatchingChip({ t, compact = false, className }: { t: BankTransac
     return (
       // On the phone feed the chip wraps only below 17rem of row (a phone at 200 % text); wider, it stays on one line. The
       // list's payee cell passes its own rule (className), so the chip never runs over the amount beside it.
-      <span className={cn('inline-flex items-center rounded-full border border-dashed border-border-control px-2 text-label font-medium text-muted-foreground', compact ? 'min-h-6 py-0.5 whitespace-nowrap @max-[17rem]:max-w-full @max-[17rem]:whitespace-normal' : 'h-6 whitespace-nowrap', className)}>
+      <span data-chip className={cn('inline-flex items-center rounded-chip border border-dashed border-border-control px-2 text-label font-medium text-muted-foreground', compact ? 'min-h-6 py-0.5 whitespace-nowrap @max-[17rem]:max-w-full @max-[17rem]:whitespace-normal' : 'h-6 whitespace-nowrap', className)}>
         Possible own transfer?
       </span>
     )

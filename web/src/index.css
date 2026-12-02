@@ -243,13 +243,17 @@
   --color-warning-bg: var(--warning-bg);
   --color-transparent: transparent;
   --color-current: currentColor;
-  /* Radii: 4 badges, 6 controls, 8 icon tiles, 12 inner tiles and pills, 16 cards. rounded-full is for dots, chips and avatars. */
+  /* Radii: 4 badges, 6 controls, 8 icon tiles, 12 inner tiles and pills, 16 cards. rounded-full is for dots and avatars; chips use rounded-chip. */
   --radius-sm: var(--radius-small);
   --radius-md: var(--radius);
   --radius-lg: var(--radius-large);
   --radius-xl: var(--radius-tile);
   --radius-2xl: var(--radius-panel);
   --radius-card: var(--radius-panel);
+  /* Chips: half a one-line chip's height (h-6, in rem so it follows the text size). On one line a chip is a pill, as
+     rounded-full draws it; when its words wrap (200 % text in a narrow cell) it is a box with rounded corners, so the
+     outline never curves through the words as a fully rounded oval would. */
+  --radius-chip: 0.75rem;
   --shadow-sm: var(--elevation-1);
   --shadow-md: var(--elevation-2);
   --shadow-card: var(--elevation-card);

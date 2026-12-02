@@ -276,7 +276,9 @@ export function SameScaleBars({ bars, label, className }: { bars: { key: string;
   const top = Math.max(0, ...values) || 1
   return (
     // A size container: narrower than 8rem (never at 100 % text; a phone at 200 %) each label sits above its lane, so the
-    // lanes keep the chart's width instead of a sliver beside the labels, and the "zero" track stays inside the card.
+    // lanes keep the chart's width instead of a sliver beside the labels, and the "zero" track stays inside the card. The
+    // track's inline padding stays 8 px at any text size, so "zero" fits a narrow lane at 200 % text; rounded-chip keeps
+    // a wrapped "below zero" a rounded box, not an oval through its words.
     <div role="img" aria-label={label} data-chart="same-scale" className={cn('@container', className)}>
     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 @max-[8rem]:grid-cols-[minmax(0,1fr)]">
       {bars.map((b, i) => {
@@ -289,7 +291,7 @@ export function SameScaleBars({ bars, label, className }: { bars: { key: string;
               {v > 0 ? (
                 <span data-bar={b.key} className={cn('block h-2.5 rounded-r-full', b.fill === 'chart-1' ? 'bg-chart-1' : b.fill === 'chart-2' ? 'bg-chart-2' : 'bg-muted-foreground')} style={{ width: `${(v / top) * 100}%`, minWidth: 2 }} />
               ) : (
-                <span data-empty={b.key} className="ml-1 block rounded-full border border-dashed border-border-control px-2 text-xs leading-4 text-muted-foreground">
+                <span data-empty={b.key} data-chip className="ml-1 block rounded-chip border border-dashed border-border-control px-[min(0.5rem,8px)] text-xs leading-4 text-muted-foreground">
                   {v < 0 ? 'below zero' : 'zero'}
                 </span>
               )}
