@@ -144,25 +144,41 @@ export function leadCurrency(reporting: string | null | undefined, outlook: Outl
   return have[0]
 }
 
-const NOT_YET_DUE = new Set(['upcoming', 'due', 'partially_paid'])
-export const isNotYetDue = (i: MonthItem) => NOT_YET_DUE.has(i.payment.status)
-
-/** "Next due": the first three not-yet-due occurrences of the range, by due date. */
-export function nextDue(range: MonthItem[] | undefined, n = 3): MonthItem[] {
-  return (range ?? []).filter(isNotYetDue).sort((a, b) => a.due_date.localeCompare(b.due_date) || a.commitment_name.localeCompare(b.commitment_name)).slice(0, n)
-}
-
 /**
  * An occurrence the server counts as overdue (overdue_count): status overdue, or partly paid whose remainder is overdue
  * (its pill still says Partly paid). The same rule as the Monthly view's Overdue group.
  */
 export const isOverdueRow = (i: MonthItem) => groupOf(i) === 'overdue'
 
+const NOT_YET_DUE = new Set(['upcoming', 'due', 'partially_paid'])
+/**
+ * Not yet due, by the Monthly view's rule (groupOf), so the same figure the server counts as upcoming_count: a partly paid
+ * occurrence whose remainder is overdue is overdue, not upcoming, whatever its status says.
+ */
+export const isNotYetDue = (i: MonthItem) => NOT_YET_DUE.has(i.payment.status) && !isOverdueRow(i)
+
+/** "Next due": the first three not-yet-due occurrences of the range, by due date. */
+export function nextDue(range: MonthItem[] | undefined, n = 3): MonthItem[] {
+  return (range ?? []).filter(isNotYetDue).sort((a, b) => a.due_date.localeCompare(b.due_date) || a.commitment_name.localeCompare(b.commitment_name)).slice(0, n)
+}
+
 /** The overdue rows Home can show: this month's overdue occurrences, then those carried in from earlier months. */
 export function overdueRows(items: MonthItem[] | undefined, carried: MonthItem[] | undefined): MonthItem[] {
   const own = (items ?? []).filter(isOverdueRow)
   const earlier = (carried ?? []).filter(isOverdueRow)
   return [...earlier, ...own].sort((a, b) => a.due_date.localeCompare(b.due_date))
+}
+
+/**
+ * The "since" of the Overdue figure. It names the day the oldest overdue occurrence fell due only when every overdue
+ * occurrence of that month has a row on Home (then the earliest of those rows is that day). A month with a remainder
+ * line has occurrences with no row, whose days Home does not show, so it names the month. `rows` and `remainders` are
+ * the lead currency's and the month's remainder lines from earlierOverdue.
+ */
+export function overdueSince(month: string | undefined, rows: MonthItem[], remainders: OverdueRemainder[]): string | undefined {
+  if (!month) return undefined
+  if (remainders.some((r) => r.month === month)) return month
+  return rows.filter((r) => r.month === month).map((r) => r.due_date).sort()[0] ?? month
 }
 
 /** "October 2026" from YYYY-MM or YYYY-MM-DD. */

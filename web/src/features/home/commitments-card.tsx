@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button'
 import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthSummary, Money as MoneyT } from '@/features/month/types'
 import type { Outlook } from '@/features/outlook/types'
-import { commitmentFigures, earlierOverdue, isNotYetDue, isOverdueRow, leadCurrency, monthName, monthYear, nextDue, overdueRows, shortDay, type OverdueRemainder } from './home-model'
+import { commitmentFigures, earlierOverdue, isNotYetDue, leadCurrency, monthName, monthYear, nextDue, overdueRows, overdueSince, shortDay, type OverdueRemainder } from './home-model'
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
 const isZero = (a: string) => /^-?0*(\.0*)?$/.test(a)
@@ -108,7 +108,7 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
     )
   }
   const oldestOverdue = oc?.overdue_months[0]
-  const since = oldestOverdue ? (overdue.find((r) => r.month === oldestOverdue.month)?.due_date ?? oldestOverdue.month) : undefined
+  const since = overdueSince(oldestOverdue?.month, overdue.filter((r) => r.amount.currency === cur), earlier)
   // Other currencies: one quiet line each, never added to the lead currency.
   const otherCurrencies = [...new Set([...(o?.currencies.map((c) => c.currency) ?? []), ...s.totals.map((t) => t.currency)])].filter((c) => c !== cur)
   const others = otherCurrencies
@@ -329,20 +329,25 @@ function Row({
   const name = item.commitment_name || 'Commitment'
   const Icon: IconType = tone === 'overdue' ? TriangleAlert : CalendarClock
   const carried = item.month < month
+  const partial = item.payment.status === 'partially_paid'
+  const paid = item.payment.paid_amount
   const sub = [
     carried ? (
-      <span key="d">
-        From {monthName(item.month)}
-        {item.deferral ? (
-          <>
-            {' · planned '}
-            <DateText value={item.deferral.planned_date} />
-          </>
-        ) : null}
-      </span>
+      <span key="d">From {monthName(item.month)}</span>
     ) : (
       <span key="d" className="whitespace-nowrap">Due {shortDay(item.due_date)}</span>
     ),
+    carried && item.deferral ? (
+      <span key="p" className="whitespace-nowrap">
+        planned <DateText value={item.deferral.planned_date} />
+      </span>
+    ) : null,
+    partial ? (
+      <span key="m" data-testid="row-paid">
+        <Money amount={paid.amount} currency={paid.currency} size="inline" /> of{' '}
+        <Money amount={item.amount.amount} currency={item.amount.currency} size="inline" code={false} /> paid
+      </span>
+    ) : null,
     waiting ? <span key="w" className="whitespace-nowrap">suggestion waiting</span> : null,
   ].filter(Boolean)
   const menuId = 'row-menu-' + item.id
@@ -367,9 +372,12 @@ function Row({
         </p>
       </div>
       <div className="ml-auto flex shrink-0 flex-col items-end gap-1">
-        {/* A partly paid overdue row shows the overdue remainder, not the commitment's full amount (the bank and your records make up the rest). */}
-        {item.payment.status === 'partially_paid' && isOverdueRow(item) ? (
-          <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" className="text-small" />
+        {/* A partly paid row shows what is left to pay, labelled "left"; the paid part and the total are in the sub-line. */}
+        {partial ? (
+          <span data-testid="row-remainder" className="flex items-baseline gap-1">
+            <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" className="text-small" />
+            <span className="text-label font-normal text-muted-foreground">left</span>
+          </span>
         ) : (
           <Money amount={item.amount.amount} currency={item.amount.currency} size="row" className="text-small" />
         )}

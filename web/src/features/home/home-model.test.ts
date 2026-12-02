@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { MonthTotals } from '@/features/month/types'
 import type { OutlookCurrency } from '@/features/outlook/types'
 import {
-  attentionChips, balanceCaption, balanceLines, balanceRowLabel, compareLabel, compareParts, incompleteNote, commitmentFigures, earlierOverdue, endOfNextMonth, flowTileProps, longDate, nextDue, overdueRows, purposeRows, savingsParts, shortDay, spanLabel,
+  attentionChips, balanceCaption, balanceLines, balanceRowLabel, compareLabel, compareParts, incompleteNote, commitmentFigures, earlierOverdue, endOfNextMonth, flowTileProps, isNotYetDue, longDate, nextDue, overdueRows, overdueSince, purposeRows, savingsParts, shortDay, spanLabel,
   uncountedLine,
 } from './home-model'
 import { acct, electricity, flowCurrency, gym, homeAttention, homeCashFlow, homeOutlook, hosting, streaming } from './fixtures'
@@ -36,6 +36,23 @@ describe('overdue rows and the server count (C-UI-HOME-OD)', () => {
     // A partly paid occurrence whose remainder is not yet due is not overdue.
     const later = { ...loan, payment: { ...loan.payment, timing: 'due' as const } }
     expect(overdueRows([hosting, later], [])).toEqual([hosting])
+  })
+  it('is never not yet due while its remainder is overdue, so Upcoming and Next due agree with the server upcoming_count', () => {
+    expect(isNotYetDue(loan)).toBe(false)
+    // The same occurrence once its remainder is not yet due (timing due) is still a partly paid occurrence to come.
+    const later = { ...loan, id: 'o-later', due_date: '2026-11-25', payment: { ...loan.payment, timing: 'due' as const } }
+    expect(isNotYetDue(later)).toBe(true)
+    expect(nextDue([loan, later, electricity]).map((i) => i.id)).toEqual(['o-elec', 'o-later'])
+    expect(nextDue([loan, electricity]).map((i) => i.id)).toEqual(['o-elec'])
+  })
+  it('names the day of the since only when every overdue occurrence of that month has a row, otherwise the month (C-UI-HOME-OD)', () => {
+    const oct = { ...hosting, id: 'o-oct', month: '2026-10', due_date: '2026-10-12' }
+    expect(overdueSince('2026-10', [oct], [])).toBe('2026-10-12')
+    // A remainder line for November: some of its overdue occurrences have no row, so the month, not the first row's day.
+    expect(overdueSince('2026-11', [hosting, loan], [{ month: '2026-11', count: 1, more: true, amounts: [] }])).toBe('2026-11')
+    // Only the rows of the month count: a row of another month never gives the day.
+    expect(overdueSince('2026-11', [oct], [])).toBe('2026-11')
+    expect(overdueSince(undefined, [oct], [])).toBeUndefined()
   })
   it('counts the rows shown against the server overdue_months, so no overdue remainder is missing or double-counted', () => {
     const base = homeOutlook()
