@@ -159,7 +159,7 @@ Everything is on the **[documentation website](https://aurimasniekis.github.io/g
 
 ## Status and limitations
 
-Ledger 0.1.1 is the current published release, and 0.1.0 is earlier; 0.1.2 is being prepared. The published releases are on GitHub and as Docker Hub images; the Terraform provider's Registry listing is not done yet. The highest-impact limitations:
+Ledger 0.1.2 is the current published release; 0.1.0 and 0.1.1 are earlier. The published releases are on GitHub and as Docker Hub images; the Terraform provider's Registry listing is not done yet. The highest-impact limitations:
 
 - Matching safeguards aren't proof of payment: rules and models only suggest, duplicate payments aren't detected, and matching is one-to-one only.
 - Enable Banking and the model providers have been tested only with fixtures, never against live services.
