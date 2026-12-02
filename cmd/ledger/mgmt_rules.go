@@ -37,7 +37,31 @@ func init() {
 func ruleText(w io.Writer, r *ledgerclient.MatchingRule) {
 	kv(w, "id", r.ID, "name", r.Name, "purpose", r.Purpose, "confirming", fmt.Sprint(r.Confirming), "priority", fmt.Sprint(r.Priority),
 		"enabled", fmt.Sprint(r.Enabled), "archived", fmt.Sprint(r.Archived), "version", fmt.Sprint(r.Version), "created", r.CreatedAt, "updated", r.UpdatedAt,
-		"expression", r.Expression)
+		"last run", ruleRunText(r.LastRun), "expression", r.Expression)
+}
+
+// ruleRunText describes a rule's last run (ADR-0105) on one line: the
+// outcome, when, the rule version it evaluated, the counts and the reasons.
+func ruleRunText(lr *ledgerclient.MatchingRuleLastRun) string {
+	if lr == nil {
+		return "never"
+	}
+	s := lr.Outcome + " at " + lr.At + " (rule version " + strconv.FormatInt(lr.RuleVersion, 10) + ")"
+	if lr.Evaluated != nil && lr.Matched != nil && lr.Errors != nil {
+		s += fmt.Sprintf(": matched %d of %d evaluated, %d errors", *lr.Matched, *lr.Evaluated, *lr.Errors)
+	}
+	if len(lr.Reasons) > 0 {
+		s += "; " + strings.Join(lr.Reasons, ", ")
+	}
+	return s
+}
+
+// ruleRunOutcome is the last run's outcome for a list column.
+func ruleRunOutcome(lr *ledgerclient.MatchingRuleLastRun) string {
+	if lr == nil {
+		return "never"
+	}
+	return lr.Outcome
 }
 
 // optBool reads a true or false flag value; an empty value is not given.
@@ -112,8 +136,8 @@ func rulesList(m *mgmt, _ context.Context, args []string) int {
 	return runList(m, fs, nil, l, func(ctx context.Context, cl *ledgerclient.Client, o ledgerclient.ListOptions) (ledgerclient.Page[ledgerclient.MatchingRule], error) {
 		f.ListOptions = o
 		return cl.ListRules(ctx, f)
-	}, []string{"ID", "NAME", "PRIORITY", "ENABLED", "CONFIRMING", "ARCHIVED", "VERSION"}, func(r ledgerclient.MatchingRule) []any {
-		return []any{r.ID, r.Name, r.Priority, r.Enabled, r.Confirming, r.Archived, r.Version}
+	}, []string{"ID", "NAME", "PRIORITY", "ENABLED", "CONFIRMING", "ARCHIVED", "VERSION", "LAST RUN"}, func(r ledgerclient.MatchingRule) []any {
+		return []any{r.ID, r.Name, r.Priority, r.Enabled, r.Confirming, r.Archived, r.Version, ruleRunOutcome(r.LastRun)}
 	})
 }
 

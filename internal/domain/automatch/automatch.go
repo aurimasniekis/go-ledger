@@ -369,6 +369,17 @@ type planResult struct {
 	// ruleStop says why evaluation stopped early: [ReasonEvaluationBudget],
 	// [ReasonTimeLimit] or [ReasonCancelled]; empty when it did not.
 	ruleStop string
+	// perRule is what each of the snapshot's rules saw, by rule ID
+	// (ADR-0105).
+	perRule map[string]*ruleTally
+}
+
+// ruleTally is one rule's evaluations in a run.
+type ruleTally struct {
+	evaluated, matched, errors int
+	// notReached is true when the run stopped before evaluating the rule on
+	// a pair it was eligible for.
+	notReached bool
 }
 
 // plan is [Plan] that also counts the candidate pairs, including those
@@ -493,7 +504,10 @@ func planWithDeadline(ctx context.Context, s Snapshot, deadline time.Duration) p
 	isCand := map[pair]bool{}
 	perTx := map[banking.TransactionID]int{}
 	perOcc := map[string]int{}
-	res := planResult{}
+	res := planResult{perRule: map[string]*ruleTally{}}
+	for i := range rs {
+		res.perRule[rs[i].ID] = &ruleTally{}
+	}
 	evals := 0
 	stopped := false
 	// A pair a rule could not judge (an evaluation error, a rule skipped or
@@ -531,20 +545,25 @@ func planWithDeadline(ctx context.Context, s Snapshot, deadline time.Duration) p
 							res.ruleStop = ReasonCancelled
 						}
 					}
+					tally := res.perRule[rs[i].ID]
 					if stopped {
 						incomplete(t, o)
 						notFull[rs[i].ID] = true
+						tally.notReached = true
 						continue
 					}
 					evals++
+					tally.evaluated++
 					ok, err := rs[i].Program.Match(inputOf(t, o))
 					if err != nil {
 						res.ruleErrors++
+						tally.errors++
 						incomplete(t, o)
 						notFull[rs[i].ID] = true
 						continue
 					}
 					if ok {
+						tally.matched++
 						matched = append(matched, &rs[i])
 					}
 				}

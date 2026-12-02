@@ -37,10 +37,23 @@ type Store interface {
 }
 
 // RuleSource supplies the active matching rules of a run (ADR-0072).
-// internal/store/rules implements it.
+// internal/store/rules implements it. skipped names the active rules that no
+// longer compile.
 type RuleSource interface {
-	Active(ctx context.Context) (compiled []rules.Compiled, skipped int, err error)
+	Active(ctx context.Context) (compiled []rules.Compiled, skipped []rules.Ref, err error)
 }
+
+// RuleRunRecorder keeps each rule's outcome of a run (ADR-0105). When the
+// [RuleSource] implements it too (internal/store/rules does), every run that
+// loaded its rules records one outcome per active rule, failed runs included.
+type RuleRunRecorder interface {
+	RecordRuns(ctx context.Context, runs []rules.RunRecord) error
+}
+
+// RecordRulesTimeout bounds recording the rules' outcomes after a run. It
+// runs even when the run's own context has ended, so a cancelled run is
+// still recorded.
+const RecordRulesTimeout = 5 * time.Second
 
 // Recorder records an audit event on its own (a run requested through the
 // API).
@@ -106,13 +119,68 @@ func (e *Engine) Latest() LastRun {
 	return e.last
 }
 
-func (e *Engine) record(res Result, failed bool) {
+func (e *Engine) record(res Result, failed bool, at time.Time) {
 	e.lastMu.Lock()
 	defer e.lastMu.Unlock()
 	if res.RulesIncompleteReasons == nil {
 		res.RulesIncompleteReasons = []string{}
 	}
-	e.last = LastRun{Ran: true, Failed: failed, At: e.o.Now().UTC(), Result: res}
+	e.last = LastRun{Ran: true, Failed: failed, At: at, Result: res}
+}
+
+// ruleRun is what a run knows about its rules, for [Engine.recordRules].
+type ruleRun struct {
+	// loaded is true once the rules were read; nothing is recorded before.
+	loaded   bool
+	compiled []rules.Compiled
+	skipped  []rules.Ref
+	// plan is nil when the run failed before planning.
+	plan *planResult
+}
+
+// recordRules records each active rule's outcome of the run (ADR-0105). A
+// rule that no longer compiles failed with not_compiled. When the run failed,
+// every other rule failed with run_failed and has no counts. Otherwise a rule
+// is complete, or incomplete when it failed on a pair or the run stopped
+// before reaching one (the run's stop reason first, then evaluation_errors,
+// the order of [Result.RulesIncompleteReasons]). A recording error is logged:
+// the run's own work stands.
+func (e *Engine) recordRules(ctx context.Context, rr ruleRun, failed bool, at time.Time) {
+	rec, ok := e.o.Rules.(RuleRunRecorder)
+	if !ok || !rr.loaded {
+		return
+	}
+	out := make([]rules.RunRecord, 0, len(rr.skipped)+len(rr.compiled))
+	for _, s := range rr.skipped {
+		out = append(out, rules.RunRecord{RuleID: s.ID, LastRun: rules.LastRun{At: at, RuleVersion: s.Version, Outcome: rules.RunFailed,
+			Reasons: []string{rules.ReasonNotCompiled}}})
+	}
+	for _, c := range rr.compiled {
+		lr := rules.LastRun{At: at, RuleVersion: c.Version, Outcome: rules.RunFailed, Reasons: []string{rules.ReasonRunFailed}}
+		var t *ruleTally
+		if rr.plan != nil {
+			t = rr.plan.perRule[c.ID]
+		}
+		if !failed && t != nil {
+			lr.Counts = &rules.RunCounts{Evaluated: t.evaluated, Matched: t.matched, Errors: t.errors}
+			lr.Outcome, lr.Reasons = rules.RunComplete, []string{}
+			if t.notReached {
+				lr.Reasons = append(lr.Reasons, rr.plan.ruleStop)
+			}
+			if t.errors > 0 {
+				lr.Reasons = append(lr.Reasons, ReasonEvaluationErrors)
+			}
+			if len(lr.Reasons) > 0 {
+				lr.Outcome = rules.RunIncomplete
+			}
+		}
+		out = append(out, rules.RunRecord{RuleID: c.ID, LastRun: lr})
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), RecordRulesTimeout)
+	defer cancel()
+	if err := rec.RecordRuns(rctx, out); err != nil {
+		e.log.Warn("the matching rules' outcomes of this run were not recorded", "rules", len(out), "error", err.Error())
+	}
 }
 
 // Changed reports whether the run wrote anything.
@@ -194,7 +262,6 @@ const RunTargetType = "payment_matching"
 // database ends the run with what was done so far.
 func (e *Engine) Run(ctx context.Context) (Result, error) {
 	res, groups, err := e.run(ctx)
-	e.record(res, err != nil)
 	// After the lock is released and every write is made: the optional
 	// assist runs in the background.
 	e.startAssist(groups)
@@ -205,11 +272,25 @@ func (e *Engine) run(ctx context.Context) (Result, []assistGroup, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var groups []assistGroup
-	res, err := e.runLocked(ctx, &groups)
+	var rr ruleRun
+	res, err := e.runLocked(ctx, &groups, &rr)
+	// Recorded under the lock, so runs record in the order they ran.
+	at := e.o.Now().UTC()
+	e.recordRules(ctx, rr, err != nil, at)
+	e.record(res, err != nil, at)
 	return res, groups, err
 }
 
-func (e *Engine) runLocked(ctx context.Context, groups *[]assistGroup) (Result, error) {
+func (e *Engine) runLocked(ctx context.Context, groups *[]assistGroup, rr *ruleRun) (Result, error) {
+	// The rules are read first, so a run that fails later still records
+	// every active rule's outcome as failed (ADR-0105).
+	if e.o.Rules != nil {
+		compiled, skipped, err := e.o.Rules.Active(ctx)
+		if err != nil {
+			return Result{}, fmt.Errorf("automatch: rules: %w", err)
+		}
+		rr.loaded, rr.compiled, rr.skipped = true, compiled, skipped
+	}
 	today, err := e.o.Today(ctx)
 	if err != nil {
 		return Result{}, err
@@ -224,14 +305,11 @@ func (e *Engine) runLocked(ctx context.Context, groups *[]assistGroup) (Result, 
 	if err != nil {
 		return Result{}, fmt.Errorf("automatch: snapshot: %w", err)
 	}
-	if e.o.Rules != nil {
-		var skipped int
-		if snap.Rules, skipped, err = e.o.Rules.Active(ctx); err != nil {
-			return Result{}, fmt.Errorf("automatch: rules: %w", err)
-		}
-		snap.RulesIncomplete = skipped > 0
+	if rr.loaded {
+		snap.Rules, snap.RulesIncomplete = rr.compiled, len(rr.skipped) > 0
 	}
 	pr := planFull(ctx, snap)
+	rr.plan = &pr
 	if pr.ruleErrors > 0 || pr.ruleBudget || snap.RulesIncomplete {
 		e.log.Warn("matching rules were not all evaluated; nothing is confirmed for the pairs they could not judge", "rules", len(snap.Rules), "skipped_rules", snap.RulesIncomplete,
 			"evaluation_errors", pr.ruleErrors, "stopped_early", pr.ruleBudget)

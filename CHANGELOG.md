@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **Each matching rule's last run** ([ADR-0105](docs/decisions/0105-matching-rule-last-run.md)): every rule from `GET /api/v1/rules` and `GET /api/v1/rules/{id}` gains `last_run`, its outcome in the latest matching run that evaluated it. That is `complete`, `incomplete` or `failed`, with when it ran, the rule version it evaluated, the candidate pairs it was evaluated on, matched and failed on (null when failed), and reason codes. It is `null` before any run. It is kept in the database (migration 0043), so it survives a restart. The Go client, `ledger rules list` and `get`, and the MCP rule tools follow. The web UI does not show it yet.
+
 ### Fixed
 
 - **Cancelled requests:** a request whose client went away while its database transaction was open was logged and counted as `internal_error` ("store: commit: sql: transaction has already been committed or rolled back"). The transaction was already rolled back in full; the store now says it was cancelled, and the server records such a request as 499 at info level instead of a 500 (ADR-0006 amendment).

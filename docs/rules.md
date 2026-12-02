@@ -67,6 +67,13 @@ Try an expression without saving it: `POST /api/v1/rules/evaluate` with the expr
 - `rules_incomplete_reasons` are in a fixed order: the stop reason (`evaluation_budget`, `time_limit` or `cancelled`),
   then `evaluation_errors`, then `rules_skipped`.
 - Rules run in ascending `priority` (default 100), then by ID.
+- Each rule also keeps its own outcome of the latest run that evaluated it, as `last_run` on the rule (ADR-0105):
+  `complete`, `incomplete` (reasons `evaluation_budget`, `time_limit`, `cancelled`, `evaluation_errors`) or `failed`
+  (`not_compiled`, or `run_failed` when the run ended with an error), with when it ran, the rule version it evaluated and,
+  unless failed, the pairs it was evaluated on, matched and failed on. A match there is a candidate pair, not a payment.
+  Unlike the latest-run state it is kept in the database, so it survives a restart; it is `null` for a rule no run has
+  evaluated yet. A disabled or archived rule keeps its earlier outcome. Recording it changes neither the rule nor its
+  version and is not audited.
 
 ## Managing rules
 
@@ -84,7 +91,8 @@ authenticated session, and are not available through MCP. Everything is audited 
 `archive <id>`, `unarchive <id>`, `delete <id>` and `evaluate` (the dry run on a sample pair, from `--expression`,
 `--expression-file` or a stored rule with `--rule <id>`; the `--tx-*` and `--occ-*` flags give the sample). `--expression-file -` reads standard input, so
 an expression need not appear in a shell history. Changes take `--version N` or use the current version and say so. `--output json` prints the API's JSON. Only
-`get` prints an expression; errors name the line and column, never the expression.
+`get` prints an expression; errors name the line and column, never the expression. `list` has a LAST RUN column (the outcome, or
+`never`) and `get` a `last run` line with the counts and reasons.
 
 ### Screens
 
@@ -92,6 +100,6 @@ Administrators (grant `rules:read`) find **Matching rules** under Organise in th
 disabled, confirming), a form to create or edit one with the expression compile error shown at its line and column, enabling, priority, confirming (which asks first and
 explains the sensitive write), archive, unarchive and delete, and a dry run of the expression as written (saved or not) on a sample pair. A change made elsewhere is
 never merged silently: your edits stay and you choose to load the current version. The screen says that a matching run is bounded and that `rules_incomplete` appears on
-payment matches; the API does not yet report whether the last run reached its limit, so the screen cannot show that.
+payment matches. Each rule's `last_run` (above) is in the API; the screen does not show it yet.
 
 Only the `matching` purpose exists; categorisation rules are not supported yet.

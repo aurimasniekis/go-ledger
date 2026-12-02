@@ -5728,7 +5728,8 @@ paths:
         rule the person marked confirming can also take part in an automatic confirmation, and
         then every safeguard of the matching engine still has to pass. Administrators only:
         expressions may hold bank-text fragments. Archived rules are included unless archived=false.
-        Items come in ID order (creation order).
+        Items come in ID order (creation order). Each rule carries last_run, its outcome in the
+        latest matching run that evaluated it (ADR-0105), or null when none has.
       tags: [rules]
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -5930,6 +5931,9 @@ paths:
       operationId: getRule
       x-ledger-access: rules:read
       summary: Get a matching rule
+      description: |
+        One rule with its version and last_run, its outcome in the latest matching run that
+        evaluated it (ADR-0105), or null when none has.
       tags: [rules]
       responses:
         "200":
@@ -11276,7 +11280,7 @@ components:
         marks a rule whose matches may take part in an automatic confirmation, which still needs every
         safeguard of the matching engine. The expression may hold bank-text fragments, so rules are for
         administrators only and the audit log never holds it.
-      required: [id, name, expression, purpose, confirming, priority, enabled, archived, archived_at, version, created_at, updated_at]
+      required: [id, name, expression, purpose, confirming, priority, enabled, archived, archived_at, version, created_at, updated_at, last_run]
       properties:
         id:
           $ref: "#/components/schemas/ID"
@@ -11309,6 +11313,63 @@ components:
         updated_at:
           type: string
           format: date-time
+        last_run:
+          description: |
+            The rule's outcome in the latest matching run that evaluated it (ADR-0105); null when no
+            run has (a new rule, or one that has never been active while a run happened). It is kept
+            in the database, so it survives a restart. A run never changes the rule or its version.
+          oneOf:
+            - $ref: "#/components/schemas/MatchingRuleLastRun"
+            - type: "null"
+    MatchingRuleRunOutcome:
+      type: string
+      enum: [complete, incomplete, failed]
+      description: |
+        complete: evaluated on every pair it was eligible for. incomplete: not on every pair
+        (matched is then a lower bound, and nothing was confirmed for the pairs it could not
+        judge). failed: not evaluated (the expression no longer compiles) or the run ended with
+        an error; its counts are null.
+    MatchingRuleLastRun:
+      type: object
+      description: |
+        One rule's outcome in a matching run (ADR-0105). Every run that reads its rules records one
+        for each active rule (enabled, not archived), whether the run follows a bank refresh, is
+        requested through the API or runs from the command line. The counts are of candidate pairs (a
+        bank transaction and a commitment occurrence) the rule was asked about; a match is a
+        candidate, never a payment: the engine's safeguards still decide. No amount, bank text or
+        expression is kept.
+      required: [at, rule_version, outcome, evaluated, matched, errors, reasons]
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When the run finished, or failed.
+        rule_version:
+          $ref: "#/components/schemas/Version"
+          description: The version of the rule the run evaluated. Lower than the rule's version when the rule changed since.
+        outcome:
+          $ref: "#/components/schemas/MatchingRuleRunOutcome"
+        evaluated:
+          type: [integer, "null"]
+          minimum: 0
+          description: Pairs the rule was evaluated on, failed evaluations included. Null when failed.
+        matched:
+          type: [integer, "null"]
+          minimum: 0
+          description: Pairs the rule said could be a payment. Null when failed.
+        errors:
+          type: [integer, "null"]
+          minimum: 0
+          description: Evaluations that failed (each counts as no match). Null when failed.
+        reasons:
+          type: array
+          description: |
+            Stable codes, empty exactly when complete. incomplete: evaluation_budget, time_limit or
+            cancelled (the run stopped before evaluating the rule on some pairs; first when present)
+            and evaluation_errors. failed: not_compiled or run_failed.
+          items:
+            type: string
+            enum: [evaluation_budget, time_limit, cancelled, evaluation_errors, not_compiled, run_failed]
     OrganisationActor:
       type: object
       required: [kind, user_id, via]
