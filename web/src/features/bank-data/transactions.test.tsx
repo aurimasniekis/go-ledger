@@ -170,6 +170,20 @@ describe('filters', () => {
     await waitFor(() => expect([...list().at(-1)!.query.keys()]).toEqual([]))
   })
 
+  it('Any dates drops half-typed dates and their Not applied note, as Clear does', async () => {
+    const user = userEvent.setup()
+    start('/transactions?from=2026-11-01', { 'GET /api/v1/transactions': txRoute([tx('t1')]) })
+    await table()
+    await user.click(screen.getByRole('button', { name: /^Dates/ }))
+    const to = await screen.findByRole('textbox', { name: 'To date' }, T)
+    await user.type(to, '2026-11')
+    expect(screen.getByText('Not applied: write the date as YYYY-MM-DD.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Any dates' }))
+    expect(to).toHaveValue('')
+    expect(screen.queryByText('Not applied: write the date as YYYY-MM-DD.')).toBeNull()
+    await waitFor(() => expect(list().at(-1)!.query.get('date[gte]')).toBeNull())
+  })
+
   it('groups the Account filter by purpose and names an account that has not loaded', async () => {
     start('/transactions?account=ACCXACCXACCXACCXACCXACCXAC', { 'GET /api/v1/transactions': txRoute([tx('t1')]) })
     await table()
@@ -403,8 +417,8 @@ it('Undo after Remove mark puts the previous own-transfer mark back (PUT with no
     const undoButton = within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ })
     await waitClickable(undoButton)
     await user.click(undoButton)
-    expect(await screen.findByText('Could not undo', { selector: '[data-toast] *' }, T)).toBeInTheDocument()
-    expect(screen.getByText(/changed elsewhere; showing the latest\. Nothing was undone\./)).toBeInTheDocument()
+    const failed = await screen.findByText('Could not undo', { selector: '[data-toast] *' }, T)
+    expect(within(failed.closest('[data-toast]') as HTMLElement).getByText(/changed elsewhere; showing the latest\. Nothing was undone\./)).toBeInTheDocument()
     // The latest mark was read again and is what the panel shows.
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path.endsWith('/transfer-mark')).length).toBeGreaterThan(markReads))
     await waitFor(() => expect(within(panel).getByTestId('transfer-mark')).toHaveTextContent('Not a transfer (set by you)'))
@@ -529,6 +543,20 @@ describe('phone', () => {
     expect(link).toHaveAttribute('href', '/transactions/t2')
     expect(link).toHaveTextContent('Pending')
     expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
+  })
+
+  it('Clear filters in the Filters sheet drops half-typed dates and their Not applied note', async () => {
+    const user = userEvent.setup()
+    phone()
+    start('/transactions?direction=out', { 'GET /api/v1/transactions': txRoute(three()) })
+    await user.click(await screen.findByRole('button', { name: /^Filters/ }, T))
+    const to = await screen.findByRole('textbox', { name: 'To date' }, T)
+    await user.type(to, '2026-1')
+    expect(await screen.findByText('Not applied: write the date as YYYY-MM-DD.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await waitFor(() => expect(to).toHaveValue(''))
+    expect(screen.queryByText('Not applied: write the date as YYYY-MM-DD.')).toBeNull()
+    await waitFor(() => expect(list().at(-1)!.query.get('direction')).toBeNull())
   })
 
   it('opens /transactions/:id as a page with the panel content, an h1 and the way back', async () => {
