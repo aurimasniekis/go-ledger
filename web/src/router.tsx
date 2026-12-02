@@ -208,6 +208,16 @@ const outlookRoute = createRoute({
   },
 })
 
+// Categories, labels and buckets (S9, ADR-0104): ?kind=label or ?kind=bucket picks the card; categories have no parameter.
+const organisationRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/organisation',
+  validateSearch: (s: Record<string, unknown>): { kind?: 'label' | 'bucket' } => (s.kind === 'label' || s.kind === 'bucket' ? { kind: s.kind } : {}),
+  component: function OrganisationRoute() {
+    return <OrganisationPage kind={organisationRoute.useSearch().kind ?? 'category'} />
+  },
+})
+
 // Merchant records (E3): /merchants lists them, /merchants/<id> is one record.
 const merchantRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -276,7 +286,7 @@ const routeTree = rootRoute.addChildren([
     merchantRoute,
     child('/rates', RatesPage),
     child('/settings/decisions', DecisionSettingsPage),
-    child('/organisation', OrganisationPage),
+    organisationRoute,
     commitmentsRoute,
     commitmentNewRoute,
     commitmentEditRoute,
