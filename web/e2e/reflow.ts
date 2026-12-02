@@ -387,7 +387,9 @@ export async function expectControlsInside(page: Page, label: string) {
 // border or a background, with a corner radius of at least half its height or width): each glyph box of its text lies
 // inside its content box on the inline axis (1 px slack) and inside the curve of every rounded corner (the radii as the
 // browser draws them, scaled down when they do not fit). A fully rounded chip whose words wrap is an oval, and its
-// outline crosses the first and last words: this fails it.
+// outline crosses the first and last words: this fails it. The border check reads CSS borders only (the border-top width
+// and style of each element): an outline, a box-shadow or an SVG stroke is not seen, so a chip drawn with one of those is
+// not checked for its outline. Its words are still checked against the padding box and the corner curves.
 export async function expectChipOutlines(page: Page, label: string) {
   const wrong = await page.evaluate(() => {
     const out: string[] = []
@@ -432,7 +434,7 @@ export async function expectChipOutlines(page: Page, label: string) {
             outside(r.right, bottom, b.right - brx, b.bottom - bry, brx, bry) && r.right > b.right - brx && bottom > b.bottom - bry ||
             outside(r.left, bottom, b.left + blx, b.bottom - bly, blx, bly) && r.left < b.left + blx && bottom > b.bottom - bly
           if (bad) {
-            out.push('"' + (n.textContent ?? '').trim().slice(0, 30) + '" in "' + name + '" (' + Math.round(b.width) + 'x' + Math.round(b.height) + ' px, radius ' + Math.round(tlx) + ' px)')
+            out.push('"' + (n.textContent ?? '').trim().slice(0, 30) + '" in "' + name + '" (' + Math.round(b.width) + 'x' + Math.round(b.height) + ' px, radius ' + Math.round(tlx) + ' px) class ' + String(e.className).slice(0, 160))
             break
           }
         }
@@ -462,8 +464,8 @@ export async function expectOutlookTable(page: Page, label: string) {
   expect(wrong, label + ': the Outlook table').toEqual([])
 }
 
-// No two controls (buttons, and links drawn as buttons in a header) in main are drawn over each other: a button laid over
-// a pill hides its count. Nested controls are left out.
+// No two buttons in main are drawn over each other: a button laid over a pill hides its count. Only `main button` is
+// compared (links drawn as buttons are not in the list); nested controls are left out.
 export async function expectControlsApart(page: Page, label: string) {
   const overlaps = await page.evaluate(() => {
     const els = [...document.querySelectorAll('main button')].filter((e) => {
