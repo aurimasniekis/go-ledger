@@ -221,3 +221,36 @@ test('without organisation:read the list leaves out category and labels and says
   await page.goto('/merchants/m1')
   await expect(page.getByText('Your token or role does not hold connections:read, so the transactions are not listed.')).toBeVisible()
 })
+
+// S9 follow-ups (ADR-0104): a Delete that something blocks leads with the refusal, and the redacted note sits inside the
+// Merchant records card. Both at 1440x900 and 390x844 in both themes; ORGANISE_SHOTS_DIR receives the captures.
+for (const theme of ['light', 'dark'] as const) {
+  for (const vp of [{ width: 1440, height: 900, scale: 1 }, { width: 390, height: 844, scale: 2 }]) {
+    test.describe('follow-ups ' + vp.width + 'x' + vp.height + ', ' + theme, () => {
+      test.use({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale })
+      test('the Delete dialog leads with the refusal; the redacted note is inside the card', async ({ page }) => {
+        await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+        await stub(page)
+        await page.goto('/merchants/m1')
+        await page.getByRole('button', { name: 'Actions for Lidl' }).click()
+        await page.getByRole('menuitem', { name: 'Delete' }).click()
+        const dialog = page.getByRole('alertdialog')
+        await expect(dialog).toContainText('Deleting Lidl will be refused: it is referred to by 4 decisions of yours, 2 category and label assignments and 1 merged merchant. Archive it or merge it instead.')
+        await expect(dialog).not.toContainText('It is refused while')
+        await shot(page, 'followups-delete-' + vp.width + '-' + theme)
+        await page.keyboard.press('Escape')
+        await expect(dialog).toBeHidden()
+
+        const redacted = (m: typeof LIDL | typeof MAXIMA) => ({ ...m, category: null, labels: [], organisation_redacted: true })
+        await page.route('**/api/v1/me', (r) =>
+          r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: FULL_GRANTS.filter((g) => !g.startsWith('organisation:')) }) }))
+        await page.route('**/api/v1/merchants*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [redacted(LIDL), redacted(MAXIMA)], next_cursor: null }) }))
+        await page.goto('/merchants')
+        const card = page.getByRole('region', { name: 'Merchant records' })
+        await expect(card.getByTestId('merchants-organisation-redacted')).toBeVisible()
+        await expectNoSidewaysAt(page)
+        await shot(page, 'followups-redacted-list-' + vp.width + '-' + theme)
+      })
+    })
+  }
+}

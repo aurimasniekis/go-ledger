@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react'
 import { CircleAlert, CircleHelp, OctagonX } from 'lucide-react'
-import { formatInstantUtc } from '@/lib/format'
+import { formatCount, formatInstantUtc } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLatestRun } from './api'
 import type { MatchingRunResult, RulesIncompleteReason } from './types'
 
 const REASON_TEXT: Record<RulesIncompleteReason, string> = {
-  evaluation_budget: 'the run reached its limit of 100,000 rule evaluations',
+  evaluation_budget: `the run reached its limit of ${formatCount(100000)} rule evaluations`,
   time_limit: 'the run spent its 10 seconds on rules',
   cancelled: 'the run was cancelled while rules were being evaluated',
   evaluation_errors: 'a rule failed on some pairs (counted as no match)',

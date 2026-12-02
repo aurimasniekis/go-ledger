@@ -1,5 +1,6 @@
+import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { formatCount } from '@/lib/format'
+import { Count } from '@/components/count'
 import { Receipt } from 'lucide-react'
 import { holds, useMe } from '@/lib/auth'
 import { Section } from '@/components/card'
@@ -12,6 +13,32 @@ import { useMerchantTransactions } from './api'
 import type { ListedMerchantRecord } from './types'
 
 const payee = (t: BankTransaction) => t.counterparty || t.description || (t.bank_text_redacted ? 'Bank text hidden' : 'Bank transaction')
+
+/**
+ * The total under the rows. It comes from the record and the rows from a separate read, so for a moment they can disagree:
+ * a total below the rows is never shown as "All N" or "Its one", and nothing is claimed about the total then.
+ */
+function totalText(total: number, rows: number): ReactNode {
+  if (total > rows) {
+    return (
+      <>
+        The {rows} newest of <Count value={total} /> booked transactions.{' '}
+      </>
+    )
+  }
+  if (total < rows) return null
+  return (
+    <>
+      {total === 1 ? (
+        'Its one booked transaction.'
+      ) : (
+        <>
+          All <Count value={total} /> booked transactions.
+        </>
+      )}{' '}
+    </>
+  )
+}
 
 /**
  * "Recent transactions" on a merchant record (spec v1 4.13, ADR-0105): its newest countable transactions (booked, still
@@ -69,9 +96,7 @@ export function MerchantTransactions({ m }: { m: ListedMerchantRecord }) {
           ))}
         </ul>
         <p className="mt-3 text-label text-muted-foreground" data-testid="merchant-transactions-total">
-          {total > q.data.length
-            ? `The ${q.data.length} newest of ${formatCount(total)} booked transactions.`
-            : `${total === 1 ? 'Its one booked transaction' : `All ${formatCount(total)} booked transactions`}.`}{' '}
+          {totalText(total, q.data.length)}
           Each payment is counted once; pending transactions are not listed until they are booked.
         </p>
       </>

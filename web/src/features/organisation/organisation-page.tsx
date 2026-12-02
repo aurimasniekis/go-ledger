@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { formatCount } from '@/lib/format'
+import { Count } from '@/components/count'
 import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CornerDownRight, FolderTree, Plus, Tag, Tags } from 'lucide-react'
@@ -48,7 +48,7 @@ export function problemText(e: unknown): string {
 type Notice = { text: string; undo?: () => void }
 
 /** A definition's used_by count in words for the phone feed (the table's column says "Used by"). */
-export const usedBy = (n: number) => (n === 0 ? 'Not used' : `Used by ${formatCount(n)}`)
+export const usedBy = (n: number) => (n === 0 ? 'Not used' : <>Used by <Count value={n} /></>)
 
 const TITLE: Record<Kind, string> = { category: 'Categories', label: 'Labels', bucket: 'Buckets' }
 const ICON = { category: FolderTree, label: Tag, bucket: Tags } as const
@@ -389,7 +389,7 @@ function DefinitionSection({
                               </td>
                               {kind === 'category' && <td className="truncate px-3 py-2 text-muted-foreground">{where(d, depth) ?? '—'}</td>}
                               <td className="px-3 py-2 text-right tabular-nums" data-testid="used-by">
-                                {formatCount(d.used_by)}
+                                <Count value={d.used_by} />
                               </td>
                               <td className="px-3 py-2">
                                 <State d={d} pending={pendingFor(d)} />

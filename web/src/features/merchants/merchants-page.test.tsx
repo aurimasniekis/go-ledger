@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { screen, within } from '@testing-library/react'
+import { plainText } from '@/test/plain-text'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -527,6 +528,18 @@ describe('merchant usage, category and labels (ADR-0105)', () => {
     expect(within(table).getByTestId('merchant-transactions')).toHaveTextContent(`1 234`)
   })
 
+  it('leaves the category and labels out when the server says organisation_redacted, though the grants hold organisation:read', async () => {
+    const redacted = { ...USED, category: null, labels: [], organisation_redacted: true }
+    installApi(routes({ 'GET /api/v1/merchants': page([redacted, MAXIMA]) }))
+    renderApp('/merchants')
+    const table = await screen.findByRole('table', { name: /^Merchants/ })
+    const card = screen.getByRole('region', { name: 'Merchant records' })
+    expect(within(card).getByTestId('merchants-organisation-redacted')).toHaveTextContent('Categories and labels are not shown')
+    expect(within(table).queryByRole('columnheader', { name: 'Category' })).toBeNull()
+    expect(within(table).queryByRole('columnheader', { name: 'Labels' })).toBeNull()
+    expect(within(within(table).getByRole('row', { name: /^Iki/ })).getByTestId('merchant-transactions')).toHaveTextContent('1 234')
+  })
+
   it('on a phone puts the category, labels and transactions under the name, and only the transactions when redacted', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
     installApi(routes({ 'GET /api/v1/merchants': page([USED, { ...MAXIMA, organisation_redacted: false, usage: { ...MAXIMA.usage, transactions: 1 } }]) }))
@@ -545,18 +558,35 @@ describe('merchant usage, category and labels (ADR-0105)', () => {
   })
 
   it('words the usage: what blocks a delete, and the transactions that block nothing', () => {
-    expect(usageText(USED.usage)).toBe(`Referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant; 1${G}234 booked transactions resolve to it.`)
-    expect(usageText({ transactions: 1, decisions: 1, assignments: 0, merged_merchants: 0 })).toBe('Referred to by 1 decision of yours; 1 booked transaction resolves to it.')
-    expect(usageText({ transactions: 0, decisions: 0, assignments: 0, merged_merchants: 0 })).toBe('Nothing refers to it; no booked transaction resolves to it.')
+    expect(plainText(usageText(USED.usage))).toBe(`Referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant; 1${G}234 booked transactions resolve to it.`)
+    expect(plainText(usageText({ transactions: 1, decisions: 1, assignments: 0, merged_merchants: 0 }))).toBe('Referred to by 1 decision of yours; 1 booked transaction resolves to it.')
+    expect(plainText(usageText({ transactions: 0, decisions: 0, assignments: 0, merged_merchants: 0 }))).toBe('Nothing refers to it; no booked transaction resolves to it.')
   })
 
   it('shows the usage on the record and in the Delete dialog', async () => {
     const user = userEvent.setup()
     installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(USED) }))
     renderApp('/merchants/' + USED.id)
-    expect(await screen.findByTestId('merchant-usage')).toHaveTextContent(`Referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant; 1 234 booked transactions resolve to it.`)
+    const usage = await screen.findByTestId('merchant-usage')
+    expect(usage).toHaveTextContent(`Referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant; 1 234 booked transactions resolve to it.`)
+    // The count is its own element, so its group separator keeps a visible gap (components/count.tsx).
+    expect(Array.from(usage.querySelectorAll('.tabular-nums'), (e) => e.textContent)).toContain('1' + G + '234')
     await choose(user, 'Delete', 'Iki')
-    expect(await screen.findByRole('alertdialog')).toHaveTextContent(/merge it into another\. Referred to by 2 decisions/)
+    const dialog = await screen.findByRole('alertdialog')
+    // Something blocks the delete: the refusal leads, with what to do instead.
+    expect(dialog.textContent).toMatch(/^.*Deleting Iki will be refused: it is referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant\. Archive it or merge it instead\./)
+    expect(dialog.textContent).not.toContain('It is refused while')
+  })
+
+  it('says nothing blocks the delete, and lists what refers to the merchant, when nothing does', async () => {
+    const user = userEvent.setup()
+    installApi(routes({ ['GET /api/v1/merchants/' + MAXIMA.id]: ok(MAXIMA) }))
+    renderApp('/merchants/' + MAXIMA.id)
+    await choose(user, 'Delete', 'Maxima')
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Deleting cannot be undone. It is refused while a decision, an assignment or a merged merchant still refers to this merchant')
+    expect(dialog).toHaveTextContent('Nothing refers to it; no booked transaction resolves to it.')
+    expect(within(dialog).queryByText(/will be refused/)).toBeNull()
   })
 
   it('lists the newest countable transactions of the merchant, five at most, with the total', async () => {
@@ -576,6 +606,21 @@ describe('merchant usage, category and labels (ADR-0105)', () => {
     expect(q.getAll('merchant_id')).toEqual([USED.id])
     expect(q.get('countable')).toBe('true')
     expect(q.get('limit')).toBe('5')
+  })
+
+  it.each([
+    ['older than the rows listed', 0, null],
+    ['one, while two rows are listed', 1, null],
+    ['as many as the rows listed', 2, 'All 2 booked transactions.'],
+  ])('never claims a total below the rows it lists (record says %s)', async (_, transactions, expected) => {
+    const rows = page([tx('t1', { counterparty: 'IKI VILNIUS', date: '2026-11-20' }), tx('t2', { counterparty: 'IKI KAUNAS', date: '2026-11-18' })])
+    installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok({ ...USED, usage: { ...USED.usage, transactions } }), 'GET /api/v1/transactions': rows }))
+    renderApp('/merchants/' + USED.id)
+    await screen.findByRole('list', { name: 'Recent transactions of Iki' })
+    const total = screen.getByTestId('merchant-transactions-total')
+    if (expected) expect(total).toHaveTextContent(expected)
+    else expect(total.textContent).not.toMatch(/All |Its one|newest of/)
+    expect(total).toHaveTextContent('Each payment is counted once')
   })
 
   it('says so when no booked transaction resolves to the merchant', async () => {
@@ -602,17 +647,27 @@ describe('merchant usage, category and labels (ADR-0105)', () => {
   it('keeps the usage after a write that answers without it, and reloads the record', async () => {
     const user = userEvent.setup()
     let reads = 0
+    // The reload after the write is held until the test releases it: the usage must stay on screen meanwhile, so the
+    // write merges into the cached record rather than replacing it with one that has no usage.
+    let release!: () => void
+    const reloadHeld = new Promise<void>((r) => (release = r))
     installApi(
       routes({
-        ['GET /api/v1/merchants/' + USED.id]: () => (reads++, ok(USED)),
+        ['GET /api/v1/merchants/' + USED.id]: async () => {
+          reads++
+          if (reads > 1) await reloadHeld
+          return ok(USED)
+        },
         ['POST /api/v1/merchants/' + USED.id + '/archive']: ok({ ...USED, usage: undefined, category: undefined, labels: undefined, organisation_redacted: undefined, archived: true, archived_at: '2026-11-22T10:00:00Z', version: 2 }),
       }),
     )
     renderApp('/merchants/' + USED.id)
     await screen.findByTestId('merchant-usage')
     await choose(user, 'Archive', 'Iki')
-    await screen.findByRole('button', { name: 'Undo' })
-    expect(screen.getByTestId('merchant-usage')).toHaveTextContent(`1 234 booked transactions`)
+    // The write is merged into the cached record before the reload starts, and the notice with Undo waits for that reload.
     await vi.waitFor(() => expect(reads).toBeGreaterThan(1))
+    expect(screen.getByTestId('merchant-usage')).toHaveTextContent(`1 234 booked transactions`)
+    release()
+    await screen.findByRole('button', { name: 'Undo' })
   })
 })

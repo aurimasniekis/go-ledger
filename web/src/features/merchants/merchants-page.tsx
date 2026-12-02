@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
-import { formatCount } from '@/lib/format'
+import { Count, CountWord } from '@/components/count'
 import { Link, useLocation } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Store } from 'lucide-react'
@@ -32,9 +32,8 @@ export const foldName = (s: string) => s.normalize('NFC').split(/\s+/).filter(Bo
 const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreground uppercase'
 const stateOf = (m: MerchantRecord) => (m.merged_into ? 'Merged' : m.archived ? 'Archived' : undefined)
 const otherAliases = (m: MerchantRecord) => m.aliases.filter((a) => a.name !== m.display_name)
-const count = (n: number, one: string, many = one + 's') => `${formatCount(n)} ${n === 1 ? one : many}`
 /** The counted transactions in words (ADR-0105: booked, still reported, not superseded, so each payment once). */
-export const transactionsText = (n: number) => (n === 0 ? 'No transactions' : count(n, 'transaction'))
+export const transactionsText = (n: number) => (n === 0 ? 'No transactions' : <CountWord value={n} one="transaction" />)
 const labelsText = (m: ListedMerchantRecord) => (m.labels.length ? m.labels.map((l) => l.name).join(', ') : 'No labels')
 
 /**
@@ -103,11 +102,6 @@ export function MerchantsPage() {
           </p>
         </AboutThis>
         {!canWrite && me.data && <p className="text-small text-muted-foreground">You can read these but not change them: your token or role does not hold merchants:write.</p>}
-        {redacted && (
-          <p className="text-small text-muted-foreground" data-testid="merchants-organisation-redacted">
-            Categories and labels are not shown: your token or role does not hold organisation:read.
-          </p>
-        )}
         {notice && (
           <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm shadow-card">
             <span className="min-w-0 flex-[1_1_12rem]">{notice}</span>
@@ -131,6 +125,11 @@ export function MerchantsPage() {
               </label>
               <UpdatedStamp query={list} label="merchants" className="ml-auto flex min-h-11 items-center max-md:hidden lg:min-h-9" />
             </div>
+            {redacted && (
+              <p className="px-4 pt-3 text-small text-muted-foreground sm:px-5" data-testid="merchants-organisation-redacted">
+                Categories and labels are not shown: your token or role does not hold organisation:read.
+              </p>
+            )}
             <div className="px-4 pt-3 pb-1 sm:px-5">
               <QueryState query={list} label="merchants" stamp="none">
                 {() =>
@@ -249,7 +248,7 @@ function MerchantTable({ items, showArchived, redacted }: { items: ListedMerchan
                 </>
               )}
               <td className="px-3 py-2 text-right tabular-nums" data-testid="merchant-transactions">
-                {formatCount(m.usage.transactions)}
+                <Count value={m.usage.transactions} />
               </td>
               <td className="px-3 py-2 text-right tabular-nums">{m.aliases.length}</td>
               <td className="py-2 pr-5 pl-3 text-muted-foreground">
@@ -277,15 +276,13 @@ function MerchantFeed({ items, redacted }: { items: ListedMerchantRecord[]; reda
               {state && <Badge>{state}</Badge>}
             </p>
             <p className="mt-0.5 flex flex-wrap gap-x-2 text-label text-muted-foreground [overflow-wrap:break-word]" data-testid="merchant-meta">
-              {!redacted && (
-                <>
-                  <span>{m.category?.name ?? 'No category'}</span>
-                  <span aria-hidden>·</span>
-                  <span>{labelsText(m)}</span>
-                  <span aria-hidden>·</span>
-                </>
-              )}
-              <span className="tabular-nums">{transactionsText(m.usage.transactions)}</span>
+              {(redacted ? [transactionsText(m.usage.transactions)] : [m.category?.name ?? 'No category', labelsText(m), transactionsText(m.usage.transactions)]).map((part, i) => (
+                // The dot leads its own item, so a wrapped line never ends with a dot.
+                <span key={i} className="inline-flex min-w-0 max-w-full">
+                  {i > 0 && <span aria-hidden className="mr-1.5">·</span>}
+                  <span className="min-w-0">{part}</span>
+                </span>
+              ))}
             </p>
             <p className="mt-0.5 line-clamp-2 text-label text-muted-foreground [overflow-wrap:anywhere]">
               {others.length === 0 ? 'No other aliases.' : `Also matched as: ${others.map((a) => a.name).join(', ')}`}

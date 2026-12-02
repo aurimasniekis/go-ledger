@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
 import { ListFilter, Plus } from 'lucide-react'
 import { holds, useMe } from '@/lib/auth'
+import { formatCount } from '@/lib/format'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -91,7 +92,7 @@ export function RulesPage() {
             booked transaction, a date within 3 days and exactly one candidate on each side. A description is never proof of a payment, and ambiguous matches stay in the review queue.
           </p>
           <p data-testid="rules-run-state">
-            Rules run in ascending priority, then by identifier. One matching run makes at most 100 000 rule evaluations and spends at most 10 seconds on rules. A pair a rule could not judge (it failed, it no longer compiles, or the
+            Rules run in ascending priority, then by identifier. One matching run makes at most {formatCount(100000)} rule evaluations and spends at most 10 seconds on rules. A pair a rule could not judge (it failed, it no longer compiles, or the
             run stopped first) is only suggested, with the reason <Mono>rules_incomplete</Mono> on the payment matches, and is never confirmed automatically. The state of the last run is shown below.
           </p>
           <p>
