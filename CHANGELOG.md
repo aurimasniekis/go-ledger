@@ -19,6 +19,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Fixed
 
+- **Transactions keep their place:** selecting a transaction on the desktop list no longer scrolls the page to the top. The router's default scroll reset is off for the selection and for closing the DetailPanel, the list's focus moves into the panel without scrolling, and the focus that moves to a new page's heading no longer scrolls a restored position. On a phone, Back from an opened transaction returns to the feed at the same place.
 - **Cancelled requests:** a request whose client went away while its database transaction was open was logged and counted as `internal_error` ("store: commit: sql: transaction has already been committed or rolled back"). The transaction was already rolled back in full; the store now says it was cancelled, and the server records such a request as 499 at info level instead of a 500 (ADR-0006 amendment).
 
 ## [0.1.2] - 2026-12-01
