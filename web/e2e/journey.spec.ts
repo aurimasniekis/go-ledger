@@ -169,8 +169,9 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await expect(again.getByText(/Your choice/)).toBeVisible()
     // The commitment that starts next month has no occurrence here, and can still be organised from its own list.
     await page.goto('/commitments')
-    await page.getByRole('button', { name: 'Organise Domain renewal' }).click()
-    await expect(page.getByRole('group', { name: 'Organisation of Domain renewal' }).getByText('No category yet')).toBeVisible()
+    await page.getByRole('button', { name: 'Actions for Domain renewal' }).click()
+    await page.getByRole('menuitem', { name: 'Organise' }).click()
+    await expect(page.getByRole('dialog', { name: 'Organise Domain renewal' }).getByRole('group', { name: 'Organisation of Domain renewal' }).getByText('No category yet')).toBeVisible()
   })
 
   await test.step('outlook: balance with its date, payments recorded after it, the commitment still due', async () => {
