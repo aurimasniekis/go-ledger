@@ -133,7 +133,7 @@ function datesText(s: TxSearch): string {
 }
 
 /** From and To as YYYY-MM-DD (as every date in Ledger): whole, real dates only; a half-typed date is not applied and says so. */
-function DateFields({ s, set, inline, resetKey }: { s: TxSearch; set: (n: TxSearch) => void; inline?: boolean; resetKey: number }) {
+function DateFields({ s, set, inline, resetKey }: { s: TxSearch; set: (n: TxSearch) => void; inline?: boolean; resetKey: number | string }) {
   const [unusable, setUnusable] = useState<{ from?: boolean; to?: boolean }>({})
   const order = s.from && s.to && s.from > s.to ? 'The start date is after the end date, so nothing can match.' : undefined
   const field = (key: 'from' | 'to', label: string) => (
@@ -202,6 +202,8 @@ function SearchBox({ s, set, className }: { s: TxSearch; set: (n: TxSearch) => v
 
 /** The desktop filter bar (spec v2 6.3): Account, Dates, [Category], Direction, Reporting, [search], Clear. The count sits on the pills' row, so Clear never moves it. */
 function FilterBar({ s, set, accounts, features, clear, clears }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null; clears: number }) {
+  // Any dates drops what is typed in the date fields, as Clear does: a field may already show an empty value, so only a new key shows it again.
+  const [anyDates, setAnyDates] = useState(0)
   return (
     <div role="group" aria-label="Filter transactions" className="mb-4 flex flex-wrap items-center gap-2">
       <Select aria-label="Account" className={PILLISH + ' max-w-56'} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
@@ -218,9 +220,16 @@ function FilterBar({ s, set, accounts, features, clear, clears }: { s: TxSearch;
           <Popover.Content aria-label="Dates" align="start" sideOffset={6} collisionPadding={12} className="z-50 w-[22rem] max-w-[calc(100vw-24px)] space-y-3 rounded-xl border border-border bg-surface-raised p-4 shadow-card">
             <p className="text-small font-semibold">Dates</p>
             <p className="text-label text-muted-foreground">The date that places a transaction: booking date, else value date, else transaction date.</p>
-            <DateFields s={s} set={set} inline resetKey={clears} />
+            <DateFields s={s} set={set} inline resetKey={clears + '.' + anyDates} />
             {(s.from || s.to) && (
-              <Button size="sm" variant="ghost" onClick={() => set({ ...s, from: undefined, to: undefined })}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setAnyDates((c) => c + 1)
+                  set({ ...s, from: undefined, to: undefined })
+                }}
+              >
                 Any dates
               </Button>
             )}
