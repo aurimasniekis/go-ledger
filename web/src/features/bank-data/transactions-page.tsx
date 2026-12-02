@@ -490,7 +490,8 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                       <span className="flex min-w-0 items-center gap-2">
                         {/* Below 40rem of list the matching chip leads the second line (its column is hidden). */}
                         <span className="flex max-w-full min-w-0 shrink-0 empty:hidden @min-[40rem]:hidden">
-                          <MatchingChip t={t} compact />
+                          {/* Below 24rem of list (a 200 % text table beside the panel) the chip wraps inside the payee cell. */}
+                          <MatchingChip t={t} compact className="max-w-full @max-[24rem]:whitespace-normal" />
                         </span>
                         <span className="min-w-0 truncate font-mono text-label text-muted-foreground">
                           {t.bank_text_redacted ? '' : t.counterparty && t.description ? t.description : ''}
@@ -539,20 +540,23 @@ function TxFeed({ items, accounts, search, list, onOpen }: Pick<ListProps, 'item
               {d.items.map((t) => {
                 const account = accounts.get(t.account_id)
                 return (
-                  <li key={t.id} data-transaction-id={t.id}>
+                  // A size container: when the row is narrower than 17rem (a phone at 200 % text), the row is one column
+                  // without the initials, the amount moves under the payee, and the payee and account wrap instead of
+                  // being cut (WCAG 1.4.4, 1.4.10).
+                  <li key={t.id} data-transaction-id={t.id} className="@container">
                     <Link
                       to="/transactions/$id"
                       params={{ id: t.id }}
                       search={search}
                       onClick={onOpen}
-                      className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                      className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[17rem]:grid-cols-[minmax(0,1fr)]"
                     >
-                      <span aria-hidden className="row-span-2 grid size-9 place-items-center self-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
+                      <span aria-hidden className="row-span-2 grid size-9 place-items-center self-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground @max-[17rem]:hidden">
                         {payeeInitials(t)}
                       </span>
                       <span className="min-w-0">
-                        <span className={cn('block truncate text-small font-semibold', t.bank_text_redacted && 'font-medium text-muted-foreground')}>{payee(t)}</span>
-                        <span className="block truncate text-label text-muted-foreground">
+                        <span className={cn('block truncate text-small font-semibold @max-[17rem]:whitespace-normal @max-[17rem]:break-words', t.bank_text_redacted && 'font-medium text-muted-foreground')}>{payee(t)}</span>
+                        <span className="block truncate text-label text-muted-foreground @max-[17rem]:whitespace-normal @max-[17rem]:break-words">
                           {account ? accountTitle(account) : 'Unknown account'}
                           {t.booking_status !== 'booked' && (
                             <>
@@ -563,8 +567,8 @@ function TxFeed({ items, accounts, search, list, onOpen }: Pick<ListProps, 'item
                           {!t.freshness.reported && ' · No longer reported'}
                         </span>
                       </span>
-                      <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="row-span-2 self-center text-small" />
-                      <span className="col-start-2 flex min-w-0 pt-1 empty:hidden">
+                      <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="row-span-2 self-center text-small @max-[17rem]:col-start-1 @max-[17rem]:row-span-1 @max-[17rem]:justify-self-start" />
+                      <span className="col-start-2 flex min-w-0 pt-1 empty:hidden @max-[17rem]:col-start-1">
                         <MatchingChip t={t} compact />
                       </span>
                     </Link>

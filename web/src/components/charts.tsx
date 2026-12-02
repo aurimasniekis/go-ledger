@@ -275,12 +275,15 @@ export function SameScaleBars({ bars, label, className }: { bars: { key: string;
   const values = bars.map((b) => Number(b.amount))
   const top = Math.max(0, ...values) || 1
   return (
-    <div role="img" aria-label={label} data-chart="same-scale" className={cn('grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3', className)}>
+    // A size container: narrower than 8rem (never at 100 % text; a phone at 200 %) each label sits above its lane, so the
+    // lanes keep the chart's width instead of a sliver beside the labels, and the "zero" track stays inside the card.
+    <div role="img" aria-label={label} data-chart="same-scale" className={cn('@container', className)}>
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 @max-[8rem]:grid-cols-[minmax(0,1fr)]">
       {bars.map((b, i) => {
         const v = values[i]!
         return (
           <div key={b.key} aria-hidden className="contents">
-            <span className="py-1 text-xs whitespace-nowrap text-muted-foreground">{b.label}</span>
+            <span className="py-1 text-xs whitespace-nowrap text-muted-foreground @max-[8rem]:pb-0 @max-[8rem]:whitespace-normal">{b.label}</span>
             {/* The lane: the zero line on its left edge, joined from row to row; no background, so no remainder. */}
             <span data-lane={b.key} className="block border-l border-border-control py-1">
               {v > 0 ? (
@@ -294,6 +297,7 @@ export function SameScaleBars({ bars, label, className }: { bars: { key: string;
           </div>
         )
       })}
+    </div>
     </div>
   )
 }

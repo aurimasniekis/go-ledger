@@ -55,7 +55,7 @@ function Description({ data, now }: { data: MonthSummary; now: number }) {
   const bank = data.freshness.bank
   const matched = bankPaidCount(data.items)
   const parts = [
-    <span key="as-of" className="whitespace-nowrap">
+    <span key="as-of">
       Statuses as of <DateText value={data.as_of} />
     </span>,
     <span key="bank" data-testid="month-bank-line">

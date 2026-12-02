@@ -10,8 +10,11 @@ export const CAVEAT = 'Recorded commitments only. Not a forecast, and not money 
  */
 export function Caveat({ short = false, className }: { short?: boolean; className?: string }) {
   return (
-    <p className={cn('flex items-start gap-1.5 text-xs text-muted-foreground', short && 'text-small text-foreground', className)}>
-      <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+    // A size container: narrower than 9rem (never at 100 % text; a phone at 200 %) the icon floats, so the lines under
+    // the first take the whole width and a word such as "commitments" is not broken inside.
+    <p className={cn('@container text-xs text-muted-foreground', short && 'text-small text-foreground', className)}>
+      <span className="flex items-start gap-1.5 @max-[9rem]:block">
+      <Info aria-hidden className="mt-0.5 size-3.5 shrink-0 @max-[9rem]:float-left @max-[9rem]:mr-1.5" />
       {short ? (
         <span className="min-w-0 [overflow-wrap:anywhere]">
           As each bank last reported · <strong className="font-semibold">not money that is safe to spend</strong>
@@ -19,6 +22,7 @@ export function Caveat({ short = false, className }: { short?: boolean; classNam
       ) : (
         <span className="min-w-0 [overflow-wrap:anywhere]">{CAVEAT}</span>
       )}
+      </span>
     </p>
   )
 }

@@ -65,7 +65,7 @@ export function PurposesCard({ query, reporting, className }: { query: UseQueryR
                     <span className="text-small font-semibold">{r.label}</span>
                     {r.counts && (
                       // A classification, not a state: the Balance tile's wallet in the neutral tone, never the green of "Fresh".
-                      <Chip icon={Wallet} className="bg-secondary text-secondary-foreground">
+                      <Chip icon={Wallet} className="h-auto min-h-6 bg-secondary py-0.5 whitespace-normal text-secondary-foreground">
                         Counts in Balance
                       </Chip>
                     )}

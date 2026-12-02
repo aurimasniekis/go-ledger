@@ -5,7 +5,7 @@ import { ChevronRight } from 'lucide-react'
 import { Section, cardLinkClass } from '@/components/card'
 import { FreshnessChip } from '@/components/chips'
 import { DateText, InstantText } from '@/components/formatted'
-import { Money } from '@/components/money'
+import { Money, MoneyFitRow } from '@/components/money'
 import { Mono } from '@/components/mono'
 import { PageHeader } from '@/components/page-header'
 import { RelativeTime, useNow } from '@/components/relative-time'
@@ -62,7 +62,9 @@ function BalanceTiles({ a }: { a: BankAccountEntry }) {
   const layout = tileGrid(a.balances.length)
   return (
     // A lone balance and Bank data side by side from sm (640 px); two or more balances side by side from 380 px. Bank data beside them at xl, or under them.
-    <div className={cn('grid gap-4', layout.grid)} data-testid="account-tiles">
+    // The balance figures share one size (MoneyFitRow).
+    <MoneyFitRow amounts={a.balances.map((b) => b.amount.amount)}>
+    <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-4', layout.grid)} data-testid="account-tiles">
       {a.balances.length === 0 && (
         <StatTile label="Balance" value={<p className="text-small text-muted-foreground">The bank has not reported a balance for this account. Ledger does not guess one.</p>} />
       )}
@@ -104,6 +106,7 @@ function BalanceTiles({ a }: { a: BankAccountEntry }) {
         }
       />
     </div>
+    </MoneyFitRow>
   )
 }
 
@@ -183,7 +186,7 @@ function BankFacts({ a, connection }: { a: BankAccountEntry; connection?: BankCo
               <ConsentDate c={connection} />
             </span>,
           )}
-        {row('First seen', <InstantText value={a.first_seen_at} />)}
+        {row('First seen', <InstantText value={a.first_seen_at} wrap />)}
         {a.no_longer_reported && row('Reported', 'no longer reported by the bank')}
       </dl>
     </Section>
@@ -252,7 +255,7 @@ export function AccountDetailPage({ id }: { id: string }) {
         }
       />
       <PurposeSummary account={a} settings={settings.data} canWrite={canWrite} canAudit={canAudit} className="mb-4 lg:hidden" />
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 space-y-4">
           <BalanceTiles a={a} />
           <BalanceChart id={a.id} />

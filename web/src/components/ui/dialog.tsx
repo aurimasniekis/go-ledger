@@ -8,8 +8,10 @@ import { focusFirstUsable } from '@/lib/focus'
 // controlled flag (the usual case here) would drop focus on BODY, so both contents remember what had focus when
 // they opened and give it back on close, falling back to the main region when that element is gone.
 const overlay = 'fixed inset-0 z-40 bg-foreground/50'
+// The margin to the screen edge and the padding grow with the text size but stay within 10 % and 5 % of the screen
+// width, so on a 320 px phone at 200 % text the words keep the room (they would otherwise wrap a word or two per line).
 const content =
-  'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-surface-raised p-5 shadow-md focus:outline-none'
+  'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100vw-min(2rem,10vw))] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-surface-raised p-[min(1.25rem,5vw)] shadow-md focus:outline-none'
 
 /**
  * Remembers the element focused when the dialog content mounted (it is still the opener at that moment).

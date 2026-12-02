@@ -16,6 +16,7 @@ import { AreaNav, Rail, TabBar } from '@/components/shell/navigation'
 import { AccountMenu, SearchPlaceholder, ThemeToggle } from '@/components/shell/top-bar'
 import { FreshnessPill } from '@/components/shell/freshness-pill'
 import { ShellSlotsContext, type ShellSlots } from '@/components/shell/header-slots'
+import { MoneyScope } from '@/components/money'
 import { documentTitle } from '@/components/shell/nav-model'
 
 /**
@@ -56,7 +57,7 @@ export function AppShell() {
                 Skip to content
               </a>
               {navigable && <Rail />}
-              <div className={navigable ? 'lg:pr-3 lg:pl-[108px]' : undefined}>
+              <div className={navigable ? 'lg:pr-3 lg:pl-[6.75rem]' : undefined}>
                 <div className={navigable ? 'mx-auto max-w-[1320px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-5xl px-4 pt-4 pb-8'}>
                   {signedIn ? <TopBar navigable={navigable} /> : <SignedOutHeader />}
                   <OfflineBanner />
@@ -64,11 +65,16 @@ export function AppShell() {
                   <main id="main" tabIndex={-1} className="focus:outline-none">
                     {navigable && <OfflineUnavailable />}
                     {navigable && !slot && (
-                      <div data-shell-after-title className="mb-4 flex flex-col items-start gap-3 empty:hidden lg:[&:not(:has(>nav))]:hidden">
+                      // At least 12rem wide (or the column): beside the floated avatar on a page without a title above it (a
+                      // transaction at 200 % text), the slot moves under the avatar instead of squeezing the pill.
+                      <div data-shell-after-title className="mb-4 flex min-w-[min(12rem,100%)] flex-col items-start gap-3 empty:hidden lg:[&:not(:has(>nav))]:hidden">
                         <UnderTitle />
                       </div>
                     )}
-                    <Outlet />
+                    {/* The page's money figures keep their order (hero, tile, stat) at any text size: see MoneyScope. */}
+                    <MoneyScope>
+                      <Outlet />
+                    </MoneyScope>
                   </main>
                   {navigable && slot && createPortal(<UnderTitle />, slot)}
                 </div>

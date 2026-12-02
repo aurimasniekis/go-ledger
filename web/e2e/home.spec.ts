@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectCommitmentNamesShown, expectControlsInside, expectNoAmountOverlap, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
 import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
 // Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
@@ -444,4 +444,116 @@ test('the PurposeControl moves an account out of Balance after the server confir
   await expect(page.getByTestId('purpose-set-by-you')).toHaveCount(0)
   await expect(control.getByRole('radio', { name: /^Day-to-day/ })).toBeChecked()
   expect(eurOf(await read()).balance!.amount).toBe(eurOf(before).balance!.amount)
+})
+
+
+// WCAG 1.4.4 on every Bento page, with the demo data: at 200% text, every piece of text in main (the h1, card titles,
+// feed and table rows) measures twice its 100% size; nothing scrolls sideways at 320 and 390 px with 200% text; every
+// fitted figure stays inside its parent at 320, 390 and 1440 px with 200% text; every amount stays inside its card (or
+// inside the visible area of its scroll box, with the first figure of each row in view); no text is drawn over an amount
+// (a chip, a header) at any of those widths; commitment names keep room at 1440 px; the More sheet's rows stay clear.
+// TYPE_SHOTS_DIR, when set, receives each page at 320x844 and 390x844 with 200% text and at 1440x900 at 100%, in both themes.
+const bentoPages: [string, string][] = [
+  ['/', 'home'],
+  ['/month', 'month'],
+  ['/outlook', 'outlook'],
+  ['/accounts', 'accounts'],
+  ['/transactions', 'transactions'],
+  ['/matches', 'review'],
+  ['/commitments', 'commitments'],
+  ['/organisation', 'organisation'],
+  ['/merchants', 'merchants'],
+  ['/admin/rules', 'rules'],
+]
+
+/** The id of the bank transaction with this counterparty (the simulated bank's transactions). */
+async function transactionNamed(page: Page, counterparty: string): Promise<string> {
+  const items = (await (await page.request.get('/api/v1/transactions?limit=200')).json()).items as { id: string; counterparty?: string }[]
+  const t = items.find((i) => i.counterparty === counterparty)
+  if (!t) throw new Error('no transaction from ' + counterparty)
+  return t.id
+}
+
+/** The Bento pages, one account's page (Accounts › account) and one transaction's page (Transactions › transaction). */
+const withAccount = async (page: Page): Promise<[string, string][]> => [
+  ...bentoPages,
+  ['/accounts/' + (await accountNamed(page, 'Emergency fund')), 'account'],
+  ['/transactions/' + (await transactionNamed(page, 'Example Rail')), 'transaction'],
+]
+
+async function settled(page: Page, path: string) {
+  await page.goto(path)
+  // The session check can take a few seconds on a loaded machine.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 15_000 })
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByRole('main').locator('[data-skeleton]')).toHaveCount(0)
+}
+
+const text200 = (page: Page) => page.addStyleTag({ content: 'html { font-size: 200% }' })
+
+test('Bento type scale: text on every page doubles at 200%, and nothing scrolls sideways at 320 and 390 px', async ({ page }) => {
+  test.setTimeout(360_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page)
+  // Every page is checked before the test fails, so one run names every page that breaks.
+  const failures: string[] = []
+  const check = async (what: () => Promise<unknown>) => {
+    try {
+      await what()
+    } catch (e) {
+      failures.push((e as Error).message.split('\n').filter((l) => l.trim()).slice(0, 12).join(' '))
+    }
+  }
+  for (const [path, name] of await withAccount(page)) {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await settled(page, path)
+    await check(() => expectTextScales(page, name))
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      await settled(page, path)
+      await text200(page)
+      await check(() => expectNoSideways(page, name + ' at ' + width + ' px'))
+      await check(() => expectFittedInside(page, name + ' at ' + width + ' px'))
+      await check(() => expectAmountsInside(page, name + ' at ' + width + ' px'))
+      await check(() => expectScrollBoxes(page, name + ' at ' + width + ' px'))
+      await check(() => expectNoAmountOverlap(page, name + ' at ' + width + ' px'))
+      await check(() => expectControlsInside(page, name + ' at ' + width + ' px'))
+      await check(() => expectMoneyOrder(page, name + ' at ' + width + ' px'))
+      if (name === 'home') await check(() => expectMoreSheetClear(page, 'More sheet at ' + width + ' px'))
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await settled(page, path)
+    await text200(page)
+    await check(() => expectFittedInside(page, name + ' at 1440 px'))
+    await check(() => expectAmountsInside(page, name + ' at 1440 px'))
+    await check(() => expectScrollBoxes(page, name + ' at 1440 px'))
+    await check(() => expectNoAmountOverlap(page, name + ' at 1440 px'))
+    await check(() => expectControlsInside(page, name + ' at 1440 px'))
+    await check(() => expectCommitmentNamesShown(page, name + ' at 1440 px'))
+    await check(() => expectMoneyOrder(page, name + ' at 1440 px'))
+  }
+  expect(failures).toEqual([])
+})
+
+test('Bento type scale: captures of every page', async ({ page }) => {
+  const dir = process.env.TYPE_SHOTS_DIR
+  test.skip(!dir, 'TYPE_SHOTS_DIR is not set')
+  test.setTimeout(360_000)
+  await signIn(page)
+  for (const theme of reflowThemes) {
+    await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
+    for (const [path, name] of await withAccount(page)) {
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 844 })
+        await settled(page, path)
+        await text200(page)
+        await page.screenshot({ path: dir + '/' + name + '-' + width + '-200-' + theme + '.png', fullPage: true })
+      }
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await settled(page, path)
+      await page.screenshot({ path: dir + '/' + name + '-1440-100-' + theme + '.png', fullPage: true })
+      await text200(page)
+      await page.screenshot({ path: dir + '/' + name + '-1440-200-' + theme + '.png', fullPage: true })
+    }
+  }
 })

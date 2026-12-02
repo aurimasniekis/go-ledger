@@ -255,27 +255,28 @@
   --shadow-card: var(--elevation-card);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-mono);
-  /* Type scale (spec v2 2.2). Amounts add tabular-nums; see Money. */
-  --text-hero: 44px;
-  --text-hero--line-height: 48px;
-  --text-hero-sm: 40px;
-  --text-hero-sm--line-height: 48px;
-  --text-tile: 30px;
-  --text-tile--line-height: 36px;
-  --text-tile-sm: 22px;
-  --text-tile-sm--line-height: 28px;
-  --text-stat: 20px;
-  --text-stat--line-height: 28px;
-  --text-page: 26px;
-  --text-page--line-height: 32px;
-  --text-page-sm: 22px;
-  --text-page-sm--line-height: 28px;
-  --text-heading: 15px;
-  --text-heading--line-height: 20px;
-  --text-small: 13px;
-  --text-small--line-height: 18px;
-  --text-label: 11px;
-  --text-label--line-height: 16px;
+  /* Type scale (spec v2 2.2), in rem so every size follows the browser's text size (WCAG 1.4.4): 1rem is 16 px at
+     100%, so 0.9375rem is 15 px and 32 px at 200%. Amounts add tabular-nums; see Money. */
+  --text-hero: 2.75rem;
+  --text-hero--line-height: 3rem;
+  --text-hero-sm: 2.5rem;
+  --text-hero-sm--line-height: 3rem;
+  --text-tile: 1.875rem;
+  --text-tile--line-height: 2.25rem;
+  --text-tile-sm: 1.375rem;
+  --text-tile-sm--line-height: 1.75rem;
+  --text-stat: 1.25rem;
+  --text-stat--line-height: 1.75rem;
+  --text-page: 1.625rem;
+  --text-page--line-height: 2rem;
+  --text-page-sm: 1.375rem;
+  --text-page-sm--line-height: 1.75rem;
+  --text-heading: 0.9375rem;
+  --text-heading--line-height: 1.25rem;
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.125rem;
+  --text-label: 0.6875rem;
+  --text-label--line-height: 1rem;
 }
 
 html {

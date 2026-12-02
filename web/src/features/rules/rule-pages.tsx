@@ -310,19 +310,20 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
               </p>
               <fieldset className="space-y-3" disabled={readOnly}>
                 <legend className="mb-2 text-sm font-medium">Behaviour</legend>
-                {/* On/off settings as switches (spec v1 4.14), the same control as Settings › Purposes. */}
-                <div className="flex items-start gap-2 text-sm">
+                {/* On/off settings as switches (spec v1 4.14), the same control as Settings › Purposes. The words move under the
+                    switch when they would have less than 10rem (a phone at 200 % text). */}
+                <div className="flex flex-wrap items-start gap-2 text-sm">
                   <Switch checked={draft.enabled} disabled={readOnly} onChange={(v) => set('enabled', v)} labelledBy={`${switchIds}-enabled`} describedBy={`${switchIds}-enabled-hint`} />
-                  <span className="min-w-0 pt-1 max-lg:pt-2.5">
+                  <span className="min-w-[min(10rem,100%)] flex-1 pt-1 max-lg:pt-2.5">
                     <span id={`${switchIds}-enabled`}>Enabled</span>
                     <span id={`${switchIds}-enabled-hint`} className="block text-xs text-muted-foreground">
                       A disabled rule is kept but not evaluated; the suggestions it made are dropped at the next matching run.
                     </span>
                   </span>
                 </div>
-                <div className="flex items-start gap-2 text-sm">
+                <div className="flex flex-wrap items-start gap-2 text-sm">
                   <Switch checked={draft.confirming} disabled={readOnly} onChange={(v) => set('confirming', v)} labelledBy={`${switchIds}-confirming`} describedBy={`${switchIds}-confirming-hint`} />
-                  <span className="min-w-0 pt-1 max-lg:pt-2.5">
+                  <span className="min-w-[min(10rem,100%)] flex-1 pt-1 max-lg:pt-2.5">
                     <span id={`${switchIds}-confirming`}>Confirming</span>
                     <span id={`${switchIds}-confirming-hint`} className="block text-xs text-muted-foreground">
                       Lets Ledger confirm the matches this rule made, but only through the same checks as any automatic confirmation: same currency, exact amount, booked, within 3 days, one candidate on each side, nothing already assigned.

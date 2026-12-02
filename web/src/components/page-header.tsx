@@ -1,6 +1,9 @@
-import type { ReactNode, Ref } from 'react'
+import type { CSSProperties, ReactNode, Ref } from 'react'
 import { cn } from '@/lib/utils'
 import { AfterTitle } from '@/components/shell/header-slots'
+
+// The width of a title character in em for the fit (Inter semibold, with a margin: "Commitments" is 6.7 em at 11).
+const TITLE_EM_PER_CHARACTER = 0.65
 
 /**
  * The top of every page (B, spec v2 3.1 and 3.2): a large title, one quiet sub-line and an optional actions row under
@@ -28,10 +31,28 @@ export function PageHeader({
   titleRef?: Ref<HTMLHeadingElement>
 }) {
   const H = level === 1 ? 'h1' : 'h2'
+  // Below lg a text title fits its longest word on one line (a phone at 200 % text: "Commitments" is wider than the
+  // column), like a fitted Money figure: the size token, or less when the column (the viewport less the shell's 1rem
+  // gutters) is narrower than the longest word at about TITLE_EM_PER_CHARACTER em a character, but never below the
+  // title's 100 % size (22 px). At 100 % text every title word fits, so nothing changes there; from lg the column is
+  // wide enough. The header is not a size container: that would make it a block formatting context beside the shell's
+  // floated avatar. No break-words either: beside the avatar it would break the word instead of moving the title under it.
+  // A title that is not plain text keeps the token, as before.
+  const longest = typeof title === 'string' ? Math.max(0, ...title.split(/\s+/).map((w) => w.length)) : 0
   return (
     <header className={cn('mb-5 space-y-3', className)}>
       <div className="min-w-0">
-        <H id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="text-page-sm font-semibold tracking-tight focus:outline-none lg:text-page">
+        <H
+          id={titleId}
+          ref={titleRef}
+          tabIndex={titleRef ? -1 : undefined}
+          data-title-fit={longest > 0 ? '' : undefined}
+          className={cn(
+            'text-page-sm font-semibold tracking-tight focus:outline-none lg:text-page',
+            longest > 0 && '[--title-size:max(22px,min(var(--text-page-sm),(100vw_-_2rem)/var(--title-em)))] lg:[--title-size:var(--text-page)]',
+          )}
+          style={longest > 0 ? ({ '--title-em': (longest * TITLE_EM_PER_CHARACTER).toFixed(2), fontSize: 'var(--title-size)' } as CSSProperties) : undefined}
+        >
           {title}
         </H>
         {description && <div className="mt-0.5 text-small text-muted-foreground">{description}</div>}
