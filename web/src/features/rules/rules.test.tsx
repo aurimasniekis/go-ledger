@@ -445,6 +445,15 @@ describe('each rule\'s last run (ADR-0106)', () => {
   ]
   const cell = (row: HTMLElement) => within(row).getByTestId('rule-last-run')
 
+  it('groups the evaluation budget in the About text as a count', async () => {
+    installApi(routes({ 'GET /api/v1/rules': page(RULES) }, ['rules:read']))
+    renderApp('/admin/rules')
+    const state = await screen.findByTestId('rules-run-state')
+    expect(state).toHaveTextContent('at most 100 000 rule evaluations')
+    // The group separator is an element of its own (components/count.tsx), so it keeps its visible gap in prose.
+    expect(Array.from(state.querySelectorAll('span'), (s) => s.textContent)).toContain('\u202f')
+  })
+
   it('words the counts, a lower bound when incomplete, none when failed', () => {
     expect(plainText(runCounts(run())!)).toBe('Matched 3 of 120 pairs the rule was asked about')
     expect(plainText(runCounts(run({ evaluated: 1, matched: 0, errors: 1 }))!)).toBe('Matched 0 of 1 pair the rule was asked about, 1 error')
@@ -465,6 +474,8 @@ describe('each rule\'s last run (ADR-0106)', () => {
       `Incomplete· 2026-11-21 09:30 UTCMatched at least 7 of 120 pairs the rule was asked about, 2 errors. Because the run reached its limit of 100 000 rule evaluations first; it failed on some pairs (each counted as no match).`,
     )
     expect(cell(rows[3]!)).toHaveTextContent('Failed· 2026-11-21 09:30 UTCBecause its expression no longer compiles, so it was not evaluated.')
+    // The budget's group separator is its own element, so it keeps a visible gap (components/count.tsx).
+    expect(Array.from(cell(rows[2]!).querySelectorAll('span'), (s) => s.textContent)).toContain('\u202f')
     expect(cell(rows[3]!)).not.toHaveTextContent(/Matched/)
     expect(cell(rows[4]!)).toHaveTextContent('Before your last change: it ran version 2.')
     expect(cell(rows[1]!)).not.toHaveTextContent(/Before your last change/)

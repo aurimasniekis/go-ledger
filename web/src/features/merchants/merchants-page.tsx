@@ -275,7 +275,7 @@ function MerchantFeed({ items, redacted }: { items: ListedMerchantRecord[]; reda
               <NameLink m={m} />
               {state && <Badge>{state}</Badge>}
             </p>
-            <p className="mt-0.5 flex flex-wrap gap-x-2 text-label text-muted-foreground [overflow-wrap:break-word]" data-testid="merchant-meta">
+            <p className="mt-0.5 flex flex-wrap gap-x-1.5 text-label text-muted-foreground [overflow-wrap:break-word]" data-testid="merchant-meta">
               {(redacted ? [transactionsText(m.usage.transactions)] : [m.category?.name ?? 'No category', labelsText(m), transactionsText(m.usage.transactions)]).map((part, i) => (
                 // The dot leads its own item, so a wrapped line never ends with a dot.
                 <span key={i} className="inline-flex min-w-0 max-w-full">

@@ -190,6 +190,30 @@ const s9shot = async (page: Page, name: string, fullPage = false) => {
   if (dir) await page.screenshot({ path: dir + '/' + name + '.png', fullPage })
 }
 
+// The evaluation budget (ADR-0106): the run notice and the last-run reason name it as a count (components/count.tsx).
+for (const theme of ['light', 'dark'] as const) {
+  for (const vp of [{ width: 1440, height: 900, scale: 1 }, { width: 390, height: 844, scale: 2 }]) {
+    test.describe('evaluation budget ' + vp.width + 'x' + vp.height + ', ' + theme, () => {
+      test.use({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale })
+      test('the budget reads as a count in the notice and the last-run line', async ({ page }) => {
+        await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+        const rules = await stub(page)
+        rules.find((r) => r.name === 'Energy')!.last_run = ran({ outcome: 'incomplete', evaluated: 2400, matched: 7, errors: 2, reasons: ['evaluation_budget', 'evaluation_errors'] })
+        await page.route('**/api/v1/payment-matching/runs/latest', (r) =>
+          r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ran: true, at: now, run: { candidates: 4, confirmed: 1, suggested: 2, dropped: 0, skipped: 0, rules_incomplete: true, rules_incomplete_reasons: ['evaluation_budget'] } }) }))
+        await page.goto('/admin/rules')
+        const notice = page.getByTestId('rules-incomplete')
+        await expect(notice).toContainText('the run reached its limit of')
+        await expect(notice).toContainText('rule evaluations')
+        // The separator of the count is an element of its own (U+202F is the narrow no-break space).
+        await expect(notice.locator('span').filter({ hasText: /^\u202f$/ })).toHaveCount(1)
+        await expect(page.getByTestId('rules-table').or(page.getByTestId('rules-feed'))).toContainText('Because the run reached its limit of')
+        await s9shot(page, 'rules-budget-' + vp.width + '-' + theme)
+      })
+    })
+  }
+}
+
 // The list, a new rule and a rule's page (with the sample pair open) at 1440x900 and 390x844 in both themes: axe clean.
 for (const theme of ['light', 'dark'] as const) {
   for (const vp of [{ width: 1440, height: 900, scale: 1 }, { width: 390, height: 844, scale: 2 }]) {
