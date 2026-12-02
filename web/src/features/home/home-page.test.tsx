@@ -146,7 +146,7 @@ describe('Home', () => {
     const strip = await screen.findByRole('region', { name: /Needs attention/ })
     await waitFor(() => expect(within(strip).getAllByRole('link').length).toBeGreaterThan(3))
     const names = within(strip).getAllByRole('link').map((l) => l.textContent ?? '')
-    expect(names[0]).toMatch(/1 confirmed match lost its bank transaction/)
+    expect(names[0]).toMatch(/1 payment match lost its bank transaction/)
     expect(names.findIndex((n) => /lost its bank transaction/.test(n))).toBeLessThan(names.findIndex((n) => /payment matches to review/.test(n)))
     expect(strip.querySelector('[data-kind=needs-review]')).toBeTruthy()
     expect(names.some((n) => /North Bank: fetched/.test(n))).toBe(true)
