@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Fixed
+
+- **Cancelled requests:** a request whose client went away while its database transaction was open was logged and counted as `internal_error` ("store: commit: sql: transaction has already been committed or rolled back"). The transaction was already rolled back in full; the store now says it was cancelled, and the server records such a request as 499 at info level instead of a 500 (ADR-0006 amendment).
+
 ## [0.1.2] - 2026-12-01
 
 The web UI's second redesign release: the Monthly view, the Accounts screens (accounts by purpose, the Banks card, account detail and Settings › Purposes) and Transactions move to the new design, after Home in 0.1.1. The API gains what the Transactions list and the Monthly view need; nothing existing is removed. The other screens, the Connections page included, keep their earlier layout until their redesign. Details and what is not redesigned yet are in [the release notes](docs/release-notes/v0.1.2.md).

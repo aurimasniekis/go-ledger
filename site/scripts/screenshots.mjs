@@ -91,7 +91,8 @@ const screens = [
   { name: 'month-past', path: '/month?month=' + d.prevMonth, ready: (p) => p.getByRole('main').getByText('Rent').first(), frame: monthFrame },
   { name: 'outlook', path: '/outlook?through=' + d.nextMonth, ready: (p) => p.getByRole('main').getByTestId(/^account-/).first() },
   { name: 'matches', path: '/matches', ready: (p) => p.getByRole('article').filter({ hasText: 'Server hosting' }).first() },
-  { name: 'commitments', path: '/commitments', ready: (p) => p.getByRole('main').getByText('Rent').first() },
+  // All: the seed's current-month commitments (Rent, hosting, insurance) end on the 28th of the previous month, so Active would hide them.
+  { name: 'commitments', path: '/commitments?show=all', ready: (p) => p.getByRole('main').getByRole('link', { name: 'Rent', exact: true }) },
   { name: 'commitment-new', path: '/commitments/new', ready: (p) => p.getByLabel('Name', { exact: true }) },
   { name: 'accounts', path: '/accounts', ready: (p) => p.getByRole('main').getByTestId('account-row').first() },
   // open: the transactions crop selects the newest row, so the DetailPanel beside the list is in the picture (ADR-0098).

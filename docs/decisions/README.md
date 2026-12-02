@@ -103,5 +103,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0099: Transactions list: transfer marks, category, search, counts and amount order](0099-transactions-list-transfers-search-counts.md)
 - [ADR-0100: Outlook on the Bento shell](0100-outlook-bento.md)
 - [ADR-0101: Review on the Bento shell: payment matches, suggestions and alerts](0101-review-matches-suggestions-alerts.md)
+- [ADR-0102: Commitments list and form on the Bento shell](0102-commitments-list-and-form.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

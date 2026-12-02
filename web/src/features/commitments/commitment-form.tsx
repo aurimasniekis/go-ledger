@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
@@ -7,8 +7,9 @@ import { FormError } from '@/components/form-error'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError, NetworkError } from '@/lib/api'
 import { MONTH_NAMES } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
-import { type FormValues, formFieldOf, validate } from './form-model'
+import { type FormValues, formFieldOf, scheduleSentence, validate } from './form-model'
 import { KINDS, PRIORITIES } from './types'
 
 const MONTHS = MONTH_NAMES
@@ -46,6 +47,10 @@ export interface CommitmentFormProps {
   /** After a version conflict: drops the entries and loads what the server holds now. */
   onReload?: () => void
   onCancel: () => void
+  /** What the page shows under the form's cards (desktop) or after the Preview (phone): Stop this commitment. */
+  after?: ReactNode
+  /** Notices the page shows above the cards, in the form column (Saved, read-only, could not refresh). */
+  before?: ReactNode
 }
 
 export function CommitmentForm(p: CommitmentFormProps) {
@@ -153,186 +158,223 @@ export function CommitmentForm(p: CommitmentFormProps) {
     </form.Field>
   )
 
-  const legend = 'text-sm font-semibold'
-  const box = 'space-y-3 rounded-md border border-border bg-surface p-3 sm:p-4'
+  const card = 'min-w-0 rounded-card border border-border bg-surface p-4 shadow-card sm:p-5'
+  const legend = 'mb-3 text-heading font-semibold'
+  const pair = 'grid gap-3 sm:grid-cols-2'
+  const formId = useId()
 
   return (
-    <form
-      ref={formEl}
-      noValidate
-      aria-label={p.mode === 'create' ? 'New commitment' : 'Edit commitment'}
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        const count = Object.keys(validate(form.state.values)).length
-        const warning = p.consequenceWarning?.(form.state.values) ?? null
-        setConfirmMissing(false)
-        if (count === 0 && warning && confirmedFor !== warning) {
-          // Nothing is sent until the warning is confirmed.
-          setInvalid(0)
-          setConfirmMissing(true)
-          setAttempt((a) => a + 1)
-          return
-        }
-        void form.handleSubmit().then(() => {
-          setInvalid(count)
-          if (count > 0) setAttempt((a) => a + 1)
-        })
-      }}
-    >
-      {p.onDirtyChange && (
-        <form.Subscribe selector={(s) => !s.isDefaultValue}>{(dirty) => <DirtyReporter dirty={dirty} onChange={p.onDirtyChange!} />}</form.Subscribe>
-      )}
-      {invalid > 0 && (
-        <div role="alert" className="rounded-md border border-status-error bg-status-error-bg p-3 text-sm font-medium text-status-error">
-          {invalid === 1 ? '1 field needs attention' : `${invalid} fields need attention`}. Nothing was sent; the first one is focused.
-        </div>
-      )}
-      {formError && <StatusBadge status="save_failed" />}
-      <FormError message={formError} />
-      {conflict && p.onReload && (
-        <Button type="button" variant="outline" onClick={p.onReload}>
-          Load the latest version
-        </Button>
-      )}
+    // Phone: the two cards, the Preview with the buttons, then whatever the page adds (Stop this commitment).
+    // Desktop: the cards on the left, the Preview sticky on the right with the buttons, the page's extra under the cards.
+    // The form column stops at 45rem (about 720 px), so single fields read as a form rather than a stretched sheet at 1440.
+    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,45rem)_320px] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,45rem)_340px]">
+      {p.before && <div className="min-w-0 space-y-3 lg:col-start-1">{p.before}</div>}
+      <form
+        id={formId}
+        ref={formEl}
+        noValidate
+        aria-label={p.mode === 'create' ? 'New commitment' : 'Edit commitment'}
+        className="min-w-0 space-y-4 lg:col-start-1"
+        onSubmit={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          const count = Object.keys(validate(form.state.values)).length
+          const warning = p.consequenceWarning?.(form.state.values) ?? null
+          setConfirmMissing(false)
+          if (count === 0 && warning && confirmedFor !== warning) {
+            // Nothing is sent until the warning is confirmed.
+            setInvalid(0)
+            setConfirmMissing(true)
+            setAttempt((a) => a + 1)
+            return
+          }
+          void form.handleSubmit().then(() => {
+            setInvalid(count)
+            if (count > 0) setAttempt((a) => a + 1)
+          })
+        }}
+      >
+        {p.onDirtyChange && (
+          <form.Subscribe selector={(s) => !s.isDefaultValue}>{(dirty) => <DirtyReporter dirty={dirty} onChange={p.onDirtyChange!} />}</form.Subscribe>
+        )}
+        {invalid > 0 && (
+          <div role="alert" className="rounded-xl border border-status-error bg-status-error-bg p-3 text-small font-medium text-status-error">
+            {invalid === 1 ? '1 field needs attention' : `${invalid} fields need attention`}. Nothing was sent; the first one is focused.
+          </div>
+        )}
+        {formError && <StatusBadge status="save_failed" />}
+        <FormError message={formError} />
+        {conflict && p.onReload && (
+          <Button type="button" variant="outline" onClick={p.onReload}>
+            Load the latest version
+          </Button>
+        )}
 
-      <fieldset className={box}>
-        <legend className={legend}>What it is</legend>
-        {text('name', 'Name', { max: 100, autoFocus: p.mode === 'create' && !ro })}
-        {select('kind', 'Kind', KINDS)}
-        {select('priority', 'Priority', [{ value: '', label: 'Not prioritised yet' }, ...PRIORITIES.map((x) => ({ value: x, label: x.charAt(0).toUpperCase() + x.slice(1) }))])}
-      </fieldset>
-
-      <fieldset className={box}>
-        <legend className={legend}>Amount</legend>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {text('amount', 'Amount per due date', { mode: 'decimal', hint: 'A plain decimal such as 12.50. It is kept exactly as you type it.' })}
-          {text('currency', 'Currency', { max: 3, hint: 'Three capital letters, for example EUR. Amounts are never converted.', placeholder: 'EUR' })}
-        </div>
-        {text('tolerance', 'Match tolerance (optional)', {
-          mode: 'decimal',
-          hint: 'How far short of the amount a bank payment may fall and still be confirmed automatically. Same currency. Empty means only the exact amount is confirmed automatically.',
-        })}
-      </fieldset>
-
-      <fieldset className={box}>
-        <legend className={legend}>When it falls due</legend>
-        {select('frequency', 'Repeats', [{ value: 'monthly', label: 'Every so many months, on a day of the month' }, { value: 'annual', label: 'Once a year, on a date' }])}
-        <form.Subscribe selector={(s) => s.values.frequency}>
-          {(freq) => (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {freq === 'monthly' ? text('interval', 'Every how many months', { mode: 'numeric', hint: '1 is every month. Months are counted from the start date’s month.' }) : select('month', 'Month', MONTHS.map((m, i) => ({ value: String(i + 1), label: m })))}
-              {text('day', 'Day of the month', { mode: 'numeric', hint: 'A day past the end of a shorter month falls on its last day; 29 February falls on 28 February in other years.' })}
+        <div className={card}>
+          <fieldset className="min-w-0 space-y-3">
+            <legend className={legend}>What it is</legend>
+            {text('name', 'Name', { max: 100, autoFocus: p.mode === 'create' && !ro })}
+            <div className={pair}>
+              {select('kind', 'Kind', KINDS)}
+              {select('priority', 'Priority', [{ value: '', label: 'Not prioritised yet' }, ...PRIORITIES.map((x) => ({ value: x, label: x.charAt(0).toUpperCase() + x.slice(1) }))])}
             </div>
-          )}
-        </form.Subscribe>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {text('startDate', 'Start date', { hint: 'YYYY-MM-DD. A due date before it is not an occurrence.', placeholder: 'YYYY-MM-DD' })}
-          {text('endDate', 'End date (optional)', { hint: 'YYYY-MM-DD, the last day it applies, inclusive. Empty runs on.', placeholder: 'YYYY-MM-DD' })}
+            <div className={pair}>
+              {text('amount', 'Amount per due date', { mode: 'decimal', hint: 'A plain decimal such as 12.50. It is kept exactly as you type it.' })}
+              {text('currency', 'Currency', { max: 3, hint: 'Three capital letters, for example EUR. Amounts are never converted.', placeholder: 'EUR' })}
+            </div>
+            {text('tolerance', 'Match tolerance (optional)', {
+              mode: 'decimal',
+              hint: 'How far short of the amount a bank payment may fall and still be confirmed automatically. Same currency. Empty means only the exact amount is confirmed automatically.',
+            })}
+            <form.Field name="notes">
+              {(f) => (
+                <Field label="Notes (optional)" name="notes" hint="Up to 2000 characters." error={err('notes', f.state.meta)}>
+                  {(c) => (
+                    <textarea
+                      {...c}
+                      rows={3}
+                      disabled={ro}
+                      value={f.state.value}
+                      className="w-full rounded-xl border border-border-control bg-surface px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 aria-[invalid=true]:border-status-error"
+                      onChange={(e) => {
+                        clear('notes')
+                        f.handleChange(e.target.value)
+                      }}
+                    />
+                  )}
+                </Field>
+              )}
+            </form.Field>
+          </fieldset>
         </div>
-      </fieldset>
 
-      <fieldset className={box}>
-        <legend className={legend}>Grace after the due date (optional)</legend>
-        <p className="text-xs text-muted-foreground">What you know about the grace the creditor allows. Ledger never guesses it; “nothing recorded” is different from “I do not know” and from “no grace”.</p>
-        {select('leewayKind', 'Grace', Object.entries(LEEWAY_LABEL).map(([value, label]) => ({ value, label })))}
-        <form.Subscribe selector={(s) => s.values.leewayKind}>
-          {(k) => (
-            <>
-              {k === 'period' && text('leewayDays', 'Days of grace', { mode: 'numeric', hint: '1 to 365 days after each due date.' })}
-              {k === 'deadline' && text('leewayUntil', 'Grace lasts until', { hint: 'YYYY-MM-DD', placeholder: 'YYYY-MM-DD' })}
-              {k !== '' && (
-                <>
-                  {text('conditions', 'Conditions (optional)', { max: 500 })}
-                  {text('consequences', 'Consequences of paying late (optional)', { max: 500 })}
-                  {text('source', 'Where you know this from (optional)', { max: 200 })}
-                </>
+        <div className={card}>
+          <fieldset className="min-w-0 space-y-3">
+            <legend className={legend}>When it falls due</legend>
+            {select('frequency', 'Repeats', [{ value: 'monthly', label: 'Every so many months, on a day of the month' }, { value: 'annual', label: 'Once a year, on a date' }])}
+            <form.Subscribe selector={(s) => s.values.frequency}>
+              {(freq) => (
+                <div className={pair}>
+                  {freq === 'monthly' ? text('interval', 'Every how many months', { mode: 'numeric', hint: '1 is every month. Months are counted from the start date’s month.' }) : select('month', 'Month', MONTHS.map((m, i) => ({ value: String(i + 1), label: m })))}
+                  {text('day', 'Day of the month', { mode: 'numeric', hint: 'A day past the end of a shorter month falls on its last day; 29 February falls on 28 February in other years.' })}
+                </div>
               )}
-            </>
-          )}
-        </form.Subscribe>
-      </fieldset>
-
-      <fieldset className={box}>
-        <legend className={legend}>Notes</legend>
-        <form.Field name="notes">
-          {(f) => (
-            <Field label="Notes (optional)" name="notes" hint="Up to 2000 characters." error={err('notes', f.state.meta)}>
-              {(c) => (
-                <textarea
-                  {...c}
-                  rows={3}
-                  disabled={ro}
-                  value={f.state.value}
-                  className="w-full rounded-md border border-border-control bg-surface px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 aria-[invalid=true]:border-status-error"
-                  onChange={(e) => {
-                    clear('notes')
-                    f.handleChange(e.target.value)
-                  }}
-                />
-              )}
-            </Field>
-          )}
-        </form.Field>
-      </fieldset>
-
-      {p.mode === 'edit' && p.occurrenceNote && (
-        <form.Subscribe selector={(s) => s.values}>
-          {(v) => {
-            const note = p.occurrenceNote!(v)
-            const warning = p.consequenceWarning?.(v) ?? null
-            return (
-              <fieldset className={box} disabled={ro}>
-                <legend className={legend}>How this edit reaches occurrences</legend>
-                <p className="text-sm text-muted-foreground" data-testid="occurrence-note">
-                  {note}
-                </p>
-                {warning && (
-                  <div className="space-y-2 rounded-md border border-status-error bg-status-error-bg p-3 text-sm" data-testid="removal-warning">
-                    <p className="font-medium text-status-error">{warning}</p>
-                    <label className="flex items-start gap-2">
-                      <input
-                        type="checkbox"
-                        className="mt-1 size-4"
-                        checked={confirmedFor === warning}
-                        aria-invalid={confirmMissing && confirmedFor !== warning ? true : undefined}
-                        onChange={(e) => {
-                          setConfirmedFor(e.target.checked ? warning : undefined)
-                          setConfirmMissing(false)
-                        }}
-                      />
-                      <span>I understand that these occurrences will be removed.</span>
-                    </label>
-                    {confirmMissing && confirmedFor !== warning && <p className="font-medium text-status-error">Confirm this before saving.</p>}
-                  </div>
+            </form.Subscribe>
+            <div className={pair}>
+              {text('startDate', 'Start date', { hint: 'YYYY-MM-DD. A due date before it is not an occurrence.', placeholder: 'YYYY-MM-DD' })}
+              {text('endDate', 'End date (optional)', { hint: 'YYYY-MM-DD, the last day it applies, inclusive. Empty runs on.', placeholder: 'YYYY-MM-DD' })}
+            </div>
+            <fieldset className="min-w-0 space-y-3 border-t border-border pt-4">
+              <legend className="float-left mb-1 w-full text-small font-semibold">Grace after the due date (optional)</legend>
+              <p className="clear-left text-label text-muted-foreground">What you know about the grace the creditor allows. Ledger never guesses it; “nothing recorded” is different from “I do not know” and from “no grace”.</p>
+              {select('leewayKind', 'Grace', Object.entries(LEEWAY_LABEL).map(([value, label]) => ({ value, label })))}
+              <form.Subscribe selector={(s) => s.values.leewayKind}>
+                {(k) => (
+                  <>
+                    {k === 'period' && text('leewayDays', 'Days of grace', { mode: 'numeric', hint: '1 to 365 days after each due date.' })}
+                    {k === 'deadline' && text('leewayUntil', 'Grace lasts until', { hint: 'YYYY-MM-DD', placeholder: 'YYYY-MM-DD' })}
+                    {k !== '' && (
+                      <>
+                        {text('conditions', 'Conditions (optional)', { max: 500 })}
+                        {text('consequences', 'Consequences of paying late (optional)', { max: 500 })}
+                        {text('source', 'Where you know this from (optional)', { max: 200 })}
+                      </>
+                    )}
+                  </>
                 )}
-                {text('effectiveFrom', 'Apply changed terms from (optional)', {
-                  hint: 'YYYY-MM-DD. Empty means today in the reporting time zone: changed amounts or schedule then reach only occurrences from today on (a new start or end date still removes unpaid ones outside it, overdue included). An earlier date also rewrites earlier unpaid occurrences; paid ones never change.',
-                  placeholder: 'YYYY-MM-DD',
-                })}
-              </fieldset>
-            )
-          }}
-        </form.Subscribe>
-      )}
+              </form.Subscribe>
+            </fieldset>
+          </fieldset>
+        </div>
 
-      {!ro && (
-        <form.Subscribe selector={(s) => s.isSubmitting}>
-          {(saving) => (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" disabled={saving}>
-                {saving ? 'Saving…' : p.mode === 'create' ? 'Create commitment' : 'Save changes'}
-              </Button>
-              <Button type="button" variant="outline" disabled={saving} onClick={p.onCancel}>
-                Cancel
-              </Button>
-              {saving && <StatusBadge status="pending" />}
-            </div>
+        {p.mode === 'edit' && p.occurrenceNote && (
+          <form.Subscribe selector={(s) => s.values}>
+            {(v) => {
+              const note = p.occurrenceNote!(v)
+              const warning = p.consequenceWarning?.(v) ?? null
+              return (
+                <div className={card}>
+                  <fieldset className="min-w-0 space-y-3" disabled={ro}>
+                    <legend className={legend}>How this edit reaches occurrences</legend>
+                    <p className="text-small text-muted-foreground" data-testid="occurrence-note">
+                      {note}
+                    </p>
+                    {warning && (
+                      <div className="space-y-2 rounded-xl border border-status-error bg-status-error-bg p-3 text-small" data-testid="removal-warning">
+                        <p className="font-medium text-status-error">{warning}</p>
+                        <label className="flex items-start gap-2">
+                          <input
+                            type="checkbox"
+                            className="mt-1 size-4"
+                            checked={confirmedFor === warning}
+                            aria-invalid={confirmMissing && confirmedFor !== warning ? true : undefined}
+                            onChange={(e) => {
+                              setConfirmedFor(e.target.checked ? warning : undefined)
+                              setConfirmMissing(false)
+                            }}
+                          />
+                          <span>I understand that these occurrences will be removed.</span>
+                        </label>
+                        {confirmMissing && confirmedFor !== warning && <p className="font-medium text-status-error">Confirm this before saving.</p>}
+                      </div>
+                    )}
+                    {text('effectiveFrom', 'Apply changed terms from (optional)', {
+                      hint: 'YYYY-MM-DD. Empty means today in the reporting time zone: changed amounts or schedule then reach only occurrences from today on (a new start or end date still removes unpaid ones outside it, overdue included). An earlier date also rewrites earlier unpaid occurrences; paid ones never change.',
+                      placeholder: 'YYYY-MM-DD',
+                    })}
+                  </fieldset>
+                </div>
+              )
+            }}
+          </form.Subscribe>
+        )}
+      </form>
+
+      <aside aria-labelledby={formId + '-preview'} className={cn('min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-start-1', p.before ? 'lg:row-span-3' : 'lg:row-span-2')}>
+        <div className={cn(card, 'space-y-3')}>
+          <h2 id={formId + '-preview'} className="text-heading font-semibold">
+            Preview
+          </h2>
+          <form.Subscribe selector={(s) => scheduleSentence(s.values)}>
+            {(sentence) => (
+              <p className={cn('text-small', !sentence && 'text-muted-foreground')} data-testid="schedule-preview">
+                {sentence ? keepDatesWhole(sentence) : 'The schedule appears here once it can be read: a day of the month, and how often it repeats.'}
+              </p>
+            )}
+          </form.Subscribe>
+          <p className="text-label text-muted-foreground">The server makes the due dates from this schedule when you save. They appear on the monthly view, where payments are recorded.</p>
+          {!ro && (
+            <form.Subscribe selector={(s) => s.isSubmitting}>
+              {(saving) => (
+                <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                  <Button type="submit" form={formId} disabled={saving}>
+                    {saving ? 'Saving…' : p.mode === 'create' ? 'Create commitment' : 'Save changes'}
+                  </Button>
+                  <Button type="button" variant="outline" disabled={saving} onClick={p.onCancel}>
+                    Cancel
+                  </Button>
+                  {saving && <StatusBadge status="pending" />}
+                </div>
+              )}
+            </form.Subscribe>
           )}
-        </form.Subscribe>
-      )}
-    </form>
+        </div>
+      </aside>
+      {p.after && <div className="min-w-0 space-y-4 lg:col-start-1">{p.after}</div>}
+    </div>
+  )
+}
+
+/** The sentence with each YYYY-MM-DD date kept on one line (a narrow Preview would otherwise break it at a hyphen). */
+function keepDatesWhole(sentence: string): ReactNode[] {
+  return sentence.split(/(\d{4}-\d{2}-\d{2})/).map((part, i) =>
+    i % 2 === 1 ? (
+      <span key={i} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
   )
 }
 
