@@ -84,9 +84,10 @@ function TxLine({ m, account, children }: { m: PaymentMatch; account?: string; c
   const t = m.transaction!
   const when = t.booking_date ?? t.value_date ?? t.date
   return (
-    <span className="flex min-w-0 flex-1 items-start gap-3">
+    <span className="flex min-w-0 flex-1 flex-wrap items-start gap-3">
       {children}
-      <span className="min-w-0 flex-1">
+      {/* The amount moves under the text when both do not fit (a phone at 200 % text). */}
+      <span className="min-w-[min(8rem,100%)] flex-1">
         {m.bank_text_redacted ? (
           <span className="block text-small text-muted-foreground">Bank description hidden: it needs the banking:read grant.</span>
         ) : (
@@ -104,7 +105,7 @@ function TxLine({ m, account, children }: { m: PaymentMatch; account?: string; c
           </span>
         </span>
       </span>
-      <Money amount={t.amount.amount} currency={t.amount.currency} className="shrink-0 font-semibold" />
+      <Money amount={t.amount.amount} currency={t.amount.currency} className="ml-auto shrink-0 font-semibold" />
     </span>
   )
 }

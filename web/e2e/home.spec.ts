@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
+import { expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
 import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
 // Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
@@ -444,4 +444,76 @@ test('the PurposeControl moves an account out of Balance after the server confir
   await expect(page.getByTestId('purpose-set-by-you')).toHaveCount(0)
   await expect(control.getByRole('radio', { name: /^Day-to-day/ })).toBeChecked()
   expect(eurOf(await read()).balance!.amount).toBe(eurOf(before).balance!.amount)
+})
+
+
+// WCAG 1.4.4 on every Bento page, with the demo data: at 200% text, every piece of text in main (the h1, card titles,
+// feed and table rows) measures twice its 100% size; nothing scrolls sideways at 320 and 390 px with 200% text.
+// TYPE_SHOTS_DIR, when set, receives each page at 390x844 with 200% text and at 1440x900 at 100%, in both themes.
+const bentoPages: [string, string][] = [
+  ['/', 'home'],
+  ['/month', 'month'],
+  ['/outlook', 'outlook'],
+  ['/accounts', 'accounts'],
+  ['/transactions', 'transactions'],
+  ['/matches', 'review'],
+  ['/commitments', 'commitments'],
+  ['/organisation', 'organisation'],
+  ['/merchants', 'merchants'],
+  ['/admin/rules', 'rules'],
+]
+
+async function settled(page: Page, path: string) {
+  await page.goto(path)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByRole('main').locator('[data-skeleton]')).toHaveCount(0)
+}
+
+const text200 = (page: Page) => page.addStyleTag({ content: 'html { font-size: 200% }' })
+
+test('Bento type scale: text on every page doubles at 200%, and nothing scrolls sideways at 320 and 390 px', async ({ page }) => {
+  test.setTimeout(240_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page)
+  // Every page is checked before the test fails, so one run names every page that breaks.
+  const failures: string[] = []
+  const check = async (what: () => Promise<unknown>) => {
+    try {
+      await what()
+    } catch (e) {
+      failures.push((e as Error).message.split('\n').slice(0, 3).join(' '))
+    }
+  }
+  for (const [path, name] of bentoPages) {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await settled(page, path)
+    await check(() => expectTextScales(page, name))
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      await settled(page, path)
+      await text200(page)
+      await check(() => expectNoSideways(page, name + ' at ' + width + ' px'))
+    }
+  }
+  expect(failures).toEqual([])
+})
+
+test('Bento type scale: captures of every page', async ({ page }) => {
+  const dir = process.env.TYPE_SHOTS_DIR
+  test.skip(!dir, 'TYPE_SHOTS_DIR is not set')
+  test.setTimeout(240_000)
+  await signIn(page)
+  for (const theme of reflowThemes) {
+    await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
+    for (const [path, name] of bentoPages) {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await settled(page, path)
+      await text200(page)
+      await page.screenshot({ path: dir + '/' + name + '-390-200-' + theme + '.png', fullPage: true })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await settled(page, path)
+      await page.screenshot({ path: dir + '/' + name + '-1440-100-' + theme + '.png', fullPage: true })
+    }
+  }
 })

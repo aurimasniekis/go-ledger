@@ -164,7 +164,7 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
   const actions = (
     <>
       {data && shownThrough && (
-        <div role="group" aria-label="Commitments counted through" className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Commitments counted through" className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
           {/* The select comes first in the DOM, so Tab order (select, ‹, ›) is the visual order. The group needs about 12.5 rem (the month and the arrows; rem grows with the text size). When the action row is narrower than that, as on a phone at 200 % text, the month takes a row of its own and the arrows sit beneath it, so the month is not cut. At 100 % text a phone keeps them on one row. */}
           <LabelledSelect label="Through" className="@max-[12.5rem]:basis-full" labelClassName="max-sm:sr-only" value={shownThrough} onChange={(v) => go({ through: v })}>
             {throughMonths(data.as_of, shownThrough).map((m) => (
@@ -293,11 +293,11 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
 function LabelledSelect({ label, value, onChange, children, className, labelClassName }: { label: string; value: string; onChange: (v: string) => void; children: ReactNode; className?: string; labelClassName?: string }) {
   const id = useId()
   return (
-    <span className={cn('inline-flex min-w-0 items-center gap-2', className)}>
+    <span className={cn('inline-flex max-w-full min-w-0 items-center gap-2', className)}>
       <label htmlFor={id} className={cn('text-small whitespace-nowrap text-muted-foreground', labelClassName)}>
         {label}
       </label>
-      <Select id={id} className={PILLISH} value={value} onChange={(e) => onChange(e.target.value)}>
+      <Select id={id} className={cn(PILLISH, 'min-w-0')} value={value} onChange={(e) => onChange(e.target.value)}>
         {children}
       </Select>
     </span>

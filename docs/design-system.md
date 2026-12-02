@@ -31,6 +31,8 @@ Three choices: **System** (follows the OS), **Light**, **Dark**. The choice is c
 
 Inter Variable is self-hosted from `@fontsource-variable/inter` (SIL OFL 1.1, listed in the licences): only the latin and latin-ext subsets, so Lithuanian letters render in Inter, and a subset downloads only when a page uses it. `body` sets `font-feature-settings: 'cv11', 'ss01'`. Amounts use `tabular-nums` (`Money` does it).
 
+The scale is in `rem` (`web/src/index.css`), so every size follows the browser's text size (WCAG 1.4.4). The sizes below are px at the default 16 px; at 200 % text each one is twice that.
+
 | Role | Utility | Size / line |
 | --- | --- | --- |
 | Hero money (Balance) | `text-hero-sm lg:text-hero` | 40/48 on phones, 44/48 from lg, 600 |
@@ -42,6 +44,14 @@ Inter Variable is self-hosted from `@fontsource-variable/inter` (SIL OFL 1.1, li
 | Secondary text | `text-small` | 13 / 18 |
 | Sub-line, meta, timestamps | `text-xs` | 12 / 16 |
 | Group label, table header, pill | `text-label` | 11 / 16 |
+
+**At 200 % text** (spec v2 2.2, the Bento type-scale follow-up to S9):
+
+- Headings, card titles, rows, labels and body text all measure twice their 100 % size. Nothing in `main` uses a fixed-px font size; arbitrary sizes are written in `rem` too.
+- **Hero and tile figures fit their tile.** `Money` at `hero` and `tile` sets its font size to the smaller of the size token and the figure's container width divided by its length (about 0.6 em per character), so it grows with the text up to the width it has and never scrolls sideways; the currency code may move under the figure (a `<wbr>` after its separator), the figure itself never breaks. `StatTile`'s figure slot is the size container. `stat`, `row` and `inline` amounts stay on one line at their token.
+- **Rows reflow instead of squeezing.** Size containers in `rem` measure the room in text units, so they switch at 200 % text as well as on a narrow screen: the Transactions phone feed row drops its initials and puts the amount under the payee below 20rem of row (payee and account wrap instead of being cut); a Review queue transaction puts its amount under the text when they do not fit; a `StatTile`'s action (a freshness chip) wraps under its label; the Accounts purpose chips and "What counts in Balance" states wrap.
+- **Exception: the rail and the tab bar.** Their labels stay at 11 px and the Review badge at 10 px: five tabs share a 320 px phone and the rail is 88 px wide, so "Transactions" at 200 % (about 140 px) would run into its neighbours. The icons stay, each tab's accessible name is its label, and page zoom still enlarges the bars. A known limit of WCAG 1.4.4 for these two bars only.
+- Checked by `e2e/home.spec.ts` ("Bento type scale") on Home, Month, Outlook, Accounts, Transactions, Review, Commitments, Organisation, Merchants and Rules with the demo data: every text element in `main` doubles (fitted figures: never smaller, at most double), and nothing scrolls sideways at 320 and 390 px with 200 % text. `TYPE_SHOTS_DIR` receives each page at 390x844 with 200 % text and at 1440x900 at 100 %, in both themes.
 
 `cn()` (`lib/utils.ts`) knows these names; without that, tailwind-merge reads `text-small` as a colour and drops it next to `text-muted-foreground`.
 

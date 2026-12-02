@@ -678,7 +678,11 @@ export function MatchingChip({ t, compact = false }: { t: BankTransaction; compa
       </Chip>
     )
   if (t.possible_own_transfer && t.transfer_mark?.mark !== 'not_own_transfer')
-    return <span className="inline-flex h-6 items-center rounded-full border border-dashed border-border-control px-2 text-label font-medium whitespace-nowrap text-muted-foreground">Possible own transfer?</span>
+    return (
+      <span className={cn('inline-flex max-w-full items-center rounded-full border border-dashed border-border-control px-2 text-label font-medium text-muted-foreground', compact ? 'min-h-6 py-0.5' : 'h-6 whitespace-nowrap')}>
+        Possible own transfer?
+      </span>
+    )
   if (compact) return null
   return <span className="text-label text-muted-foreground">— Not matched</span>
 }

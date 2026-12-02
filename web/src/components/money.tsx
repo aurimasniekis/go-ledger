@@ -15,6 +15,19 @@ const SIZE: Record<MoneySize, { value: string; code: string }> = {
   inline: { value: '', code: '' },
 }
 
+// Hero and tile figures fit their container (WCAG 1.4.4 with 1.4.10): they grow with the text size like every other
+// size, up to the width the figure has. The font size is the smaller of the size token (--money-size, rem) and the
+// container's inline size divided by the figure's width in em (about 0.6 em per character, tabular digits), so a
+// 320 px phone at 200 % text never scrolls sideways; and the currency code may move under the figure (a <wbr> after
+// its separator) when the line is still too long. The figure itself never breaks: U+202F, digits, the point and a
+// leading sign give no break opportunity. Below hero and tile sizes an amount stays on one line, as before. The nearest
+// @container is the tile's figure slot (StatTile); without one, cqi falls back to the small viewport width.
+const FIT: Partial<Record<MoneySize, { value: string }>> = {
+  hero: { value: '[--money-size:var(--text-hero-sm)] lg:[--money-size:var(--text-hero)]' },
+  tile: { value: '[--money-size:var(--text-tile-sm)] lg:[--money-size:var(--text-tile)]' },
+}
+const FIT_TENTHS_EM_PER_CHARACTER = 6
+
 // A U+202F separator in its own span: normal tracking, and 0.07em of space before it, so the separator reads apart when
 // the figure is tracked tight (tile and hero sizes). Used between groups and before the currency code. The characters
 // are unchanged; only the spacing differs.
@@ -65,13 +78,21 @@ export function Money({
   const zero = /^[-+]?0*(\.0*)?$/.test(amount.trim())
   const shown = (signed && !negative && !zero ? '+' : '') + formatAmount(amount.trim().replace(/^\+/, ''))
   const s = SIZE[size]
+  const fit = FIT[size]
   return (
-    <span className={cn('whitespace-nowrap tabular-nums', s.value, direction && !negative && !zero && 'text-status-paid', className)}>
+    <span
+      className={cn('tabular-nums', fit ? fit.value : 'whitespace-nowrap', s.value, direction && !negative && !zero && 'text-status-paid', className)}
+      data-money-fit={fit ? '' : undefined}
+      style={fit ? { fontSize: 'min(var(--money-size), 100cqi / ' + (shown.length * FIT_TENTHS_EM_PER_CHARACTER) / 10 + ')' } : undefined}
+    >
       <span aria-hidden data-amount="visual">
         <Grouped text={shown} />
         {code && (
           <>
-            <span className={SEPARATOR_CLASS}>{GROUP_SEPARATOR}</span>
+            <span className={SEPARATOR_CLASS}>
+              {GROUP_SEPARATOR}
+              {fit && <wbr />}
+            </span>
             <span className={cn('tracking-normal', s.code, size !== 'inline' && !(direction && !negative && !zero) && 'text-muted-foreground')}>
               {currency}
             </span>

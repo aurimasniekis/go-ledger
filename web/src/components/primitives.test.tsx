@@ -97,6 +97,29 @@ describe('Money', () => {
     expect(container.querySelectorAll('[data-amount] > span')).toHaveLength(2)
     expect(container.querySelector('[data-amount]')!.textContent).toBe('969.99' + NNBSP + 'EUR')
   })
+  it('fits hero and tile figures to their container: a size token capped by the width, and the code may wrap under it', () => {
+    for (const size of ['hero', 'tile'] as const) {
+      const { container, unmount } = render(<Money amount="-1562.40" currency="EUR" size={size} />)
+      const root = container.firstElementChild as HTMLElement
+      expect(root).toHaveAttribute('data-money-fit')
+      expect(root).not.toHaveClass('whitespace-nowrap')
+      // "−1 562.40" is 9 characters at about 0.6 em each.
+      expect(root.style.fontSize).toBe('min(var(--money-size), 100cqi / 5.4)')
+      expect(container.querySelectorAll('[data-amount] wbr')).toHaveLength(1)
+      unmount()
+    }
+  })
+  it('keeps stat, row and inline amounts on one line at the size token', () => {
+    for (const size of ['stat', 'row', 'inline'] as const) {
+      const { container, unmount } = render(<Money amount="3512.00" currency="EUR" size={size} />)
+      const root = container.firstElementChild as HTMLElement
+      expect(root).toHaveClass('whitespace-nowrap')
+      expect(root).not.toHaveAttribute('data-money-fit')
+      expect(root.style.fontSize).toBe('')
+      expect(container.querySelectorAll('wbr')).toHaveLength(0)
+      unmount()
+    }
+  })
   it('resets the tight figure tracking on the currency code, at every size', () => {
     for (const size of ['hero', 'tile', 'stat', 'row', 'inline'] as const) {
       const { container, unmount } = render(<Money amount="3512.00" currency="EUR" size={size} />)

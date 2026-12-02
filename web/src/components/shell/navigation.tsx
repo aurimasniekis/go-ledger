@@ -53,7 +53,7 @@ function ReviewBadge({ count, urgent, className }: { count: number; urgent: bool
       aria-hidden
       data-tone={urgent ? 'overdue' : 'upcoming'}
       className={cn(
-        'absolute grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-4 font-bold text-surface tabular-nums ring-2 ring-surface',
+        'absolute grid h-[16px] min-w-[16px] place-items-center rounded-full px-[4px] text-[10px] leading-[16px] font-bold text-surface tabular-nums ring-2 ring-surface',
         urgent ? 'bg-status-overdue' : 'bg-status-upcoming',
         className,
       )}
@@ -67,7 +67,7 @@ function ReviewBadge({ count, urgent, className }: { count: number; urgent: bool
 const waiting = (count: number) => (count > 0 ? `, ${count} waiting` : '')
 
 const RAIL_ITEM =
-  'relative flex w-[76px] flex-col items-center gap-1 rounded-xl py-2 text-label focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+  'relative flex w-[76px] flex-col items-center gap-1 rounded-xl py-2 text-[11px] leading-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
 /**
  * The desktop icon rail (spec v2 1.1, 2.3): a card 88 px wide, 12 px from the edges, one item per area the grants
@@ -97,7 +97,7 @@ export function Rail() {
     return (
       <div key={a.key} className="relative">
         {link}
-        <ReviewBadge {...review} className="pointer-events-none top-1 right-3" />
+        <ReviewBadge {...review} className="pointer-events-none top-[4px] right-[12px]" />
       </div>
     )
   }
@@ -120,9 +120,13 @@ export function Rail() {
   )
 }
 
+// The rail and tab-bar labels (and the Review badge on them) stay at 11 px (10 px) whatever the text size: five tabs share a 320 px phone and the rail is
+// 88 px wide, so a label at 200 % ("Transactions" is about 140 px) would run into its neighbours. Each tab's accessible
+// name is its label, the icons stay, and page zoom still enlarges them; every other text follows the text size
+// (docs/design-system.md, Type). A known limit of WCAG 1.4.4 for these two bars only.
 // Rounded and inset like the rail items, so the ring is never a square cut off by the screen edge (S2b visual review).
 const TAB =
-  'relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-2xl py-1 text-label focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring'
+  'relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-2xl py-1 text-[11px] leading-4 focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring'
 
 /**
  * The phone tab bar (spec v2 1.2): Home, Accounts, Transactions, Month and More, each at least 44 px tall (56 here),
@@ -216,7 +220,7 @@ export function MoreSheet({ areas, review, current }: { areas: VisibleArea[]; re
           <Menu aria-hidden className="size-5" />
           More
         </Dialog.Trigger>
-        <ReviewBadge {...review} className="pointer-events-none top-1 left-1/2 ml-2" />
+        <ReviewBadge {...review} className="pointer-events-none top-[4px] left-1/2 ml-[8px]" />
       </div>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/40" />

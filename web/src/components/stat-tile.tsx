@@ -90,18 +90,20 @@ export function StatTile({
       aria-labelledby={id}
       className={cn('flex min-w-0 flex-col rounded-card border border-border bg-surface p-4 shadow-card sm:p-5', className)}
     >
-      <div className="mb-3 flex min-w-0 items-center gap-2.5">
+      {/* The action (a freshness chip) wraps under the label when both do not fit (a phone at 200 % text). */}
+      <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2.5">
         {Icon && !dot && <IconBox icon={Icon} className={TONE_BOX[tone]} />}
         {dot && <span aria-hidden className={cn('size-2 shrink-0 rounded-full', TONE_DOT[tone])} />}
         <div className={cn('min-w-0', hero && 'flex flex-wrap items-baseline gap-x-2')}>
-          <H id={id} className={hero ? 'text-heading font-semibold' : 'text-small font-medium text-muted-foreground'}>
+          <H id={id} className={cn('break-words', hero ? 'text-heading font-semibold' : 'text-small font-medium text-muted-foreground')}>
             {label}
           </H>
           {caption && <div className={cn('text-muted-foreground', hero ? 'text-xs' : 'text-label')}>{caption}</div>}
         </div>
         {action && <div className="ml-auto flex shrink-0 items-center gap-2 text-xs">{action}</div>}
       </div>
-      <div className="max-w-full min-w-0">{value}</div>
+      {/* A size container, so a hero or tile Money figure fits the tile's width (see FIT in money.tsx). */}
+      <div className="@container max-w-full min-w-0">{value}</div>
       {sub && <div className={cn('text-xs text-muted-foreground', hero ? 'mt-2 space-y-1' : 'mt-1 space-y-0.5')}>{sub}</div>}
       {children}
       {footer && (
