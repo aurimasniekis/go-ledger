@@ -209,6 +209,10 @@ type Options struct {
 	// AssistDeadline is the overall time of one pass; zero means
 	// [DefaultAssistDeadline].
 	AssistDeadline time.Duration
+	// ruleDeadline is the rule evaluation deadline of a run; zero means
+	// [RuleRunDeadline]. Tests set it so that only the budget can stop a run
+	// whose outcome must not depend on the machine's load.
+	ruleDeadline time.Duration
 }
 
 // Engine runs the matching. One run happens at a time; a run started while
@@ -242,6 +246,9 @@ func New(st Store, o Options) *Engine {
 	}
 	if o.Now == nil {
 		o.Now = time.Now
+	}
+	if o.ruleDeadline == 0 {
+		o.ruleDeadline = RuleRunDeadline
 	}
 	log := o.Log
 	if log == nil {
@@ -308,7 +315,7 @@ func (e *Engine) runLocked(ctx context.Context, groups *[]assistGroup, rr *ruleR
 	if rr.loaded {
 		snap.Rules, snap.RulesIncomplete = rr.compiled, len(rr.skipped) > 0
 	}
-	pr := planFull(ctx, snap)
+	pr := planWithDeadline(ctx, snap, e.o.ruleDeadline)
 	rr.plan = &pr
 	if pr.ruleErrors > 0 || pr.ruleBudget || snap.RulesIncomplete {
 		e.log.Warn("matching rules were not all evaluated; nothing is confirmed for the pairs they could not judge", "rules", len(snap.Rules), "skipped_rules", snap.RulesIncomplete,

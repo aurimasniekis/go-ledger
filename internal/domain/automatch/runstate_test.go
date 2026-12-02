@@ -32,10 +32,18 @@ func skippedRefs(n int) []rules.Ref {
 	return out
 }
 
-func runEngine(t *testing.T, st Store, src RuleSource, rec Recorder, now func() time.Time) *Engine {
+func runEngine(t *testing.T, st Store, src RuleSource, rec Recorder, now func() time.Time, opts ...func(*Options)) *Engine {
 	t.Helper()
-	return New(st, Options{Today: func(context.Context) (calendar.Date, error) { return date("2026-10-28"), nil }, Rules: src, Recorder: rec, Now: now})
+	o := Options{Today: func(context.Context) (calendar.Date, error) { return date("2026-10-28"), nil }, Rules: src, Recorder: rec, Now: now}
+	for _, f := range opts {
+		f(&o)
+	}
+	return New(st, o)
 }
+
+// outlastingTheRun is an engine rule deadline no test run reaches: the
+// evaluation budget alone decides when a run stops, whatever the machine's load.
+func outlastingTheRun(o *Options) { o.ruleDeadline = time.Hour }
 
 func rentSnapshot() Snapshot {
 	return Snapshot{
@@ -74,12 +82,26 @@ func TestEngineRunReportsEvaluationErrors(t *testing.T) {
 		big.Transactions = append(big.Transactions, booked(fmt.Sprintf("t%04d", i), "-50.00", "2026-10-01", ""))
 		big.Occurrences = append(big.Occurrences, occ(fmt.Sprintf("o%04d", i), "Streaming", "12.99", "2026-10-01"))
 	}
-	res, err = runEngine(t, &fakeStore{snap: big}, ruleList{rs: []rules.Compiled{failing}, skipped: 1}, nil, nil).Run(context.Background())
+	res, err = runEngine(t, &fakeStore{snap: big}, ruleList{rs: []rules.Compiled{failing}, skipped: 1}, nil, nil, outlastingTheRun).Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{ReasonEvaluationBudget, ReasonEvaluationErrors, ReasonRulesSkipped}; !slices.Equal(res.RulesIncompleteReasons, want) {
 		t.Errorf("budget + errors + skipped: %v, want %v", res.RulesIncompleteReasons, want)
+	}
+}
+
+// The engine's own rule deadline is reported as time_limit, alone and with the
+// other reasons, through the same ordering.
+func TestEngineRunReportsTimeLimit(t *testing.T) {
+	failing := rule(t, "r1", "decimal_cmp(tx.description, '1') == 0", false, 1)
+	expired := func(o *Options) { o.ruleDeadline = -time.Second }
+	res, err := runEngine(t, &fakeStore{snap: rentSnapshot()}, ruleList{rs: []rules.Compiled{failing}}, nil, nil, expired).Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.RulesIncomplete || !slices.Equal(res.RulesIncompleteReasons, []string{ReasonTimeLimit}) {
+		t.Errorf("engine deadline: %+v", res)
 	}
 }
 
@@ -306,19 +328,16 @@ func TestRunRecordsStoppedRulesIncomplete(t *testing.T) {
 		big.Occurrences = append(big.Occurrences, occ(fmt.Sprintf("o%04d", i), "Streaming", "12.99", "2026-10-01"))
 	}
 	src := &recordingRules{ruleList: ruleList{rs: []rules.Compiled{rule(t, "r1", "false", false, 1), rule(t, "r2", "false", false, 2)}}}
-	res, err := runEngine(t, &fakeStore{snap: big}, src, nil, nil).Run(context.Background())
+	res, err := runEngine(t, &fakeStore{snap: big}, src, nil, nil, outlastingTheRun).Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The budget stops this run; on a loaded machine the engine's own
-	// deadline may come first. Either way each rule carries the run's stop
-	// reason.
-	if len(res.RulesIncompleteReasons) != 1 || (res.RulesIncompleteReasons[0] != ReasonEvaluationBudget && res.RulesIncompleteReasons[0] != ReasonTimeLimit) {
+	if !slices.Equal(res.RulesIncompleteReasons, []string{ReasonEvaluationBudget}) {
 		t.Fatalf("run: %+v", res)
 	}
 	for _, id := range []string{"r1", "r2"} {
 		lr := src.last(t)[id]
-		if lr.Outcome != rules.RunIncomplete || !slices.Equal(lr.Reasons, res.RulesIncompleteReasons) || lr.Counts == nil || lr.Counts.Evaluated > RuleBudget/2 || lr.Counts.Matched != 0 {
+		if lr.Outcome != rules.RunIncomplete || !slices.Equal(lr.Reasons, []string{ReasonEvaluationBudget}) || lr.Counts == nil || lr.Counts.Evaluated != RuleBudget/2 || lr.Counts.Matched != 0 {
 			t.Errorf("%s: %+v (%+v)", id, lr, lr.Counts)
 		}
 	}
