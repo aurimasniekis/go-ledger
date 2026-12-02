@@ -441,3 +441,59 @@ test.describe('the page title and the top bar', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Roles' })).toBeFocused()
   })
 })
+
+// The freshness pill on a phone (C-UI-S2B-2): its state wraps, so it is readable at 320 CSS px with 200% text, in both
+// themes. Two banks, one stale; the pill's first clause is "1 of 2 banks stale".
+const bankConnection = (id: string, name: string, freshness: 'fresh' | 'stale', bankDate: string) => ({
+  id, provider: 'enable_banking', application: 'app', mode: 'app', environment: 'production', account_access: 'all', institution: { id: 'i-' + id, name, country: 'FI' },
+  status: 'active', needs_reconnect: false, freshness, consent_granted_at: '2026-09-03T10:00:00Z', consent_valid_until: '2027-03-02T10:00:00Z', consent_expires_soon: false,
+  last_error: null,
+  accounts: [{
+    id: 'acc-' + id, name: 'Current', product: 'Account', currency: 'EUR', identifier_hint: null, provider_account_type: 'CACC', purpose: 'day_to_day', purpose_source: 'default',
+    no_longer_reported: false, freshness: { state: freshness, stale: freshness === 'stale', last_success_at: now, last_attempt_at: now, last_error: null, notice_code: null },
+    balances: [{ type: 'booked', amount: eur('10.00'), reference_date: bankDate, obtained_at: now }],
+  }],
+  last_refresh_run: null, refresh_running: false, refresh_available_at: null, schedule: null, as_of: now, version: 1, created_at: now, updated_at: now,
+})
+
+for (const theme of ['light', 'dark'] as const) {
+  test.describe('320 CSS px wide with 200% text, ' + theme + ': the freshness pill wraps', () => {
+    test.use({ viewport: { width: 320, height: 640 } })
+    test('the whole state is on screen, not cut off', async ({ page }) => {
+      await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+      await signedIn(page)
+      await page.route('**/api/v1/bank-connections*', (r) =>
+        r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+          items: [bankConnection('k1', 'Example Bank', 'stale', '2026-11-14'), bankConnection('k2', 'North Bank', 'fresh', '2026-11-20')], next_cursor: null }) }))
+      await page.goto('/month?month=2026-11')
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const pill = page.getByRole('link', { name: /^1 of 2 banks stale/ })
+      await expect(pill).toBeVisible()
+      await expect(pill).toHaveAttribute('data-freshness', 'stale')
+      // Wrapped, not clipped: the visible state fits its own box, and the pill sits inside the viewport.
+      const text = pill.locator('span').first()
+      const fits = await text.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5 && el.textContent === '1 of 2 banks stale')
+      expect(fits, 'the state is not truncated').toBe(true)
+      await insideViewport(page, pill)
+      await noOverflow(page, 'with the freshness pill wrapped')
+      await shot(page, 'pill-320-200-' + theme)
+    })
+  })
+
+  test.describe('390 CSS px wide, ' + theme + ': the freshness pill on the phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } })
+    test('the state and its clock are on screen', async ({ page }) => {
+      await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+      await signedIn(page)
+      await page.route('**/api/v1/bank-connections*', (r) =>
+        r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+          items: [bankConnection('k1', 'Example Bank', 'stale', '2026-11-14'), bankConnection('k2', 'North Bank', 'fresh', '2026-11-20')], next_cursor: null }) }))
+      await page.goto('/month?month=2026-11')
+      const pill = page.getByRole('link', { name: /^1 of 2 banks stale/ })
+      await expect(pill).toBeVisible()
+      await insideViewport(page, pill)
+      await noOverflow(page, 'at 390 px with the freshness pill')
+      await shot(page, 'pill-390-' + theme)
+    })
+  })
+}

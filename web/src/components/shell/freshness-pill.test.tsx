@@ -65,6 +65,19 @@ describe('FreshnessPill', () => {
     expect(pillReading([never], opts)).toMatchObject({ state: 'never', tone: 'neutral', short: 'Not fetched yet' })
   })
 
+  it('compact: the state wraps instead of truncating, so it reads at 200% text; the desktop pill stays on one line', async () => {
+    const r = pillReading([fresh({ freshness: 'stale' }, '2026-11-14'), fresh()], opts)
+    renderPill(r, true)
+    expect(await screen.findByRole('link', { name: /^1 of 2 banks stale/ })).toHaveClass('whitespace-normal')
+    expect(screen.getByText('1 of 2 banks stale')).not.toHaveClass('truncate')
+  })
+
+  it('desktop: the state is one line, truncated (the detail carries the rest)', async () => {
+    renderPill(pillReading([fresh({ freshness: 'stale' }, '2026-11-14'), fresh()], opts))
+    expect(await screen.findByRole('link', { name: /^1 of 2 banks stale/ })).toHaveClass('whitespace-nowrap')
+    expect(screen.getByText('1 of 2 banks stale')).toHaveClass('truncate')
+  })
+
   it('old bank date with a fresh fetch: leads with the bank date, the fetch time after it, never "Fresh"', async () => {
     // A fetch from today of a balance whose bank date is 30 days old (the S2b fixture). C-UI-S2B-2: the short clause,
     // all a phone shows, is the warning; the fetch time moves to the detail.

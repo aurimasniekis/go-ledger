@@ -156,13 +156,16 @@ export function FreshnessPillView({ reading, compact = false, className }: { rea
       data-freshness={reading.state}
       title="Open bank connections"
       className={cn(
-        'inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-medium whitespace-nowrap shadow-card hover:bg-muted lg:min-h-10',
+        'inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-medium shadow-card hover:bg-muted lg:min-h-10',
+        // A phone wraps the state instead of cutting it off, so it reads at 200% text and 320 CSS px (WCAG 1.4.4, 1.4.10).
+        // The desktop pill stays on one line, its detail truncated.
+        compact ? 'py-2 text-left whitespace-normal' : 'whitespace-nowrap',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         className,
       )}
     >
       <Icon aria-hidden className={cn('size-4 shrink-0', TONE[reading.tone])} />
-      <span className="min-w-0 truncate">{reading.short}</span>
+      <span className={compact ? 'min-w-0 break-words' : 'min-w-0 truncate'}>{reading.short}</span>
       {/* The name is the visible text (WCAG 2.5.3); on a phone the rest of the sentence stays in it, visually hidden. */}
       {reading.detail && <span className={compact ? 'sr-only' : 'min-w-0 truncate text-muted-foreground'}> · {reading.detail}</span>}
     </Link>
