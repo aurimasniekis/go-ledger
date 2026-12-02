@@ -7,6 +7,7 @@ import type { AccountPurpose, FreshnessState, Outlook, OutlookCurrency } from '@
 import type { Attention } from '@/lib/attention'
 import type { CashFlow, CashFlowCurrency, CashFlowFlow, CashFlowWeek, DateSpan } from '@/features/cash-flow/types'
 import { isZeroAmount } from '@/features/month/month'
+import { groupOf } from '@/features/month/month-model'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -151,10 +152,16 @@ export function nextDue(range: MonthItem[] | undefined, n = 3): MonthItem[] {
   return (range ?? []).filter(isNotYetDue).sort((a, b) => a.due_date.localeCompare(b.due_date) || a.commitment_name.localeCompare(b.commitment_name)).slice(0, n)
 }
 
+/**
+ * An occurrence the server counts as overdue (overdue_count): status overdue, or partly paid whose remainder is overdue
+ * (its pill still says Partly paid). The same rule as the Monthly view's Overdue group.
+ */
+export const isOverdueRow = (i: MonthItem) => groupOf(i) === 'overdue'
+
 /** The overdue rows Home can show: this month's overdue occurrences, then those carried in from earlier months. */
 export function overdueRows(items: MonthItem[] | undefined, carried: MonthItem[] | undefined): MonthItem[] {
-  const own = (items ?? []).filter((i) => i.payment.status === 'overdue')
-  const earlier = (carried ?? []).filter((i) => i.payment.status === 'overdue')
+  const own = (items ?? []).filter(isOverdueRow)
+  const earlier = (carried ?? []).filter(isOverdueRow)
   return [...earlier, ...own].sort((a, b) => a.due_date.localeCompare(b.due_date))
 }
 
@@ -188,7 +195,7 @@ export function earlierOverdue(o: Outlook | undefined, month: string, shown: Mon
   for (const c of o?.currencies ?? []) {
     for (const m of c.overdue_months) {
       if (m.month > month || m.count <= 0) continue
-      const rows = shown.filter((r) => r.month === m.month && r.amount.currency === c.currency && r.payment.status === 'overdue').length
+      const rows = shown.filter((r) => r.month === m.month && r.amount.currency === c.currency && isOverdueRow(r)).length
       const left = m.count - rows
       const e = byMonth.get(m.month) ?? { count: 0, more: false, amounts: [], partial: false }
       e.more ||= rows > 0

@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthSummary, Money as MoneyT } from '@/features/month/types'
 import type { Outlook } from '@/features/outlook/types'
-import { commitmentFigures, earlierOverdue, isNotYetDue, leadCurrency, monthName, monthYear, nextDue, overdueRows, shortDay, type OverdueRemainder } from './home-model'
+import { commitmentFigures, earlierOverdue, isNotYetDue, isOverdueRow, leadCurrency, monthName, monthYear, nextDue, overdueRows, shortDay, type OverdueRemainder } from './home-model'
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
 const isZero = (a: string) => /^-?0*(\.0*)?$/.test(a)
@@ -366,7 +366,12 @@ function Row({
         </p>
       </div>
       <div className="ml-auto flex shrink-0 flex-col items-end gap-1">
-        <Money amount={item.amount.amount} currency={item.amount.currency} size="row" className="text-small" />
+        {/* A partly paid overdue row shows the overdue remainder, not the commitment's full amount (the bank and your records make up the rest). */}
+        {item.payment.status === 'partially_paid' && isOverdueRow(item) ? (
+          <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" className="text-small" />
+        ) : (
+          <Money amount={item.amount.amount} currency={item.amount.currency} size="row" className="text-small" />
+        )}
         <StatusPill status={item.payment.status} size="xs" />
       </div>
       <DropdownMenu.Root>

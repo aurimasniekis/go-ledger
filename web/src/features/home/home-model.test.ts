@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { MonthTotals } from '@/features/month/types'
 import type { OutlookCurrency } from '@/features/outlook/types'
 import {
-  attentionChips, balanceCaption, balanceLines, balanceRowLabel, compareLabel, compareParts, incompleteNote, commitmentFigures, earlierOverdue, endOfNextMonth, flowTileProps, longDate, nextDue, purposeRows, savingsParts, shortDay, spanLabel,
+  attentionChips, balanceCaption, balanceLines, balanceRowLabel, compareLabel, compareParts, incompleteNote, commitmentFigures, earlierOverdue, endOfNextMonth, flowTileProps, longDate, nextDue, overdueRows, purposeRows, savingsParts, shortDay, spanLabel,
   uncountedLine,
 } from './home-model'
 import { acct, electricity, flowCurrency, gym, homeAttention, homeCashFlow, homeOutlook, hosting, streaming } from './fixtures'
+import { item, payment } from '@/features/month/fixtures'
 
 const m = (amount: string) => ({ amount, currency: 'EUR' })
 
@@ -20,6 +21,32 @@ describe('commitmentFigures (F3)', () => {
     // None of them is an overlapping total: the summary's outstanding or overdue, or the outlook's still_due.
     const used = Object.values(f).map((x) => x!.amount)
     for (const overlapping of ['1.01', '3.03', '4.04', '10.10']) expect(used).not.toContain(overlapping)
+  })
+})
+
+describe('overdue rows and the server count (C-UI-HOME-OD)', () => {
+  // A partly paid occurrence whose remainder is overdue: its pill says Partly paid, it is one of overdue_count, and its
+  // amount on Home is the overdue remainder.
+  const loan = item('o-loan', {
+    commitment_name: 'Car loan', month: '2026-11', due_date: '2026-11-05', amount: m('2318.45'),
+    payment: payment({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: m('1200.00'), outstanding_amount: m('1118.45') }),
+  })
+  it('lists a partly paid occurrence with an overdue remainder among the overdue rows, by due date', () => {
+    expect(overdueRows([hosting, loan], [])).toEqual([loan, hosting])
+    // A partly paid occurrence whose remainder is not yet due is not overdue.
+    const later = { ...loan, payment: { ...loan.payment, timing: 'due' as const } }
+    expect(overdueRows([hosting, later], [])).toEqual([hosting])
+  })
+  it('counts the rows shown against the server overdue_months, so no overdue remainder is missing or double-counted', () => {
+    const base = homeOutlook()
+    // November's server count is two (Server hosting and the car loan's remainder): both rows shown, nothing left over.
+    const o = homeOutlook({ currencies: [{ ...base.currencies[0]!, overdue_months: [{ month: '2026-10', count: 1, amount: m('45.00') }, { month: '2026-11', count: 2, amount: m('1138.45') }] }, base.currencies[1]!] })
+    expect(earlierOverdue(o, '2026-11', [hosting, loan])).toEqual([{ month: '2026-10', count: 1, more: false, amounts: [m('45.00')] }])
+    // The loan's row is missing: November still owes a line for it, and the server's amount is no longer exact for one row.
+    expect(earlierOverdue(o, '2026-11', [hosting])).toEqual([
+      { month: '2026-10', count: 1, more: false, amounts: [m('45.00')] },
+      { month: '2026-11', count: 1, more: true, amounts: [] },
+    ])
   })
 })
 

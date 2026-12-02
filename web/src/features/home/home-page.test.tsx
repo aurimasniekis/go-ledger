@@ -8,6 +8,7 @@ import { waitClickable } from '@/test/clickable'
 import { tx } from '@/features/bank-data/fixtures'
 import { makeQueryClient } from '@/lib/query'
 import { TODAY, acct, electricity, flowCurrency, gym, homeAttention, homeCashFlow, homeOutlook, homeSummary, streaming } from './fixtures'
+import { item, payment } from '@/features/month/fixtures'
 
 const READ_ONLY = ['commitments:read', 'decisions:read', 'merchants:read', 'organisation:read', 'rates:read']
 const BANK_PATHS = ['/api/v1/transactions', '/api/v1/bank-connections', '/api/v1/bank-accounts', '/api/v1/cash-flow']
@@ -138,6 +139,32 @@ describe('Home', () => {
     expect(overdue.getByText('Server hosting')).toBeInTheDocument()
     const next = within(within(card).getByTestId('next-due-list'))
     await waitFor(() => expect(next.getAllByRole('link').map((l) => l.textContent)).toEqual(['Electricity', 'Streaming service', 'Gym membership']))
+  })
+
+  it('lists a partly paid occurrence whose remainder is overdue in Overdue, with the remainder, and the count is the server count (C-UI-HOME-OD)', async () => {
+    const loan = item('o-loan', {
+      commitment_name: 'Car loan', due_date: '2026-11-05', amount: { amount: '2318.45', currency: 'EUR' },
+      payment: payment({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: { amount: '1200.00', currency: 'EUR' }, outstanding_amount: { amount: '1118.45', currency: 'EUR' } }),
+    })
+    // The server counts two overdue: October's Rent-style occurrence (no row) and the car loan's remainder.
+    const base = homeOutlook()
+    const outlook = homeOutlook({ currencies: [{ ...base.currencies[0]!, overdue_count: 2, overdue_months: [
+      { month: '2026-10', count: 1, amount: { amount: '45.00', currency: 'EUR' } },
+      { month: '2026-11', count: 1, amount: { amount: '1118.45', currency: 'EUR' } },
+    ] }, base.currencies[1]!] })
+    installApi(routes({ 'GET /api/v1/outlook': ok(outlook), 'GET /api/v1/occurrences/summary': ok(homeSummary([loan])) }))
+    renderApp('/')
+    const card = await screen.findByRole('region', { name: 'November commitments' })
+    const overdue = within(await within(card).findByTestId('overdue-list'))
+    const row = overdue.getByTestId('row-o-loan')
+    expect(within(row).getByText('Car loan')).toBeInTheDocument()
+    // The overdue remainder, not the commitment's full amount.
+    expect(amountText(row)).toBe(shown({ amount: '1118.45', currency: 'EUR' }))
+    expect(amountText(row)).not.toContain(shown({ amount: '2318.45', currency: 'EUR' }))
+    // Home's count is the server's: the row and the October line make the two overdue, and the card says so.
+    expect(within(card).getByTestId('figure-overdue')).toHaveTextContent('2 · since 2026-10')
+    expect(overdue.getByRole('link', { name: '1 overdue from October 2026, open in Monthly view' })).toBeInTheDocument()
+    expect(overdue.getAllByRole('listitem')).toHaveLength(2)
   })
 
   it('shows the attention chips most urgent first, needs_review before suggested', async () => {
