@@ -134,6 +134,8 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(row(page, 'Mobile plan').locator('[data-provenance="manual"]')).toContainText('Recorded by you')
       await expect(row(page, 'Mobile plan')).toHaveClass(/border-dashed/)
       await expect(row(page, 'Rent')).not.toHaveClass(/border-dashed/)
+      // A partly paid row whose remainder is overdue says so in its pill; the colour and icon stay the partly paid ones.
+      await expect(row(page, 'Car loan').locator('[data-status="partially_paid"]')).toContainText('Partly paid, overdue')
       await expect(page.getByTestId('suggestion-waiting')).toHaveAttribute('href', '/matches?occurrence=host')
       await expect(page.getByTestId('suggestion-waiting')).toContainText('HOSTING INVOICE 11/2026')
       // No figure in an amount cell runs under the row's button, even for a part payment of a total over 1 000.
