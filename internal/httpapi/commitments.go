@@ -17,6 +17,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/occurrences"
+	"github.com/aurimasniekis/go-ledger/internal/domain/payments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 )
 
@@ -71,6 +72,53 @@ func toLeewayJSON(l *commitments.Leeway) *leewayJSON {
 func toCommitmentJSON(c commitments.Commitment) commitmentJSON {
 	return commitmentJSON{ID: c.ID, Name: c.Name, Kind: c.Kind, Amount: c.Amount, Schedule: c.Schedule, StartDate: c.StartDate,
 		EndDate: c.EndDate, Priority: c.Priority, Notes: c.Notes, MatchTolerance: c.MatchTolerance, Leeway: toLeewayJSON(c.Leeway), Version: c.Version, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
+}
+
+// nextDueJSON is a commitment's next due occurrence (C-UI-S8-1): the
+// earliest occurrence due today or later that is still owed. OccurrenceID is
+// null when the occurrence is not materialised yet.
+type nextDueJSON struct {
+	DueDate      calendar.Date   `json:"due_date"`
+	Amount       money.Money     `json:"amount"`
+	OccurrenceID *string         `json:"occurrence_id"`
+	Status       payments.Status `json:"status"`
+}
+
+func toNextDueJSON(n payments.Next) *nextDueJSON {
+	out := &nextDueJSON{DueDate: n.Occurrence.DueDate, Amount: n.Occurrence.Amount, Status: n.Status}
+	if n.Occurrence.ID != "" {
+		id := n.Occurrence.ID
+		out.OccurrenceID = &id
+	}
+	return out
+}
+
+// listedCommitmentJSON is a commitment as GET /commitments lists it: with
+// its next due occurrence, null when nothing more is owed.
+type listedCommitmentJSON struct {
+	commitmentJSON
+	NextDue *nextDueJSON `json:"next_due"`
+}
+
+// nextDueFunc returns the next due occurrence of each listed commitment as
+// of today; a commitment with nothing more owed is left out.
+type nextDueFunc func(ctx context.Context, commitmentIDs []string, today calendar.Date) (map[string]payments.Next, error)
+
+// newNextDue reads next due occurrences from occ and pay without
+// materialising anything. It returns nil when occ cannot read ahead or pay
+// is missing (a test double).
+func newNextDue(occ occurrences.Reader, pay payments.Store) nextDueFunc {
+	ar, ok := occ.(occurrences.AheadReader)
+	if !ok || pay == nil {
+		return nil
+	}
+	return func(ctx context.Context, ids []string, today calendar.Date) (map[string]payments.Next, error) {
+		ahead, err := ar.Ahead(ctx, ids, today)
+		if err != nil {
+			return nil, err
+		}
+		return payments.NextDue(ctx, ahead, pay.Facts, today)
+	}
 }
 
 // editableJSON is the part of a commitment a client writes: the body of a
@@ -427,7 +475,7 @@ func effectiveFrom(patch MergePatch, t calendar.Date) (calendar.Date, error) {
 	return d, nil
 }
 
-func registerCommitments(s *Server, st commitments.Store, org organisation.Store, todayFn today) {
+func registerCommitments(s *Server, st commitments.Store, org organisation.Store, todayFn today, nextDue nextDueFunc) {
 	s.HandleAPI("GET "+CommitmentsPath, Requires(grantCommitmentsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q, err := ParseList(r, commitmentsListSpec)
 		if err != nil {
@@ -455,11 +503,32 @@ func registerCommitments(s *Server, st commitments.Store, org organisation.Store
 			WriteError(w, r, err)
 			return
 		}
-		out := make([]commitmentJSON, len(items))
-		for i, c := range items {
-			out[i] = toCommitmentJSON(c)
+		if nextDue == nil {
+			WriteError(w, r, Internal(errors.New("commitments: next due occurrences cannot be read")))
+			return
 		}
-		WriteJSON(w, http.StatusOK, NewPage(out, q, func(c commitmentJSON) string { return c.ID }))
+		t, err := todayFn(r.Context())
+		if err != nil {
+			WriteError(w, r, Internal(err))
+			return
+		}
+		cids := make([]string, len(items))
+		for i, c := range items {
+			cids[i] = c.ID
+		}
+		next, err := nextDue(r.Context(), cids, t)
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		out := make([]listedCommitmentJSON, len(items))
+		for i, c := range items {
+			out[i] = listedCommitmentJSON{commitmentJSON: toCommitmentJSON(c)}
+			if n, ok := next[c.ID]; ok {
+				out[i].NextDue = toNextDueJSON(n)
+			}
+		}
+		WriteJSON(w, http.StatusOK, NewPage(out, q, func(c listedCommitmentJSON) string { return c.ID }))
 	}))
 	s.HandleAPI("POST "+CommitmentsPath, Requires(grantCommitmentsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var raw json.RawMessage

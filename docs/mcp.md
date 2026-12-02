@@ -196,7 +196,7 @@ This section is generated from the registry (`UPDATE_DOCS=1 go test ./internal/m
 
 ### `list_commitments`
 
-List recurring commitment definitions (name, kind, amount with currency, schedule, dates, priority), oldest first, one page at a time. Filters combine; a repeated filter accepts any of its values.
+List recurring commitment definitions (name, kind, amount with currency, schedule, dates, priority), oldest first, one page at a time, each with next_due: the earliest occurrence due today or later that is still owed (due_date, amount with currency, status upcoming, due or partially_paid, and occurrence_id, null while the occurrence is not stored yet), or null when the commitment schedules nothing more. An overdue occurrence is never next_due; list_occurrences and get_month_summary show overdue ones. Filters combine; a repeated filter accepts any of its values.
 
 - Kind: read
 - Operation: `GET /api/v1/commitments`

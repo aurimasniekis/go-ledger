@@ -17,27 +17,23 @@ import { usePagedList } from '@/lib/paged'
 import { cn } from '@/lib/utils'
 import { useMonthSummary } from '@/features/month/api'
 import type { MonthItem } from '@/features/month/types'
-import { endOfNextMonth } from '@/features/home/home-model'
 import { useLoadAll } from '@/features/organisation/api'
 import { OrganisePanel } from '@/features/organisation/organise-panel'
 import { useOrgFilters } from '@/features/organisation/org-filters'
-import { useAllDueRange } from './api'
 import { describeSchedule } from './form-model'
 import { kindIcon } from './kind-icon'
 import { DEFAULT_SORT, dueShown, isEnded, isUnpaid, nextDueBy, notStarted, showCounts, shown, SHOWS, sortCommitments, thisMonthBy, type Show, type Sort, type SortKey } from './list-model'
-import { kindLabel, type Commitment } from './types'
+import { kindLabel, type ListedCommitment, type NextDue } from './types'
 
-type Row = Pick<Commitment, 'id' | 'name' | 'kind'> & Partial<Pick<Commitment, 'amount' | 'schedule' | 'start_date' | 'end_date'>>
+type Row = Pick<ListedCommitment, 'id' | 'name' | 'kind'> & Partial<Pick<ListedCommitment, 'amount' | 'schedule' | 'start_date' | 'end_date' | 'next_due'>>
 
 /** What a row shows beside the definition: the occurrence facts the server generated (never a date computed here). */
 interface Facts {
   today?: string
-  /** The end of the "Next due" range (Home's window: today to the end of next month). */
-  through?: string
-  next: Map<string, MonthItem>
+  /** Each listed commitment's next_due, as GET /commitments returned it (C-UI-S8-1). */
+  next: Map<string, NextDue>
   month: Map<string, MonthItem>
-  /** Whether each read has an answer yet; a row says "…" until it has, and "—" when it failed. */
-  nextState: 'pending' | 'error' | 'ok'
+  /** Whether this month's statuses have an answer yet; a row says "…" until they have, and "—" when the read failed. */
   monthState: 'pending' | 'error' | 'ok'
 }
 
@@ -61,18 +57,14 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
   const canWrite = holds(grants, 'commitments:write')
   const canOrganise = holds(grants, 'organisation:read')
   const today = me.data?.reporting?.today
-  const through = today ? endOfNextMonth(today) : undefined
   const summary = useMonthSummary(today?.slice(0, 7) ?? '', {}, !!today)
-  const range = useAllDueRange(today, through)
   const [organise, setOrganise] = useState<{ id: string; name: string; trigger: HTMLElement | null } | null>(null)
   const [sort, setSort] = useState<Sort>(DEFAULT_SORT)
 
   const facts: Facts = {
     today,
-    through,
-    next: nextDueBy(range.data),
+    next: nextDueBy(q.data),
     month: thisMonthBy(summary.data?.items),
-    nextState: range.data ? 'ok' : range.isError || (me.data && !today) ? 'error' : 'pending',
     monthState: summary.data ? 'ok' : summary.isError || (me.data && !today) ? 'error' : 'pending',
   }
   const all = q.data ?? []
@@ -130,9 +122,9 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
             Could not load the server's reporting date, so Active and Ended cannot be told apart: every commitment is listed.
           </p>
         )}
-        {(facts.monthState === 'error' || facts.nextState === 'error') && q.data && (
+        {facts.monthState === 'error' && q.data && (
           <p role="alert" data-testid="commitments-facts-failed" className="text-small">
-            Could not load {facts.monthState === 'error' && facts.nextState === 'error' ? "this month's statuses or the next due dates" : facts.monthState === 'error' ? "this month's statuses" : 'the next due dates'}, so those columns show “—”. The commitments themselves are as the server holds them.
+            Could not load this month's statuses, so that column shows “—”. The commitments themselves are as the server holds them.
             {facts.monthState === 'error' && !noToday && show === 'active' && endedCount > 0 && ' Ended commitments that may still owe this month are listed only under Ended.'}
           </p>
         )}
@@ -140,7 +132,7 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
           {(items) => {
             // The split and the order wait for the reporting today and for this month's statuses (C-UI-S8-2, C-UI-S8-3).
             if (items.length > 0 && ((!today && !noToday) || facts.monthState === 'pending')) return <LoadingState label="the commitments' status" />
-            const rows = sortCommitments(noToday ? items : shown(items, show, today, month), sort, facts.nextState === 'ok' ? facts.next : undefined, today, month)
+            const rows = sortCommitments(noToday ? items : shown(items, show, today, month), sort, facts.next, today, month)
             if (items.length === 0) {
               return (
                 <EmptyState
@@ -275,12 +267,12 @@ const Dash = ({ label }: { label: string }) => (
 
 /** The row's due date (`dueShown`): this month's occurrence when it is past due or an ended commitment still owes it. */
 function shownDue(r: Row, facts: Facts) {
-  return dueShown(r, facts.today, facts.nextState === 'ok' ? facts.next : undefined, facts.monthState === 'ok' ? facts.month : undefined)
+  return dueShown(r, facts.today, facts.next, facts.monthState === 'ok' ? facts.month : undefined)
 }
 
 /**
  * The date column: an occurrence past due this month shows its own due date (C-UI-S8-3), never the next future one;
- * otherwise the server's next occurrence that is not yet due or due today, in Home's window.
+ * otherwise the server's next_due (C-UI-S8-1): the next occurrence still owed, due today or later, however far ahead.
  */
 function NextDue({ r, facts }: { r: Row; facts: Facts }) {
   const d = shownDue(r, facts)
@@ -297,14 +289,8 @@ function NextDue({ r, facts }: { r: Row; facts: Facts }) {
     if (facts.monthState === 'pending') return <span className="text-muted-foreground">…</span>
     return <Dash label={facts.monthState === 'error' ? 'Not loaded' : 'None, it has ended'} />
   }
-  if (facts.nextState === 'pending') return <span className="text-muted-foreground">…</span>
-  if (facts.nextState === 'error') return <Dash label="Not loaded" />
   if (d) return <Day value={d.item.due_date} />
-  return (
-    <span className="text-muted-foreground">
-      Not before <Day value={facts.through!} />
-    </span>
-  )
+  return <span className="text-muted-foreground">Nothing more due</span>
 }
 
 /** A date that never breaks at its hyphens. */
@@ -528,7 +514,7 @@ function CommitmentFeed({ rows, facts, ...menu }: ListProps) {
           const ended = isEnded(r, facts.today)
           const due = shownDue(r, facts)
           // "Due" for an occurrence this month that is past due or that an ended commitment still owes; "Next" otherwise.
-          const prefix = due && (due.pastDue || ended) ? 'Due ' : due || facts.nextState !== 'ok' ? 'Next ' : ''
+          const prefix = due && (due.pastDue || ended) ? 'Due ' : due ? 'Next ' : ''
           return (
             <li key={r.id} data-commitment={r.id} className="@container">
               <div className="flex items-start gap-3 py-2.5 pr-2 pl-4">
