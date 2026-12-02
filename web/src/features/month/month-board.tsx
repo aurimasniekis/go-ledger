@@ -1,7 +1,7 @@
 import { Fragment, useId, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { DropdownMenu, Popover } from 'radix-ui'
-import { ChevronRight, Ellipsis, Globe, HandCoins, Info, Repeat, Server, Sparkles, Wrench, type LucideIcon } from 'lucide-react'
+import { ChevronRight, Ellipsis, Info, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
@@ -19,6 +19,7 @@ import { ageLabel, isZeroAmount, monthLabel } from './month'
 import { carriedText, dateBlock, filterCounts, FILTERS, groupedRows, groupOf, monthNameOf, monthRows, paidOf, tileCurrency, type Filter, type MonthRow } from './month-model'
 import type { Money as MoneyT, MonthItem, MonthSummary, MonthTotals } from './types'
 import type { PaymentMatch } from '@/features/matches/types'
+import { kindIcon } from '@/features/commitments/kind-icon'
 
 /** The page's one offline sentence: every action that is off while offline points to it (aria-describedby). */
 export const OFFLINE_NOTE_ID = 'record-offline-note'
@@ -608,9 +609,6 @@ function SubLine({ facts, children, srDue }: { facts: Fact[]; children?: ReactNo
   )
 }
 
-/** The icon box's icon for the commitment's kind (ADR-0096); an unknown or missing kind keeps the recurring icon. */
-const KIND_ICON: Record<string, LucideIcon> = { server: Server, domain: Globe, subscription: Repeat, service: Wrench, debt_repayment: HandCoins }
-const kindIcon = (kind: string | null | undefined) => (kind && KIND_ICON[kind]) || Repeat
 
 const MENU_ITEM = 'flex min-h-11 cursor-default items-center rounded-lg px-3 outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted lg:min-h-9'
 
