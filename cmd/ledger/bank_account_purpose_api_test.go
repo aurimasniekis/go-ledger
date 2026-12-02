@@ -299,3 +299,105 @@ func countAudit(t *testing.T, f *apiFixture, action string) int {
 	}
 	return n
 }
+
+// TestBankAccountPurposeSetAtAPI covers purpose_set_at on the account (and on
+// the connection's account card) and set_at on GET /purpose: null without a
+// choice, the write's instant in UTC after one, unchanged by the same purpose
+// again or by a refresh, moved by a new choice and null again after a reset.
+// The Accounts UI reads it for "You set … on <date>" without audit:read.
+func TestBankAccountPurposeSetAtAPI(t *testing.T) {
+	f := newAPIFixture(t)
+	f.now = time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	admin := map[string]string{"X-Test-User": f.ids["alice"]}
+	readToken := map[string]string{"X-Test-User": f.ids["alice"], "X-Test-Token-Grants": "connections:read"}
+	bank := importFakeBank(t, f)
+	id := ids(t, f.walkBank(t, "/api/v1/bank-accounts", admin))[0]
+
+	type account struct {
+		ID             string  `json:"id"`
+		Purpose        string  `json:"purpose"`
+		PurposeVersion *int64  `json:"purpose_version"`
+		PurposeSetAt   *string `json:"purpose_set_at"`
+	}
+	decode := func(what string, code int, body []byte) map[string]json.RawMessage {
+		t.Helper()
+		var m map[string]json.RawMessage
+		if code != 200 || json.Unmarshal(body, &m) != nil {
+			t.Fatalf("%s: %d %s", what, code, body)
+		}
+		return m
+	}
+	// setAt reads the date from the account, the connection's card of it and
+	// GET /purpose, and fails unless all three agree.
+	setAt := func(hdr map[string]string) string {
+		t.Helper()
+		rec := f.do("GET", "/api/v1/bank-accounts/"+id, "", hdr)
+		m := decode("account", rec.Code, rec.Body.Bytes())
+		fromAccount := string(m["purpose_set_at"])
+		conn := strings.Trim(string(m["connection_id"]), `"`)
+		rec = f.do("GET", "/api/v1/bank-connections/"+conn, "", hdr)
+		var card struct {
+			Accounts []map[string]json.RawMessage `json:"accounts"`
+		}
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &card) != nil {
+			t.Fatalf("connection: %d %s", rec.Code, rec.Body.String())
+		}
+		fromCard := "missing"
+		for _, a := range card.Accounts {
+			if strings.Trim(string(a["id"]), `"`) == id {
+				fromCard = string(a["purpose_set_at"])
+			}
+		}
+		rec = f.do("GET", "/api/v1/bank-accounts/"+id+"/purpose", "", hdr)
+		fromPurpose := string(decode("purpose", rec.Code, rec.Body.Bytes())["set_at"])
+		if fromAccount != fromCard || fromAccount != fromPurpose {
+			t.Fatalf("set dates disagree: account %s, connection card %s, purpose %s", fromAccount, fromCard, fromPurpose)
+		}
+		return fromAccount
+	}
+
+	if got := setAt(admin); got != "null" {
+		t.Fatalf("before a choice: %s, want null", got)
+	}
+
+	// The write's instant, in UTC, whatever zone the clock is in.
+	f.now = time.Date(2026, 11, 2, 20, 20, 0, 0, time.FixedZone("UTC+2", 2*60*60))
+	put := f.do("PUT", "/api/v1/bank-accounts/"+id+"/purpose", `{"purpose":"savings"}`, admin)
+	var set account
+	if put.Code != 200 || json.Unmarshal(put.Body.Bytes(), &set) != nil || set.PurposeSetAt == nil || *set.PurposeSetAt != "2026-11-02T18:20:00Z" {
+		t.Fatalf("set: %d %s", put.Code, put.Body.String())
+	}
+	// Read with connections:read only: no audit:read needed.
+	if got := setAt(readToken); got != `"2026-11-02T18:20:00Z"` {
+		t.Errorf("after a set: %s", got)
+	}
+
+	// The same purpose again changes nothing, the date included.
+	f.now = time.Date(2026, 11, 5, 9, 0, 0, 0, time.UTC)
+	if rec := f.do("PUT", "/api/v1/bank-accounts/"+id+"/purpose", `{"purpose":"savings","version":1}`, admin); rec.Code != 200 {
+		t.Fatalf("the same purpose: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := setAt(admin); got != `"2026-11-02T18:20:00Z"` {
+		t.Errorf("the same purpose again moved the date: %s", got)
+	}
+
+	// A new choice has its own date, and a refresh keeps it.
+	if rec := f.do("PUT", "/api/v1/bank-accounts/"+id+"/purpose", `{"purpose":"emergency_fund","version":1}`, admin); rec.Code != 200 {
+		t.Fatalf("replace: %d %s", rec.Code, rec.Body.String())
+	}
+	bank.now = bank.now.Add(48 * time.Hour)
+	bank.refresh(t)
+	if got := setAt(admin); got != `"2026-11-05T09:00:00Z"` {
+		t.Errorf("after a new choice and a refresh: %s", got)
+	}
+
+	// A reset removes the choice and its date.
+	rec := f.do("DELETE", "/api/v1/bank-accounts/"+id+"/purpose", "", map[string]string{"X-Test-User": f.ids["alice"], "If-Match": `"2"`})
+	var reset account
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &reset) != nil || reset.PurposeSetAt != nil || reset.PurposeVersion != nil {
+		t.Fatalf("reset: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := setAt(admin); got != "null" {
+		t.Errorf("after a reset: %s, want null", got)
+	}
+}

@@ -610,16 +610,19 @@ type BankBalance struct {
 // BankAccount is an account of a connection. IdentifierHint is only the last
 // four characters of the account number.
 type BankAccount struct {
-	ID                  string        `json:"id"`
-	Name                string        `json:"name"`
-	Product             string        `json:"product"`
-	Currency            string        `json:"currency"`
-	IdentifierHint      *string       `json:"identifier_hint"`
-	ProviderAccountType *string       `json:"provider_account_type"`
-	Purpose             string        `json:"purpose"`
-	PurposeSource       string        `json:"purpose_source"`
-	DefaultPurpose      string        `json:"default_purpose"`
-	PurposeVersion      *int64        `json:"purpose_version"`
+	ID                  string  `json:"id"`
+	Name                string  `json:"name"`
+	Product             string  `json:"product"`
+	Currency            string  `json:"currency"`
+	IdentifierHint      *string `json:"identifier_hint"`
+	ProviderAccountType *string `json:"provider_account_type"`
+	Purpose             string  `json:"purpose"`
+	PurposeSource       string  `json:"purpose_source"`
+	DefaultPurpose      string  `json:"default_purpose"`
+	PurposeVersion      *int64  `json:"purpose_version"`
+	// PurposeSetAt is when the person made the current purpose choice (UTC,
+	// RFC 3339); nil without one.
+	PurposeSetAt        *string       `json:"purpose_set_at"`
 	NoLongerReported    bool          `json:"no_longer_reported"`
 	TransactionsThrough *string       `json:"transactions_through"`
 	Freshness           BankFreshness `json:"freshness"`
