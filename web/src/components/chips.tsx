@@ -181,6 +181,11 @@ export function FreshnessLine({
   const parts: ReactNode[] = []
   if (validFetch) parts.push(<span key="f" className="whitespace-nowrap">fetched <RelativeTime value={fetchedAt!} now={now} /></span>)
   if (validBank) parts.push(<span key="b" className="whitespace-nowrap">{oldest ? 'oldest bank date' : 'bank date'} <DateText value={bankDate!} /></span>)
+  // The bank date's age is said for every fetch state, so a stale or failed balance still shows how old its data is. A
+  // fresh fetch with an old bank date says the age in the state's place (below), so it is not repeated there.
+  if (reading === 'old-bank-date' && state !== 'fresh') {
+    parts.push(<span key="a" className="text-nowrap">{formatAmount(String(bankDateLagDays(fetchedAt, bankDate, zone)))} days old</span>)
+  }
   // The state keeps its icon and word together with text-nowrap, which the callers' whitespace-normal override on
   // span.whitespace-nowrap (for 320 px at 200 % text) does not reach. Without withState a chip beside the line names it.
   if (!withState) {

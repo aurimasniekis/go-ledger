@@ -481,6 +481,12 @@ describe('freshness: two clocks', () => {
     render(<FreshnessChip state="fresh" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
     expect(screen.queryByText('Fresh')).not.toBeInTheDocument()
   })
+  it('a stale or failed fetch of an old bank date says the age as well as its state', () => {
+    const stale = render(<FreshnessLine state="stale" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
+    expect(stale.container.textContent).toMatch(/bank date 2026-10-19\s·\s30 days old\s·\sStale$/)
+    const failed = render(<FreshnessLine state="failed" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
+    expect(failed.container.textContent).toMatch(/bank date 2026-10-19\s·\s30 days old\s·\sRefresh failed$/)
+  })
   it('words both clocks separately when fresh', () => {
     const { container } = render(<FreshnessLine state="fresh" fetchedAt={fetched(18)} bankDate="2026-11-17" now={now} />)
     expect(container).toHaveTextContent(/fetched 18 h ago.*bank date 2026-11-17.*Fresh/)
