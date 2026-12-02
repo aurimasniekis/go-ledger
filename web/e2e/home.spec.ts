@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectCommitmentNamesShown, expectNoAmountOverlap, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectCommitmentNamesShown, expectControlsInside, expectNoAmountOverlap, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
 import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
 // Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
@@ -517,6 +517,7 @@ test('Bento type scale: text on every page doubles at 200%, and nothing scrolls 
       await check(() => expectAmountsInside(page, name + ' at ' + width + ' px'))
       await check(() => expectScrollBoxes(page, name + ' at ' + width + ' px'))
       await check(() => expectNoAmountOverlap(page, name + ' at ' + width + ' px'))
+      await check(() => expectControlsInside(page, name + ' at ' + width + ' px'))
       await check(() => expectMoneyOrder(page, name + ' at ' + width + ' px'))
       if (name === 'home') await check(() => expectMoreSheetClear(page, 'More sheet at ' + width + ' px'))
     }
@@ -527,6 +528,7 @@ test('Bento type scale: text on every page doubles at 200%, and nothing scrolls 
     await check(() => expectAmountsInside(page, name + ' at 1440 px'))
     await check(() => expectScrollBoxes(page, name + ' at 1440 px'))
     await check(() => expectNoAmountOverlap(page, name + ' at 1440 px'))
+    await check(() => expectControlsInside(page, name + ' at 1440 px'))
     await check(() => expectCommitmentNamesShown(page, name + ' at 1440 px'))
     await check(() => expectMoneyOrder(page, name + ' at 1440 px'))
   }

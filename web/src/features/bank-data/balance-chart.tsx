@@ -74,7 +74,8 @@ export function BalanceChart({ id, className }: { id: string; className?: string
           aria-pressed={view === v}
           onClick={() => setView(v)}
           className={cn(
-            'min-h-11 rounded-[10px] px-3 text-small font-semibold lg:min-h-8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+            // Narrower padding when the card header is under 10rem (a phone at 200 % text): two buttons then fit the header.
+            'min-h-11 rounded-[10px] px-3 text-small font-semibold lg:min-h-8 @max-[10rem]:px-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
             view === v ? 'bg-surface text-foreground shadow-card' : 'text-muted-foreground hover:text-foreground',
           )}
         >

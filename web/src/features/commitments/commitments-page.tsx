@@ -308,7 +308,8 @@ const Day = ({ value }: { value: string }) => (
  */
 function MonthStatus({ r, facts, size = 'sm', align = 'start' }: { r: Row; facts: Facts; size?: 'xs' | 'sm'; align?: 'start' | 'end' }) {
   // The feed's chips may wrap inside (a phone at 200 % text) instead of running past the row; at 100 % they are 20 px tall.
-  const chip = size === 'xs' ? 'h-auto min-h-5 flex-wrap rounded-[0.625rem] px-1.5 whitespace-normal' : undefined
+  // In the table (a card narrower than 40rem, 200 % text) the chip may wrap, so the table's columns fit the card.
+  const chip = size === 'xs' ? 'h-auto min-h-5 flex-wrap rounded-[0.625rem] px-1.5 whitespace-normal' : '@max-[40rem]:h-auto @max-[40rem]:whitespace-normal'
   const ended = isEnded(r, facts.today)
   const m = facts.month.get(r.id)
   let main: ReactNode
@@ -447,7 +448,7 @@ function CommitmentTable({ rows, facts, show, sort, onSort, ...menu }: ListProps
               <th scope="col" className={cn(TH, '@min-[40rem]:w-36 text-right')}>
                 Amount
               </th>
-              <th scope="col" className="w-14 pr-4">
+              <th scope="col" className="@min-[40rem]:w-14 pr-4">
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
@@ -494,7 +495,7 @@ function SubFacts({ r }: { r: Row }) {
   const parts: { text: ReactNode; className: string }[] = [{ text: kindLabel(r.kind), className: '@min-[60rem]:hidden' }]
   if (r.schedule) parts.push({ text: describeSchedule(r.schedule), className: '@min-[56rem]:hidden' })
   return (
-    <span className="block truncate text-label text-muted-foreground @min-[60rem]:hidden">
+    <span className="block truncate text-label text-muted-foreground @max-[40rem]:break-words @max-[40rem]:whitespace-normal @min-[60rem]:hidden">
       {parts.map((p, i) => (
         <span key={i} className={p.className}>
           {i > 0 && <span aria-hidden> · </span>}

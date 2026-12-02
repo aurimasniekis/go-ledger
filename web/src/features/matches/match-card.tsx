@@ -400,7 +400,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
       {rowButtons.slice(0, -1)}
       {/* The last action and ⋯ wrap together, so ⋯ never sits alone on a row on a phone. */}
       {(rowButtons.length > 0 || choice) && (
-        <span className="inline-flex max-w-full min-w-0 items-center gap-2">
+        <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-2">
           {rowButtons.at(-1)}
           {choice && (
             <Button size="sm" variant="ghost" className={CTRL} aria-expanded={more} aria-controls={`${uid}-more`} onClick={() => setMore((o) => !o)}>

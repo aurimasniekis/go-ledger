@@ -61,7 +61,7 @@ export function Section({
       {/* The action wraps under the title when both do not fit (320 px at 200 % text); otherwise it sits on the right. With
           keepAction the title wraps first and the action moves under it only when the title would have less than 8rem
           (rem grows with the text size, so this also holds at 200 % text). */}
-      <div className={cn('mb-3 flex flex-wrap items-center gap-2', flush && 'px-4 pt-4 sm:px-5 sm:pt-5')}>
+      <div className={cn('@container mb-3 flex flex-wrap items-center gap-2', flush && 'px-4 pt-4 sm:px-5 sm:pt-5')}>
         {icon && <IconBox icon={icon} />}
         <H id={id} className={cn('text-heading font-semibold', keepAction && 'min-w-[min(8rem,100%)] flex-1')}>
           {title}

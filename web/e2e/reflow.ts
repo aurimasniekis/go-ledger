@@ -312,3 +312,28 @@ export async function expectCommitmentNamesShown(page: Page, label: string) {
   })
   expect(narrow, label + ': commitment names squeezed out of the Name column').toEqual([])
 }
+
+
+// Every button and control group in a card stays inside the card's padding box at any text size, unless it sits in a
+// scroll box (reached by scrolling). A toggle that runs past its card is clipped at the card edge, and expectNoSideways
+// sees only the page edge, so this fails where that cannot.
+export async function expectControlsInside(page: Page, label: string) {
+  const outside = await page.evaluate(() =>
+    [...document.querySelectorAll('main .rounded-card button, main .rounded-card [role="group"]')].flatMap((el) => {
+      if (el.getClientRects().length === 0) return []
+      const card = el.closest('.rounded-card')!
+      for (let p = el.parentElement; p && p !== card; p = p.parentElement) {
+        const x = getComputedStyle(p).overflowX
+        if (x === 'auto' || x === 'scroll') return []
+      }
+      const box = el.getBoundingClientRect()
+      const c = card.getBoundingClientRect()
+      const cs = getComputedStyle(card)
+      const left = c.left + parseFloat(cs.borderLeftWidth)
+      const right = c.right - parseFloat(cs.borderRightWidth)
+      if (box.left >= left - 0.5 && box.right <= right + 0.5) return []
+      return [(el.textContent ?? '').trim().slice(0, 30) + ' (' + el.tagName.toLowerCase() + ') at ' + Math.round(box.left) + '-' + Math.round(box.right) + ' px, its card ' + Math.round(left) + '-' + Math.round(right) + ' px']
+    }),
+  )
+  expect(outside, label + ': controls that run out of their card').toEqual([])
+}
