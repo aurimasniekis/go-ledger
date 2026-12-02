@@ -91,6 +91,8 @@ export function MoneyScope({ children }: { children: ReactNode }) {
   useLayoutEffect(
     () => () => {
       observer.current?.disconnect()
+      // Reset too: a StrictMode re-run must create a new observer and observe the document again.
+      observer.current = null
       cancelAnimationFrame(frame.current)
     },
     [],

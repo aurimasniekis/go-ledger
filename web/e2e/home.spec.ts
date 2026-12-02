@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectCommitmentNamesShown, expectNoAmountOverlap, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
 import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
 // Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
@@ -449,7 +449,9 @@ test('the PurposeControl moves an account out of Balance after the server confir
 
 // WCAG 1.4.4 on every Bento page, with the demo data: at 200% text, every piece of text in main (the h1, card titles,
 // feed and table rows) measures twice its 100% size; nothing scrolls sideways at 320 and 390 px with 200% text; every
-// fitted figure stays inside its parent at 320, 390 and 1440 px with 200% text; the More sheet's rows stay clear.
+// fitted figure stays inside its parent at 320, 390 and 1440 px with 200% text; every amount stays inside its card (or
+// inside the visible area of its scroll box, with the first figure of each row in view); no text is drawn over an amount
+// (a chip, a header) at any of those widths; commitment names keep room at 1440 px; the More sheet's rows stay clear.
 // TYPE_SHOTS_DIR, when set, receives each page at 320x844 and 390x844 with 200% text and at 1440x900 at 100%, in both themes.
 const bentoPages: [string, string][] = [
   ['/', 'home'],
@@ -513,6 +515,8 @@ test('Bento type scale: text on every page doubles at 200%, and nothing scrolls 
       await check(() => expectNoSideways(page, name + ' at ' + width + ' px'))
       await check(() => expectFittedInside(page, name + ' at ' + width + ' px'))
       await check(() => expectAmountsInside(page, name + ' at ' + width + ' px'))
+      await check(() => expectScrollBoxes(page, name + ' at ' + width + ' px'))
+      await check(() => expectNoAmountOverlap(page, name + ' at ' + width + ' px'))
       await check(() => expectMoneyOrder(page, name + ' at ' + width + ' px'))
       if (name === 'home') await check(() => expectMoreSheetClear(page, 'More sheet at ' + width + ' px'))
     }
@@ -521,6 +525,9 @@ test('Bento type scale: text on every page doubles at 200%, and nothing scrolls 
     await text200(page)
     await check(() => expectFittedInside(page, name + ' at 1440 px'))
     await check(() => expectAmountsInside(page, name + ' at 1440 px'))
+    await check(() => expectScrollBoxes(page, name + ' at 1440 px'))
+    await check(() => expectNoAmountOverlap(page, name + ' at 1440 px'))
+    await check(() => expectCommitmentNamesShown(page, name + ' at 1440 px'))
     await check(() => expectMoneyOrder(page, name + ' at 1440 px'))
   }
   expect(failures).toEqual([])

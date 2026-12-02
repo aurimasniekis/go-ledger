@@ -681,8 +681,9 @@ export function MatchingChip({ t, compact = false }: { t: BankTransaction; compa
     )
   if (t.possible_own_transfer && t.transfer_mark?.mark !== 'not_own_transfer')
     return (
-      // On the phone feed the chip wraps only below 17rem of row (a phone at 200 % text); wider, it stays on one line.
-      <span className={cn('inline-flex items-center rounded-full border border-dashed border-border-control px-2 text-label font-medium text-muted-foreground', compact ? 'min-h-6 py-0.5 whitespace-nowrap @max-[17rem]:max-w-full @max-[17rem]:whitespace-normal' : 'h-6 whitespace-nowrap')}>
+      // Compact (the phone feed and the list's payee cell): the chip wraps inside itself when its column is narrower than
+      // the chip, so it never runs over the amount beside it. Wider, it stays on one line.
+      <span className={cn('inline-flex items-center rounded-full border border-dashed border-border-control px-2 text-label font-medium text-muted-foreground', compact ? 'min-h-6 max-w-full py-0.5 whitespace-normal' : 'h-6 whitespace-nowrap')}>
         Possible own transfer?
       </span>
     )

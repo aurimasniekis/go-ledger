@@ -427,7 +427,7 @@ function CommitmentTable({ rows, facts, show, sort, onSort, ...menu }: ListProps
   return (
     <div className="@container">
       <Card className="overflow-hidden">
-        <table className="w-full table-fixed text-left text-small" data-testid="commitments-table">
+        <table className="w-full @min-[40rem]:table-fixed text-left text-small" data-testid="commitments-table">
           <caption className="sr-only">
             Commitments, {SHOWS.find((s) => s.key === show)!.label.toLowerCase()}, {SORT_WORDS[sort.key][sort.dir]}
           </caption>
@@ -440,11 +440,11 @@ function CommitmentTable({ rows, facts, show, sort, onSort, ...menu }: ListProps
               <th scope="col" className={cn(TH, 'hidden w-52 @min-[56rem]:table-cell')}>
                 Schedule
               </th>
-              <SortHeader k="next" label="Next due" sort={sort} onSort={onSort} className={cn(TH, 'w-44')} />
-              <th scope="col" className={cn(TH, 'w-40')}>
+              <SortHeader k="next" label="Next due" sort={sort} onSort={onSort} className={cn(TH, '@min-[40rem]:w-44')} />
+              <th scope="col" className={cn(TH, '@min-[40rem]:w-40')}>
                 This month
               </th>
-              <th scope="col" className={cn(TH, 'w-36 text-right')}>
+              <th scope="col" className={cn(TH, '@min-[40rem]:w-36 text-right')}>
                 Amount
               </th>
               <th scope="col" className="w-14 pr-4">
@@ -459,7 +459,7 @@ function CommitmentTable({ rows, facts, show, sort, onSort, ...menu }: ListProps
                   <span className="flex min-w-0 items-center gap-3">
                     <IconBox icon={kindIcon(r.kind)} className="bg-muted text-muted-foreground" />
                     <span className="min-w-0">
-                      <NameLink r={r} />
+                      <NameLink r={r} className="@max-[40rem]:break-words @max-[40rem]:whitespace-normal" />
                       <SubFacts r={r} />
                     </span>
                   </span>
