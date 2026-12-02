@@ -351,9 +351,10 @@ function OrganisationChips({ m }: { m: MerchantRecord }) {
   const parent = cat?.parent_id ? cats.items.find((c) => c.id === cat.parent_id) : undefined
   const auto = (origin: string) => (origin === 'user' ? null : <span className="font-normal"> · automatic</span>)
   return (
-    <dl className="mb-3 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 text-small" data-testid="merchant-organisation">
-      <dt className="pt-0.5 text-muted-foreground">Category</dt>
-      <dd className="flex flex-wrap gap-1.5">
+    // A size container: narrower than 18rem (a phone at 200 % text) each term sits over its chips, so a chip keeps the width.
+    <dl className="@container mb-3 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 text-small" data-testid="merchant-organisation">
+      <dt className="pt-0.5 text-muted-foreground @max-[18rem]:col-span-full">Category</dt>
+      <dd className="flex flex-wrap gap-1.5 @max-[18rem]:col-span-full">
         {a.category && cat ? (
           <Chip icon={FolderTree} className="h-auto min-h-6 whitespace-normal [overflow-wrap:anywhere]">
             {parent ? `${parent.name} › ${cat.name}` : cat.name}
@@ -364,8 +365,8 @@ function OrganisationChips({ m }: { m: MerchantRecord }) {
           <span className="pt-0.5 text-muted-foreground">{a.category ? 'No category (you chose none)' : 'No category'}</span>
         )}
       </dd>
-      <dt className="pt-0.5 text-muted-foreground">Labels</dt>
-      <dd>
+      <dt className="pt-0.5 text-muted-foreground @max-[18rem]:col-span-full">Labels</dt>
+      <dd className="@max-[18rem]:col-span-full">
         {a.labels.length === 0 ? (
           <span className="block pt-0.5 text-muted-foreground">No labels</span>
         ) : (
