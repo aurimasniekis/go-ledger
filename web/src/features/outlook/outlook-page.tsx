@@ -165,6 +165,14 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
     <>
       {data && shownThrough && (
         <div role="group" aria-label="Commitments counted through" className="flex flex-wrap items-center gap-2">
+          {/* The select comes first in the DOM, so Tab order (select, ‹, ›) is the visual order. The group needs about 12.5 rem (the month and the arrows; rem grows with the text size). When the action row is narrower than that, as on a phone at 200 % text, the month takes a row of its own and the arrows sit beneath it, so the month is not cut. At 100 % text a phone keeps them on one row. */}
+          <LabelledSelect label="Through" className="@max-[12.5rem]:basis-full" labelClassName="max-sm:sr-only" value={shownThrough} onChange={(v) => go({ through: v })}>
+            {throughMonths(data.as_of, shownThrough).map((m) => (
+              <option key={m} value={m}>
+                {monthLabel(m)}
+              </option>
+            ))}
+          </LabelledSelect>
           <Button
             variant="outline"
             size="icon"
@@ -175,14 +183,6 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
           >
             <ChevronLeft aria-hidden className="size-4" />
           </Button>
-          {/* The group needs about 12.5 rem (the arrows, the month and the gaps; rem grows with the text size). When the action row is narrower than that, as on a phone at 200 % text, the month takes a row of its own and the arrows sit beneath it, so the month is not cut. At 100 % text a phone keeps them on one row. */}
-          <LabelledSelect label="Through" className="@max-[12.5rem]:order-first @max-[12.5rem]:basis-full" labelClassName="max-sm:sr-only" value={shownThrough} onChange={(v) => go({ through: v })}>
-            {throughMonths(data.as_of, shownThrough).map((m) => (
-              <option key={m} value={m}>
-                {monthLabel(m)}
-              </option>
-            ))}
-          </LabelledSelect>
           <Button variant="outline" size="icon" className="max-lg:size-11" onClick={() => go({ through: shiftMonth(shownThrough, 1) })} aria-label={'Count commitments through ' + monthLabel(shiftMonth(shownThrough, 1))}>
             <ChevronRight aria-hidden className="size-4" />
           </Button>

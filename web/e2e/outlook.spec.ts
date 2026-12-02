@@ -349,6 +349,43 @@ test.describe('320 px', () => {
   })
 })
 
+// Tab order of the month group follows its visual order: the select, then ‹ and › (the DOM order is the focus order).
+// The whole group is checked at 200 % text, where the select sits above the arrows on a phone, and at 100 % text.
+for (const [width, height, zoom] of [[320, 720, 200], [390, 844, 200], [1440, 900, 200], [390, 844, 100]] as const) {
+  test.describe('focus order of the month group, ' + width + ' px at ' + zoom + ' % text', () => {
+    test.use({ viewport: { width, height } })
+    test('Tab order matches the visual order, and Tab from the select reaches ›', async ({ page }) => {
+      await stub(page)
+      await open(page)
+      if (zoom === 200) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const group = page.getByRole('group', { name: 'Commitments counted through' })
+      const order = await group.evaluate((g) => {
+        const els = [...g.querySelectorAll<HTMLElement>('select, button')]
+        const visual = [...els].sort((a, b) => {
+          const ra = a.getBoundingClientRect()
+          const rb = b.getBoundingClientRect()
+          return Math.abs(ra.top - rb.top) > 4 ? ra.top - rb.top : ra.left - rb.left
+        })
+        return { count: els.length, visual: visual.map((e) => els.indexOf(e)) }
+      })
+      expect(order.count).toBe(3)
+      expect(order.visual, 'visual order of select, ‹, › by their DOM index').toEqual([0, 1, 2])
+      // The previous arrow is disabled at the as-of month, so Tab from the select goes to the next-month arrow.
+      await group.getByRole('combobox', { name: 'Through' }).focus()
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('button', { name: 'Count commitments through December 2026' })).toBeFocused()
+    })
+  })
+}
+
+// The stale balance line says the bank date's age as well as its state.
+test('a stale balance line shows the bank date and its age', async ({ page }) => {
+  await stub(page)
+  await open(page)
+  await expect(page.getByTestId('outlook-balance-meta-EUR')).toContainText('19 days old')
+  await expect(page.getByTestId('outlook-balance-meta-EUR')).toContainText('Stale')
+})
+
 // The month select at 200 % text: the whole selected month shows (a select that shrinks truncates it to "N…"), and at
 // 1440 each currency card is only as tall as its own rows.
 const selectRoom = (page: Page) =>
