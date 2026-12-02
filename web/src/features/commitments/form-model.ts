@@ -168,6 +168,31 @@ export function describeSchedule(s: Commitment['schedule']): string {
   return `Yearly on ${name} ${s.day}`
 }
 
+/**
+ * The Preview card's sentence (spec v2 6.7, PL 4.8): the schedule in words from what is typed, and the dates as typed.
+ * No due date is computed here; the server makes the occurrences when the commitment is saved. Null until the schedule
+ * fields can be read (a day from 1 to 31, and an interval or month that fits the frequency).
+ */
+export function scheduleSentence(v: Pick<FormValues, 'frequency' | 'interval' | 'day' | 'month' | 'startDate' | 'endDate'>): string | null {
+  const day = Number(v.day.trim())
+  if (!WHOLE.test(v.day.trim()) || day < 1 || day > 31) return null
+  let s: Commitment['schedule']
+  if (v.frequency === 'monthly') {
+    const n = Number(v.interval.trim())
+    if (!WHOLE.test(v.interval.trim()) || n < 1 || n > 120) return null
+    s = { version: 1, frequency: 'monthly', interval: n, day }
+  } else {
+    const m = Number(v.month.trim())
+    if (!WHOLE.test(v.month.trim()) || m < 1 || m > 12) return null
+    s = { version: 1, frequency: 'annual', month: m, day }
+  }
+  const start = v.startDate.trim()
+  const end = v.endDate.trim()
+  const from = isIsoDate(start) ? `, from ${start}` : ''
+  const to = end === '' ? (from ? ', with no end date' : '') : isIsoDate(end) ? `, until ${end}` : ''
+  return describeSchedule(s) + from + to + '.'
+}
+
 /** Today as YYYY-MM-DD in UTC (the browser's clock; the server decides by the reporting zone). */
 export const todayIso = (now: Date = new Date()) => now.toISOString().slice(0, 10)
 

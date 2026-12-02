@@ -240,7 +240,7 @@ const humanKind = (k: string) => k.replace(/[_-]+/g, ' ')
 
 /**
  * The chips of the attention strip, most urgent first (spec v2 5.3 W0). A chip appears only when its member is not
- * null (the grant is held) and its count is above zero. needs_review (a confirmed match lost its bank transaction) comes
+ * null (the grant is held) and its count is above zero. needs_review (an open match, suggested or confirmed, whose bank transaction is gone) comes
  * before suggested matches and is an error (F2); overdue is the outlook's figure per currency (F1).
  */
 export function attentionChips(a: Attention | undefined, stale: StaleBank[] = []): AttentionChip[] {
@@ -248,7 +248,7 @@ export function attentionChips(a: Attention | undefined, stale: StaleBank[] = []
   const out: AttentionChip[] = []
   if (a.matches && a.matches.needs_review > 0) {
     const n = a.matches.needs_review
-    out.push({ key: 'needs-review', kind: 'needs-review', tone: 'error', to: '/matches', text: `${plural(n, 'confirmed match', 'confirmed matches')} lost ${n === 1 ? 'its' : 'their'} bank transaction` })
+    out.push({ key: 'needs-review', kind: 'needs-review', tone: 'error', to: '/matches', text: `${plural(n, 'payment match', 'payment matches')} lost ${n === 1 ? 'its' : 'their'} bank transaction` })
   }
   for (const o of a.overdue ?? []) {
     if (o.count > 0) out.push({ key: 'overdue-' + o.currency, kind: 'overdue', tone: 'overdue', to: '/month', text: `${formatAmount(String(o.count))} overdue · ${money(o.amount)}` })

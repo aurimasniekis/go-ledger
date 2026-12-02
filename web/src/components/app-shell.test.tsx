@@ -136,9 +136,12 @@ describe('shell while signed in', () => {
       'GET /api/v1/attention': ok({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 1, to_review: 2 }, suggestions_pending: 1, alerts_open: [{ kind: 'category', count: 1 }], connections: null, unmatched_outgoing: null, overdue: null }),
     })
     const area = await screen.findByRole('navigation', { name: 'Review pages' })
+    // Payment matches shows the server's to_review (each match once), not suggested + needs_review (#308).
     await waitFor(() => expect(within(area).getAllByRole('link').map((l) => l.textContent)).toContain('Payment matches 2 waiting'))
     expect(within(area).getByRole('link', { name: 'Payment matches 2 waiting' })).toHaveAttribute('aria-current', 'page')
-    expect(within(area).getByRole('link', { name: 'Suggestions and alerts 2 waiting' })).toBeInTheDocument()
+    // Suggestions and Alerts are separate segments (spec v2 6.5), each with its own server count.
+    expect(within(area).getByRole('link', { name: 'Suggestions 1 waiting' })).toBeInTheDocument()
+    expect(within(area).getByRole('link', { name: 'Alerts 1 waiting' })).toHaveAttribute('href', '/suggestions?tab=alerts')
   })
 
   it('moves focus to the new page\'s h1 after navigating with the area pages row (S2b code review)', async () => {
