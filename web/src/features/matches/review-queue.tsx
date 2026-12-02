@@ -132,11 +132,14 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
   const [chosen, setChosen] = useState(first.id)
   // While the chosen match's save is out, the whole card is inert (C-UI-S6-2): no other choice, no Reject both, no keys.
   const [busy, setBusy] = useState(false)
+  // And the other way round: while Reject both is saving, Confirm selected and C do nothing.
+  const [rejecting, setRejecting] = useState(false)
+  const inert = busy || rejecting
   const selected = matches.find((m) => m.id === chosen) ?? first
   const n = matches.length
   const name = commitment.data?.name ?? (occ.isError || commitment.isError ? 'Unnamed commitment' : 'Loading commitment…')
   return (
-    <ReviewCard labelledBy={uid + '-h'} current={current} onFocus={onFocus} busy={busy} attrs={{ 'data-occurrence-id': first.occurrence_id }}>
+    <ReviewCard labelledBy={uid + '-h'} current={current} onFocus={onFocus} busy={inert} attrs={{ 'data-occurrence-id': first.occurrence_id }}>
       <div className="flex min-w-0 items-start gap-3">
         <IconBox icon={kindIcon(commitment.data?.kind)} size="md" className="max-sm:hidden" />
         <div className="min-w-0 flex-1 space-y-3">
@@ -182,7 +185,7 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
                   )}
                 >
                   <TxLine m={m} account={accounts.get(m.transaction!.account_id)}>
-                    <input type="radio" name={uid + '-pick'} value={m.id} checked={m.id === selected.id} disabled={busy} onChange={() => { if (!busy) setChosen(m.id) }} className="mt-1 size-4 shrink-0 accent-primary" />
+                    <input type="radio" name={uid + '-pick'} value={m.id} checked={m.id === selected.id} disabled={inert} onChange={() => { if (!inert) setChosen(m.id) }} className="mt-1 size-4 shrink-0 accent-primary" />
                   </TxLine>
                 </label>
               ))}
@@ -202,9 +205,10 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
             onSaved={onSaved}
             onHold={onHold}
             onPending={setBusy}
+            locked={rejecting}
             confirmLabel={n > 1 ? 'Confirm selected' : 'Confirm'}
             hideReject={n > 1}
-            extraActions={n > 1 ? <RejectAll matches={matches} kept={kept} name={commitment.data?.name} month={occ.data?.month} offline={offline} busy={busy} /> : undefined}
+            extraActions={n > 1 ? <RejectAll matches={matches} kept={kept} name={commitment.data?.name} month={occ.data?.month} offline={offline} busy={busy} onPending={setRejecting} /> : undefined}
           />
         </div>
       </div>
@@ -216,7 +220,7 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
  * "Reject both": none of the competing transactions is the payment. A reject is final (ADR-0035: the pair is never
  * suggested again), so it opens a short form first, as a single Reject does; each reject is its own save, in order.
  */
-function RejectAll({ matches: all, kept, name, month, offline, busy }: { matches: PaymentMatch[]; kept: ReadonlySet<string>; name?: string; month?: string; offline?: boolean; busy?: boolean }) {
+function RejectAll({ matches: all, kept, name, month, offline, busy, onPending }: { matches: PaymentMatch[]; kept: ReadonlySet<string>; name?: string; month?: string; offline?: boolean; busy?: boolean; onPending?: (pending: boolean) => void }) {
   // A match held on the page after a failed save may have changed elsewhere: it is settled on its own, never rejected here (C-UI-S6-2).
   const matches = all.filter((m) => !kept.has(m.id))
   const qc = useQueryClient()
@@ -253,6 +257,10 @@ function RejectAll({ matches: all, kept, name, month, offline, busy }: { matches
   useEffect(() => {
     if (open) field.current?.focus()
   }, [open])
+  useEffect(() => {
+    onPending?.(run.isPending)
+  }, [run.isPending, onPending])
+  useEffect(() => () => onPending?.(false), [onPending])
   const close = () => {
     setOpen(false)
     setReason('')
@@ -331,8 +339,9 @@ export function LostMatchCard({ match: m, offline, current, onFocus }: { match: 
     mutationFn: (version: number) => recordPayment(m.occurrence_id, { amount: m.amount.amount, currency: m.amount.currency, paid_on: when }, version),
     onSuccess: (saved) => {
       toast({
-        title: <>Recorded: {where} paid {amountText(m.amount)} on <span className="whitespace-nowrap">{when}</span></>,
-        description: 'Your manual record counts as the payment.',
+        // One line in the title (C-UI-S6-3); what was recorded goes in the description.
+        title: 'Payment recorded',
+        description: <>{where} paid {amountText(m.amount)} on <span className="whitespace-nowrap">{when}</span>. Your manual record counts as the payment.</>,
         undo: async () => {
           try {
             await deletePayment(saved)
@@ -347,8 +356,9 @@ export function LostMatchCard({ match: m, offline, current, onFocus }: { match: 
         },
       })
     },
-    // A conflict means the occurrence moved on (perhaps a record already exists): the lock lifts when it reloads. Any
-    // other failure recorded nothing, so Keep comes back at once.
+    // A conflict means the occurrence moved on (perhaps a record already exists): the lock lifts when it reloads, and
+    // the card says nothing was recorded (no "Recorded…" line: that follows a success only). Any other failure recorded
+    // nothing, so Keep comes back at once.
     onError: (e) => {
       if (!isVersionConflict(e)) setPressedOn(null)
     },
@@ -398,7 +408,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus }: { match: 
               </Button>
             )}
             {keep.isPending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
-            {canKeep && !keep.isPending && !settled && <span role="status" className="text-small text-muted-foreground">Recorded. Loading the occurrence again…</span>}
+            {canKeep && keep.isSuccess && !settled && <span role="status" className="text-small text-muted-foreground">Recorded. Loading the occurrence again…</span>}
           </div>
           {write && manual && !paid && !m.counts_as_evidence && occ.data && !occ.data.cancelled_at && (
             <p className="text-small text-muted-foreground" data-testid="keep-partial">

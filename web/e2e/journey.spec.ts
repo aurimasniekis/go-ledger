@@ -109,7 +109,7 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await expect(card.getByRole('radio')).toHaveCount(2)
     await expect(card.getByTestId('competing')).toContainText('Two bank transactions could pay this')
     await card.getByRole('button', { name: 'Confirm selected' }).click()
-    await expect(page.locator('[data-toast]').filter({ hasText: 'Confirmed: Server hosting paid by' })).toContainText('Server hosting, ' + d.prevMonthName)
+    await expect(page.locator('[data-toast]').filter({ hasText: 'Server hosting paid by' })).toContainText('Server hosting, ' + d.prevMonthName)
     // The other transaction is left, in the server's state: the occurrence is paid now.
     await expect(card.getByRole('radio')).toHaveCount(0)
     await expect(card.getByTestId('already-paid')).toBeVisible()

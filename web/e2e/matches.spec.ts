@@ -257,7 +257,8 @@ test.describe('desktop', () => {
     await expect(hosting.getByRole('button', { name: 'Saving…' })).toHaveAttribute('aria-disabled', 'true')
     // A second C on the pending card does nothing.
     await page.keyboard.press('c')
-    const done = toast(page, 'Confirmed: Server hosting paid by')
+    const done = toast(page, 'Server hosting paid by')
+    await expect(done).toContainText('Payment confirmed')
     await expect(done).toContainText('HOSTING INVOICE 11/2026, −20.00 EUR')
     expect(posts).toEqual(['confirm:a'])
     // The other card shows the server's state: the occurrence is paid now, so Reject leads.
@@ -297,7 +298,7 @@ test.describe('desktop', () => {
     await expect(hosting.getByRole('radio').nth(1)).toBeDisabled()
     expect(posts).toEqual([])
     release()
-    await expect(toast(page, 'Confirmed: Server hosting paid by')).toBeVisible()
+    await expect(toast(page, 'Server hosting paid by')).toBeVisible()
     expect(posts).toEqual(['confirm:a'])
   })
 
@@ -345,8 +346,9 @@ test.describe('desktop', () => {
     await page.goto('/matches')
     const lost = queue(page).getByRole('article').first()
     await lost.getByRole('button', { name: 'Keep, it was paid' }).click()
-    const kept = toast(page, 'Recorded: Rent, November 2026 paid 950.00 EUR on 2026-11-03')
+    const kept = toast(page, 'Rent, November 2026 paid 950.00 EUR on 2026-11-03')
     await expect(kept).toBeVisible()
+    await expect(kept).toContainText('Payment recorded')
     // The record names the occurrence version it is based on, so the server refuses a second one (C-UI-S6-2).
     expect(posts).toEqual(['record:occ-rent if-match="1"'])
     await expect(lost).toContainText('your manual record of the payment does')

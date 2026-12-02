@@ -147,6 +147,8 @@ export interface MatchCardProps {
   initialForm?: MatchAction
   /** Told when a save of this card starts and ends, so a review card can make its other controls inert meanwhile. */
   onPending?: (pending: boolean) => void
+  /** Another save of the review card is out (its "Reject both"): this card's actions do nothing meanwhile. */
+  locked?: boolean
 }
 
 /**
@@ -204,7 +206,7 @@ function PurgedMatchCard({ match: m }: { match: PaymentMatch }) {
 }
 
 /** A match whose bank transaction is still stored: the reviewable card. */
-function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept, layout = 'full', confirmLabel, hideReject, extraActions, initialForm, onPending }: MatchCardProps) {
+function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold, kept, layout = 'full', confirmLabel, hideReject, extraActions, initialForm, onPending, locked }: MatchCardProps) {
   const qc = useQueryClient()
   const uid = useId()
   const me = useSession().data?.user_id
@@ -308,6 +310,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   const shortfall = m.state === 'confirmed' && occ.data?.payment?.status === 'paid' && occ.data.payment.shortfall_amount && !isZeroAmount(occ.data.payment.shortfall_amount.amount) ? occ.data.payment.shortfall_amount : null
   // The reason typed in a form belongs to that form's action only: a one-step Confirm never carries it.
   const run = (action: MatchAction, extra: Partial<ActionInput> = {}) => {
+    if (locked) return
     setRefusal(null)
     save.save({ action, version: m.version, currency: m.amount.currency, ...extra })
   }
@@ -330,11 +333,11 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   // In a review card, C and X press the visible Confirm and Reject buttons of the focused card (data-key, see useReviewKeys).
   const key = layout === 'choice' ? (a: MatchAction) => (a === 'confirm' ? 'C' : a === 'reject' ? 'X' : undefined) : () => undefined
   const btn = (a: MatchAction, variant: 'default' | 'outline' | 'ghost' = 'outline') => (
-    <Button key={a} size="sm" variant={variant} className={CTRL} aria-disabled={pending || undefined} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
+    <Button key={a} size="sm" variant={variant} className={CTRL} aria-disabled={pending || locked || undefined} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
       data-key={key(a)?.toLowerCase()} aria-keyshortcuts={key(a)}
       disabled={!!offline || formLive || (a === 'confirm' && !canConfirm)}
       onClick={() => {
-        if (pending) return
+        if (pending || locked) return
         if (a === 'confirm') run('confirm')
         else open(a)
       }}>

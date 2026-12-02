@@ -130,7 +130,7 @@ describe('confirming: nothing is shown as saved before the server confirms it', 
     // The page holds no "confirmed" card yet.
     expect(card.querySelector('[data-match-id]') ?? card).toHaveAttribute('data-state', 'suggested')
     await act(async () => release())
-    expect(await screen.findByText(/Confirmed: Rent paid by/)).toBeInTheDocument()
+    expect((await screen.findAllByText(/^Rent paid by/))[0]).toBeInTheDocument()
     expect(screen.getAllByText(/It now counts as payment/)[0]).toBeInTheDocument()
     expect(posts()[0]!.headers['If-Match']).toBe('"1"')
     expect(posts()[0]!.body).toEqual({ version: 1 })
@@ -192,7 +192,7 @@ describe('confirming: nothing is shown as saved before the server confirms it', 
     expect(card.querySelector('[data-match-id]') ?? card).toHaveAttribute('data-state', 'suggested')
     expect(screen.queryByText('Saved')).not.toBeInTheDocument()
     await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByText(/Confirmed: Rent paid by/)).toBeInTheDocument()
+    expect((await screen.findAllByText(/^Rent paid by/))[0]).toBeInTheDocument()
     expect(n).toBe(2)
   })
 
@@ -221,7 +221,7 @@ describe('confirming: nothing is shown as saved before the server confirms it', 
     expect(await within(card).findByRole('alert')).toHaveTextContent('This would pay more than the amount due')
     expect(posts()).toHaveLength(1)
     await userEvent.click(within(card).getByRole('button', { name: 'Allow overpayment and try again' }))
-    await screen.findByText(/Confirmed: Rent paid by/)
+    await screen.findAllByText(/^Rent paid by/)
     expect(posts()[1]!.body).toEqual({ version: 1, allow_overpayment: true })
   })
 })
@@ -250,7 +250,7 @@ describe('a conflict (409) is reconciled, not overwritten', () => {
     await waitFor(() => expect(card).toHaveTextContent('edited elsewhere'))
     expect(posts()).toHaveLength(1)
     await userEvent.click(within(alert).getByRole('button', { name: 'Save again on the latest version' }))
-    await screen.findByText(/Confirmed: Rent paid by/)
+    await screen.findAllByText(/^Rent paid by/)
     expect(posts()[1]!.headers['If-Match']).toBe('"3"')
   })
 
@@ -554,7 +554,7 @@ describe('reasons and unsaved text do not leak', () => {
     await user.type(within(card).getByLabelText(/Reason/), 'not mine')
     await user.click(within(card).getByRole('button', { name: 'Cancel' }))
     await user.click(within(card).getByRole('button', { name: 'Confirm' }))
-    await screen.findByText(/Confirmed: Rent paid by/)
+    await screen.findAllByText(/^Rent paid by/)
     expect(posts()[0]!.body).toEqual({ version: 1 })
   })
 
@@ -633,7 +633,7 @@ describe('a competing suggestion after the other one was confirmed (R2)', () => 
     expect(within(card).getAllByRole('radio')).toHaveLength(2)
     expect(within(card).getByTestId('competing')).toBeInTheDocument()
     await userEvent.click(within(card).getByRole('button', { name: 'Confirm selected' }))
-    await screen.findByText(/Confirmed: Rent paid by/)
+    await screen.findAllByText(/^Rent paid by/)
     // The other transaction is now shown in the server's state: the occurrence is paid.
     const other = await waitFor(() => {
       const rest = screen.getByRole('article', { name: 'Rent' })
@@ -865,7 +865,7 @@ describe('focus stays put while a save is pending', () => {
     expect(busy).toHaveFocus()
     await user.keyboard('{Enter}')
     await act(async () => release())
-    await screen.findByText(/Confirmed: Rent paid by/)
+    await screen.findAllByText(/^Rent paid by/)
     expect(posts()).toHaveLength(1)
   })
 })
@@ -878,8 +878,10 @@ describe('the notice after a save names what changed and is honest about Unmatch
     }
     start()
     await userEvent.click(within(await screen.findByRole('article', { name: 'Rent' })).getByRole('button', { name: 'Confirm' }))
-    const notice = (await screen.findByText(/Confirmed: Rent paid by/)).closest('[data-toast]')!
-    expect(notice).toHaveTextContent('Confirmed: Rent paid by Landlord Ltd')
+    const notice = (await screen.findAllByText(/^Rent paid by/))[0]!.closest('[data-toast]')!
+    // The title is one line (C-UI-S6-3); which payment it was is in the description.
+    expect(within(notice as HTMLElement).getByText('Payment confirmed')).toBeInTheDocument()
+    expect(notice).toHaveTextContent('Rent paid by Landlord Ltd')
     expect(notice).toHaveTextContent('It now counts as payment for Rent, November 2026.')
     // One sentence under the title (design review R1); the rules card on the page says Unmatch is final.
     expect(notice).not.toHaveTextContent('Unmatch in the Confirmed list')
@@ -900,7 +902,7 @@ describe('the notice after a save names what changed and is honest about Unmatch
     start()
     const user = userEvent.setup()
     await user.click(within(await screen.findByRole('article', { name: 'Rent' })).getByRole('button', { name: 'Confirm' }))
-    await screen.findByText(/Confirmed: Rent paid by/)
+    await screen.findAllByText(/^Rent paid by/)
     await user.click(screen.getByRole('button', { name: /^Confirmed( \d+)?$/ }))
     await user.click(within(await details('Rent')).getByRole('button', { name: 'Unmatch (final)' }))
     await user.click(await screen.findByRole('button', { name: 'Unmatch now' }))
@@ -1521,7 +1523,7 @@ describe('Undo after a refusal, and the Closed card wording', () => {
     start()
     await userEvent.click(within(await screen.findByRole('article', { name: 'Rent' })).getByRole('button', { name: 'Confirm' }))
     // One sentence under the title (design review R1): the toast stays short; the rules card says how Undo works.
-    expect((await screen.findAllByText('It now counts as payment for Rent, November 2026.'))[0]).toBeInTheDocument()
+    expect((await screen.findAllByText(/ It now counts as payment for Rent, November 2026\.$/))[0]).toBeInTheDocument()
     expect(screen.queryByText(/Undo puts it back/)).not.toBeInTheDocument()
     expect(screen.getByText(/Undo works while nothing later depends on it/)).toBeInTheDocument()
   })
@@ -1679,7 +1681,7 @@ describe('the review queue keys and the lost match (S6, spec v2 6.5)', () => {
     await user.keyboard('{Escape}')
     gym.focus()
     await user.keyboard('c')
-    expect(await screen.findByText(/Confirmed: Gym paid by/)).toBeInTheDocument()
+    expect((await screen.findAllByText(/^Gym paid by/))[0]).toBeInTheDocument()
     expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/b/confirm'])
   })
 })
@@ -1720,7 +1722,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     // The card still shows its own save: the selection change did not remount it.
     expect(within(card).getByRole('button', { name: 'Saving…' })).toBeInTheDocument()
     await act(async () => release())
-    await screen.findByText(/Confirmed: Rent paid by/)
+    await screen.findAllByText(/^Rent paid by/)
     expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/confirm'])
   })
 
@@ -1764,7 +1766,8 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     const user = userEvent.setup()
     const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ }, { timeout: 5000 })).findAllByRole('article'))[0]!
     await user.click(await within(card).findByRole('button', { name: 'Keep, it was paid' }))
-    expect((await screen.findAllByText(/Recorded: Rent, November 2026 paid/))[0]).toBeInTheDocument()
+    expect((await screen.findAllByText('Payment recorded'))[0]).toBeInTheDocument()
+    expect(screen.getAllByText(/^Rent, November 2026 paid/)[0]).toBeInTheDocument()
     const again = within(card).queryByRole('button', { name: 'Keep, it was paid' })
     if (again) await user.click(again)
     expect(keeps()).toHaveLength(1)
@@ -1819,6 +1822,51 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     expect((await screen.findAllByText(/no longer there/))[0]).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
     expect(screen.queryByText(/Try Undo again/)).not.toBeInTheDocument()
+  })
+
+  // Staff review of #314, low items.
+  it('after a 409 on Keep says nothing was recorded, and shows no "Recorded…" line', async () => {
+    store = [lostMatch()]
+    Object.assign(extra, writer())
+    extra['POST /api/v1/occurrences/occ-a/manual-payments'] = () => fail(409, 'version_conflict', 'The occurrence changed since you read it.', { reconciliation: { current_version: 2 } })
+    start()
+    const user = userEvent.setup()
+    const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ }, { timeout: 5000 })).findAllByRole('article'))[0]!
+    await user.click(await within(card).findByRole('button', { name: 'Keep, it was paid' }))
+    expect(await within(card).findByRole('alert')).toHaveTextContent('Nothing was recorded.')
+    // The occurrence reloads at the same version here, so the lock stays on: still no claim that anything was recorded.
+    await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/occurrences/occ-a').length).toBeGreaterThan(1))
+    await act(async () => {})
+    expect(card).not.toHaveTextContent(/Recorded/)
+    expect(screen.queryByText('Payment recorded')).not.toBeInTheDocument()
+    expect(keeps()).toHaveLength(1)
+  })
+
+  it('ignores Confirm selected and C while "Reject both" is saving', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    store = [match('a'), match('b', { occurrence_id: 'occ-a' })]
+    extra['POST /api/v1/payment-matches/a/reject'] = async () => {
+      await gate
+      return ok(match('a', { state: 'rejected', version: 2 }))
+    }
+    extra['POST /api/v1/payment-matches/b/reject'] = () => ok(match('b', { occurrence_id: 'occ-a', state: 'rejected', version: 2 }))
+    start()
+    const user = userEvent.setup()
+    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    await user.click(within(card).getByRole('button', { name: 'Reject both…' }))
+    const form = within(card).getByRole('form', { name: 'Reject both' })
+    await user.click(within(form).getByRole('button', { name: 'Reject both now' }))
+    expect(await within(form).findAllByText('Not saved yet')).not.toHaveLength(0)
+    expect(card).toHaveAttribute('aria-busy', 'true')
+    const confirm = within(card).getByRole('button', { name: 'Confirm selected' })
+    expect(confirm).toHaveAttribute('aria-disabled', 'true')
+    await user.click(confirm)
+    card.focus()
+    await user.keyboard('c')
+    expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/reject'])
+    await act(async () => release())
+    await waitFor(() => expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/reject', '/api/v1/payment-matches/b/reject']))
   })
 })
 

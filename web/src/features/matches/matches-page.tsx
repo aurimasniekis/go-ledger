@@ -51,8 +51,9 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
     const who = t ? bankWords(t, saved.bank_text_redacted) : null
     const what = t ? (who ? who : 'the bank transaction of ' + formatDate(t.booking_date ?? t.date)) + ', ' + amountText(t.amount) : 'a purged bank transaction'
     return {
-      title: 'Confirmed: ' + name + ' paid by ' + what,
-      description: saved.counts_as_evidence ? 'It now counts as payment for ' + where + '.' : 'It does not count as payment right now.',
+      // One line in the title (C-UI-S6-3); which payment and what it pays go in the description.
+      title: 'Payment confirmed',
+      description: name + ' paid by ' + what + '. ' + (saved.counts_as_evidence ? 'It now counts as payment for ' + where + '.' : 'It does not count as payment right now.'),
       undo: async () => {
         try {
           await undoConfirmation(saved)
