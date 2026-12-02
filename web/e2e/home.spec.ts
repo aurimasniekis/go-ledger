@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectCommitmentNamesShown, expectControlsInside, expectNoAmountOverlap, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectCommitmentNamesShown, expectControlsInside, expectNoAmountOverlap, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
 import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
 // Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
@@ -519,6 +519,7 @@ test('Bento type scale: text on every page doubles at 200%, and nothing scrolls 
       await check(() => expectNoAmountOverlap(page, name + ' at ' + width + ' px'))
       await check(() => expectControlsInside(page, name + ' at ' + width + ' px'))
       await check(() => expectMoneyOrder(page, name + ' at ' + width + ' px'))
+      await check(() => expectRowsInside(page, name + ' at ' + width + ' px'))
       if (name === 'home') await check(() => expectMoreSheetClear(page, 'More sheet at ' + width + ' px'))
     }
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -556,4 +557,33 @@ test('Bento type scale: captures of every page', async ({ page }) => {
       await page.screenshot({ path: dir + '/' + name + '-1440-200-' + theme + '.png', fullPage: true })
     }
   }
+})
+
+test('Home at 1440 with 200% text: Savings and December figures are no smaller than the Accounts rows', async ({ page }) => {
+  // Decision C-UI-TS-3: the stat cap comes from the hero and the primary tile figures, so a secondary-currency well
+  // (Balance's further currency) does not pull Savings and the December figures below the Accounts rows.
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await signIn(page)
+  await text200(page)
+  const stats = await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))))
+    return [...document.querySelectorAll('main [data-money="stat"]')]
+      .filter((e) => e.getClientRects().length > 0)
+      .map((e) => ({ px: parseFloat(getComputedStyle(e).fontSize), text: (e.querySelector('[data-amount="visual"]')?.textContent ?? '').trim() }))
+  })
+  expect(stats.length, 'Savings and December stat figures on Home').toBeGreaterThan(0)
+  await page.goto('/accounts')
+  await page.waitForLoadState('networkidle')
+  await text200(page)
+  const rows = await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))))
+    return [...document.querySelectorAll('main [data-amount="visual"]')]
+      .filter((e) => e.getClientRects().length > 0 && !e.closest('[data-money]'))
+      .map((e) => ({ px: parseFloat(getComputedStyle(e.parentElement!).fontSize), text: (e.textContent ?? '').trim() }))
+  })
+  expect(rows.length, 'Accounts rows at 200% text').toBeGreaterThan(0)
+  const rowPx = Math.min(...rows.map((r) => r.px))
+  const small = stats.filter((s) => s.px < rowPx - 0.01).map((s) => s.text + ' at ' + s.px + 'px')
+  expect(small, 'Home stat figures smaller than the Accounts rows at ' + rowPx + 'px').toEqual([])
 })

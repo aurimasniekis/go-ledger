@@ -29,7 +29,8 @@ const SIZE: Record<MoneySize, { value: string; code: string }> = {
 // parent).
 // Hierarchy at any text size: a tile figure is never larger than the hero at 100 % (40 px, 44 px from lg), so a tile
 // does not outgrow the Balance at 200 %; tiles in one row share one size through MoneyFitRow (the row's longest figure);
-// MoneyScope caps tiles at the rendered hero and stats at the smallest tile (decision C-UI-TS-2, see STAT_BASE).
+// MoneyScope caps tiles at the rendered hero and stats at the smallest primary tile (decisions C-UI-TS-2 and C-UI-TS-3,
+// see STAT_BASE). A secondary-currency well inside a tile is fitted and capped like a tile, but does not lower the stat cap.
 // The line height is the token's own ratio (48/40, 48/44, 28/22, 36/30), so at 100 % it is the token's px value and
 // at 200 % it follows the fitted size: a currency code that wraps under the figure sits close under it.
 // --money-base and the tile cap repeat the px value of the tokens at 100 % (index.css): money.test.ts ties them together.
@@ -61,10 +62,12 @@ export function MoneyFitRow({ amounts, signed = false, children }: { amounts: (s
 }
 
 // The page's money hierarchy at any text size (decision C-UI-TS-2): no tile or stat figure is larger than the page's
-// hero figure, and no stat figure is larger than a tile figure, as at 100 % text (hero 40/44 px, tile 22/30 px, stat
+// hero figure, and no stat figure is larger than a primary tile figure, as at 100 % text (hero 40/44 px, tile 22/30 px, stat
 // 20 px). A fitted figure's size depends on its own container, so CSS alone cannot compare two of them: MoneyScope (the
 // app shell's main) measures the rendered hero and tile figures and caps the smaller sizes at what it measured. A stat
 // never goes below its 100 % size (STAT_BASE), so 100 % text is unchanged; the e2e type-scale guard checks the order.
+// Decision C-UI-TS-3: a figure of a secondary-currency well (`secondary`) is measured out of the stat cap, so a well's
+// smaller size never pulls the page's stat figures down; only the hero and the primary tile figures count.
 const STAT_BASE = '20px'
 type MoneyCaps = { hero?: number; tile?: number }
 type Tracked = 'hero' | 'tile'
@@ -157,6 +160,7 @@ function Grouped({ text }: { text: string }) {
  * - `code`: false leaves the currency code out of the sighted text ("of 2 318.45" under "1 200.00 EUR"), where the code
  *   is already beside it; the spoken text keeps it.
  * - `wrapCode`: let a row amount's code move under its figure when the two do not fit (outside tables only).
+ * - `secondary`: a figure of a further-currency well inside a tile (not the lead figure); it does not lower the stat cap.
  * - `direction`: tint incoming amounts in the paid colour, for transaction lists only. Outgoing amounts are never
  *   coloured as an error: money direction is not good or bad.
  * Amounts in different currencies are never combined here.
@@ -169,6 +173,7 @@ export function Money({
   direction = false,
   code = true,
   wrapCode = false,
+  secondary = false,
   className,
 }: {
   amount: string
@@ -178,6 +183,9 @@ export function Money({
   direction?: boolean
   code?: boolean
   wrapCode?: boolean
+  /** A figure of a secondary-currency well inside a tile: it is fitted and capped as a tile, but is left out of the
+   *  stat cap (decision C-UI-TS-3). */
+  secondary?: boolean
   className?: string
 }) {
   const negative = amount.trim().startsWith('-')
@@ -190,9 +198,9 @@ export function Money({
   const ref = useRef<HTMLSpanElement>(null)
   const track = scope?.track
   useLayoutEffect(() => {
-    if (!track || !ref.current || (size !== 'hero' && size !== 'tile')) return
+    if (!track || !ref.current || secondary || (size !== 'hero' && size !== 'tile')) return
     return track(size, ref.current)
-  }, [track, size])
+  }, [track, size, secondary])
   // A tile follows the hero; a stat follows the smallest tile (or the hero), never below its 100 % size.
   const heroCap = scope?.caps.hero
   const statCap = scope?.caps.tile ?? heroCap
@@ -216,6 +224,7 @@ export function Money({
       className={cn('tabular-nums', fit ? fit.value : !codeBreak && 'whitespace-nowrap', s.value, direction && !negative && !zero && 'text-status-paid', className)}
       data-money={size === 'hero' || size === 'tile' || size === 'stat' ? size : undefined}
       data-money-fit={fit ? '' : undefined}
+      data-money-secondary={secondary ? '' : undefined}
       style={fontSize ? { fontSize } : undefined}
     >
       <span aria-hidden data-amount="visual">

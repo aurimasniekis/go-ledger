@@ -375,13 +375,19 @@ function Row({
         {/* A partly paid row shows what is left to pay, labelled "left"; the paid part and the total are in the sub-line. */}
         {partial ? (
           <span data-testid="row-remainder" className="flex items-baseline gap-1">
-            <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" className="text-small" />
+            <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" wrapCode className="text-small" />
             <span className="text-label font-normal text-muted-foreground">left</span>
           </span>
         ) : (
-          <Money amount={item.amount.amount} currency={item.amount.currency} size="row" className="text-small" />
+          <Money amount={item.amount.amount} currency={item.amount.currency} size="row" wrapCode className="text-small" />
         )}
-        <StatusPill status={item.payment.status} label={paymentLabel(item.payment)} size="xs" />
+        {/* Below 10rem of list (a 320 px phone at 200 % text) the icon goes and the words may wrap: the chip never runs past the row. */}
+        <StatusPill
+          status={item.payment.status}
+          label={paymentLabel(item.payment)}
+          size="xs"
+          className="h-auto min-h-5 max-w-full py-0.5 whitespace-normal text-left [&>svg]:hidden @[10rem]:[&>svg]:block"
+        />
       </div>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger
