@@ -388,6 +388,8 @@ type BankTransactionFilter struct {
 	// CategoryIDs keeps transactions whose effective category is one of them
 	// or a child of one (needs organisation:read).
 	CategoryIDs []string
+	// Countable keeps the transactions that count as a payment (booked, still reported and not superseded) when true, the others when false; nil keeps both (ADR-0105).
+	Countable *bool
 	// MerchantIDs keeps transactions whose resolved merchant is one of these
 	// merchant records (needs merchants:read). Newest first, it is a
 	// merchant's recent transactions.
@@ -404,6 +406,7 @@ func (f BankTransactionFilter) filters(q url.Values) {
 	setIf(q, "date[lte]", f.To)
 	addAll(q, "status", f.Statuses)
 	addBool(q, "reported", f.Reported)
+	addBool(q, "countable", f.Countable)
 	setIf(q, "direction", f.Direction)
 	addAll(q, "match_state", f.MatchStates)
 	addAll(q, "transfer", f.Transfers)

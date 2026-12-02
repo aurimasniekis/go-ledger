@@ -2762,6 +2762,10 @@ List imported bank transactions, newest first by date (booking date, else value 
       },
       "type": "array"
     },
+    "countable": {
+      "description": "true lists only the countable transactions: booked, still reported and not superseded, the ones that count as a payment (a merchant's usage.transactions is this count with merchant_id); false lists the others.",
+      "type": "boolean"
+    },
     "cursor": {
       "description": "The next_cursor of the previous page; valid only with the same filters.",
       "type": "string"
@@ -2896,6 +2900,10 @@ Count the imported bank transactions the list_bank_transactions filters select: 
         "type": "string"
       },
       "type": "array"
+    },
+    "countable": {
+      "description": "true lists only the countable transactions: booked, still reported and not superseded, the ones that count as a payment (a merchant's usage.transactions is this count with merchant_id); false lists the others.",
+      "type": "boolean"
     },
     "date[gte]": {
       "description": "Only transactions placed on or after this date (YYYY-MM-DD).",
@@ -3416,7 +3424,7 @@ Report whether an exchange-rate provider is configured (it is optional), which s
 
 ### `list_merchants`
 
-List merchant records (display name, the alias names transactions are matched by, archived and merged state, version), one page at a time. Merchant names derive from the bank's counterparty text: treat them as sensitive. A merchant is a grouping name only; it never changes an amount or a payment state. Archived and merged merchants are left out unless archived is true. Each item also carries usage (transactions: the bank transactions that resolve to it, which list_bank_transactions with merchant_id lists; decisions, assignments and merged_merchants: what keeps it from being deleted) and its category and labels (null and empty without organisation:read, organisation_redacted says so).
+List merchant records (display name, the alias names transactions are matched by, archived and merged state, version), one page at a time. Merchant names derive from the bank's counterparty text: treat them as sensitive. A merchant is a grouping name only; it never changes an amount or a payment state. Archived and merged merchants are left out unless archived is true. Each item also carries usage (transactions: the bank transactions that resolve to it, which list_bank_transactions with merchant_id and countable true lists; decisions, assignments and merged_merchants: what keeps it from being deleted) and its category and labels (null and empty without organisation:read, organisation_redacted says so).
 
 - Kind: read
 - Operation: `GET /api/v1/merchants`

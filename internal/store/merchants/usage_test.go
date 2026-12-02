@@ -106,8 +106,8 @@ func TestUsageMatchesTheTransactionMerchant(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range ids {
-		if got := usage[id].Transactions; got != len(want[id]) {
-			t.Errorf("%s: %d transactions, the merchant read resolves %d", id, got, len(want[id]))
+		if got := usage[id].Transactions; got != f.countable(want[id]) {
+			t.Errorf("%s: %d countable transactions, the merchant read resolves %d", id, got, f.countable(want[id]))
 		}
 	}
 	got, err := f.ms.TransactionIDs(f.ctx, []string{books.ID, stream.ID})
@@ -138,13 +138,13 @@ func TestUsageMatchesTheTransactionMerchant(t *testing.T) {
 	// A decision the booking makes itself wins over the inherited one, and
 	// clearing it brings the inherited one back: the batch follows.
 	f.review(txs[6].ID, merchants.Request{Decision: merchants.DecisionRejected})
-	if u, _ := f.ms.Usage(f.ctx, []string{stream.ID}); u[stream.ID].Transactions != len(f.resolvedOneByOne()[stream.ID]) || u[stream.ID].Transactions != 3 {
+	if u, _ := f.ms.Usage(f.ctx, []string{stream.ID}); u[stream.ID].Transactions != f.countable(f.resolvedOneByOne()[stream.ID]) {
 		t.Errorf("after the booking's own rejection: %+v", u[stream.ID])
 	}
 	if _, err := f.ms.ClearReview(f.ctx, alice, txs[6].ID); err != nil {
 		t.Fatal(err)
 	}
-	if u, _ := f.ms.Usage(f.ctx, []string{stream.ID}); u[stream.ID].Transactions != 4 {
+	if u, _ := f.ms.Usage(f.ctx, []string{stream.ID}); u[stream.ID].Transactions != f.countable(f.resolvedOneByOne()[stream.ID]) {
 		t.Errorf("after clearing it: %+v", u[stream.ID])
 	}
 }
@@ -219,4 +219,16 @@ func TestUsageCountsWhatBlocksADelete(t *testing.T) {
 	if empty, err := f.ms.Usage(f.ctx, nil); err != nil || len(empty) != 0 {
 		t.Errorf("no ids: %v %v", empty, err)
 	}
+}
+
+// countable is how many of ids the countable rule (ADR-0105) keeps: booked, still reported and not
+// superseded. usage.transactions counts those; the rest are listed but never counted.
+func (f *fixture) countable(ids []banking.TransactionID) int {
+	n := 0
+	for _, tx := range f.allTransactions() {
+		if slices.Contains(ids, tx.ID) && tx.Countable() {
+			n++
+		}
+	}
+	return n
 }

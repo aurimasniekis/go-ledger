@@ -3983,7 +3983,7 @@ paths:
         the payment-match resource. Filters: account_id (repeat for any of several),
         date[gte] and date[lte] (inclusive, on the date above), status
         (booked, pending, cancelled, other; repeat for any), reported (false lists
-        what the provider stopped returning), direction (in or out, by the sign of the source amount), match_state (confirmed, suggested or
+        what the provider stopped returning), countable (true: booked, still reported and not superseded, the rows that count as a payment; false: the others; ADR-0105), direction (in or out, by the sign of the source amount), match_state (confirmed, suggested or
         unmatched; repeat for any; needs commitments:read, else 403), transfer
         (own_transfer or not_own_transfer: the person's mark; possible: one side of a
         possible transfer as the cash flow pairs them; repeat for any), category_id
@@ -4022,6 +4022,7 @@ paths:
         - $ref: "#/components/parameters/TransactionTransfer"
         - $ref: "#/components/parameters/CategoryFilter"
         - $ref: "#/components/parameters/TransactionMerchant"
+        - $ref: "#/components/parameters/TransactionCountable"
         - $ref: "#/components/parameters/TransactionSearch"
       responses:
         "200":
@@ -4065,6 +4066,7 @@ paths:
         - $ref: "#/components/parameters/TransactionTransfer"
         - $ref: "#/components/parameters/CategoryFilter"
         - $ref: "#/components/parameters/TransactionMerchant"
+        - $ref: "#/components/parameters/TransactionCountable"
         - $ref: "#/components/parameters/TransactionSearch"
       responses:
         "200":
@@ -7910,6 +7912,14 @@ components:
       schema:
         type: string
         enum: [own_transfer, not_own_transfer, possible]
+    TransactionCountable:
+      name: countable
+      in: query
+      required: false
+      description: |
+        true lists the transactions that count as a payment: booked, still reported and not superseded (the count a merchant's usage.transactions reports, ADR-0105); false lists the others.
+      schema:
+        type: boolean
     TransactionMerchant:
       name: merchant_id
       in: query
@@ -9634,8 +9644,8 @@ components:
           description: |
             Bank transactions whose resolved merchant is this record, as GET /transactions/{id}/merchant resolves it (the person's
             decision, its own or inherited from the pending transaction it replaced, else a reliable identified enrichment). Pending
-            rows a booking superseded count too, as the transaction list shows them. GET /transactions?merchant_id= lists them; its
-            counts total is the same number.
+            only countable rows count (booked, still reported and not superseded): a pending row its booking superseded, or one the provider no longer reports, is listed but not counted. GET /transactions?merchant_id=&countable=true lists them; its
+            counts total with countable=true is the same number.
         decisions:
           type: integer
           minimum: 0

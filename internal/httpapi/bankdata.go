@@ -333,7 +333,8 @@ var (
 			}
 			return nil
 		}},
-		"reported": {Ops: []FilterOp{OpEq}, Check: checkBool("reported")},
+		"reported":  {Ops: []FilterOp{OpEq}, Check: checkBool("reported")},
+		"countable": {Ops: []FilterOp{OpEq}, Check: checkBool("countable")},
 		"direction": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
 			if !banking.TransactionDirection(v).Valid() {
 				return errors.New("direction must be in or out")
@@ -916,6 +917,29 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 		} else if len(texts) == 1 {
 			tq.Search = texts[0]
 		}
+		countable, err := boolFilter(q, "countable")
+		if err != nil {
+			return tq, false, err
+		}
+		tq.Countable = countable
+		// merchant_id keeps the transactions whose resolved merchant is one of
+		// the given records (ADR-0105). Which merchant a transaction is is
+		// merchant data, so filtering by it needs merchants:read, like the
+		// transaction's merchant read. The grant and the cap are checked before
+		// the category filter can answer an empty page.
+		mids := q.Filter("merchant_id", OpEq)
+		if len(mids) > 0 {
+			p, _ := authz.FromContext(r.Context())
+			if !p.Allows(grantMerchantsRead) {
+				return tq, false, Forbidden("filtering by merchant_id needs the " + grantMerchantsRead.String() + " grant")
+			}
+			if len(mids) > organisation.MaxSelected {
+				return tq, false, Validation("merchant_id", fmt.Sprintf("merchant_id names more than %d merchants: narrow it", organisation.MaxSelected))
+			}
+			if mer == nil {
+				return tq, false, Internal(errors.New("httpapi: the merchant_id filter has no merchant store"))
+			}
+		}
 		ids, active, err := selectOrganised(r, org, organisation.ObjectTransaction, q.Filter("category_id", OpEq), nil)
 		if err != nil {
 			return tq, false, err
@@ -928,18 +952,7 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 				tq.IDs = append(tq.IDs, banking.TransactionID(id))
 			}
 		}
-		// merchant_id keeps the transactions whose resolved merchant is one of
-		// the given records (ADR-0105). Which merchant a transaction is is
-		// merchant data, so filtering by it needs merchants:read, like the
-		// transaction's merchant read.
-		if mids := q.Filter("merchant_id", OpEq); len(mids) > 0 {
-			p, _ := authz.FromContext(r.Context())
-			if !p.Allows(grantMerchantsRead) {
-				return tq, false, Forbidden("filtering by merchant_id needs the " + grantMerchantsRead.String() + " grant")
-			}
-			if mer == nil {
-				return tq, false, Internal(errors.New("httpapi: the merchant_id filter has no merchant store"))
-			}
+		if len(mids) > 0 {
 			byMerchant, err := mer.TransactionIDs(r.Context(), mids)
 			if err != nil {
 				return tq, false, err

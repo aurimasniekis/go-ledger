@@ -76,9 +76,13 @@ func (s *Store) Usage(ctx context.Context, ids []string) (map[string]merchants.U
 		if err != nil {
 			return err
 		}
+		countable, err := countableIDs(ctx, tx, resolvedIDs(byMerchant))
+		if err != nil {
+			return err
+		}
 		for id, txs := range byMerchant {
 			u := out[id]
-			u.Transactions = len(txs)
+			u.Transactions = countedBy(txs, countable)
 			out[id] = u
 		}
 		return nil
@@ -309,4 +313,46 @@ func sortedIDs(set map[banking.TransactionID]bool) []banking.TransactionID {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// countableIDs returns the ids that are countable transactions (ADR-0105): booked,
+// still reported and not superseded, the rule of the transaction list's countable
+// filter. One query.
+func countableIDs(ctx context.Context, tx *sql.Tx, ids []banking.TransactionID) (map[banking.TransactionID]bool, error) {
+	out := map[banking.TransactionID]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	list, err := idList(ids)
+	if err != nil {
+		return nil, err
+	}
+	found, err := queryIDs(ctx, tx, "SELECT id FROM bank_transactions WHERE id IN (SELECT value FROM json_each(?1)) AND booking_status = 'booked' AND no_longer_reported_at IS NULL AND superseded_by IS NULL", list)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range found {
+		out[id] = true
+	}
+	return out, nil
+}
+
+// resolvedIDs lists the transactions of every merchant in byMerchant.
+func resolvedIDs(byMerchant map[string][]banking.TransactionID) []banking.TransactionID {
+	var out []banking.TransactionID
+	for _, txs := range byMerchant {
+		out = append(out, txs...)
+	}
+	return out
+}
+
+// countedBy returns how many of txs are countable.
+func countedBy(txs []banking.TransactionID, countable map[banking.TransactionID]bool) int {
+	n := 0
+	for _, id := range txs {
+		if countable[id] {
+			n++
+		}
+	}
+	return n
 }

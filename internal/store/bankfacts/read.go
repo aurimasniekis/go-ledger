@@ -44,6 +44,10 @@ func prefixed(cols string) string {
 	return strings.Join(parts, ", ")
 }
 
+// countableWhere is the countable rule (ADR-0105, [banking.StoredTransaction.Countable]) over
+// bank_transactions: booked, still reported and not superseded.
+const countableWhere = "bank_transactions.booking_status = 'booked' AND bank_transactions.no_longer_reported_at IS NULL AND bank_transactions.superseded_by IS NULL"
+
 // transactionWhere builds the WHERE terms of q's filters (not its cursor).
 // possible is the set [banking.TransferPossible] selects; it is only read
 // when q asks for it.
@@ -73,6 +77,13 @@ func transactionWhere(q banking.TransactionListQuery, possible map[banking.Trans
 			where = append(where, "bank_transactions.no_longer_reported_at IS NOT NULL")
 		} else {
 			where = append(where, "bank_transactions.no_longer_reported_at IS NULL")
+		}
+	}
+	if q.Countable != nil {
+		if *q.Countable {
+			where = append(where, countableWhere)
+		} else {
+			where = append(where, "NOT ("+countableWhere+")")
 		}
 	}
 	switch q.Direction {

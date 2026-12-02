@@ -131,6 +131,7 @@ func transactionFilterArgs(args map[string]any) map[string]any {
 		"date[lte]":   dateArg("Only transactions placed on or before this date (YYYY-MM-DD)."),
 		"status":      map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{"booked", "pending", "cancelled", "other"}}, "description": "Only these booking statuses."},
 		"reported":    map[string]any{"type": "boolean", "description": "true lists transactions the provider still reports, false those it stopped returning."},
+		"countable":   map[string]any{"type": "boolean", "description": "true lists only the countable transactions: booked, still reported and not superseded, the ones that count as a payment (a merchant's usage.transactions is this count with merchant_id); false lists the others."},
 		"direction":   map[string]any{"type": "string", "enum": []any{"in", "out"}, "description": "in lists incoming transactions (source amount zero or more), out outgoing ones (negative source amount)."},
 		"match_state": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{"confirmed", "suggested", "unmatched"}}, "description": "Only transactions with this match state (needs commitments:read)."},
 		"transfer": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{string(banking.TransferOwn), string(banking.TransferNotOwn), string(banking.TransferPossible)}},

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -204,4 +206,100 @@ func TestMerchantUsageAPI(t *testing.T) {
 // hdrVersion is the If-Match value of a resource's version.
 func hdrVersion(m map[string]any) string {
 	return `"` + strconv.FormatInt(int64(m["version"].(float64)), 10) + `"`
+}
+
+// TestMerchantUsageCountsEachPaymentOnce checks the countable rule of usage.transactions (ADR-0105) on
+// pending rows of the fixture: a pending row its booking superseded is listed under merchant_id but never
+// counted, so the payment counts once through the booking; a pending row the provider no longer reports is
+// listed but never counted. The count is the length of the countable list, walked to the end. The
+// merchant_id grant and cap are checked before the category filter.
+func TestMerchantUsageCountsEachPaymentOnce(t *testing.T) {
+	f := newAPIFixture(t)
+	b := importFakeBank(t, f)
+	admin := bankCall{t: t, f: f, hdr: f.signIn(t, "alice")}
+	ctx := context.Background()
+	pending, stale, booked := string(b.tx(t, "CARD PURCHASE BOOKSHOP").ID), string(b.tx(t, "HOTEL HOLD").ID), string(b.tx(t, "STREAMING SERVICE").ID)
+	var mid string
+	for _, id := range []string{pending, stale} {
+		code, m, _ := admin.do("PUT", "/api/v1/transactions/"+id+"/merchant/review", `{"decision":"corrected","name":"Corner Kiosk"}`)
+		if code != 200 {
+			t.Fatalf("decide %s: %d %v", id, code, m)
+		}
+		mid = m["merchant_id"].(string)
+	}
+	// The pending row is superseded by the booking; the other pending row is one the bank no longer reports.
+	if err := f.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE bank_transactions SET superseded_by = ? WHERE id = ?", booked, pending); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "UPDATE bank_transactions SET no_longer_reported_at = ? WHERE id = ?", store.Timestamp{Time: b.now}, stale)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sorted := func(ids ...string) []string {
+		slices.Sort(ids)
+		return ids
+	}
+	walk := func(query string) []string {
+		t.Helper()
+		var out []string
+		cursor := ""
+		for {
+			p := "/api/v1/transactions?" + query + "&limit=1"
+			if cursor != "" {
+				p += "&cursor=" + cursor
+			}
+			code, page, _ := admin.do("GET", p, "")
+			if code != 200 {
+				t.Fatalf("walk %s: %d %v", query, code, page)
+			}
+			for _, it := range asList(t, page["items"]) {
+				out = append(out, asMap(t, it)["id"].(string))
+			}
+			next, ok := page["next_cursor"].(string)
+			if !ok {
+				return sorted(out...)
+			}
+			cursor = next
+		}
+	}
+	code, rec, _ := admin.do("GET", "/api/v1/merchants/"+mid, "")
+	if code != 200 || asMap(t, rec["usage"])["transactions"] != float64(1) {
+		t.Fatalf("usage.transactions counts the booking once: %d %v", code, rec)
+	}
+	if got := walk("merchant_id=" + mid + "&countable=true"); !slices.Equal(got, []string{booked}) {
+		t.Errorf("countable list = %v, want only the booking %s", got, booked)
+	}
+	if got := walk("merchant_id=" + mid + "&countable=false"); !slices.Equal(got, sorted(pending, stale)) {
+		t.Errorf("not countable list = %v, want the superseded and the no longer reported rows", got)
+	}
+	if got := walk("merchant_id=" + mid); !slices.Equal(got, sorted(pending, stale, booked)) {
+		t.Errorf("the merchant lists every row it resolves: %v", got)
+	}
+	if _, c, _ := admin.do("GET", "/api/v1/transactions/counts?merchant_id="+mid+"&countable=true", ""); c["total"] != float64(1) {
+		t.Errorf("countable counts: %v", c)
+	}
+	if _, c, _ := admin.do("GET", "/api/v1/transactions/counts?merchant_id="+mid, ""); c["total"] != float64(3) {
+		t.Errorf("merchant counts list every row: %v", c)
+	}
+	if code, m, _ := admin.do("GET", "/api/v1/transactions?countable=maybe", ""); code != 400 {
+		t.Errorf("countable is true or false: %d %v", code, m)
+	}
+
+	// merchant_id is refused, even when the category filter selects nothing, without merchants:read.
+	unused := admin.create(t, "/api/v1/categories", `{"name":"Unused"}`)["id"].(string)
+	orgOnly := bankCall{t: t, f: f, hdr: map[string]string{"X-Test-User": f.ids["alice"], "X-Test-Token-Grants": "connections:read,organisation:read"}}
+	if code, m, _ := orgOnly.do("GET", "/api/v1/transactions?category_id="+unused+"&merchant_id="+mid, ""); code != 403 {
+		t.Errorf("an empty category filter answers before the merchants:read check: %d %v", code, m)
+	}
+	// More merchants than MaxSelected are refused, as a category filter is. The values are distinct: repeats are one filter.
+	var many strings.Builder
+	for i := 1; i <= 5001; i++ {
+		s := strconv.Itoa(i)
+		many.WriteString("&merchant_id=01JZ" + strings.Repeat("0", 22-len(s)) + s)
+	}
+	if code, m, _ := admin.do("GET", "/api/v1/transactions?limit=1"+many.String(), ""); code != 400 {
+		t.Errorf("more than MaxSelected merchants: %d %v", code, m)
+	}
 }
