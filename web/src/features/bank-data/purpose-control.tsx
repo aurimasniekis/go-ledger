@@ -43,7 +43,7 @@ interface AuditEntry {
   details: Record<string, string>
 }
 
-/** The audit entries of this account's purpose, oldest first (GET /audit, audit:read), every page of them. */
+/** The audit entries of this account's purpose, oldest first (GET /audit, audit:read), every page of them. Only the History sheet reads them. */
 function usePurposeHistory(id: string, enabled: boolean) {
   return useQuery({
     queryKey: [...bankDataKey, 'account', id, 'purpose-history'],
@@ -129,7 +129,8 @@ export function PurposeControl({
   const name = useId()
   const hintId = useId()
   const [history, setHistory] = useState(false)
-  const audit = usePurposeHistory(account.id, canAudit && !demo)
+  // The history is read when History is opened: "You set … on" takes its date from the account (purpose_set_at).
+  const audit = usePurposeHistory(account.id, canAudit && !demo && history)
   const [demoPick, setDemoPick] = useState<AccountPurpose | null>(null)
   const bankDefault = account.default_purpose ?? 'day_to_day'
   const current = demoPick ?? account.purpose ?? 'day_to_day'
@@ -175,7 +176,8 @@ export function PurposeControl({
   }
   const shown = pending?.purpose ?? current
   const type = bankTypeLong(account.provider_account_type)
-  const setOn = canAudit ? [...(audit.data ?? [])].reverse().find((e) => e.action === 'bank_account.purpose_set' && e.details.purpose === current)?.at : undefined
+  // The server's date of the current choice (connections:read is enough); none for a demo pick or from an older server.
+  const setOn = !demoPick && account.purpose_source === 'user' ? (account.purpose_set_at ?? undefined) : undefined
 
   const provenance = (
     <div className="space-y-1.5 rounded-xl bg-muted p-3 text-small" data-testid="purpose-provenance">

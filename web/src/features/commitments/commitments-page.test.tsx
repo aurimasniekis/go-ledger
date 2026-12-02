@@ -5,7 +5,7 @@ import { setCsrfToken } from '@/lib/api'
 import { admin, findRail, ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
 import { assignments, def } from '@/features/organisation/fixtures'
 import { item, payment, summary } from '@/features/month/fixtures'
-import { commitment } from './fixtures'
+import { commitment, nextDue } from './fixtures'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -13,11 +13,12 @@ afterEach(() => {
 })
 
 const page = (items: unknown[], next_cursor: string | null = null) => ok({ items, next_cursor })
-// The fake session's reporting today is 2026-11-30, so "Next due" reads 2026-11-30 to 2026-12-31 (Home's window).
-const rent = commitment()
+// The fake session's reporting today is 2026-11-30. "Next due" is each commitment's server-computed next_due (C-UI-S8-1):
+// a yearly commitment gets its real date however far ahead it is.
+const rent = commitment({ next_due: nextDue('2026-12-02', 'o-rent-12') })
 const gym = commitment({ id: 'c-gym', name: 'Old gym', kind: 'subscription', amount: { amount: '34.00', currency: 'GBP' }, start_date: '2025-01-01', end_date: '2026-10-31' })
-const insurance = commitment({ id: 'c-ins', name: 'Insurance', kind: 'debt_repayment', schedule: { version: 1, frequency: 'annual', month: 3, day: 5 }, start_date: '2026-03-05' })
-const domain = commitment({ id: 'c-dom', name: 'Domain', kind: 'domain', start_date: '2027-02-01' })
+const insurance = commitment({ id: 'c-ins', name: 'Insurance', kind: 'debt_repayment', schedule: { version: 1, frequency: 'annual', month: 3, day: 5 }, start_date: '2026-03-05', next_due: nextDue('2027-03-05') })
+const domain = commitment({ id: 'c-dom', name: 'Domain', kind: 'domain', start_date: '2027-02-01', next_due: nextDue('2027-02-02') })
 const LIST = [rent, gym, insurance, domain]
 
 function routes(over: Record<string, Handler> = {}, grants = ALL_GRANTS): Record<string, Handler> {
@@ -25,10 +26,8 @@ function routes(over: Record<string, Handler> = {}, grants = ALL_GRANTS): Record
     ...signedIn(undefined, grants),
     'GET /api/v1/commitments': page(LIST),
     'GET /api/v1/occurrences/summary': ok(summary([item('o-rent-11', { commitment_id: 'c-rent', due_date: '2026-11-02', payment: payment({ status: 'paid' }) })], { month: '2026-11' })),
-    'GET /api/v1/occurrences': (r) =>
-      r.query.get('due_date[gte]') === '2026-11-30' && r.query.get('due_date[lte]') === '2026-12-31'
-        ? page([item('o-rent-12', { commitment_id: 'c-rent', due_date: '2026-12-02', payment: payment({ status: 'upcoming' }) })])
-        : fail(400, 'invalid', 'unexpected range'),
+    // Next due comes with the list: an occurrence range read would be a regression to the window-bound workaround.
+    'GET /api/v1/occurrences': fail(400, 'invalid', 'the list reads next_due, not an occurrence range'),
     'GET /api/v1/categories': page([def('category', 'F00', 'Food')]),
     'GET /api/v1/labels': page([]),
     'GET /api/v1/buckets': page([]),
@@ -51,10 +50,10 @@ describe('commitments list (spec v2 6.7)', () => {
     expect(r).toHaveTextContent(/800\.00/)
     await waitFor(() => expect(r).toHaveTextContent('2026-12-02'))
     expect(within(r).getByText('Paid')).toBeInTheDocument()
-    // Nothing due in the window and nothing this month: said in words, never a date made up here.
+    // A yearly commitment months ahead: the server's next_due date, never a date made up here.
     const ins = row(t, 'Insurance')
     expect(ins).toHaveTextContent('Yearly on March 5')
-    expect(ins).toHaveTextContent('Not before 2026-12-31')
+    expect(ins).toHaveTextContent('2027-03-05')
     expect(within(ins).getByText('None this month')).toBeInTheDocument()
     // Not started yet: active, with its start date from the definition.
     expect(within(row(t, 'Domain')).getByText(/Starts/)).toHaveTextContent('Starts 2027-02-01')
@@ -189,22 +188,14 @@ it('shows an ended commitment that still owes this month with that pill, and "En
     expect(pill(/^All/)).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('orders by next due by default (nothing due in the window after), and sorts by name from its header', async () => {
+  it("orders by next due by default (the server's next_due, however far ahead), and sorts by name from its header", async () => {
     const user = userEvent.setup()
-    const soon = commitment({ id: 'c-soon', name: 'Água', start_date: '2026-01-01' })
-    installApi(
-      routes({
-        'GET /api/v1/commitments': page([...LIST, soon]),
-        'GET /api/v1/occurrences': page([
-          item('o-rent-12', { commitment_id: 'c-rent', due_date: '2026-12-02', payment: payment({ status: 'upcoming' }) }),
-          item('o-soon', { commitment_id: 'c-soon', due_date: '2026-11-30', payment: payment({ status: 'due' }) }),
-        ]),
-      }),
-    )
+    const soon = commitment({ id: 'c-soon', name: 'Água', start_date: '2026-01-01', next_due: nextDue('2026-11-30', 'o-soon', 'due') })
+    installApi(routes({ 'GET /api/v1/commitments': page([...LIST, soon]) }))
     renderApp('/commitments')
     const t = await table()
     const names = () => within(screen.getByRole('table', { name: /^Commitments/ })).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('link')[0]!.textContent)
-    await waitFor(() => expect(names()).toEqual(['Água', 'Rent', 'Insurance', 'Domain']))
+    await waitFor(() => expect(names()).toEqual(['Água', 'Rent', 'Domain', 'Insurance']))
     expect(t).toHaveAccessibleName(/by next due date, soonest first/)
     expect(within(t).getByRole('columnheader', { name: /Next due/ })).toHaveAttribute('aria-sort', 'ascending')
     await user.click(within(t).getByRole('button', { name: /^Name/ }))
@@ -217,7 +208,7 @@ it('shows an ended commitment that still owes this month with that pill, and "En
   })
 
   it('lists an ended commitment that still owes in Active too, overdue rows first with their own due date, and says how it is counted (C-UI-S8-3)', async () => {
-    const phone = commitment({ id: 'c-phone', name: 'Phone bill', start_date: '2025-01-01' })
+    const phone = commitment({ id: 'c-phone', name: 'Phone bill', start_date: '2025-01-01', next_due: nextDue('2026-12-01', 'o-phone-12') })
     const lapsed = commitment({ id: 'c-lap', name: 'Lapsed loan', kind: 'debt_repayment', start_date: '2025-01-01', end_date: '2026-11-20' })
     installApi(
       routes({
@@ -232,17 +223,13 @@ it('shows an ended commitment that still owes this month with that pill, and "En
             { month: '2026-11' },
           ),
         ),
-        'GET /api/v1/occurrences': page([
-          item('o-rent-12', { commitment_id: 'c-rent', due_date: '2026-12-02', payment: payment({ status: 'upcoming' }) }),
-          item('o-phone-12', { commitment_id: 'c-phone', due_date: '2026-12-01', payment: payment({ status: 'upcoming' }) }),
-        ]),
       }),
     )
     renderApp('/commitments')
     const t = await table()
     const names = () => within(screen.getByRole('table', { name: /^Commitments/ })).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('link')[0]!.textContent)
     // Overdue first, the oldest due date first; then by next due.
-    await waitFor(() => expect(names()).toEqual(['Phone bill', 'Lapsed loan', 'Rent', 'Insurance', 'Domain']))
+    await waitFor(() => expect(names()).toEqual(['Phone bill', 'Lapsed loan', 'Rent', 'Domain', 'Insurance']))
     // The date column shows the overdue occurrence, not the next one (2026-12-01).
     const ph = row(t, 'Phone bill')
     expect(ph).toHaveTextContent('2026-11-03')
@@ -305,12 +292,23 @@ it('shows an ended commitment that still owes this month with that pill, and "En
     expect(within(t).queryByRole('link', { name: 'Rent' })).toBeNull()
   })
 
-  it('keeps the list when the occurrence reads fail, and says which columns are missing', async () => {
-    installApi(routes({ 'GET /api/v1/occurrences/summary': fail(500, 'internal', 'boom'), 'GET /api/v1/occurrences': fail(500, 'internal', 'boom') }))
+  it("keeps the list and its next due dates when this month's statuses fail, and says which column is missing", async () => {
+    installApi(routes({ 'GET /api/v1/occurrences/summary': fail(500, 'internal', 'boom') }))
     renderApp('/commitments')
     const t = await table()
-    await waitFor(() => expect(screen.getByTestId('commitments-facts-failed')).toHaveTextContent("this month's statuses or the next due dates"), { timeout: 8000 })
-    expect(within(row(t, 'Rent')).getAllByText('Not loaded')).toHaveLength(2)
+    await waitFor(() => expect(screen.getByTestId('commitments-facts-failed')).toHaveTextContent("Could not load this month's statuses, so that column shows"), { timeout: 8000 })
+    const r = row(t, 'Rent')
+    expect(within(r).getAllByText('Not loaded')).toHaveLength(1)
+    expect(r).toHaveTextContent('2026-12-02')
+  })
+
+  it('says "Nothing more due" for a live commitment whose next_due is null', async () => {
+    const paidUp = commitment({ id: 'c-up', name: 'Paid up', start_date: '2026-01-01', end_date: '2026-12-01', next_due: null })
+    installApi(routes({ 'GET /api/v1/commitments': page([rent, paidUp]) }))
+    renderApp('/commitments')
+    const t = await table()
+    await waitFor(() => expect(row(t, 'Paid up')).toHaveTextContent('Nothing more due'))
+    expect(row(t, 'Rent')).toHaveTextContent('2026-12-02')
   })
 
   it('offers Edit and Organise in the ⋯ menu; Organise opens a sheet', async () => {
@@ -349,7 +347,7 @@ it('shows an ended commitment that still owes this month with that pill, and "En
     await waitFor(() => expect(r).toHaveTextContent('Next 2026-12-02'))
     // Next due is its own line, apart from the schedule sentence.
     expect(within(r).getByText(/^Next/).tagName).toBe('P')
-    expect(within(list).getByRole('link', { name: 'Insurance' }).closest('li')).toHaveTextContent('Not before 2026-12-31')
+    expect(within(list).getByRole('link', { name: 'Insurance' }).closest('li')).toHaveTextContent('Next 2027-03-05')
     expect(r).toHaveTextContent('Monthly on the 2nd')
     expect(within(r).getByText('Paid')).toBeInTheDocument()
   })
