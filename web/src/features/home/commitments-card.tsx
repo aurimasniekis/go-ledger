@@ -330,7 +330,7 @@ function Row({
   const carried = item.month < month
   const sub = [
     carried ? (
-      <span key="d" className="whitespace-nowrap">
+      <span key="d">
         From {monthName(item.month)}
         {item.deferral ? (
           <>
