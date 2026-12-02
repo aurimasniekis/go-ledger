@@ -437,6 +437,8 @@ type accountPurposeJSON struct {
 	ProviderAccountType *string                `json:"provider_account_type"`
 	// Version is the person's choice's version, null without one.
 	Version *int64 `json:"version"`
+	// SetAt is when the person made the choice (UTC), null without one.
+	SetAt *time.Time `json:"set_at"`
 }
 
 func versionPtr(v int64) *int64 {
@@ -654,7 +656,7 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 				SetVersion(w, v)
 			}
 			WriteJSON(w, http.StatusOK, accountPurposeJSON{AccountID: e.ID, Purpose: e.Purpose, PurposeSource: e.PurposeSource, DefaultPurpose: e.DefaultPurpose,
-				ProviderAccountType: e.ProviderAccountType, Version: e.PurposeVersion})
+				ProviderAccountType: e.ProviderAccountType, Version: e.PurposeVersion, SetAt: e.PurposeSetAt})
 		}
 	}))
 	s.HandleAPI("PUT "+BankAccountsPath+"/{id}/purpose", Requires(grantConnectionsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

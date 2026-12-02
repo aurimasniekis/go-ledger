@@ -160,7 +160,7 @@ function RefreshControl({ status }: { status?: RatesStatus }) {
           ) : err.code === 'rates_refresh_unavailable' || err.status === 503 ? (
             'Exchange rates cannot be refreshed right now: the provider is off, not set up or unavailable. Nothing changed and the cached rates are still shown. You can try again later.'
           ) : (
-            'The refresh could not be started: ' + err.message + '. Nothing changed.'
+            'The refresh could not be started: ' + err.message.replace(/[.\s]+$/, '') + '. Nothing changed.'
           )}
         </Notice>
       )}

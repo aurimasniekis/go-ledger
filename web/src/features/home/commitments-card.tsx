@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { Section, cardLinkClass } from '@/components/card'
 import { Money } from '@/components/money'
 import { StatusPill } from '@/components/chips'
+import { paymentLabel } from '@/components/status-badge'
 import { ProgressSplit } from '@/components/progress-split'
 import { EmptyState, FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
@@ -367,7 +368,7 @@ function Row({
       </div>
       <div className="ml-auto flex shrink-0 flex-col items-end gap-1">
         <Money amount={item.amount.amount} currency={item.amount.currency} size="row" className="text-small" />
-        <StatusPill status={item.payment.status} size="xs" />
+        <StatusPill status={item.payment.status} label={paymentLabel(item.payment)} size="xs" />
       </div>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger

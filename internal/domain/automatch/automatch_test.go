@@ -597,8 +597,8 @@ func TestEngineRunAppliesPlanAndFallsBack(t *testing.T) {
 
 type skippingRules struct{ skipped int }
 
-func (s skippingRules) Active(context.Context) ([]rules.Compiled, int, error) {
-	return nil, s.skipped, nil
+func (s skippingRules) Active(context.Context) ([]rules.Compiled, []rules.Ref, error) {
+	return nil, skippedRefs(s.skipped), nil
 }
 
 // X2d: a run that could not evaluate every rule says so in its result and in

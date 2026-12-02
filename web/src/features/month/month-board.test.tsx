@@ -249,6 +249,11 @@ describe('MonthBoard filters and groups', () => {
     expect(seen(within(row('Gym')).getByTestId('row-amount'))).toBe('5.00 EUR of 10.00')
   })
 
+  it('a partly paid row whose remainder is overdue says so in its pill', () => {
+    board({ data })
+    expect(row('Gym').querySelector('[data-status="partially_paid"]')).toHaveTextContent('Partly paid, overdue')
+  })
+
   it('a cancelled row is listed under Cancelled, never overdue, and offers no payment', () => {
     board({ data })
     const r = row('Old plan')

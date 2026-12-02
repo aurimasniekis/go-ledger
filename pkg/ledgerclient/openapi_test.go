@@ -326,6 +326,7 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"Definition", reflect.TypeFor[Definition](), ref("OrganisationDefinition"), false},
 		{"ListedDefinition", reflect.TypeFor[ListedDefinition](), ref("ListedOrganisationDefinition"), false},
 		{"MatchingRule", reflect.TypeFor[MatchingRule](), ref("MatchingRule"), false},
+		{"MatchingRuleLastRun", reflect.TypeFor[MatchingRuleLastRun](), ref("MatchingRuleLastRun"), false},
 		{"RuleEvaluation", reflect.TypeFor[RuleEvaluation](), get(doc, "paths", "/rules/evaluate", "post", "responses", "200", "content", "application/json", "schema").(node), false},
 		{"NewMatchingRule", reflect.TypeFor[NewMatchingRule](), body("/rules", "post"), true},
 		{"RuleSample", reflect.TypeFor[RuleSample](), body("/rules/evaluate", "post"), true},
@@ -446,6 +447,7 @@ func TestEnumsMatchSchemas(t *testing.T) {
 	check("TransferMarkValue", TransferMarkOwn, TransferMarkNotOwn)
 	check("MatchState", MatchSuggested, MatchConfirmed, MatchRejected, MatchReversed)
 	check("MatchOrigin", OriginAutoRule, OriginModel, OriginUser)
+	check("MatchingRuleRunOutcome", RuleRunComplete, RuleRunIncomplete, RuleRunFailed)
 	check("DeferralPlanType", DeferralPersonal, DeferralCreditorAgreed, DeferralDocumentedGrace)
 	check("DeferralPlanState", DeferralActive, DeferralUndone)
 	check("DeferralAdjustmentKind", AdjustmentFee, AdjustmentInterest, AdjustmentOther)

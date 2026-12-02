@@ -69,7 +69,7 @@ export function RulesRunState({ showUnknown }: { showUnknown?: boolean }) {
     return showUnknown && q.isError ? (
       <RunNotice tone="stale" title="Last run could not be read" testId="rules-run-unreadable">
         <p>
-          The state of the last matching run could not be read{q.error instanceof Error ? `: ${q.error.message}` : ''}. Rules that were not all evaluated would still only be suggested, never confirmed.
+          The state of the last matching run could not be read{q.error instanceof Error ? `: ${q.error.message.replace(/[.\s]+$/, '')}` : ''}. Rules that were not all evaluated would still only be suggested, never confirmed.
         </p>
       </RunNotice>
     ) : null
