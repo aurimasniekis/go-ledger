@@ -172,25 +172,35 @@ func TestCommitmentLifecycle(t *testing.T) {
 }
 
 // logLineUserContent returns, for each field of one JSON log line whose value
-// contains one of secrets, the secret it carries. Two fields are not user
+// contains one of secrets, the secret it carries. Three fields are not user
 // content and are not scanned as text: duration_ms, a float whose digits can
-// contain a secret by chance, and time, the logger's own wall-clock stamp
-// (such as 12:00:20.001 contains "20.00"). Instead of skipping time, it must
-// parse as an RFC 3339 timestamp, so a value that is not a clock reading is
-// still an error.
+// contain a secret by chance, and time and at, clock readings whose digits can
+// contain a secret (such as 12:00:20.001 contains "20.00"). time is the
+// logger's own stamp; at is the audit event time. Instead of skipping them,
+// each must parse as an RFC 3339 timestamp when present (time is required), so
+// a value that is not a clock reading is still an error.
 func logLineUserContent(line string, secrets []string) (map[string]string, error) {
 	var fields map[string]any
 	if err := json.Unmarshal([]byte(line), &fields); err != nil {
 		return nil, fmt.Errorf("log line is not JSON: %w", err)
 	}
-	ts, ok := fields["time"].(string)
-	if !ok {
+	if _, ok := fields["time"]; !ok {
 		return nil, fmt.Errorf("log line has no time field: %s", line)
 	}
-	if _, err := time.Parse(time.RFC3339Nano, ts); err != nil {
-		return nil, fmt.Errorf("log field \"time\" is not a timestamp: %q", ts)
+	for _, k := range []string{"time", "at"} {
+		v, present := fields[k]
+		if !present {
+			continue
+		}
+		ts, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("log field %q is not a timestamp: %v", k, v)
+		}
+		if _, err := time.Parse(time.RFC3339Nano, ts); err != nil {
+			return nil, fmt.Errorf("log field %q is not a timestamp: %q", k, ts)
+		}
+		delete(fields, k)
 	}
-	delete(fields, "time")
 	delete(fields, "duration_ms")
 	found := map[string]string{}
 	for k, v := range fields {
@@ -205,9 +215,9 @@ func logLineUserContent(line string, secrets []string) (map[string]string, error
 	return found, nil
 }
 
-// TestLogLineUserContent pins the helper: a clock reading that happens to
-// contain a secret is not user content, but user text in any other field, or
-// a non-timestamp in the time field, is still caught.
+// TestLogLineUserContent pins the helper: a clock reading in time or at that
+// happens to contain a secret is not user content, but user text in any other
+// field, or a non-timestamp in time or at, is still caught.
 func TestLogLineUserContent(t *testing.T) {
 	secrets := []string{"Hetzner-like", "Renewal moved", "20.00", "VPS"}
 	for _, c := range []struct {
@@ -221,6 +231,10 @@ func TestLogLineUserContent(t *testing.T) {
 		{"user amount in msg is caught", `{"time":"2026-12-02T10:00:20.001Z","msg":"saved 20.00"}`, map[string]string{"msg": "20.00"}, false},
 		{"user notes in an attribute are caught", `{"time":"2026-12-02T10:00:20.001Z","msg":"ok","notes":"Renewal moved"}`, map[string]string{"notes": "Renewal moved"}, false},
 		{"a non-timestamp time is an error", `{"time":"20.00","msg":"ok"}`, nil, true},
+		{"a clock reading in at is not content", `{"time":"2026-12-02T10:00:21.001Z","msg":"audit","at":"2026-12-02T10:00:20.000000001Z"}`, map[string]string{}, false},
+		{"user text in at is an error", `{"time":"2026-12-02T10:00:21.001Z","msg":"audit","at":"20.00"}`, nil, true},
+		{"a non-timestamp at is an error", `{"time":"2026-12-02T10:00:21.001Z","msg":"audit","at":"Renewal"}`, nil, true},
+		{"a non-string at is an error", `{"time":"2026-12-02T10:00:21.001Z","msg":"ok","at":20.00}`, nil, true},
 		{"a line without time is an error", `{"msg":"ok"}`, nil, true},
 		{"a line that is not JSON is an error", `time=20.00 msg=ok`, nil, true},
 	} {
