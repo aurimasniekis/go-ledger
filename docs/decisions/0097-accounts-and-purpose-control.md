@@ -21,7 +21,7 @@ The operator wants an account's purpose set on the bank account screen. The serv
 ## Deviations from the renders
 
 - **No spark on the Balance tiles.** The render draws a 30-day line under "Balance · EUR"; there is no server series of a purpose total per currency (spec 10.4), and summing account series in the browser would break rule 9. The tiles show the figure and the two clocks only. Server gap.
-- ~~"You set … on <date>" takes the date from the audit log (newest `bank_account.purpose_set` for the current purpose) and only with `audit:read`: the purpose resource has no `set_at`. Without the grant the sentence has no date. Server gap (small): `set_at` on the account's purpose.~~ Closed by the amendment below.
+- "You set … on <date>" takes the date from the audit log (newest `bank_account.purpose_set` for the current purpose) and only with `audit:read`: the purpose resource has no `set_at`. Without the grant the sentence has no date. Server gap (small): `set_at` on the account's purpose. Closed by the amendment below.
 - The Savings and Owed tiles carry a two-clock line the render leaves out (spec 0.1 rule 3: every balance shows its bank date and fetch state).
 - A line "A balance is what the bank reported; it is not money that is safe to spend." closes the account page (the render shows the sentence only on Accounts).
 

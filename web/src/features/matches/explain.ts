@@ -161,6 +161,7 @@ const HISTORY_VERB: Record<string, string> = {
   corrected: 'Corrected to',
   reversed: 'Reversed',
   unconfirmed: 'Confirmation undone, back to a suggestion',
+  unrejected: 'Rejection undone, back to a suggestion',
 }
 
 /** The verb of a history row ("Corrected to", "Confirmed"); the raw action when it is not known. */

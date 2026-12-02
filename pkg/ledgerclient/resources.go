@@ -120,16 +120,17 @@ func (f CommitmentFilter) query() url.Values {
 	return q
 }
 
-// ListCommitments returns one page of commitment definitions.
-func (c *Client) ListCommitments(ctx context.Context, f CommitmentFilter) (Page[Commitment], error) {
-	var p Page[Commitment]
+// ListCommitments returns one page of commitment definitions, each with its
+// next due occurrence.
+func (c *Client) ListCommitments(ctx context.Context, f CommitmentFilter) (Page[ListedCommitment], error) {
+	var p Page[ListedCommitment]
 	err := c.do(ctx, request{op: opListCommit, query: f.query()}, &p)
 	return p, err
 }
 
 // AllCommitments walks every commitment matching f (its Cursor is ignored).
-func (c *Client) AllCommitments(ctx context.Context, f CommitmentFilter) iter.Seq2[Commitment, error] {
-	return Walk(ctx, func(ctx context.Context, cur string) (Page[Commitment], error) {
+func (c *Client) AllCommitments(ctx context.Context, f CommitmentFilter) iter.Seq2[ListedCommitment, error] {
+	return Walk(ctx, func(ctx context.Context, cur string) (Page[ListedCommitment], error) {
 		f.Cursor = cur
 		return c.ListCommitments(ctx, f)
 	})
@@ -497,6 +498,14 @@ func (c *Client) UnmatchPaymentMatch(ctx context.Context, id string, version int
 // or match_undo_window_closed.
 func (c *Client) UnconfirmPaymentMatch(ctx context.Context, id string, version int64, reason *string) (*PaymentMatch, error) {
 	return c.matchAction(ctx, opUnconfirmMatch, id, version, MatchDecision{Reason: reason})
+}
+
+// UnrejectPaymentMatch takes back a rejection: the match is a suggestion
+// again (decision D-REJECT-UNDO). Only the person who rejected it may, and
+// only inside the server's undo window (ADR-0045 amendment); otherwise the
+// server answers match_undo_not_decider or match_undo_window_closed.
+func (c *Client) UnrejectPaymentMatch(ctx context.Context, id string, version int64, reason *string) (*PaymentMatch, error) {
+	return c.matchAction(ctx, opUnrejectMatch, id, version, MatchDecision{Reason: reason})
 }
 
 // ConfirmPaymentMatchReplacing confirms a suggested match "as the payment I

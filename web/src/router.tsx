@@ -15,7 +15,8 @@ import { MatchesPage } from '@/features/matches/matches-page'
 import { SuggestionsPage } from '@/features/decisions/suggestions-page'
 import { isMonth, monthOf } from '@/features/month/month'
 import { OutlookPage } from '@/features/outlook/outlook-page'
-import { CommitmentsPage } from '@/features/organisation/commitments-page'
+import { CommitmentsPage } from '@/features/commitments/commitments-page'
+import { isShow, type Show } from '@/features/commitments/list-model'
 import { EditCommitmentPage, NewCommitmentPage } from '@/features/commitments/commitment-pages'
 import { OrganisationPage } from '@/features/organisation/organisation-page'
 import { MerchantsPage } from '@/features/merchants/merchants-page'
@@ -129,6 +130,17 @@ const matchesRoute = createRoute({
   },
 })
 
+// Suggestions and alerts (spec v2 6.8): ?tab=alerts opens the alerts, the Review pages row's "Alerts" segment.
+const suggestionsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/suggestions',
+  validateSearch: (s: Record<string, unknown>): { tab?: 'alerts' } => (s.tab === 'alerts' ? { tab: 'alerts' } : {}),
+  component: function SuggestionsRoute() {
+    const { tab } = suggestionsRoute.useSearch()
+    return <SuggestionsPage key={tab ?? ''} tab={tab} />
+  },
+})
+
 // Bank connections (B4). The callback is where a bank sends the user back after consent: its address carries a
 // single-use state and code, which the page uses once and removes from the address.
 const connectionsRoute = createRoute({ getParentRoute: () => appRoute, path: '/connections', component: ConnectionsPage })
@@ -205,6 +217,16 @@ const merchantRoute = createRoute({
   },
 })
 
+// Commitments (S8, spec v2 6.7): /commitments lists them, with the Active / Ended / All pill in the address (?show=ended|all; active is the default).
+const commitmentsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/commitments',
+  validateSearch: (s: Record<string, unknown>): { show?: Exclude<Show, 'active'> } => (isShow(s.show) && s.show !== 'active' ? { show: s.show } : {}),
+  component: function CommitmentsRoute() {
+    return <CommitmentsPage show={commitmentsRoute.useSearch().show} />
+  },
+})
+
 // Commitments (CM-UI): /commitments/new creates one, /commitments/$id edits, ends or deletes it. "new" is a static segment, so it wins over $id.
 const commitmentNewRoute = createRoute({ getParentRoute: () => appRoute, path: '/commitments/new', component: NewCommitmentPage })
 const commitmentEditRoute = createRoute({
@@ -243,7 +265,7 @@ const routeTree = rootRoute.addChildren([
     designRoute,
     monthRoute,
     matchesRoute,
-    child('/suggestions', SuggestionsPage),
+    suggestionsRoute,
     connectionsRoute,
     connectionsCallbackRoute,
     child('/accounts', AccountsPage),
@@ -255,7 +277,7 @@ const routeTree = rootRoute.addChildren([
     child('/rates', RatesPage),
     child('/settings/decisions', DecisionSettingsPage),
     child('/organisation', OrganisationPage),
-    child('/commitments', CommitmentsPage),
+    commitmentsRoute,
     commitmentNewRoute,
     commitmentEditRoute,
     child('/account/security', SecurityPage),

@@ -36,7 +36,7 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0032: Go client and CLI management commands](0032-go-client-and-cli-management-commands.md)
 - [ADR-0033: Optional OIDC single sign-on, password disablement and break-glass](0033-oidc-single-sign-on.md)
 - [ADR-0034: The monthly view](0034-monthly-view.md)
-- [ADR-0035: Payment matches, manual matching, corrections and reversal](0035-payment-matches-and-corrections.md)
+- [ADR-0035: Payment matches, manual matching, corrections and reversal](0035-payment-matches-and-corrections.md) (point 5 amended: un-reject, D-REJECT-UNDO)
 - [ADR-0036: Auth and account UI](0036-auth-and-account-ui.md)
 - [ADR-0037: App shell and shared state primitives](0037-app-shell-and-state-primitives.md)
 - [ADR-0038: MCP server core](0038-mcp-server-core.md)
@@ -46,7 +46,7 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0042: "Not recorded" occurrences and tolerance-confirmed payments count as paid](0042-not-recorded-and-tolerance-paid.md)
 - [ADR-0043: Matching and correction UI, and the MCP match tools](0043-matching-ui-and-mcp-match-tools.md)
 - [ADR-0044: The outlook against recorded commitments](0044-outlook.md)
-- [ADR-0045: Unconfirm a payment match, and the provenance of match events](0045-unconfirm-and-match-provenance.md)
+- [ADR-0045: Unconfirm a payment match, and the provenance of match events](0045-unconfirm-and-match-provenance.md) (amended: un-reject, D-REJECT-UNDO)
 - [ADR-0046: Frankfurter rate adapter and daily refresh](0046-frankfurter-rate-adapter.md)
 - [ADR-0047: The offline end-to-end main journey](0047-offline-main-journey.md)
 - [ADR-0048: Exchange rates: list and refresh API, client, CLI, MCP, UI, metrics and readiness](0048-rates-api-ui-metrics-readiness.md)
@@ -102,5 +102,8 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0098: Transactions list with a DetailPanel, and the phone feed](0098-transactions-list-and-detail-panel.md)
 - [ADR-0099: Transactions list: transfer marks, category, search, counts and amount order](0099-transactions-list-transfers-search-counts.md)
 - [ADR-0100: Outlook on the Bento shell](0100-outlook-bento.md)
+- [ADR-0101: Review on the Bento shell: payment matches, suggestions and alerts](0101-review-matches-suggestions-alerts.md)
+- [ADR-0102: Commitments list and form on the Bento shell](0102-commitments-list-and-form.md)
+- [ADR-0103: Server-computed next due date on the commitments list](0103-commitment-next-due.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.
