@@ -1,6 +1,6 @@
 // Package rules persists the optional matching rules (task X2b, ADR-0072) in
 // the matching_rules table of migration 0038_matching_rules, and each rule's
-// last run (ADR-0105) in matching_rule_runs of migration 0043. It implements
+// last run (ADR-0105) in matching_rule_runs of migration 0044. It implements
 // [rules.Store]. Every write runs in one transaction with its audit event,
 // which names the rule and says whether it is confirming, never what its
 // expression says.
@@ -49,7 +49,7 @@ func New(db *store.DB, aw store.AuditWriter, now func() time.Time, newID func() 
 	return &Store{db: db, audit: aw, now: now, newID: newID}
 }
 
-// selectRule reads a rule with its last run (migration 0043; no row means no
+// selectRule reads a rule with its last run (migration 0044; no row means no
 // run has evaluated it). The run's columns have names of their own, so the
 // filters below need no table prefix.
 const selectRule = "SELECT id, name, expression, purpose, confirming, priority, enabled, archived_at, version, created_at, updated_at," +

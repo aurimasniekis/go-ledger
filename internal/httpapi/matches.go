@@ -41,10 +41,12 @@ const (
 	CodeDuplicateMatch          Code = "duplicate_match"            // the pair already has an open match
 	CodeMatchState              Code = "invalid_match_state"        // the match's state does not allow the change
 	// CodeUndoNotDecider (403): only the person who confirmed a match may
-	// unconfirm it (ADR-0045).
+	// unconfirm it (ADR-0045), and only the person who rejected a suggestion
+	// may unreject it (decision D-REJECT-UNDO).
 	CodeUndoNotDecider Code = "match_undo_not_decider"
 	// CodeUndoWindowClosed (409): the undo window of a confirmation has
-	// closed; unmatch instead (ADR-0045).
+	// closed, unmatch instead (ADR-0045); or that of a rejection, which is
+	// final then (decision D-REJECT-UNDO).
 	CodeUndoWindowClosed Code = "match_undo_window_closed"
 	// CodeManualPaymentOtherOccurrence (409): a manual payment to replace
 	// belongs to another occurrence than the match (ADR-0049).
@@ -234,9 +236,9 @@ func matchError(err error) error {
 		return conflict(CodeDuplicateMatch, "")
 	case errors.Is(err, matches.ErrTransition):
 		return conflict(CodeMatchState, "")
-	case errors.Is(err, matches.ErrUndoNotDecider):
+	case errors.Is(err, matches.ErrUndoNotDecider), errors.Is(err, matches.ErrUnrejectNotDecider):
 		return &Error{Status: http.StatusForbidden, Code: CodeUndoNotDecider, Message: err.Error(), Cause: err}
-	case errors.Is(err, matches.ErrUndoWindow):
+	case errors.Is(err, matches.ErrUndoWindow), errors.Is(err, matches.ErrUnrejectWindow):
 		return conflict(CodeUndoWindowClosed, "")
 	case errors.Is(err, matches.ErrReplaceNotFound), errors.Is(err, matches.ErrReplaceCurrency):
 		return Validation("manual_payment_ids", err.Error())
@@ -581,6 +583,10 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 	})
 	action("unconfirm", nil, nil, func(r *http.Request, id string, v int64, b matchBody) (matches.Change, error) {
 		return st.Unconfirm(r.Context(), matchActor(r), id, v, b.reason)
+	})
+	// Undo of a rejection (decision D-REJECT-UNDO, ADR-0045 amendment).
+	action("unreject", nil, nil, func(r *http.Request, id string, v int64, b matchBody) (matches.Change, error) {
+		return st.Unreject(r.Context(), matchActor(r), id, v, b.reason)
 	})
 	// Confirm "as the payment I recorded" (decision D45, ADR-0049).
 	action("confirm-replacing", []string{"manual_payment_ids", "allow_overpayment"}, []string{"manual_payment_ids"}, func(r *http.Request, id string, v int64, b matchBody) (matches.Change, error) {

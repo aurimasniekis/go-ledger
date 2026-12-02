@@ -147,9 +147,9 @@ var fixtureChecks = map[string]func(t *testing.T, db *DB){
 			t.Fatal(err)
 		}
 	},
-	// Migration 0043 adds each matching rule's last run (ADR-0105): existing
+	// Migration 0044 adds each matching rule's last run (ADR-0105): existing
 	// rules are kept and none has a recorded run.
-	"0042_repair_untyped_account_purpose.sql": func(t *testing.T, db *DB) {
+	"0043_match_unreject.sql": func(t *testing.T, db *DB) {
 		err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
 			if n := queryInt(t, tx, "SELECT count(*) FROM matching_rules"); n == 0 {
 				t.Error("the fixture has no matching rules to check")
