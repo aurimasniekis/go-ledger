@@ -13,6 +13,8 @@ const buttonVariants = cva(
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
         outline: 'border border-border-control bg-transparent hover:bg-muted',
         ghost: 'hover:bg-muted',
+        // Delete and other changes that cannot be undone: the error ink on an outline, the same words-and-colour cue as a ⋯ menu's Delete.
+        destructive: 'border border-status-error bg-transparent text-status-error hover:bg-status-error-bg',
       },
       // 44 px targets below lg (spec v2 0.1 rule 8, WCAG 2.5.8 and the touch size the app aims for); compact from lg up.
       // The max-lg: variant is a separate tailwind-merge group, so a caller's own min-h-8 or min-h-9 never removes it.

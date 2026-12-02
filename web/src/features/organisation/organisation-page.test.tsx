@@ -1,12 +1,21 @@
 import { QueryClient } from '@tanstack/react-query'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ApiError, setCsrfToken } from '@/lib/api'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, installApi, none, ok, renderApp, signedIn } from '@/test/fake-api'
 import { def } from './fixtures'
 import { problemText } from './organisation-page'
+
+beforeAll(() => {
+  // Radix DropdownMenu (the ⋯ menus) needs these in jsdom.
+  const p = Element.prototype as unknown as Record<string, unknown>
+  p.hasPointerCapture ??= () => false
+  p.setPointerCapture ??= () => {}
+  p.releasePointerCapture ??= () => {}
+  p.scrollIntoView ??= () => {}
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -19,6 +28,15 @@ const HOME = def('category', 'H00', 'Home')
 const TAX = def('label', 'L00', 'Tax')
 const HOUSEHOLD = def('bucket', 'B00', 'Household')
 const page = (items: unknown[]) => ok({ items, next_cursor: null })
+
+type User = ReturnType<typeof userEvent.setup>
+/** Opens a row's ⋯ menu and chooses an item. */
+async function choose(user: User, name: string, item: string) {
+  await user.click(await screen.findByRole('button', { name: 'Actions for ' + name }))
+  await user.click(await screen.findByRole('menuitem', { name: item }))
+}
+/** The names in the table's rows, in order. */
+const rowNames = (table: HTMLElement) => within(table).getAllByRole('row').slice(1).map((r) => r.querySelector('td span span')?.textContent)
 
 function routes(extra: Record<string, Parameters<typeof installApi>[0][string]> = {}, grants = ALL_GRANTS) {
   return {
@@ -43,25 +61,88 @@ describe('organisation page', () => {
   })
 
   it('lists categories as a two-level tree, labels and buckets, asking the server not to list archived ones', async () => {
+    const user = userEvent.setup()
     const calls = installApi(routes())
     renderApp('/organisation')
-    const cats = await screen.findByRole('list', { name: 'categories' })
-    expect(within(cats).getAllByRole('listitem').map((li) => li.querySelector('p')?.textContent)).toEqual(['Food', 'Groceries', 'Home'])
-    // The child is nested under its parent.
-    expect(within(within(cats).getAllByRole('listitem')[0]!).getByText('Groceries')).toBeInTheDocument()
-    expect(within(await screen.findByRole('list', { name: 'labels' })).getByText('Tax')).toBeInTheDocument()
-    expect(within(await screen.findByRole('list', { name: 'buckets' })).getByText('Household')).toBeInTheDocument()
+    const cats = await screen.findByRole('table', { name: /^Categories/ })
+    expect(rowNames(cats)).toEqual(['Food', 'Groceries', 'Home'])
+    // The child follows its parent and says where it sits.
+    const groc = within(cats).getAllByRole('row')[2]!
+    expect(groc).toHaveTextContent('Under Food')
+    expect(within(cats).getAllByRole('row')[1]).toHaveTextContent('Top level')
     expect(calls.find((c) => c.path === '/api/v1/categories')!.query.get('archived')).toBe('false')
-    expect(screen.getByText(/holds no money and allocates none/)).toBeInTheDocument()
+    expect(screen.getAllByText(/holds no money and allocates none/)[0]).toBeInTheDocument()
+    // The segmented control counts the active ones of each kind and switches the card; the address keeps the choice.
+    const show = screen.getByRole('group', { name: 'Show' })
+    expect(await within(show).findByRole('button', { name: 'Categories 3' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(within(show).getByRole('button', { name: 'Labels 1' }))
+    expect(within(await screen.findByRole('table', { name: /^Labels/ })).getByText('Tax')).toBeInTheDocument()
+    // The control lives in the card's header, so it is a new one for the new card.
+    const show2 = () => screen.getByRole('group', { name: 'Show' })
+    expect(within(show2()).getByRole('button', { name: 'Labels 1' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Add label' })).toBeInTheDocument()
+    await user.click(within(show2()).getByRole('button', { name: 'Buckets 1' }))
+    expect(within(await screen.findByRole('table', { name: /^Buckets/ })).getByText('Household')).toBeInTheDocument()
+  })
+
+  it('opens the kind named in the address, and lists it as a feed on a phone', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    installApi(routes())
+    renderApp('/organisation?kind=bucket')
+    const feed = await screen.findByRole('list', { name: 'buckets' })
+    expect(within(feed).getByText('Household')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Actions for Household' })).toBeInTheDocument()
   })
 
   it('offers no change to a role that can only read', async () => {
     installApi(routes({}, ['organisation:read']))
     renderApp('/organisation')
-    await screen.findByRole('list', { name: 'categories' })
+    await screen.findByRole('table', { name: /^Categories/ })
     expect(screen.queryByRole('button', { name: /^Add / })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^(Rename|Archive|Delete)/ })).toBeNull()
+    // Categories have no read-only action, so no ⋯ at all.
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull()
     expect(screen.getByText(/does not hold organisation:write/)).toBeInTheDocument()
+  })
+
+  it('keeps the other kinds waiting while an archive is with the server, so its notice and Undo are not lost (N1)', async () => {
+    const user = userEvent.setup()
+    let release!: () => void
+    const held = new Promise<void>((r) => (release = r))
+    installApi(
+      routes({
+        ['POST /api/v1/labels/' + TAX.id + '/archive']: async () => {
+          await held
+          return ok({ ...TAX, archived: true, version: 2 })
+        },
+      }),
+    )
+    renderApp('/organisation?kind=label')
+    await choose(user, 'Tax', 'Archive')
+    const show = () => screen.getByRole('group', { name: 'Show' })
+    await waitFor(() => expect(within(show()).getByRole('button', { name: /^Categories/ })).toBeDisabled())
+    expect(within(show()).getByRole('button', { name: /^Buckets/ })).toBeDisabled()
+    expect(within(show()).getByRole('button', { name: /^Labels/ })).toBeEnabled()
+    release()
+    expect(await screen.findByText(/Tax is archived/)).toBeInTheDocument()
+    expect(within(show()).getByRole('button', { name: /^Categories/ })).toBeEnabled()
+  })
+
+  it('puts the kind control in the card, and shows only the state that is not the default', async () => {
+    installApi(routes({ 'GET /api/v1/labels': page([TAX, { ...def('label', 'L01', 'Old'), archived: true }]) }))
+    renderApp('/organisation?kind=label')
+    const card = await screen.findByRole('region', { name: 'Labels' })
+    expect(within(card).getByRole('group', { name: 'Show' })).toBeInTheDocument()
+    const table = await within(card).findByRole('table', { name: /^Labels/ })
+    // Active is read out but not shown; Archived is a chip.
+    expect(within(table).getByText('Active')).toHaveClass('sr-only')
+    expect(within(table).getByText('Archived')).not.toHaveClass('sr-only')
+  })
+
+  it('reads nothing and says why without organisation:read (N3)', async () => {
+    const calls = installApi(routes({}, ['commitments:read']))
+    renderApp('/organisation')
+    expect(await screen.findByText(/does not hold organisation:read/)).toBeInTheDocument()
+    expect(calls.some((c) => /^\/api\/v1\/(categories|labels|buckets)/.test(c.path))).toBe(false)
   })
 
   it('says so, and shows nothing, when Ledger cannot be reached', async () => {
@@ -107,8 +188,8 @@ describe('organisation page', () => {
         ['PATCH /api/v1/labels/' + TAX.id]: () => (stale ? fail(409, 'version_conflict', 'stale') : ok({ ...TAX, name: 'Taxes', version: 3 })),
       }),
     )
-    renderApp('/organisation')
-    await user.click(await screen.findByRole('button', { name: 'Rename Tax' }))
+    renderApp('/organisation?kind=label')
+    await choose(user, 'Tax', 'Rename')
     const dlg = await screen.findByRole('dialog', { name: 'Rename Tax' })
     await user.clear(within(dlg).getByLabelText('Name'))
     await user.type(within(dlg).getByLabelText('Name'), 'Taxes{Enter}')
@@ -140,8 +221,8 @@ describe('organisation page', () => {
         },
       }),
     )
-    renderApp('/organisation')
-    await user.click(await screen.findByRole('button', { name: 'Archive Tax' }))
+    renderApp('/organisation?kind=label')
+    await choose(user, 'Tax', 'Archive')
     expect(await screen.findByText(/Tax is archived\. Everything assigned to it is kept/)).toBeInTheDocument()
     expect(calls.find((c) => c.path.endsWith('/archive'))!.headers['If-Match']).toBe('"1"')
     const undoButton = screen.getByRole('button', { name: 'Undo' })
@@ -150,7 +231,7 @@ describe('organisation page', () => {
     expect(await screen.findByText('Tax is active again.')).toBeInTheDocument()
     expect(calls.find((c) => c.path.endsWith('/unarchive'))!.headers['If-Match']).toBe('"2"')
     refuse = true
-    await user.click(await screen.findByRole('button', { name: 'Archive Tax' }))
+    await choose(user, 'Tax', 'Archive')
     expect(await screen.findByRole('alert')).toHaveTextContent('cannot archive right now')
     expect(screen.queryByText(/is archived\./)).toBeNull()
   })
@@ -169,11 +250,11 @@ describe('organisation page', () => {
         ['POST /api/v1/labels/' + TAX.id + '/unarchive']: () => (refuseUndo ? fail(409, 'conflict', 'cannot undo right now') : ok({ ...TAX, version: 3 })),
       }),
     )
-    renderApp('/organisation')
-    await user.click(await screen.findByRole('button', { name: 'Archive Tax' }))
+    renderApp('/organisation?kind=label')
+    await choose(user, 'Tax', 'Archive')
     const notice = (await screen.findByText(/Tax is archived/)).closest('[role="status"]') as HTMLElement
-    // The row (and the button that had focus) is gone; focus is on the notice, not on the page body.
-    expect(screen.queryByRole('button', { name: 'Archive Tax' })).toBeNull()
+    // The row (and its ⋯ button) is gone; focus is on the notice, not on the page body.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Actions for Tax' })).toBeNull())
     await waitFor(() => expect(notice).toHaveFocus())
     expect(within(notice).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
     refuseUndo = true
@@ -199,25 +280,24 @@ describe('organisation page', () => {
       }),
     )
     renderApp('/organisation')
-    await user.click(await screen.findByRole('button', { name: 'Delete Home' }))
+    await choose(user, 'Home', 'Delete')
     const dlg = await screen.findByRole('dialog', { name: 'Delete Home' })
     await user.click(within(dlg).getByRole('button', { name: 'Delete Home' }))
     const notice = (await screen.findByText(/Home was deleted/)).closest('[role="status"]') as HTMLElement
     await waitFor(() => expect(notice).toHaveFocus())
   })
 
-  it('returns focus to the Delete trigger on Cancel and on Escape', async () => {
+  it('returns focus to the row\'s ⋯ button on Cancel and on Escape', async () => {
     const user = userEvent.setup()
     installApi(routes({}))
     renderApp('/organisation')
     for (const close of ['cancel', 'escape']) {
-      const trigger = await screen.findByRole('button', { name: 'Delete Home' })
-      await user.click(trigger)
+      await choose(user, 'Home', 'Delete')
       const dlg = await screen.findByRole('dialog', { name: 'Delete Home' })
       if (close === 'cancel') await user.click(within(dlg).getByRole('button', { name: 'Cancel' }))
       else await user.keyboard('{Escape}')
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Delete Home' })).toHaveFocus())
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Home' })).toHaveFocus())
     }
   })
 
@@ -237,7 +317,7 @@ describe('organisation page', () => {
       }),
     )
     renderApp('/organisation')
-    await user.click(await screen.findByRole('button', { name: 'Delete Home' }))
+    await choose(user, 'Home', 'Delete')
     const dlg = await screen.findByRole('dialog', { name: 'Delete Home' })
     await user.click(within(dlg).getByRole('button', { name: 'Delete Home' }))
     const notice = (await screen.findByText(/Home was deleted/)).closest('[role="status"]') as HTMLElement
@@ -259,9 +339,9 @@ describe('organisation page', () => {
     )
     renderApp('/organisation')
     await user.type(await screen.findByLabelText('Find a category by name'), 'Food')
-    const list = await screen.findByRole('list', { name: 'categories' })
+    const list = await screen.findByRole('table', { name: /^Categories/ })
     await waitFor(() => expect(within(list).queryByText('Home')).toBeNull())
-    await user.click(within(list).getByRole('button', { name: 'Rename Food' }))
+    await choose(user, 'Food', 'Rename or move')
     const dlg = await screen.findByRole('dialog', { name: 'Rename Food' })
     expect(within(dlg).getByLabelText('Parent category')).toBeDisabled()
   })
@@ -275,7 +355,7 @@ describe('organisation page', () => {
       }),
     )
     renderApp('/organisation')
-    await user.click(await screen.findByRole('button', { name: 'Delete Home' }))
+    await choose(user, 'Home', 'Delete')
     const dlg = await screen.findByRole('dialog', { name: 'Delete Home' })
     await user.click(within(dlg).getByRole('button', { name: 'Delete Home' }))
     expect(await within(dlg).findByRole('alert')).toHaveTextContent('still assigned to 3 objects')
@@ -304,8 +384,8 @@ describe('organisation page', () => {
         },
       }),
     )
-    renderApp('/organisation')
-    await user.click(await screen.findByRole('button', { name: 'Members of Household' }))
+    renderApp('/organisation?kind=bucket')
+    await choose(user, 'Household', 'Members')
     const dlg = await screen.findByRole('dialog', { name: 'Members of Household' })
     expect(await within(dlg).findByText(/Commitment Rent/)).toBeInTheDocument()
     await user.click(within(dlg).getByRole('button', { name: /^Remove commitment c-a from Household/ }))

@@ -5,46 +5,18 @@ import { Section } from '@/components/card'
 import { PageHeader } from '@/components/page-header'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
+import { Switch } from '@/components/switch'
 import { useToast } from '@/components/toast'
 import { useQueryClient } from '@tanstack/react-query'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
-import { cn } from '@/lib/utils'
 import { PURPOSE_ICON } from '@/features/home/purpose-icons'
 import { PURPOSE_KEYS, PURPOSE_ORDER, PURPOSES, purposeSettingsKey, setPurposeCounting, usePurposeSettings, type AccountPurpose, type PurposeSetting } from '@/features/bank-data/purposes'
 
 type Vars = { purpose: AccountPurpose; counts: boolean; version: number | null; previous: boolean }
 
 export const COUNTING_CONFLICT = 'Someone changed this setting; showing the latest.'
-
-/** A switch (role="switch"): the label is the purpose's name, the state is read out as on or off. 44 px tall below lg. */
-function Switch({ checked, disabled, onChange, labelledBy, describedBy }: { checked: boolean; disabled: boolean; onChange: (v: boolean) => void; labelledBy: string; describedBy?: string }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-labelledby={labelledBy}
-      aria-describedby={describedBy}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className="group grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-8"
-    >
-      {/* The track's padding box is 38 x 22 px: the 18 px thumb sits at 2 px from the left when off and 18 px when on, so it
-          stays inside the track. The off thumb has a border-control edge (3:1 against the track in both themes). */}
-      <span aria-hidden data-switch-track className={cn('relative block h-6 w-10 rounded-full border transition-colors', checked ? 'border-primary bg-primary' : 'border-border-control bg-muted')}>
-        <span
-          data-switch-thumb
-          className={cn(
-            'absolute top-0.5 left-0 size-4.5 rounded-full shadow-card motion-safe:transition-transform',
-            checked ? 'translate-x-4.5 bg-primary-foreground' : 'translate-x-0.5 border border-border-control bg-surface',
-          )}
-        />
-      </span>
-    </button>
-  )
-}
 
 function PurposeRow({ s, canWrite, online, pending, onToggle }: { s: PurposeSetting; canWrite: boolean; online: boolean; pending?: Vars; onToggle: (counts: boolean) => void }) {
   const nameId = useId()

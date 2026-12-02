@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { ChevronRight, FlaskConical } from 'lucide-react'
+import { IconBox } from '@/components/card'
 import { useMutation } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -35,9 +37,16 @@ export function DryRun({ expression, canRun, onCompile }: { expression: string; 
   const occ = (k: keyof Sample['occurrence']) => (e: { target: { value: string } }) => setS({ ...s, occurrence: { ...s.occurrence, [k]: e.target.value } })
   const compileError = run.error instanceof ApiError && run.error.errors.some((x) => x.field === 'expression')
   return (
-    <section aria-labelledby="dry-run-title" className="space-y-3 rounded-md border border-border bg-surface p-3">
-      <h2 id="dry-run-title" className="text-lg font-semibold">Try it on a sample pair</h2>
-      <p className="text-sm text-muted-foreground">
+    <section aria-labelledby="dry-run-title" className="min-w-0 rounded-card border border-border bg-surface shadow-card">
+      {/* A collapsible section (spec v1 4.14): closed until asked for, so the form leads. */}
+      <details className="group" data-testid="dry-run">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-card px-4 py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:px-5 [&::-webkit-details-marker]:hidden">
+        <IconBox icon={FlaskConical} />
+        <h2 id="dry-run-title" className="min-w-0 flex-1 text-heading font-semibold">Try it on a sample pair</h2>
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+      </summary>
+      <div className="space-y-3 px-4 pb-4 sm:px-5">
+      <p className="text-small text-muted-foreground">
         Enter a bank transaction and an open occurrence and see whether this expression, as written now, would suggest them as a pair. Nothing is saved. Amounts are exact decimals such as 12.50 and dates are YYYY-MM-DD. This checks the expression only:
         a real run also asks only about outgoing transactions in the same currency fewer than 14 days from the due date, and a match is then only a suggestion until every safeguard passes.
       </p>
@@ -95,6 +104,8 @@ export function DryRun({ expression, canRun, onCompile }: { expression: string; 
           )}
         </div>
       )}
+      </div>
+      </details>
     </section>
   )
 }
