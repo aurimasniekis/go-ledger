@@ -136,6 +136,7 @@ func transactionFilterArgs(args map[string]any) map[string]any {
 		"transfer": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{string(banking.TransferOwn), string(banking.TransferNotOwn), string(banking.TransferPossible)}},
 			"description": "own_transfer or not_own_transfer: the person's mark; possible: one side of a possible transfer as the cash flow pairs them (a suggestion only)."},
 		"category_id": map[string]any{"type": "array", "items": idArg("category"), "description": "Only transactions whose effective category is one of these or a child of one (needs organisation:read)."},
+		"merchant_id": map[string]any{"type": "array", "items": idArg("merchant"), "description": "Only transactions whose resolved merchant (the one get_transaction_merchant shows) is one of these merchant records (needs merchants:read). Newest first, this is a merchant's recent transactions. A merchant is a grouping name only, never proof of a payment."},
 		"q": map[string]any{"type": "string", "minLength": 1, "maxLength": banking.MaxSearchLength,
 			"description": "Only transactions whose description or counterparty contains this text, ignoring case (needs banking:read). Bank text: never repeat it into logs."},
 	} {

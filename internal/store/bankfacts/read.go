@@ -48,7 +48,16 @@ func prefixed(cols string) string {
 // possible is the set [banking.TransferPossible] selects; it is only read
 // when q asks for it.
 func transactionWhere(q banking.TransactionListQuery, possible map[banking.TransactionID]bool) (where []string, args []any, err error) {
-	inList("bank_transactions.id", q.IDs, &where, &args)
+	if len(q.IDs) > 0 {
+		// One bound parameter however many IDs a category or merchant
+		// filter selected.
+		list, err := json.Marshal(q.IDs)
+		if err != nil {
+			return nil, nil, err
+		}
+		where = append(where, "bank_transactions.id IN (SELECT value FROM json_each(?))")
+		args = append(args, string(list))
+	}
 	inList("bank_transactions.account_id", q.AccountIDs, &where, &args)
 	inList("bank_transactions.booking_status", q.Statuses, &where, &args)
 	if !q.From.IsZero() {

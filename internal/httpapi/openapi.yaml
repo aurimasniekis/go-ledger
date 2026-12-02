@@ -3925,7 +3925,9 @@ paths:
         (own_transfer or not_own_transfer: the person's mark; possible: one side of a
         possible transfer as the cash flow pairs them; repeat for any), category_id
         (the effective category, a parent matching its children; repeat for any;
-        needs organisation:read, else 403) and q (text the description or the
+        needs organisation:read, else 403), merchant_id (the transaction's resolved
+        merchant, as GET /transactions/{id}/merchant shows it; repeat for any; needs
+        merchants:read, else 403; ADR-0105) and q (text the description or the
         counterparty contains, ignoring case; needs banking:read, else 403; never
         logged). Without commitments:read, match_state and matches are null and matches_redacted is true. The bank's own text (description, counterparty) is
         null unless the caller holds banking:read (bank_text_redacted says so), as in
@@ -3956,6 +3958,7 @@ paths:
         - $ref: "#/components/parameters/TransactionMatchState"
         - $ref: "#/components/parameters/TransactionTransfer"
         - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/TransactionMerchant"
         - $ref: "#/components/parameters/TransactionSearch"
       responses:
         "200":
@@ -3998,6 +4001,7 @@ paths:
         - $ref: "#/components/parameters/TransactionMatchState"
         - $ref: "#/components/parameters/TransactionTransfer"
         - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/TransactionMerchant"
         - $ref: "#/components/parameters/TransactionSearch"
       responses:
         "200":
@@ -4267,7 +4271,7 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/MerchantRecord"
+                      $ref: "#/components/schemas/ListedMerchantRecord"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -4345,7 +4349,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MerchantRecord"
+                $ref: "#/components/schemas/ListedMerchantRecord"
         default:
           $ref: "#/components/responses/Error"
     patch:
@@ -6153,7 +6157,7 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/OrganisationDefinition"
+                      $ref: "#/components/schemas/ListedOrganisationDefinition"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -6230,7 +6234,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/OrganisationDefinition"
+                $ref: "#/components/schemas/ListedOrganisationDefinition"
         default:
           $ref: "#/components/responses/Error"
     patch:
@@ -6433,7 +6437,7 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/OrganisationDefinition"
+                      $ref: "#/components/schemas/ListedOrganisationDefinition"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -6503,7 +6507,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/OrganisationDefinition"
+                $ref: "#/components/schemas/ListedOrganisationDefinition"
         default:
           $ref: "#/components/responses/Error"
     patch:
@@ -6700,7 +6704,7 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/OrganisationDefinition"
+                      $ref: "#/components/schemas/ListedOrganisationDefinition"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -6770,7 +6774,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/OrganisationDefinition"
+                $ref: "#/components/schemas/ListedOrganisationDefinition"
         default:
           $ref: "#/components/responses/Error"
     patch:
@@ -7843,6 +7847,19 @@ components:
       schema:
         type: string
         enum: [own_transfer, not_own_transfer, possible]
+    TransactionMerchant:
+      name: merchant_id
+      in: query
+      required: false
+      description: |
+        Only transactions whose resolved merchant is this merchant record (repeat for any of several; ADR-0105): the merchant GET
+        /transactions/{id}/merchant shows, from the person's decision (the transaction's own, or the one it inherits from the pending
+        transaction it replaced), else a reliable identified enrichment. A merchant merged into another selects nothing (its transactions
+        resolve to the remaining one); an unknown merchant selects nothing. Combined with category_id, a transaction must satisfy both.
+        Needs merchants:read as well as the endpoint's own grant, else 403. With order=newest (the default) it is the merchant's recent
+        transactions, paged like the rest of the list.
+      schema:
+        $ref: "#/components/schemas/ID"
     TransactionSearch:
       name: q
       in: query
@@ -9509,6 +9526,65 @@ components:
         updated_at:
           type: string
           format: date-time
+    ListedMerchantRecord:
+      description: |
+        A merchant record as the list and the read give it (ADR-0105): with what uses it and its category and labels. Writes answer
+        with MerchantRecord, without them. Counted for the whole page in a fixed number of queries, never one per merchant.
+      allOf:
+        - $ref: "#/components/schemas/MerchantRecord"
+        - type: object
+          required: [usage, category, labels, organisation_redacted]
+          properties:
+            usage:
+              $ref: "#/components/schemas/MerchantUsage"
+            category:
+              description: The merchant's category (ADR-0053); null when none, when the person chose none, or without organisation:read.
+              oneOf:
+                - type: object
+                  required: [id, name]
+                  properties:
+                    id: {$ref: "#/components/schemas/ID"}
+                    name: {type: string}
+                - type: "null"
+            labels:
+              type: array
+              description: The merchant's labels, by name (a person's removals left out); empty without organisation:read.
+              items:
+                type: object
+                required: [id, name]
+                properties:
+                  id: {$ref: "#/components/schemas/ID"}
+                  name: {type: string}
+            organisation_redacted:
+              type: boolean
+              description: True when the caller lacks organisation:read, so category is null and labels is empty.
+    MerchantUsage:
+      type: object
+      description: |
+        What uses a merchant record (ADR-0105). decisions, assignments and merged_merchants are what keeps it from being deleted
+        (409 merchant_in_use); transactions is derived and blocks nothing. Matching rules and commitments do not refer to merchants.
+      required: [transactions, decisions, assignments, merged_merchants]
+      properties:
+        transactions:
+          type: integer
+          minimum: 0
+          description: |
+            Bank transactions whose resolved merchant is this record, as GET /transactions/{id}/merchant resolves it (the person's
+            decision, its own or inherited from the pending transaction it replaced, else a reliable identified enrichment). Pending
+            rows a booking superseded count too, as the transaction list shows them. GET /transactions?merchant_id= lists them; its
+            counts total is the same number.
+        decisions:
+          type: integer
+          minimum: 0
+          description: The person's confirmations and corrections attached to the merchant.
+        assignments:
+          type: integer
+          minimum: 0
+          description: Its category assignment (an explicit "no category" included) and its labels; a stored label removal is not one.
+        merged_merchants:
+          type: integer
+          minimum: 0
+          description: Merchants merged into this one.
     MerchantAlias:
       type: object
       required: [id, name, key, origin, created_at]
@@ -11269,6 +11345,22 @@ components:
         updated_at:
           type: string
           format: date-time
+    ListedOrganisationDefinition:
+      description: |
+        A definition as the list and the read give it (ADR-0105): with used_by, the number of its assignments. Writes answer with
+        OrganisationDefinition, without it.
+      allOf:
+        - $ref: "#/components/schemas/OrganisationDefinition"
+        - type: object
+          required: [used_by]
+          properties:
+            used_by:
+              type: integer
+              minimum: 0
+              description: |
+                How many assignments the definition has, counted as a delete counts them before answering definition_in_use: for a
+                category, the objects assigned it (not its children's); for a label, the objects carrying it (a person's stored removal
+                is not one); for a bucket, its members. Counted for the whole page in one query.
     MatchingRule:
       type: object
       description: |

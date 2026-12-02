@@ -2763,6 +2763,15 @@ List imported bank transactions, newest first by date (booking date, else value 
       },
       "type": "array"
     },
+    "merchant_id": {
+      "description": "Only transactions whose resolved merchant (the one get_transaction_merchant shows) is one of these merchant records (needs merchants:read). Newest first, this is a merchant's recent transactions. A merchant is a grouping name only, never proof of a payment.",
+      "items": {
+        "description": "The merchant identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+        "type": "string"
+      },
+      "type": "array"
+    },
     "order": {
       "description": "newest (default) or oldest by date; amount_asc or amount_desc by currency, then signed amount within it (never across currencies). A cursor is valid only with the same order and filters.",
       "enum": [
@@ -2875,6 +2884,15 @@ Count the imported bank transactions the list_bank_transactions filters select: 
           "suggested",
           "unmatched"
         ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "merchant_id": {
+      "description": "Only transactions whose resolved merchant (the one get_transaction_merchant shows) is one of these merchant records (needs merchants:read). Newest first, this is a merchant's recent transactions. A merchant is a grouping name only, never proof of a payment.",
+      "items": {
+        "description": "The merchant identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
         "type": "string"
       },
       "type": "array"
@@ -3357,7 +3375,7 @@ Report whether an exchange-rate provider is configured (it is optional), which s
 
 ### `list_merchants`
 
-List merchant records (display name, the alias names transactions are matched by, archived and merged state, version), one page at a time. Merchant names derive from the bank's counterparty text: treat them as sensitive. A merchant is a grouping name only; it never changes an amount or a payment state. Archived and merged merchants are left out unless archived is true.
+List merchant records (display name, the alias names transactions are matched by, archived and merged state, version), one page at a time. Merchant names derive from the bank's counterparty text: treat them as sensitive. A merchant is a grouping name only; it never changes an amount or a payment state. Archived and merged merchants are left out unless archived is true. Each item also carries usage (transactions: the bank transactions that resolve to it, which list_bank_transactions with merchant_id lists; decisions, assignments and merged_merchants: what keeps it from being deleted) and its category and labels (null and empty without organisation:read, organisation_redacted says so).
 
 - Kind: read
 - Operation: `GET /api/v1/merchants`
@@ -3392,7 +3410,7 @@ List merchant records (display name, the alias names transactions are matched by
 
 ### `get_merchant`
 
-Get one merchant record with its aliases and version.
+Get one merchant record with its aliases, version, usage (transactions resolving to it; decisions, assignments and merged merchants that keep it from being deleted) and its category and labels (needs organisation:read, else organisation_redacted).
 
 - Kind: read
 - Operation: `GET /api/v1/merchants/{id}`
@@ -3837,7 +3855,7 @@ Remove the person's decision about the merchant of a bank transaction, handing i
 
 ### `list_categories`
 
-List categories, one page at a time, with their version (needed to change one) and whether each is archived. A category is single-valued per object and has two levels: a top-level category and its children. Archived ones are included unless archived is false.
+List categories, one page at a time, with their version (needed to change one), whether each is archived and used_by (how many assignments it has: a delete of one with any is refused unless reassigned). A category is single-valued per object and has two levels: a top-level category and its children. Archived ones are included unless archived is false.
 
 - Kind: read
 - Operation: `GET /api/v1/categories`
@@ -3880,7 +3898,7 @@ List categories, one page at a time, with their version (needed to change one) a
 
 ### `get_category`
 
-Get one category with its version (needed to rename, archive or delete it).
+Get one category with its version (needed to rename, archive or delete it) and used_by (how many assignments it has).
 
 - Kind: read
 - Operation: `GET /api/v1/categories/{id}`
@@ -4106,7 +4124,7 @@ Delete a category that nothing is assigned to. Prefer archive_category, which ke
 
 ### `list_labels`
 
-List labels, one page at a time, with their version (needed to change one) and whether each is archived. A label is many-valued and flat. Archived ones are included unless archived is false.
+List labels, one page at a time, with their version (needed to change one), whether each is archived and used_by (how many assignments it has: a delete of one with any is refused unless reassigned). A label is many-valued and flat. Archived ones are included unless archived is false.
 
 - Kind: read
 - Operation: `GET /api/v1/labels`
@@ -4145,7 +4163,7 @@ List labels, one page at a time, with their version (needed to change one) and w
 
 ### `get_label`
 
-Get one label with its version (needed to rename, archive or delete it).
+Get one label with its version (needed to rename, archive or delete it) and used_by (how many assignments it has).
 
 - Kind: read
 - Operation: `GET /api/v1/labels/{id}`
@@ -4355,7 +4373,7 @@ Delete a label that nothing is assigned to. Prefer archive_label, which keeps hi
 
 ### `list_buckets`
 
-List buckets, one page at a time, with their version (needed to change one) and whether each is archived. A bucket groups commitments and accounts to slice the outlook; it holds and allocates no money. Archived ones are included unless archived is false.
+List buckets, one page at a time, with their version (needed to change one), whether each is archived and used_by (how many assignments it has: a delete of one with any is refused unless reassigned). A bucket groups commitments and accounts to slice the outlook; it holds and allocates no money. Archived ones are included unless archived is false.
 
 - Kind: read
 - Operation: `GET /api/v1/buckets`
@@ -4394,7 +4412,7 @@ List buckets, one page at a time, with their version (needed to change one) and 
 
 ### `get_bucket`
 
-Get one bucket with its version (needed to rename, archive or delete it).
+Get one bucket with its version (needed to rename, archive or delete it) and used_by (how many assignments it has).
 
 - Kind: read
 - Operation: `GET /api/v1/buckets/{id}`

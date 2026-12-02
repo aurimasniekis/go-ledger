@@ -216,7 +216,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerPayments(s, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerMatches(s, d.Matches, d.Organisation)
 	registerMerchants(s, d.Merchants)
-	registerMerchantRecords(s, d.Merchants)
+	registerMerchantRecords(s, d.Merchants, d.Organisation)
 	sources := d.MerchantSourcesFunc
 	if sources == nil {
 		static := d.MerchantSources
@@ -229,7 +229,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerDecisionConsents(s, d.Consents)
 	registerDeferrals(s, d.Deferrals, d.Occurrences, d.Payments, todayFn, d.Grace)
 	registerBankConnections(s, d.Banking)
-	registerBankData(s, d.Banking, d.BankFacts, d.Organisation, d.Now)
+	registerBankData(s, d.Banking, d.BankFacts, d.Organisation, d.Merchants, d.Now)
 	registerCashFlow(s, d.Banking, d.CashFlow, todayFn)
 	registerBankApplications(s, d.BankApplications, d.Banking)
 	registerMatching(s, d.Matching)

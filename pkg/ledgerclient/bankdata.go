@@ -388,6 +388,10 @@ type BankTransactionFilter struct {
 	// CategoryIDs keeps transactions whose effective category is one of them
 	// or a child of one (needs organisation:read).
 	CategoryIDs []string
+	// MerchantIDs keeps transactions whose resolved merchant is one of these
+	// merchant records (needs merchants:read). Newest first, it is a
+	// merchant's recent transactions.
+	MerchantIDs []string
 	// Search keeps transactions whose description or counterparty contains
 	// it, ignoring case (needs banking:read). It is bank text: do not log it.
 	Search string
@@ -404,6 +408,7 @@ func (f BankTransactionFilter) filters(q url.Values) {
 	addAll(q, "match_state", f.MatchStates)
 	addAll(q, "transfer", f.Transfers)
 	addAll(q, "category_id", f.CategoryIDs)
+	addAll(q, "merchant_id", f.MerchantIDs)
 	setIf(q, "q", f.Search)
 }
 

@@ -12,7 +12,7 @@ func merchantTools() []Tool {
 		{
 			Name: "list_merchants", Title: "List merchant records", Method: "GET", Path: "/merchants",
 			Grant: grantMerchantsRead, Kind: KindRead,
-			Description: "List merchant records (display name, the alias names transactions are matched by, archived and merged state, version), one page at a time. Merchant names derive from the bank's counterparty text: treat them as sensitive. A merchant is a grouping name only; it never changes an amount or a payment state. Archived and merged merchants are left out unless archived is true.",
+			Description: "List merchant records (display name, the alias names transactions are matched by, archived and merged state, version), one page at a time. Merchant names derive from the bank's counterparty text: treat them as sensitive. A merchant is a grouping name only; it never changes an amount or a payment state. Archived and merged merchants are left out unless archived is true. Each item also carries usage (transactions: the bank transactions that resolve to it, which list_bank_transactions with merchant_id lists; decisions, assignments and merged_merchants: what keeps it from being deleted) and its category and labels (null and empty without organisation:read, organisation_redacted says so).",
 			Schema: object(pagingArgs(map[string]any{
 				"archived": map[string]any{"type": "boolean", "description": "true lists only archived merchants (default false: only active ones)."},
 			})),
@@ -20,7 +20,7 @@ func merchantTools() []Tool {
 		{
 			Name: "get_merchant", Title: "Get a merchant record", Method: "GET", Path: "/merchants/{id}",
 			Grant: grantMerchantsRead, Kind: KindRead,
-			Description: "Get one merchant record with its aliases and version.",
+			Description: "Get one merchant record with its aliases, version, usage (transactions resolving to it; decisions, assignments and merged merchants that keep it from being deleted) and its category and labels (needs organisation:read, else organisation_redacted).",
 			Schema:      object(map[string]any{"id": idArg("merchant")}, "id"),
 		},
 		{

@@ -39,6 +39,34 @@ type MerchantRecord struct {
 	UpdatedAt   string          `json:"updated_at"`
 }
 
+// MerchantUsage is what uses a merchant record (ADR-0105). Decisions,
+// Assignments and MergedMerchants keep it from being deleted; Transactions
+// counts the bank transactions that resolve to it (list them with
+// BankTransactionFilter.MerchantIDs).
+type MerchantUsage struct {
+	Transactions    int `json:"transactions"`
+	Decisions       int `json:"decisions"`
+	Assignments     int `json:"assignments"`
+	MergedMerchants int `json:"merged_merchants"`
+}
+
+// MerchantOrganisationRef names a category or label of a merchant.
+type MerchantOrganisationRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ListedMerchantRecord is a merchant record as ListMerchants and GetMerchant
+// return it: with its usage and its category and labels. Category is nil and
+// Labels empty without organisation:read (OrganisationRedacted says so).
+type ListedMerchantRecord struct {
+	MerchantRecord
+	Usage                MerchantUsage             `json:"usage"`
+	Category             *MerchantOrganisationRef  `json:"category"`
+	Labels               []MerchantOrganisationRef `json:"labels"`
+	OrganisationRedacted bool                      `json:"organisation_redacted"`
+}
+
 // NewMerchant is the body of a create. The display name is the first alias.
 type NewMerchant struct {
 	DisplayName string   `json:"display_name"`
@@ -149,15 +177,15 @@ type MerchantSource struct {
 
 // ListMerchants returns one page of merchant records (needs merchants:read,
 // administrators only).
-func (c *Client) ListMerchants(ctx context.Context, f MerchantFilter) (Page[MerchantRecord], error) {
-	var p Page[MerchantRecord]
+func (c *Client) ListMerchants(ctx context.Context, f MerchantFilter) (Page[ListedMerchantRecord], error) {
+	var p Page[ListedMerchantRecord]
 	err := c.do(ctx, request{op: opListMerchants, query: f.query()}, &p)
 	return p, err
 }
 
 // AllMerchants walks every merchant matching f (its Cursor is ignored).
-func (c *Client) AllMerchants(ctx context.Context, f MerchantFilter) iter.Seq2[MerchantRecord, error] {
-	return Walk(ctx, func(ctx context.Context, cur string) (Page[MerchantRecord], error) {
+func (c *Client) AllMerchants(ctx context.Context, f MerchantFilter) iter.Seq2[ListedMerchantRecord, error] {
+	return Walk(ctx, func(ctx context.Context, cur string) (Page[ListedMerchantRecord], error) {
 		f.Cursor = cur
 		return c.ListMerchants(ctx, f)
 	})
@@ -177,9 +205,14 @@ func (c *Client) CreateMerchant(ctx context.Context, in NewMerchant) (*MerchantR
 	return c.merchantRecord(ctx, request{op: opCreateMerchant, body: in})
 }
 
-// GetMerchant returns one merchant record.
-func (c *Client) GetMerchant(ctx context.Context, id string) (*MerchantRecord, error) {
-	return c.merchantRecord(ctx, request{op: opGetMerchant, pathID: id})
+// GetMerchant returns one merchant record with its usage, category and
+// labels.
+func (c *Client) GetMerchant(ctx context.Context, id string) (*ListedMerchantRecord, error) {
+	var m ListedMerchantRecord
+	if err := c.do(ctx, request{op: opGetMerchant, pathID: id}, &m); err != nil {
+		return nil, err
+	}
+	return &m, nil
 }
 
 // UpdateMerchant renames the merchant whose current version is version (a

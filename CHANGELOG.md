@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **Merchant usage** ([ADR-0105](docs/decisions/0105-merchant-usage-and-definition-used-by.md)): the merchant list and record give each merchant's usage (the bank transactions that resolve to it, and the decisions, assignments and merged merchants that keep it from being deleted) and its category and labels (with `organisation:read`). `GET /transactions` and its counts take `merchant_id` for a merchant's recent transactions (needs `merchants:read`). Categories, labels and buckets give `used_by`, the number of their assignments. The Go client, the OpenAPI document and the MCP tool descriptions follow; writes and the Terraform provider are unchanged.
+
 ### Fixed
 
 - **Cancelled requests:** a request whose client went away while its database transaction was open was logged and counted as `internal_error` ("store: commit: sql: transaction has already been committed or rolled back"). The transaction was already rolled back in full; the store now says it was cancelled, and the server records such a request as 499 at info level instead of a 500 (ADR-0006 amendment).
