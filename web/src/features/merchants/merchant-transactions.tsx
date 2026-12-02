@@ -1,0 +1,85 @@
+import { Link } from '@tanstack/react-router'
+import { formatCount } from '@/lib/format'
+import { Receipt } from 'lucide-react'
+import { holds, useMe } from '@/lib/auth'
+import { Section } from '@/components/card'
+import { DateText } from '@/components/formatted'
+import { Money } from '@/components/money'
+import { FailedState } from '@/components/state-panels'
+import { Skeleton } from '@/components/skeleton'
+import type { BankTransaction } from '@/features/bank-data/types'
+import { useMerchantTransactions } from './api'
+import type { ListedMerchantRecord } from './types'
+
+const payee = (t: BankTransaction) => t.counterparty || t.description || (t.bank_text_redacted ? 'Bank text hidden' : 'Bank transaction')
+
+/**
+ * "Recent transactions" on a merchant record (spec v1 4.13, ADR-0105): its newest countable transactions (booked, still
+ * reported, not superseded), read with GET /transactions?merchant_id=…&countable=true, so the list and the record's
+ * transactions count follow the same rule. The list needs connections:read; a merged merchant selects nothing (its
+ * transactions resolve to the merchant it was merged into).
+ */
+export function MerchantTransactions({ m }: { m: ListedMerchantRecord }) {
+  const me = useMe()
+  const canList = holds(me.data?.grants, 'connections:read')
+  const merged = m.merged_into !== null
+  const q = useMerchantTransactions(m.id, canList && !merged)
+  const total = m.usage.transactions
+  let body
+  if (merged) {
+    body = <p className="text-small text-muted-foreground">Its transactions now resolve to the merchant that remains, and are listed there.</p>
+  } else if (!me.data) {
+    body = null
+  } else if (!canList) {
+    body = <p className="text-small text-muted-foreground">Your token or role does not hold connections:read, so the transactions are not listed.</p>
+  } else if (q.isPending) {
+    body = (
+      <div role="status" className="space-y-3">
+        <span className="sr-only">Loading the recent transactions…</span>
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-10 w-full" />
+        ))}
+      </div>
+    )
+  } else if (!q.data) {
+    body = <FailedState bare title="Transactions not loaded" error={q.error} onRetry={() => void q.refetch()} />
+  } else if (q.data.length === 0) {
+    body = <p className="text-small text-muted-foreground">No booked transaction resolves to this merchant yet.</p>
+  } else {
+    body = (
+      <>
+        {/* @container: in a narrow card (320 px at 200 % text) the amount moves under the payee instead of squeezing it. */}
+        <ul className="@container -my-1 divide-y divide-border" aria-label={`Recent transactions of ${m.display_name}`} data-testid="merchant-transactions-list">
+          {q.data.map((t) => (
+            <li key={t.id} className="grid min-h-13 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 py-2 @max-[16rem]:grid-cols-[minmax(0,1fr)]">
+              <div className="min-w-0">
+                <Link
+                  to="/transactions/$id"
+                  params={{ id: t.id }}
+                  className="block rounded-sm text-small font-semibold [overflow-wrap:break-word] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {payee(t)}
+                </Link>
+                <p className="text-label text-muted-foreground">
+                  <DateText value={t.date} />
+                </p>
+              </div>
+              <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="shrink-0 text-small @max-[16rem]:justify-self-start" />
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 text-label text-muted-foreground" data-testid="merchant-transactions-total">
+          {total > q.data.length
+            ? `The ${q.data.length} newest of ${formatCount(total)} booked transactions.`
+            : `${total === 1 ? 'Its one booked transaction' : `All ${formatCount(total)} booked transactions`}.`}{' '}
+          Each payment is counted once; pending transactions are not listed until they are booked.
+        </p>
+      </>
+    )
+  }
+  return (
+    <Section title="Recent transactions" icon={Receipt} className="lg:col-span-2">
+      {body}
+    </Section>
+  )
+}

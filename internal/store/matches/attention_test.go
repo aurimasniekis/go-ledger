@@ -6,6 +6,7 @@ import (
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/alerts"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking/bankingtest"
 	"github.com/aurimasniekis/go-ledger/internal/domain/decisions"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
@@ -154,9 +155,22 @@ func TestNeedsReviewFilterMirrorsTheGoMethod(t *testing.T) {
 	}
 }
 
+// outgoingNotCountable adds three outgoing transactions dated inside the
+// since windows of TestAttentionCounts: one pending, and two that the test
+// makes no longer reported and superseded. None gets a payment match, so the
+// NOT EXISTS term does not exclude them and each countable term must.
+func outgoingNotCountable(ds *bankingtest.Dataset) {
+	withRent("OUTGOING PENDING", banking.StatusPending, "2026-10-14")(ds)
+	withRent("OUTGOING GONE", banking.StatusBooked, "2026-10-15")(ds)
+	withRent("OUTGOING SUPERSEDED", banking.StatusBooked, "2026-10-16")(ds)
+}
+
 func TestAttentionCounts(t *testing.T) {
-	f := newFixture(t)
+	f := newFixtureWith(t, outgoingNotCountable)
 	needs, _ := f.reviewScenario()
+	f.markGone(f.tx("OUTGOING GONE"))
+	f.mustExec("UPDATE bank_transactions SET superseded_by = ? WHERE id = ?", string(f.tx("STREAMING SERVICE").ID), string(f.tx("OUTGOING SUPERSEDED").ID))
+	outPending, outGone, outSuperseded := f.tx("OUTGOING PENDING"), f.tx("OUTGOING GONE"), f.tx("OUTGOING SUPERSEDED")
 	at := attention.New(f.db)
 
 	c, err := at.Matches(f.ctx)
@@ -185,6 +199,13 @@ func TestAttentionCounts(t *testing.T) {
 	hasOpen := map[string]bool{}
 	for _, m := range open {
 		hasOpen[string(m.Transaction.ID)] = true
+	}
+	// The three outgoing rows are in the windows and have no open match, so
+	// only the countable rule keeps them out of the count.
+	for name, tx := range map[string]banking.StoredTransaction{"pending": outPending, "no longer reported": outGone, "superseded": outSuperseded} {
+		if tx.Countable() || hasOpen[string(tx.ID)] || tx.Amount.Sign() >= 0 || tx.Date().Before(d("2026-10-14")) {
+			t.Fatalf("%s row is not an uncountable outgoing row with no open match: %+v", name, tx)
+		}
 	}
 	for _, since := range []string{"2026-10-01", "2026-10-07", "2026-10-08", "2026-12-01"} {
 		from := d(since)

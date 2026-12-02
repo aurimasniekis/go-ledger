@@ -141,17 +141,71 @@ describe('Home', () => {
     await waitFor(() => expect(next.getAllByRole('link').map((l) => l.textContent)).toEqual(['Electricity', 'Streaming service', 'Gym membership']))
   })
 
-  it('says "Partly paid, overdue" on a partly paid next-due row whose remainder is overdue (paymentLabel)', async () => {
+  it('lists a partly paid occurrence whose remainder is overdue in Overdue, with the remainder, and the count is the server count (C-UI-HOME-OD)', async () => {
     const loan = item('o-loan', {
       commitment_name: 'Car loan', due_date: '2026-11-05', amount: { amount: '2318.45', currency: 'EUR' },
       payment: payment({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: { amount: '1200.00', currency: 'EUR' }, outstanding_amount: { amount: '1118.45', currency: 'EUR' } }),
     })
-    installApi(routes({ 'GET /api/v1/occurrences': ok({ items: [loan, electricity], next_cursor: null }) }))
+    // The server counts two overdue: October's Rent-style occurrence (no row) and the car loan's remainder.
+    const base = homeOutlook()
+    const outlook = homeOutlook({ currencies: [{ ...base.currencies[0]!, overdue_count: 2, overdue_months: [
+      { month: '2026-10', count: 1, amount: { amount: '45.00', currency: 'EUR' } },
+      { month: '2026-11', count: 1, amount: { amount: '1118.45', currency: 'EUR' } },
+    ] }, base.currencies[1]!] })
+    installApi(routes({ 'GET /api/v1/outlook': ok(outlook), 'GET /api/v1/occurrences/summary': ok(homeSummary([loan])) }))
+    renderApp('/')
+    const card = await screen.findByRole('region', { name: 'November commitments' })
+    const overdue = within(await within(card).findByTestId('overdue-list'))
+    const row = overdue.getByTestId('row-o-loan')
+    expect(within(row).getByText('Car loan')).toBeInTheDocument()
+    // The overdue remainder, labelled as what is left, not the commitment's full amount; the paid part is in the sub-line.
+    const left = within(row).getByTestId('row-remainder')
+    expect(amountText(left)).toBe(shown({ amount: '1118.45', currency: 'EUR' }))
+    expect(left).toHaveTextContent(/left$/)
+    expect(amountText(within(row).getByTestId('row-paid'))).toBe(shown({ amount: '1200.00', currency: 'EUR' }) + ' | ' + formatAmount('2318.45'))
+    // Home's count is the server's: the row and the October line make the two overdue, and the card says so.
+    expect(within(card).getByTestId('figure-overdue')).toHaveTextContent('2 · since 2026-10')
+    expect(overdue.getByRole('link', { name: '1 overdue from October 2026, open in Monthly view' })).toBeInTheDocument()
+    expect(overdue.getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('says "Partly paid" on a partly paid next-due row that is not overdue, and labels its amount as what is left', async () => {
+    // Next due is the range from today on (due_date >= today), so this row is not yet due: its timing is due, not overdue.
+    const plan = item('o-plan', {
+      commitment_name: 'Car loan', due_date: '2026-11-25', amount: { amount: '2318.45', currency: 'EUR' },
+      payment: payment({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'due', paid_amount: { amount: '1200.00', currency: 'EUR' }, outstanding_amount: { amount: '1118.45', currency: 'EUR' } }),
+    })
+    installApi(routes({ 'GET /api/v1/occurrences': ok({ items: [plan, electricity], next_cursor: null }) }))
     renderApp('/')
     const card = await screen.findByRole('region', { name: 'November commitments' })
     const next = within(await within(card).findByTestId('next-due-list'))
-    await waitFor(() => expect(next.getByText('Partly paid, overdue')).toBeInTheDocument())
-    expect(next.getByText('Car loan')).toBeInTheDocument()
+    await waitFor(() => expect(next.getByText('Partly paid')).toBeInTheDocument())
+    const row = next.getByTestId('row-o-plan')
+    expect(amountText(within(row).getByTestId('row-remainder'))).toBe(shown({ amount: '1118.45', currency: 'EUR' }))
+    expect(within(row).getByText('left')).toBeInTheDocument()
+  })
+
+  it('leaves a partly paid overdue remainder out of Upcoming and Next due, as the server does (upcoming_count 0)', async () => {
+    const loan = item('o-loan', {
+      commitment_name: 'Car loan', due_date: '2026-11-05', amount: { amount: '2318.45', currency: 'EUR' },
+      payment: payment({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: { amount: '1200.00', currency: 'EUR' }, outstanding_amount: { amount: '1118.45', currency: 'EUR' } }),
+    })
+    // The server's month totals: nothing upcoming (upcoming_count 0), the car loan's remainder overdue.
+    const base = homeOutlook()
+    const outlook = homeOutlook({ currencies: [{ ...base.currencies[0]!, upcoming: { amount: '0.00', currency: 'EUR' }, overdue_count: 1,
+      overdue_months: [{ month: '2026-11', count: 1, amount: { amount: '1118.45', currency: 'EUR' } }] }, base.currencies[1]!] })
+    const summary = homeSummary([loan], { totals: [{ ...homeSummary().totals[0]!, upcoming_count: 0, overdue_count: 1 }] })
+    installApi(routes({ 'GET /api/v1/outlook': ok(outlook), 'GET /api/v1/occurrences/summary': ok(summary), 'GET /api/v1/occurrences': ok({ items: [loan], next_cursor: null }) }))
+    renderApp('/')
+    const card = await screen.findByRole('region', { name: 'November commitments' })
+    const upcoming = await within(card).findByTestId('figure-upcoming')
+    await waitFor(() => expect(upcoming).toHaveTextContent('Nothing left this month'))
+    expect(amountText(upcoming)).toBe(shown({ amount: '0.00', currency: 'EUR' }))
+    expect(upcoming).not.toHaveTextContent('not yet due')
+    const next = within(await within(card).findByTestId('next-due-list'))
+    expect(next.getByText('Nothing else due this month or next.')).toBeInTheDocument()
+    // The only overdue occurrence is in November with its row shown, so the since names its day, not the month.
+    await waitFor(() => expect(within(card).getByTestId('figure-overdue')).toHaveTextContent('1 · since 2026-11-05'))
   })
 
   it('shows the attention chips most urgent first, needs_review before suggested', async () => {

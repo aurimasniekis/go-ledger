@@ -46,6 +46,11 @@ export function formatAmount(amount: string): string {
   return `${m[1] ? MINUS_SIGN : ''}${grouped}${m[3] ?? ''}`
 }
 
+/** A whole count grouped as amounts are ("1287" -> "1 287", narrow no-break space), whatever the locale. */
+export function formatCount(n: number): string {
+  return formatAmount(String(Math.trunc(n)))
+}
+
 /**
  * An amount as a screen reader should hear it ("minus 23.40 Euro"): the U+2212 glyph becomes the word, so a reader
  * never starts the text with a symbol it may skip. Accepts a raw decimal or an already formatted amount (a leading "+" is kept).

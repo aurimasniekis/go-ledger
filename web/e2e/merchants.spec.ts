@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
+// The group separator of counts and amounts (U+202F narrow no-break space).
+const G = String.fromCharCode(0x202f)
 
 // The merchant screens (E3) in a real browser against the embedded UI, with the API stubbed in the browser: the list, one
 // record with its aliases, the merge preview that says a merge cannot be undone in place, and no sideways scrolling at 390 px.
@@ -9,13 +11,25 @@ import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 // themes. ORGANISE_SHOTS_DIR, when set, receives the captures.
 const now = '2026-11-21T10:00:00Z'
 // An administrator holds every Organise grant: the area's pages row shows, and the record shows its category and labels.
-const FULL_GRANTS = ['commitments:read', 'organisation:read', 'organisation:write', 'merchants:read', 'merchants:write', 'rules:read', 'rules:write']
+const FULL_GRANTS = ['commitments:read', 'connections:read', 'organisation:read', 'organisation:write', 'merchants:read', 'merchants:write', 'rules:read', 'rules:write']
 const alias = (id: string, name: string) => ({ id, name, key: name.toLowerCase(), origin: 'user', created_at: now })
+// As the list and the read give a record (ADR-0105): its usage, category and labels (null and empty when redacted).
+const usage = (transactions = 0, decisions = 0, assignments = 0, merged = 0) => ({ transactions, decisions, assignments, merged_merchants: merged })
 const rec = (id: string, name: string, aliases: string[]) => ({
   id, display_name: name, aliases: aliases.map((a, i) => alias(id + 'a' + i, a)), archived: false, archived_at: null, merged_into: null, version: 1, created_at: now, updated_at: now,
+  usage: usage(), category: null as { id: string; name: string } | null, labels: [] as { id: string; name: string }[], organisation_redacted: false,
 })
-const LIDL = rec('m1', 'Lidl', ['Lidl', 'Lidl Vilnius supermarket with a deliberately long alias name to test wrapping on a narrow screen'])
-const MAXIMA = rec('m2', 'Maxima', ['Maxima'])
+const LIDL = {
+  ...rec('m1', 'Lidl', ['Lidl', 'Lidl Vilnius supermarket with a deliberately long alias name to test wrapping on a narrow screen']),
+  usage: usage(1287, 4, 2, 1), category: { id: 'c1', name: 'Food' }, labels: [{ id: 'l1', name: 'Groceries run' }, { id: 'l2', name: 'Weekly' }],
+}
+const MAXIMA = { ...rec('m2', 'Maxima', ['Maxima']), usage: usage(1) }
+// The newest countable transactions of Lidl (GET /transactions?merchant_id=m1&countable=true).
+const LIDL_TX = [
+  { id: 't1', counterparty: 'LIDL VILNIUS ZIRMUNU G. 64 WITH A LONG BANK TEXT', description: 'Card payment', bank_text_redacted: false, date: '2026-11-20', amount: { amount: '-42.17', currency: 'EUR' } },
+  { id: 't2', counterparty: 'LIDL KAUNAS', description: 'Card payment', bank_text_redacted: false, date: '2026-11-14', amount: { amount: '-8.90', currency: 'EUR' } },
+  { id: 't3', counterparty: 'LIDL REFUND', description: 'Refund', bank_text_redacted: false, date: '2026-11-03', amount: { amount: '5.00', currency: 'EUR' } },
+]
 const RIMI = { ...rec('m3', 'Rimi', ['Rimi', 'RIMI HYPER']), archived: true, archived_at: now }
 const OLD = { ...rec('m4', 'Maxima LT', ['Maxima LT']), archived: true, archived_at: now, merged_into: 'm2' }
 
@@ -31,9 +45,13 @@ async function stub(page: Page) {
   const def = (kind: string, id: string, name: string) => ({ id, kind, name, parent_id: null, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now })
   await page.route('**/api/v1/organisation/merchant/m1', (r) =>
     r.fulfill(body({ object_type: 'merchant', object_id: 'm1', category: { category: def('category', 'c1', 'Food'), origin: 'user', source: null, by, at: now, inherited: false },
-      labels: [{ label: def('label', 'l1', 'Groceries run'), origin: 'user', source: null, by, at: now, inherited: false }], removed_labels: [], buckets: [] })))
+      labels: [{ label: def('label', 'l1', 'Groceries run'), origin: 'user', source: null, by, at: now, inherited: false }, { label: def('label', 'l2', 'Weekly'), origin: 'user', source: null, by, at: now, inherited: false }], removed_labels: [], buckets: [] })))
   for (const k of ['categories', 'labels', 'buckets']) await page.route('**/api/v1/' + k + '*', (r) => r.fulfill(body({ items: [], next_cursor: null })))
   await page.route('**/api/v1/merchants/m1', (r) => r.fulfill(body(LIDL)))
+  await page.route('**/api/v1/transactions?*', (r) => {
+    const q = new URL(r.request().url()).searchParams
+    return r.fulfill(body({ items: q.get('merchant_id') === 'm1' && q.get('countable') === 'true' ? LIDL_TX : [], next_cursor: null }))
+  })
 }
 
 test('the merchant list links to a record with its aliases', async ({ page }) => {
@@ -99,6 +117,7 @@ for (const theme of reflowThemes) {
     await shot(page, 'merchants-320-200pct-' + theme, true)
     await page.goto('/merchants/m1')
     await expect(page.getByRole('list', { name: 'aliases' })).toContainText('Lidl Vilnius supermarket')
+    await expect(page.getByRole('list', { name: 'Recent transactions of Lidl' }).getByRole('listitem')).toHaveCount(3)
     await expectNoSideways(page, 'merchant')
     await shot(page, 'merchant-320-200pct-' + theme, true)
     await page.getByRole('button', { name: 'Merge another merchant into this one' }).click()
@@ -145,9 +164,12 @@ for (const theme of ['light', 'dark'] as const) {
         // The category and labels show as chips on the record, without opening anything.
         await expect(page.getByTestId('merchant-organisation')).toContainText('Food')
         await expect(page.getByTestId('merchant-organisation')).toContainText('Groceries run')
+        // The usage line and the recent transactions (ADR-0105) are loaded before axe and the captures.
+        await expect(page.getByRole('list', { name: 'Recent transactions of Lidl' }).getByRole('listitem')).toHaveCount(3)
         await expectNoSidewaysAt(page)
         await axe(page, 'merchant ' + vp.width + ' ' + theme)
         await shot(page, 'merchant-' + vp.width + '-' + theme)
+        if (vp.width === 390) await shot(page, 'merchant-390-full-' + theme, true)
         await page.getByRole('button', { name: 'Actions for Lidl' }).click()
         await expect(page.getByRole('menuitem', { name: 'Archive' })).toBeVisible()
         await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible()
@@ -161,3 +183,41 @@ async function expectNoSidewaysAt(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(overflow).toBeLessThanOrEqual(0)
 }
+
+// ADR-0105: the list's category, labels and transactions columns; the record's usage and its recent transactions.
+test('the list shows each merchant\'s category, labels and counted transactions, and the record its usage and recent transactions', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await stub(page)
+  await page.goto('/merchants')
+  const table = page.getByRole('table', { name: /^Merchants/ })
+  const lidl = table.getByRole('row', { name: /^Lidl/ })
+  await expect(lidl.getByTestId('merchant-category')).toHaveText('Food')
+  await expect(lidl.getByTestId('merchant-labels')).toHaveText('Groceries run, Weekly')
+  await expect(lidl.getByTestId('merchant-transactions')).toHaveText(`1${G}287`)
+  await expect(table.getByRole('row', { name: /^Maxima/ })).toContainText('No category')
+  await lidl.getByRole('link', { name: 'Lidl' }).click()
+  await expect(page.getByTestId('merchant-usage')).toHaveText(`Referred to by 4 decisions of yours, 2 category and label assignments and 1 merged merchant; 1${G}287 booked transactions resolve to it.`)
+  const list = page.getByRole('list', { name: 'Recent transactions of Lidl' })
+  await expect(list.getByRole('listitem')).toHaveCount(3)
+  await expect(list.getByRole('link', { name: 'LIDL KAUNAS' })).toHaveAttribute('href', '/transactions/t2')
+  await expect(page.getByTestId('merchant-transactions-total')).toContainText(`The 3 newest of 1${G}287 booked transactions.`)
+})
+
+test('without organisation:read the list leaves out category and labels and says why', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await stub(page)
+  const redacted = (m: typeof LIDL | typeof MAXIMA) => ({ ...m, category: null, labels: [], organisation_redacted: true })
+  await page.route('**/api/v1/me', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'merchants:read'] }) }))
+  await page.route('**/api/v1/merchants*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [redacted(LIDL), redacted(MAXIMA)], next_cursor: null }) }))
+  await page.goto('/merchants')
+  const table = page.getByRole('table', { name: /^Merchants/ })
+  await expect(table.getByRole('row', { name: /^Lidl/ }).getByTestId('merchant-transactions')).toHaveText(`1${G}287`)
+  await expect(page.getByTestId('merchants-organisation-redacted')).toHaveText('Categories and labels are not shown: your token or role does not hold organisation:read.')
+  await expect(table.getByRole('columnheader', { name: 'Category' })).toHaveCount(0)
+  await expect(table.getByTestId('merchant-category')).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByTestId('merchants-feed').getByTestId('merchant-meta').first()).toHaveText(`1${G}287 transactions`)
+  await page.goto('/merchants/m1')
+  await expect(page.getByText('Your token or role does not hold connections:read, so the transactions are not listed.')).toBeVisible()
+})

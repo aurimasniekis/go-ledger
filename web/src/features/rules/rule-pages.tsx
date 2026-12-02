@@ -21,6 +21,7 @@ import { DryRun } from './dry-run'
 import { compilePosition, isConflict, isSensitive, offsetOf, ruleProblem } from './problems'
 import { NoRulesAccess, RULES_DESCRIPTION } from './rules-page'
 import { MAX_EXPRESSION, MAX_NAME, MAX_PRIORITY, type MatchingRule } from './types'
+import { RuleLastRun } from './last-run'
 import { Archive, Braces, ListFilter } from 'lucide-react'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Section } from '@/components/card'
@@ -245,6 +246,11 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
         />
       )}
       <div className="space-y-3">
+        {base && (
+          <p className="text-small" data-testid="rule-page-last-run">
+            <RuleLastRun r={base} labelled />
+          </p>
+        )}
         {archived && <p role="status" className="text-small">This rule is archived: it is kept but never evaluated. Unarchive it to use it again.</p>}
         {readOnly && <p role="status" className="text-small text-muted-foreground">You can read this rule but not change it: your token or role does not hold rules:write.</p>}
         {notice && (

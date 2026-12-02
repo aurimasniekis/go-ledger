@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { formatCount } from '@/lib/format'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FolderTree, Merge, PenLine, Store, Tag, Tags } from 'lucide-react'
@@ -20,7 +21,8 @@ import { OrganiseDisclosure } from '@/features/organisation/organise-panel'
 import { addAlias, archiveMerchant, deleteMerchant, mergeMerchants, merchantKey, merchantsKey, removeAlias, renameMerchant, useMerchant, useMerchants } from './api'
 import { Badge } from './merchants-page'
 import { isConflict, merchantProblem } from './problems'
-import type { MergeResult, MerchantRecord } from './types'
+import type { ListedMerchantRecord, MergeResult, MerchantRecord, MerchantUsage } from './types'
+import { MerchantTransactions } from './merchant-transactions'
 import { ActionsMenu, type MenuAction } from '@/components/actions-menu'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Section } from '@/components/card'
@@ -70,7 +72,24 @@ export function MerchantDetailPage({ id }: { id: string }) {
   )
 }
 
-function Detail({ m, canWrite, stamp }: { m: MerchantRecord; canWrite: boolean; stamp?: ReactNode }) {
+const n = (v: number, one: string, many = one + 's') => `${formatCount(v)} ${v === 1 ? one : many}`
+
+/**
+ * What refers to the merchant (ADR-0105), in words: what blocks a delete (decisions, assignments, merged merchants) and
+ * the booked transactions that resolve to it, which block nothing.
+ */
+export function usageText(u: MerchantUsage): string {
+  const blocking = [
+    u.decisions ? n(u.decisions, 'decision') + ' of yours' : null,
+    u.assignments ? n(u.assignments, 'category or label assignment', 'category and label assignments') : null,
+    u.merged_merchants ? n(u.merged_merchants, 'merged merchant') : null,
+  ].filter(Boolean) as string[]
+  const refs = blocking.length ? `Referred to by ${blocking.length > 1 ? blocking.slice(0, -1).join(', ') + ' and ' + blocking.at(-1) : blocking[0]}` : 'Nothing refers to it'
+  const tx = u.transactions ? `${n(u.transactions, 'booked transaction')} ${u.transactions === 1 ? 'resolves' : 'resolve'} to it` : 'no booked transaction resolves to it'
+  return `${refs}; ${tx}.`
+}
+
+function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boolean; stamp?: ReactNode }) {
   const qc = useQueryClient()
   // On a phone Rename and ⋯ share the first row and Merge takes the next one, full width; the order in the page follows.
   const wide = useMediaQuery('(min-width: 40rem)')
@@ -105,9 +124,10 @@ function Detail({ m, canWrite, stamp }: { m: MerchantRecord; canWrite: boolean; 
     return true
   }
 
-  // Every accepted change replaces the cached record (the server's answer, with its new version) and reloads the lists.
+  // Every accepted change replaces the cached record (the server's answer, with its new version) and reloads the record
+  // and the lists. A write answers without usage, category and labels (ADR-0105): the earlier ones stay until the reload.
   const accepted = (r: MerchantRecord) => {
-    qc.setQueryData(merchantKey(r.id), r)
+    qc.setQueryData<ListedMerchantRecord>(merchantKey(r.id), (old) => (old ? { ...old, ...r } : old))
     return qc.invalidateQueries({ queryKey: merchantsKey })
   }
   const failed = (e: unknown) => {
@@ -211,6 +231,9 @@ function Detail({ m, canWrite, stamp }: { m: MerchantRecord; canWrite: boolean; 
             Unarchive this merchant to merge another into it: only an active merchant can remain.
           </p>
         )}
+        <p className="text-small text-muted-foreground" data-testid="merchant-usage">
+          {usageText(m.usage)}
+        </p>
         <FormError message={rowError} />
         {notice && (
           <div ref={noticeBox} tabIndex={-1} role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm shadow-card focus:outline-none focus-visible:outline-2 focus-visible:outline-ring">
@@ -258,6 +281,7 @@ function Detail({ m, canWrite, stamp }: { m: MerchantRecord; canWrite: boolean; 
               />
             </Section>
           )}
+          <MerchantTransactions m={m} />
         </div>
       </div>
 
@@ -302,7 +326,7 @@ function Detail({ m, canWrite, stamp }: { m: MerchantRecord; canWrite: boolean; 
         open={deleting}
         onOpenChange={setDeleting}
         title={`Delete ${m.display_name}`}
-        description="Deleting cannot be undone. It is refused while a decision, an assignment or a merged merchant still refers to this merchant: archive it to keep the history, or merge it into another."
+        description={`Deleting cannot be undone. It is refused while a decision, an assignment or a merged merchant still refers to this merchant: archive it to keep the history, or merge it into another. ${usageText(m.usage)}`}
         confirmLabel={`Delete ${m.display_name}`}
         destructive
         // Once deleted, the list heading takes focus when it mounts: the closing dialog must not pull it back to the main region.
