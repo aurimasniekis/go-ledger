@@ -143,7 +143,8 @@ test.describe('1440x900', () => {
     // "Stale" once per card: in the balance's freshness line; the note under the bars gives the count and the age.
     await expect(card.locator('h3')).toHaveText('EUR')
     await expect(card.getByText(/stale/i)).toHaveCount(1)
-    await expect(page.getByTestId('outlook-stale-EUR')).toHaveText('1 of 2 balances not refreshed in 24 h. The EUR balance is 21 days old.')
+    // One clock in the note: the fetch ("not refreshed in 24 h"). The bank date is on the balance line above, not repeated here.
+    await expect(page.getByTestId('outlook-stale-EUR')).toHaveText('1 of 2 balances not refreshed in 24 h.')
     // The heading counts the counted accounts only: 3 of the 5 listed.
     await expect(page.getByRole('region', { name: 'Accounts counted 3' })).toBeVisible()
     await expect(page.getByTestId('outlook-stale-GBP')).toHaveCount(0)
@@ -345,5 +346,81 @@ test.describe('320 px', () => {
     await page.addStyleTag({ content: 'html { font-size: 200% }' })
     await noSideways(page)
     await shot(page, 'outlook-320-200pct', true)
+  })
+})
+
+// Tab order of the month group follows its visual order: the select, then ‹ and › (the DOM order is the focus order).
+// The whole group is checked at 200 % text, where the select sits above the arrows on a phone, and at 100 % text.
+for (const [width, height, zoom] of [[320, 720, 200], [390, 844, 200], [1440, 900, 200], [390, 844, 100]] as const) {
+  test.describe('focus order of the month group, ' + width + ' px at ' + zoom + ' % text', () => {
+    test.use({ viewport: { width, height } })
+    test('Tab order matches the visual order, and Tab from the select reaches ›', async ({ page }) => {
+      await stub(page)
+      await open(page)
+      if (zoom === 200) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const group = page.getByRole('group', { name: 'Commitments counted through' })
+      const order = await group.evaluate((g) => {
+        const els = [...g.querySelectorAll<HTMLElement>('select, button')]
+        const visual = [...els].sort((a, b) => {
+          const ra = a.getBoundingClientRect()
+          const rb = b.getBoundingClientRect()
+          return Math.abs(ra.top - rb.top) > 4 ? ra.top - rb.top : ra.left - rb.left
+        })
+        return { count: els.length, visual: visual.map((e) => els.indexOf(e)) }
+      })
+      expect(order.count).toBe(3)
+      expect(order.visual, 'visual order of select, ‹, › by their DOM index').toEqual([0, 1, 2])
+      // The previous arrow is disabled at the as-of month, so Tab from the select goes to the next-month arrow.
+      await group.getByRole('combobox', { name: 'Through' }).focus()
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('button', { name: 'Count commitments through December 2026' })).toBeFocused()
+    })
+  })
+}
+
+// The stale balance line says the bank date's age as well as its state.
+test('a stale balance line shows the bank date and its age', async ({ page }) => {
+  await stub(page)
+  await open(page)
+  await expect(page.getByTestId('outlook-balance-meta-EUR')).toContainText('19 days old')
+  await expect(page.getByTestId('outlook-balance-meta-EUR')).toContainText('Stale')
+})
+
+// The month select at 200 % text: the whole selected month shows (a select that shrinks truncates it to "N…"), and at
+// 1440 each currency card is only as tall as its own rows.
+const selectRoom = (page: Page) =>
+  page.getByRole('group', { name: 'Commitments counted through' }).getByRole('combobox', { name: 'Through' }).evaluate((el: HTMLSelectElement) => {
+    const s = getComputedStyle(el)
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.font = s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily
+    const text = el.options[el.selectedIndex]!.text
+    const need = ctx.measureText(text).width + parseFloat(s.paddingLeft) + parseFloat(s.paddingRight)
+    return { text, need, have: el.clientWidth }
+  })
+
+for (const [width, height] of [[320, 720], [390, 844], [1440, 900]] as const) {
+  test.describe(width + ' px at 200 % text', () => {
+    test.use({ viewport: { width, height } })
+    test('the month select shows the whole month', async ({ page }) => {
+      await stub(page)
+      await open(page)
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const room = await selectRoom(page)
+      expect(room.text, 'selected month').toBe('November 2026')
+      expect(room.have, 'select width for "' + room.text + '"').toBeGreaterThanOrEqual(Math.ceil(room.need))
+      await shot(page, 'outlook-through-' + width + '-200pct')
+    })
+  })
+}
+
+test.describe('1440x900 cards', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  test('the GBP card is as tall as its own rows, not stretched to the EUR card', async ({ page }) => {
+    await stub(page)
+    await open(page)
+    const eur = await page.getByTestId('outlook-EUR').boundingBox()
+    const gbp = await page.getByTestId('outlook-GBP').boundingBox()
+    expect(eur && gbp).toBeTruthy()
+    expect(gbp!.height, 'GBP card height ' + gbp!.height + ' vs EUR ' + eur!.height).toBeLessThan(eur!.height - 40)
   })
 })

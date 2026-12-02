@@ -286,7 +286,9 @@ describe('Outlook page', () => {
     expect(await screen.findByTestId('outlook-not-recorded')).toHaveTextContent('3 occurrences were due before the commitments they belong to were created, so they are left out of these figures. They show as "not recorded" in the monthly view for the month they were due.')
     expect(screen.getByTestId('outlook-stale-GBP')).toHaveTextContent('1 of 1 balance not refreshed in 90 min.')
     expect(screen.getByTestId('outlook-window')).toHaveTextContent('Everything still owed since your first commitment started (December 2025), through November 2026')
-    expect(screen.getByRole('group', { name: 'Commitments counted through' }).className).not.toContain('flex-wrap')
+    const through = screen.getByRole('group', { name: 'Commitments counted through' })
+    expect(within(through).getByRole('combobox', { name: 'Through' })).toBeInTheDocument()
+    expect(within(through).getAllByRole('button')).toHaveLength(2)
   })
 
   it('words the not-fresh count by state, so an account refreshed recently but now needing reconnect is not called stale', async () => {
@@ -431,8 +433,30 @@ describe('Outlook page', () => {
     const base = outlook()
     responder = () => ({ status: 200, json: outlook({ currencies: [{ ...base.currencies[0]!, balance_as_of: '2026-10-31', stale_account_count: 1 }, base.currencies[1]!] }) })
     renderApp('/outlook')
-    expect(await screen.findByTestId('outlook-stale-EUR')).toHaveTextContent('The EUR balance is 16 days old.')
-    expect(screen.getByTestId('outlook-stale-GBP')).toHaveTextContent('The GBP balance is 3 days old.')
+    // The note names the fetch clock only; the bank date and its age are on the balance line, not repeated here.
+    const note = await screen.findByTestId('outlook-stale-EUR')
+    expect(note).toHaveTextContent('1 of 1 balance not fresh.')
+    expect(note).not.toHaveTextContent('days old')
+    expect(screen.getByTestId('outlook-stale-GBP')).not.toHaveTextContent('days old')
+  })
+
+  it("shows the bank date's age on a stale balance line, as well as Stale", async () => {
+    const base = outlook()
+    const staleA1 = base.accounts.map((a) => (a.id === 'a1' ? { ...a, freshness: { ...a.freshness, state: 'stale' as const, stale: true } } : a))
+    responder = () => ({ status: 200, json: outlook({ accounts: staleA1, currencies: [{ ...base.currencies[0]!, balance_as_of: '2026-10-31', stale_account_count: 1 }, base.currencies[1]!] }) })
+    renderApp('/outlook')
+    const meta = await screen.findByTestId('outlook-balance-meta-EUR')
+    // Fetched 16 Nov, bank date 31 Oct: 16 days. The age is said beside the bank date, whatever the state.
+    expect(meta.textContent).toMatch(/bank date 2026-10-31\s·\s16 days old\s·\sStale/)
+  })
+
+  it('puts the month select before the arrows in the DOM, so Tab order is the visual order at 200 % text', async () => {
+    responder = () => ({ status: 200, json: outlook() })
+    renderApp('/outlook')
+    const group = await screen.findByRole('group', { name: 'Commitments counted through' })
+    const controls = [...group.querySelectorAll('select, button')]
+    expect(controls).toHaveLength(3)
+    expect(controls[0]).toBe(within(group).getByRole('combobox', { name: 'Through' }))
   })
 
   it('offers the through, convert and bucket choices in the header row and keeps them in the address', async () => {

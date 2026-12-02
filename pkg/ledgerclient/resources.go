@@ -120,16 +120,17 @@ func (f CommitmentFilter) query() url.Values {
 	return q
 }
 
-// ListCommitments returns one page of commitment definitions.
-func (c *Client) ListCommitments(ctx context.Context, f CommitmentFilter) (Page[Commitment], error) {
-	var p Page[Commitment]
+// ListCommitments returns one page of commitment definitions, each with its
+// next due occurrence.
+func (c *Client) ListCommitments(ctx context.Context, f CommitmentFilter) (Page[ListedCommitment], error) {
+	var p Page[ListedCommitment]
 	err := c.do(ctx, request{op: opListCommit, query: f.query()}, &p)
 	return p, err
 }
 
 // AllCommitments walks every commitment matching f (its Cursor is ignored).
-func (c *Client) AllCommitments(ctx context.Context, f CommitmentFilter) iter.Seq2[Commitment, error] {
-	return Walk(ctx, func(ctx context.Context, cur string) (Page[Commitment], error) {
+func (c *Client) AllCommitments(ctx context.Context, f CommitmentFilter) iter.Seq2[ListedCommitment, error] {
+	return Walk(ctx, func(ctx context.Context, cur string) (Page[ListedCommitment], error) {
 		f.Cursor = cur
 		return c.ListCommitments(ctx, f)
 	})

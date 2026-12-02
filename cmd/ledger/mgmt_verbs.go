@@ -230,9 +230,9 @@ func commitmentsList(m *mgmt, _ context.Context, args []string) int {
 	fs.Var(&prios, "priority", "")
 	fs.Var(&curs, "currency", "")
 	l := addListFlags(fs)
-	return runList(m, fs, args, l, func(ctx context.Context, cl *ledgerclient.Client, o ledgerclient.ListOptions) (ledgerclient.Page[ledgerclient.Commitment], error) {
+	return runList(m, fs, args, l, func(ctx context.Context, cl *ledgerclient.Client, o ledgerclient.ListOptions) (ledgerclient.Page[ledgerclient.ListedCommitment], error) {
 		return cl.ListCommitments(ctx, ledgerclient.CommitmentFilter{ListOptions: o, Kinds: kinds, Priorities: prios, Currencies: curs})
-	}, []string{"ID", "NAME", "KIND", "AMOUNT", "SCHEDULE", "PRIORITY", "VERSION"}, func(c ledgerclient.Commitment) []any {
+	}, []string{"ID", "NAME", "KIND", "AMOUNT", "SCHEDULE", "PRIORITY", "VERSION"}, func(c ledgerclient.ListedCommitment) []any {
 		return []any{c.ID, c.Name, c.Kind, money(c.Amount), scheduleText(c.Schedule), deref(c.Priority), c.Version}
 	})
 }

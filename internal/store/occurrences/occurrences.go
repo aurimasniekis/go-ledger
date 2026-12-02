@@ -550,7 +550,7 @@ type unmaterialised struct {
 func unmaterialisedThrough(ctx context.Context, q interface {
 	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
 }, month calendar.YearMonth) ([]unmaterialised, error) {
-	rows, err := q.QueryContext(ctx, "SELECT c.id, c.amount, c.currency, c.schedule, c.start_date, c.end_date, h.generated_through FROM commitments c"+
+	rows, err := q.QueryContext(ctx, "SELECT "+termsColumns+" FROM commitments c"+
 		" LEFT JOIN commitment_occurrence_horizons h ON h.commitment_id = c.id"+
 		" WHERE c.deleted_at IS NULL AND (h.generated_through IS NULL OR h.generated_through < ?) ORDER BY c.id", month.String())
 	if err != nil {
@@ -559,40 +559,53 @@ func unmaterialisedThrough(ctx context.Context, q interface {
 	defer func() { _ = rows.Close() }()
 	var todo []unmaterialised
 	for rows.Next() {
-		var id, schedule string
-		var amount sqlvalue.Amount
-		var currency sqlvalue.Currency
-		var start sqlvalue.Date
-		var end, hz sql.NullString
-		if err := rows.Scan(&id, &amount, &currency, &schedule, &start, &end, &hz); err != nil {
-			return nil, err
-		}
-		m, err := sqlvalue.Money(amount, currency)
+		u, err := scanTerms(rows)
 		if err != nil {
 			return nil, err
-		}
-		sch, errs := commitments.ParseSchedule([]byte(schedule), "schedule")
-		if len(errs) > 0 {
-			return nil, errors.Join(fmt.Errorf("occurrences: stored schedule of commitment %s", id), commitments.Validation(errs))
-		}
-		t := occurrences.Terms{Amount: m, Schedule: sch, Start: start.Date}
-		if end.Valid {
-			d, err := calendar.ParseDate(end.String)
-			if err != nil {
-				return nil, err
-			}
-			t.End = &d
-		}
-		u := unmaterialised{id: id, terms: t}
-		if hz.Valid {
-			if u.horizon, err = calendar.ParseYearMonth(hz.String); err != nil {
-				return nil, err
-			}
-			u.has = true
 		}
 		todo = append(todo, u)
 	}
 	return todo, rows.Err()
+}
+
+// termsColumns are the columns [scanTerms] reads, over commitments c left
+// joined with commitment_occurrence_horizons h.
+const termsColumns = "c.id, c.amount, c.currency, c.schedule, c.start_date, c.end_date, h.generated_through"
+
+// scanTerms reads a commitment's terms and horizon (termsColumns).
+func scanTerms(rows *sql.Rows) (unmaterialised, error) {
+	var id, schedule string
+	var amount sqlvalue.Amount
+	var currency sqlvalue.Currency
+	var start sqlvalue.Date
+	var end, hz sql.NullString
+	if err := rows.Scan(&id, &amount, &currency, &schedule, &start, &end, &hz); err != nil {
+		return unmaterialised{}, err
+	}
+	m, err := sqlvalue.Money(amount, currency)
+	if err != nil {
+		return unmaterialised{}, err
+	}
+	sch, errs := commitments.ParseSchedule([]byte(schedule), "schedule")
+	if len(errs) > 0 {
+		return unmaterialised{}, errors.Join(fmt.Errorf("occurrences: stored schedule of commitment %s", id), commitments.Validation(errs))
+	}
+	t := occurrences.Terms{Amount: m, Schedule: sch, Start: start.Date}
+	if end.Valid {
+		d, err := calendar.ParseDate(end.String)
+		if err != nil {
+			return unmaterialised{}, err
+		}
+		t.End = &d
+	}
+	u := unmaterialised{id: id, terms: t}
+	if hz.Valid {
+		if u.horizon, err = calendar.ParseYearMonth(hz.String); err != nil {
+			return unmaterialised{}, err
+		}
+		u.has = true
+	}
+	return u, nil
 }
 
 // MaterialiseAllTx materialises every commitment through month.

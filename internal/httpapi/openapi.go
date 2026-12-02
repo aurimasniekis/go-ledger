@@ -207,7 +207,7 @@ func RegisterAPI(s *Server, d Deps) {
 	registerAudit(s, d.Audit)
 	registerTokens(s, d.Tokens)
 	todayFn := newToday(d.Zone, d.Now)
-	registerCommitments(s, d.Commitments, d.Organisation, todayFn)
+	registerCommitments(s, d.Commitments, d.Organisation, todayFn, newNextDue(d.Occurrences, d.Payments))
 	var plans deferrals.Reader
 	if d.Deferrals != nil {
 		plans = d.Deferrals
