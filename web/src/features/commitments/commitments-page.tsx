@@ -24,7 +24,7 @@ import { useOrgFilters } from '@/features/organisation/org-filters'
 import { useAllDueRange } from './api'
 import { describeSchedule } from './form-model'
 import { kindIcon } from './kind-icon'
-import { DEFAULT_SORT, isEnded, isUnpaid, nextDueBy, notStarted, showCounts, shown, SHOWS, sortCommitments, thisMonthBy, type Show, type Sort, type SortKey } from './list-model'
+import { DEFAULT_SORT, dueShown, isEnded, isUnpaid, nextDueBy, notStarted, showCounts, shown, SHOWS, sortCommitments, thisMonthBy, type Show, type Sort, type SortKey } from './list-model'
 import { kindLabel, type Commitment } from './types'
 
 type Row = Pick<Commitment, 'id' | 'name' | 'kind'> & Partial<Pick<Commitment, 'amount' | 'schedule' | 'start_date' | 'end_date'>>
@@ -76,12 +76,19 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
     monthState: summary.data ? 'ok' : summary.isError || (me.data && !today) ? 'error' : 'pending',
   }
   const all = q.data ?? []
-  // Counts only once every page is in (a count of a part would not equal GET /commitments) and once the server's reporting
-  // today is known (C-UI-S8-2): without it nothing can be called ended, and "Ended 0" would state a guess as a fact.
+  // This month's statuses, once known: an ended commitment that still owes is listed in Active too (C-UI-S8-3).
+  const month = facts.monthState === 'ok' ? facts.month : undefined
+  // Counts only once every page is in (a count of a part would not equal GET /commitments), once the server's reporting
+  // today is known (C-UI-S8-2: without it nothing can be called ended, and "Ended 0" would state a guess as a fact) and
+  // once this month's statuses have an answer (Active counts the ended ones that still owe, C-UI-S8-3).
   const complete = q.data !== undefined && !q.hasNextPage
-  const counts = complete && today ? showCounts(all, today) : undefined
+  const counts = complete && today && facts.monthState !== 'pending' ? showCounts(all, today, month) : undefined
   // GET /me answered without a reporting today (or failed): the split cannot be made, so every commitment is listed.
   const noToday = !today && (me.isError || !!me.data)
+  // A failed list read (the first page, or a later one) shows its error and Try again; the counts then never come, so the
+  // pills stop saying they are loading.
+  const listFailed = q.data === undefined ? q.isError : q.isFetchNextPageError
+  const endedCount = today ? all.filter((c) => isEnded(c, today)).length : 0
   const setShow = (s: Show) => void navigate({ to: '/commitments', search: s === 'active' ? {} : { show: s }, replace: true })
   const openOrganise = (r: Row, trigger: HTMLElement | null) => setOrganise({ id: r.id, name: r.name, trigger })
 
@@ -104,9 +111,15 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
       />
       <div className="space-y-3">
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-          <ShowPills show={show} counts={counts} busy={!counts && !noToday} onShow={setShow} />
+          <ShowPills show={noToday ? 'all' : show} counts={counts} busy={!counts && !noToday && !listFailed} onShow={setShow} />
           {orgFilters.control && <div className="min-w-0 lg:ml-auto">{orgFilters.control}</div>}
         </div>
+        {counts && counts.endedOwing > 0 && (
+          <p id="commitments-count-note" data-testid="commitments-count-note" className="text-small text-muted-foreground">
+            Active includes {counts.endedOwing} ended {counts.endedOwing === 1 ? 'commitment that still owes' : 'commitments that still owe'} this month; Ended counts{' '}
+            {counts.endedOwing === 1 ? 'it' : 'them'} too.
+          </p>
+        )}
         {orgFilters.active && (
           <p role="status" data-testid="commitments-filter-note" className="text-small text-muted-foreground">
             Showing only commitments with {orgFilters.describe}.
@@ -120,12 +133,14 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
         {(facts.monthState === 'error' || facts.nextState === 'error') && q.data && (
           <p role="alert" data-testid="commitments-facts-failed" className="text-small">
             Could not load {facts.monthState === 'error' && facts.nextState === 'error' ? "this month's statuses or the next due dates" : facts.monthState === 'error' ? "this month's statuses" : 'the next due dates'}, so those columns show “—”. The commitments themselves are as the server holds them.
+            {facts.monthState === 'error' && !noToday && show === 'active' && endedCount > 0 && ' Ended commitments that may still owe this month are listed only under Ended.'}
           </p>
         )}
         <QueryState query={q} label="commitments">
           {(items) => {
-            if (items.length > 0 && !today && !noToday) return <LoadingState label="the commitments' status" />
-            const rows = sortCommitments(noToday ? items : shown(items, show, today), sort, facts.nextState === 'ok' ? facts.next : undefined, today)
+            // The split and the order wait for the reporting today and for this month's statuses (C-UI-S8-2, C-UI-S8-3).
+            if (items.length > 0 && ((!today && !noToday) || facts.monthState === 'pending')) return <LoadingState label="the commitments' status" />
+            const rows = sortCommitments(noToday ? items : shown(items, show, today, month), sort, facts.nextState === 'ok' ? facts.next : undefined, today, month)
             if (items.length === 0) {
               return (
                 <EmptyState
@@ -200,7 +215,7 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
 }
 
 /** Active / Ended / All with counts (spec v2 6.7); one row that scrolls sideways on a phone, never shrinking. */
-function ShowPills({ show, counts, busy, onShow }: { show: Show; counts?: Record<Show, number>; busy: boolean; onShow: (s: Show) => void }) {
+function ShowPills({ show, counts, busy, onShow }: { show: Show; counts?: Record<Show, number> & { endedOwing: number }; busy: boolean; onShow: (s: Show) => void }) {
   return (
     <div
       role="group"
@@ -216,6 +231,7 @@ function ShowPills({ show, counts, busy, onShow }: { show: Show; counts?: Record
             key={s.key}
             type="button"
             aria-pressed={on}
+            aria-describedby={s.key === 'active' && counts && counts.endedOwing > 0 ? 'commitments-count-note' : undefined}
             data-pill={s.key}
             onClick={() => onShow(s.key)}
             className={cn(
@@ -257,13 +273,33 @@ const Dash = ({ label }: { label: string }) => (
   </span>
 )
 
-/** The next due date: the server's next occurrence that is not yet due or due today, in Home's window. */
+/** The row's due date (`dueShown`): this month's occurrence when it is past due or an ended commitment still owes it. */
+function shownDue(r: Row, facts: Facts) {
+  return dueShown(r, facts.today, facts.nextState === 'ok' ? facts.next : undefined, facts.monthState === 'ok' ? facts.month : undefined)
+}
+
+/**
+ * The date column: an occurrence past due this month shows its own due date (C-UI-S8-3), never the next future one;
+ * otherwise the server's next occurrence that is not yet due or due today, in Home's window.
+ */
 function NextDue({ r, facts }: { r: Row; facts: Facts }) {
-  if (isEnded(r, facts.today)) return <Dash label="None, it has ended" />
+  const d = shownDue(r, facts)
+  if (d?.pastDue) {
+    return (
+      <span className="whitespace-nowrap text-status-overdue" data-past-due>
+        <span className="sr-only">Overdue, due </span>
+        <DateText value={d.item.due_date} />
+      </span>
+    )
+  }
+  if (isEnded(r, facts.today)) {
+    if (d) return <Day value={d.item.due_date} />
+    if (facts.monthState === 'pending') return <span className="text-muted-foreground">…</span>
+    return <Dash label={facts.monthState === 'error' ? 'Not loaded' : 'None, it has ended'} />
+  }
   if (facts.nextState === 'pending') return <span className="text-muted-foreground">…</span>
   if (facts.nextState === 'error') return <Dash label="Not loaded" />
-  const n = facts.next.get(r.id)
-  if (n) return <Day value={n.due_date} />
+  if (d) return <Day value={d.item.due_date} />
   return (
     <span className="text-muted-foreground">
       Not before <Day value={facts.through!} />
@@ -364,7 +400,7 @@ function NameLink({ r, wrap = false, className }: { r: Row; wrap?: boolean; clas
 }
 
 const SORT_WORDS: Record<SortKey, Record<Sort['dir'], string>> = {
-  next: { asc: 'by next due date, soonest first', desc: 'by next due date, latest first' },
+  next: { asc: 'overdue first, then by next due date, soonest first', desc: 'overdue first, then by next due date, latest first' },
   name: { asc: 'by name, A to Z', desc: 'by name, Z to A' },
 }
 
@@ -490,7 +526,9 @@ function CommitmentFeed({ rows, facts, ...menu }: ListProps) {
       <ul aria-label="Commitments" className="divide-y divide-border" data-testid="commitments-feed">
         {rows.map((r) => {
           const ended = isEnded(r, facts.today)
-          const next = facts.nextState === 'ok' ? facts.next.get(r.id) : undefined
+          const due = shownDue(r, facts)
+          // "Due" for an occurrence this month that is past due or that an ended commitment still owes; "Next" otherwise.
+          const prefix = due && (due.pastDue || ended) ? 'Due ' : due || facts.nextState !== 'ok' ? 'Next ' : ''
           return (
             <li key={r.id} data-commitment={r.id} className="@container">
               <div className="flex items-start gap-3 py-2.5 pr-2 pl-4">
@@ -512,7 +550,12 @@ function CommitmentFeed({ rows, facts, ...menu }: ListProps) {
                   <div className="mt-1 flex flex-wrap items-start gap-x-3 gap-y-1 @min-[20rem]:pr-12">
                     <div className="min-w-0 flex-[1_1_7rem] text-label text-muted-foreground" data-part="meta">
                       <p>{r.schedule ? describeSchedule(r.schedule) : kindLabel(r.kind)}</p>
-                      {!ended && <p>{next || facts.nextState !== 'ok' ? <>Next <NextDue r={r} facts={facts} /></> : <NextDue r={r} facts={facts} />}</p>}
+                      {(!ended || due) && (
+                        <p>
+                          {prefix}
+                          <NextDue r={r} facts={facts} />
+                        </p>
+                      )}
                     </div>
                     <span className="ml-auto flex max-w-full min-w-0 justify-end" data-part="status">
                       <MonthStatus r={r} facts={facts} size="xs" align="end" />
