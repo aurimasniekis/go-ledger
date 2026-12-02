@@ -193,6 +193,7 @@ const shot = async (page: Page, name: string, fullPage = false) => {
 const table = (page: Page) => page.getByRole('table', { name: /Bank transactions/ })
 const row = (page: Page, id: string) => table(page).locator('tr[data-transaction-id="' + id + '"]')
 const panel = (page: Page) => page.getByTestId('transaction-panel')
+const settled = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
 // The Own transfer row of Your changes on one line: the term and the mark share a centre line, and the row is one target tall.
 const expectOneLine = async (page: Page) => {
   const mark = panel(page).getByTestId('transfer-mark')
@@ -255,6 +256,31 @@ test.describe('desktop', () => {
     await expect(page.getByTestId('panel-empty')).toBeVisible()
     await expect(row(page, 't05')).toBeFocused()
     await expect(page).toHaveURL(/\/transactions$/)
+  })
+
+  test('a row low in a long list: selecting it keeps the list where it is and fills the panel beside it; closing keeps it too', async ({ page }) => {
+    await stub(page, { txs: fifty() })
+    await page.goto('/transactions')
+    await expect(row(page, 'f49')).toBeAttached()
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const bottom = await page.evaluate(() => window.scrollY)
+    expect(bottom).toBeGreaterThan(0)
+    // The date cell selects through the row's own handler; the payee link selects through its navigation. Both keep the list.
+    for (const [id, cell] of [['f45', 'td'], ['f40', 'a']] as const) {
+      const r = row(page, id)
+      const at = (await r.boundingBox())!.y
+      await r.locator(cell).first().click()
+      await expect(page).toHaveURL(new RegExp('/transactions/' + id + '$'))
+      await expect(row(page, id)).toHaveAttribute('aria-selected', 'true')
+      await expect(panel(page)).toBeVisible()
+      await settled(page)
+      expect(await page.evaluate(() => window.scrollY), 'window scroll after selecting ' + id).toBe(bottom)
+      expect((await r.boundingBox())!.y, 'row ' + id + ' position').toBeCloseTo(at, 0)
+    }
+    await panel(page).getByRole('button', { name: 'Close the transaction' }).click()
+    await expect(page.getByTestId('panel-empty')).toBeVisible()
+    await settled(page)
+    expect(await page.evaluate(() => window.scrollY), 'window scroll after closing the panel').toBe(bottom)
   })
 
   test('sortable headers carry aria-sort; the order and the filters live in the address and survive a reload', async ({ page }) => {
@@ -422,6 +448,26 @@ test.describe('phone', () => {
       const fits = await b.evaluate((e) => e.scrollWidth <= e.clientWidth)
       expect(fits, (await b.textContent()) + ' is not cut').toBe(true)
     }
+  })
+
+  test('a phone: a tapped transaction opens as its own page, and Back returns to the list at the same place', async ({ page }) => {
+    await stub(page, { txs: fifty() })
+    await page.goto('/transactions')
+    await expect(page.locator('li[data-transaction-id="f49"]')).toBeAttached()
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const tap = page.getByTestId('tx-feed').locator('li[data-transaction-id="f40"] a')
+    // Bring the row into view before measuring, so the tap itself does not move the list.
+    await tap.scrollIntoViewIfNeeded()
+    await settled(page)
+    const bottom = await page.evaluate(() => window.scrollY)
+    expect(bottom).toBeGreaterThan(0)
+    await tap.click()
+    await expect(page).toHaveURL(/\/transactions\/f40$/)
+    await expect(panel(page)).toBeVisible()
+    await page.goBack()
+    await expect(page).toHaveURL(/\/transactions(\?.*)?$/)
+    await expect(page.getByTestId('tx-feed')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.scrollY), 'window scroll after Back').toBe(bottom)
   })
 
   test('a tap opens the transaction as a page; Filters open a sheet; the way back keeps the filters', async ({ page }) => {
