@@ -100,6 +100,14 @@ export type CommitmentStatus = keyof typeof COMMITMENT_STATUSES
 export type DataState = keyof typeof DATA_STATES
 export type Status = CommitmentStatus | DataState
 
+/**
+ * The pill label for a payment. A partly paid occurrence whose remainder is overdue says so in its pill ("Partly paid,
+ * overdue"); its colour and icon stay the partly paid ones. Undefined means the default label.
+ */
+export function paymentLabel(payment: { status: string; timing: string | null }): string | undefined {
+  return payment.status === 'partially_paid' && payment.timing === 'overdue' ? 'Partly paid, overdue' : undefined
+}
+
 export function StatusBadge({ status, label, className }: { status: Status; label?: string; className?: string }) {
   const { label: defaultLabel, Icon, tier, color } = STATUSES[status] as Entry
   return (
@@ -114,7 +122,7 @@ export function StatusBadge({ status, label, className }: { status: Status; labe
         className,
       )}
     >
-      <Icon aria-hidden className="size-3.5" />
+      <Icon aria-hidden className="size-3.5 shrink-0" />
       {label ?? defaultLabel}
     </span>
   )

@@ -42,7 +42,7 @@ export class ApiError extends Error {
   readonly reclassification?: ErrorBody['reclassification']
 
   constructor(status: number, body: Partial<ErrorBody>, retryAfter?: number) {
-    super(body.message ?? `request failed with status ${status}`)
+    super(body.message ?? 'The request failed.')
     this.name = 'ApiError'
     this.status = status
     this.code = body.code ?? 'unknown'
