@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
@@ -481,6 +481,7 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                         params={{ id: t.id }}
                         search={search}
                         replace
+                        resetScroll={false}
                         tabIndex={-1}
                         className={cn('block truncate font-semibold hover:underline', t.bank_text_redacted && 'font-medium text-muted-foreground')}
                       >
@@ -525,7 +526,7 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
 }
 
 /** The phone feed (spec v2 6.3): day headings, rows of avatar · payee · account (· Pending) · chips · signed amount; a tap opens the page. */
-function TxFeed({ items, accounts, search, list }: Pick<ListProps, 'items' | 'accounts' | 'search'> & { list: React.RefObject<HTMLDivElement | null> }) {
+function TxFeed({ items, accounts, search, list, onOpen }: Pick<ListProps, 'items' | 'accounts' | 'search'> & { list: React.RefObject<HTMLDivElement | null>; onOpen: () => void }) {
   return (
     <Card className="overflow-hidden py-1" data-testid="tx-feed">
       <div ref={list}>
@@ -543,6 +544,7 @@ function TxFeed({ items, accounts, search, list }: Pick<ListProps, 'items' | 'ac
                       to="/transactions/$id"
                       params={{ id: t.id }}
                       search={search}
+                      onClick={onOpen}
                       className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     >
                       <span aria-hidden className="row-span-2 grid size-9 place-items-center self-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
@@ -661,6 +663,16 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
   const byId = useMemo(() => new Map(all.map((a) => [a.id, a])), [all])
   const list = useTransactions(search, features, !!me.data && (desktop || !id))
   const counts = useCounts(search, features, !!me.data && (desktop || !id))
+  // Phone: opening a transaction saves the feed's scroll in the feed's own history entry, so the browser's Back (which
+  // restores that entry) returns to the same place. The router resets the window to the top after this render, so the
+  // position is applied on the next frame.
+  const hasRows = list.data !== undefined
+  useLayoutEffect(() => {
+    if (desktop || id || !hasRows) return
+    const y = (window.history.state as { feedY?: unknown } | null)?.feedY
+    if (typeof y !== 'number') return
+    requestAnimationFrame(() => window.scrollTo(0, y))
+  }, [desktop, id, hasRows])
   const tbody = useRef<HTMLTableSectionElement>(null)
   const feed = useRef<HTMLDivElement>(null)
   const panelHeading = useRef<HTMLHeadingElement>(null)
@@ -669,14 +681,17 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
   // Counts Clear presses, so a date field whose value is already empty still drops what was typed in it.
   const [clears, setClears] = useState(0)
   const setSearch = (n: TxSearch) => void navigate({ to: id ? '/transactions/$id' : '/transactions', params: id ? { id } : {}, search: n, replace: true })
-  const select = (to: string) => void navigate({ to: '/transactions/$id', params: { id: to }, search, replace: true })
+  // Selecting and closing change only the DetailPanel, so they keep the list's scroll position (resetScroll: false). The
+  // router's default would scroll the page to the top on every selection.
+  const select = (to: string) => void navigate({ to: '/transactions/$id', params: { id: to }, search, replace: true, resetScroll: false })
   const open = (to: string) => {
     select(to)
-    requestAnimationFrame(() => panelHeading.current?.focus())
+    // Focus moves into the panel without scrolling the list.
+    requestAnimationFrame(() => panelHeading.current?.focus({ preventScroll: true }))
   }
   const close = () => {
     const was = id
-    void navigate({ to: '/transactions', search, replace: true })
+    void navigate({ to: '/transactions', search, replace: true, resetScroll: false })
     requestAnimationFrame(() => tbody.current?.querySelector<HTMLElement>('tr[data-transaction-id="' + was + '"]')?.focus())
   }
   // Load more keeps focus: the button stays focusable (aria-disabled) while loading, and focus moves to the first new row.
@@ -764,7 +779,7 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
                   {desktop ? (
                     <TxTable items={items} accounts={byId} selected={id} search={search} select={select} open={open} setOrder={(o) => setSearch({ ...search, order: o })} tbody={tbody} />
                   ) : (
-                    <TxFeed items={items} accounts={byId} search={search} list={feed} />
+                    <TxFeed items={items} accounts={byId} search={search} list={feed} onOpen={() => window.history.replaceState({ ...window.history.state, feedY: window.scrollY }, '')} />
                   )}
                   <div className="flex flex-wrap items-center gap-3">
                     <p role="status" className="text-small text-muted-foreground">
