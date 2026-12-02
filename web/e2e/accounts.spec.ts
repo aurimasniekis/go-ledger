@@ -36,7 +36,7 @@ const accountsData = () => [
   acct('a4', 'Rainy-day savings', '0094', eur('12650.00'), savingsType),
   acct('a5', 'Holiday savings', '5532', eur('1940.55'), savingsType),
   acct(emergencyId, 'Emergency fund', '0388', eur('5000.00'), {
-    ...savingsType, purpose: 'emergency_fund', purpose_source: 'user', purpose_version: 2,
+    ...savingsType, purpose: 'emergency_fund', purpose_source: 'user', purpose_version: 2, purpose_set_at: '2026-11-02T18:20:00Z',
     balances: [{ type: 'booked', amount: eur('5000.00'), reference_date: '2026-11-17', obtained_at: fetched }, { type: 'available', amount: eur('5000.00'), reference_date: '2026-11-17', obtained_at: fetched }],
   }),
   acct('a7', 'Example card', '1145', eur('-412.37'), { product: 'Credit card', provider_account_type: 'CARD', purpose: 'credit_card', default_purpose: 'credit_card' }),
@@ -134,9 +134,9 @@ async function stub(page: Page, o: Opts = {}) {
     if (custom) return r.fulfill(body(custom.json, custom.status))
     if (method === 'PUT') {
       const purpose = (r.request().postDataJSON() as { purpose: string }).purpose
-      Object.assign(a, { purpose, purpose_source: 'user', purpose_version: (a.purpose_version ?? 0) + 1 })
+      Object.assign(a, { purpose, purpose_source: 'user', purpose_version: (a.purpose_version ?? 0) + 1, purpose_set_at: '2026-11-17T09:00:00Z' })
     } else if (method === 'DELETE') {
-      Object.assign(a, { purpose: a.default_purpose, purpose_source: 'provider', purpose_version: null })
+      Object.assign(a, { purpose: a.default_purpose, purpose_source: 'provider', purpose_version: null, purpose_set_at: null })
     }
     return r.fulfill(body(a))
   })

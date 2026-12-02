@@ -11508,7 +11508,7 @@ components:
           description: A note about the last refresh, such as transactions_rejected.
     BankAccount:
       type: object
-      required: [id, name, product, currency, identifier_hint, provider_account_type, purpose, purpose_source, default_purpose, purpose_version, no_longer_reported, transactions_through, freshness, balances]
+      required: [id, name, product, currency, identifier_hint, provider_account_type, purpose, purpose_source, default_purpose, purpose_version, purpose_set_at, no_longer_reported, transactions_through, freshness, balances]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         name: {type: string}
@@ -11524,6 +11524,7 @@ components:
         purpose_source: {$ref: "#/components/schemas/AccountPurposeSource"}
         default_purpose: {$ref: "#/components/schemas/AccountPurpose"}
         purpose_version: {type: [integer, "null"], description: The version of the person's purpose choice (If-Match to replace or reset it); null while there is none.}
+        purpose_set_at: {type: [string, "null"], format: date-time, description: When the person made the current purpose choice (UTC); null while there is none. Setting the same purpose again does not move it.}
         no_longer_reported: {type: boolean}
         transactions_through: {type: [string, "null"], format: date}
         freshness: {$ref: "#/components/schemas/BankFreshness"}
@@ -12004,7 +12005,7 @@ components:
     AccountPurposeDetail:
       type: object
       description: An account's purpose with where it comes from.
-      required: [account_id, purpose, purpose_source, default_purpose, provider_account_type]
+      required: [account_id, purpose, purpose_source, default_purpose, provider_account_type, set_at]
       properties:
         account_id: {$ref: "#/components/schemas/ID"}
         purpose: {$ref: "#/components/schemas/AccountPurpose"}
@@ -12012,6 +12013,7 @@ components:
         default_purpose: {$ref: "#/components/schemas/AccountPurpose"}
         provider_account_type: {type: [string, "null"], description: The bank's own account-type code as reported.}
         version: {type: [integer, "null"], description: The version of the person's choice (the If-Match to replace or reset it); null without one.}
+        set_at: {type: [string, "null"], format: date-time, description: When the person made the choice (UTC); null without one. Setting the same purpose again does not move it.}
     AccountPurposeSetting:
       type: object
       description: Whether accounts of a purpose count toward the outlook's balance (ADR-0093). Setting the default value while the purpose has the default stores nothing.
@@ -12026,7 +12028,7 @@ components:
     BankAccountEntry:
       type: object
       description: An imported account with where it comes from, its freshness and its latest balances.
-      required: [id, name, product, currency, identifier_hint, provider_account_type, purpose, purpose_source, default_purpose, purpose_version, no_longer_reported, transactions_through, freshness, balances, connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
+      required: [id, name, product, currency, identifier_hint, provider_account_type, purpose, purpose_source, default_purpose, purpose_version, purpose_set_at, no_longer_reported, transactions_through, freshness, balances, connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         name: {type: string}
@@ -12042,6 +12044,7 @@ components:
         purpose_source: {$ref: "#/components/schemas/AccountPurposeSource"}
         default_purpose: {$ref: "#/components/schemas/AccountPurpose"}
         purpose_version: {type: [integer, "null"], description: The version of the person's purpose choice (If-Match to replace or reset it); null while there is none.}
+        purpose_set_at: {type: [string, "null"], format: date-time, description: When the person made the current purpose choice (UTC); null while there is none. Setting the same purpose again does not move it.}
         no_longer_reported: {type: boolean}
         transactions_through: {type: [string, "null"], format: date}
         freshness: {$ref: "#/components/schemas/BankFreshness"}

@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **Account purpose date:** bank accounts carry `purpose_set_at` and `GET /bank-accounts/{id}/purpose` carries `set_at`, when the person made the current purpose choice (UTC; null without one). The Go client has both fields. The account page's "You set … on <date>" reads it, so the date shows without `audit:read`, and the purpose history is loaded from the audit log only when History is opened ([ADR-0097](docs/decisions/0097-accounts-and-purpose-control.md) amendment).
+
 ### Fixed
 
 - **Cancelled requests:** a request whose client went away while its database transaction was open was logged and counted as `internal_error` ("store: commit: sql: transaction has already been committed or rolled back"). The transaction was already rolled back in full; the store now says it was cancelled, and the server records such a request as 499 at info level instead of a 500 (ADR-0006 amendment).
