@@ -208,7 +208,7 @@ func sameRun(got, want rules.LastRun) bool {
 	return got.At.Equal(want.At) && got.RuleVersion == want.RuleVersion && got.Outcome == want.Outcome && slices.Equal(got.Reasons, want.Reasons) && got.Reasons != nil
 }
 
-// ADR-0105: every run that loaded its rules records each active rule's
+// ADR-0106: every run that loaded its rules records each active rule's
 // outcome: what it was evaluated on and matched, incomplete with a reason, or
 // failed (not compiled, or the run failed) without counts.
 func TestRunRecordsEachRulesOutcome(t *testing.T) {

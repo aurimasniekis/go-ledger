@@ -45,7 +45,7 @@ type ruleJSON struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
 	// LastRun is the rule's outcome in the latest matching run that
-	// evaluated it (ADR-0105); null when none has.
+	// evaluated it (ADR-0106); null when none has.
 	LastRun *ruleRunJSON `json:"last_run"`
 }
 

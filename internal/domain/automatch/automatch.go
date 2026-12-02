@@ -370,7 +370,7 @@ type planResult struct {
 	// [ReasonTimeLimit] or [ReasonCancelled]; empty when it did not.
 	ruleStop string
 	// perRule is what each of the snapshot's rules saw, by rule ID
-	// (ADR-0105).
+	// (ADR-0106).
 	perRule map[string]*ruleTally
 }
 

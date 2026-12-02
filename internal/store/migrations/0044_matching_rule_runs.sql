@@ -1,5 +1,5 @@
 -- Each matching rule's outcome in the latest matching run that evaluated it
--- (ADR-0105). One row per rule, replaced by every run that has the rule
+-- (ADR-0106). One row per rule, replaced by every run that has the rule
 -- among its active rules; removed with the rule. It is run state, not
 -- configuration: writing it never changes the rule's version, and it is not
 -- audited (the run itself is, when a person requests it).

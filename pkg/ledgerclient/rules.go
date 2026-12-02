@@ -35,7 +35,7 @@ const (
 	RuleRunFailed     = "failed"
 )
 
-// MatchingRuleLastRun is one rule's outcome in a matching run (ADR-0105).
+// MatchingRuleLastRun is one rule's outcome in a matching run (ADR-0106).
 // The counts are of candidate pairs the rule was asked about and are nil
 // exactly when Outcome is failed. Reasons are stable codes, empty exactly when
 // the outcome is complete: evaluation_budget, time_limit, cancelled and

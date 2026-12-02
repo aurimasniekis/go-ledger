@@ -40,7 +40,7 @@ func ruleText(w io.Writer, r *ledgerclient.MatchingRule) {
 		"last run", ruleRunText(r.LastRun), "expression", r.Expression)
 }
 
-// ruleRunText describes a rule's last run (ADR-0105) on one line: the
+// ruleRunText describes a rule's last run (ADR-0106) on one line: the
 // outcome, when, the rule version it evaluated, the counts and the reasons.
 func ruleRunText(lr *ledgerclient.MatchingRuleLastRun) string {
 	if lr == nil {

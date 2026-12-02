@@ -67,7 +67,7 @@ Try an expression without saving it: `POST /api/v1/rules/evaluate` with the expr
 - `rules_incomplete_reasons` are in a fixed order: the stop reason (`evaluation_budget`, `time_limit` or `cancelled`),
   then `evaluation_errors`, then `rules_skipped`.
 - Rules run in ascending `priority` (default 100), then by ID.
-- Each rule also keeps its own outcome of the latest run that evaluated it, as `last_run` on the rule (ADR-0105):
+- Each rule also keeps its own outcome of the latest run that evaluated it, as `last_run` on the rule (ADR-0106):
   `complete`, `incomplete` (reasons `evaluation_budget`, `time_limit`, `cancelled`, `evaluation_errors`) or `failed`
   (`not_compiled`, or `run_failed` when the run ended with an error), with when it ran, the rule version it evaluated and,
   unless failed, the pairs it was evaluated on, matched and failed on. A match there is a candidate pair, not a payment.

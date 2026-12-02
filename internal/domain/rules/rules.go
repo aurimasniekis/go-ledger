@@ -136,7 +136,7 @@ type Rule struct {
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	// LastRun is the rule's outcome in the latest matching run that
-	// evaluated it (ADR-0105); nil when no run has evaluated it yet. It is
+	// evaluated it (ADR-0106); nil when no run has evaluated it yet. It is
 	// kept in the database, so it survives a restart, and it is not part of
 	// the rule's version: a run never changes the rule.
 	LastRun *LastRun

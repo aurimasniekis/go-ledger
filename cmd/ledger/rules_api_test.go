@@ -487,7 +487,7 @@ func TestRulesAPIReauthenticationRequired(t *testing.T) {
 }
 
 // TestRulesAPILastRun: each rule carries its outcome in the latest matching
-// run (ADR-0105) on the list and the record: null before any run, then
+// run (ADR-0106) on the list and the record: null before any run, then
 // complete with its counts, incomplete with evaluation_errors, or failed
 // (not_compiled) without counts. A disabled rule keeps its earlier outcome,
 // and a change to the rule leaves the run's rule_version behind.

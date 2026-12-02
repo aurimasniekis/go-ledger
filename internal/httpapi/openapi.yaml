@@ -5792,7 +5792,7 @@ paths:
         then every safeguard of the matching engine still has to pass. Administrators only:
         expressions may hold bank-text fragments. Archived rules are included unless archived=false.
         Items come in ID order (creation order). Each rule carries last_run, its outcome in the
-        latest matching run that evaluated it (ADR-0105), or null when none has.
+        latest matching run that evaluated it (ADR-0106), or null when none has.
       tags: [rules]
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -5996,7 +5996,7 @@ paths:
       summary: Get a matching rule
       description: |
         One rule with its version and last_run, its outcome in the latest matching run that
-        evaluated it (ADR-0105), or null when none has.
+        evaluated it (ADR-0106), or null when none has.
       tags: [rules]
       responses:
         "200":
@@ -11378,7 +11378,7 @@ components:
           format: date-time
         last_run:
           description: |
-            The rule's outcome in the latest matching run that evaluated it (ADR-0105); null when no
+            The rule's outcome in the latest matching run that evaluated it (ADR-0106); null when no
             run has (a new rule, or one that has never been active while a run happened). It is kept
             in the database, so it survives a restart. A run never changes the rule or its version.
           oneOf:
@@ -11395,7 +11395,7 @@ components:
     MatchingRuleLastRun:
       type: object
       description: |
-        One rule's outcome in a matching run (ADR-0105). Every run that reads its rules records one
+        One rule's outcome in a matching run (ADR-0106). Every run that reads its rules records one
         for each active rule (enabled, not archived), whether the run follows a bank refresh, is
         requested through the API or runs from the command line. The counts are of candidate pairs (a
         bank transaction and a commitment occurrence) the rule was asked about; a match is a

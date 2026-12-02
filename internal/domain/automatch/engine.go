@@ -43,7 +43,7 @@ type RuleSource interface {
 	Active(ctx context.Context) (compiled []rules.Compiled, skipped []rules.Ref, err error)
 }
 
-// RuleRunRecorder keeps each rule's outcome of a run (ADR-0105). When the
+// RuleRunRecorder keeps each rule's outcome of a run (ADR-0106). When the
 // [RuleSource] implements it too (internal/store/rules does), every run that
 // loaded its rules records one outcome per active rule, failed runs included.
 type RuleRunRecorder interface {
@@ -138,7 +138,7 @@ type ruleRun struct {
 	plan *planResult
 }
 
-// recordRules records each active rule's outcome of the run (ADR-0105). A
+// recordRules records each active rule's outcome of the run (ADR-0106). A
 // rule that no longer compiles failed with not_compiled. When the run failed,
 // every other rule failed with run_failed and has no counts. Otherwise a rule
 // is complete, or incomplete when it failed on a pair or the run stopped
@@ -283,7 +283,7 @@ func (e *Engine) run(ctx context.Context) (Result, []assistGroup, error) {
 
 func (e *Engine) runLocked(ctx context.Context, groups *[]assistGroup, rr *ruleRun) (Result, error) {
 	// The rules are read first, so a run that fails later still records
-	// every active rule's outcome as failed (ADR-0105).
+	// every active rule's outcome as failed (ADR-0106).
 	if e.o.Rules != nil {
 		compiled, skipped, err := e.o.Rules.Active(ctx)
 		if err != nil {

@@ -147,7 +147,7 @@ var fixtureChecks = map[string]func(t *testing.T, db *DB){
 			t.Fatal(err)
 		}
 	},
-	// Migration 0044 adds each matching rule's last run (ADR-0105): existing
+	// Migration 0044 adds each matching rule's last run (ADR-0106): existing
 	// rules are kept and none has a recorded run.
 	"0043_match_unreject.sql": func(t *testing.T, db *DB) {
 		err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {

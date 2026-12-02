@@ -1,4 +1,4 @@
-# ADR-0105: Each matching rule's last run outcome
+# ADR-0106: Each matching rule's last run outcome
 
 Status: accepted. Backend task for slice S9 (Organise). The Matching rules screen (spec v1 4.14) needs each rule's last run: when it ran, how much it matched, and whether it failed or was incomplete, with a reason. ADR-0104 (S9 Organise) records the gap; this ADR closes it on the API side. It extends ADR-0072 (matching rules) and the run state of X2d. It changes neither the run-level latest-run state nor anything the engine decides.
 
