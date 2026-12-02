@@ -20,7 +20,7 @@ import { PageHeader } from '@/components/page-header'
 import { QueryState, UpdatedStamp } from '@/components/query-state'
 import { SegmentedControl } from '@/components/segmented-control'
 import { Sheet, SheetContent } from '@/components/sheet'
-import { EmptyState } from '@/components/state-panels'
+import { EmptyState, FailedState } from '@/components/state-panels'
 import { useCommitmentName } from '@/features/matches/api'
 import {
   archiveDefinition,
@@ -77,6 +77,17 @@ export function OrganisationPage({ kind = 'category' }: { kind?: Kind }) {
         <p role="status" className="text-small text-muted-foreground">
           You are not permitted to see these: your token or role does not hold organisation:read.
         </p>
+      </section>
+    )
+  }
+  // /me failed and no grant is known: the cards would wait for a grant that never arrives, so say so here, with Retry.
+  if (me.isError && !me.data) {
+    return (
+      <section aria-labelledby="organisation-title">
+        <PageHeader titleId="organisation-title" title="Categories, labels and buckets" />
+        <FailedState title="Organisation not loaded" error={me.error} onRetry={() => void me.refetch()}>
+          Categories, labels and buckets are not shown, because your permissions could not be read.
+        </FailedState>
       </section>
     )
   }

@@ -22,6 +22,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/payments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 	occstore "github.com/aurimasniekis/go-ledger/internal/store/occurrences"
 	"github.com/aurimasniekis/go-ledger/internal/store/sqlvalue"
 )
@@ -62,13 +63,13 @@ var EvidenceSources = []string{
 // matchCounts is the SQL condition, on payment_matches aliased m, under which
 // the match's bank evidence counts: its transaction is countable or, when the
 // transaction was purged (ADR-0082), the snapshot recorded that it was.
-const matchCounts = "(CASE WHEN m.transaction_id IS NULL THEN m.evidence_counted = 1" +
+var matchCounts = "(CASE WHEN m.transaction_id IS NULL THEN m.evidence_counted = 1" +
 	" ELSE EXISTS (SELECT 1 FROM bank_transactions t WHERE t.id = m.transaction_id AND " + countableTransaction + ") END)"
 
 // countableTransaction is the SQL condition, on bank_transactions aliased t,
 // under which a confirmed match's transaction counts as payment evidence:
 // booked, still reported and not superseded (ADR-0020 point 7, ADR-0035).
-const countableTransaction = "t.booking_status = 'booked' AND t.no_longer_reported_at IS NULL AND t.superseded_by IS NULL"
+var countableTransaction = bankfacts.CountableSQL("t")
 
 // Store implements [payments.Store] on a [store.DB].
 type Store struct {

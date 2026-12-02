@@ -76,10 +76,10 @@ func definitionsList(cmd, kind string) func(*mgmt, context.Context, []string) in
 			say(m.stderr, cmd+" list: --archived must be true or false")
 			return 2
 		}
-		return runList(m, fs, nil, l, func(ctx context.Context, cl *ledgerclient.Client, o ledgerclient.ListOptions) (ledgerclient.Page[ledgerclient.Definition], error) {
+		return runList(m, fs, nil, l, func(ctx context.Context, cl *ledgerclient.Client, o ledgerclient.ListOptions) (ledgerclient.Page[ledgerclient.ListedDefinition], error) {
 			f.ListOptions = o
 			return cl.ListDefinitions(ctx, kind, f)
-		}, []string{"ID", "NAME", "PARENT", "ARCHIVED", "VERSION"}, func(d ledgerclient.Definition) []any {
+		}, []string{"ID", "NAME", "PARENT", "ARCHIVED", "VERSION"}, func(d ledgerclient.ListedDefinition) []any {
 			return []any{d.ID, d.Name, deref(d.ParentID), d.Archived, d.Version}
 		})
 	}
@@ -97,7 +97,7 @@ func definitionsGet(cmd, kind string) func(*mgmt, context.Context, []string) int
 			if err != nil {
 				return err
 			}
-			return m.emit(d, func(w io.Writer) { definitionText(w, d) })
+			return m.emit(d, func(w io.Writer) { definitionText(w, &d.Definition) })
 		})
 	}
 }

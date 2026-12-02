@@ -104,7 +104,11 @@ type TransactionListQuery struct {
 	From, To         calendar.Date
 	Statuses         []BookingStatus
 	NoLongerReported *bool
-	MatchStates      []TransactionMatchState
+	// Countable keeps the transactions that count as a payment (booked, still
+	// reported, not superseded; [StoredTransaction.Countable]) when true, the
+	// others when false; nil keeps both (ADR-0105).
+	Countable   *bool
+	MatchStates []TransactionMatchState
 	// Direction keeps only incoming or outgoing transactions, by the sign of
 	// the source amount; empty keeps both. A zero amount is incoming.
 	Direction TransactionDirection

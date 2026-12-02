@@ -56,6 +56,31 @@ type definitionJSON struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
+// listedDefinitionJSON is a definition as the list and the read give it: with
+// used_by, the number of its assignments (ADR-0105), counted as a delete
+// counts them before answering definition_in_use.
+type listedDefinitionJSON struct {
+	definitionJSON
+	UsedBy int `json:"used_by"`
+}
+
+// listedDefinitions adds used_by to defs, in one query for the whole page.
+func listedDefinitions(r *http.Request, st organisation.Store, k organisation.Kind, defs []organisation.Definition) ([]listedDefinitionJSON, error) {
+	ids := make([]string, len(defs))
+	for i, d := range defs {
+		ids[i] = d.ID
+	}
+	used, err := st.UsedBy(r.Context(), k, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]listedDefinitionJSON, len(defs))
+	for i, d := range defs {
+		out[i] = listedDefinitionJSON{definitionJSON: toDefinitionJSON(d), UsedBy: used[d.ID]}
+	}
+	return out, nil
+}
+
 func toDefinitionJSON(d organisation.Definition) definitionJSON {
 	return definitionJSON{ID: d.ID, Kind: d.Kind, Name: d.Name, ParentID: d.ParentID, Archived: d.Archived(), ArchivedAt: d.ArchivedAt,
 		Version: d.Version, CreatedAt: d.CreatedAt, UpdatedAt: d.UpdatedAt}
@@ -289,11 +314,23 @@ func registerDefinitions(s *Server, st organisation.Store, k organisation.Kind, 
 			WriteError(w, r, organisationError(err))
 			return
 		}
-		out := make([]definitionJSON, len(items))
-		for i, d := range items {
-			out[i] = toDefinitionJSON(d)
+		// The lookahead item only says that a next page exists: nothing is
+		// counted for it.
+		shown := items
+		if len(shown) > q.Limit {
+			shown = shown[:q.Limit]
 		}
-		WriteJSON(w, http.StatusOK, NewPage(out, q, func(d definitionJSON) string { return d.ID }))
+		out, err := listedDefinitions(r, st, k, shown)
+		if err != nil {
+			WriteError(w, r, organisationError(err))
+			return
+		}
+		page := NewPage(out, q, func(d listedDefinitionJSON) string { return d.ID })
+		if len(items) > q.Limit {
+			c := q.Cursor(out[len(out)-1].ID)
+			page.NextCursor = &c
+		}
+		WriteJSON(w, http.StatusOK, page)
 	}))
 
 	s.HandleAPI("POST "+path, Requires(grantOrganisationWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -323,8 +360,13 @@ func registerDefinitions(s *Server, st organisation.Store, k organisation.Kind, 
 			WriteError(w, r, organisationError(err))
 			return
 		}
+		out, err := listedDefinitions(r, st, k, []organisation.Definition{d})
+		if err != nil {
+			WriteError(w, r, organisationError(err))
+			return
+		}
 		SetVersion(w, d.Version)
-		WriteJSON(w, http.StatusOK, toDefinitionJSON(d))
+		WriteJSON(w, http.StatusOK, out[0])
 	}))
 
 	// PATCH is a JSON Merge Patch of the writable members (name, and for a

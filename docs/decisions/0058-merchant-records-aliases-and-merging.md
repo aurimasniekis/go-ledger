@@ -5,7 +5,8 @@ name, alias names); confirmations and corrections (E1, D15) attach to it; organi
 merchant id with a foreign key; the merchant screens (E3) manage it, including merging duplicates. It supersedes the
 provisional name keys of [ADR-0053](0053-organisation-model.md) point 7 and amends
 [ADR-0051](0051-merchant-model-and-corrections.md) and [ADR-0054](0054-merchant-enrichment-sources.md). The screens
-are task E3, not this one.
+are task E3, not this one. Amended by [ADR-0105](0105-merchant-usage-and-definition-used-by.md) (merchant usage, see the
+amendment at the end).
 
 ## Context
 
@@ -101,3 +102,11 @@ checks the result; a second test checks the refusal.
   the provider, and are listed in the client's `notImplemented` table. (Update, task E3: the client methods now exist,
   see [ADR-0061](0061-merchant-ui.md); CLI, MCP and the provider remain.)
 - `ledger_merchant_key` and `ledger_refuse` must stay registered while migration 0030 ships.
+
+## Amendment: merchant usage (ADR-0105, 2026-12-02)
+
+The merchant list and read (`GET /merchants`, `GET /merchants/{id}`) also give each merchant's `usage`
+(`transactions` resolving to it, and the `decisions`, `assignments` and `merged_merchants` that point 7's delete
+check counts) and its `category` and `labels` (redacted without `organisation:read`). `GET /transactions?merchant_id=`
+lists its transactions. The writes keep answering with the plain record. Details in
+[ADR-0105](0105-merchant-usage-and-definition-used-by.md).
