@@ -490,7 +490,8 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                       <span className="flex min-w-0 items-center gap-2">
                         {/* Below 40rem of list the matching chip leads the second line (its column is hidden). */}
                         <span className="flex max-w-full min-w-0 shrink-0 empty:hidden @min-[40rem]:hidden">
-                          <MatchingChip t={t} compact />
+                          {/* Below 24rem of list (a 200 % text table beside the panel) the chip wraps inside the payee cell. */}
+                          <MatchingChip t={t} compact className="max-w-full @max-[24rem]:whitespace-normal" />
                         </span>
                         <span className="min-w-0 truncate font-mono text-label text-muted-foreground">
                           {t.bank_text_redacted ? '' : t.counterparty && t.description ? t.description : ''}
