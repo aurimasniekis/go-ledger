@@ -173,7 +173,7 @@ test('defer within a month, carry to the next, undo, re-import and match', async
     await expect(page.getByRole('menuitem', { name: 'Manage plan' })).toBeVisible()
     await page.keyboard.press('Escape')
     await page.goto('/matches')
-    await page.getByRole('button', { name: 'Confirmed', exact: true }).click()
+    await page.getByRole('button', { name: /^Confirmed( \d+)?$/ }).click()
     await page.locator('[data-match-row]').filter({ hasText: 'Gym' }).getByRole('button', { name: 'Details' }).click()
     await expect(page.getByRole('article').filter({ hasText: 'Gym' }).getByTestId('decision')).toContainText('Confirmed automatically by the matching engine')
   })

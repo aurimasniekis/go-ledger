@@ -452,7 +452,7 @@ for (const s of sizes) {
       await expect(page.getByLabel('Reason (optional)')).toBeVisible()
       await noOverflow(page)
       await page.getByRole('button', { name: 'Cancel' }).click()
-      await page.getByRole('button', { name: 'Closed', exact: true }).click()
+      await page.getByRole('button', { name: /^Closed( \d+)?$/ }).click()
       await page.locator('[data-match-row="stream"]').getByRole('button', { name: 'Details' }).click()
       await expect(page.locator('article[data-match-id="stream"]')).toBeVisible()
       await noOverflow(page)

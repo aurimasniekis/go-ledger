@@ -123,7 +123,7 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     // The pointer opened /matches for Server hosting only (every view is filtered by the server); Rent is another occurrence.
     await page.getByRole('link', { name: 'Show every suggestion' }).click()
     await expect(page.getByTestId('matches-occurrence-note')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Confirmed', exact: true }).click()
+    await page.getByRole('button', { name: /^Confirmed( \d+)?$/ }).click()
     await page.locator('[data-match-row]').filter({ hasText: 'Rent' }).getByRole('button', { name: 'Details' }).click()
     const rent = page.getByRole('article').filter({ hasText: 'Rent' })
     await expect(rent.getByTestId('decision')).toContainText('Confirmed automatically by the matching engine')
