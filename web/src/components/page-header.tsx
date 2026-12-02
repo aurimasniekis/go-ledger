@@ -37,7 +37,7 @@ export function PageHeader({
         {description && <div className="mt-0.5 text-small text-muted-foreground">{description}</div>}
       </div>
       {level === 1 && <AfterTitle />}
-      {actions && <div className="flex flex-wrap items-center gap-2 max-lg:*:min-h-11">{actions}</div>}
+      {actions && <div className="@container flex flex-wrap items-center gap-2 max-lg:*:min-h-11">{actions}</div>}
     </header>
   )
 }
