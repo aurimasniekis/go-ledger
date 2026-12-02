@@ -1,12 +1,13 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { CircleAlert, CircleHelp, OctagonX } from 'lucide-react'
-import { formatCount, formatInstantUtc } from '@/lib/format'
+import { Count } from '@/components/count'
+import { formatInstantUtc } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useLatestRun } from './api'
 import type { MatchingRunResult, RulesIncompleteReason } from './types'
 
-const REASON_TEXT: Record<RulesIncompleteReason, string> = {
-  evaluation_budget: `the run reached its limit of ${formatCount(100000)} rule evaluations`,
+const REASON_TEXT: Record<RulesIncompleteReason, ReactNode> = {
+  evaluation_budget: <>the run reached its limit of <Count value={100000} /> rule evaluations</>,
   time_limit: 'the run spent its 10 seconds on rules',
   cancelled: 'the run was cancelled while rules were being evaluated',
   evaluation_errors: 'a rule failed on some pairs (counted as no match)',
@@ -14,9 +15,15 @@ const REASON_TEXT: Record<RulesIncompleteReason, string> = {
 }
 
 /** Words for the reasons the server gave, in its order. */
-export function reasonsText(reasons: readonly string[] | undefined): string {
+export function reasonsText(reasons: readonly string[] | undefined): ReactNode {
   const parts = (reasons ?? []).map((r) => REASON_TEXT[r as RulesIncompleteReason] ?? r)
-  return parts.length ? parts.join('; ') : 'the server gave no reason'
+  if (!parts.length) return 'the server gave no reason'
+  return parts.map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && '; '}
+      {part}
+    </Fragment>
+  ))
 }
 
 const TONE = {

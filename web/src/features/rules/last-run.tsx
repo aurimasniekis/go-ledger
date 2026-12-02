@@ -1,14 +1,13 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
-import { formatCount } from '@/lib/format'
 import { Chip } from '@/components/chips'
 import { CountWord, Count } from '@/components/count'
 import { InstantText } from '@/components/formatted'
 import type { MatchingRule, RuleRunOutcome, RuleRunReason } from './types'
 
 /** Each reason code in words (ADR-0106), as the run-level notice words the run's reasons. */
-export const RULE_REASON_TEXT: Record<RuleRunReason, string> = {
-  evaluation_budget: `the run reached its limit of ${formatCount(100000)} rule evaluations first`,
+export const RULE_REASON_TEXT: Record<RuleRunReason, ReactNode> = {
+  evaluation_budget: <>the run reached its limit of <Count value={100000} /> rule evaluations first</>,
   time_limit: 'the run spent its 10 seconds on rules first',
   cancelled: 'the run was cancelled first',
   evaluation_errors: 'it failed on some pairs (each counted as no match)',
@@ -18,8 +17,14 @@ export const RULE_REASON_TEXT: Record<RuleRunReason, string> = {
 
 const OUTCOME: Record<RuleRunOutcome, string> = { complete: 'Complete', incomplete: 'Incomplete', failed: 'Failed' }
 
-/** The reasons in the server's order, as one sentence part. */
-export const ruleReasonsText = (reasons: readonly string[]) => reasons.map((r) => RULE_REASON_TEXT[r as RuleRunReason] ?? r).join('; ')
+/** The reasons in the server's order, as one sentence part (separated by "; "). */
+export const ruleReasonsText = (reasons: readonly string[]): ReactNode =>
+  reasons.map((r, i) => (
+    <Fragment key={i}>
+      {i > 0 && '; '}
+      {RULE_REASON_TEXT[r as RuleRunReason] ?? r}
+    </Fragment>
+  ))
 
 /**
  * What the rule matched, in words: "Matched 3 of 120 pairs the rule was asked about, 2 errors" ("at least 3" when incomplete).
@@ -72,7 +77,7 @@ export function RuleLastRun({ r, compact = false, labelled = false, className }:
           {counts}.{' '}
         </>
       )}
-      {reasons && `Because ${reasons}.`}
+      {reasons && <>Because {reasons}.</>}
     </span>
   )
   return (

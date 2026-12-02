@@ -96,22 +96,28 @@ function blockingParts(u: MerchantUsage): ReactNode[] {
 }
 
 /**
+ * The booked transactions that resolve to the merchant (ADR-0105). They block nothing, so the refusal does not name them;
+ * the Delete dialog gives them after the refusal (ADR-0104 item 3). `startsSentence` capitalises the words for no transaction.
+ */
+function transactionsText(u: MerchantUsage, startsSentence = false): ReactNode {
+  if (!u.transactions) return startsSentence ? 'No booked transaction resolves to it' : 'no booked transaction resolves to it'
+  return (
+    <>
+      <CountWord value={u.transactions} one="booked transaction" /> {u.transactions === 1 ? 'resolves' : 'resolve'} to it
+    </>
+  )
+}
+
+/**
  * What refers to the merchant (ADR-0105), in words: what blocks a delete and the booked transactions that resolve to it,
  * which block nothing.
  */
 export function usageText(u: MerchantUsage): ReactNode {
   const blocking = blockingParts(u)
   const refs = blocking.length ? <>Referred to by {joinAnd(blocking)}</> : 'Nothing refers to it'
-  const tx = u.transactions ? (
-    <>
-      <CountWord value={u.transactions} one="booked transaction" /> {u.transactions === 1 ? 'resolves' : 'resolve'} to it
-    </>
-  ) : (
-    'no booked transaction resolves to it'
-  )
   return (
     <>
-      {refs}; {tx}.
+      {refs}; {transactionsText(u)}.
     </>
   )
 }
@@ -357,7 +363,8 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
           blockingParts(m.usage).length ? (
             // Something blocks the delete: say so first, with what it is, and what to do instead.
             <>
-              Deleting {m.display_name} will be refused: it is referred to by {joinAnd(blockingParts(m.usage))}. Archive it or merge it instead. Deleting cannot be undone.
+              Deleting {m.display_name} will be refused: it is referred to by {joinAnd(blockingParts(m.usage))}. Archive it or merge it instead. Deleting cannot be undone.{' '}
+              {transactionsText(m.usage, true)}.
             </>
           ) : (
             <>
