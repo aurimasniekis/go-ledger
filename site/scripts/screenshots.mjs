@@ -102,7 +102,7 @@ const screens = [
   { name: 'organisation', path: '/organisation', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'rates', path: '/rates', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'settings', path: '/admin/settings', ready: (p) => p.getByRole('list', { name: 'Settings groups' }).getByRole('link').first() },
-  { name: 'suggestions', path: '/suggestions', ready: (p) => p.getByRole('heading', { name: 'Suggestions and alerts' }) },
+  { name: 'suggestions', path: '/suggestions', ready: (p) => p.getByRole('heading', { level: 1, name: 'Suggestions' }) },
   { name: 'rules', path: '/admin/rules', ready: (p) => p.getByRole('main').getByRole('heading').first() },
   { name: 'security', path: '/account/security', ready: (p) => p.getByRole('main').getByRole('heading').first() },
 ]

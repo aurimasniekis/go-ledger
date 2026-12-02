@@ -245,6 +245,16 @@ func registerPayments(s *Server, occ occurrences.Reader, st payments.Store, toda
 			WriteError(w, r, fieldErrors(errs))
 			return
 		}
+		// A create needs no version; If-Match, when given, names the
+		// occurrence version the record is based on (C-UI-S6-2).
+		if len(r.Header.Values("If-Match")) > 0 {
+			v, err := ExpectedVersion(r, nil)
+			if err != nil {
+				WriteError(w, r, err)
+				return
+			}
+			in.ExpectedOccurrenceVersion = v
+		}
 		t, err := todayFn(r.Context())
 		if err != nil {
 			WriteError(w, r, Internal(err))
@@ -252,7 +262,9 @@ func registerPayments(s *Server, occ occurrences.Reader, st payments.Store, toda
 		}
 		p, _, err := st.RecordManual(r.Context(), actor(r), r.PathValue("id"), in, t)
 		if err != nil {
-			WriteError(w, r, paymentError(err))
+			if !occurrenceConflict(w, r, err) {
+				WriteError(w, r, paymentError(err))
+			}
 			return
 		}
 		w.Header().Set("Location", OccurrencesPath+"/"+p.OccurrenceID+"/manual-payments/"+p.ID)

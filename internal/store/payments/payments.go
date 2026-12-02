@@ -417,7 +417,11 @@ func change(ctx context.Context, tx *sql.Tx, zone calendar.Zone, id string) (pay
 
 // RecordManual validates in against the occurrence and today's date in the
 // reporting zone, stores it and records manual_payment.recorded. Like any
-// create it needs no version.
+// create it needs no version, but it takes an optional one: when
+// in.ExpectedOccurrenceVersion is not zero (the API's optional If-Match), an
+// occurrence at any other version is refused with a
+// *resource.VersionConflictError inside the transaction, and nothing is
+// recorded.
 func (s *Store) RecordManual(ctx context.Context, actor audit.Actor, occurrenceID string, in payments.NewManual, today calendar.Date) (payments.ManualPayment, payments.Change, error) {
 	var p payments.ManualPayment
 	var ch payments.Change
@@ -425,6 +429,9 @@ func (s *Store) RecordManual(ctx context.Context, actor audit.Actor, occurrenceI
 		o, err := occstore.GetTx(ctx, tx, occurrenceID)
 		if err != nil {
 			return err
+		}
+		if in.ExpectedOccurrenceVersion != 0 && o.Version != in.ExpectedOccurrenceVersion {
+			return &resource.VersionConflictError{Expected: in.ExpectedOccurrenceVersion, Current: o.Version}
 		}
 		if o.CancelledAt != nil {
 			return occurrences.ErrCancelled

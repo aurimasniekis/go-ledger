@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bot, CircleCheck, CircleX, History, Undo2 } from 'lucide-react'
+import { Bot, CircleCheck, CircleX, FolderTree, History, Tags, Undo2 } from 'lucide-react'
+import { IconBox } from '@/components/card'
+import { SuggestionChip } from '@/components/chips'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Mono } from '@/components/mono'
@@ -134,6 +136,8 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved,
       ? s.decision.choices.map((c) => choiceName(c, names.labels, names, 'label')).join(', ')
       : 'no labels'
   const nothing = isCategory ? false : s.decision.choices.length === 0
+  // Each proposed category or label as its own SuggestionChip ("Review: Groceries?"): a question, not an assignment.
+  const chosen = isCategory ? (s.decision.choice ? [choiceName(s.decision.choice, names.categories, names, 'category')] : []) : s.decision.choices.map((c) => choiceName(c, names.labels, names, 'label'))
 
   const run = useMutation({
     mutationFn: (a: { kind: 'accept' | 'reject' | 'revert' } | { kind: 'correct'; answer: Parameters<typeof correctSuggestion>[1] }) =>
@@ -166,19 +170,25 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved,
   const revertible = s.state === 'accepted' && s.auto_apply
 
   return (
-    <article aria-labelledby={titleId} className="space-y-2 rounded-md border border-border bg-surface p-3 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={titleId} className="font-semibold">
+    <article aria-labelledby={titleId} className="flex min-w-0 items-start gap-3 rounded-card border border-border bg-surface p-4 text-sm shadow-card sm:p-5">
+      <IconBox icon={isCategory ? FolderTree : Tags} size="md" className="max-sm:hidden" />
+      <div className="min-w-0 flex-1 space-y-2.5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h2 id={titleId} className="min-w-0 text-heading font-semibold break-words">
           {TASK_LABEL[s.task]} for <ObjectRef type={s.object_type} id={s.object_id} />
         </h2>
         <SuggestionStateChip state={s.state} />
       </div>
-      <p>
-        <span className="text-muted-foreground">{isCategory ? 'Suggested category:' : 'Suggested labels:'}</span> <strong>{choiceText}</strong>
-        {s.decision.confidence && <span className="text-muted-foreground"> · the model's confidence: {s.decision.confidence}</span>}
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-muted-foreground">{isCategory ? 'Suggested category:' : 'Suggested labels:'}</span>
+        {chosen.length === 0 ? <strong>{choiceText}</strong> : chosen.map((c) => <SuggestionChip key={c} className="h-auto min-h-6 whitespace-normal">{c}</SuggestionChip>)}
+        {s.decision.confidence && <span className="text-muted-foreground">the model's confidence: {s.decision.confidence}</span>}
       </p>
-      <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground" data-testid="provenance">
-        <Bot aria-hidden className="size-3.5" />
+      <p className="flex flex-wrap items-center gap-1 text-small text-muted-foreground" data-testid="provenance">
+        <span className="inline-flex h-5 items-center gap-1 rounded-full bg-muted px-1.5 text-label font-semibold">
+          <Bot aria-hidden className="size-3" />
+          Model output
+        </span>
         <span>{s.provenance}</span>
         {s.suggested_by.label && s.suggested_by.label !== `${s.suggested_by.provider}/${s.suggested_by.model}` && <span>({s.suggested_by.label})</span>}
         <span>
@@ -203,7 +213,7 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved,
       )}
       {s.state === 'rejected' && <p className="text-xs text-muted-foreground">Rejected, or replaced by a person's own answer (a correction is recorded as a rejection of this suggestion).</p>}
       {s.state === 'pending' && (
-        <p className="text-xs text-muted-foreground">Model output is a proposal. Accepting makes it your own assignment; nothing is assigned until you do. Accept, Correct and Reject are final: they cannot be undone from here.</p>
+        <p className="text-xs text-muted-foreground">Model output is a proposal. Accepting makes it your own assignment; nothing is assigned until you do. Accept, Give my own and Reject are final: they cannot be undone from here.</p>
       )}
       {busy && <StatusBadge status="pending" label="Not saved yet" />}
       {s.state === 'pending' && correcting && (
@@ -218,7 +228,7 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved,
           )}
           {assign && (
             <Button ref={correctBtn} size="sm" variant="outline" className="min-h-9" disabled={off || names.unavailable} onClick={() => setCorrecting(true)}>
-              Correct…
+              Give my own…
             </Button>
           )}
           {reject && (
@@ -237,6 +247,7 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved,
           Revert automatic assignment
         </Button>
       )}
+      </div>
     </article>
   )
 }

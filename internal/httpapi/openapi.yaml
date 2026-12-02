@@ -2146,11 +2146,20 @@ paths:
         can no longer be deleted. The amount must be positive and in the
         occurrence's currency (amounts are never converted); paid_on must
         not be after today in the reporting zone. Like every create it needs
-        no version; the occurrence's version increases. Audited as
+        no version (If-Match is optional, below); the occurrence's version
+        increases. Audited as
         manual_payment.recorded (identifier and currency, never the amount
         or note). Records are not edited: delete a mistaken one and record
         it again.
+
+        If-Match is optional here. When given, it names the occurrence's
+        version the record is based on (its ETag); any other version is a
+        409 version_conflict with the occurrence as it is now, and nothing is
+        recorded. Every record moves the occurrence's version on, so a client
+        that sends it cannot record the same payment twice (ADR-0101).
       tags: [occurrences]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
@@ -7885,7 +7894,7 @@ components:
     IfMatch:
       name: If-Match
       in: header
-      description: The ETag of the version this change is based on. Required for DELETE; for a PATCH it may be given as the body's version instead.
+      description: The ETag of the version this change is based on. Required for DELETE; for a PATCH it may be given as the body's version instead. Optional on the create POST /occurrences/{id}/manual-payments, where it names the occurrence's version the record is based on (409 version_conflict on any other).
       schema:
         type: string
         pattern: '^"[1-9][0-9]*"$'
