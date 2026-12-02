@@ -78,7 +78,9 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
       ) : (
         // relative: the table's sr-only currency names are absolutely positioned, and would escape a static scroll box.
         // When the columns are wider than the card (320 px, large text) the box scrolls sideways: it fades at the edge
-        // that hides a column, says so in words and can take focus, so no column is cut off without a sign.
+        // that hides a column, says so in words and can take focus, so no column is cut off without a sign. Narrower than
+        // 12rem the rows stack: the label, then each currency's figure on a line of its own (every row the same way, and
+        // no padding beside a figure that could make the box wider than the card).
         <div>
           <div
             ref={scrollRef}
@@ -112,7 +114,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
                     {cols.map((c) => {
                       const m = r.pick(c)
                       return (
-                        <td key={c.currency} className="py-2.5 pl-3 text-right @max-[12rem]:pt-0 @max-[12rem]:pr-4 @max-[12rem]:pl-0 @max-[12rem]:text-left">
+                        <td key={c.currency} className="py-2.5 pl-3 text-right @max-[12rem]:basis-full @max-[12rem]:pt-0 @max-[12rem]:pl-0 @max-[12rem]:text-left">
                           {m ? <Money amount={m.amount} currency={m.currency} size="row" className="font-normal" /> : <span className="text-muted-foreground">No balance</span>}
                         </td>
                       )
