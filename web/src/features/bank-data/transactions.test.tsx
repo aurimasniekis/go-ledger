@@ -6,7 +6,7 @@ import { makeQueryClient } from '@/lib/query'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, findRail, installApi, none, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
 import { ACC1, ACC2, account, tx } from './fixtures'
-import { merchant } from '@/features/merchants/fixtures'
+import { merchant, mid } from '@/features/merchants/fixtures'
 import { byDay, dayHeading, activePill, PILLS, refinements } from './transactions-model'
 import type { BankTransaction } from './types'
 
@@ -55,9 +55,9 @@ describe('model', () => {
   })
 
   it('counts the merchant filter only with merchants:read, and no other grant changes it', () => {
-    expect(refinements({ merchant_id: 'M1' }, { search: false, category: false, merchant: true })).toBe(1)
-    expect(refinements({ merchant_id: 'M1' }, { search: true, category: true, merchant: false })).toBe(0)
-    expect(refinements({ merchant_id: 'M1' }, { search: true, category: true })).toBe(0)
+    expect(refinements({ merchant_id: mid('K00') }, { search: false, category: false, merchant: true })).toBe(1)
+    expect(refinements({ merchant_id: mid('K00') }, { search: true, category: true, merchant: false })).toBe(0)
+    expect(refinements({ merchant_id: mid('K00') }, { search: true, category: true })).toBe(0)
   })
 
   it('names the pill the address shows and keeps the other filters when a pill is chosen', () => {
@@ -538,8 +538,8 @@ describe('payment match in the panel', () => {
 })
 
 describe('merchant filter', () => {
-  // A merchant record's "View all" (ADR-0105): merchant_id in the address, a chip that names the merchant and clears it.
-  const M = merchant('L00', 'Lidl')
+  // A merchant record's "Open in Transactions" (ADR-0105): merchant_id in the address, a chip that names the merchant and clears it.
+  const M = merchant('K00', 'Lidl')
   const rec = () => ok(M)
 
   it('sends merchant_id from the address, names it in a chip, and the chip clears it', async () => {
@@ -570,6 +570,24 @@ describe('merchant filter', () => {
     expect(list().at(-1)!.query.get('merchant_id')).toBeNull()
   })
 
+
+  it('drops a malformed merchant_id: no chip, not sent, and not left in the address', async () => {
+    start('/transactions?merchant_id=not-a-merchant', { 'GET /api/v1/transactions': txRoute(three()) })
+    await table()
+    expect(screen.queryByTestId('merchant-filter')).toBeNull()
+    expect(list().at(-1)!.query.get('merchant_id')).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull(), T)
+  })
+
+  it('says a merchant that is gone is not found (no retry), and its empty state clears the filter', async () => {
+    start('/transactions?merchant_id=' + M.id, { ['GET /api/v1/merchants/' + M.id]: fail(404, 'not_found', 'no such merchant'), 'GET /api/v1/transactions': txRoute([]) })
+    const chip = await screen.findByTestId('merchant-filter', {}, T)
+    await waitFor(() => expect(chip).toHaveTextContent('Merchant:not found'), T)
+    expect(within(chip).queryByRole('button', { name: 'Try again' })).toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: 'Show all transactions' }, T))
+    await waitFor(() => expect(screen.queryByTestId('merchant-filter')).toBeNull(), T)
+    await waitFor(() => expect(list().at(-1)!.query.get('merchant_id')).toBeNull(), T)
+  })
 })
 
 describe('phone', () => {
@@ -586,6 +604,21 @@ describe('phone', () => {
     expect(link).toHaveAttribute('href', '/transactions/t2')
     expect(link).toHaveTextContent('Pending')
     expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
+  })
+
+  it('the Filters sheet lists the merchant filter, so the count matches what the sheet shows', async () => {
+    const user = userEvent.setup()
+    phone()
+    start('/transactions?merchant_id=' + mid('K00') + '&direction=out', { ['GET /api/v1/merchants/' + mid('K00')]: ok(merchant('K00', 'Lidl')), 'GET /api/v1/transactions': txRoute(three()) })
+    const filters = await screen.findByRole('button', { name: /^Filters/ }, T)
+    await waitFor(() => expect(filters).toHaveTextContent('· 2'), T)
+    await user.click(filters)
+    const sheet = await screen.findByRole('dialog', {}, T)
+    await waitFor(() => expect(within(sheet).getByTestId('sheet-merchant')).toHaveTextContent('Merchant: Lidl'), T)
+    await user.click(within(sheet).getByRole('button', { name: 'Remove the merchant filter: Lidl' }))
+    await waitFor(() => expect(list().at(-1)!.query.get('merchant_id')).toBeNull(), T)
+    expect(within(sheet).queryByTestId('sheet-merchant')).toBeNull()
+    expect(within(sheet).getByRole('button', { name: /Show transactions/ })).toHaveFocus()
   })
 
   it('Clear filters in the Filters sheet drops half-typed dates and their Not applied note', async () => {

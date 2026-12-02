@@ -16,7 +16,7 @@ import { EmptyState } from '@/components/state-panels'
 import { QueryState } from '@/components/query-state'
 import { StatusBadge } from '@/components/status-badge'
 import { useToastPlacement } from '@/components/toast'
-import { apiFetch } from '@/lib/api'
+import { ApiError, apiFetch } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
@@ -29,6 +29,7 @@ import { PURPOSE_ORDER, purposeLabel } from './purposes'
 import { MatchingChip, TransactionPanel, bookingLabel } from './transaction-panel'
 import { useMerchant } from '@/features/merchants/api'
 import { withoutPill, activePill, byDay, dayHeading, orderWords, payee, payeeInitials, refinements, visiblePills } from './transactions-model'
+import { MERCHANT_ID, merchantFilter } from './merchant-filter'
 import type { BankAccountEntry, BankTransaction, TransactionCounts, TxSearch } from './types'
 
 export { TEXT_HIDDEN, MATCH_HIDDEN, bookingLabel, matchStateLabel } from './transaction-panel'
@@ -126,24 +127,48 @@ function AccountOptions({ accounts, selected }: { accounts: BankAccountEntry[]; 
 const PILLISH =
   'h-11 w-auto min-w-0 rounded-full border-border bg-surface pr-8 pl-3.5 text-small font-medium lg:h-9 max-lg:h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
-/** The merchant filter (merchant_id in the address, from a merchant record's "Open in Transactions" link): named, and removable on its own. */
-function MerchantChip({ id, onClear }: { id: string; onClear: () => void }) {
-  const m = useMerchant(id)
-  const name = m.data?.display_name ?? (m.isError ? 'could not be loaded' : 'loading…')
+/** The merchant filter's state (merchant_id in the address). A merchant that is gone (404) is not a failure to retry. */
+interface MerchantFilter {
+  label: string | undefined
+  name: string
+  notFound: boolean
+  failed: boolean
+  retry: () => void
+}
+function useMerchantFilter(id: string | undefined): MerchantFilter {
+  const m = useMerchant(id ?? '', !!id)
+  const notFound = m.error instanceof ApiError && m.error.status === 404
+  const failed = m.isError && !notFound
+  const label = m.data?.display_name
+  return { label, name: label ?? (notFound ? 'not found' : failed ? 'could not be loaded' : 'loading…'), notFound, failed, retry: () => void m.refetch() }
+}
+
+/** Keyboard focus after a filter is removed: the first filter control (the Account select on a laptop, the Filters button on a phone). The removed control would otherwise take focus to the body. */
+function focusFilterStart() {
+  document.querySelector<HTMLElement>('[data-filter-start]')?.focus()
+}
+
+/** The merchant filter: named, and removable on its own. Its remove control keeps its name and a gap before it (the focus ring). */
+function MerchantChip({ mf, onClear }: { mf: MerchantFilter; onClear: () => void }) {
   return (
     <div role="group" aria-label="Merchant filter" data-testid="merchant-filter" className="mb-3 flex max-w-full flex-wrap items-center gap-2">
-      <span className="inline-flex max-w-full flex-wrap items-center gap-x-1 rounded-full border border-border bg-surface py-0.5 pr-1 pl-3 text-small">
+      <span data-chip className="inline-flex max-w-full min-h-11 flex-wrap items-center gap-x-2 rounded-chip border border-border bg-surface py-0.5 pr-1.5 pl-3 text-small font-medium lg:min-h-9">
         <span className="shrink-0 text-muted-foreground">Merchant:</span>
-        <span className="min-w-0 font-semibold [overflow-wrap:break-word]">{name}</span>
+        <span className="min-w-0 [overflow-wrap:break-word]">{mf.name}</span>
         <button
           type="button"
-          aria-label={m.data ? `Remove the merchant filter: ${m.data.display_name}` : 'Remove the merchant filter'}
+          aria-label={mf.label ? 'Remove the merchant filter: ' + mf.label : 'Remove the merchant filter'}
           onClick={onClear}
           className="inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-7"
         >
           <X aria-hidden className="size-4" />
         </button>
       </span>
+      {mf.failed && (
+        <Button variant="outline" size="sm" onClick={mf.retry}>
+          Try again
+        </Button>
+      )}
     </div>
   )
 }
@@ -229,7 +254,7 @@ function FilterBar({ s, set, accounts, features, clear, clears }: { s: TxSearch;
   const [anyDates, setAnyDates] = useState(0)
   return (
     <div role="group" aria-label="Filter transactions" className="mb-4 flex flex-wrap items-center gap-2">
-      <Select aria-label="Account" className={PILLISH + ' max-w-56'} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
+      <Select aria-label="Account" data-filter-start className={PILLISH + ' max-w-56'} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
         <AccountOptions accounts={accounts} selected={s.account} />
       </Select>
       <Popover.Root>
@@ -272,7 +297,7 @@ function FilterBar({ s, set, accounts, features, clear, clears }: { s: TxSearch;
       </Select>
       {features.search && <SearchBox s={s} set={set} className="w-64" />}
       {clear && (
-        <Button variant="ghost" size="sm" className="font-semibold text-link" onClick={clear}>
+        <Button variant="ghost" size="sm" className="font-semibold text-link" onClick={() => { focusFilterStart(); clear() }}>
           Clear
         </Button>
       )}
@@ -281,18 +306,39 @@ function FilterBar({ s, set, accounts, features, clear, clears }: { s: TxSearch;
 }
 
 /** The phone's Filters button and bottom sheet with the same filters as fields. */
-function PhoneFilters({ s, set, accounts, features, clear, clears }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null; clears: number }) {
+function PhoneFilters({ s, set, accounts, features, clear, clears, merchant, onClearMerchant }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null; clears: number; merchant?: MerchantFilter; onClearMerchant: () => void }) {
   const [open, setOpen] = useState(false)
   const n = refinements(s, features)
   const catId = useId()
+  // Where focus goes when a control it removes is used: the sheet's own button, which stays (the sheet is modal)
+  const showRef = useRef<HTMLButtonElement>(null)
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <Button variant="outline" className="h-11 shrink-0 rounded-full" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Button variant="outline" data-filter-start className="h-11 shrink-0 rounded-full" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <SlidersHorizontal aria-hidden className="size-4" />
         Filters{n > 0 && <span className="tabular-nums"> · {n}</span>}
       </Button>
       <SheetContent title="Filters" description="Narrow the list. Every filter is kept in the address.">
         <div className="space-y-4">
+          {merchant && (
+            <div data-testid="sheet-merchant" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-small">
+              <span>
+                <span className="text-muted-foreground">Merchant: </span>
+                <span className="font-semibold">{merchant.name}</span>
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={merchant.label ? 'Remove the merchant filter: ' + merchant.label : 'Remove the merchant filter'}
+                onClick={() => {
+                  showRef.current?.focus()
+                  onClearMerchant()
+                }}
+              >
+                Remove
+              </Button>
+            </div>
+          )}
           {features.search && <SearchBox s={s} set={set} />}
           <Field label="Account" name="tx-account">
             {(p) => (
@@ -339,9 +385,15 @@ function PhoneFilters({ s, set, accounts, features, clear, clears }: { s: TxSear
             )}
           </Field>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setOpen(false)}>Show transactions</Button>
+            <Button ref={showRef} onClick={() => setOpen(false)}>Show transactions</Button>
             {clear && (
-              <Button variant="outline" onClick={clear}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  showRef.current?.focus()
+                  clear()
+                }}
+              >
                 Clear filters
               </Button>
             )}
@@ -686,6 +738,8 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
   // (the server refuses them otherwise): one a session lacks is neither offered nor sent, even from the address.
   // The merchant filter needs merchants:read (which merchant a transaction is is merchant data).
   const features: TxGrants = { match: canMatch, search: holds(grants, 'banking:read'), category: holds(grants, 'organisation:read'), merchant: holds(grants, 'merchants:read') }
+  const merchantId = merchantFilter(search, features)
+  const mf = useMerchantFilter(merchantId)
   const accounts = useBankAccounts()
   const all = useMemo(() => accounts.data ?? [], [accounts.data])
   const byId = useMemo(() => new Map(all.map((a) => [a.id, a])), [all])
@@ -715,6 +769,16 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
   // Counts Clear presses, so a date field whose value is already empty still drops what was typed in it.
   const [clears, setClears] = useState(0)
   const setSearch = (n: TxSearch) => void navigate({ to: id ? '/transactions/$id' : '/transactions', params: id ? { id } : {}, search: n, replace: true })
+  // The router keeps the raw value of a search param it merges (TanStack), so a malformed merchant_id stays in the address:
+  // it is taken out here, and the list and the chip never send or show it.
+  const badMerchant = search.merchant_id !== undefined && !MERCHANT_ID.test(search.merchant_id)
+  useEffect(() => {
+    if (badMerchant) setSearch({ ...search, merchant_id: undefined })
+  }, [badMerchant, search, setSearch])
+  const clearMerchant = () => {
+    focusFilterStart()
+    setSearch({ ...search, merchant_id: undefined })
+  }
   // Selecting and closing change only the DetailPanel, so they keep the list's scroll position (resetScroll: false). The
   // router's default would scroll the page to the top on every selection.
   const select = (to: string) => void navigate({ to: '/transactions/$id', params: { id: to }, search, replace: true, resetScroll: false })
@@ -756,6 +820,7 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
     setClears((c) => c + 1)
     setSearch({})
   } : null
+  const merchantGone = !!merchantId && mf.notFound
   const total = counts.data?.total
   const summary = list.data ? (total !== undefined ? list.data.length + ' of ' + total : list.data.length + ' loaded') + ' · ' + orderWords(search) : ''
   const selectedAccount = search.account ? byId.get(search.account) : undefined
@@ -771,7 +836,7 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
         set={setSearch}
         canMatch={canMatch}
         counts={counts.data}
-        lead={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} clears={clears} /> : undefined}
+        lead={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} clears={clears} merchant={merchantId ? mf : undefined} onClearMerchant={clearMerchant} /> : undefined}
         trail={
           desktop ? (
             <p className="ml-auto self-center text-small whitespace-nowrap text-muted-foreground" data-testid="tx-summary">
@@ -780,7 +845,7 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
           ) : undefined
         }
       />
-      {features.merchant && search.merchant_id && <MerchantChip id={search.merchant_id} onClear={() => setSearch({ ...search, merchant_id: undefined })} />}
+      {merchantId && <MerchantChip mf={mf} onClear={clearMerchant} />}
       {desktop && <FilterBar s={search} set={setSearch} accounts={all} features={features} clear={clear} clears={clears} />}
       {accounts.isError && (
         <p role="alert" className="mb-3 text-small">
@@ -795,8 +860,15 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
             {(items) =>
               items.length === 0 ? (
                 <Card className="p-2">
-                  <EmptyState id="no-transactions" level={2} title={n || pill !== 'all' ? 'No transactions fit these filters' : 'No transactions imported yet'}>
-                    {n || pill !== 'all' ? (
+                  <EmptyState
+                    id="no-transactions"
+                    level={2}
+                    title={n || pill !== 'all' ? 'No transactions fit these filters' : 'No transactions imported yet'}
+                    action={merchantGone ? <Button variant="outline" onClick={clearMerchant}>Show all transactions</Button> : undefined}
+                  >
+                    {merchantGone ? (
+                      'This merchant no longer exists (it may have been merged or deleted). Remove the merchant filter to see every transaction.'
+                    ) : n || pill !== 'all' ? (
                       'Clear a filter to see more. Nothing is hidden by Ledger beyond the filters above.'
                     ) : (
                       <>
