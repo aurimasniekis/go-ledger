@@ -23,7 +23,7 @@ Only when **all** of these hold: the same currency, the exact amount (or your to
 | Action | Effect |
 | --- | --- |
 | Confirm | Records that the transaction paid the occurrence, as your decision. |
-| Reject | Closes the suggestion. Closed matches stay readable, with how they came about. |
+| Reject | Closes the suggestion. Closed matches stay readable, with how they came about. Right after, the person who rejected it can take it back (un-reject) while nothing else has changed; after that the rejection is final. Un-reject is in the API and MCP; the web UI's Undo follows. |
 | Correct | Changes a match, for example its allocated amount, as your decision. |
 | Replace | Confirms one candidate in place of another already confirmed. |
 | Unconfirm, unmatch, reverse | Undo a decision; the history keeps it. |

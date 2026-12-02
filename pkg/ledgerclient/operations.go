@@ -48,6 +48,7 @@ var (
 	opRejectMatch    = operation{ID: "rejectPaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/reject"}
 	opUnmatchMatch   = operation{ID: "unmatchPaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/unmatch"}
 	opUnconfirmMatch = operation{ID: "unconfirmPaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/unconfirm"}
+	opUnrejectMatch  = operation{ID: "unrejectPaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/unreject"}
 	opReplaceMatch   = operation{ID: "confirmPaymentMatchReplacing", Method: http.MethodPost, Path: "/payment-matches/{id}/confirm-replacing"}
 	opCorrectMatch   = operation{ID: "correctPaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/correct"}
 	opReverseMatch   = operation{ID: "reversePaymentMatch", Method: http.MethodPost, Path: "/payment-matches/{id}/reverse"}
@@ -206,7 +207,7 @@ var operations = []operation{
 	opListOccur, opGetOccur, opGetOutlook, opGetAttention,
 	opListManualPayments, opRecordManualPayment, opGetManualPayment, opDeleteManualPayment,
 	opSetOverride, opUndoOverride,
-	opListMatches, opMatchCounts, opCreateMatch, opGetMatch, opConfirmMatch, opRejectMatch, opUnmatchMatch, opCorrectMatch, opReverseMatch, opUnconfirmMatch, opReplaceMatch,
+	opListMatches, opMatchCounts, opCreateMatch, opGetMatch, opConfirmMatch, opRejectMatch, opUnmatchMatch, opCorrectMatch, opReverseMatch, opUnconfirmMatch, opUnrejectMatch, opReplaceMatch,
 	opRunMatching,
 	opLatestMatching,
 	opListDeferrals, opCreateDeferral, opGetDeferral, opReviseDeferral, opUndoDeferral, opDeferralHistory, opAddDeferralAdjust, opRemoveDeferralAdjust, opMarkAdjustmentPaid, opUnmarkAdjustmentPaid,

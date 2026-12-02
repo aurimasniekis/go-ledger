@@ -96,6 +96,10 @@ const (
 	// made it, inside the undo window: the match is a suggestion again
 	// (ADR-0045).
 	PaymentMatchUnconfirmed Action = "payment_match.unconfirmed"
+	// PaymentMatchUnrejected is a rejection taken back by the person who
+	// made it, inside the undo window: the match is a suggestion again
+	// (decision D-REJECT-UNDO, ADR-0045 amendment).
+	PaymentMatchUnrejected Action = "payment_match.unrejected"
 
 	// Merchant decisions (E1, ADR-0051). The target is the bank transaction
 	// (target type "transaction"). Details: from (the decision before: none,
@@ -384,6 +388,7 @@ var Definitions = map[Action][]Field{
 	PaymentMatchCorrected:   matchFields(),
 	PaymentMatchReversed:    matchFields(),
 	PaymentMatchUnconfirmed: matchFields(),
+	PaymentMatchUnrejected:  matchFields(),
 
 	MerchantConfirmed:                merchantFields(),
 	MerchantCorrected:                merchantFields(),
