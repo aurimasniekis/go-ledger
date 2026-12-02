@@ -51,7 +51,7 @@ const ICON = { category: FolderTree, label: Tag, bucket: Tags } as const
 const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreground uppercase'
 
 /**
- * /organisation (spec v2 6.9, v1 4.12, ADR-0103): the categories (two levels), labels and buckets a person organises
+ * /organisation (spec v2 6.9, v1 4.12, ADR-0104): the categories (two levels), labels and buckets a person organises
  * with. One card at a time, chosen with the segmented control (Categories · Labels · Buckets, each with the number of
  * active ones); the choice is in the address (?kind=label or ?kind=bucket; categories have no parameter). The card is a
  * table from lg and a feed below it; every row's actions are in its ⋯ menu.

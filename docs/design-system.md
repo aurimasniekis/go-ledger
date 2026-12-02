@@ -207,12 +207,12 @@ Two separate axes, separate types (`CommitmentStatus`, `DataState`), so a data s
 
 A count badge sits beside its link, never inside it: the link's name starts with its visible label ("Review, 4 waiting", WCAG 2.5.3). Buttons and inputs are 44 px tall below lg (`max-lg:min-h-11`, which a caller's `min-h-8` does not remove). After a navigation the shell moves focus to the page's h1 and sets the document title; a page opened offline with nothing cached says "Not available offline".
 
-## Organise (S9, spec v2 6.9, [ADR-0103](decisions/0103-organise-bento.md))
+## Organise (S9, spec v2 6.9, [ADR-0104](decisions/0104-organise-bento.md))
 
 - **/organisation**: `PageHeader` (Add follows the chosen kind), About this page, the segmented control Categories · Labels · Buckets with the number of active ones (`?kind=` in the address), then one card: find and "Show archived" in its header row, a table from lg (Name, Level for categories, State, ⋯) and a feed below it. Categories in tree order, children indented with a decorative corner arrow and "Under <parent>" in words. Archive has no confirmation and leaves a notice with Undo that takes focus; Delete keeps its dialog (with the replacement choice when the definition is in use). Bucket members open in the Sheet.
 - **/merchants**: one card "Merchant records" (find, "Show archived and merged merchants", a table of name with its state chip, alias count and the other alias names; a feed below lg). **/merchants/:id**: breadcrumb, the name and state as the h1, Rename and Merge as buttons, Archive and Delete in the ⋯ menu; Aliases and Category and labels as two cards.
 - **/admin/rules**: the safeguard sentence as the description, the run state visible, a card with the Active · Archived · All segmented control, "Name starts with", and a table in evaluation order (Priority, Name, State, Behaviour, Version). **Rule form**: the Rule card (name, priority, behaviour) beside the What it matches card (12-row mono editor, byte counter, Check that it compiles), Save under both, the sample pair as a collapsible card, then Archive or delete.
-- Not shown because no endpoint provides them: "used by N" for a definition, merchant category / labels / transaction count columns and recent transactions, per-rule last run outcome (ADR-0103).
+- Not shown because no endpoint provides them: "used by N" for a definition, merchant category / labels / transaction count columns and recent transactions, per-rule last run outcome (ADR-0104).
 
 ## Shared state components (U1, [ADR-0037](decisions/0037-app-shell-and-state-primitives.md))
 

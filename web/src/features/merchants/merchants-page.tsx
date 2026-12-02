@@ -33,7 +33,7 @@ const stateOf = (m: MerchantRecord) => (m.merged_into ? 'Merged' : m.archived ? 
 const otherAliases = (m: MerchantRecord) => m.aliases.filter((a) => a.name !== m.display_name)
 
 /**
- * /merchants (spec v2 6.9, v1 4.13, ADR-0103): the merchant records transactions are matched to, as one card with a
+ * /merchants (spec v2 6.9, v1 4.13, ADR-0104): the merchant records transactions are matched to, as one card with a
  * table from lg and a feed below it. Names derive from bank text, so the whole screen needs merchants:read.
  */
 export function MerchantsPage() {

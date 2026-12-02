@@ -6,7 +6,7 @@ import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 // The matching rules screens (X2c) in a real browser against the embedded UI, with the API stubbed in the browser:
 // create with a compile error at line and column, a confirmed sensitive change, a dry run, archive and unarchive, a
 // version conflict that keeps the edits, and no sideways scrolling at 390 px. RULES_SHOTS_DIR, when set, receives screenshots.
-// S9 (spec v2 6.9, v1 4.14, ADR-0103): the card with its table and phone feed, the two-column form, the collapsible sample
+// S9 (spec v2 6.9, v1 4.14, ADR-0104): the card with its table and phone feed, the two-column form, the collapsible sample
 // pair, axe in both themes; ORGANISE_SHOTS_DIR receives the S9 captures.
 const now = '2026-11-21T10:00:00Z'
 type Rule = { id: string; name: string; expression: string; purpose: 'matching'; confirming: boolean; priority: number; enabled: boolean; archived: boolean; archived_at: string | null; version: number; created_at: string; updated_at: string }

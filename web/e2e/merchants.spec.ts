@@ -5,7 +5,7 @@ import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 
 // The merchant screens (E3) in a real browser against the embedded UI, with the API stubbed in the browser: the list, one
 // record with its aliases, the merge preview that says a merge cannot be undone in place, and no sideways scrolling at 390 px.
-// S9 (spec v2 6.9, v1 4.13, ADR-0103): the card with its table and phone feed, the record's cards and ⋯ menu, axe in both
+// S9 (spec v2 6.9, v1 4.13, ADR-0104): the card with its table and phone feed, the record's cards and ⋯ menu, axe in both
 // themes. ORGANISE_SHOTS_DIR, when set, receives the captures.
 const now = '2026-11-21T10:00:00Z'
 const alias = (id: string, name: string) => ({ id, name, key: name.toLowerCase(), origin: 'user', created_at: now })

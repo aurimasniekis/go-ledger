@@ -42,7 +42,7 @@ const SHOWS = [
 const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreground uppercase'
 
 /**
- * /admin/rules (spec v2 6.9, v1 4.14, ADR-0103): the optional matching rules (D9, ADR-0072), in the order they are
+ * /admin/rules (spec v2 6.9, v1 4.14, ADR-0104): the optional matching rules (D9, ADR-0072), in the order they are
  * evaluated, as one card with a table from lg and a feed below it.
  */
 export function RulesPage() {

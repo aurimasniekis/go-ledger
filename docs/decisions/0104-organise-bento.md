@@ -1,4 +1,4 @@
-# ADR-0103: Organise on the Bento shell (categories, labels, buckets, merchants, rules)
+# ADR-0104: Organise on the Bento shell (categories, labels, buckets, merchants, rules)
 
 Status: accepted. Slice S9 of the UI redesign (spec v2 6.9, which keeps spec v1 4.12-4.14 in B's language, and the S9 done-when of spec v2 section 8). It changes the layout of `/organisation`, `/merchants`, `/merchants/:id`, `/admin/rules`, `/admin/rules/new` and `/admin/rules/:id`. The API calls, their checks, the version (`If-Match`) handling, the archive, delete, merge and sensitive-write flows and every grant rule stay as they were ([ADR-0053](0053-organisation-model.md), [ADR-0058](0058-merchant-records-aliases-and-merging.md), [ADR-0072](0072-matching-rules.md)).
 

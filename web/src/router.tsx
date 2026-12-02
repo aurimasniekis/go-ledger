@@ -208,7 +208,7 @@ const outlookRoute = createRoute({
   },
 })
 
-// Categories, labels and buckets (S9, ADR-0103): ?kind=label or ?kind=bucket picks the card; categories have no parameter.
+// Categories, labels and buckets (S9, ADR-0104): ?kind=label or ?kind=bucket picks the card; categories have no parameter.
 const organisationRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/organisation',

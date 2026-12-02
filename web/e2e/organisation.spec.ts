@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 
-// The organisation screen (O2, redesigned in S9: spec v2 6.9, v1 4.12, ADR-0103) in a real browser against the embedded
+// The organisation screen (O2, redesigned in S9: spec v2 6.9, v1 4.12, ADR-0104) in a real browser against the embedded
 // UI, with the API stubbed in the browser: the segmented control with its counts, the category table in tree order, labels
 // and buckets, archive with Undo from a row's ⋯ menu, the phone feed, axe in both themes, and no sideways scrolling at 390
 // and at 320 px with 200 % text. ORGANISE_SHOTS_DIR, when set, receives the captures.
