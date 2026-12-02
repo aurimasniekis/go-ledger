@@ -26,6 +26,34 @@ export interface MerchantRecord {
   updated_at: string
 }
 
+/**
+ * What uses a merchant record (ADR-0105). decisions, assignments and merged_merchants keep it from being deleted;
+ * transactions (booked, still reported, not superseded: each payment once) blocks nothing.
+ */
+export interface MerchantUsage {
+  transactions: number
+  decisions: number
+  assignments: number
+  merged_merchants: number
+}
+
+/** An organisation definition as a merchant names it: its id and name. */
+export interface NamedRef {
+  id: string
+  name: string
+}
+
+/**
+ * A merchant record as the list and the read give it (ADR-0105): with its usage, category and labels. Without
+ * organisation:read the category is null, the labels empty and organisation_redacted true. Writes answer without them.
+ */
+export interface ListedMerchantRecord extends MerchantRecord {
+  usage: MerchantUsage
+  category: NamedRef | null
+  labels: NamedRef[]
+  organisation_redacted: boolean
+}
+
 /** What a merge moved to the remaining merchant, counted by the server; kept counts assignments that stayed where they were. */
 export interface MergeResult {
   merchant: MerchantRecord

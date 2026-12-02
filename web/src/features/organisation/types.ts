@@ -25,6 +25,14 @@ export interface Definition {
   updated_at: string
 }
 
+/**
+ * A definition as the list and the read give it (ADR-0105): with used_by, its number of assignments, counted as a delete
+ * counts them (a category's own items, not its children's; a label's items; a bucket's members). Writes answer without it.
+ */
+export interface ListedDefinition extends Definition {
+  used_by: number
+}
+
 export type Origin = 'user' | 'rule' | 'model'
 export interface Actor {
   kind: 'user' | 'token' | 'system'

@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
+// The group separator of counts and amounts (U+202F narrow no-break space).
+const G = String.fromCharCode(0x202f)
 
 // The organisation screen (O2, redesigned in S9: spec v2 6.9, v1 4.12, ADR-0104) in a real browser against the embedded
 // UI, with the API stubbed in the browser: the segmented control with its counts, the category table in tree order, labels
@@ -11,24 +13,25 @@ const now = '2026-11-21T10:00:00Z'
 // An administrator holds every Organise grant, so the area's pages row (Categories & labels · Merchants · Matching rules)
 // shows above the page as it does for a real administrator.
 const FULL_GRANTS = ['commitments:read', 'organisation:read', 'organisation:write', 'merchants:read', 'merchants:write', 'rules:read', 'rules:write']
-type Def = { id: string; kind: string; name: string; parent_id: string | null; archived: boolean; archived_at: string | null; version: number; created_at: string; updated_at: string }
-const def = (kind: string, id: string, name: string, parent: string | null = null): Def => ({
-  id, kind, name, parent_id: parent, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now,
+type Def = { id: string; kind: string; name: string; parent_id: string | null; archived: boolean; archived_at: string | null; version: number; created_at: string; updated_at: string; used_by: number }
+// used_by (ADR-0105): the number of assignments, as the list and the read give it.
+const def = (kind: string, id: string, name: string, parent: string | null = null, usedBy = 0): Def => ({
+  id, kind, name, parent_id: parent, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now, used_by: usedBy,
 })
 
 async function stub(page: Page) {
   const body = (json: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(json) })
   const data: Record<string, Def[]> = {
     categories: [
-      def('category', 'c1', 'Food'),
-      def('category', 'c2', 'Groceries and everyday household supplies from the neighbourhood shop', 'c1'),
-      def('category', 'c3', 'Dining out', 'c1'),
+      def('category', 'c1', 'Food', null, 4),
+      def('category', 'c2', 'Groceries and everyday household supplies from the neighbourhood shop', 'c1', 1287),
+      def('category', 'c3', 'Dining out', 'c1', 36),
       def('category', 'c4', 'Housing'),
-      def('category', 'c5', 'Utilities', 'c4'),
-      { ...def('category', 'c6', 'Old hobbies'), archived: true, archived_at: now },
+      def('category', 'c5', 'Utilities', 'c4', 12),
+      { ...def('category', 'c6', 'Old hobbies', null, 2), archived: true, archived_at: now },
     ],
-    labels: [def('label', 'l1', 'Tax'), def('label', 'l2', 'Shared with partner'), def('label', 'l3', 'Business')],
-    buckets: [def('bucket', 'b1', 'Household'), def('bucket', 'b2', 'Car')],
+    labels: [def('label', 'l1', 'Tax', null, 9), def('label', 'l2', 'Shared with partner', null, 1), def('label', 'l3', 'Business')],
+    buckets: [def('bucket', 'b1', 'Household', null, 3), def('bucket', 'b2', 'Car')],
   }
   await page.route('**/api/v1/auth/session', (r) =>
     r.fulfill(body({ user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
@@ -153,3 +156,35 @@ for (const theme of reflowThemes) {
     await expectNoSideways(page, 'organisation menu')
   })
 }
+
+// used_by (ADR-0105): the "Used by" column from lg, "Used by N" / "Not used" in the phone feed, for every kind.
+test('each definition says how many assignments use it, in the table and in the phone feed', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await stub(page)
+  await page.goto('/organisation')
+  const table = page.getByRole('table', { name: /^Categories/ })
+  await expect(table.getByRole('columnheader', { name: 'Used by' })).toBeVisible()
+  await expect(table.getByRole('row', { name: /^Groceries and everyday/ }).getByTestId('used-by')).toHaveText(`1${G}287`)
+  await expect(table.getByRole('row', { name: /^Housing/ }).getByTestId('used-by')).toHaveText('0')
+  await page.goto('/organisation?kind=bucket')
+  await expect(page.getByRole('table', { name: /^Buckets/ }).getByRole('row', { name: /^Household/ }).getByTestId('used-by')).toHaveText('3')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/organisation?kind=label')
+  const feed = page.getByRole('list', { name: 'labels' })
+  await expect(feed.locator('li', { hasText: 'Tax' }).getByTestId('used-by')).toHaveText('Used by 9')
+  await expect(feed.locator('li', { hasText: 'Business' }).getByTestId('used-by')).toHaveText('Not used')
+})
+
+test('without organisation:read nothing is read and no count shows', async ({ page }) => {
+  await stub(page)
+  let reads = 0
+  page.on('request', (r) => {
+    if (/\/api\/v1\/(categories|labels|buckets)/.test(r.url())) reads++
+  })
+  await page.route('**/api/v1/me', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ kind: 'user', user_id: 'u1', token_id: null, role: 'reader', grants: ['commitments:read'] }) }))
+  await page.goto('/organisation')
+  await expect(page.getByText(/does not hold organisation:read/)).toBeVisible()
+  await expect(page.getByTestId('used-by')).toHaveCount(0)
+  expect(reads).toBe(0)
+})

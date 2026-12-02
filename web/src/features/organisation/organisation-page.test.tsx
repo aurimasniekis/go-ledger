@@ -409,3 +409,39 @@ describe('organisation page', () => {
     expect(calls.some((c) => c.method === 'DELETE')).toBe(true)
   })
 })
+
+describe('used by (ADR-0105)', () => {
+  it('shows each definition\'s used_by count in its own column, 0 included', async () => {
+    installApi(routes({ 'GET /api/v1/categories': page([{ ...FOOD, used_by: 12 }, { ...GROC, used_by: 1 }, HOME]) }))
+    renderApp('/organisation')
+    const table = await screen.findByRole('table', { name: /^Categories/ })
+    expect(within(table).getByRole('columnheader', { name: 'Used by' })).toBeInTheDocument()
+    const cells = within(table).getAllByTestId('used-by').map((c) => c.textContent)
+    expect(cells).toEqual(['12', '1', '0'])
+    expect(within(table).getByRole('row', { name: /^Food/ })).toHaveTextContent(/Food\s*Top level\s*12/)
+  })
+
+  it('says "Used by N" or "Not used" on each row of the phone feed, labels and buckets too', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    installApi(routes({ 'GET /api/v1/labels': page([{ ...TAX, used_by: 3 }]), 'GET /api/v1/buckets': page([HOUSEHOLD]) }))
+    renderApp('/organisation?kind=label')
+    const feed = await screen.findByTestId('org-label-feed')
+    expect(within(feed).getByTestId('used-by')).toHaveTextContent('Used by 3')
+  })
+
+  it('says "Not used" for a bucket with no members on a phone', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    installApi(routes())
+    renderApp('/organisation?kind=bucket')
+    const feed = await screen.findByTestId('org-bucket-feed')
+    expect(within(feed).getByTestId('used-by')).toHaveTextContent('Not used')
+  })
+
+  it('reads nothing and shows no count without organisation:read', async () => {
+    const calls = installApi(routes({}, ALL_GRANTS.filter((g) => !g.startsWith('organisation:'))))
+    renderApp('/organisation')
+    expect(await screen.findByText(/does not hold organisation:read/)).toBeInTheDocument()
+    expect(screen.queryByTestId('used-by')).toBeNull()
+    expect(calls.some((c) => c.path === '/api/v1/categories')).toBe(false)
+  })
+})

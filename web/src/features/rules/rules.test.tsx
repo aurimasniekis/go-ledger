@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ALL_GRANTS, fail, installApi, ok, none, renderApp, signedIn, type Handler } from '@/test/fake-api'
 import { compilePosition, isSensitive, offsetOf } from './problems'
-import type { MatchingRule } from './types'
+import type { MatchingRule, MatchingRuleLastRun } from './types'
+import { runCounts } from './last-run'
+import { GROUP_SEPARATOR as G } from '@/lib/format'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -23,6 +25,7 @@ const rule = (over: Partial<MatchingRule> = {}): MatchingRule => ({
   version: 1,
   created_at: now,
   updated_at: now,
+  last_run: null,
   ...over,
 })
 const page = (items: MatchingRule[]) => ok({ items, next_cursor: null })
@@ -426,5 +429,73 @@ describe('dry run', () => {
     await user.click(screen.getByRole('button', { name: 'Check that it compiles' }))
     expect(await screen.findByTestId('expression-ok')).toHaveTextContent('That says nothing about which pairs it matches')
     expect(screen.queryByText(/function len is not allowed/)).toBeNull()
+  })
+})
+
+describe('each rule\'s last run (ADR-0106)', () => {
+  const run = (over: Partial<MatchingRuleLastRun> = {}): MatchingRuleLastRun => ({ at: '2026-11-21T09:30:00Z', rule_version: 1, outcome: 'complete', evaluated: 120, matched: 3, errors: 0, reasons: [], ...over })
+  const R = (n: string, name: string, over: Partial<MatchingRule>) => rule({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR' + n, name, ...over })
+  const RULES = [
+    R('11', 'Never', { priority: 1, last_run: null }),
+    R('12', 'Done', { priority: 2, last_run: run() }),
+    R('13', 'Partly', { priority: 3, last_run: run({ outcome: 'incomplete', matched: 7, errors: 2, reasons: ['evaluation_budget', 'evaluation_errors'] }) }),
+    R('14', 'Broken', { priority: 4, last_run: run({ outcome: 'failed', evaluated: null, matched: null, errors: null, reasons: ['not_compiled'] }) }),
+    R('15', 'Changed', { priority: 5, version: 3, last_run: run({ rule_version: 2, evaluated: 1, matched: 1 }) }),
+  ]
+  const cell = (row: HTMLElement) => within(row).getByTestId('rule-last-run')
+
+  it('words the counts, a lower bound when incomplete, none when failed', () => {
+    expect(runCounts(run())).toBe('Matched 3 of 120 pairs')
+    expect(runCounts(run({ evaluated: 1, matched: 0, errors: 1 }))).toBe('Matched 0 of 1 pair, 1 error')
+    expect(runCounts(run({ outcome: 'incomplete', evaluated: 2000, matched: 7, errors: 2 }))).toBe(`Matched at least 7 of 2${G}000 pairs, 2 errors`)
+    expect(runCounts(run({ outcome: 'failed', evaluated: null, matched: null, errors: null }))).toBeNull()
+  })
+
+  it('shows each outcome in the Last run column, and "Never run" for null', async () => {
+    installApi(routes({ 'GET /api/v1/rules': page(RULES) }, ['rules:read']))
+    renderApp('/admin/rules')
+    const table = await screen.findByRole('table', { name: /^Matching rules, active/ })
+    expect(within(table).getByRole('columnheader', { name: 'Last run' })).toBeInTheDocument()
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(cell(rows[0]!)).toHaveTextContent(/^Never run$/)
+    expect(cell(rows[0]!)).toHaveAttribute('data-outcome', 'never')
+    expect(cell(rows[1]!)).toHaveTextContent('Complete· 2026-11-21 09:30 UTCMatched 3 of 120 pairs.')
+    expect(cell(rows[2]!)).toHaveTextContent(
+      `Incomplete· 2026-11-21 09:30 UTCMatched at least 7 of 120 pairs, 2 errors: because the run reached its limit of 100,000 rule evaluations first; it failed on some pairs (each counted as no match).`,
+    )
+    expect(cell(rows[3]!)).toHaveTextContent('Failed· 2026-11-21 09:30 UTCBecause its expression no longer compiles, so it was not evaluated.')
+    expect(cell(rows[3]!)).not.toHaveTextContent(/Matched/)
+    expect(cell(rows[4]!)).toHaveTextContent('Before your last change: it ran version 2.')
+    expect(cell(rows[1]!)).not.toHaveTextContent(/Before your last change/)
+  })
+
+  it('names a run that ended with an error', async () => {
+    installApi(routes({ 'GET /api/v1/rules': page([R('16', 'Whole run', { last_run: run({ outcome: 'failed', evaluated: null, matched: null, errors: null, reasons: ['run_failed'] }) })]) }, ['rules:read']))
+    renderApp('/admin/rules')
+    const table = await screen.findByRole('table', { name: /^Matching rules/ })
+    expect(within(table).getByTestId('rule-last-run')).toHaveTextContent('Because the run ended with an error.')
+  })
+
+  it('puts the last run under each rule of the phone feed, labelled', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    installApi(routes({ 'GET /api/v1/rules': page(RULES.slice(0, 2)) }, ['rules:read']))
+    renderApp('/admin/rules')
+    const feed = await screen.findByTestId('rules-feed')
+    const cells = within(feed).getAllByTestId('rule-last-run')
+    expect(cells[0]).toHaveTextContent('Last run: never. No matching run has evaluated this rule yet.')
+    expect(cells[1]).toHaveTextContent(/^Last run:Complete· 2026-11-21 09:30 UTCMatched 3 of 120 pairs\.$/)
+  })
+
+  it('shows the last run on the rule page, and "never" for a rule no run has evaluated', async () => {
+    installApi(routes({ [URL1]: ok(rule({ version: 2, last_run: run({ outcome: 'incomplete', reasons: ['time_limit'], rule_version: 1 }) })) }))
+    renderApp('/admin/rules/' + ID1)
+    const line = await screen.findByTestId('rule-page-last-run')
+    expect(line).toHaveTextContent('Last run:Incomplete· 2026-11-21 09:30 UTCMatched at least 3 of 120 pairs: because the run spent its 10 seconds on rules first.Before your last change: it ran version 1.')
+  })
+
+  it('says a rule has never run on its page', async () => {
+    installApi(routes({ [URL1]: ok(rule()) }))
+    renderApp('/admin/rules/' + ID1)
+    expect(await screen.findByTestId('rule-page-last-run')).toHaveTextContent('Last run: never. No matching run has evaluated this rule yet.')
   })
 })

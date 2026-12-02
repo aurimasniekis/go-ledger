@@ -13,6 +13,27 @@ export interface MatchingRule {
   version: number
   created_at: string
   updated_at: string
+  /** The rule's outcome in the latest matching run that evaluated it (ADR-0106); null when no run has. */
+  last_run: MatchingRuleLastRun | null
+}
+
+export type RuleRunOutcome = 'complete' | 'incomplete' | 'failed'
+export type RuleRunReason = 'evaluation_budget' | 'time_limit' | 'cancelled' | 'evaluation_errors' | 'not_compiled' | 'run_failed'
+
+/**
+ * One rule's outcome in a matching run (ADR-0106). The counts are of candidate pairs (a bank transaction and a commitment
+ * occurrence) and are null when the outcome is failed; a match is a candidate, never a payment.
+ */
+export interface MatchingRuleLastRun {
+  at: string
+  /** The rule's version the run evaluated: lower than the rule's version when it changed since. */
+  rule_version: number
+  outcome: RuleRunOutcome
+  evaluated: number | null
+  matched: number | null
+  errors: number | null
+  /** Empty exactly when complete, in the server's order. */
+  reasons: RuleRunReason[]
 }
 
 /** The sample pair a dry run is asked about: every member is a string, amounts are exact decimals. */

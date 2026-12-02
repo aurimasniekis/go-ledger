@@ -97,7 +97,7 @@ an expression need not appear in a shell history. Changes take `--version N` or 
 ### Screens
 
 Administrators (grant `rules:read`) find **Matching rules** under Organise in the navigation (on phones: More, Organise), at `/admin/rules`: the rules in evaluation order with their state (archived,
-disabled, confirming), a form to create or edit one with the expression compile error shown at its line and column, enabling, priority, confirming (which asks first and
+disabled, confirming) and each rule's last run (outcome, when, pairs matched, reasons, or "Never run"; also on the rule's page), a form to create or edit one with the expression compile error shown at its line and column, enabling, priority, confirming (which asks first and
 explains the sensitive write), archive, unarchive and delete, and a dry run of the expression as written (saved or not) on a sample pair. A change made elsewhere is
 never merged silently: your edits stay and you choose to load the current version. The screen says that a matching run is bounded and that `rules_incomplete` appears on
 payment matches. Each rule's `last_run` (above) is in the API; the screen does not show it yet.

@@ -19,6 +19,7 @@ import { EmptyState, LoadingState } from '@/components/state-panels'
 import { useLoadAll } from '@/features/organisation/api'
 import { useRules, type ArchivedFilter } from './api'
 import type { MatchingRule } from './types'
+import { RuleLastRun } from './last-run'
 import { RulesRunState } from '@/features/matches/rules-run-state'
 
 /** The safeguard sentence every rules page keeps visible (spec v1 4.14). */
@@ -92,6 +93,10 @@ export function RulesPage() {
           <p data-testid="rules-run-state">
             Rules run in ascending priority, then by identifier. One matching run makes at most 100 000 rule evaluations and spends at most 10 seconds on rules. A pair a rule could not judge (it failed, it no longer compiles, or the
             run stopped first) is only suggested, with the reason <Mono>rules_incomplete</Mono> on the payment matches, and is never confirmed automatically. The state of the last run is shown below.
+          </p>
+          <p>
+            Each rule's last run is its outcome in the latest run that evaluated it: when, how many candidate pairs it matched out of those it was asked about (a candidate, never a payment), and why it was incomplete or
+            failed. A disabled or archived rule is not evaluated and keeps its earlier outcome; "Never run" means no run has evaluated it yet.
           </p>
         </AboutThis>
         <RulesRunState showUnknown />
@@ -199,7 +204,7 @@ function NameLink({ r, className }: { r: MatchingRule; className?: string }) {
   )
 }
 
-/** Desktop: priority (the run order), name, whether it is evaluated, what it may do, version. */
+/** Desktop: priority (the run order), name, whether it is evaluated, what it may do, its last run, version. */
 function RuleTable({ items, show }: { items: MatchingRule[]; show: string }) {
   return (
     <table className="w-full table-fixed border-t border-border text-left text-small" data-testid="rules-table">
@@ -217,6 +222,9 @@ function RuleTable({ items, show }: { items: MatchingRule[]; show: string }) {
           </th>
           <th scope="col" className={cn(TH, 'w-36')}>
             Behaviour
+          </th>
+          <th scope="col" className={cn(TH, 'w-[30%]')}>
+            Last run
           </th>
           <th scope="col" className={cn(TH, 'w-24 pr-5 text-right')}>
             Version
@@ -236,6 +244,9 @@ function RuleTable({ items, show }: { items: MatchingRule[]; show: string }) {
             <td className="px-3 py-2">
               <RuleBehaviour r={r} />
             </td>
+            <td className="px-3 py-2">
+              <RuleLastRun r={r} compact />
+            </td>
             <td className="py-2 pr-5 pl-3 text-right text-muted-foreground tabular-nums">{r.version}</td>
           </tr>
         ))}
@@ -244,7 +255,7 @@ function RuleTable({ items, show }: { items: MatchingRule[]; show: string }) {
   )
 }
 
-/** Phone: the name with its chips, then the priority and what it may do. */
+/** Phone: the name with its chips, then the priority and what it may do, then its last run. */
 function RuleFeed({ items }: { items: MatchingRule[] }) {
   return (
     <ul aria-label="rules" className="divide-y divide-border border-t border-border" data-testid="rules-feed">
@@ -266,6 +277,7 @@ function RuleFeed({ items }: { items: MatchingRule[] }) {
             <span aria-hidden>·</span>
             <RuleBehaviour r={r} />
           </p>
+          <RuleLastRun r={r} compact labelled className="mt-1 text-label" />
         </li>
       ))}
     </ul>
