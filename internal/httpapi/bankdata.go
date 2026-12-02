@@ -15,6 +15,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
+	"github.com/aurimasniekis/go-ledger/internal/domain/merchants"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
@@ -332,7 +333,8 @@ var (
 			}
 			return nil
 		}},
-		"reported": {Ops: []FilterOp{OpEq}, Check: checkBool("reported")},
+		"reported":  {Ops: []FilterOp{OpEq}, Check: checkBool("reported")},
+		"countable": {Ops: []FilterOp{OpEq}, Check: checkBool("countable")},
 		"direction": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
 			if !banking.TransactionDirection(v).Valid() {
 				return errors.New("direction must be in or out")
@@ -352,6 +354,7 @@ var (
 			return nil
 		}},
 		"category_id": orgFilterSpecs["category_id"],
+		"merchant_id": {Ops: []FilterOp{OpEq}, Check: checkID("merchant_id must be a merchant identifier")},
 		// The search text is bank text: messages never repeat it.
 		"q": {Ops: []FilterOp{OpEq}, Check: func(v string) error {
 			if len(v) > banking.MaxSearchLength {
@@ -445,7 +448,7 @@ func versionPtr(v int64) *int64 {
 	return &v
 }
 
-func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader, org organisation.Store, now func() time.Time) {
+func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader, org organisation.Store, mer merchants.EntityStore, now func() time.Time) {
 	purposes, _ := facts.(banking.AccountPurposeStore)
 	if now == nil {
 		now = time.Now
@@ -916,6 +919,29 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 		} else if len(texts) == 1 {
 			tq.Search = texts[0]
 		}
+		countable, err := boolFilter(q, "countable")
+		if err != nil {
+			return tq, false, err
+		}
+		tq.Countable = countable
+		// merchant_id keeps the transactions whose resolved merchant is one of
+		// the given records (ADR-0105). Which merchant a transaction is is
+		// merchant data, so filtering by it needs merchants:read, like the
+		// transaction's merchant read. The grant and the cap are checked before
+		// the category filter can answer an empty page.
+		mids := q.Filter("merchant_id", OpEq)
+		if len(mids) > 0 {
+			p, _ := authz.FromContext(r.Context())
+			if !p.Allows(grantMerchantsRead) {
+				return tq, false, Forbidden("filtering by merchant_id needs the " + grantMerchantsRead.String() + " grant")
+			}
+			if len(mids) > organisation.MaxSelected {
+				return tq, false, Validation("merchant_id", fmt.Sprintf("merchant_id names more than %d merchants: narrow it", organisation.MaxSelected))
+			}
+			if mer == nil {
+				return tq, false, Internal(errors.New("httpapi: the merchant_id filter has no merchant store"))
+			}
+		}
 		ids, active, err := selectOrganised(r, org, organisation.ObjectTransaction, q.Filter("category_id", OpEq), nil)
 		if err != nil {
 			return tq, false, err
@@ -926,6 +952,25 @@ func registerBankData(s *Server, svc *bankconnect.Service, facts banking.Reader,
 			}
 			for _, id := range ids {
 				tq.IDs = append(tq.IDs, banking.TransactionID(id))
+			}
+		}
+		if len(mids) > 0 {
+			byMerchant, err := mer.TransactionIDs(r.Context(), mids)
+			if err != nil {
+				return tq, false, err
+			}
+			if active {
+				// Both filters apply: keep the transactions in both sets.
+				in := make(map[banking.TransactionID]bool, len(byMerchant))
+				for _, id := range byMerchant {
+					in[id] = true
+				}
+				tq.IDs = slices.DeleteFunc(tq.IDs, func(id banking.TransactionID) bool { return !in[id] })
+			} else {
+				tq.IDs = byMerchant
+			}
+			if len(tq.IDs) == 0 {
+				return tq, true, nil
 			}
 		}
 		return tq, false, nil

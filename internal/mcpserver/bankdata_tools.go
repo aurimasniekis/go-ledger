@@ -131,11 +131,13 @@ func transactionFilterArgs(args map[string]any) map[string]any {
 		"date[lte]":   dateArg("Only transactions placed on or before this date (YYYY-MM-DD)."),
 		"status":      map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{"booked", "pending", "cancelled", "other"}}, "description": "Only these booking statuses."},
 		"reported":    map[string]any{"type": "boolean", "description": "true lists transactions the provider still reports, false those it stopped returning."},
+		"countable":   map[string]any{"type": "boolean", "description": "true lists only the countable transactions: booked, still reported and not superseded, the ones that count as a payment (a merchant's usage.transactions is this count with merchant_id); false lists the others."},
 		"direction":   map[string]any{"type": "string", "enum": []any{"in", "out"}, "description": "in lists incoming transactions (source amount zero or more), out outgoing ones (negative source amount)."},
 		"match_state": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{"confirmed", "suggested", "unmatched"}}, "description": "Only transactions with this match state (needs commitments:read)."},
 		"transfer": map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []any{string(banking.TransferOwn), string(banking.TransferNotOwn), string(banking.TransferPossible)}},
 			"description": "own_transfer or not_own_transfer: the person's mark; possible: one side of a possible transfer as the cash flow pairs them (a suggestion only)."},
 		"category_id": map[string]any{"type": "array", "items": idArg("category"), "description": "Only transactions whose effective category is one of these or a child of one (needs organisation:read)."},
+		"merchant_id": map[string]any{"type": "array", "items": idArg("merchant"), "description": "Only transactions whose resolved merchant (the one get_transaction_merchant shows) is one of these merchant records (needs merchants:read). Newest first, this is a merchant's recent transactions. A merchant is a grouping name only, never proof of a payment."},
 		"q": map[string]any{"type": "string", "minLength": 1, "maxLength": banking.MaxSearchLength,
 			"description": "Only transactions whose description or counterparty contains this text, ignoring case (needs banking:read). Bank text: never repeat it into logs."},
 	} {

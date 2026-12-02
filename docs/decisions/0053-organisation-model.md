@@ -3,6 +3,7 @@
 Status: Accepted (task O1, 2026-11-22). Decision D12 was taken on 2026-11-20. This increment is the model, the store
 and the Management API; the UI and the MCP tools are task O2, the Terraform data sources task T3, and the rule and
 model writers of suggestions task L6.
+Definition reads gain `used_by` ([ADR-0105](0105-merchant-usage-and-definition-used-by.md), amendment at the end).
 Point 7 (provisional merchant name keys) is superseded by [ADR-0058](0058-merchant-records-aliases-and-merging.md) (see
 the amendment at the end).
 
@@ -105,3 +106,9 @@ to the records it made from their keys. `/organisation/merchant/{object_id}` tak
 An archived or merged merchant gets nothing new (409 `merchant_archived`); removals still work. The merchants grant
 still gates these routes, and the audit target of a merchant assignment is its id (an identifier, not derived from
 the name). Merging two merchants moves their assignments (ADR-0058 point 6).
+
+## Amendment: used_by on definitions (ADR-0105, 2026-12-02)
+
+The category, label and bucket lists and reads give `used_by`, the count a delete reports in `definition_in_use`,
+counted for the whole page in one query. The writes keep answering without it. Details in
+[ADR-0105](0105-merchant-usage-and-definition-used-by.md).
