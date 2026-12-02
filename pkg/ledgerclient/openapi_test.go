@@ -259,6 +259,8 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"Principal", reflect.TypeFor[Principal](), ref("Principal"), false},
 		{"User", reflect.TypeFor[User](), ref("User"), false},
 		{"Commitment", reflect.TypeFor[Commitment](), ref("Commitment"), false},
+		{"ListedCommitment", reflect.TypeFor[ListedCommitment](), ref("ListedCommitment"), false},
+		{"CommitmentNextDue", reflect.TypeFor[CommitmentNextDue](), ref("CommitmentNextDue"), false},
 		{"Occurrence", reflect.TypeFor[Occurrence](), ref("Occurrence"), false},
 		{"MonthSummary", reflect.TypeFor[MonthSummary](), ref("MonthSummary"), false},
 		{"MonthSummaryItem", reflect.TypeFor[MonthSummaryItem](), get(ref("MonthSummary"), "properties", "items", "items").(node), false},

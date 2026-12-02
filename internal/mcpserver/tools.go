@@ -253,7 +253,7 @@ func coreTools() []Tool {
 		{
 			Name: "list_commitments", Title: "List commitments", Method: "GET", Path: "/commitments",
 			Grant: grantCommitmentsRead, Kind: KindRead,
-			Description: "List recurring commitment definitions (name, kind, amount with currency, schedule, dates, priority), oldest first, one page at a time. Filters combine; a repeated filter accepts any of its values.",
+			Description: "List recurring commitment definitions (name, kind, amount with currency, schedule, dates, priority), oldest first, one page at a time, each with next_due: the earliest occurrence due today or later that is still owed (due_date, amount with currency, status upcoming, due or partially_paid, and occurrence_id, null while the occurrence is not stored yet), or null when the commitment schedules nothing more. An overdue occurrence is never next_due; list_occurrences and get_month_summary show overdue ones. Filters combine; a repeated filter accepts any of its values.",
 			Schema: object(organisedFilterArgs(pagingArgs(map[string]any{
 				"kind":     map[string]any{"type": "array", "items": enum("", commitments.Kinds()), "description": "Only these kinds."},
 				"priority": map[string]any{"type": "array", "items": enum("", commitments.Priorities()), "description": "Only these priorities."},
