@@ -1,6 +1,6 @@
 # ADR-0006: HTTP server, logging and error envelope
 
-- Status: accepted
+- Status: accepted (amended 2026-12-01: client-cancelled requests)
 - Date: 2026-11-20
 
 Numbering: 0003 (SQLite), 0004 (configuration) and 0007 (CI) are taken, and 0005 is reserved for a pending ADR, so this one is 0006.
@@ -32,3 +32,13 @@ Every later slice (health and metrics, authentication, the Management API, the U
 - The route template is not in the access log yet; F4 adds it with the metrics.
 - Readiness and health endpoints are not part of this change. `ledger serve` has a TODO hook where the store and readiness (database only, per D17) are wired once the SQLite store lands.
 - No endpoint is added here, so there is no OpenAPI change.
+
+## Amendment: a request the client cancelled is not an internal error (2026-12-01)
+
+A handler error whose every failure is `context.Canceled` while the request's own context is cancelled (the client closed the connection or navigated away) is not answered with the `internal_error` envelope. `WriteError` logs it at debug level, records status 499 (nginx's "client closed request") without a body, and counts no `ledger_errors_total` entry; the access line stays at info level. Nobody reads that reply. A deadline, or a cancellation while the request is still live, is still a 500 `internal_error`.
+
+The store makes this visible: when a transaction's context ends, database/sql rolls the transaction back itself, and the commit that follows used to fail with a bare `sql: transaction has already been committed or rolled back`. `store.WriteTx` and `ReadTx` now wrap `ctx.Err()` in that error. The failing transaction committed nothing: its rollback is whole. Earlier transactions in the same handler may already have committed, and they are not undone; a handler that spans several transactions can leave earlier writes in place when the client goes away.
+
+A joined error counts as the client's cancellation only when every branch is one. A real fault joined with the cancellation (for example an audit record that fails after a manual refresh was cut short) keeps the `internal_error` envelope, is logged at error level with its cause, and is counted in `ledger_errors_total`.
+
+A request cut off when the graceful-shutdown timeout (`http.shutdown_timeout`) expires is cancelled the same way, so its reply is logged as 499, not as a server error.

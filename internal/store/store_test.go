@@ -368,3 +368,85 @@ func TestPingFailsOnceTheDatabaseIsClosed(t *testing.T) {
 		t.Fatal("Ping succeeded on a closed database")
 	}
 }
+
+// TestCancelMidTransactionRollsBackAndSaysSo is the regression test for a
+// client-gone request that was logged as "store: commit: sql: transaction has
+// already been committed or rolled back": database/sql rolls a transaction back
+// when its context ends, and the commit that follows must report the
+// cancellation (not a bare sql.ErrTxDone) and leave nothing written.
+func TestCancelMidTransactionRollsBackAndSaysSo(t *testing.T) {
+	db := openTest(t, tempPath(t), Options{})
+	createParentChild(t, db)
+
+	// waitRolledBack waits until database/sql has rolled tx back after its
+	// context ended, so the commit in runTx is the one that loses the race.
+	waitRolledBack := func(tx *sql.Tx) {
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			_, err := tx.ExecContext(context.Background(), "SELECT 1")
+			if errors.Is(err, sql.ErrTxDone) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("transaction still open after cancel: %v", err)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	cases := []struct {
+		name string
+		wait bool
+	}{
+		{"rolled back before commit", true}, // the e2e case: Commit sees sql.ErrTxDone
+		{"commit races the rollback", false},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			id := 10 + i
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			err := db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+				if _, err := tx.ExecContext(ctx, "INSERT INTO parent (id) VALUES (?)", id); err != nil {
+					return err
+				}
+				cancel()
+				if c.wait {
+					waitRolledBack(tx)
+				}
+				return nil
+			})
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("WriteTx err = %v, want it to wrap context.Canceled", err)
+			}
+			if n := queryInt(t, db.readers, "SELECT count(*) FROM parent WHERE id = ?", id); n != 0 {
+				t.Fatalf("cancelled write left %d row(s)", n)
+			}
+
+			rctx, rcancel := context.WithCancel(context.Background())
+			defer rcancel()
+			err = db.ReadTx(rctx, func(_ context.Context, tx *sql.Tx) error {
+				_ = queryInt(t, tx, "SELECT count(*) FROM parent")
+				rcancel()
+				if c.wait {
+					waitRolledBack(tx)
+				}
+				return nil
+			})
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("ReadTx err = %v, want it to wrap context.Canceled", err)
+			}
+		})
+	}
+
+	// The single writer connection is usable again.
+	err := db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO parent (id) VALUES (20)")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := queryInt(t, db.readers, "SELECT count(*) FROM parent WHERE id = 20"); n != 1 {
+		t.Fatalf("write after cancel: %d rows, want 1", n)
+	}
+}
