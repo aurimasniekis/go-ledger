@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError, apiFetch } from '@/lib/api'
 import { usePagedList } from '@/lib/paged'
 import { useLoadAll } from '@/features/organisation/api'
+import { merchantFilter } from './merchant-filter'
 import type { BalanceSnapshot, BankAccountEntry, BankTransaction, TransferMark, TransferMarkValue, TxSearch } from './types'
 
 /** Every cached query of these screens starts with this key. */
@@ -34,6 +35,7 @@ export interface TxGrants {
   match: boolean
   search: boolean
   category: boolean
+  merchant: boolean
 }
 
 /** The server's query parameters for the address filters; a filter the session may not use is never sent (TxGrants). */
@@ -49,6 +51,7 @@ export function txParams(s: TxSearch, can: TxGrants): Record<string, string | st
     // The transfer, category and text filters (ADR-0099).
     transfer: s.transfer,
     category_id: can.category ? s.category : undefined,
+    merchant_id: merchantFilter(s, can),
     q: can.search ? s.q : undefined,
     order: s.order,
   }

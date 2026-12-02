@@ -104,8 +104,15 @@ export function MerchantTransactions({ m }: { m: ListedMerchantRecord }) {
       </>
     )
   }
+  // The Transactions screen with this merchant's filter (merchant_id in the address). It shows every state of the transactions
+// there (pending and superseded too); the count above counts only the countable ones (decision C-UI-S9-2).
+  const viewAll = canList && !merged ? (
+    <Link to="/transactions" search={{ merchant_id: m.id }} className="inline-flex min-h-11 items-center rounded-sm text-small font-medium text-link underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-0">
+      Open in Transactions
+    </Link>
+  ) : undefined
   return (
-    <Section title="Recent transactions" icon={Receipt} className="lg:col-span-2">
+    <Section title="Recent transactions" icon={Receipt} className="lg:col-span-2" action={viewAll}>
       {body}
     </Section>
   )

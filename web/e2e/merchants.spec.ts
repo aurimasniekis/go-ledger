@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
-import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
+import { expectChipOutlines, expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 // The group separator of counts and amounts (U+202F narrow no-break space).
 const G = String.fromCharCode(0x202f)
 
@@ -20,11 +20,22 @@ const rec = (id: string, name: string, aliases: string[]) => ({
   usage: usage(), category: null as { id: string; name: string } | null, labels: [] as { id: string; name: string }[], organisation_redacted: false,
 })
 const LIDL = {
-  ...rec('m1', 'Lidl', ['Lidl', 'Lidl Vilnius supermarket with a deliberately long alias name to test wrapping on a narrow screen']),
+  ...rec('01HZX3K8M2N4P6Q8R0S2T4V6W8', 'Lidl', ['Lidl', 'Lidl Vilnius supermarket with a deliberately long alias name to test wrapping on a narrow screen']),
   usage: usage(1287, 4, 2, 1), category: { id: 'c1', name: 'Food' }, labels: [{ id: 'l1', name: 'Groceries run' }, { id: 'l2', name: 'Weekly' }],
 }
 const MAXIMA = { ...rec('m2', 'Maxima', ['Maxima']), usage: usage(1) }
-// The newest countable transactions of Lidl (GET /transactions?merchant_id=m1&countable=true).
+// The Transactions screen reads every field of a bank transaction, so its rows are whole ones (the record needs fewer).
+const fullTx = (t: { id: string; date: string }) => ({
+  source: 'bank', account_id: 'acc1', connection_id: 'conn-1', booking_status: 'booked', provider_status: 'BOOK', instructed_amount: null,
+  booking_date: t.date, value_date: null, transaction_date: null, countable: true, superseded_by: null,
+  provenance: { provider: 'enable_banking', connection_id: 'conn-1', account_id: 'acc1', key_kind: 'entry_reference', entry_reference: 'ref-' + t.id, provider_transaction_id: null, imported_at: now },
+  freshness: { state: 'fresh', stale: false, account_last_success_at: now, last_seen_at: now, reported: true, no_longer_reported_at: null },
+  match_state: 'unmatched', matches: [], matches_redacted: false,
+  links: { self: '/api/v1/transactions/' + t.id, payment_matches: '/api/v1/payment-matches?transaction_id=' + t.id, merchant: '/api/v1/transactions/' + t.id + '/merchant' },
+  ...t,
+})
+// The newest countable transactions of Lidl (GET /transactions?merchant_id=01HZX3K8M2N4P6Q8R0S2T4V6W8&countable=true), and every one of them on the
+// Transactions screen (GET /transactions?merchant_id=01HZX3K8M2N4P6Q8R0S2T4V6W8, "Open in Transactions").
 const LIDL_TX = [
   { id: 't1', counterparty: 'LIDL VILNIUS ZIRMUNU G. 64 WITH A LONG BANK TEXT', description: 'Card payment', bank_text_redacted: false, date: '2026-11-20', amount: { amount: '-42.17', currency: 'EUR' } },
   { id: 't2', counterparty: 'LIDL KAUNAS', description: 'Card payment', bank_text_redacted: false, date: '2026-11-14', amount: { amount: '-8.90', currency: 'EUR' } },
@@ -43,14 +54,14 @@ async function stub(page: Page) {
   await page.route('**/api/v1/merchants*', (r) => r.fulfill(body({ items: new URL(r.request().url()).searchParams.get('archived') === 'true' ? [LIDL, MAXIMA, RIMI, OLD] : [LIDL, MAXIMA], next_cursor: null })))
   const by = { kind: 'user', user_id: 'u1', via: 'session' }
   const def = (kind: string, id: string, name: string) => ({ id, kind, name, parent_id: null, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now })
-  await page.route('**/api/v1/organisation/merchant/m1', (r) =>
-    r.fulfill(body({ object_type: 'merchant', object_id: 'm1', category: { category: def('category', 'c1', 'Food'), origin: 'user', source: null, by, at: now, inherited: false },
+  await page.route('**/api/v1/organisation/merchant/01HZX3K8M2N4P6Q8R0S2T4V6W8', (r) =>
+    r.fulfill(body({ object_type: 'merchant', object_id: '01HZX3K8M2N4P6Q8R0S2T4V6W8', category: { category: def('category', 'c1', 'Food'), origin: 'user', source: null, by, at: now, inherited: false },
       labels: [{ label: def('label', 'l1', 'Groceries run'), origin: 'user', source: null, by, at: now, inherited: false }, { label: def('label', 'l2', 'Weekly'), origin: 'user', source: null, by, at: now, inherited: false }], removed_labels: [], buckets: [] })))
   for (const k of ['categories', 'labels', 'buckets']) await page.route('**/api/v1/' + k + '*', (r) => r.fulfill(body({ items: [], next_cursor: null })))
-  await page.route('**/api/v1/merchants/m1', (r) => r.fulfill(body(LIDL)))
-  await page.route('**/api/v1/transactions?*', (r) => {
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8', (r) => r.fulfill(body(LIDL)))
+  await page.route(/\/api\/v1\/transactions(\?|$)/, (r) => {
     const q = new URL(r.request().url()).searchParams
-    return r.fulfill(body({ items: q.get('merchant_id') === 'm1' && q.get('countable') === 'true' ? LIDL_TX : [], next_cursor: null }))
+    return r.fulfill(body({ items: q.get('merchant_id') === '01HZX3K8M2N4P6Q8R0S2T4V6W8' ? LIDL_TX.map(fullTx) : [], next_cursor: null }))
   })
 }
 
@@ -60,14 +71,35 @@ test('the merchant list links to a record with its aliases', async ({ page }) =>
   await expect(page.getByRole('heading', { level: 1, name: 'Merchants' })).toBeVisible()
   await expect(page.getByRole('table', { name: /^Merchants/ }).getByRole('row', { name: /^Lidl/ })).toContainText('Lidl Vilnius supermarket')
   await page.getByRole('link', { name: 'Lidl' }).click()
-  await expect(page).toHaveURL(/\/merchants\/m1$/)
+  await expect(page).toHaveURL(/\/merchants\/01HZX3K8M2N4P6Q8R0S2T4V6W8$/)
   await expect(page.getByRole('heading', { level: 1, name: /Lidl/ })).toBeVisible()
   await expect(page.getByRole('list', { name: 'aliases' })).toContainText('Lidl Vilnius supermarket')
 })
 
+// The list stub above also answers GET /merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8 (a list page): the record is answered again here, as the chip reads it.
+async function stubLidl(page: Page) {
+  await stub(page)
+  await page.route('**/api/v1/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LIDL) }))
+  await page.route('**/api/v1/bank-accounts*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next_cursor: null }) }))
+}
+
+test('Open in Transactions opens the Transactions screen filtered by the merchant, and the chip removes the filter', async ({ page }) => {
+  await stubLidl(page)
+  await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
+  await expect(page.getByRole('list', { name: 'Recent transactions of Lidl' }).getByRole('listitem')).toHaveCount(3)
+  await page.getByRole('link', { name: 'Open in Transactions' }).click()
+  await expect(page).toHaveURL(/\/transactions\?merchant_id=01HZX3K8M2N4P6Q8R0S2T4V6W8$/)
+  const chip = page.getByTestId('merchant-filter')
+  await expect(chip).toContainText('Lidl')
+  await expect(page.getByText('LIDL KAUNAS').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Remove the merchant filter: Lidl' }).click()
+  await expect(page).toHaveURL(/\/transactions$/)
+  await expect(page.getByTestId('merchant-filter')).toHaveCount(0)
+})
+
 test('the merge preview says what moves and that it cannot be undone in place', async ({ page }) => {
   await stub(page)
-  await page.goto('/merchants/m1')
+  await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
   await page.getByRole('button', { name: 'Merge another merchant into this one' }).click()
   const dlg = page.getByRole('dialog')
   await expect(dlg.getByRole('button', { name: 'Merge', exact: true })).toBeDisabled()
@@ -82,19 +114,19 @@ test('a merchant record can be organised by its id', async ({ page }) => {
   await stub(page)
   await page.route('**/api/v1/me', (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: FULL_GRANTS }) }))
-  await page.route('**/api/v1/organisation/merchant/m1', (r) =>
-    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ object_type: 'merchant', object_id: 'm1', category: null, labels: [], removed_labels: [], buckets: [] }) }))
+  await page.route('**/api/v1/organisation/merchant/01HZX3K8M2N4P6Q8R0S2T4V6W8', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ object_type: 'merchant', object_id: '01HZX3K8M2N4P6Q8R0S2T4V6W8', category: null, labels: [], removed_labels: [], buckets: [] }) }))
   await page.route('**/api/v1/categories*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next_cursor: null }) }))
   await page.route('**/api/v1/labels*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next_cursor: null }) }))
   await page.route('**/api/v1/buckets*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next_cursor: null }) }))
-  await page.goto('/merchants/m1')
+  await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
   await page.getByRole('button', { name: 'Change the category and labels of Lidl' }).click()
   const panel = page.getByRole('group', { name: 'Organisation of Lidl' })
   await expect(panel).toContainText('No category yet')
   await expect(panel.getByRole('heading', { name: 'Buckets' })).toHaveCount(0)
 })
 
-for (const path of ['/merchants', '/merchants/m1']) {
+for (const path of ['/merchants', '/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8']) {
   test('at 390 px nothing scrolls sideways: ' + path, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await stub(page)
@@ -115,7 +147,7 @@ for (const theme of reflowThemes) {
     await expect(page.getByText('Lidl').first()).toBeVisible()
     await expectNoSideways(page, 'merchants')
     await shot(page, 'merchants-320-200pct-' + theme, true)
-    await page.goto('/merchants/m1')
+    await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
     await expect(page.getByRole('list', { name: 'aliases' })).toContainText('Lidl Vilnius supermarket')
     await expect(page.getByRole('list', { name: 'Recent transactions of Lidl' }).getByRole('listitem')).toHaveCount(3)
     await expectNoSideways(page, 'merchant')
@@ -134,9 +166,39 @@ async function axe(page: Page, label: string) {
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
   expect(results.violations.map((v) => v.id + ': ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(' | ')), label + ': axe violations').toEqual([])
 }
+const shotIn = async (page: Page, name: string) => {
+  const dir = process.env.MERCHANT_VIEW_ALL_SHOTS_DIR
+  if (dir) await page.screenshot({ path: dir + '/' + name + '.png', fullPage: false })
+}
 const shot = async (page: Page, name: string, fullPage = false) => {
   const dir = process.env.ORGANISE_SHOTS_DIR
   if (dir) await page.screenshot({ path: dir + '/' + name + '.png', fullPage })
+}
+
+// The merchant's "Open in Transactions" link and the Transactions screen it opens with the merchant filter (merchant_id), at 1440x900 and
+// 390x844 in both themes: axe clean, nothing sideways. MERCHANT_VIEW_ALL_SHOTS_DIR, when set, receives the captures.
+for (const theme of ['light', 'dark'] as const) {
+  for (const vp of [{ width: 1440, height: 900, scale: 1 }, { width: 390, height: 844, scale: 2 }]) {
+    test.describe('Open in Transactions ' + vp.width + 'x' + vp.height + ', ' + theme, () => {
+      test.use({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale })
+      test('the record and the filtered Transactions screen', async ({ page }) => {
+        await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+        await stubLidl(page)
+        await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
+        const viewAll = page.getByRole('link', { name: 'Open in Transactions' })
+        await viewAll.scrollIntoViewIfNeeded()
+        await expect(viewAll).toBeVisible()
+        await expectNoSidewaysAt(page)
+        await shotIn(page, 'merchant-view-all-' + vp.width + '-' + theme)
+        await page.goto('/transactions?merchant_id=01HZX3K8M2N4P6Q8R0S2T4V6W8')
+        await expect(page.getByTestId('merchant-filter')).toContainText('Lidl')
+        await expect(page.getByText('LIDL KAUNAS').first()).toBeVisible()
+        await expectNoSidewaysAt(page)
+        await axe(page, 'transactions merchant filter ' + vp.width + ' ' + theme)
+        await shotIn(page, 'transactions-merchant-' + vp.width + '-' + theme)
+      })
+    })
+  }
 }
 
 // The list (with archived and merged ones shown) and a record, at 1440x900 and 390x844 in both themes: axe clean.
@@ -158,7 +220,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expectNoSidewaysAt(page)
         await axe(page, 'merchants ' + vp.width + ' ' + theme)
         await shot(page, 'merchants-' + vp.width + '-' + theme)
-        await page.goto('/merchants/m1')
+        await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
         await expect(page.getByRole('list', { name: 'aliases' })).toContainText('Lidl Vilnius supermarket')
         await expect(page.getByRole('button', { name: 'Change the category and labels of Lidl' })).toBeVisible()
         // The category and labels show as chips on the record, without opening anything.
@@ -236,7 +298,7 @@ test('without organisation:read the list leaves out category and labels and says
   await expect(table.getByTestId('merchant-category')).toHaveCount(0)
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByTestId('merchants-feed').getByTestId('merchant-meta').first()).toHaveText(`1${G}287 transactions`)
-  await page.goto('/merchants/m1')
+  await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
   await expect(page.getByText('Your token or role does not hold connections:read, so the transactions are not listed.')).toBeVisible()
 })
 
@@ -249,7 +311,7 @@ for (const theme of ['light', 'dark'] as const) {
       test('the Delete dialog leads with the refusal; the redacted note is inside the card', async ({ page }) => {
         await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
         await stub(page)
-        await page.goto('/merchants/m1')
+        await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
         await page.getByRole('button', { name: 'Actions for Lidl' }).click()
         await page.getByRole('menuitem', { name: 'Delete' }).click()
         const dialog = page.getByRole('alertdialog')
@@ -271,4 +333,178 @@ for (const theme of ['light', 'dark'] as const) {
       })
     })
   }
+}
+
+// 320 CSS px wide with text at 200% (WCAG 1.4.10 and 1.4.4), both themes: the record's link and the filtered list, no sideways scrolling, axe clean.
+for (const theme of reflowThemes) {
+  test.describe('Open in Transactions 320 px, 200 % text, ' + theme, () => {
+    test('the record link and the filtered Transactions screen reflow', async ({ page }) => {
+      await reflowSetUp(page, theme)
+      await stubLidl(page)
+      await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')
+      const link = page.getByRole('link', { name: 'Open in Transactions' })
+      await link.scrollIntoViewIfNeeded()
+      await expect(link).toBeVisible()
+      await expectNoSideways(page, 'record 320 200% ' + theme)
+      await shotIn(page, 'merchant-view-all-320-200pct-' + theme)
+      await page.goto('/transactions?merchant_id=01HZX3K8M2N4P6Q8R0S2T4V6W8')
+      await expect(page.getByTestId('merchant-filter')).toContainText('Lidl')
+      await expect(page.getByText('LIDL KAUNAS').first()).toBeVisible()
+      await expectNoSideways(page, 'transactions 320 200% ' + theme)
+      await expectChipOutlines(page, 'merchant chip 320 200% ' + theme)
+      await axe(page, 'transactions merchant filter 320 200% ' + theme)
+      await page.getByTestId('merchant-filter').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await shotIn(page, 'transactions-merchant-320-200pct-' + theme)
+    })
+  })
+}
+
+// The merchant filter on the Transactions screen (merchant_id in the address): focus stays in the filter bar when the chip
+// or Clear removes it, a malformed id is dropped from the request and the address, a merchant that is gone reads as not
+// found (with no retry), and the phone Filters sheet lists the filter. MERCHANT_VIEW_ALL_SHOTS_DIR receives the captures.
+const LIDL_ID = '01HZX3K8M2N4P6Q8R0S2T4V6W8'
+const reply = (v: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(v) })
+// The element the keyboard lands on after a filter is removed: the first filter control (the Account select on a laptop, the Filters button on a phone).
+const isFilterStart = (page: Page) => page.evaluate(() => document.activeElement !== null && document.activeElement === document.querySelector('[data-filter-start]'))
+
+test('removing the merchant chip with the keyboard keeps focus in the filter bar (1440 px)', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await stubLidl(page)
+  await page.goto('/transactions?merchant_id=' + LIDL_ID)
+  const remove = page.getByRole('button', { name: 'Remove the merchant filter: Lidl' })
+  await remove.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/transactions$/)
+  await expect(page.getByTestId('merchant-filter')).toHaveCount(0)
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Account')
+  expect(await isFilterStart(page)).toBe(true)
+})
+
+test('removing the merchant chip with the keyboard moves focus to the Filters button (390 px)', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stubLidl(page)
+  await page.goto('/transactions?merchant_id=' + LIDL_ID)
+  const remove = page.getByRole('button', { name: 'Remove the merchant filter: Lidl' })
+  await remove.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/transactions$/)
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+  expect(await isFilterStart(page)).toBe(true)
+  expect(await page.evaluate(() => document.activeElement?.textContent)).toMatch(/^Filters/)
+})
+
+test('desktop Clear with the keyboard keeps focus in the filter bar, and drops the merchant filter with the rest', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await stubLidl(page)
+  await page.goto('/transactions?merchant_id=' + LIDL_ID + '&direction=out')
+  const clear = page.getByRole('button', { name: 'Clear', exact: true })
+  await clear.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/transactions$/)
+  await expect(page.getByTestId('merchant-filter')).toHaveCount(0)
+  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')
+  expect(await isFilterStart(page)).toBe(true)
+})
+
+test('a malformed merchant_id is dropped from the request and the address, with no chip and no error', async ({ page }) => {
+  await stubLidl(page)
+  const sent: string[] = []
+  await page.route(/\/api\/v1\/transactions(\?|$)/, (r) => {
+    sent.push(new URL(r.request().url()).search)
+    return r.fulfill(reply({ items: [], next_cursor: null }))
+  })
+  await page.goto('/transactions?merchant_id=m1')
+  await expect(page).toHaveURL(/\/transactions$/)
+  await expect(page.getByTestId('merchant-filter')).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(sent.length).toBeGreaterThan(0)
+  expect(sent.every((q) => !q.includes('merchant_id'))).toBe(true)
+})
+
+test('a merchant that is gone reads as not found, with no retry, and its empty state clears the filter', async ({ page }) => {
+  await stubLidl(page)
+  await page.route('**/api/v1/merchants/' + LIDL_ID, (r) => r.fulfill(reply({ code: 'not_found', message: 'no such merchant', request_id: 'req_e2e' }, 404)))
+  await page.route(/\/api\/v1\/transactions(\?|$)/, (r) => r.fulfill(reply({ items: [], next_cursor: null })))
+  await page.goto('/transactions?merchant_id=' + LIDL_ID)
+  const chip = page.getByTestId('merchant-filter')
+  await expect(chip).toContainText('not found')
+  await expect(chip.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+  await expect(page.getByText('This merchant no longer exists (it may have been merged or deleted).')).toBeVisible()
+  await page.getByRole('button', { name: 'Show all transactions' }).click()
+  await expect(page).toHaveURL(/\/transactions$/)
+  await expect(chip).toHaveCount(0)
+})
+
+test('the phone Filters sheet lists the merchant filter, so the count matches what the sheet shows (390 px)', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stubLidl(page)
+  await page.goto('/transactions?merchant_id=' + LIDL_ID + '&direction=out')
+  const filters = page.getByRole('button', { name: /^Filters/ })
+  await expect(filters).toContainText('· 2')
+  await filters.click()
+  const sheet = page.getByRole('dialog')
+  await expect(sheet.getByTestId('sheet-merchant')).toContainText('Merchant: Lidl')
+  await sheet.getByRole('button', { name: 'Remove the merchant filter: Lidl' }).click()
+  await expect(page).not.toHaveURL(/merchant_id/)
+  await expect(sheet.getByTestId('sheet-merchant')).toHaveCount(0)
+  await expect(sheet.getByRole('button', { name: 'Show transactions' })).toBeFocused()
+})
+
+// The states for review, at 1440x900 and 390x844 in both themes: the chip with its keyboard focus ring, the not-found state,
+// and (phone) the Filters sheet with the merchant row. MERCHANT_VIEW_ALL_SHOTS_DIR receives the captures.
+for (const theme of ['light', 'dark'] as const) {
+  for (const vp of [{ width: 1440, height: 900, scale: 1 }, { width: 390, height: 844, scale: 2 }]) {
+    test.describe('merchant filter states ' + vp.width + 'x' + vp.height + ', ' + theme, () => {
+      test.use({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale })
+      test('the chip with focus, the not-found state and the phone sheet', async ({ page }) => {
+        await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+        await stubLidl(page)
+        await page.goto('/transactions?merchant_id=' + LIDL_ID + '&direction=out')
+        const remove = page.getByRole('button', { name: 'Remove the merchant filter: Lidl' })
+        await expect(remove).toBeVisible()
+        await remove.focus()
+        await page.keyboard.press('Shift+Tab')
+        await page.keyboard.press('Tab')
+        await expect(remove).toBeFocused()
+        await expectNoSidewaysAt(page)
+        await shotIn(page, 'merchant-filter-focus-' + vp.width + '-' + theme)
+        await page.route('**/api/v1/merchants/' + LIDL_ID, (r) => r.fulfill(reply({ code: 'not_found', message: 'no such merchant', request_id: 'req_e2e' }, 404)))
+        await page.route(/\/api\/v1\/transactions(\?|$)/, (r) => r.fulfill(reply({ items: [], next_cursor: null })))
+        await page.goto('/transactions?merchant_id=' + LIDL_ID + '&direction=out')
+        await expect(page.getByTestId('merchant-filter')).toContainText('not found')
+        await expect(page.getByText('This merchant no longer exists (it may have been merged or deleted).')).toBeVisible()
+        await shotIn(page, 'merchant-filter-not-found-' + vp.width + '-' + theme)
+        if (vp.width === 390) {
+          await page.goto('/transactions?merchant_id=' + LIDL_ID + '&direction=out')
+          await page.route('**/api/v1/merchants/' + LIDL_ID, (r) => r.fulfill(reply(LIDL)))
+          await page.route(/\/api\/v1\/transactions(\?|$)/, (r) => r.fulfill(reply({ items: LIDL_TX.map(fullTx), next_cursor: null })))
+          await page.goto('/transactions?merchant_id=' + LIDL_ID + '&direction=out')
+          await page.getByRole('button', { name: /^Filters/ }).click()
+          await expect(page.getByRole('dialog').getByTestId('sheet-merchant')).toContainText('Merchant: Lidl')
+          await shotIn(page, 'merchant-filter-sheet-' + vp.width + '-' + theme)
+        }
+      })
+    })
+  }
+}
+
+// 320 CSS px with 200% text, both themes: the chip keeps a rounded box (not an oval) and the phone sheet lists the filter.
+for (const theme of reflowThemes) {
+  test.describe('merchant filter 320 px, 200 % text, ' + theme, () => {
+    test('the chip and the sheet reflow', async ({ page }) => {
+      await reflowSetUp(page, theme)
+      await stubLidl(page)
+      await page.goto('/transactions?merchant_id=' + LIDL_ID + '&direction=out')
+      await expect(page.getByTestId('merchant-filter')).toContainText('Lidl')
+      await expectChipOutlines(page, 'merchant chip 320 200% ' + theme)
+      await expectNoSideways(page, 'merchant chip 320 200% ' + theme)
+      await page.getByTestId('merchant-filter').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await shotIn(page, 'merchant-filter-320-200pct-' + theme)
+      await page.getByRole('button', { name: /^Filters/ }).click()
+      await expect(page.getByRole('dialog').getByTestId('sheet-merchant')).toContainText('Merchant: Lidl')
+      await expectNoSideways(page, 'merchant sheet 320 200% ' + theme)
+      await shotIn(page, 'merchant-filter-sheet-320-200pct-' + theme)
+    })
+  })
 }
