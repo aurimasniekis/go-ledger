@@ -15,10 +15,13 @@ export function QueryState<T>({
   query,
   label,
   children,
+  stamp = 'line',
 }: {
   query: Pick<UseQueryResult<T>, 'data' | 'error' | 'isError' | 'isPending' | 'isFetching' | 'dataUpdatedAt' | 'refetch'>
   label: string
   children: (data: T) => ReactNode
+  /** 'none': the caller shows the "Updated …" stamp itself (UpdatedStamp, in a header row or a description line). A failed refresh still shows its StaleNotice here. */
+  stamp?: 'line' | 'none'
 }) {
   if (query.isPending) return <LoadingState label={label} />
   if (query.data === undefined) {
@@ -37,17 +40,39 @@ export function QueryState<T>({
       {query.isError ? (
         <StaleNotice label={label} updatedAt={query.dataUpdatedAt} offline={isNetworkError(query.error)} onRetry={() => void query.refetch()} />
       ) : (
-        <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {query.isFetching ? (
-            <span>Refreshing {label}…</span>
-          ) : (
-            <span>
-              Updated <time dateTime={new Date(query.dataUpdatedAt).toISOString()}>{formatInstantUtc(query.dataUpdatedAt)}</time>
-            </span>
-          )}
-        </p>
+        stamp === 'line' && (
+          <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <UpdatedText query={query} label={label} />
+          </p>
+        )
       )}
       {children(query.data)}
     </div>
+  )
+}
+
+type Stamped = Pick<UseQueryResult<unknown>, 'data' | 'isError' | 'isFetching' | 'dataUpdatedAt'>
+
+function UpdatedText({ query, label, lower = false }: { query: Stamped; label: string; lower?: boolean }) {
+  if (query.isFetching) return <span>Refreshing {label}…</span>
+  return (
+    <span>
+      {lower ? 'updated' : 'Updated'} <time dateTime={new Date(query.dataUpdatedAt).toISOString()}>{formatInstantUtc(query.dataUpdatedAt)}</time>
+    </span>
+  )
+}
+
+/**
+ * The "Updated …" (or "Refreshing …") stamp of a QueryState given stamp="none", for the caller to place: at the end of a
+ * card's header row, or inside a record's description line (inline, lower case after a separator). Nothing while
+ * loading or after a failed refresh: QueryState shows those states itself.
+ */
+export function UpdatedStamp({ query, label, inline = false, className }: { query: Stamped; label: string; inline?: boolean; className?: string }) {
+  if (query.data === undefined || query.isError) return null
+  return (
+    <span role="status" className={inline ? className : ['text-xs text-muted-foreground', className].filter(Boolean).join(' ')}>
+      {inline && <span aria-hidden> · </span>}
+      <UpdatedText query={query} label={label} lower={inline} />
+    </span>
   )
 }

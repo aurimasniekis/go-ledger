@@ -20,6 +20,9 @@ import { DateText } from '@/components/formatted'
 import { TOKEN_GROUPS } from '@/lib/tokens'
 import { AttentionStrip } from '@/components/attention-strip'
 import { Sheet, SheetContent } from '@/components/sheet'
+import { SegmentedControl } from '@/components/segmented-control'
+import { AboutThis } from '@/components/about-this'
+import { ActionsMenu } from '@/components/actions-menu'
 import type { AttentionChip } from '@/features/home/home-model'
 import { FreshnessPillView, type PillReading } from '@/components/shell/freshness-pill'
 import { SearchPlaceholder } from '@/components/shell/top-bar'
@@ -71,6 +74,40 @@ const DEMO_CHIPS: AttentionChip[] = [
   { key: 'u', kind: 'unmatched', tone: 'neutral', to: '/transactions', text: '6 outgoing payments not matched, 30 days' },
   { key: 'g', kind: 'suggestions', tone: 'neutral', to: '/suggestions', text: '1 suggestion to review' },
 ]
+
+function OrganiseSample() {
+  const [kind, setKind] = useState<'category' | 'label' | 'bucket'>('category')
+  return (
+    <div className="space-y-3">
+      <SegmentedControl
+        label="Show"
+        value={kind}
+        onChange={setKind}
+        segments={[
+          { key: 'category', label: 'Categories', count: 12 },
+          { key: 'label', label: 'Labels', count: 4 },
+          { key: 'bucket', label: 'Buckets', count: 2 },
+        ]}
+      />
+      <AboutThis>
+        <p>Archiving keeps a definition and everything assigned to it, and only stops new use. Deleting is for one that nothing uses.</p>
+      </AboutThis>
+      <Card className="flex items-center gap-3 px-4 py-2.5">
+        <span className="min-w-0 flex-1 text-small font-semibold">Groceries</span>
+        <span className="text-small text-muted-foreground">Under Food</span>
+        <ActionsMenu
+          id="design-actions"
+          name="Groceries"
+          actions={[
+            { key: 'rename', label: 'Rename or move' },
+            { key: 'archive', label: 'Archive' },
+            { key: 'delete', label: 'Delete', destructive: true },
+          ]}
+        />
+      </Card>
+    </div>
+  )
+}
 
 function SheetDemo() {
   const [open, setOpen] = useState(false)
@@ -515,6 +552,14 @@ export function DesignPage() {
             <span className="text-small text-muted-foreground">Disabled until the command palette (S12).</span>
           </div>
         </Card>
+      </Entry>
+
+      <Entry
+        id="segmented"
+        title="SegmentedControl, AboutThis and the ⋯ menu"
+        note="A segmented control switches what one card shows (it replaces tabs): pressed-state buttons in a rounded-xl group, counts only when known, scrolling sideways on a phone. AboutThis keeps a page's longer explanation in a closed disclosure under the header. The ⋯ menu holds a row's secondary actions, named Actions for <name>."
+      >
+        <OrganiseSample />
       </Entry>
 
       <Entry id="toast" title="Toast with Undo" note="The outcome of an action, with Undo where it can be reversed. A failed save stays until dismissed, with Retry. Pauses on hover and focus; F8 moves to it.">

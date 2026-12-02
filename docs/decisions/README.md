@@ -105,6 +105,7 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0101: Review on the Bento shell: payment matches, suggestions and alerts](0101-review-matches-suggestions-alerts.md)
 - [ADR-0102: Commitments list and form on the Bento shell](0102-commitments-list-and-form.md)
 - [ADR-0103: Server-computed next due date on the commitments list](0103-commitment-next-due.md)
+- [ADR-0104: Organise on the Bento shell (categories, labels, buckets, merchants, rules)](0104-organise-bento.md)
 - [ADR-0106: Each matching rule's last run outcome](0106-matching-rule-last-run.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.
