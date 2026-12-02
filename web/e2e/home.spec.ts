@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
 import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
 // Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
@@ -524,6 +524,7 @@ test('Bento type scale: text on every page doubles at 200%, and nothing scrolls 
       await check(() => expectChipOutlines(page, name + ' at ' + width + ' px'))
       await check(() => expectOutlookTable(page, name + ' at ' + width + ' px'))
       await check(() => expectMoneyOrder(page, name + ' at ' + width + ' px'))
+      await check(() => expectRowsInside(page, name + ' at ' + width + ' px'))
       if (name === 'home') await check(() => expectMoreSheetClear(page, 'More sheet at ' + width + ' px'))
     }
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -543,6 +544,52 @@ test('Bento type scale: text on every page doubles at 200%, and nothing scrolls 
   expect(failures).toEqual([])
 })
 
+test('Home overdue rows: a partly paid overdue commitment and an overdue one stay inside their rows at 320 and 390 px, 200% text', async ({ page }) => {
+  // Current-month commitments due on the 1st (already past on any day from the 2nd): one partly paid, so its chip reads
+  // "Partly paid, overdue". The demo seed has no such row; this test adds them after the seed, so the rows of the
+  // type-scale guard include them. On the 1st itself the due date is today, not overdue, so the test is skipped then.
+  test.setTimeout(120_000)
+  test.skip(new Date().getUTCDate() === 1, 'a commitment due on the 1st is due today, not overdue, on the 1st')
+  await signIn(page)
+  const session = await (await page.request.get('/api/v1/auth/session')).json()
+  const headers = { 'X-CSRF-Token': session.csrf_token }
+  const make = async (data: object) => {
+    const res = await page.request.post('/api/v1/commitments', { headers, data })
+    expect(res.status(), await res.text()).toBe(201)
+    return (await res.json()) as { id: string }
+  }
+  const sched = { version: 1, frequency: 'monthly', interval: 1, day: 1 }
+  const cur = d.currentMonth
+  const car = await make({ name: 'Car loan', kind: 'service', amount: { amount: '2318.45', currency: 'EUR' }, schedule: sched, start_date: cur + '-01', end_date: cur + '-28' })
+  const electricity = await make({ name: 'Electricity and heating', kind: 'service', amount: { amount: '96.00', currency: 'EUR' }, schedule: sched, start_date: cur + '-01', end_date: cur + '-28' })
+  // Entered last month, so the current month's occurrence is not "Not recorded" (as the seed's overdue rows are).
+  backdate([car.id, electricity.id], d.day(1) + 'T08:00:00.000000000Z')
+  const occ = await (await page.request.get('/api/v1/occurrences?month=' + cur + '&limit=200')).json()
+  const carOcc = occ.items.find((o: { commitment_id: string }) => o.commitment_id === car.id)
+  const paid = await page.request.post('/api/v1/occurrences/' + carOcc.id + '/manual-payments', {
+    headers,
+    data: { amount: { amount: '1200.00', currency: 'EUR' }, paid_on: new Date().toISOString().slice(0, 10) },
+  })
+  expect(paid.status()).toBe(201)
+  await page.goto('/')
+  const list = page.getByTestId('overdue-list')
+  await expect(list.getByRole('listitem').filter({ hasText: 'Car loan' })).toBeVisible()
+  await expect(list.getByRole('listitem').filter({ hasText: 'Electricity and heating' })).toBeVisible()
+  await expect(list.getByText('Partly paid, overdue')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await text200(page)
+    await page.waitForTimeout(300)
+    await expectNoSideways(page, 'Home overdue rows at ' + width + ' px')
+    await expectRowsInside(page, 'Home overdue rows at ' + width + ' px')
+    await expectChipOutlines(page, 'Home overdue rows at ' + width + ' px')
+    await expectMoneyOrder(page, 'Home overdue rows at ' + width + ' px')
+    await page.reload()
+    await page.waitForLoadState('networkidle')
+  }
+})
+
 test('Bento type scale: captures of every page', async ({ page }) => {
   const dir = process.env.TYPE_SHOTS_DIR
   test.skip(!dir, 'TYPE_SHOTS_DIR is not set')
@@ -557,6 +604,9 @@ test('Bento type scale: captures of every page', async ({ page }) => {
         await text200(page)
         await page.screenshot({ path: dir + '/' + name + '-' + width + '-200-' + theme + '.png', fullPage: true })
       }
+      await page.setViewportSize({ width: 390, height: 844 })
+      await settled(page, path)
+      await page.screenshot({ path: dir + '/' + name + '-390-100-' + theme + '.png', fullPage: true })
       await page.setViewportSize({ width: 1440, height: 900 })
       await settled(page, path)
       await page.screenshot({ path: dir + '/' + name + '-1440-100-' + theme + '.png', fullPage: true })
@@ -564,4 +614,33 @@ test('Bento type scale: captures of every page', async ({ page }) => {
       await page.screenshot({ path: dir + '/' + name + '-1440-200-' + theme + '.png', fullPage: true })
     }
   }
+})
+
+test('Home at 1440 with 200% text: Savings and December figures are no smaller than the Accounts rows', async ({ page }) => {
+  // Decision C-UI-TS-3: the stat cap comes from the hero and the primary tile figures, so a secondary-currency well
+  // (Balance's further currency) does not pull Savings and the December figures below the Accounts rows.
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await signIn(page)
+  await text200(page)
+  const stats = await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))))
+    return [...document.querySelectorAll('main [data-money="stat"]')]
+      .filter((e) => e.getClientRects().length > 0)
+      .map((e) => ({ px: parseFloat(getComputedStyle(e).fontSize), text: (e.querySelector('[data-amount="visual"]')?.textContent ?? '').trim() }))
+  })
+  expect(stats.length, 'Savings and December stat figures on Home').toBeGreaterThan(0)
+  await page.goto('/accounts')
+  await page.waitForLoadState('networkidle')
+  await text200(page)
+  const rows = await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))))
+    return [...document.querySelectorAll('main [data-amount="visual"]')]
+      .filter((e) => e.getClientRects().length > 0 && !e.closest('[data-money]'))
+      .map((e) => ({ px: parseFloat(getComputedStyle(e.parentElement!).fontSize), text: (e.textContent ?? '').trim() }))
+  })
+  expect(rows.length, 'Accounts rows at 200% text').toBeGreaterThan(0)
+  const rowPx = Math.min(...rows.map((r) => r.px))
+  const small = stats.filter((s) => s.px < rowPx - 0.01).map((s) => s.text + ' at ' + s.px + 'px')
+  expect(small, 'Home stat figures smaller than the Accounts rows at ' + rowPx + 'px').toEqual([])
 })

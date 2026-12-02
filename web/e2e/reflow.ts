@@ -135,22 +135,24 @@ export async function expectAmountsInside(page: Page, label: string) {
   expect(outside, label + ': amounts that run out of their card').toEqual([])
 }
 
-// Decision C-UI-TS-2: no tile or stat figure is larger than the page's hero figure, and no stat figure is larger than a
-// tile figure (a stat keeps at least its 100 % size, 20 px). Sizes are the computed font sizes of the visible figures
-// (data-money), read after MoneyScope has measured the page (two frames).
+// Decisions C-UI-TS-2 and C-UI-TS-3: no tile or stat figure is larger than the page's hero figure, and no stat figure
+// is larger than a primary tile figure or the hero (a stat keeps at least its 100 % size, 20 px). A figure of a
+// secondary-currency well inside a tile (data-money-secondary) is held to the hero only: it does not lower the stat cap.
+// Sizes are the computed font sizes of the visible figures (data-money), read after MoneyScope has measured the page
+// (two frames).
 export async function expectMoneyOrder(page: Page, label: string) {
   const wrong = await page.evaluate(async () => {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))))
     const sizes = (kind: string) =>
       [...document.querySelectorAll('main [data-money="' + kind + '"]')]
         .filter((e) => e.getClientRects().length > 0)
-        .map((e) => ({ text: (e.querySelector('[data-amount="visual"]')?.textContent ?? '').trim(), px: parseFloat(getComputedStyle(e).fontSize) }))
+        .map((e) => ({ text: (e.querySelector('[data-amount="visual"]')?.textContent ?? '').trim(), px: parseFloat(getComputedStyle(e).fontSize), secondary: e.hasAttribute('data-money-secondary') }))
     const hero = Math.min(...sizes('hero').map((s) => s.px))
     const tiles = sizes('tile')
-    const tile = Math.min(hero, ...tiles.map((s) => s.px))
+    const tile = Math.min(hero, ...tiles.filter((s) => !s.secondary).map((s) => s.px))
     const out: string[] = []
     for (const t of tiles) if (t.px > hero + 0.01) out.push('tile ' + t.text + ' at ' + t.px + 'px, the hero at ' + hero + 'px')
-    for (const s of sizes('stat')) if (s.px > Math.max(20, tile) + 0.01) out.push('stat ' + s.text + ' at ' + s.px + 'px, the smallest tile or hero at ' + tile + 'px')
+    for (const s of sizes('stat')) if (s.px > Math.max(20, tile) + 0.01) out.push('stat ' + s.text + ' at ' + s.px + 'px, the smallest primary tile or hero at ' + tile + 'px')
     return out
   })
   expect(wrong, label + ': money figures larger than the hero or tile figures above them').toEqual([])
@@ -381,6 +383,25 @@ export async function expectControlsInside(page: Page, label: string) {
   expect(outside, label + ': controls that run out of their card').toEqual([])
 }
 
+// Every row of the Home lists (Overdue, Next due) keeps its text and figures inside the row's tinted box at any text
+// size: a figure or a chip that runs past the row's edge is cut or spills onto the card (320 px at 200 % text: 3 px).
+export async function expectRowsInside(page: Page, label: string) {
+  const outside = await page.evaluate(() =>
+    [...document.querySelectorAll('main [data-testid="overdue-list"] > li, main [data-testid="next-due-list"] > li')].flatMap((li) => {
+      if (li.getClientRects().length === 0) return []
+      const r = li.getBoundingClientRect()
+      return [...li.querySelectorAll('*')]
+        .filter((k) => k.getClientRects().length > 0 && k.getBoundingClientRect().width > 0)
+        .filter((k) => {
+          const b = k.getBoundingClientRect()
+          return b.right > r.right + 0.5 || b.left < r.left - 0.5
+        })
+        .slice(0, 3)
+        .map((k) => (li.getAttribute('data-testid') ?? 'row') + ': ' + (k.textContent ?? '').trim().slice(0, 30) + ' at ' + Math.round(k.getBoundingClientRect().left) + '-' + Math.round(k.getBoundingClientRect().right) + ' px, its row ' + Math.round(r.left) + '-' + Math.round(r.right) + ' px')
+    }),
+  )
+  expect(outside, label + ': Home list rows that run past their tinted box').toEqual([])
+}
 
 // A chip's outline (a border, or the edge of its tint) never runs through its words, and the words keep the chip's inline
 // padding on both sides, at any text size. Checks every chip in main ([data-chip]) and every other pill-shaped box (a

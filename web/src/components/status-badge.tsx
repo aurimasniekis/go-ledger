@@ -102,7 +102,8 @@ export type Status = CommitmentStatus | DataState
 
 /**
  * The pill label for a payment. A partly paid occurrence whose remainder is overdue says so in its pill ("Partly paid,
- * overdue"); its colour and icon stay the partly paid ones. Undefined means the default label.
+ * overdue"); its colour and icon stay the partly paid ones here. Home's Overdue list shows it in the overdue tone
+ * instead (CommitmentsCard). Undefined means the default label.
  */
 export function paymentLabel(payment: { status: string; timing: string | null }): string | undefined {
   return payment.status === 'partially_paid' && payment.timing === 'overdue' ? 'Partly paid, overdue' : undefined

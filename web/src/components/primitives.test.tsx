@@ -173,6 +173,34 @@ describe('Money', () => {
       rects.mockRestore()
     }
   })
+  it('does not let a secondary-currency well lower the stat cap: only the hero and the primary tiles count (C-UI-TS-3)', () => {
+    // A well's tile figure is smaller than the primary tile (27.15 px against 32 px); the stat must follow the primary one.
+    const sizeOf = (el: Element) => (el.hasAttribute('data-money-secondary') ? '27.15px' : ({ hero: '37.1px', tile: '32px' } as Record<string, string>)[el.getAttribute('data-money') ?? ''])
+    const real = window.getComputedStyle
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, p?: string | null) => {
+      const s = real(el, p)
+      const px = sizeOf(el)
+      return px ? ({ ...s, fontSize: px } as CSSStyleDeclaration) : s
+    })
+    const rects = vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(() => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList)
+    try {
+      const { container } = render(
+        <MoneyScope>
+          <Money amount="1562.40" currency="EUR" size="hero" />
+          <Money amount="3512.00" currency="EUR" size="tile" />
+          <Money amount="1284.90" currency="GBP" size="tile" secondary />
+          <Money amount="9590.55" currency="EUR" size="stat" />
+        </MoneyScope>,
+      )
+      const well = container.querySelector<HTMLElement>('[data-money-secondary]')!
+      const stat = container.querySelector<HTMLElement>('[data-money="stat"]')!
+      expect(well).toHaveAttribute('data-money', 'tile')
+      expect(stat.style.fontSize).toBe('max(20px, min(var(--text-stat), 32px))')
+    } finally {
+      spy.mockRestore()
+      rects.mockRestore()
+    }
+  })
   it('leaves tiles and stats uncapped outside a MoneyScope, and keeps the stat figure on the stat line height', () => {
     const { container } = render(<Money amount="9590.55" currency="EUR" size="stat" />)
     const stat = container.querySelector<HTMLElement>('[data-money="stat"]')!
