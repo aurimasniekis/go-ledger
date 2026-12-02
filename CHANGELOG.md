@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **Next due on the commitments list** ([ADR-0103](docs/decisions/0103-commitment-next-due.md)): each item of `GET /commitments` carries `next_due`, the earliest occurrence due today or later that is still owed (date, amount with currency, status, and the occurrence ID once it is stored), computed by the server from the stored occurrences and the schedule without storing anything. The Commitments screen shows it, so a yearly or every-few-months commitment shows its real next date instead of "Not before". The Go client's `ListCommitments` returns it; the MCP `list_commitments` tool describes it.
+
 ### Fixed
 
 - **Cancelled requests:** a request whose client went away while its database transaction was open was logged and counted as `internal_error` ("store: commit: sql: transaction has already been committed or rolled back"). The transaction was already rolled back in full; the store now says it was cancelled, and the server records such a request as 499 at info level instead of a 500 (ADR-0006 amendment).

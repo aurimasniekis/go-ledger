@@ -40,6 +40,23 @@ export interface Commitment {
   updated_at: string
 }
 
+/**
+ * A commitment's next due occurrence, computed by the server for GET /commitments (OpenAPI CommitmentNextDue,
+ * C-UI-S8-1): the earliest occurrence due on or after the reporting today that is still owed. Never an overdue one.
+ */
+export interface NextDue {
+  due_date: string
+  amount: MoneyValue
+  /** null while the occurrence is not stored yet (the server planned it from the schedule). */
+  occurrence_id: string | null
+  status: 'upcoming' | 'due' | 'partially_paid'
+}
+
+/** A commitment as GET /commitments lists it: next_due is null when nothing more is owed. */
+export interface ListedCommitment extends Commitment {
+  next_due: NextDue | null
+}
+
 export const KINDS: { value: CommitmentKind; label: string }[] = [
   { value: 'service', label: 'Service' },
   { value: 'server', label: 'Server or VPS' },

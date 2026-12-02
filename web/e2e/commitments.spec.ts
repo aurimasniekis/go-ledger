@@ -185,7 +185,7 @@ test('the phone feed keeps each name visible and its text clear of the amount an
   const monthly = (day: number, interval = 1) => ({ version: 1, frequency: 'monthly', interval, day })
   const seed = [
     { name: 'Car insurance', kind: 'service', amount: { amount: '186.40', currency: 'EUR' }, schedule: monthly(15, 3), start_date: monthOf(-2) + '-15', end_date: null },
-    // Yearly in a month outside the window: "Not before <end of next month>" (the longest next-due line).
+    // Yearly, months ahead: the server's next_due gives its real date (C-UI-S8-1).
     { name: 'Domain renewal', kind: 'domain', amount: { amount: '15.00', currency: 'EUR' }, schedule: { version: 1, frequency: 'annual', month: ((m + 5) % 12) + 1, day: 5 }, start_date: '2025-01-01', end_date: null },
     { name: 'Student loan', kind: 'debt_repayment', amount: { amount: '120.00', currency: 'EUR' }, schedule: monthly(28), start_date: monthOf(1) + '-01', end_date: null },
     { name: 'Professional liability insurance for the consulting business', kind: 'service', amount: { amount: '1250.00', currency: 'EUR' }, schedule: monthly(9), start_date: monthOf(-1) + '-01', end_date: null },
@@ -205,8 +205,9 @@ test('the phone feed keeps each name visible and its text clear of the amount an
       await page.goto('/commitments?show=all')
       const feed = page.getByTestId('commitments-feed')
       await expect(feed.getByRole('link', { name: 'Domain renewal' })).toBeVisible()
-      // The occurrence reads are in (no "…" left), so the lines have their final text.
-      await expect(feed.getByText('Not before', { exact: false }).first()).toBeVisible()
+      // The month's statuses are in (no "…" left), so the lines have their final text; the yearly row shows the server's
+      // next_due date, however far ahead it is.
+      await expect(feed.locator('li[data-commitment]').filter({ hasText: 'Domain renewal' })).toContainText(/Next \d{4}-\d{2}-05/)
       await expect(feed.getByText('…')).toHaveCount(0)
       if (text === '200%') await page.addStyleTag({ content: 'html { font-size: 200% !important }' })
       const rows = await feed.locator('li[data-commitment]').evaluateAll((lis) =>
