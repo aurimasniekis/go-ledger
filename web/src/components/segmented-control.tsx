@@ -19,6 +19,7 @@ export function SegmentedControl<K extends string>({
   value,
   onChange,
   busy = false,
+  disabled = false,
   className,
 }: {
   /** The group's accessible name ("Show"). */
@@ -28,6 +29,8 @@ export function SegmentedControl<K extends string>({
   onChange: (k: K) => void
   /** The counts are loading: a placeholder instead of a number. */
   busy?: boolean
+  /** A change in flight belongs to the shown segment: the other segments wait until it is answered. */
+  disabled?: boolean
   className?: string
 }) {
   return (
@@ -40,10 +43,11 @@ export function SegmentedControl<K extends string>({
               key={s.key}
               type="button"
               aria-pressed={on}
+              disabled={disabled && !on}
               data-segment={s.key}
               onClick={() => onChange(s.key)}
               className={cn(
-                'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-small font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-7',
+                'inline-flex h-9 shrink-0 items-center disabled:cursor-not-allowed disabled:opacity-60 gap-1.5 rounded-lg px-3 text-small font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-7',
                 on ? 'bg-surface text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
               )}
             >

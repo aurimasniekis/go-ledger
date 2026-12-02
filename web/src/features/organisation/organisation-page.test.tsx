@@ -77,9 +77,11 @@ describe('organisation page', () => {
     expect(await within(show).findByRole('button', { name: 'Categories 3' })).toHaveAttribute('aria-pressed', 'true')
     await user.click(within(show).getByRole('button', { name: 'Labels 1' }))
     expect(within(await screen.findByRole('table', { name: /^Labels/ })).getByText('Tax')).toBeInTheDocument()
-    expect(within(show).getByRole('button', { name: 'Labels 1' })).toHaveAttribute('aria-pressed', 'true')
+    // The control lives in the card's header, so it is a new one for the new card.
+    const show2 = () => screen.getByRole('group', { name: 'Show' })
+    expect(within(show2()).getByRole('button', { name: 'Labels 1' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Add label' })).toBeInTheDocument()
-    await user.click(within(show).getByRole('button', { name: 'Buckets 1' }))
+    await user.click(within(show2()).getByRole('button', { name: 'Buckets 1' }))
     expect(within(await screen.findByRole('table', { name: /^Buckets/ })).getByText('Household')).toBeInTheDocument()
   })
 
@@ -100,6 +102,47 @@ describe('organisation page', () => {
     // Categories have no read-only action, so no ⋯ at all.
     expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull()
     expect(screen.getByText(/does not hold organisation:write/)).toBeInTheDocument()
+  })
+
+  it('keeps the other kinds waiting while an archive is with the server, so its notice and Undo are not lost (N1)', async () => {
+    const user = userEvent.setup()
+    let release!: () => void
+    const held = new Promise<void>((r) => (release = r))
+    installApi(
+      routes({
+        ['POST /api/v1/labels/' + TAX.id + '/archive']: async () => {
+          await held
+          return ok({ ...TAX, archived: true, version: 2 })
+        },
+      }),
+    )
+    renderApp('/organisation?kind=label')
+    await choose(user, 'Tax', 'Archive')
+    const show = () => screen.getByRole('group', { name: 'Show' })
+    await waitFor(() => expect(within(show()).getByRole('button', { name: /^Categories/ })).toBeDisabled())
+    expect(within(show()).getByRole('button', { name: /^Buckets/ })).toBeDisabled()
+    expect(within(show()).getByRole('button', { name: /^Labels/ })).toBeEnabled()
+    release()
+    expect(await screen.findByText(/Tax is archived/)).toBeInTheDocument()
+    expect(within(show()).getByRole('button', { name: /^Categories/ })).toBeEnabled()
+  })
+
+  it('puts the kind control in the card, and shows only the state that is not the default', async () => {
+    installApi(routes({ 'GET /api/v1/labels': page([TAX, { ...def('label', 'L01', 'Old'), archived: true }]) }))
+    renderApp('/organisation?kind=label')
+    const card = await screen.findByRole('region', { name: 'Labels' })
+    expect(within(card).getByRole('group', { name: 'Show' })).toBeInTheDocument()
+    const table = await within(card).findByRole('table', { name: /^Labels/ })
+    // Active is read out but not shown; Archived is a chip.
+    expect(within(table).getByText('Active')).toHaveClass('sr-only')
+    expect(within(table).getByText('Archived')).not.toHaveClass('sr-only')
+  })
+
+  it('reads nothing and says why without organisation:read (N3)', async () => {
+    const calls = installApi(routes({}, ['commitments:read']))
+    renderApp('/organisation')
+    expect(await screen.findByText(/does not hold organisation:read/)).toBeInTheDocument()
+    expect(calls.some((c) => /^\/api\/v1\/(categories|labels|buckets)/.test(c.path))).toBe(false)
   })
 
   it('says so, and shows nothing, when Ledger cannot be reached', async () => {

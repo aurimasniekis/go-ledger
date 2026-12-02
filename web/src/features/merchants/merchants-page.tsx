@@ -15,7 +15,7 @@ import { Chip } from '@/components/chips'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { PageHeader } from '@/components/page-header'
-import { QueryState } from '@/components/query-state'
+import { QueryState, UpdatedStamp } from '@/components/query-state'
 import { EmptyState } from '@/components/state-panels'
 import { useLoadAll } from '@/features/organisation/api'
 import { createMerchant, merchantsKey, useMerchants } from './api'
@@ -102,8 +102,8 @@ export function MerchantsPage() {
         )}
         <Card>
           <section aria-labelledby="merchants-list-title">
-            <div className="flex flex-wrap items-end gap-x-4 gap-y-3 px-4 pt-4 sm:px-5 sm:pt-5">
-              <h2 id="merchants-list-title" className="basis-full text-heading font-semibold">
+            <div className="flex flex-wrap items-end gap-x-4 gap-y-2 px-4 pt-4 sm:px-5 sm:pt-5">
+              <h2 id="merchants-list-title" className="mb-1 basis-full text-heading font-semibold">
                 Merchant records
               </h2>
               <Field label="Find a merchant by name or alias" name="merchant-find" className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
@@ -113,9 +113,10 @@ export function MerchantsPage() {
                 <input type="checkbox" className="size-4" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
                 Show archived and merged merchants
               </label>
+              <UpdatedStamp query={list} label="merchants" className="ml-auto flex min-h-11 items-center max-md:hidden lg:min-h-9" />
             </div>
             <div className="px-4 pt-3 pb-1 sm:px-5">
-              <QueryState query={list} label="merchants">
+              <QueryState query={list} label="merchants" stamp="none">
                 {() =>
                   items.length === 0 ? (
                     <div className="pb-4">
@@ -142,6 +143,7 @@ export function MerchantsPage() {
                   )
                 }
               </QueryState>
+              <UpdatedStamp query={list} label="merchants" className="block pt-2 pb-3 md:hidden" />
             </div>
           </section>
         </Card>
@@ -169,7 +171,7 @@ function NameLink({ m, className }: { m: MerchantRecord; className?: string }) {
     <Link
       to="/merchants/$id"
       params={{ id: m.id }}
-      className={cn('rounded-sm font-semibold [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', className)}
+      className={cn('rounded-sm font-semibold text-link underline decoration-link/40 underline-offset-4 [overflow-wrap:anywhere] hover:decoration-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', className)}
     >
       {m.display_name}
     </Link>

@@ -16,6 +16,7 @@ export function ConfirmDialog({
   confirmLabel,
   onConfirm,
   onCloseAutoFocus,
+  destructive = false,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -25,6 +26,8 @@ export function ConfirmDialog({
   onConfirm: () => Promise<unknown>
   /** Runs as the dialog closes; preventDefault when the opener is gone and the action put focus somewhere better. */
   onCloseAutoFocus?: (e: Event) => void
+  /** A Delete: the confirm button takes the destructive style (error ink on an outline), as the ⋯ menu's Delete does. */
+  destructive?: boolean
 }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
@@ -44,6 +47,7 @@ export function ConfirmDialog({
             </Button>
           </AlertDialogCancel>
           <Button
+            variant={destructive ? 'destructive' : 'default'}
             disabled={pending}
             onClick={async () => {
               setPending(true)

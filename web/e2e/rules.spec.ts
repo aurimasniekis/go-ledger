@@ -9,6 +9,9 @@ import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 // S9 (spec v2 6.9, v1 4.14, ADR-0104): the card with its table and phone feed, the two-column form, the collapsible sample
 // pair, axe in both themes; ORGANISE_SHOTS_DIR receives the S9 captures.
 const now = '2026-11-21T10:00:00Z'
+// An administrator holds every Organise grant, so the area's pages row shows as it does for a real administrator.
+const FULL_GRANTS = ['commitments:read', 'organisation:read', 'organisation:write', 'merchants:read', 'merchants:write', 'rules:read', 'rules:write']
+
 type Rule = { id: string; name: string; expression: string; purpose: 'matching'; confirming: boolean; priority: number; enabled: boolean; archived: boolean; archived_at: string | null; version: number; created_at: string; updated_at: string }
 const mk = (over: Partial<Rule>): Rule => ({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR01', name: 'Streaming', expression: "lowercase(tx.description) contains 'netflix'", purpose: 'matching', confirming: false, priority: 100, enabled: true, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now, ...over })
 
@@ -19,7 +22,7 @@ async function stub(page: Page) {
   await page.route('**/api/v1/auth/session', (r) =>
     r.fulfill(body({ user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
-  await page.route('**/api/v1/me', (r) => r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'rules:read', 'rules:write'] })))
+  await page.route('**/api/v1/me', (r) => r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: FULL_GRANTS })))
   await page.route('**/api/v1/payment-matching/runs/latest', (r) =>
     r.fulfill(body({ ran: true, at: now, run: { candidates: 4, confirmed: 1, suggested: 2, dropped: 0, skipped: 0, rules_incomplete: false, rules_incomplete_reasons: [] } })))
   await page.route('**/api/v1/occurrences/summary*', (r) =>
@@ -71,6 +74,8 @@ const shot = async (page: Page, name: string) => {
 test('create with a compile error at its line and column, a confirmed sensitive change, a dry run, and archive', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await stub(page)
+  await page.route('**/api/v1/me', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'rules:read', 'rules:write'] }) }))
   await page.goto('/month')
   // Matching rules is the only Organise page these grants allow, so Organise in the rail leads straight to it.
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Organise' }).click()
@@ -185,8 +190,12 @@ for (const theme of ['light', 'dark'] as const) {
       test('list, new and edit: axe clean, nothing sideways', async ({ page }) => {
         await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
         await stub(page)
+        // The last run stopped at its time limit: the page shows its integrity notice (stale tone, with an icon).
+        await page.route('**/api/v1/payment-matching/runs/latest', (r) =>
+          r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ran: true, at: now, run: { candidates: 4, confirmed: 1, suggested: 2, dropped: 0, skipped: 0, rules_incomplete: true, rules_incomplete_reasons: ['time_limit'] } }) }))
         await page.goto('/admin/rules')
         await expect(page.getByText('A rule only suggests; it never relaxes a safeguard.').first()).toBeVisible()
+        await expect(page.getByTestId('rules-incomplete')).toHaveAttribute('data-tone', 'stale')
         await expect(page.getByTestId('rules-table').or(page.getByTestId('rules-feed'))).toContainText('Energy')
         await axe(page, 'rules ' + vp.width + ' ' + theme)
         await s9shot(page, 'rules-' + vp.width + '-' + theme)

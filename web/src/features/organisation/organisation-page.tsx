@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useRef, useState, type RefObject } from 'react'
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CornerDownRight, FolderTree, Plus, Tag, Tags } from 'lucide-react'
@@ -17,7 +17,7 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { Mono } from '@/components/mono'
 import { PageHeader } from '@/components/page-header'
-import { QueryState } from '@/components/query-state'
+import { QueryState, UpdatedStamp } from '@/components/query-state'
 import { SegmentedControl } from '@/components/segmented-control'
 import { Sheet, SheetContent } from '@/components/sheet'
 import { EmptyState } from '@/components/state-panels'
@@ -52,22 +52,35 @@ const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreg
 
 /**
  * /organisation (spec v2 6.9, v1 4.12, ADR-0104): the categories (two levels), labels and buckets a person organises
- * with. One card at a time, chosen with the segmented control (Categories · Labels · Buckets, each with the number of
- * active ones); the choice is in the address (?kind=label or ?kind=bucket; categories have no parameter). The card is a
- * table from lg and a feed below it; every row's actions are in its ⋯ menu.
+ * with. One card at a time, chosen with the segmented control in the card's header (Categories · Labels · Buckets, each
+ * with the number of active ones), so it never stacks with the area's pages row; the choice is in the address
+ * (?kind=label or ?kind=bucket; categories have no parameter). The card is a table from lg and a feed below it; every
+ * row's actions are in its ⋯ menu. Without organisation:read the page says so and reads nothing.
  */
 export function OrganisationPage({ kind = 'category' }: { kind?: Kind }) {
   const me = useMe()
   const navigate = useNavigate()
+  const canRead = holds(me.data?.grants, 'organisation:read')
   const canWrite = holds(me.data?.grants, 'organisation:write')
   // The counts are the active definitions of each kind, every page loaded (definitions are few); none while loading.
-  const cats = useAllDefinitions('category', 'false')
-  const labels = useAllDefinitions('label', 'false')
-  const buckets = useAllDefinitions('bucket', 'false')
+  const cats = useAllDefinitions('category', 'false', canRead)
+  const labels = useAllDefinitions('label', 'false', canRead)
+  const buckets = useAllDefinitions('bucket', 'false', canRead)
   const all = { category: cats, label: labels, bucket: buckets }
   // The card's own "Add" (it owns the dialog and the notice); set by the card while it is mounted.
   const add = useRef<((trigger: HTMLElement) => void) | null>(null)
   const setKind = (k: Kind) => void navigate({ to: '/organisation', search: k === 'category' ? {} : { kind: k }, replace: true })
+  if (me.data && !canRead) {
+    return (
+      <section aria-labelledby="organisation-title">
+        <PageHeader titleId="organisation-title" title="Categories, labels and buckets" />
+        <p role="status" className="text-small text-muted-foreground">
+          You are not permitted to see these: your token or role does not hold organisation:read.
+        </p>
+      </section>
+    )
+  }
+  // While /me loads nothing is read (the grant is not known yet): the card's own loading state shows.
   return (
     <section aria-labelledby="organisation-title">
       <PageHeader
@@ -95,28 +108,53 @@ export function OrganisationPage({ kind = 'category' }: { kind?: Kind }) {
           </p>
         </AboutThis>
         {!canWrite && me.data && <p className="text-small text-muted-foreground">You can read these but not change them: your token or role does not hold organisation:write.</p>}
-        <SegmentedControl
-          label="Show"
-          value={kind}
-          onChange={setKind}
-          busy={KINDS.some((k) => !all[k].complete && !all[k].query.isError)}
-          segments={KINDS.map((k) => ({ key: k, label: TITLE[k], count: all[k].complete ? all[k].items.length : undefined }))}
+        <DefinitionSection
+          key={kind}
+          kind={kind}
+          canRead={canRead}
+          canWrite={canWrite}
+          addRef={add}
+          switcher={(saving) => (
+            <SegmentedControl
+              label="Show"
+              value={kind}
+              onChange={setKind}
+              disabled={saving}
+              busy={KINDS.some((k) => !all[k].complete && !all[k].query.isError)}
+              segments={KINDS.map((k) => ({ key: k, label: TITLE[k], count: all[k].complete ? all[k].items.length : undefined }))}
+            />
+          )}
         />
-        <DefinitionSection key={kind} kind={kind} canWrite={canWrite} addRef={add} />
       </div>
     </section>
   )
 }
 
-/** One kind's card: find and archived filters, the notice with Undo, then the table (lg) or feed. */
-function DefinitionSection({ kind, canWrite, addRef }: { kind: Kind; canWrite: boolean; addRef: RefObject<((trigger: HTMLElement) => void) | null> }) {
+/**
+ * One kind's card: the kind control (switcher), find and archived filters, the notice with Undo, then the table (lg) or
+ * feed. The card is keyed by kind, so while an archive change is with the server the other kinds wait (switcher(true)):
+ * switching would unmount the card and drop the notice with its Undo.
+ */
+function DefinitionSection({
+  kind,
+  canRead,
+  canWrite,
+  addRef,
+  switcher,
+}: {
+  kind: Kind
+  canRead: boolean
+  canWrite: boolean
+  addRef: RefObject<((trigger: HTMLElement) => void) | null>
+  switcher: (saving: boolean) => ReactNode
+}) {
   const qc = useQueryClient()
   const desktop = useMediaQuery(DESKTOP)
   const names = KIND_NAME[kind]
   const [showArchived, setShowArchived] = useState(false)
   const [prefix, setPrefix] = useState('')
   const deferred = useDeferredValue(prefix.trim())
-  const list = useDefinitions(kind, { archived: showArchived ? undefined : 'false', prefix: deferred || undefined })
+  const list = useDefinitions(kind, { archived: showArchived ? undefined : 'false', prefix: deferred || undefined }, canRead)
   useLoadAll(list)
   const [editing, setEditing] = useState<{ d: Definition | 'new'; trigger: HTMLElement | null } | null>(null)
   const [deleting, setDeleting] = useState<{ d: Definition; trigger: HTMLElement | null } | null>(null)
@@ -125,6 +163,7 @@ function DefinitionSection({ kind, canWrite, addRef }: { kind: Kind; canWrite: b
   const [rowError, setRowError] = useState<string>()
   const noticeBox = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const header = useRef<HTMLDivElement>(null)
   // Set by a change that produced a notice: the closing dialog then leaves focus to the notice instead of the ⋯ button.
   const producedNotice = useRef(false)
   // The ⋯ button (or Add button) that opened the dialog or sheet: focus goes back to it on close, the menu item being gone.
@@ -144,7 +183,7 @@ function DefinitionSection({ kind, canWrite, addRef }: { kind: Kind; canWrite: b
     }
   }, [addRef])
   // Children for the parent hint come from the whole list, not the filtered one: archived children and a name filter must not hide them.
-  const everyCategory = useAllDefinitions('category', undefined, kind === 'category')
+  const everyCategory = useAllDefinitions('category', undefined, canRead && kind === 'category')
   const refresh = () => qc.invalidateQueries({ queryKey: orgKey })
   const toNotice = () => {
     const produced = producedNotice.current
@@ -204,17 +243,23 @@ function DefinitionSection({ kind, canWrite, addRef }: { kind: Kind; canWrite: b
   return (
     <Card>
       <section aria-labelledby={`org-${kind}`}>
-        <div className="flex flex-wrap items-end gap-x-4 gap-y-3 px-4 pt-4 sm:px-5 sm:pt-5">
-          <h2 id={`org-${kind}`} ref={heading} tabIndex={-1} className="flex min-w-0 basis-full items-center gap-2 text-heading font-semibold outline-none">
+        <div ref={header} className="space-y-3 px-4 pt-4 sm:px-5 sm:pt-5">
+          {/* The pressed segment names the card; the heading names it for screen readers. */}
+          <h2 id={`org-${kind}`} ref={heading} tabIndex={-1} className="sr-only">
             {TITLE[kind]}
           </h2>
-          <Field label={`Find a ${names.one} by name`} name={`${kind}-find`} className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
-            {(p) => <Input {...p} type="search" value={prefix} onChange={(e) => setPrefix(e.target.value)} />}
-          </Field>
-          <label className="flex min-h-11 items-center gap-2 text-sm lg:min-h-9">
-            <input type="checkbox" className="size-4" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-            Show archived {names.many}
-          </label>
+          {switcher(archive.isPending)}
+          <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+            <Field label={`Find a ${names.one} by name`} name={`${kind}-find`} className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
+              {(p) => <Input {...p} type="search" value={prefix} onChange={(e) => setPrefix(e.target.value)} />}
+            </Field>
+            <label className="flex min-h-11 items-center gap-2 text-sm lg:min-h-9">
+              <input type="checkbox" className="size-4" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+              Show archived {names.many}
+            </label>
+            {/* From md the stamp ends the filter row; on a phone it goes under the list, so the header stays short. */}
+            <UpdatedStamp query={list} label={names.many} className="ml-auto flex min-h-11 items-center max-md:hidden lg:min-h-9" />
+          </div>
         </div>
         <div className="space-y-3 px-4 pt-3 sm:px-5">
           <FormError message={rowError} />
@@ -240,7 +285,9 @@ function DefinitionSection({ kind, canWrite, addRef }: { kind: Kind; canWrite: b
                 size="sm"
                 onClick={() => {
                   setNotice(null)
-                  heading.current?.focus()
+                  // Back to the card's visible top, the pressed kind (the heading is visually hidden).
+                  const pressed = header.current?.querySelector<HTMLElement>('[data-segment][aria-pressed="true"]')
+                  ;(pressed ?? heading.current)?.focus()
                 }}
               >
                 Dismiss
@@ -254,7 +301,7 @@ function DefinitionSection({ kind, canWrite, addRef }: { kind: Kind; canWrite: b
           )}
         </div>
         <div className="px-4 pt-3 pb-1 sm:px-5">
-          <QueryState query={list} label={names.many}>
+          <QueryState query={list} label={names.many} stamp="none">
             {() =>
               items.length === 0 ? (
                 <div className="pb-4">
@@ -370,6 +417,7 @@ function DefinitionSection({ kind, canWrite, addRef }: { kind: Kind; canWrite: b
               )
             }
           </QueryState>
+          <UpdatedStamp query={list} label={names.many} className="block pt-2 pb-3 md:hidden" />
         </div>
       </section>
 
@@ -434,10 +482,13 @@ function DefinitionSection({ kind, canWrite, addRef }: { kind: Kind; canWrite: b
   )
 }
 
-/** Active or Archived as words in a chip (never colour alone); "Saving…" while an archive change is with the server. */
+/**
+ * Archived as words in a chip (never colour alone); "Saving…" while an archive change is with the server. The default,
+ * Active, is not repeated on every row: it is read out but not shown, so the one Archived chip stands out.
+ */
 function State({ d, pending }: { d: Definition; pending: boolean }) {
   if (pending) return <Chip className="h-5 px-1.5">Saving…</Chip>
-  return d.archived ? <Chip className="h-5 px-1.5">Archived</Chip> : <span className="text-muted-foreground">Active</span>
+  return d.archived ? <Chip className="h-5 px-1.5">Archived</Chip> : <span className="sr-only">Active</span>
 }
 
 function DefinitionForm({
@@ -575,7 +626,7 @@ function DeleteForm({ kind, definition, onDone, onCancel, onConflict }: { kind: 
         <Button type="button" variant="outline" onClick={onCancel} disabled={m.isPending}>
           Cancel
         </Button>
-        <Button type="submit" disabled={m.isPending || (inUse && to === '')}>
+        <Button type="submit" variant="destructive" disabled={m.isPending || (inUse && to === '')}>
           {m.isPending ? 'Deleting…' : inUse ? 'Move assignments and delete' : `Delete ${definition.name}`}
         </Button>
       </div>

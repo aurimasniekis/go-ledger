@@ -13,7 +13,7 @@ import { Field } from '@/components/field'
 import { Mono } from '@/components/mono'
 import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
-import { QueryState } from '@/components/query-state'
+import { QueryState, UpdatedStamp } from '@/components/query-state'
 import { SegmentedControl } from '@/components/segmented-control'
 import { EmptyState, LoadingState } from '@/components/state-panels'
 import { useLoadAll } from '@/features/organisation/api'
@@ -98,17 +98,18 @@ export function RulesPage() {
         {!canWrite && <p className="text-small text-muted-foreground">You can read these rules but not change them: your token or role does not hold rules:write.</p>}
         <Card>
           <section aria-labelledby="rules-list-title">
-            <div className="flex flex-wrap items-end gap-x-4 gap-y-3 px-4 pt-4 sm:px-5 sm:pt-5">
-              <h2 id="rules-list-title" className="basis-full text-heading font-semibold">
+            <div className="flex flex-wrap items-end gap-x-4 gap-y-2 px-4 pt-4 sm:px-5 sm:pt-5">
+              <h2 id="rules-list-title" className="mb-1 basis-full text-heading font-semibold">
                 Rules, in the order they run
               </h2>
               <SegmentedControl label="Show" segments={SHOWS} value={archived} onChange={setArchived} />
               <Field label="Name starts with" name="rules-prefix" className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
                 {(p) => <Input {...p} type="search" value={prefix} onChange={(e) => setPrefix(e.target.value)} />}
               </Field>
+              <UpdatedStamp query={list} label="rules" className="ml-auto flex min-h-11 items-center max-md:hidden lg:min-h-9" />
             </div>
             <div className="px-4 pt-3 pb-1 sm:px-5">
-              <QueryState query={list} label="rules">
+              <QueryState query={list} label="rules" stamp="none">
                 {() =>
                   items.length === 0 ? (
                     <div className="pb-4">
@@ -148,6 +149,7 @@ export function RulesPage() {
                   )
                 }
               </QueryState>
+              <UpdatedStamp query={list} label="rules" className="block pt-2 pb-3 md:hidden" />
             </div>
           </section>
         </Card>
@@ -156,7 +158,10 @@ export function RulesPage() {
   )
 }
 
-/** Whether the engine evaluates the rule, in words: Enabled, Disabled or Archived (never colour alone). */
+/**
+ * Whether the engine evaluates the rule, in words: Disabled or Archived as a chip (never colour alone). The default,
+ * Enabled, is read out but not shown, so the rows that are not evaluated stand out.
+ */
 export function RuleState({ r, className }: { r: Pick<MatchingRule, 'archived' | 'enabled'>; className?: string }) {
   if (r.archived)
     return (
@@ -170,7 +175,7 @@ export function RuleState({ r, className }: { r: Pick<MatchingRule, 'archived' |
         Disabled<span className="sr-only">, not evaluated</span>
       </Chip>
     )
-  return <span className={cn('text-muted-foreground', className)}>Enabled</span>
+  return <span className={cn('sr-only', className)}>Enabled</span>
 }
 
 /** What the rule may do: suggest only, or confirm (through every safeguard). */
@@ -187,7 +192,7 @@ function NameLink({ r, className }: { r: MatchingRule; className?: string }) {
     <Link
       to="/admin/rules/$id"
       params={{ id: r.id }}
-      className={cn('rounded-sm font-semibold [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', className)}
+      className={cn('rounded-sm font-semibold text-link underline decoration-link/40 underline-offset-4 [overflow-wrap:anywhere] hover:decoration-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', className)}
     >
       {r.name}
     </Link>
@@ -250,8 +255,14 @@ function RuleFeed({ items }: { items: MatchingRule[] }) {
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-label text-muted-foreground">
             <span className="tabular-nums">Priority {r.priority}</span>
-            <span aria-hidden>·</span>
-            <RuleState r={r} />
+            {r.archived || !r.enabled ? (
+              <>
+                <span aria-hidden>·</span>
+                <RuleState r={r} />
+              </>
+            ) : (
+              <RuleState r={r} />
+            )}
             <span aria-hidden>·</span>
             <RuleBehaviour r={r} />
           </p>

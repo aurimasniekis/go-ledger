@@ -90,13 +90,35 @@ describe('rules list', () => {
     const run = { candidates: 1, confirmed: 0, suggested: 1, dropped: 0, skipped: 0, rules_incomplete: true, rules_incomplete_reasons: ['time_limit'] }
     installApi(routes({ 'GET /api/v1/rules': page([]), 'GET /api/v1/payment-matching/runs/latest': ok({ ran: true, at: '2026-11-29T10:00:00Z', run }) }))
     renderApp('/admin/rules')
-    expect(await screen.findByTestId('rules-incomplete', undefined, { timeout: 5000 })).toHaveTextContent('10 seconds')
+    const note = await screen.findByTestId('rules-incomplete', undefined, { timeout: 5000 })
+    expect(note).toHaveTextContent('10 seconds')
+    // The page's integrity signal is a toned notice with an icon and a title, not body text.
+    expect(note).toHaveAttribute('data-tone', 'stale')
+    expect(note).toHaveTextContent(/^Rules incomplete/)
+    expect(note.querySelector('svg')).not.toBeNull()
+  })
+
+  it('makes a failed run an error notice and an unreadable state a stale one, each with an icon', async () => {
+    installApi(routes({ 'GET /api/v1/rules': page([]), 'GET /api/v1/payment-matching/runs/latest': ok({ ran: true, failed: true, at: '2026-11-29T10:00:00Z', run: null }) }))
+    const first = renderApp('/admin/rules')
+    const failed = await screen.findByTestId('rules-run-failed', undefined, { timeout: 5000 })
+    expect(failed).toHaveAttribute('data-tone', 'error')
+    expect(failed).toHaveTextContent(/^Last matching run failed/)
+    expect(failed.querySelector('svg')).not.toBeNull()
+    first.unmount()
+    installApi(routes({ 'GET /api/v1/rules': page([]), 'GET /api/v1/payment-matching/runs/latest': fail(500, 'internal', 'boom') }))
+    renderApp('/admin/rules', new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+    const unreadable = await screen.findByTestId('rules-run-unreadable', undefined, { timeout: 5000 })
+    expect(unreadable).toHaveAttribute('data-tone', 'stale')
+    expect(unreadable.querySelector('svg')).not.toBeNull()
   })
 
   it('says it is not known before any run since the server started', async () => {
     installApi(routes({ 'GET /api/v1/rules': page([]), 'GET /api/v1/payment-matching/runs/latest': ok({ ran: false, at: null, run: null }) }))
     renderApp('/admin/rules')
-    expect(await screen.findByTestId('rules-run-unknown', undefined, { timeout: 5000 })).toHaveTextContent('Unknown since the server started')
+    const unknown = await screen.findByTestId('rules-run-unknown', undefined, { timeout: 5000 })
+    expect(unknown).toHaveTextContent('Unknown since the server started')
+    expect(unknown).toHaveAttribute('data-tone', 'quiet')
   })
 
   it('filters by archived state and name on the server', async () => {
@@ -239,7 +261,12 @@ describe('edit rule', () => {
     )
     renderApp('/admin/rules/' + ID1)
     const user = userEvent.setup()
-    await user.click(await screen.findByLabelText(/^Enabled/))
+    // Enabled and Confirming are switches (spec v1 4.14), read out as on or off.
+    const enabled = await screen.findByRole('switch', { name: 'Enabled' })
+    expect(enabled).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByRole('switch', { name: 'Confirming' })).toHaveAttribute('aria-checked', 'true')
+    await user.click(enabled)
+    expect(enabled).toHaveAttribute('aria-checked', 'true')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save the change' }))
     await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ enabled: true }))

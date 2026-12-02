@@ -8,6 +8,8 @@ import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 // S9 (spec v2 6.9, v1 4.13, ADR-0104): the card with its table and phone feed, the record's cards and ⋯ menu, axe in both
 // themes. ORGANISE_SHOTS_DIR, when set, receives the captures.
 const now = '2026-11-21T10:00:00Z'
+// An administrator holds every Organise grant: the area's pages row shows, and the record shows its category and labels.
+const FULL_GRANTS = ['commitments:read', 'organisation:read', 'organisation:write', 'merchants:read', 'merchants:write', 'rules:read', 'rules:write']
 const alias = (id: string, name: string) => ({ id, name, key: name.toLowerCase(), origin: 'user', created_at: now })
 const rec = (id: string, name: string, aliases: string[]) => ({
   id, display_name: name, aliases: aliases.map((a, i) => alias(id + 'a' + i, a)), archived: false, archived_at: null, merged_into: null, version: 1, created_at: now, updated_at: now,
@@ -23,9 +25,14 @@ async function stub(page: Page) {
     r.fulfill(body({ user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
   await page.route('**/api/v1/me', (r) =>
-    r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'merchants:read', 'merchants:write'] })))
+    r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: FULL_GRANTS })))
   await page.route('**/api/v1/merchants*', (r) => r.fulfill(body({ items: new URL(r.request().url()).searchParams.get('archived') === 'true' ? [LIDL, MAXIMA, RIMI, OLD] : [LIDL, MAXIMA], next_cursor: null })))
-  await page.route('**/api/v1/organisation/merchant/m1', (r) => r.fulfill(body({ object_type: 'merchant', object_id: 'm1', category: null, labels: [], removed_labels: [], buckets: [] })))
+  const by = { kind: 'user', user_id: 'u1', via: 'session' }
+  const def = (kind: string, id: string, name: string) => ({ id, kind, name, parent_id: null, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now })
+  await page.route('**/api/v1/organisation/merchant/m1', (r) =>
+    r.fulfill(body({ object_type: 'merchant', object_id: 'm1', category: { category: def('category', 'c1', 'Food'), origin: 'user', source: null, by, at: now, inherited: false },
+      labels: [{ label: def('label', 'l1', 'Groceries run'), origin: 'user', source: null, by, at: now, inherited: false }], removed_labels: [], buckets: [] })))
+  for (const k of ['categories', 'labels', 'buckets']) await page.route('**/api/v1/' + k + '*', (r) => r.fulfill(body({ items: [], next_cursor: null })))
   await page.route('**/api/v1/merchants/m1', (r) => r.fulfill(body(LIDL)))
 }
 
@@ -56,14 +63,14 @@ test('the merge preview says what moves and that it cannot be undone in place', 
 test('a merchant record can be organised by its id', async ({ page }) => {
   await stub(page)
   await page.route('**/api/v1/me', (r) =>
-    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'merchants:read', 'merchants:write', 'organisation:read', 'organisation:write'] }) }))
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: FULL_GRANTS }) }))
   await page.route('**/api/v1/organisation/merchant/m1', (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ object_type: 'merchant', object_id: 'm1', category: null, labels: [], removed_labels: [], buckets: [] }) }))
   await page.route('**/api/v1/categories*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next_cursor: null }) }))
   await page.route('**/api/v1/labels*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next_cursor: null }) }))
   await page.route('**/api/v1/buckets*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next_cursor: null }) }))
   await page.goto('/merchants/m1')
-  await page.getByRole('button', { name: 'Organise Lidl' }).click()
+  await page.getByRole('button', { name: 'Change the category and labels of Lidl' }).click()
   const panel = page.getByRole('group', { name: 'Organisation of Lidl' })
   await expect(panel).toContainText('No category yet')
   await expect(panel.getByRole('heading', { name: 'Buckets' })).toHaveCount(0)
@@ -123,7 +130,7 @@ for (const theme of ['light', 'dark'] as const) {
         await stub(page)
         const json = (v: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(v) })
         await page.route('**/api/v1/me', (r) =>
-          r.fulfill(json({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'merchants:read', 'merchants:write', 'organisation:read', 'organisation:write'] })))
+          r.fulfill(json({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: FULL_GRANTS })))
         for (const k of ['categories', 'labels', 'buckets']) await page.route('**/api/v1/' + k + '*', (r) => r.fulfill(json({ items: [], next_cursor: null })))
         await page.goto('/merchants')
         await page.getByLabel('Show archived and merged merchants').check()
@@ -134,7 +141,10 @@ for (const theme of ['light', 'dark'] as const) {
         await shot(page, 'merchants-' + vp.width + '-' + theme)
         await page.goto('/merchants/m1')
         await expect(page.getByRole('list', { name: 'aliases' })).toContainText('Lidl Vilnius supermarket')
-        await expect(page.getByRole('button', { name: 'Organise Lidl' })).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Change the category and labels of Lidl' })).toBeVisible()
+        // The category and labels show as chips on the record, without opening anything.
+        await expect(page.getByTestId('merchant-organisation')).toContainText('Food')
+        await expect(page.getByTestId('merchant-organisation')).toContainText('Groceries run')
         await expectNoSidewaysAt(page)
         await axe(page, 'merchant ' + vp.width + ' ' + theme)
         await shot(page, 'merchant-' + vp.width + '-' + theme)

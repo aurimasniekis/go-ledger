@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Merge, PenLine, Store, Tags } from 'lucide-react'
+import { FolderTree, Merge, PenLine, Store, Tag, Tags } from 'lucide-react'
 import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
+import { useMediaQuery } from '@/lib/media'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -12,8 +13,9 @@ import { InstantText } from '@/components/formatted'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { Mono } from '@/components/mono'
-import { QueryState } from '@/components/query-state'
-import { useLoadAll } from '@/features/organisation/api'
+import { QueryState, UpdatedStamp } from '@/components/query-state'
+import { Chip } from '@/components/chips'
+import { useAllDefinitions, useLoadAll, useObjectOrganisation } from '@/features/organisation/api'
 import { OrganiseDisclosure } from '@/features/organisation/organise-panel'
 import { addAlias, archiveMerchant, deleteMerchant, mergeMerchants, merchantKey, merchantsKey, removeAlias, renameMerchant, useMerchant, useMerchants } from './api'
 import { Badge } from './merchants-page'
@@ -60,13 +62,18 @@ export function MerchantDetailPage({ id }: { id: string }) {
       <Breadcrumb>
         <Link to="/merchants">Merchants</Link>
       </Breadcrumb>
-      <QueryState query={q} label="the merchant">{(m) => <Detail m={m} canWrite={canWrite} />}</QueryState>
+      {/* The "updated" stamp sits in the record's description line, not between the breadcrumb and the name. */}
+      <QueryState query={q} label="the merchant" stamp="none">
+        {(m) => <Detail m={m} canWrite={canWrite} stamp={<UpdatedStamp query={q} label="the merchant" inline />} />}
+      </QueryState>
     </section>
   )
 }
 
-function Detail({ m, canWrite }: { m: MerchantRecord; canWrite: boolean }) {
+function Detail({ m, canWrite, stamp }: { m: MerchantRecord; canWrite: boolean; stamp?: ReactNode }) {
   const qc = useQueryClient()
+  // On a phone Rename and ⋯ share the first row and Merge takes the next one, full width; the order in the page follows.
+  const wide = useMediaQuery('(min-width: 40rem)')
   const navigate = useNavigate()
   const deleted = useRef(false)
   const [renaming, setRenaming] = useState(false)
@@ -153,6 +160,8 @@ function Detail({ m, canWrite }: { m: MerchantRecord; canWrite: boolean }) {
     },
   ]
 
+  const menu = <ActionsMenu id={`merchant-menu-${m.id}`} name={m.display_name} actions={actions} className="border border-border-control bg-surface lg:size-9" />
+
   return (
     <div>
       <PageHeader
@@ -166,6 +175,7 @@ function Detail({ m, canWrite }: { m: MerchantRecord; canWrite: boolean }) {
         description={
           <span className="text-xs">
             Identifier <Mono className="break-all">{m.id}</Mono> · created <InstantText value={m.created_at} wrap /> · changed <InstantText value={m.updated_at} wrap /> · version {m.version}
+            {stamp}
           </span>
         }
         actions={
@@ -175,11 +185,12 @@ function Detail({ m, canWrite }: { m: MerchantRecord; canWrite: boolean }) {
                 <PenLine aria-hidden className="size-4" />
                 Rename
               </Button>
-              <Button variant="outline" disabled={pending || !active} aria-describedby={active ? undefined : 'merge-why'} onClick={() => setMerging(true)} className="h-auto min-h-9 whitespace-normal">
+              {!wide && menu}
+              <Button variant="outline" disabled={pending || !active} aria-describedby={active ? undefined : 'merge-why'} onClick={() => setMerging(true)} className="h-auto min-h-9 whitespace-normal max-sm:w-full">
                 <Merge aria-hidden className="size-4" />
                 Merge another merchant into this one
               </Button>
-              <ActionsMenu id={`merchant-menu-${m.id}`} name={m.display_name} actions={actions} className="border border-border-control bg-surface lg:size-9" />
+              {wide && menu}
             </>
           ) : undefined
         }
@@ -237,10 +248,12 @@ function Detail({ m, canWrite }: { m: MerchantRecord; canWrite: boolean }) {
               <p className="mb-3 text-small text-muted-foreground">
                 Assigned to this merchant record, so they survive a rename or a new alias. A category or label you choose here is your own word; automatic assignment never changes it.
               </p>
+              <OrganisationChips m={m} />
               <OrganiseDisclosure
                 objectType="merchant"
                 objectId={m.id}
                 subject={m.display_name}
+                trigger={{ text: 'Change', name: `Change the category and labels of ${m.display_name}` }}
                 locked={m.archived ? 'This merchant is archived: assignments can be read but not changed. Unarchive it to change them.' : undefined}
               />
             </Section>
@@ -291,6 +304,7 @@ function Detail({ m, canWrite }: { m: MerchantRecord; canWrite: boolean }) {
         title={`Delete ${m.display_name}`}
         description="Deleting cannot be undone. It is refused while a decision, an assignment or a merged merchant still refers to this merchant: archive it to keep the history, or merge it into another."
         confirmLabel={`Delete ${m.display_name}`}
+        destructive
         // Once deleted, the list heading takes focus when it mounts: the closing dialog must not pull it back to the main region.
         onCloseAutoFocus={(e) => {
           if (deleted.current) return e.preventDefault()
@@ -315,6 +329,60 @@ function Detail({ m, canWrite }: { m: MerchantRecord; canWrite: boolean }) {
         }}
       />
     </div>
+  )
+}
+
+/**
+ * The record's category and labels as chips, read once for this record (the same read the Change panel makes, so a
+ * change there shows here at once). "No category" and "No labels" when empty; an automatic assignment says so.
+ */
+function OrganisationChips({ m }: { m: MerchantRecord }) {
+  const me = useMe()
+  const readable = holds(me.data?.grants, 'organisation:read') && holds(me.data?.grants, 'merchants:read')
+  const q = useObjectOrganisation('merchant', m.id, readable)
+  const cat = q.data?.category?.category ?? null
+  // A child category is named with its parent ("Food › Groceries"): read the categories only then.
+  const cats = useAllDefinitions('category', undefined, readable && !!cat?.parent_id)
+  if (!me.data) return null
+  if (!readable) return <p className="mb-3 text-small text-muted-foreground">Your token or role does not hold organisation:read, so the category and labels are not shown.</p>
+  if (q.isPending) return <p className="mb-3 text-small text-muted-foreground">Loading the category and labels…</p>
+  if (!q.data) return <FormError message={`Could not read the category and labels: ${q.error?.message ?? 'unknown error'}`} />
+  const a = q.data
+  const parent = cat?.parent_id ? cats.items.find((c) => c.id === cat.parent_id) : undefined
+  const auto = (origin: string) => (origin === 'user' ? null : <span className="font-normal"> · automatic</span>)
+  return (
+    <dl className="mb-3 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 text-small" data-testid="merchant-organisation">
+      <dt className="pt-0.5 text-muted-foreground">Category</dt>
+      <dd className="flex flex-wrap gap-1.5">
+        {a.category && cat ? (
+          <Chip icon={FolderTree} className="h-auto min-h-6 whitespace-normal [overflow-wrap:anywhere]">
+            {parent ? `${parent.name} › ${cat.name}` : cat.name}
+            {cat.archived && <span className="font-normal"> · archived</span>}
+            {auto(a.category.origin)}
+          </Chip>
+        ) : (
+          <span className="pt-0.5 text-muted-foreground">{a.category ? 'No category (you chose none)' : 'No category'}</span>
+        )}
+      </dd>
+      <dt className="pt-0.5 text-muted-foreground">Labels</dt>
+      <dd>
+        {a.labels.length === 0 ? (
+          <span className="block pt-0.5 text-muted-foreground">No labels</span>
+        ) : (
+          <ul className="flex flex-wrap gap-1.5" aria-label="Labels">
+            {a.labels.map((l) => (
+              <li key={l.label.id}>
+                <Chip icon={Tag} className="h-auto min-h-6 whitespace-normal [overflow-wrap:anywhere]">
+                  {l.label.name}
+                  {l.label.archived && <span className="font-normal"> · archived</span>}
+                  {auto(l.origin)}
+                </Chip>
+              </li>
+            ))}
+          </ul>
+        )}
+      </dd>
+    </dl>
   )
 }
 
@@ -450,7 +518,7 @@ function MergeForm({ into, onDone, onCancel, onConflict }: { into: MerchantRecor
         )}
       </Field>
       {from && (
-        <div className="space-y-3 rounded-md border border-border bg-muted p-3 text-sm" aria-label="What the merge does">
+        <div className="space-y-3 text-sm sm:rounded-md sm:border sm:border-border sm:bg-muted sm:p-3" aria-label="What the merge does">
           <p className="font-medium">
             <span>{from.display_name}</span> will be merged into <span>{into.display_name}</span>, which remains.
           </p>

@@ -8,6 +8,9 @@ import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 // and buckets, archive with Undo from a row's ⋯ menu, the phone feed, axe in both themes, and no sideways scrolling at 390
 // and at 320 px with 200 % text. ORGANISE_SHOTS_DIR, when set, receives the captures.
 const now = '2026-11-21T10:00:00Z'
+// An administrator holds every Organise grant, so the area's pages row (Categories & labels · Merchants · Matching rules)
+// shows above the page as it does for a real administrator.
+const FULL_GRANTS = ['commitments:read', 'organisation:read', 'organisation:write', 'merchants:read', 'merchants:write', 'rules:read', 'rules:write']
 type Def = { id: string; kind: string; name: string; parent_id: string | null; archived: boolean; archived_at: string | null; version: number; created_at: string; updated_at: string }
 const def = (kind: string, id: string, name: string, parent: string | null = null): Def => ({
   id, kind, name, parent_id: parent, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now,
@@ -31,7 +34,7 @@ async function stub(page: Page) {
     r.fulfill(body({ user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
   await page.route('**/api/v1/me', (r) =>
-    r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'organisation:read', 'organisation:write'] })))
+    r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: FULL_GRANTS })))
   await page.route(/\/api\/v1\/(categories|labels|buckets)(\?.*)?$/, (r) => {
     const url = new URL(r.request().url())
     const kind = url.pathname.split('/').pop()!

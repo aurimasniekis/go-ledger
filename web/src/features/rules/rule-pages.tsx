@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError, splitErrors } from '@/lib/api'
@@ -12,7 +12,8 @@ import { Notice } from '@/components/notice'
 import { Mono } from '@/components/mono'
 import { InstantText } from '@/components/formatted'
 import { LoadingState } from '@/components/state-panels'
-import { QueryState } from '@/components/query-state'
+import { QueryState, UpdatedStamp } from '@/components/query-state'
+import { Switch } from '@/components/switch'
 import { useAnnounce } from '@/components/announcer'
 import { Badge } from '@/features/merchants/merchants-page'
 import { archiveRule, createRule, deleteRule, patchRule, ruleKey, rulesKey, useRule, evaluateRule } from './api'
@@ -81,15 +82,15 @@ export function EditRulePage({ id, created }: { id: string; created?: boolean })
   return (
     <section aria-labelledby="rule-title">
       <Back />
-      <QueryState query={q} label="the rule">
-        {(r) => <RuleForm rule={r} created={created} canWrite={holds(me.data?.grants, 'rules:write')} />}
+      <QueryState query={q} label="the rule" stamp="none">
+        {(r) => <RuleForm rule={r} created={created} canWrite={holds(me.data?.grants, 'rules:write')} stamp={<UpdatedStamp query={q} label="the rule" inline />} />}
       </QueryState>
     </section>
   )
 }
 
 /** Create (rule null) or edit. The draft is the person's; the server's answer replaces the base only when it accepts a save or the person loads the current version. */
-function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | null; created?: boolean; canWrite?: boolean }) {
+function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRule | null; created?: boolean; canWrite?: boolean; stamp?: ReactNode }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const announce = useAnnounce()
@@ -107,6 +108,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
   const [rowError, setRowError] = useState<string>()
   const area = useRef<HTMLTextAreaElement>(null)
   const formId = useId()
+  const switchIds = useId()
   const deleted = useRef(false)
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
     setDraft((d) => ({ ...d, [k]: v }))
@@ -237,6 +239,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
           description={
             <span className="text-xs">
               Identifier <Mono className="break-all">{base.id}</Mono> · created <InstantText value={base.created_at} wrap /> · changed <InstantText value={base.updated_at} wrap /> · version {base.version}
+              {stamp}
             </span>
           }
         />
@@ -301,23 +304,26 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
               </p>
               <fieldset className="space-y-3" disabled={readOnly}>
                 <legend className="mb-2 text-sm font-medium">Behaviour</legend>
-                <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" className="mt-1 size-4 shrink-0" checked={draft.enabled} onChange={(e) => set('enabled', e.target.checked)} />
-                  <span className="min-w-0">
-                    Enabled
-                    <span className="block text-xs text-muted-foreground">A disabled rule is kept but not evaluated; the suggestions it made are dropped at the next matching run.</span>
+                {/* On/off settings as switches (spec v1 4.14), the same control as Settings › Purposes. */}
+                <div className="flex items-start gap-2 text-sm">
+                  <Switch checked={draft.enabled} disabled={readOnly} onChange={(v) => set('enabled', v)} labelledBy={`${switchIds}-enabled`} describedBy={`${switchIds}-enabled-hint`} />
+                  <span className="min-w-0 pt-1 max-lg:pt-2.5">
+                    <span id={`${switchIds}-enabled`}>Enabled</span>
+                    <span id={`${switchIds}-enabled-hint`} className="block text-xs text-muted-foreground">
+                      A disabled rule is kept but not evaluated; the suggestions it made are dropped at the next matching run.
+                    </span>
                   </span>
-                </label>
-                <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" className="mt-1 size-4 shrink-0" checked={draft.confirming} onChange={(e) => set('confirming', e.target.checked)} />
-                  <span className="min-w-0">
-                    Confirming
-                    <span className="block text-xs text-muted-foreground">
+                </div>
+                <div className="flex items-start gap-2 text-sm">
+                  <Switch checked={draft.confirming} disabled={readOnly} onChange={(v) => set('confirming', v)} labelledBy={`${switchIds}-confirming`} describedBy={`${switchIds}-confirming-hint`} />
+                  <span className="min-w-0 pt-1 max-lg:pt-2.5">
+                    <span id={`${switchIds}-confirming`}>Confirming</span>
+                    <span id={`${switchIds}-confirming-hint`} className="block text-xs text-muted-foreground">
                       Lets Ledger confirm the matches this rule made, but only through the same checks as any automatic confirmation: same currency, exact amount, booked, within 3 days, one candidate on each side, nothing already assigned.
                       Without it the rule only suggests.
                     </span>
                   </span>
-                </label>
+                </div>
               </fieldset>
               {sensitive && <Notice id="sensitive-note">{SENSITIVE}</Notice>}
             </div>
@@ -401,7 +407,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
               <Button type="button" variant="outline" disabled={busy || dirty} onClick={() => (archived && base.confirming ? setUnarchiving(true) : archive.mutate(!archived))}>
                 {archive.isPending ? 'Saving…' : archived ? 'Unarchive' : 'Archive'}
               </Button>
-              <Button type="button" variant="outline" disabled={busy || dirty} onClick={() => setDeleting(true)}>
+              <Button type="button" variant="destructive" disabled={busy || dirty} onClick={() => setDeleting(true)}>
                 Delete
               </Button>
             </div>
@@ -435,6 +441,7 @@ function RuleForm({ rule, created, canWrite = true }: { rule: MatchingRule | nul
         title={`Delete ${base?.name ?? 'this rule'}?`}
         description="The rule is removed for good. Suggestions it made stay, unattributed: the built-in checks then decide whether each is kept. Archive it instead to keep it."
         confirmLabel="Delete rule"
+        destructive
         // Once deleted, the list heading takes focus when it mounts: the closing dialog must not pull it back to the main region.
         onCloseAutoFocus={(e) => {
           if (deleted.current) e.preventDefault()

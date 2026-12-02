@@ -124,6 +124,29 @@ describe('merchants list', () => {
 describe('merchant record', () => {
   const rec = (over = {}) => ({ ...LIDL, ...over })
 
+  it('on a phone puts Rename and ⋯ first and Merge after them, in that order in the page too', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    installApi(routes({ ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL) }))
+    renderApp('/merchants/' + LIDL.id)
+    const rename = await screen.findByRole('button', { name: 'Rename' })
+    const menu = screen.getByRole('button', { name: 'Actions for Lidl' })
+    const merge = screen.getByRole('button', { name: 'Merge another merchant into this one' })
+    expect(rename.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(menu.compareDocumentPosition(merge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('on a wide screen keeps Rename, Merge, then ⋯, and puts the updated stamp in the description line', async () => {
+    installApi(routes({ ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL) }))
+    renderApp('/merchants/' + LIDL.id)
+    const h1 = await screen.findByRole('heading', { name: 'Lidl', level: 1 })
+    const merge = screen.getByRole('button', { name: 'Merge another merchant into this one' })
+    expect(merge.compareDocumentPosition(screen.getByRole('button', { name: 'Actions for Lidl' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Not between the breadcrumb and the name: inside the header, after the identifier and version.
+    const header = h1.closest('header')!
+    expect(header).toHaveTextContent(/version 1 · updated \d{4}-\d{2}-\d{2}/)
+    expect(screen.queryByText(/^Updated /)).toBeNull()
+  })
+
   it('renames with If-Match and shows the result only after the server accepted it', async () => {
     const user = userEvent.setup()
     let current = LIDL
