@@ -9,6 +9,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/merchants"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 )
 
 // Merchant usage (ADR-0105): what refers to a merchant record and which bank
@@ -327,7 +328,7 @@ func countableIDs(ctx context.Context, tx *sql.Tx, ids []banking.TransactionID) 
 	if err != nil {
 		return nil, err
 	}
-	found, err := queryIDs(ctx, tx, "SELECT id FROM bank_transactions WHERE id IN (SELECT value FROM json_each(?1)) AND booking_status = 'booked' AND no_longer_reported_at IS NULL AND superseded_by IS NULL", list)
+	found, err := queryIDs(ctx, tx, "SELECT id FROM bank_transactions WHERE id IN (SELECT value FROM json_each(?1)) AND "+bankfacts.CountableSQL("bank_transactions"), list)
 	if err != nil {
 		return nil, err
 	}

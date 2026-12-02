@@ -9692,8 +9692,8 @@ components:
           minimum: 0
           description: |
             Bank transactions whose resolved merchant is this record, as GET /transactions/{id}/merchant resolves it (the person's
-            decision, its own or inherited from the pending transaction it replaced, else a reliable identified enrichment). Pending
-            only countable rows count (booked, still reported and not superseded): a pending row its booking superseded, or one the provider no longer reports, is listed but not counted. GET /transactions?merchant_id=&countable=true lists them; its
+            decision, its own or inherited from the pending transaction it replaced, else a reliable identified enrichment).
+            Only countable rows count (booked, still reported and not superseded): a pending row its booking superseded, or one the provider no longer reports, is listed but not counted. GET /transactions?merchant_id=&countable=true lists them; its
             counts total with countable=true is the same number.
         decisions:
           type: integer

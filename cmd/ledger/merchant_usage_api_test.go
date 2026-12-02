@@ -10,7 +10,10 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking/bankingtest"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/merchants"
+	moneypkg "github.com/aurimasniekis/go-ledger/internal/domain/money"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 	merchantstore "github.com/aurimasniekis/go-ledger/internal/store/merchants"
 )
@@ -218,7 +221,7 @@ func TestMerchantUsageCountsEachPaymentOnce(t *testing.T) {
 	b := importFakeBank(t, f)
 	admin := bankCall{t: t, f: f, hdr: f.signIn(t, "alice")}
 	ctx := context.Background()
-	pending, stale, booked := string(b.tx(t, "CARD PURCHASE BOOKSHOP").ID), string(b.tx(t, "HOTEL HOLD").ID), string(b.tx(t, "STREAMING SERVICE").ID)
+	pending, stale := string(b.tx(t, "CARD PURCHASE BOOKSHOP").ID), string(b.tx(t, "HOTEL HOLD").ID)
 	var mid string
 	for _, id := range []string{pending, stale} {
 		code, m, _ := admin.do("PUT", "/api/v1/transactions/"+id+"/merchant/review", `{"decision":"corrected","name":"Corner Kiosk"}`)
@@ -227,11 +230,56 @@ func TestMerchantUsageCountsEachPaymentOnce(t *testing.T) {
 		}
 		mid = m["merchant_id"].(string)
 	}
-	// The pending row is superseded by the booking; the other pending row is one the bank no longer reports.
-	if err := f.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE bank_transactions SET superseded_by = ? WHERE id = ?", booked, pending); err != nil {
-			return err
+	// The bank books the pending row under its reference with a new amount: the importer inserts the
+	// booking as a new row and links the pending row to it as superseded (ADR-0020).
+	b.p.Mutate(func(d *bankingtest.Dataset) {
+		for i := range d.Accounts {
+			for j, x := range d.Accounts[i].Transactions {
+				if x.EntryReference == bankingtest.RefPendingThenBooks {
+					d.Accounts[i].Transactions[j].Status, d.Accounts[i].Transactions[j].ProviderStatus = banking.StatusBooked, "BOOK"
+					d.Accounts[i].Transactions[j].Amount = moneypkg.MustParse("-46.00", "EUR")
+					d.Accounts[i].Transactions[j].BookingDate = calendar.MustDate(2026, time.October, 31)
+					d.Accounts[i].Transactions[j].ValueDate = calendar.MustDate(2026, time.October, 31)
+				}
+			}
 		}
+	})
+	b.now = b.now.Add(time.Hour)
+	b.refresh(t)
+	bookshop := func() []banking.StoredTransaction {
+		t.Helper()
+		accs, err := b.facts.Accounts(ctx, b.conn.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []banking.StoredTransaction
+		for _, a := range accs {
+			txs, err := b.facts.Transactions(ctx, a.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, x := range txs {
+				if x.Description == "CARD PURCHASE BOOKSHOP" {
+					out = append(out, x)
+				}
+			}
+		}
+		return out
+	}
+	var booking, old banking.StoredTransaction
+	for _, x := range bookshop() {
+		if x.Status == banking.StatusBooked {
+			booking = x
+		} else if string(x.ID) == pending {
+			old = x
+		}
+	}
+	if booking.ID == "" || string(old.SupersededBy) != string(booking.ID) {
+		t.Fatalf("the booking did not supersede the pending row: pending %+v booking %+v", old, booking)
+	}
+	booked := string(booking.ID)
+	// The other pending row is one the bank no longer reports.
+	if err := f.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "UPDATE bank_transactions SET no_longer_reported_at = ? WHERE id = ?", store.Timestamp{Time: b.now}, stale)
 		return err
 	}); err != nil {
