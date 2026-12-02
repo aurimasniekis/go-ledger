@@ -203,6 +203,10 @@ test.describe('320 px', () => {
       await open(page, theme)
       await noSideways(page)
       await pillFits(page, 'Car loan')
+      await expectChipOutlines(page, 'Monthly view at 320 px ' + theme)
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      await expectChipOutlines(page, 'Monthly view at 320 px, 200% text ' + theme)
+      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-320-200-' + theme + '-full.png', fullPage: true })
       if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-320-' + theme + '-full.png', fullPage: true })
     })
   }
@@ -232,7 +236,7 @@ for (const theme of reflowThemes) {
       const names = await rows(page).locator('a[href^="/commitments/"]').evaluateAll((links) =>
         links.flatMap((a) => (a.getBoundingClientRect().width < 4 * parseFloat(getComputedStyle(document.documentElement).fontSize) ? [(a.textContent ?? '') + ' is ' + Math.round(a.getBoundingClientRect().width) + ' px wide'] : [])))
       expect(names, label + ': names squeezed below 4rem').toEqual([])
-      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-' + width + '-200-' + theme + '-full.png', fullPage: true })
+      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-rows-' + width + '-200-' + theme + '-full.png', fullPage: true })
     }
   })
 }

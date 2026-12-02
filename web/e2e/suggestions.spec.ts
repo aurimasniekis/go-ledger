@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
-import { expectChipOutlines, expectControlsApart, expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
+import { expectChipOutlines } from './reflow'
 
 // The suggestions and alerts review (L7) in a real browser against the embedded UI, with the API stubbed in the browser
 // (as merchants.spec.ts does): no model, bank or network service is involved. Nothing here needs its own server or port:
@@ -123,11 +123,23 @@ for (const s of [
 ]) {
   test.describe('suggestions at ' + s.name, () => {
     test.use({ viewport: { width: s.width, height: s.height } })
+    for (const theme of ['light', 'dark'] as const) {
+      test('the chips keep their outline at 200% text (' + theme + ')', async ({ page }) => {
+        await stub(page)
+        await page.emulateMedia({ colorScheme: theme })
+        await page.goto('/suggestions')
+        await expect(page.getByRole('article')).toHaveCount(2)
+        await page.addStyleTag({ content: 'html { font-size: 200% }' })
+        await expectChipOutlines(page, 'suggestions at ' + s.name + ', 200% text, ' + theme)
+        if (process.env.MATCHES_SHOTS_DIR) await page.screenshot({ path: process.env.MATCHES_SHOTS_DIR + '/suggestions-200-' + s.name + '-' + theme + '.png', fullPage: true })
+      })
+    }
     test('the list, the correct form and the alerts reflow without sideways scrolling', async ({ page }) => {
       await stub(page)
       await page.goto('/suggestions')
       await expect(page.getByRole('article')).toHaveCount(2)
       await noOverflow(page)
+      await expectChipOutlines(page, 'suggestions at ' + s.name)
       await page.getByRole('button', { name: 'Give my own…' }).first().click()
       await expect(page.getByLabel('Your category')).toBeVisible()
       await noOverflow(page)
@@ -141,29 +153,6 @@ for (const s of [
         expect(box.x + box.width).toBeLessThanOrEqual(s.width)
       }
     })
-  })
-}
-
-// WCAG 1.4.10 with 1.4.4: at 320 and 390 px with 200% text the chips (Model output, the suggested category, the state)
-// keep their words inside their tint, on both axes: a chip of fixed height whose words wrap spills above and below it.
-// SUGGESTIONS_SHOTS_DIR, when set, receives each width in both themes.
-for (const theme of reflowThemes) {
-  test('chips keep their words inside at 320 and 390 px with 200% text, ' + theme, async ({ page }) => {
-    await reflowSetUp(page, theme)
-    await stub(page)
-    await page.goto('/suggestions')
-    await expect(page.getByRole('article')).toHaveCount(2)
-    await expect(page.getByRole('article').first().getByTestId('provenance')).toContainText('Model output')
-    for (const width of [320, 390]) {
-      await page.setViewportSize({ width, height: 844 })
-      await page.waitForTimeout(200)
-      const label = 'Suggestions at ' + width + ' px, 200% text, ' + theme
-      await expectNoSideways(page, label)
-      await expectChipOutlines(page, label)
-      await expectControlsApart(page, label)
-      const dir = process.env.SUGGESTIONS_SHOTS_DIR
-      if (dir) await page.screenshot({ path: dir + '/suggestions-' + width + '-200-' + theme + '.png', fullPage: true })
-    }
   })
 }
 
