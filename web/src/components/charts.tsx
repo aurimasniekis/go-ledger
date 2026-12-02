@@ -277,8 +277,9 @@ export function SameScaleBars({ bars, label, className }: { bars: { key: string;
   return (
     // A size container: narrower than 8rem (never at 100 % text; a phone at 200 %) each label sits above its lane, so the
     // lanes keep the chart's width instead of a sliver beside the labels, and the "zero" track stays inside the card. The
-    // track's inline padding stays 8 px at any text size, so "zero" fits a narrow lane at 200 % text; rounded-chip keeps
-    // a wrapped "below zero" a rounded box, not an oval through its words.
+    // track's inline padding stays 8 px at any text size, so "zero" fits a narrow lane at 200 % text, and the word keeps
+    // off the 17 px corner curve in a wide lane too (the chip-outline guard fails with less); rounded-chip keeps a wrapped
+    // "below zero" a rounded box, not an oval through its words.
     <div role="img" aria-label={label} data-chart="same-scale" className={cn('@container', className)}>
     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 @max-[8rem]:grid-cols-[minmax(0,1fr)]">
       {bars.map((b, i) => {
