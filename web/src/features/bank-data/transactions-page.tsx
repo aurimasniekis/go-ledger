@@ -18,6 +18,7 @@ import { StatusBadge } from '@/components/status-badge'
 import { useToastPlacement } from '@/components/toast'
 import { ApiError, apiFetch } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
+import { isULID } from '@/lib/ulid'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
 import { useAllDefinitions } from '@/features/organisation/api'
@@ -29,7 +30,7 @@ import { PURPOSE_ORDER, purposeLabel } from './purposes'
 import { MatchingChip, TransactionPanel, bookingLabel } from './transaction-panel'
 import { useMerchant } from '@/features/merchants/api'
 import { withoutPill, activePill, byDay, dayHeading, orderWords, payee, payeeInitials, refinements, visiblePills } from './transactions-model'
-import { MERCHANT_ID, merchantFilter } from './merchant-filter'
+import { merchantFilter } from './merchant-filter'
 import type { BankAccountEntry, BankTransaction, TransactionCounts, TxSearch } from './types'
 
 export { TEXT_HIDDEN, MATCH_HIDDEN, bookingLabel, matchStateLabel } from './transaction-panel'
@@ -152,20 +153,20 @@ function focusFilterStart() {
 function MerchantChip({ mf, onClear }: { mf: MerchantFilter; onClear: () => void }) {
   return (
     <div role="group" aria-label="Merchant filter" data-testid="merchant-filter" className="mb-3 flex max-w-full flex-wrap items-center gap-2">
-      <span data-chip className="inline-flex max-w-full min-h-11 flex-wrap items-center gap-x-2 rounded-chip border border-border bg-surface py-0.5 pr-1.5 pl-3 text-small font-medium lg:min-h-9">
+      <span data-chip className="inline-flex max-w-full min-h-11 flex-wrap items-center gap-x-2 rounded-chip border border-border bg-surface py-0.5 pr-1.5 pl-3 text-small font-medium max-lg:py-0 lg:min-h-9">
         <span className="shrink-0 text-muted-foreground">Merchant:</span>
         <span className="min-w-0 [overflow-wrap:break-word]">{mf.name}</span>
         <button
           type="button"
           aria-label={mf.label ? 'Remove the merchant filter: ' + mf.label : 'Remove the merchant filter'}
           onClick={onClear}
-          className="inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-7"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:-my-px lg:size-7"
         >
           <X aria-hidden className="size-4" />
         </button>
       </span>
       {mf.failed && (
-        <Button variant="outline" size="sm" onClick={mf.retry}>
+        <Button variant="outline" size="sm" className="h-9" onClick={mf.retry}>
           Try again
         </Button>
       )}
@@ -771,7 +772,7 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
   const setSearch = (n: TxSearch) => void navigate({ to: id ? '/transactions/$id' : '/transactions', params: id ? { id } : {}, search: n, replace: true })
   // The router keeps the raw value of a search param it merges (TanStack), so a malformed merchant_id stays in the address:
   // it is taken out here, and the list and the chip never send or show it.
-  const badMerchant = search.merchant_id !== undefined && !MERCHANT_ID.test(search.merchant_id)
+  const badMerchant = search.merchant_id !== undefined && !isULID(search.merchant_id)
   useEffect(() => {
     if (badMerchant) setSearch({ ...search, merchant_id: undefined })
   }, [badMerchant, search, setSearch])
@@ -863,7 +864,7 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
                   <EmptyState
                     id="no-transactions"
                     level={2}
-                    title={n || pill !== 'all' ? 'No transactions fit these filters' : 'No transactions imported yet'}
+                    title={merchantGone ? 'Merchant not found' : n || pill !== 'all' ? 'No transactions fit these filters' : 'No transactions imported yet'}
                     action={merchantGone ? <Button variant="outline" onClick={clearMerchant}>Show all transactions</Button> : undefined}
                   >
                     {merchantGone ? (

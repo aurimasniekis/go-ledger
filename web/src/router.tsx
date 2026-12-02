@@ -43,6 +43,7 @@ import { AccountsPage } from '@/features/bank-data/accounts-page'
 import { AccountDetailPage } from '@/features/bank-data/account-detail'
 import { TransactionsPage } from '@/features/bank-data/transactions-page'
 import { isIsoDate } from '@/lib/format'
+import { isULID } from '@/lib/ulid'
 import type { TxSearch } from '@/features/bank-data/types'
 import { AfterTitle } from '@/components/shell/header-slots'
 
@@ -172,7 +173,7 @@ const transactionsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/transactions',
   validateSearch: (s: Record<string, unknown>): TxSearch => ({
-    ...(typeof s.account === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.account) ? { account: s.account } : {}),
+    ...(isULID(s.account) ? { account: s.account } : {}),
     ...(typeof s.from === 'string' && isIsoDate(s.from) ? { from: s.from } : {}),
     ...(typeof s.to === 'string' && isIsoDate(s.to) ? { to: s.to } : {}),
     ...(oneOf(s.status, ['booked', 'pending'] as const) ? { status: oneOf(s.status, ['booked', 'pending'] as const) } : {}),
@@ -180,9 +181,9 @@ const transactionsRoute = createRoute({
     ...(oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) ? { match: oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) } : {}),
     ...(oneOf(s.direction, ['in', 'out'] as const) ? { direction: oneOf(s.direction, ['in', 'out'] as const) } : {}),
     ...(oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) ? { transfer: oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) } : {}),
-    ...(typeof s.category === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.category) ? { category: s.category } : {}),
+    ...(isULID(s.category) ? { category: s.category } : {}),
     // A merchant record's "Open in Transactions" link (ADR-0105): the merchant's transactions, a filter chip the person can clear.
-    ...(typeof s.merchant_id === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.merchant_id) ? { merchant_id: s.merchant_id } : {}),
+    ...(isULID(s.merchant_id) ? { merchant_id: s.merchant_id } : {}),
     ...(typeof s.q === 'string' && s.q.trim() ? { q: s.q.trim().slice(0, 200) } : {}),
     ...(s.order === 'oldest' ? { order: 'oldest' as const } : {}),
     ...(oneOf(s.order, ['amount_asc', 'amount_desc'] as const) ? { order: oneOf(s.order, ['amount_asc', 'amount_desc'] as const) } : {}),
@@ -202,7 +203,7 @@ const outlookRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): { through?: string; currency?: string; bucket?: string } => ({
     ...(isMonth(s.through) ? { through: s.through } : {}),
     ...(typeof s.currency === 'string' && /^[A-Z]{3}$/.test(s.currency) ? { currency: s.currency } : {}),
-    ...(typeof s.bucket === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.bucket) ? { bucket: s.bucket } : {}),
+    ...(isULID(s.bucket) ? { bucket: s.bucket } : {}),
   }),
   component: function OutlookRoute() {
     const { through, currency, bucket } = outlookRoute.useSearch()
