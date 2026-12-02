@@ -468,7 +468,8 @@ const withAccount = async (page: Page): Promise<[string, string][]> => [...bento
 
 async function settled(page: Page, path: string) {
   await page.goto(path)
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  // The session check can take a few seconds on a loaded machine.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 15_000 })
   await page.waitForLoadState('networkidle')
   await expect(page.getByRole('main').locator('[data-skeleton]')).toHaveCount(0)
 }

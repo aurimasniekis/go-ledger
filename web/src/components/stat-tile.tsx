@@ -90,11 +90,12 @@ export function StatTile({
       aria-labelledby={id}
       className={cn('flex min-w-0 flex-col rounded-card border border-border bg-surface p-4 shadow-card sm:p-5', className)}
     >
-      {/* The action (a freshness chip) wraps under the label when both do not fit (a phone at 200 % text). */}
+      {/* The action (a freshness chip) wraps under the label only when the label would have less than 8rem (a phone at
+          200 % text); otherwise the label wraps beside it, as at 100 %. */}
       <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2.5">
         {Icon && !dot && <IconBox icon={Icon} className={TONE_BOX[tone]} />}
         {dot && <span aria-hidden className={cn('size-2 shrink-0 rounded-full', TONE_DOT[tone])} />}
-        <div className={cn('min-w-0', hero && 'flex flex-wrap items-baseline gap-x-2')}>
+        <div className={cn('min-w-[min(8rem,100%)] flex-1', hero && 'flex flex-wrap items-baseline gap-x-2')}>
           <H id={id} className={cn('break-words', hero ? 'text-heading font-semibold' : 'text-small font-medium text-muted-foreground')}>
             {label}
           </H>
