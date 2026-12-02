@@ -13,6 +13,7 @@ import (
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	matchdom "github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 	"github.com/aurimasniekis/go-ledger/internal/store/matches"
 )
 
@@ -78,8 +79,7 @@ func (s *Store) OpenAlerts(ctx context.Context) (map[string]int, error) {
 // rejected or reversed counts.
 func (s *Store) UnmatchedOutgoing(ctx context.Context, since calendar.Date) (int, error) {
 	return s.count(ctx, "SELECT count(*) FROM bank_transactions b"+
-		" WHERE b.booking_status = 'booked' AND b.source_amount GLOB '-*'"+
-		" AND b.no_longer_reported_at IS NULL AND b.superseded_by IS NULL"+
+		" WHERE "+bankfacts.CountableSQL("b")+" AND b.source_amount GLOB '-*'"+
 		" AND coalesce(b.booking_date, b.value_date, b.transaction_date) >= ?"+
 		" AND NOT EXISTS (SELECT 1 FROM payment_matches m WHERE m.transaction_id = b.id AND m.state IN ('suggested', 'confirmed'))",
 		since.String())
