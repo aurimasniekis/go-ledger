@@ -50,10 +50,11 @@ func New(db *store.DB, aw store.AuditWriter, now func() time.Time, newID func() 
 }
 
 // selectRule reads a rule with its last run (migration 0044; no row means no
-// run has evaluated it). The run's columns have names of their own, so the
-// filters below need no table prefix.
-const selectRule = "SELECT id, name, expression, purpose, confirming, priority, enabled, archived_at, version, created_at, updated_at," +
-	" rule_version, ran_at, outcome, evaluated, matched, errors, reasons FROM matching_rules LEFT JOIN matching_rule_runs ON rule_id = id"
+// run has evaluated it). The rule is r and its run is s: every selected column
+// is qualified, so a column the two tables come to share cannot make a read
+// ambiguous. The filters below name columns of matching_rules only.
+const selectRule = "SELECT r.id, r.name, r.expression, r.purpose, r.confirming, r.priority, r.enabled, r.archived_at, r.version, r.created_at, r.updated_at," +
+	" s.rule_version, s.ran_at, s.outcome, s.evaluated, s.matched, s.errors, s.reasons FROM matching_rules r LEFT JOIN matching_rule_runs s ON s.rule_id = r.id"
 
 func scan(row interface{ Scan(...any) error }) (rules.Rule, error) {
 	var r rules.Rule

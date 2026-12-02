@@ -10,6 +10,7 @@ import (
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/rules"
 )
 
@@ -340,5 +341,107 @@ func TestRunRecordsStoppedRulesIncomplete(t *testing.T) {
 		if lr.Outcome != rules.RunIncomplete || !slices.Equal(lr.Reasons, []string{ReasonEvaluationBudget}) || lr.Counts == nil || lr.Counts.Evaluated != RuleBudget/2 || lr.Counts.Matched != 0 {
 			t.Errorf("%s: %+v (%+v)", id, lr, lr.Counts)
 		}
+	}
+}
+
+// saturatedSnapshot has more candidate pairs than the evaluation budget covers,
+// so a run over it stops at the budget.
+func saturatedSnapshot() Snapshot {
+	big := Snapshot{}
+	for i := range 320 {
+		big.Transactions = append(big.Transactions, booked(fmt.Sprintf("t%04d", i), "-50.00", "2026-10-01", ""))
+		big.Occurrences = append(big.Occurrences, occ(fmt.Sprintf("o%04d", i), "Streaming", "12.99", "2026-10-01"))
+	}
+	return big
+}
+
+// ctxStore is a fakeStore whose writes end with their context, as the store's
+// write transactions do.
+type ctxStore struct{ *fakeStore }
+
+func (c ctxStore) Create(ctx context.Context, actor audit.Actor, n matches.New) (matches.Change, error) {
+	if err := ctx.Err(); err != nil {
+		return matches.Change{}, err
+	}
+	return c.fakeStore.Create(ctx, actor, n)
+}
+
+func (c ctxStore) ConfirmAuto(ctx context.Context, id string, expected int64, reason *string) (matches.Change, error) {
+	if err := ctx.Err(); err != nil {
+		return matches.Change{}, err
+	}
+	return c.fakeStore.ConfirmAuto(ctx, id, expected, reason)
+}
+
+func (c ctxStore) Reject(ctx context.Context, actor audit.Actor, id string, expected int64, reason *string) (matches.Change, error) {
+	if err := ctx.Err(); err != nil {
+		return matches.Change{}, err
+	}
+	return c.fakeStore.Reject(ctx, actor, id, expected, reason)
+}
+
+// A run whose engine deadline ended before it reached a rule records that rule
+// as incomplete with time_limit, and counts nothing for it.
+func TestRunRecordsTimeLimitPerRule(t *testing.T) {
+	src := &recordingRules{ruleList: ruleList{rs: []rules.Compiled{rule(t, "r1", "false", false, 1)}}}
+	expired := func(o *Options) { o.ruleDeadline = -time.Second }
+	if _, err := runEngine(t, &fakeStore{snap: rentSnapshot()}, src, nil, nil, expired).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := src.last(t)["r1"]
+	if got.Outcome != rules.RunIncomplete || !slices.Equal(got.Reasons, []string{ReasonTimeLimit}) || got.Counts == nil || got.Counts.Evaluated != 0 {
+		t.Errorf("r1: %+v (%+v)", got, got.Counts)
+	}
+}
+
+// A run whose context ends while it plans, with nothing left to write, records
+// each rule as incomplete with cancelled.
+func TestRunRecordsCancelledPerRule(t *testing.T) {
+	snap := Snapshot{Transactions: []Transaction{booked("t1", "-19.90", "2026-10-13", "")}, Occurrences: []Occurrence{occ("o1", "Streaming", "12.99", "2026-10-01")}}
+	src := &recordingRules{ruleList: ruleList{rs: []rules.Compiled{rule(t, "r1", "false", false, 1)}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res, err := runEngine(t, &fakeStore{snap: snap}, src, nil, nil).Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.RulesIncompleteReasons, []string{ReasonCancelled}) {
+		t.Fatalf("run: %+v", res)
+	}
+	got := src.last(t)["r1"]
+	if got.Outcome != rules.RunIncomplete || !slices.Equal(got.Reasons, []string{ReasonCancelled}) || got.Counts == nil || got.Counts.Evaluated != 0 {
+		t.Errorf("r1: %+v (%+v)", got, got.Counts)
+	}
+}
+
+// A run cancelled while its plan still has writes fails in apply: its writes
+// end with the context, so the run is failed and its rules record run_failed.
+// This is why cancelled is per rule only when the run had nothing to write.
+func TestRunRecordsCancelledWithWritesAsFailed(t *testing.T) {
+	now := time.Date(2026, 10, 28, 9, 0, 0, 0, time.UTC)
+	r1 := rule(t, "r1", "true", false, 1)
+	r1.Version = 1
+	src := &recordingRules{ruleList: ruleList{rs: []rules.Compiled{r1}}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := runEngine(t, ctxStore{&fakeStore{snap: rentSnapshot()}}, src, nil, func() time.Time { return now }).Run(ctx); err == nil {
+		t.Fatal("a cancelled run with writes to apply did not fail")
+	}
+	if got := src.last(t)["r1"]; !sameRun(got, rules.LastRun{At: now, RuleVersion: 1, Outcome: rules.RunFailed, Reasons: []string{rules.ReasonRunFailed}}) {
+		t.Errorf("r1: %+v", got)
+	}
+}
+
+// Per rule, the run's stop reason comes before evaluation_errors: the order of
+// the run's own reasons.
+func TestRunRecordsStopReasonBeforeErrorsPerRule(t *testing.T) {
+	src := &recordingRules{ruleList: ruleList{rs: []rules.Compiled{rule(t, "r1", "decimal_cmp(tx.description, '1') == 0", false, 1)}}}
+	if _, err := runEngine(t, &fakeStore{snap: saturatedSnapshot()}, src, nil, nil, outlastingTheRun).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := src.last(t)["r1"]
+	want := []string{ReasonEvaluationBudget, ReasonEvaluationErrors}
+	if got.Outcome != rules.RunIncomplete || !slices.Equal(got.Reasons, want) || got.Counts == nil || got.Counts.Errors == 0 || got.Counts.Matched != 0 {
+		t.Errorf("r1: %+v (%+v), want reasons %v", got, got.Counts, want)
 	}
 }

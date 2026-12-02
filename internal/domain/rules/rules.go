@@ -171,7 +171,8 @@ const (
 	// current policy, so the rule was skipped.
 	ReasonNotCompiled = "not_compiled"
 	// ReasonRunFailed: the matching run ended with an error (reading the data
-	// or applying its plan), so nothing it decided for the rule holds.
+	// or applying its plan). The writes it made before the error stand, but no
+	// rule of a failed run reports counts.
 	ReasonRunFailed = "run_failed"
 )
 
