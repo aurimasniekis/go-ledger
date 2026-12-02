@@ -601,6 +601,20 @@ describe('merchant usage, category and labels (ADR-0105)', () => {
     expect(within(dialog).queryByText(/will be refused/)).toBeNull()
   })
 
+  it('links View all to the Transactions screen filtered by this merchant', async () => {
+    installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(USED), 'GET /api/v1/transactions': page([]) }))
+    renderApp('/merchants/' + USED.id)
+    const link = await screen.findByRole('link', { name: /^View all/ })
+    expect(link).toHaveAttribute('href', `/transactions?merchant_id=${USED.id}`)
+  })
+
+  it('has no View all without connections:read, nor for a merged merchant', async () => {
+    installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(USED) }, ALL_GRANTS.filter((g) => !g.startsWith('connections:'))))
+    renderApp('/merchants/' + USED.id)
+    await screen.findByText(/does not hold connections:read/)
+    expect(screen.queryByRole('link', { name: /View all/ })).toBeNull()
+  })
+
   it('lists the newest countable transactions of the merchant, five at most, with the total', async () => {
     const calls = installApi(
       routes({

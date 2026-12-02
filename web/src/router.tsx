@@ -181,6 +181,8 @@ const transactionsRoute = createRoute({
     ...(oneOf(s.direction, ['in', 'out'] as const) ? { direction: oneOf(s.direction, ['in', 'out'] as const) } : {}),
     ...(oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) ? { transfer: oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) } : {}),
     ...(typeof s.category === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.category) ? { category: s.category } : {}),
+    // A merchant record's "View all" (ADR-0105): the merchant's transactions, a filter chip the person can clear.
+    ...(typeof s.merchant_id === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.merchant_id) ? { merchant_id: s.merchant_id } : {}),
     ...(typeof s.q === 'string' && s.q.trim() ? { q: s.q.trim().slice(0, 200) } : {}),
     ...(s.order === 'oldest' ? { order: 'oldest' as const } : {}),
     ...(oneOf(s.order, ['amount_asc', 'amount_desc'] as const) ? { order: oneOf(s.order, ['amount_asc', 'amount_desc'] as const) } : {}),

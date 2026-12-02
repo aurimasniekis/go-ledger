@@ -6,6 +6,7 @@ import { makeQueryClient } from '@/lib/query'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, findRail, installApi, none, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
 import { ACC1, ACC2, account, tx } from './fixtures'
+import { merchant } from '@/features/merchants/fixtures'
 import { byDay, dayHeading, activePill, PILLS, refinements } from './transactions-model'
 import type { BankTransaction } from './types'
 
@@ -51,6 +52,12 @@ describe('model', () => {
     expect(refinements(s, { search: true, category: true })).toBe(4)
     expect(refinements(s, { search: false, category: true })).toBe(3)
     expect(refinements({ q: 'rent', category: 'c1' }, { search: false, category: false })).toBe(0)
+  })
+
+  it('counts the merchant filter only with merchants:read, and no other grant changes it', () => {
+    expect(refinements({ merchant_id: 'M1' }, { search: false, category: false, merchant: true })).toBe(1)
+    expect(refinements({ merchant_id: 'M1' }, { search: true, category: true, merchant: false })).toBe(0)
+    expect(refinements({ merchant_id: 'M1' }, { search: true, category: true })).toBe(0)
   })
 
   it('names the pill the address shows and keeps the other filters when a pill is chosen', () => {
@@ -528,6 +535,41 @@ describe('payment match in the panel', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/confirm') && c.headers['If-Match'] === '"2"')).toBe(true))
     expect(await screen.findByText('Payment confirmed for Coffee club', {}, T)).toBeInTheDocument()
   })
+})
+
+describe('merchant filter', () => {
+  // A merchant record's "View all" (ADR-0105): merchant_id in the address, a chip that names the merchant and clears it.
+  const M = merchant('L00', 'Lidl')
+  const rec = () => ok(M)
+
+  it('sends merchant_id from the address, names it in a chip, and the chip clears it', async () => {
+    start('/transactions?merchant_id=' + M.id, { ['GET /api/v1/merchants/' + M.id]: rec() })
+    const chip = await screen.findByTestId('merchant-filter', {}, T)
+    await waitFor(() => expect(chip).toHaveTextContent('Merchant:Lidl'), T)
+    expect(list().at(-1)!.query.get('merchant_id')).toBe(M.id)
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument()
+    await userEvent.click(within(chip).getByRole('button', { name: 'Remove the merchant filter: Lidl' }))
+    await waitFor(() => expect(screen.queryByTestId('merchant-filter')).toBeNull(), T)
+    await waitFor(() => expect(list().at(-1)!.query.get('merchant_id')).toBeNull(), T)
+  })
+
+  it('keeps the merchant filter with a pill, and Clear drops it with the rest', async () => {
+    start('/transactions?merchant_id=' + M.id + '&account=' + ACC1, { ['GET /api/v1/merchants/' + M.id]: rec() })
+    await screen.findByTestId('merchant-filter', {}, T)
+    await userEvent.click(await screen.findByRole('button', { name: 'Pending' }, T))
+    await waitFor(() => expect(list().at(-1)!.query.get('status')).toBe('pending'), T)
+    expect(list().at(-1)!.query.get('merchant_id')).toBe(M.id)
+    expect(list().at(-1)!.query.get('account_id')).toBe(ACC1)
+  })
+
+  it('does not send or show the merchant filter without merchants:read', async () => {
+    // merchants:write also reads (holds), so both are taken away.
+    start('/transactions?merchant_id=' + M.id, { 'GET /api/v1/transactions': txRoute(three()) }, ALL_GRANTS.filter((g) => !g.startsWith('merchants:')))
+    await table()
+    expect(screen.queryByTestId('merchant-filter')).toBeNull()
+    expect(list().at(-1)!.query.get('merchant_id')).toBeNull()
+  })
+
 })
 
 describe('phone', () => {

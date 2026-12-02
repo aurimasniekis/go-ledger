@@ -24,7 +24,18 @@ const LIDL = {
   usage: usage(1287, 4, 2, 1), category: { id: 'c1', name: 'Food' }, labels: [{ id: 'l1', name: 'Groceries run' }, { id: 'l2', name: 'Weekly' }],
 }
 const MAXIMA = { ...rec('m2', 'Maxima', ['Maxima']), usage: usage(1) }
-// The newest countable transactions of Lidl (GET /transactions?merchant_id=m1&countable=true).
+// The Transactions screen reads every field of a bank transaction, so its rows are whole ones (the record needs fewer).
+const fullTx = (t: { id: string; date: string }) => ({
+  source: 'bank', account_id: 'acc1', connection_id: 'conn-1', booking_status: 'booked', provider_status: 'BOOK', instructed_amount: null,
+  booking_date: t.date, value_date: null, transaction_date: null, countable: true, superseded_by: null,
+  provenance: { provider: 'enable_banking', connection_id: 'conn-1', account_id: 'acc1', key_kind: 'entry_reference', entry_reference: 'ref-' + t.id, provider_transaction_id: null, imported_at: now },
+  freshness: { state: 'fresh', stale: false, account_last_success_at: now, last_seen_at: now, reported: true, no_longer_reported_at: null },
+  match_state: 'unmatched', matches: [], matches_redacted: false,
+  links: { self: '/api/v1/transactions/' + t.id, payment_matches: '/api/v1/payment-matches?transaction_id=' + t.id, merchant: '/api/v1/transactions/' + t.id + '/merchant' },
+  ...t,
+})
+// The newest countable transactions of Lidl (GET /transactions?merchant_id=m1&countable=true), and every one of them on the
+// Transactions screen (GET /transactions?merchant_id=m1, "View all").
 const LIDL_TX = [
   { id: 't1', counterparty: 'LIDL VILNIUS ZIRMUNU G. 64 WITH A LONG BANK TEXT', description: 'Card payment', bank_text_redacted: false, date: '2026-11-20', amount: { amount: '-42.17', currency: 'EUR' } },
   { id: 't2', counterparty: 'LIDL KAUNAS', description: 'Card payment', bank_text_redacted: false, date: '2026-11-14', amount: { amount: '-8.90', currency: 'EUR' } },
@@ -50,7 +61,7 @@ async function stub(page: Page) {
   await page.route('**/api/v1/merchants/m1', (r) => r.fulfill(body(LIDL)))
   await page.route('**/api/v1/transactions?*', (r) => {
     const q = new URL(r.request().url()).searchParams
-    return r.fulfill(body({ items: q.get('merchant_id') === 'm1' && q.get('countable') === 'true' ? LIDL_TX : [], next_cursor: null }))
+    return r.fulfill(body({ items: q.get('merchant_id') === 'm1' ? LIDL_TX.map(fullTx) : [], next_cursor: null }))
   })
 }
 
@@ -63,6 +74,27 @@ test('the merchant list links to a record with its aliases', async ({ page }) =>
   await expect(page).toHaveURL(/\/merchants\/m1$/)
   await expect(page.getByRole('heading', { level: 1, name: /Lidl/ })).toBeVisible()
   await expect(page.getByRole('list', { name: 'aliases' })).toContainText('Lidl Vilnius supermarket')
+})
+
+// The list stub above also answers GET /merchants/m1 (a list page): the record is answered again here, as the chip reads it.
+async function stubLidl(page: Page) {
+  await stub(page)
+  await page.route('**/api/v1/merchants/m1', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LIDL) }))
+  await page.route('**/api/v1/bank-accounts*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next_cursor: null }) }))
+}
+
+test('View all opens the Transactions screen filtered by the merchant, and the chip removes the filter', async ({ page }) => {
+  await stubLidl(page)
+  await page.goto('/merchants/m1')
+  await expect(page.getByRole('list', { name: 'Recent transactions of Lidl' }).getByRole('listitem')).toHaveCount(3)
+  await page.getByRole('link', { name: /^View all/ }).click()
+  await expect(page).toHaveURL(/\/transactions\?merchant_id=m1$/)
+  const chip = page.getByTestId('merchant-filter')
+  await expect(chip).toContainText('Lidl')
+  await expect(page.getByText('LIDL KAUNAS').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Remove the merchant filter: Lidl' }).click()
+  await expect(page).toHaveURL(/\/transactions$/)
+  await expect(page.getByTestId('merchant-filter')).toHaveCount(0)
 })
 
 test('the merge preview says what moves and that it cannot be undone in place', async ({ page }) => {
@@ -134,9 +166,39 @@ async function axe(page: Page, label: string) {
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
   expect(results.violations.map((v) => v.id + ': ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(' | ')), label + ': axe violations').toEqual([])
 }
+const shotIn = async (page: Page, name: string) => {
+  const dir = process.env.MERCHANT_VIEW_ALL_SHOTS_DIR
+  if (dir) await page.screenshot({ path: dir + '/' + name + '.png', fullPage: false })
+}
 const shot = async (page: Page, name: string, fullPage = false) => {
   const dir = process.env.ORGANISE_SHOTS_DIR
   if (dir) await page.screenshot({ path: dir + '/' + name + '.png', fullPage })
+}
+
+// The merchant's "View all" and the Transactions screen it opens with the merchant filter (merchant_id), at 1440x900 and
+// 390x844 in both themes: axe clean, nothing sideways. MERCHANT_VIEW_ALL_SHOTS_DIR, when set, receives the captures.
+for (const theme of ['light', 'dark'] as const) {
+  for (const vp of [{ width: 1440, height: 900, scale: 1 }, { width: 390, height: 844, scale: 2 }]) {
+    test.describe('View all ' + vp.width + 'x' + vp.height + ', ' + theme, () => {
+      test.use({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale })
+      test('the record and the filtered Transactions screen', async ({ page }) => {
+        await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+        await stubLidl(page)
+        await page.goto('/merchants/m1')
+        const viewAll = page.getByRole('link', { name: /^View all/ })
+        await viewAll.scrollIntoViewIfNeeded()
+        await expect(viewAll).toBeVisible()
+        await expectNoSidewaysAt(page)
+        await shotIn(page, 'merchant-view-all-' + vp.width + '-' + theme)
+        await page.goto('/transactions?merchant_id=m1')
+        await expect(page.getByTestId('merchant-filter')).toContainText('Lidl')
+        await expect(page.getByText('LIDL KAUNAS').first()).toBeVisible()
+        await expectNoSidewaysAt(page)
+        await axe(page, 'transactions merchant filter ' + vp.width + ' ' + theme)
+        await shotIn(page, 'transactions-merchant-' + vp.width + '-' + theme)
+      })
+    })
+  }
 }
 
 // The list (with archived and merged ones shown) and a record, at 1440x900 and 390x844 in both themes: axe clean.

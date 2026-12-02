@@ -136,6 +136,8 @@ export interface TxSearch {
   /** S5-API filters: the transfer pills, the category and the "Payee or bank text" search. */
   transfer?: TxTransferFilter
   category?: string
+  /** The merchant record's transactions (merchant_id in the address; needs merchants:read to be sent). */
+  merchant_id?: string
   q?: string
   /** Newest first when absent; amount orders need S5-API. */
   order?: TxOrder

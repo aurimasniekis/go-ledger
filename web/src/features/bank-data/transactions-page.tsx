@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
-import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DateInput } from '@/components/ui/date-input'
 import { Input, Select } from '@/components/ui/input'
@@ -27,6 +27,7 @@ import { purposeOf } from './accounts-model'
 import { FreshnessBadge } from './freshness'
 import { PURPOSE_ORDER, purposeLabel } from './purposes'
 import { MatchingChip, TransactionPanel, bookingLabel } from './transaction-panel'
+import { useMerchant } from '@/features/merchants/api'
 import { withoutPill, activePill, byDay, dayHeading, orderWords, payee, payeeInitials, refinements, visiblePills } from './transactions-model'
 import type { BankAccountEntry, BankTransaction, TransactionCounts, TxSearch } from './types'
 
@@ -124,6 +125,28 @@ function AccountOptions({ accounts, selected }: { accounts: BankAccountEntry[]; 
 
 const PILLISH =
   'h-11 w-auto min-w-0 rounded-full border-border bg-surface pr-8 pl-3.5 text-small font-medium lg:h-9 max-lg:h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+
+/** The merchant filter (merchant_id in the address, from a merchant record's "View all"): named, and removable on its own. */
+function MerchantChip({ id, onClear }: { id: string; onClear: () => void }) {
+  const m = useMerchant(id)
+  const name = m.data?.display_name ?? (m.isError ? 'could not be loaded' : 'loading…')
+  return (
+    <div role="group" aria-label="Merchant filter" data-testid="merchant-filter" className="mb-3 flex flex-wrap items-center gap-2">
+      <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-surface py-0.5 pr-1 pl-3 text-small">
+        <span className="text-muted-foreground">Merchant:</span>
+        <span className="font-semibold [overflow-wrap:break-word]">{name}</span>
+        <button
+          type="button"
+          aria-label={m.data ? `Remove the merchant filter: ${m.data.display_name}` : 'Remove the merchant filter'}
+          onClick={onClear}
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-7"
+        >
+          <X aria-hidden className="size-4" />
+        </button>
+      </span>
+    </div>
+  )
+}
 
 function datesText(s: TxSearch): string {
   if (s.from && s.to) return s.from + ' – ' + s.to
@@ -661,7 +684,8 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
   const canMatch = holds(grants, 'commitments:read')
   // The match filter needs commitments:read, the text search banking:read and the category filter organisation:read
   // (the server refuses them otherwise): one a session lacks is neither offered nor sent, even from the address.
-  const features: TxGrants = { match: canMatch, search: holds(grants, 'banking:read'), category: holds(grants, 'organisation:read') }
+  // The merchant filter needs merchants:read (which merchant a transaction is is merchant data).
+  const features: TxGrants = { match: canMatch, search: holds(grants, 'banking:read'), category: holds(grants, 'organisation:read'), merchant: holds(grants, 'merchants:read') }
   const accounts = useBankAccounts()
   const all = useMemo(() => accounts.data ?? [], [accounts.data])
   const byId = useMemo(() => new Map(all.map((a) => [a.id, a])), [all])
@@ -756,6 +780,7 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
           ) : undefined
         }
       />
+      {features.merchant && search.merchant_id && <MerchantChip id={search.merchant_id} onClear={() => setSearch({ ...search, merchant_id: undefined })} />}
       {desktop && <FilterBar s={search} set={setSearch} accounts={all} features={features} clear={clear} clears={clears} />}
       {accounts.isError && (
         <p role="alert" className="mb-3 text-small">
