@@ -153,6 +153,26 @@ type Commitment struct {
 	UpdatedAt string  `json:"updated_at"`
 }
 
+// ListedCommitment is a commitment as ListCommitments returns it, with its
+// next due occurrence.
+type ListedCommitment struct {
+	Commitment
+	// NextDue is the earliest occurrence due today or later that is still
+	// owed; nil when the commitment schedules nothing more. An overdue
+	// occurrence is never NextDue.
+	NextDue *CommitmentNextDue `json:"next_due"`
+}
+
+// CommitmentNextDue is a commitment's next due occurrence.
+type CommitmentNextDue struct {
+	DueDate string `json:"due_date"`
+	Amount  Money  `json:"amount"`
+	// OccurrenceID is nil when the occurrence is not materialised yet.
+	OccurrenceID *string `json:"occurrence_id"`
+	// Status is upcoming, due or partially_paid.
+	Status string `json:"status"`
+}
+
 // Leeway kinds.
 const (
 	LeewayUnknown  = "unknown"  // the user does not know whether any grace exists
