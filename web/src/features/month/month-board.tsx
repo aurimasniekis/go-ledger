@@ -222,6 +222,10 @@ function Totals({ data, reporting }: { data: MonthSummary; reporting?: string | 
 }
 
 /** One currency: its split bar (paid, overdue, upcoming) or, for another currency, the same figures in words, and what is planned this month. */
+// A phrase of the currency line ("34.00 GBP upcoming") moves to the next line whole, and wraps inside only when it is
+// longer than a whole line (a phone at 200 % text): the page never scrolls sideways for it.
+const GROUP = 'inline-block max-w-full'
+
 function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
   // Inline Money without the code: the line starts with its currency.
   const money = (m: MoneyT) => <Money amount={m.amount} currency={m.currency} size="inline" code={false} />
@@ -233,37 +237,37 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
         <SplitBar t={t} className="min-w-0 flex-1 basis-40" />
       ) : t.upcoming && nothingPaidOrOverdue ? (
         <span className="min-w-0 flex-1 basis-48 text-muted-foreground">
-          <span className="whitespace-nowrap">
+          <span className={GROUP}>
             <Money amount={t.upcoming.amount} currency={t.upcoming.currency} size="inline" /> upcoming
           </span>
           {' · '}
-          <span className="whitespace-nowrap">nothing paid yet</span>
+          <span className={GROUP}>nothing paid yet</span>
         </span>
       ) : (
         <span className="min-w-0 flex-1 basis-48 text-muted-foreground">
           {/* The separators sit outside the no-wrap parts, so the line can break between them. */}
-          <span className="whitespace-nowrap">{money(t.due)} scheduled</span>
+          <span className={GROUP}>{money(t.due)} scheduled</span>
           {' · '}
-          <span className="whitespace-nowrap">{money(t.paid)} paid</span>
+          <span className={GROUP}>{money(t.paid)} paid</span>
           {' · '}
           {/* Upcoming excludes overdue (ADR-0096), so overdue is named before it, not as part of it. */}
           {t.upcoming ? (
             <>
               {hasAmount(t.overdue) && (
                 <>
-                  <span className="whitespace-nowrap">{money(t.overdue)} overdue</span>
+                  <span className={GROUP}>{money(t.overdue)} overdue</span>
                   {' · '}
                 </>
               )}
-              <span className="whitespace-nowrap">{money(t.upcoming)} upcoming</span>
+              <span className={GROUP}>{money(t.upcoming)} upcoming</span>
             </>
           ) : (
             <>
-              <span className="whitespace-nowrap">{money(t.outstanding)} still due</span>
+              <span className={GROUP}>{money(t.outstanding)} still due</span>
               {hasAmount(t.overdue) && (
                 <>
                   {' · '}
-                  <span className="whitespace-nowrap">includes {money(t.overdue)} overdue</span>
+                  <span className={GROUP}>includes {money(t.overdue)} overdue</span>
                 </>
               )}
             </>
@@ -280,19 +284,19 @@ function CurrencyLine({ t, lead }: { t: MonthTotals; lead: boolean }) {
             {t.deferred_out && (
               <>
                 {' · '}
-                <span className="whitespace-nowrap">deferred out {money(t.deferred_out)}</span>
+                <span className={GROUP}>deferred out {money(t.deferred_out)}</span>
               </>
             )}
             {hasAmount(t.carried_in) && (
               <>
                 {' · '}
-                <span className="whitespace-nowrap">carried in {money(t.carried_in!)}</span>
+                <span className={GROUP}>carried in {money(t.carried_in!)}</span>
               </>
             )}
             {hasAmount(t.adjustments) && (
               <>
                 {' · '}
-                <span className="whitespace-nowrap">fees {money(t.adjustments!)}</span>
+                <span className={GROUP}>fees {money(t.adjustments!)}</span>
               </>
             )}
           </span>
@@ -640,22 +644,22 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
       data-occurrence={i.id}
       data-carried={row.carried ? '' : undefined}
       data-group={group}
-      className={cn('relative px-4 sm:px-5', isManual(provenance) && 'border-l-2 border-dashed border-l-manual pl-[14px] sm:pl-[18px]')}
+      className={cn('@container relative px-4 sm:px-5', isManual(provenance) && 'border-l-2 border-dashed border-l-manual pl-[14px] sm:pl-[18px]')}
     >
       {/* The date block, the icon and the ⋯ keep their own columns; only the middle wraps (the amount moves under the name when it does not fit). */}
-      <div className="flex min-h-14 items-center gap-x-3 py-2 lg:gap-x-4 lg:py-2.5">
+      <div className="flex min-h-14 items-center gap-x-3 py-2 @max-[12rem]:flex-wrap lg:gap-x-4 lg:py-2.5">
         <div aria-hidden className="w-9 shrink-0 text-center leading-tight">
           <div className="text-base font-semibold tabular-nums">{day}</div>
           <div className="text-label font-medium tracking-wide text-muted-foreground uppercase">{month}</div>
         </div>
         {/* One icon per row: the overdue tint says overdue; the triangle is the status pill's. */}
         <IconBox icon={kindIcon(i.commitment_kind)} size="md" className={cn('max-lg:hidden', group === 'overdue' ? 'bg-status-overdue-bg text-status-overdue' : 'bg-muted text-muted-foreground')} />
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 lg:flex-nowrap lg:gap-x-4">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 @max-[12rem]:order-last @max-[12rem]:basis-full lg:gap-x-4 lg:@min-[48rem]:flex-nowrap">
           <div className="min-w-0 flex-1 basis-24">
             <Link
               to="/commitments/$id"
               params={{ id: i.commitment_id }}
-              className="block truncate rounded-sm text-small font-semibold max-[359px]:line-clamp-2 max-[359px]:whitespace-normal max-[359px]:break-words hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:text-base"
+              className="block truncate rounded-sm text-small font-semibold @max-[12rem]:break-words @max-[12rem]:whitespace-normal max-[359px]:line-clamp-2 max-[359px]:whitespace-normal max-[359px]:break-words hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:text-base"
             >
               {name}
             </Link>
@@ -675,23 +679,23 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
             </SubLine>
           </div>
           {/* A part payment stacks at every width: what is paid as the figure, "of" the amount muted under it. */}
-          <div className="ml-auto flex shrink-0 flex-col items-end gap-1 max-lg:max-w-28 lg:flex-row-reverse lg:items-center lg:gap-4">
-            <span className="text-right lg:w-36" data-testid="row-amount">
+          <div className="ml-auto flex max-w-full shrink-0 flex-col items-end gap-1 max-lg:max-w-28 lg:@min-[48rem]:flex-row-reverse lg:@min-[48rem]:items-center lg:@min-[48rem]:gap-4">
+            <span className="max-w-full text-right lg:@min-[48rem]:w-36" data-testid="row-amount">
               {pay.status === 'partially_paid' || overriddenShort(i) ? (
                 <span className="flex flex-col items-end">
-                  <Money amount={pay.paid_amount.amount} currency={pay.paid_amount.currency} size="row" className="text-small leading-5 lg:text-base lg:leading-6" />{' '}
+                  <Money amount={pay.paid_amount.amount} currency={pay.paid_amount.currency} size="row" wrapCode className="text-small leading-5 lg:text-base lg:leading-6" />{' '}
                   <span data-testid="row-amount-of" className="text-label leading-4 whitespace-nowrap text-muted-foreground lg:text-small lg:leading-5">
                     of <Money amount={i.amount.amount} currency={i.amount.currency} size="inline" code={false} />
                   </span>
                 </span>
               ) : (
-                <Money amount={i.amount.amount} currency={i.amount.currency} size="row" className="text-small lg:text-base" />
+                <Money amount={i.amount.amount} currency={i.amount.currency} size="row" wrapCode className="text-small lg:text-base" />
               )}
             </span>
-            <StatusPill status={pay.status} label={paymentLabel(pay)} size="xs" className="max-lg:h-auto max-lg:py-0 max-lg:leading-[13px] max-lg:whitespace-normal lg:h-6 lg:px-2" />
+            <StatusPill status={pay.status} label={paymentLabel(pay)} size="xs" className="max-lg:h-auto max-lg:py-0 max-lg:leading-[1.18] max-lg:whitespace-normal lg:h-6 lg:px-2" />
           </div>
         </div>
-        <div className="hidden w-36 shrink-0 justify-end lg:flex">
+        <div className="hidden shrink-0 justify-end lg:flex lg:@min-[48rem]:w-36">
           {canRecord && (
             <Button
               variant={group === 'overdue' ? 'outline' : 'ghost'}
@@ -710,7 +714,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
           <DropdownMenu.Trigger
             id={menuId}
             aria-label={'Actions for ' + due}
-            className="-mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-8"
+            className="-mr-2 grid size-11 shrink-0 place-items-center rounded-lg @max-[12rem]:ml-auto text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-8"
           >
             <Ellipsis aria-hidden className="size-4" />
           </DropdownMenu.Trigger>
@@ -772,9 +776,10 @@ export function SuggestionPointer({ item, suggestions }: { item: MonthItem; sugg
         to="/matches"
         search={{ occurrence: item.id }}
         data-testid="suggestion-waiting"
-        className="flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-status-upcoming px-3 py-1.5 text-label text-status-upcoming hover:bg-status-upcoming-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-8 lg:text-small"
+        className="flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-status-upcoming px-3 py-1.5 @max-[12rem]:px-2 text-label text-status-upcoming hover:bg-status-upcoming-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-8 lg:text-small"
       >
-        <Sparkles aria-hidden className="size-3.5 shrink-0" />
+        {/* A row narrower than 12rem (a phone at 200 % text) gives the words the whole pointer: the icons are decoration. */}
+        <Sparkles aria-hidden className="size-3.5 shrink-0 @max-[12rem]:hidden" />
         <span className="min-w-0 flex-1">
           {one ? (
             <>
@@ -790,7 +795,7 @@ export function SuggestionPointer({ item, suggestions }: { item: MonthItem; sugg
             <>{suggestions.length} bank transactions may pay this. Review them before recording by hand.</>
           )}
         </span>
-        <ChevronRight aria-hidden className="size-4 shrink-0" />
+        <ChevronRight aria-hidden className="size-4 shrink-0 @max-[12rem]:hidden" />
       </Link>
     </div>
   )

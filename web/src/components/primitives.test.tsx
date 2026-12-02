@@ -110,8 +110,8 @@ describe('Money', () => {
       unmount()
     }
   })
-  it('keeps stat amounts (and row amounts given wrapCode) at the size token, the code free to move under the figure; other row and inline amounts never break', () => {
-    for (const [size, wrapCode, breaks] of [['stat', false, true], ['row', true, true], ['row', false, false], ['inline', false, false]] as const) {
+  it('keeps stat amounts (and row or inline amounts given wrapCode) at the size token, the code free to move under the figure; other row and inline amounts never break', () => {
+    for (const [size, wrapCode, breaks] of [['stat', false, true], ['row', true, true], ['row', false, false], ['inline', false, false], ['inline', true, true]] as const) {
       const { container, unmount } = render(<Money amount="3512.00" currency="EUR" size={size} wrapCode={wrapCode} />)
       const root = container.firstElementChild as HTMLElement
       expect(root).not.toHaveAttribute('data-money-fit')

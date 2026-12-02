@@ -383,11 +383,13 @@ export async function expectControlsInside(page: Page, label: string) {
   expect(outside, label + ': controls that run out of their card').toEqual([])
 }
 
-// Every row of the Home lists (Overdue, Next due) keeps its text and figures inside the row's tinted box at any text
-// size: a figure or a chip that runs past the row's edge is cut or spills onto the card (320 px at 200 % text: 3 px).
+// Every row of the Home lists (Overdue, Next due), of the Monthly list, of the Commitments list and table, and every
+// Outlook currency card keeps its text and figures inside the row's box at any text size: a figure or a chip that runs
+// past the row's edge is cut or spills onto the card (320 px at 200 % text: 3 px; a partly paid 1 200.00 of 2 318.45 EUR
+// row on the Monthly view: 80 px).
 export async function expectRowsInside(page: Page, label: string) {
   const outside = await page.evaluate(() =>
-    [...document.querySelectorAll('main [data-testid="overdue-list"] > li, main [data-testid="next-due-list"] > li')].flatMap((li) => {
+    [...document.querySelectorAll('main [data-testid="overdue-list"] > li, main [data-testid="next-due-list"] > li, main [data-testid="occurrence-row"], main li[data-commitment], main [data-testid="commitments-table"] tbody tr, main li[data-testid^="outlook-"]')].flatMap((li) => {
       if (li.getClientRects().length === 0) return []
       const r = li.getBoundingClientRect()
       return [...li.querySelectorAll('*')]
@@ -397,18 +399,20 @@ export async function expectRowsInside(page: Page, label: string) {
           return b.right > r.right + 0.5 || b.left < r.left - 0.5
         })
         .slice(0, 3)
-        .map((k) => (li.getAttribute('data-testid') ?? 'row') + ': ' + (k.textContent ?? '').trim().slice(0, 30) + ' at ' + Math.round(k.getBoundingClientRect().left) + '-' + Math.round(k.getBoundingClientRect().right) + ' px, its row ' + Math.round(r.left) + '-' + Math.round(r.right) + ' px')
+        .map((k) => (li.getAttribute('data-testid') ?? (li.hasAttribute('data-commitment') ? 'commitment' : 'row')) + ': ' + (k.textContent ?? '').trim().slice(0, 30) + ' at ' + Math.round(k.getBoundingClientRect().left) + '-' + Math.round(k.getBoundingClientRect().right) + ' px, its row ' + Math.round(r.left) + '-' + Math.round(r.right) + ' px')
     }),
   )
-  expect(outside, label + ': Home list rows that run past their tinted box').toEqual([])
+  expect(outside, label + ': rows that run past their box').toEqual([])
 }
 
 // A chip's outline (a border, or the edge of its tint) never runs through its words, and the words keep the chip's inline
 // padding on both sides, at any text size. Checks every chip in main ([data-chip]) and every other pill-shaped box (a
 // border or a background, with a corner radius of at least half its height or width): each glyph box of its text lies
-// inside its content box on the inline axis (1 px slack) and inside the curve of every rounded corner (the radii as the
-// browser draws them, scaled down when they do not fit). A fully rounded chip whose words wrap is an oval, and its
-// outline crosses the first and last words: this fails it.
+// inside its content box on the inline axis (1 px slack), inside its border box on the block axis (1 px slack), and inside
+// the curve of every rounded corner (the radii as the browser draws them, scaled down when they do not fit). A fully
+// rounded chip whose words wrap is an oval, and its outline crosses the first and last words: this fails it. So does a
+// chip of fixed height whose words wrap and spill out above and below its tint, and lines set closer than the glyphs
+// (a px line height at 200 % text), which push the first and last lines past the box.
 export async function expectChipOutlines(page: Page, label: string) {
   const wrong = await page.evaluate(() => {
     const out: string[] = []
@@ -448,6 +452,7 @@ export async function expectChipOutlines(page: Page, label: string) {
           const bottom = r.bottom
           const bad =
             r.left < left - 1 || r.right > right + 1 ||
+            top < b.top + parseFloat(cs.borderTopWidth) - 1 || bottom > b.bottom - parseFloat(cs.borderBottomWidth) + 1 ||
             outside(r.left, top, b.left + tlx, b.top + tly, tlx, tly) && r.left < b.left + tlx && top < b.top + tly ||
             outside(r.right, top, b.right - trx, b.top + try_, trx, try_) && r.right > b.right - trx && top < b.top + try_ ||
             outside(r.right, bottom, b.right - brx, b.bottom - bry, brx, bry) && r.right > b.right - brx && bottom > b.bottom - bry ||

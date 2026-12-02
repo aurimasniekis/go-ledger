@@ -309,7 +309,9 @@ const Day = ({ value }: { value: string }) => (
 function MonthStatus({ r, facts, size = 'sm', align = 'start' }: { r: Row; facts: Facts; size?: 'xs' | 'sm'; align?: 'start' | 'end' }) {
   // The feed's chips may wrap inside (a phone at 200 % text) instead of running past the row; at 100 % they are 20 px tall.
   // In the table (a card narrower than 40rem, 200 % text) the chip may wrap, so the table's columns fit the card.
-  const chip = size === 'xs' ? 'h-auto min-h-5 flex-wrap rounded-[0.625rem] px-1.5 whitespace-normal' : '@max-[40rem]:h-auto @max-[40rem]:whitespace-normal'
+  // The status pill wraps too (a partly paid "Partly paid, overdue" in a narrow column), with its icon kept beside the words.
+  const pill = size === 'xs' ? 'h-auto min-h-5 rounded-[0.625rem] px-1.5 whitespace-normal' : '@max-[40rem]:h-auto @max-[40rem]:whitespace-normal'
+  const chip = size === 'xs' ? pill + ' flex-wrap' : pill
   const ended = isEnded(r, facts.today)
   const m = facts.month.get(r.id)
   let main: ReactNode
@@ -321,7 +323,7 @@ function MonthStatus({ r, facts, size = 'sm', align = 'start' }: { r: Row; facts
         Ended <DateText value={r.end_date!} />
       </Chip>
     )
-  } else if (m) main = <StatusPill status={m.payment.status} label={paymentLabel(m.payment)} size={size} />
+  } else if (m) main = <StatusPill status={m.payment.status} label={paymentLabel(m.payment)} size={size} className={pill} />
   else if (notStarted(r, facts.today)) {
     main = (
       <Chip className={chip}>
@@ -442,7 +444,7 @@ function CommitmentTable({ rows, facts, show, sort, onSort, ...menu }: ListProps
                 Schedule
               </th>
               <SortHeader k="next" label="Next due" sort={sort} onSort={onSort} className={cn(TH, '@min-[40rem]:w-44')} />
-              <th scope="col" className={cn(TH, '@min-[40rem]:w-40')}>
+              <th scope="col" className={cn(TH, '@min-[40rem]:w-44')}>
                 This month
               </th>
               <th scope="col" className={cn(TH, '@min-[40rem]:w-36 text-right')}>
@@ -456,7 +458,7 @@ function CommitmentTable({ rows, facts, show, sort, onSort, ...menu }: ListProps
           <tbody className="divide-y divide-border">
             {rows.map((r) => (
               <tr key={r.id} data-commitment={r.id} className="h-13 align-middle hover:bg-muted/40">
-                <td className="py-2 pr-3 pl-4">
+                <td className="py-2 pr-3 pl-4 @max-[40rem]:min-w-[11.5rem]">
                   <span className="flex min-w-0 items-center gap-3">
                     <IconBox icon={kindIcon(r.kind)} className="bg-muted text-muted-foreground" />
                     <span className="min-w-0">

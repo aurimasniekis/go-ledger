@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectAmountsInside, expectChipOutlines, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectNoSideways, expectRowsInside, reflowSetUp, reflowThemes } from './reflow'
 
 // The Monthly view (spec v2 6.4, slice S3) against the real embedded UI with the API stubbed in the browser, using the data
 // of the v2 render (month-1440-*, month-390-*): two overdue rows (one carried in from October with a plan, one with a
@@ -206,6 +207,35 @@ test.describe('320 px', () => {
     })
   }
 })
+
+// WCAG 1.4.10 with 1.4.4: the render's rows (a plan carried in, a waiting suggestion, a part payment over 1 000, an
+// override) at 320 and 390 px with 200% text. Every row keeps its name, figures, pill and ⋯ inside its box, nothing is
+// drawn over an amount or another control, no chip's words leave its tint (a px line height let the lines of "Partly
+// paid, overdue" run into each other), and the page does not scroll sideways.
+for (const theme of reflowThemes) {
+  test('rows reflow at 320 and 390 px with 200% text, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    await open(page, theme)
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.waitForTimeout(200)
+      const label = 'Monthly at ' + width + ' px, 200% text, ' + theme
+      await expectNoSideways(page, label)
+      await expectRowsInside(page, label)
+      await expectAmountsInside(page, label)
+      await expectNoAmountOverlap(page, label)
+      await expectControlsInside(page, label)
+      await expectControlsApart(page, label)
+      await expectChipOutlines(page, label)
+      // A name has room for its words: none is broken one letter per line.
+      const names = await rows(page).locator('a[href^="/commitments/"]').evaluateAll((links) =>
+        links.flatMap((a) => (a.getBoundingClientRect().width < 4 * parseFloat(getComputedStyle(document.documentElement).fontSize) ? [(a.textContent ?? '') + ' is ' + Math.round(a.getBoundingClientRect().width) + ' px wide'] : [])))
+      expect(names, label + ': names squeezed below 4rem').toEqual([])
+      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-' + width + '-200-' + theme + '-full.png', fullPage: true })
+    }
+  })
+}
 
 test.describe('actions', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
