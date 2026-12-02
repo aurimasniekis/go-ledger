@@ -126,15 +126,15 @@ function AccountOptions({ accounts, selected }: { accounts: BankAccountEntry[]; 
 const PILLISH =
   'h-11 w-auto min-w-0 rounded-full border-border bg-surface pr-8 pl-3.5 text-small font-medium lg:h-9 max-lg:h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
-/** The merchant filter (merchant_id in the address, from a merchant record's "View all"): named, and removable on its own. */
+/** The merchant filter (merchant_id in the address, from a merchant record's "Open in Transactions" link): named, and removable on its own. */
 function MerchantChip({ id, onClear }: { id: string; onClear: () => void }) {
   const m = useMerchant(id)
   const name = m.data?.display_name ?? (m.isError ? 'could not be loaded' : 'loading…')
   return (
-    <div role="group" aria-label="Merchant filter" data-testid="merchant-filter" className="mb-3 flex flex-wrap items-center gap-2">
-      <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-surface py-0.5 pr-1 pl-3 text-small">
-        <span className="text-muted-foreground">Merchant:</span>
-        <span className="font-semibold [overflow-wrap:break-word]">{name}</span>
+    <div role="group" aria-label="Merchant filter" data-testid="merchant-filter" className="mb-3 flex max-w-full flex-wrap items-center gap-2">
+      <span className="inline-flex max-w-full flex-wrap items-center gap-x-1 rounded-full border border-border bg-surface py-0.5 pr-1 pl-3 text-small">
+        <span className="shrink-0 text-muted-foreground">Merchant:</span>
+        <span className="min-w-0 font-semibold [overflow-wrap:break-word]">{name}</span>
         <button
           type="button"
           aria-label={m.data ? `Remove the merchant filter: ${m.data.display_name}` : 'Remove the merchant filter'}

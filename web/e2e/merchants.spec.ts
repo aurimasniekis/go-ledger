@@ -83,11 +83,11 @@ async function stubLidl(page: Page) {
   await page.route('**/api/v1/bank-accounts*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], next_cursor: null }) }))
 }
 
-test('View all opens the Transactions screen filtered by the merchant, and the chip removes the filter', async ({ page }) => {
+test('Open in Transactions opens the Transactions screen filtered by the merchant, and the chip removes the filter', async ({ page }) => {
   await stubLidl(page)
   await page.goto('/merchants/m1')
   await expect(page.getByRole('list', { name: 'Recent transactions of Lidl' }).getByRole('listitem')).toHaveCount(3)
-  await page.getByRole('link', { name: /^View all/ }).click()
+  await page.getByRole('link', { name: 'Open in Transactions' }).click()
   await expect(page).toHaveURL(/\/transactions\?merchant_id=m1$/)
   const chip = page.getByTestId('merchant-filter')
   await expect(chip).toContainText('Lidl')
@@ -185,7 +185,7 @@ for (const theme of ['light', 'dark'] as const) {
         await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
         await stubLidl(page)
         await page.goto('/merchants/m1')
-        const viewAll = page.getByRole('link', { name: /^View all/ })
+        const viewAll = page.getByRole('link', { name: 'Open in Transactions' })
         await viewAll.scrollIntoViewIfNeeded()
         await expect(viewAll).toBeVisible()
         await expectNoSidewaysAt(page)
@@ -333,4 +333,27 @@ for (const theme of ['light', 'dark'] as const) {
       })
     })
   }
+}
+
+// 320 CSS px wide with text at 200% (WCAG 1.4.10 and 1.4.4), both themes: the record's link and the filtered list, no sideways scrolling, axe clean.
+for (const theme of reflowThemes) {
+  test.describe('Open in Transactions 320 px, 200 % text, ' + theme, () => {
+    test('the record link and the filtered Transactions screen reflow', async ({ page }) => {
+      await reflowSetUp(page, theme)
+      await stubLidl(page)
+      await page.goto('/merchants/m1')
+      const link = page.getByRole('link', { name: 'Open in Transactions' })
+      await link.scrollIntoViewIfNeeded()
+      await expect(link).toBeVisible()
+      await expectNoSideways(page, 'record 320 200% ' + theme)
+      await shotIn(page, 'merchant-view-all-320-200pct-' + theme)
+      await page.goto('/transactions?merchant_id=m1')
+      await expect(page.getByTestId('merchant-filter')).toContainText('Lidl')
+      await expect(page.getByText('LIDL KAUNAS').first()).toBeVisible()
+      await expectNoSideways(page, 'transactions 320 200% ' + theme)
+      await axe(page, 'transactions merchant filter 320 200% ' + theme)
+      await page.getByTestId('merchant-filter').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await shotIn(page, 'transactions-merchant-320-200pct-' + theme)
+    })
+  })
 }
