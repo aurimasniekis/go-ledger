@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { formatCount } from '@/lib/format'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { CountWord } from '@/components/count'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FolderTree, Merge, PenLine, Store, Tag, Tags } from 'lucide-react'
@@ -72,21 +72,48 @@ export function MerchantDetailPage({ id }: { id: string }) {
   )
 }
 
-const n = (v: number, one: string, many = one + 's') => `${formatCount(v)} ${v === 1 ? one : many}`
+/** "A, B and C" over counted phrases. */
+function joinAnd(parts: ReactNode[]): ReactNode {
+  return parts.map((p, i) => (
+    <Fragment key={i}>
+      {i === 0 ? null : i === parts.length - 1 ? ' and ' : ', '}
+      {p}
+    </Fragment>
+  ))
+}
+
+/** What blocks a delete (ADR-0105), each counted in words: decisions, assignments and merged merchants. Empty when nothing does. */
+function blockingParts(u: MerchantUsage): ReactNode[] {
+  return (
+    [
+      [u.decisions, 'decision of yours', 'decisions of yours'],
+      [u.assignments, 'category or label assignment', 'category and label assignments'],
+      [u.merged_merchants, 'merged merchant', 'merged merchants'],
+    ] as const
+  )
+    .filter(([v]) => v > 0)
+    .map(([v, one, many], i) => <CountWord key={i} value={v} one={one} many={many} />)
+}
 
 /**
- * What refers to the merchant (ADR-0105), in words: what blocks a delete (decisions, assignments, merged merchants) and
- * the booked transactions that resolve to it, which block nothing.
+ * What refers to the merchant (ADR-0105), in words: what blocks a delete and the booked transactions that resolve to it,
+ * which block nothing.
  */
-export function usageText(u: MerchantUsage): string {
-  const blocking = [
-    u.decisions ? n(u.decisions, 'decision') + ' of yours' : null,
-    u.assignments ? n(u.assignments, 'category or label assignment', 'category and label assignments') : null,
-    u.merged_merchants ? n(u.merged_merchants, 'merged merchant') : null,
-  ].filter(Boolean) as string[]
-  const refs = blocking.length ? `Referred to by ${blocking.length > 1 ? blocking.slice(0, -1).join(', ') + ' and ' + blocking.at(-1) : blocking[0]}` : 'Nothing refers to it'
-  const tx = u.transactions ? `${n(u.transactions, 'booked transaction')} ${u.transactions === 1 ? 'resolves' : 'resolve'} to it` : 'no booked transaction resolves to it'
-  return `${refs}; ${tx}.`
+export function usageText(u: MerchantUsage): ReactNode {
+  const blocking = blockingParts(u)
+  const refs = blocking.length ? <>Referred to by {joinAnd(blocking)}</> : 'Nothing refers to it'
+  const tx = u.transactions ? (
+    <>
+      <CountWord value={u.transactions} one="booked transaction" /> {u.transactions === 1 ? 'resolves' : 'resolve'} to it
+    </>
+  ) : (
+    'no booked transaction resolves to it'
+  )
+  return (
+    <>
+      {refs}; {tx}.
+    </>
+  )
 }
 
 function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boolean; stamp?: ReactNode }) {
@@ -326,7 +353,19 @@ function Detail({ m, canWrite, stamp }: { m: ListedMerchantRecord; canWrite: boo
         open={deleting}
         onOpenChange={setDeleting}
         title={`Delete ${m.display_name}`}
-        description={`Deleting cannot be undone. It is refused while a decision, an assignment or a merged merchant still refers to this merchant: archive it to keep the history, or merge it into another. ${usageText(m.usage)}`}
+        description={
+          blockingParts(m.usage).length ? (
+            // Something blocks the delete: say so first, with what it is, and what to do instead.
+            <>
+              Deleting {m.display_name} will be refused: it is referred to by {joinAnd(blockingParts(m.usage))}. Archive it or merge it instead. Deleting cannot be undone.
+            </>
+          ) : (
+            <>
+              Deleting cannot be undone. It is refused while a decision, an assignment or a merged merchant still refers to this merchant: archive it to keep the history, or merge it into another.{' '}
+              {usageText(m.usage)}
+            </>
+          )
+        }
         confirmLabel={`Delete ${m.display_name}`}
         destructive
         // Once deleted, the list heading takes focus when it mounts: the closing dialog must not pull it back to the main region.

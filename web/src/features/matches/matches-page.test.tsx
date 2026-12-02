@@ -355,7 +355,7 @@ describe('rule evaluation state of the last run (X2d)', () => {
     start()
     const note = await screen.findByTestId('rules-incomplete', undefined, { timeout: 5000 })
     expect(note).toHaveTextContent('Rules incomplete')
-    expect(note).toHaveTextContent('100,000 rule evaluations')
+    expect(note).toHaveTextContent('100 000 rule evaluations')
     expect(note).toHaveTextContent('could not be loaded or compiled')
     expect(note).toHaveTextContent('Nothing was confirmed automatically')
   })

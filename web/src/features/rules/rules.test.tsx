@@ -7,6 +7,7 @@ import { compilePosition, isSensitive, offsetOf } from './problems'
 import type { MatchingRule, MatchingRuleLastRun } from './types'
 import { runCounts } from './last-run'
 import { GROUP_SEPARATOR as G } from '@/lib/format'
+import { plainText } from '@/test/plain-text'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -445,9 +446,9 @@ describe('each rule\'s last run (ADR-0106)', () => {
   const cell = (row: HTMLElement) => within(row).getByTestId('rule-last-run')
 
   it('words the counts, a lower bound when incomplete, none when failed', () => {
-    expect(runCounts(run())).toBe('Matched 3 of 120 pairs')
-    expect(runCounts(run({ evaluated: 1, matched: 0, errors: 1 }))).toBe('Matched 0 of 1 pair, 1 error')
-    expect(runCounts(run({ outcome: 'incomplete', evaluated: 2000, matched: 7, errors: 2 }))).toBe(`Matched at least 7 of 2${G}000 pairs, 2 errors`)
+    expect(plainText(runCounts(run())!)).toBe('Matched 3 of 120 pairs the rule was asked about')
+    expect(plainText(runCounts(run({ evaluated: 1, matched: 0, errors: 1 }))!)).toBe('Matched 0 of 1 pair the rule was asked about, 1 error')
+    expect(plainText(runCounts(run({ outcome: 'incomplete', evaluated: 2000, matched: 7, errors: 2 }))!)).toBe(`Matched at least 7 of 2${G}000 pairs the rule was asked about, 2 errors`)
     expect(runCounts(run({ outcome: 'failed', evaluated: null, matched: null, errors: null }))).toBeNull()
   })
 
@@ -459,9 +460,9 @@ describe('each rule\'s last run (ADR-0106)', () => {
     const rows = within(table).getAllByRole('row').slice(1)
     expect(cell(rows[0]!)).toHaveTextContent(/^Never run$/)
     expect(cell(rows[0]!)).toHaveAttribute('data-outcome', 'never')
-    expect(cell(rows[1]!)).toHaveTextContent('Complete· 2026-11-21 09:30 UTCMatched 3 of 120 pairs.')
+    expect(cell(rows[1]!)).toHaveTextContent('Complete· 2026-11-21 09:30 UTCMatched 3 of 120 pairs the rule was asked about.')
     expect(cell(rows[2]!)).toHaveTextContent(
-      `Incomplete· 2026-11-21 09:30 UTCMatched at least 7 of 120 pairs, 2 errors: because the run reached its limit of 100,000 rule evaluations first; it failed on some pairs (each counted as no match).`,
+      `Incomplete· 2026-11-21 09:30 UTCMatched at least 7 of 120 pairs the rule was asked about, 2 errors. Because the run reached its limit of 100 000 rule evaluations first; it failed on some pairs (each counted as no match).`,
     )
     expect(cell(rows[3]!)).toHaveTextContent('Failed· 2026-11-21 09:30 UTCBecause its expression no longer compiles, so it was not evaluated.')
     expect(cell(rows[3]!)).not.toHaveTextContent(/Matched/)
@@ -483,14 +484,14 @@ describe('each rule\'s last run (ADR-0106)', () => {
     const feed = await screen.findByTestId('rules-feed')
     const cells = within(feed).getAllByTestId('rule-last-run')
     expect(cells[0]).toHaveTextContent('Last run: never. No matching run has evaluated this rule yet.')
-    expect(cells[1]).toHaveTextContent(/^Last run:Complete· 2026-11-21 09:30 UTCMatched 3 of 120 pairs\.$/)
+    expect(cells[1]).toHaveTextContent(/^Last run:Complete· 2026-11-21 09:30 UTCMatched 3 of 120 pairs the rule was asked about\.$/)
   })
 
   it('shows the last run on the rule page, and "never" for a rule no run has evaluated', async () => {
     installApi(routes({ [URL1]: ok(rule({ version: 2, last_run: run({ outcome: 'incomplete', reasons: ['time_limit'], rule_version: 1 }) })) }))
     renderApp('/admin/rules/' + ID1)
     const line = await screen.findByTestId('rule-page-last-run')
-    expect(line).toHaveTextContent('Last run:Incomplete· 2026-11-21 09:30 UTCMatched at least 3 of 120 pairs: because the run spent its 10 seconds on rules first.Before your last change: it ran version 1.')
+    expect(line).toHaveTextContent('Last run:Incomplete· 2026-11-21 09:30 UTCMatched at least 3 of 120 pairs the rule was asked about. Because the run spent its 10 seconds on rules first.Before your last change: it ran version 1.')
   })
 
   it('says a rule has never run on its page', async () => {
