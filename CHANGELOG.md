@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **Un-reject a payment match** (operator decision D-REJECT-UNDO, [ADR-0045](docs/decisions/0045-unconfirm-and-match-provenance.md) and [ADR-0035](docs/decisions/0035-payment-matches-and-corrections.md) amendments): `POST /api/v1/payment-matches/{id}/unreject` takes back a rejected suggestion, which becomes a suggestion again (To review) and the pair's live suggestion for the matching engine. Only the person who rejected it (by session, token or MCP) and only inside the same server-side undo window as unconfirm (403 `match_undo_not_decider`, 409 `match_undo_window_closed`); an unmatched confirmation stays final (409 `invalid_match_state`). History action `unrejected`, audit `payment_match.unrejected` with `via`. Go client `UnrejectPaymentMatch` and MCP tool `unreject_payment_match`. Migration 0043 runs on the first start. The web UI's Undo follows.
+
 ### Fixed
 
 - **Cancelled requests:** a request whose client went away while its database transaction was open was logged and counted as `internal_error` ("store: commit: sql: transaction has already been committed or rolled back"). The transaction was already rolled back in full; the store now says it was cancelled, and the server records such a request as 499 at info level instead of a 500 (ADR-0006 amendment).

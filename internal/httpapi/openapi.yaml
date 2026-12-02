@@ -2551,8 +2551,11 @@ paths:
       summary: Reject a suggested match
       description: |
         Records that the transaction does not pay the occurrence. The match
-        stays listed as rejected (final); the pair can be suggested again.
-        Audited as payment_match.rejected.
+        stays listed as rejected. The person who rejected it can take it back
+        with unreject while the undo window is open (decision
+        D-REJECT-UNDO); after that it is final. The matching engine does not
+        suggest a pair a person rejected again; a person can still match the
+        pair as a new match. Audited as payment_match.rejected.
       tags: [payment-matches]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -2747,6 +2750,66 @@ paths:
         a terms change). Otherwise 409 match_undo_window_closed: unmatch
         instead. A match created confirmed was never a suggestion: 409
         invalid_match_state.
+      tags: [payment-matches]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  $ref: "#/components/schemas/MatchReason"
+                version:
+                  $ref: "#/components/schemas/Version"
+      responses:
+        "200":
+          description: The match after the change.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMatch"
+        default:
+          $ref: "#/components/responses/Error"
+  /payment-matches/{id}/unreject:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: unrejectPaymentMatch
+      x-ledger-access: commitments:write
+      summary: Take back a rejection (undo)
+      description: |
+        Undo of a rejection (decision D-REJECT-UNDO, ADR-0045 amendment): the
+        match becomes a suggestion again, exactly as it was before it was
+        rejected, and is the pair's live suggestion once more (To review); the
+        matching engine neither suggests the pair a second time nor drops
+        it. Its decision (decided_by, decided_at) is cleared and its reason is
+        the suggestion's again; a suggestion is never payment evidence, so the
+        occurrence's status does not change, but its version increases like
+        for every match change. The reason given here is kept in the history
+        entry (action unrejected). Audited as payment_match.unrejected.
+
+        Only the person who rejected it may: a token acts as its owner,
+        whether called directly or through MCP; any other caller gets 403
+        match_undo_not_decider, and a rejection made by automation cannot be
+        taken back. Only inside the undo window, checked on the server as for
+        unconfirm: the rejection is still the match's latest change, it is
+        still the caller's latest match decision, and nothing else has changed
+        the occurrence since (another match, including a new match of the
+        same pair, a manual payment, a status override, a terms change).
+        Otherwise 409 match_undo_window_closed: the rejection is final. An
+        unmatched confirmation is also rejected but stays final: 409
+        invalid_match_state, as for a match that is not rejected.
       tags: [payment-matches]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -7769,7 +7832,7 @@ tags:
   - name: outlook
     description: The outlook against recorded commitments, compared with bank balances; never money that is safe to spend.
   - name: payment-matches
-    description: Links between bank transactions and occurrences (allocations), with suggestions, confirmations, corrections, unmatching, reversal and the undo of a confirmation (unconfirm).
+    description: Links between bank transactions and occurrences (allocations), with suggestions, confirmations, corrections, unmatching, reversal and the undo of a confirmation (unconfirm) or a rejection (unreject).
   - name: rates
     description: Cached exchange rates with provenance and freshness, and refreshing them on request (administrators).
   - name: settings
@@ -9917,7 +9980,7 @@ components:
           format: int64
           description: |
             The occurrence's new version. Present on the responses of create
-            and of the confirm, reject, unmatch, correct, reverse, unconfirm and confirm-replacing actions;
+            and of the confirm, reject, unmatch, correct, reverse, unconfirm, unreject and confirm-replacing actions;
             absent on reads.
         created_by:
           $ref: "#/components/schemas/MatchActor"
@@ -9973,7 +10036,7 @@ components:
             properties:
               action:
                 type: string
-                enum: [suggested, confirmed, rejected, unmatched, corrected, reversed, unconfirmed]
+                enum: [suggested, confirmed, rejected, unmatched, corrected, reversed, unconfirmed, unrejected]
               state:
                 $ref: "#/components/schemas/MatchState"
               amount:
