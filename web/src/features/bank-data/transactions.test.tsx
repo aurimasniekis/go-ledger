@@ -352,8 +352,9 @@ describe('transfer mark', () => {
     await user.click(within(panel).getByRole('button', { name: 'Remove mark' }))
     const toast = await screen.findByText('Transfer mark removed', { selector: '[data-toast] *' }, T)
     expect(calls.find((c) => c.method === 'DELETE')!.headers['If-Match']).toBe('"3"')
-    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'))
-    await user.click(within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ }))
+    const undoButton = within(toast.closest('[data-toast]') as HTMLElement).getByRole('button', { name: /Undo/ })
+    await waitClickable(undoButton)
+    await user.click(undoButton)
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1))
     const undo = calls.find((c) => c.method === 'PUT')!
     expect(undo.body).toEqual({ mark: 'not_own_transfer' })
