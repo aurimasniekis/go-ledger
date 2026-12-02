@@ -1,9 +1,12 @@
 import type { Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 
 // The merchant screens (E3) in a real browser against the embedded UI, with the API stubbed in the browser: the list, one
 // record with its aliases, the merge preview that says a merge cannot be undone in place, and no sideways scrolling at 390 px.
+// S9 (spec v2 6.9, v1 4.13, ADR-0103): the card with its table and phone feed, the record's cards and ⋯ menu, axe in both
+// themes. ORGANISE_SHOTS_DIR, when set, receives the captures.
 const now = '2026-11-21T10:00:00Z'
 const alias = (id: string, name: string) => ({ id, name, key: name.toLowerCase(), origin: 'user', created_at: now })
 const rec = (id: string, name: string, aliases: string[]) => ({
@@ -11,6 +14,8 @@ const rec = (id: string, name: string, aliases: string[]) => ({
 })
 const LIDL = rec('m1', 'Lidl', ['Lidl', 'Lidl Vilnius supermarket with a deliberately long alias name to test wrapping on a narrow screen'])
 const MAXIMA = rec('m2', 'Maxima', ['Maxima'])
+const RIMI = { ...rec('m3', 'Rimi', ['Rimi', 'RIMI HYPER']), archived: true, archived_at: now }
+const OLD = { ...rec('m4', 'Maxima LT', ['Maxima LT']), archived: true, archived_at: now, merged_into: 'm2' }
 
 async function stub(page: Page) {
   const body = (json: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(json) })
@@ -19,7 +24,8 @@ async function stub(page: Page) {
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
   await page.route('**/api/v1/me', (r) =>
     r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'merchants:read', 'merchants:write'] })))
-  await page.route('**/api/v1/merchants*', (r) => r.fulfill(body({ items: [LIDL, MAXIMA], next_cursor: null })))
+  await page.route('**/api/v1/merchants*', (r) => r.fulfill(body({ items: new URL(r.request().url()).searchParams.get('archived') === 'true' ? [LIDL, MAXIMA, RIMI, OLD] : [LIDL, MAXIMA], next_cursor: null })))
+  await page.route('**/api/v1/organisation/merchant/m1', (r) => r.fulfill(body({ object_type: 'merchant', object_id: 'm1', category: null, labels: [], removed_labels: [], buckets: [] })))
   await page.route('**/api/v1/merchants/m1', (r) => r.fulfill(body(LIDL)))
 }
 
@@ -27,6 +33,7 @@ test('the merchant list links to a record with its aliases', async ({ page }) =>
   await stub(page)
   await page.goto('/merchants')
   await expect(page.getByRole('heading', { level: 1, name: 'Merchants' })).toBeVisible()
+  await expect(page.getByRole('table', { name: /^Merchants/ }).getByRole('row', { name: /^Lidl/ })).toContainText('Lidl Vilnius supermarket')
   await page.getByRole('link', { name: 'Lidl' }).click()
   await expect(page).toHaveURL(/\/merchants\/m1$/)
   await expect(page.getByRole('heading', { level: 1, name: /Lidl/ })).toBeVisible()
@@ -82,14 +89,65 @@ for (const theme of reflowThemes) {
     await page.goto('/merchants')
     await expect(page.getByText('Lidl').first()).toBeVisible()
     await expectNoSideways(page, 'merchants')
+    await shot(page, 'merchants-320-200pct-' + theme, true)
     await page.goto('/merchants/m1')
     await expect(page.getByRole('list', { name: 'aliases' })).toContainText('Lidl Vilnius supermarket')
     await expectNoSideways(page, 'merchant')
+    await shot(page, 'merchant-320-200pct-' + theme, true)
     await page.getByRole('button', { name: 'Merge another merchant into this one' }).click()
     const dlg = page.getByRole('dialog')
     await dlg.getByLabel('Merchant to merge into this one').selectOption('m2')
     await dlg.getByLabel('I understand this merge cannot be undone in place.').check()
     await expect(dlg.getByRole('button', { name: 'Merge', exact: true })).toBeEnabled()
     await expectNoSideways(page, 'merge form')
+    await shot(page, 'merchant-merge-320-200pct-' + theme)
   })
+}
+
+async function axe(page: Page, label: string) {
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+  expect(results.violations.map((v) => v.id + ': ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(' | ')), label + ': axe violations').toEqual([])
+}
+const shot = async (page: Page, name: string, fullPage = false) => {
+  const dir = process.env.ORGANISE_SHOTS_DIR
+  if (dir) await page.screenshot({ path: dir + '/' + name + '.png', fullPage })
+}
+
+// The list (with archived and merged ones shown) and a record, at 1440x900 and 390x844 in both themes: axe clean.
+for (const theme of ['light', 'dark'] as const) {
+  for (const vp of [{ width: 1440, height: 900, scale: 1 }, { width: 390, height: 844, scale: 2 }]) {
+    test.describe(vp.width + 'x' + vp.height + ', ' + theme, () => {
+      test.use({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale })
+      test('list and record: axe clean, nothing sideways', async ({ page }) => {
+        await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+        await stub(page)
+        const json = (v: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(v) })
+        await page.route('**/api/v1/me', (r) =>
+          r.fulfill(json({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'merchants:read', 'merchants:write', 'organisation:read', 'organisation:write'] })))
+        for (const k of ['categories', 'labels', 'buckets']) await page.route('**/api/v1/' + k + '*', (r) => r.fulfill(json({ items: [], next_cursor: null })))
+        await page.goto('/merchants')
+        await page.getByLabel('Show archived and merged merchants').check()
+        await expect(page.getByText('Rimi').first()).toBeVisible()
+        await expect(page.getByText('Merged').first()).toBeVisible()
+        await expectNoSidewaysAt(page)
+        await axe(page, 'merchants ' + vp.width + ' ' + theme)
+        await shot(page, 'merchants-' + vp.width + '-' + theme)
+        await page.goto('/merchants/m1')
+        await expect(page.getByRole('list', { name: 'aliases' })).toContainText('Lidl Vilnius supermarket')
+        await expect(page.getByRole('button', { name: 'Organise Lidl' })).toBeVisible()
+        await expectNoSidewaysAt(page)
+        await axe(page, 'merchant ' + vp.width + ' ' + theme)
+        await shot(page, 'merchant-' + vp.width + '-' + theme)
+        await page.getByRole('button', { name: 'Actions for Lidl' }).click()
+        await expect(page.getByRole('menuitem', { name: 'Archive' })).toBeVisible()
+        await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible()
+        await shot(page, 'merchant-menu-' + vp.width + '-' + theme)
+      })
+    })
+  }
+}
+
+async function expectNoSidewaysAt(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
 }

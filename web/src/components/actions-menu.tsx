@@ -1,0 +1,74 @@
+import type { ReactNode } from 'react'
+import { DropdownMenu } from 'radix-ui'
+import { Ellipsis } from 'lucide-react'
+import { cn } from '@/lib/utils'
+
+export const MENU_ITEM =
+  'flex min-h-11 cursor-default items-center rounded-lg px-3 outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted lg:min-h-9'
+
+export interface MenuAction {
+  key: string
+  label: ReactNode
+  /** Runs on choice with the ⋯ button, so a dialog it opens can give focus back to it (the menu item is gone by then). */
+  onSelect?: (trigger: HTMLElement | null) => void
+  /** A router link rendered as the item (asChild), instead of onSelect. */
+  link?: ReactNode
+  disabled?: boolean
+  /** A choice that removes or cannot be undone in place: shown in the error colour, still words first. */
+  destructive?: boolean
+}
+
+/**
+ * The row's ⋯ menu (spec v1 2.4 RowActions): every secondary action of one row or record in a Radix DropdownMenu,
+ * named "Actions for <name>". 44 px targets below lg. Nothing is rendered when there is no action.
+ */
+export function ActionsMenu({ id, name, actions, className, label }: { id: string; name: string; actions: MenuAction[]; className?: string; label?: ReactNode }) {
+  if (actions.length === 0) return null
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger
+        id={id}
+        aria-label={label ? undefined : 'Actions for ' + name}
+        className={cn(
+          'grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-8',
+          label && 'inline-flex h-11 w-auto items-center gap-2 border border-border-control bg-surface px-3 text-sm font-medium text-foreground lg:h-9 lg:w-auto',
+          className,
+        )}
+      >
+        <Ellipsis aria-hidden className="size-4" />
+        {label}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 max-w-[calc(100vw-1rem)] min-w-52 rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
+          {actions.map((a) =>
+            a.link ? (
+              <DropdownMenu.Item key={a.key} className={MENU_ITEM} disabled={a.disabled} asChild>
+                {a.link}
+              </DropdownMenu.Item>
+            ) : (
+              <DropdownMenu.Item
+                key={a.key}
+                className={cn(MENU_ITEM, a.destructive && 'text-status-error')}
+                disabled={a.disabled}
+                onSelect={() => a.onSelect?.(document.getElementById(id))}
+              >
+                {a.label}
+              </DropdownMenu.Item>
+            ),
+          )}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  )
+}
+
+/** For a dialog or sheet opened from a menu: give focus back to the ⋯ button when it is still on the page. */
+export function backTo(trigger: HTMLElement | null | undefined): () => boolean {
+  return () => {
+    if (trigger?.isConnected) {
+      trigger.focus()
+      return true
+    }
+    return false
+  }
+}

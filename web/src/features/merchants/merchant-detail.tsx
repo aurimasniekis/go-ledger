@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Store } from 'lucide-react'
+import { Merge, PenLine, Store, Tags } from 'lucide-react'
 import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
@@ -19,7 +19,11 @@ import { addAlias, archiveMerchant, deleteMerchant, mergeMerchants, merchantKey,
 import { Badge } from './merchants-page'
 import { isConflict, merchantProblem } from './problems'
 import type { MergeResult, MerchantRecord } from './types'
-import { AfterTitle } from '@/components/shell/header-slots'
+import { ActionsMenu, type MenuAction } from '@/components/actions-menu'
+import { Breadcrumb } from '@/components/breadcrumb'
+import { Section } from '@/components/card'
+import { PageHeader } from '@/components/page-header'
+import { EmptyState } from '@/components/state-panels'
 
 type Notice = { text: string; undo?: () => void }
 
@@ -31,21 +35,31 @@ export function MerchantDetailPage({ id }: { id: string }) {
   const q = useMerchant(id)
   const canWrite = holds(me.data?.grants, 'merchants:write')
   if (me.data && !holds(me.data.grants, 'merchants:read')) {
-    return <p role="status" className="text-sm text-muted-foreground">Merchants are shown to administrators only. Your token or role does not hold merchants:read.</p>
+    return (
+      <section aria-labelledby="merchant-title">
+        <PageHeader titleId="merchant-title" title="Merchant" />
+        <p role="status" className="text-small text-muted-foreground">
+          Merchants are shown to administrators only. Your token or role does not hold merchants:read.
+        </p>
+      </section>
+    )
   }
   if (q.isError && q.error instanceof ApiError && q.error.status === 404) {
     return (
-      <section className="space-y-3" aria-labelledby="merchant-title">
-        <h1 id="merchant-title" className="text-2xl font-semibold">Merchant not found</h1>
-        <p className="text-sm text-muted-foreground">No merchant has this identifier. It may have been deleted.</p>
-        <AfterTitle />
-        <Link to="/merchants" className="underline underline-offset-4">Back to the merchants</Link>
+      <section aria-labelledby="merchant-title">
+        <Breadcrumb>
+          <Link to="/merchants">Merchants</Link>
+        </Breadcrumb>
+        <PageHeader titleId="merchant-title" title="Merchant not found" description="No merchant has this identifier. It may have been deleted." />
+        <EmptyState id="merchant-missing" level={2} icon={Store} title="Nothing to show" action={<Button asChild variant="outline"><Link to="/merchants">Back to the merchants</Link></Button>} />
       </section>
     )
   }
   return (
-    <section className="space-y-6" aria-labelledby="merchant-title">
-      <p className="text-sm"><Link to="/merchants" className="underline underline-offset-4">All merchants</Link></p>
+    <section aria-labelledby="merchant-title">
+      <Breadcrumb>
+        <Link to="/merchants">Merchants</Link>
+      </Breadcrumb>
       <QueryState query={q} label="the merchant">{(m) => <Detail m={m} canWrite={canWrite} />}</QueryState>
     </section>
   )
@@ -124,72 +138,115 @@ function Detail({ m, canWrite }: { m: MerchantRecord; canWrite: boolean }) {
     if (!pending) undoing.current = false
   }, [pending])
 
+  const menuTrigger = useRef<HTMLElement | null>(null)
+  const actions: MenuAction[] = [
+    { key: 'archive', label: m.archived ? 'Unarchive' : 'Archive', disabled: pending, onSelect: () => archive.mutate({ to: !m.archived }) },
+    {
+      key: 'delete',
+      label: 'Delete',
+      destructive: true,
+      disabled: pending,
+      onSelect: (t) => {
+        menuTrigger.current = t
+        setDeleting(true)
+      },
+    },
+  ]
+
   return (
-    <div className="space-y-6">
-      <header className="space-y-2">
-        <h1 id="merchant-title" className="flex items-start gap-2 text-2xl font-semibold break-words">
-          <Store aria-hidden className="mt-1 size-6 shrink-0 text-muted-foreground" />
-          <span>
+    <div>
+      <PageHeader
+        titleId="merchant-title"
+        title={
+          <span className="[overflow-wrap:anywhere]">
             {m.display_name}
             {merged ? <Badge>Merged</Badge> : m.archived ? <Badge>Archived</Badge> : null}
           </span>
-        </h1>
-        <p className="text-xs text-muted-foreground">
-          Identifier <Mono>{m.id}</Mono> · created <InstantText value={m.created_at} wrap /> · changed <InstantText value={m.updated_at} wrap /> · version {m.version}
-        </p>
-        <AfterTitle />
+        }
+        description={
+          <span className="text-xs">
+            Identifier <Mono className="break-all">{m.id}</Mono> · created <InstantText value={m.created_at} wrap /> · changed <InstantText value={m.updated_at} wrap /> · version {m.version}
+          </span>
+        }
+        actions={
+          canWrite && !merged ? (
+            <>
+              <Button variant="outline" onClick={() => setRenaming(true)} disabled={pending}>
+                <PenLine aria-hidden className="size-4" />
+                Rename
+              </Button>
+              <Button variant="outline" disabled={pending || !active} aria-describedby={active ? undefined : 'merge-why'} onClick={() => setMerging(true)} className="h-auto min-h-9 whitespace-normal">
+                <Merge aria-hidden className="size-4" />
+                Merge another merchant into this one
+              </Button>
+              <ActionsMenu id={`merchant-menu-${m.id}`} name={m.display_name} actions={actions} className="border border-border-control bg-surface lg:size-9" />
+            </>
+          ) : undefined
+        }
+      />
+      <div className="space-y-3">
         {merged && (
-          <p role="status" className="text-sm">
-            This merchant was merged into <Link to="/merchants/$id" params={{ id: m.merged_into! }} className="underline underline-offset-4">another merchant</Link>. Its aliases, decisions and assignments moved there; this record stays so old references resolve. It cannot be changed.
+          <p role="status" className="rounded-xl border border-border bg-surface p-3 text-sm shadow-card">
+            This merchant was merged into{' '}
+            <Link to="/merchants/$id" params={{ id: m.merged_into! }} className="text-link underline underline-offset-4">
+              another merchant
+            </Link>
+            . Its aliases, decisions and assignments moved there; this record stays so old references resolve. It cannot be changed.
           </p>
         )}
-        {m.archived && !merged && <p className="text-sm text-muted-foreground">Archived: nothing new can be attached to it by identifier, but its aliases still resolve names to it.</p>}
-      </header>
-
-      <FormError message={rowError} />
-      {notice && (
-        <div ref={noticeBox} tabIndex={-1} role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted p-3 text-sm">
-          {notice.text}
-          {notice.undo && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={pending}
-              onClick={() => {
-                const u = notice.undo!
-                undoing.current = true
-                setNotice(null)
-                u()
-              }}
-            >
-              Undo
+        {m.archived && !merged && <p className="text-small text-muted-foreground">Archived: nothing new can be attached to it by identifier, but its aliases still resolve names to it.</p>}
+        {canWrite && !merged && !active && (
+          <p id="merge-why" className="text-xs text-muted-foreground">
+            Unarchive this merchant to merge another into it: only an active merchant can remain.
+          </p>
+        )}
+        <FormError message={rowError} />
+        {notice && (
+          <div ref={noticeBox} tabIndex={-1} role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm shadow-card focus:outline-none focus-visible:outline-2 focus-visible:outline-ring">
+            <span className="min-w-0 flex-[1_1_12rem]">{notice.text}</span>
+            {notice.undo && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={pending}
+                onClick={() => {
+                  const u = notice.undo!
+                  undoing.current = true
+                  setNotice(null)
+                  u()
+                }}
+              >
+                Undo
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>
+              Dismiss
             </Button>
+          </div>
+        )}
+        {pending && (
+          <p ref={pendingBox} tabIndex={-1} role="status" className="text-xs text-muted-foreground focus:outline-none">
+            Saving… this change is not saved until the server confirms it.
+          </p>
+        )}
+
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <Aliases m={m} canWrite={canWrite && !merged} pending={pending} onAdd={(name) => alias.mutateAsync({ add: name })} onRemove={(a) => alias.mutate({ remove: a.id, name: a.name })} />
+          {!merged && (
+            <Section title="Category and labels" icon={Tags}>
+              <p className="mb-3 text-small text-muted-foreground">
+                Assigned to this merchant record, so they survive a rename or a new alias. A category or label you choose here is your own word; automatic assignment never changes it.
+              </p>
+              <OrganiseDisclosure
+                objectType="merchant"
+                objectId={m.id}
+                subject={m.display_name}
+                locked={m.archived ? 'This merchant is archived: assignments can be read but not changed. Unarchive it to change them.' : undefined}
+              />
+            </Section>
           )}
-          <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>Dismiss</Button>
         </div>
-      )}
-      {pending && <p ref={pendingBox} tabIndex={-1} role="status" className="text-xs focus:outline-none text-muted-foreground">Saving… this change is not saved until the server confirms it.</p>}
-
-      {canWrite && !merged && (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setRenaming(true)} disabled={pending}>Rename</Button>
-          <Button variant="outline" disabled={pending} onClick={() => archive.mutate({ to: !m.archived })}>
-            {archive.isPending ? 'Saving…' : m.archived ? 'Unarchive' : 'Archive'}
-          </Button>
-          <Button variant="outline" disabled={pending || !active} aria-describedby={active ? undefined : 'merge-why'} onClick={() => setMerging(true)}>Merge another merchant into this one</Button>
-          <Button variant="outline" disabled={pending} onClick={() => setDeleting(true)}>Delete</Button>
-        </div>
-      )}
-      {canWrite && !merged && !active && <p id="merge-why" className="text-xs text-muted-foreground">Unarchive this merchant to merge another into it: only an active merchant can remain.</p>}
-
-      {!merged && (
-        <section aria-labelledby="merchant-organise" className="space-y-2">
-          <h2 id="merchant-organise" className="text-xl font-semibold">Category and labels</h2>
-          <p className="text-sm text-muted-foreground">Assigned to this merchant record, so they survive a rename or a new alias. A category or label you choose here is your own word; automatic assignment never changes it.</p>
-          <OrganiseDisclosure objectType="merchant" objectId={m.id} subject={m.display_name} locked={m.archived ? 'This merchant is archived: assignments can be read but not changed. Unarchive it to change them.' : undefined} />
-        </section>
-      )}
-      <Aliases m={m} canWrite={canWrite && !merged} pending={pending} onAdd={(name) => alias.mutateAsync({ add: name })} onRemove={(a) => alias.mutate({ remove: a.id, name: a.name })} />
+      </div>
 
       <Dialog open={renaming} onOpenChange={setRenaming}>
         <DialogContent focusInstead={toNotice} title={`Rename ${m.display_name}`} description="The new name is also added as an alias. A name another merchant already has is refused: merge the two instead.">
@@ -236,7 +293,12 @@ function Detail({ m, canWrite }: { m: MerchantRecord; canWrite: boolean }) {
         confirmLabel={`Delete ${m.display_name}`}
         // Once deleted, the list heading takes focus when it mounts: the closing dialog must not pull it back to the main region.
         onCloseAutoFocus={(e) => {
-          if (deleted.current) e.preventDefault()
+          if (deleted.current) return e.preventDefault()
+          // Cancel or Escape: back to the ⋯ button that opened it (the menu item is gone).
+          if (menuTrigger.current?.isConnected) {
+            e.preventDefault()
+            menuTrigger.current.focus()
+          }
         }}
         onConfirm={async () => {
           try {
@@ -261,19 +323,17 @@ function Aliases({ m, canWrite, pending, onAdd, onRemove }: { m: MerchantRecord;
   const [local, setLocal] = useState<string>()
   const [err, setErr] = useState<string>()
   const [adding, setAdding] = useState(false)
-  const headId = useId()
   return (
-    <section aria-labelledby={headId} className="space-y-3">
-      <h2 id={headId} className="text-xl font-semibold">Aliases</h2>
-      <p className="text-sm text-muted-foreground">A transaction whose merchant name matches an alias (ignoring capital letters and extra spaces; accents and other characters must match exactly) resolves to this merchant. An alias belongs to one merchant at most.</p>
+    <Section title="Aliases" icon={Store} count={m.aliases.length}>
+      <p className="mb-3 text-small text-muted-foreground">A transaction whose merchant name matches an alias (ignoring capital letters and extra spaces; accents and other characters must match exactly) resolves to this merchant. An alias belongs to one merchant at most.</p>
       {m.aliases.length === 0 ? (
-        <p className="text-sm text-muted-foreground">This merchant has no aliases, so no transaction name resolves to it.</p>
+        <p className="text-small text-muted-foreground">This merchant has no aliases, so no transaction name resolves to it.</p>
       ) : (
-        <ul className="space-y-2" aria-label="aliases">
+        <ul className="divide-y divide-border rounded-xl border border-border" aria-label="aliases">
           {m.aliases.map((a) => (
-            <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface p-3 text-sm">
-              <span className="min-w-0 break-words">
-                <span className="font-medium">{a.name}</span> <span className="text-xs text-muted-foreground">{ORIGIN[a.origin]}, <InstantText value={a.created_at} wrap /></span>
+            <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+              <span className="min-w-0 flex-[1_1_10rem] [overflow-wrap:anywhere]">
+                <span className="font-medium">{a.name}</span> <span className="block text-xs text-muted-foreground">{ORIGIN[a.origin]}, <InstantText value={a.created_at} wrap /></span>
               </span>
               {canWrite && (
                 <Button variant="outline" size="sm" disabled={pending} aria-label={`Remove the alias ${a.name}`} onClick={() => onRemove(a)}>
@@ -286,7 +346,7 @@ function Aliases({ m, canWrite, pending, onAdd, onRemove }: { m: MerchantRecord;
       )}
       {canWrite && (
         <form
-          className="flex flex-wrap items-start gap-2"
+          className="mt-3 flex flex-wrap items-start gap-2"
           noValidate
           onSubmit={(e) => {
             e.preventDefault()
@@ -307,7 +367,7 @@ function Aliases({ m, canWrite, pending, onAdd, onRemove }: { m: MerchantRecord;
           <div className="basis-full"><FormError message={err} /></div>
         </form>
       )}
-    </section>
+    </Section>
   )
 }
 

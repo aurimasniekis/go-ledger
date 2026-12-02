@@ -1,43 +1,152 @@
 import type { Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
 
-// The organisation screen (O2) in a real browser against the embedded UI, with the API stubbed in the browser: the
-// two-level category tree, labels and buckets, the Organise control of an occurrence, and no sideways scrolling at 390 px.
+// The organisation screen (O2, redesigned in S9: spec v2 6.9, v1 4.12, ADR-0103) in a real browser against the embedded
+// UI, with the API stubbed in the browser: the segmented control with its counts, the category table in tree order, labels
+// and buckets, archive with Undo from a row's ⋯ menu, the phone feed, axe in both themes, and no sideways scrolling at 390
+// and at 320 px with 200 % text. ORGANISE_SHOTS_DIR, when set, receives the captures.
 const now = '2026-11-21T10:00:00Z'
-const def = (kind: string, id: string, name: string, parent: string | null = null) => ({
+type Def = { id: string; kind: string; name: string; parent_id: string | null; archived: boolean; archived_at: string | null; version: number; created_at: string; updated_at: string }
+const def = (kind: string, id: string, name: string, parent: string | null = null): Def => ({
   id, kind, name, parent_id: parent, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now,
 })
 
 async function stub(page: Page) {
-  const body = (json: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(json) })
-  const list = (items: unknown[]) => body({ items, next_cursor: null })
+  const body = (json: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(json) })
+  const data: Record<string, Def[]> = {
+    categories: [
+      def('category', 'c1', 'Food'),
+      def('category', 'c2', 'Groceries and everyday household supplies from the neighbourhood shop', 'c1'),
+      def('category', 'c3', 'Dining out', 'c1'),
+      def('category', 'c4', 'Housing'),
+      def('category', 'c5', 'Utilities', 'c4'),
+      { ...def('category', 'c6', 'Old hobbies'), archived: true, archived_at: now },
+    ],
+    labels: [def('label', 'l1', 'Tax'), def('label', 'l2', 'Shared with partner'), def('label', 'l3', 'Business')],
+    buckets: [def('bucket', 'b1', 'Household'), def('bucket', 'b2', 'Car')],
+  }
   await page.route('**/api/v1/auth/session', (r) =>
     r.fulfill(body({ user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
   await page.route('**/api/v1/me', (r) =>
     r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'organisation:read', 'organisation:write'] })))
-  await page.route('**/api/v1/categories*', (r) => r.fulfill(list([def('category', 'c1', 'Food'), def('category', 'c2', 'Groceries and everyday household supplies from the neighbourhood shop', 'c1')])))
-  await page.route('**/api/v1/labels*', (r) => r.fulfill(list([def('label', 'l1', 'Tax')])))
-  await page.route('**/api/v1/buckets*', (r) => r.fulfill(list([def('bucket', 'b1', 'Household')])))
+  await page.route(/\/api\/v1\/(categories|labels|buckets)(\?.*)?$/, (r) => {
+    const url = new URL(r.request().url())
+    const kind = url.pathname.split('/').pop()!
+    const archived = url.searchParams.get('archived')
+    return r.fulfill(body({ items: data[kind]!.filter((d) => archived === null || String(d.archived) === archived), next_cursor: null }))
+  })
+  await page.route(/\/api\/v1\/(categories|labels|buckets)\/[^/]+\/(archive|unarchive)$/, (r) => {
+    const parts = new URL(r.request().url()).pathname.split('/')
+    const d = data[parts[3]!]!.find((x) => x.id === parts[4])!
+    Object.assign(d, { archived: parts[5] === 'archive', archived_at: parts[5] === 'archive' ? now : null, version: d.version + 1 })
+    return r.fulfill(body(d))
+  })
+  await page.route(/\/api\/v1\/buckets\/[^/]+\/members(\?.*)?$/, (r) => r.fulfill(body({ items: [], next_cursor: null })))
 }
 
-test('the organisation screen shows categories as a two-level tree, labels and buckets', async ({ page }) => {
-  await stub(page)
-  await page.goto('/organisation')
-  await expect(page.getByRole('heading', { level: 1, name: 'Categories, labels and buckets' })).toBeVisible()
-  const cats = page.getByRole('list', { name: 'categories' })
-  await expect(cats).toContainText('Food')
-  await expect(cats).toContainText('Groceries and everyday')
-  await expect(page.getByRole('list', { name: 'labels' })).toContainText('Tax')
-  await expect(page.getByRole('list', { name: 'buckets' })).toContainText('Household')
-  await expect(page.getByText('holds no money and allocates none')).toBeVisible()
-})
-
-test('at 390 px nothing scrolls sideways', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
-  await stub(page)
-  await page.goto('/organisation')
-  await expect(page.getByRole('list', { name: 'categories' })).toBeVisible()
+async function axe(page: Page, label: string) {
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+  expect(results.violations.map((v) => v.id + ': ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(' | ')), label + ': axe violations').toEqual([])
+}
+const shot = async (page: Page, name: string, fullPage = false) => {
+  const dir = process.env.ORGANISE_SHOTS_DIR
+  if (dir) await page.screenshot({ path: dir + '/' + name + '.png', fullPage })
+}
+const noSideways = async (page: Page) => {
   const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
   expect(scroll, 'no horizontal scrolling').toBeLessThanOrEqual(client)
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test.describe('1440x900, ' + theme, () => {
+    test.use({ viewport: { width: 1440, height: 900 } })
+    test('categories in tree order, labels and buckets, with counts; axe clean', async ({ page }) => {
+      await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+      await stub(page)
+      await page.goto('/organisation')
+      await expect(page.getByRole('heading', { level: 1, name: 'Categories, labels and buckets' })).toBeVisible()
+      await expect(page.getByText('A bucket holds no money and allocates none.').first()).toBeVisible()
+      const show = page.getByRole('group', { name: 'Show' })
+      await expect(show.getByRole('button', { name: 'Categories 5' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(show.getByRole('button', { name: 'Labels 3' })).toBeVisible()
+      const cats = page.getByRole('table', { name: /^Categories/ })
+      await expect(cats.getByRole('row')).toHaveCount(6)
+      await expect(cats.getByRole('row').nth(1)).toContainText('Food')
+      await expect(cats.getByRole('row').nth(2)).toContainText('Under Food')
+      await expect(cats.getByRole('row').nth(4)).toContainText('Housing')
+      await noSideways(page)
+      await axe(page, 'categories ' + theme)
+      await shot(page, 'organisation-1440-' + theme)
+      await page.getByLabel('Show archived categories').check()
+      await expect(cats.getByRole('row').filter({ hasText: 'Old hobbies' })).toContainText('Archived')
+      await shot(page, 'organisation-archived-1440-' + theme)
+      await show.getByRole('button', { name: 'Labels 3' }).click()
+      await expect(page).toHaveURL(/kind=label/)
+      await expect(page.getByRole('table', { name: /^Labels/ })).toContainText('Shared with partner')
+      await expect(page.getByRole('button', { name: 'Add label' })).toBeVisible()
+      await show.getByRole('button', { name: 'Buckets 2' }).click()
+      await expect(page.getByRole('table', { name: /^Buckets/ })).toContainText('Household')
+      await axe(page, 'buckets ' + theme)
+      await page.getByRole('button', { name: 'Actions for Household' }).click()
+      await expect(page.getByRole('menuitem', { name: 'Members' })).toBeVisible()
+      await shot(page, 'organisation-buckets-menu-1440-' + theme)
+    })
+  })
+
+  test.describe('390x844, ' + theme, () => {
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+    test('a feed per kind, no sideways scrolling; axe clean', async ({ page }) => {
+      await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+      await stub(page)
+      await page.goto('/organisation')
+      const feed = page.getByRole('list', { name: 'categories' })
+      await expect(feed).toContainText('Groceries and everyday')
+      await noSideways(page)
+      await axe(page, 'categories 390 ' + theme)
+      await shot(page, 'organisation-390-' + theme)
+      await shot(page, 'organisation-390-full-' + theme, true)
+      await page.goto('/organisation?kind=label')
+      await expect(page.getByRole('list', { name: 'labels' })).toContainText('Tax')
+      await noSideways(page)
+    })
+  })
+}
+
+test('archive from the ⋯ menu says what happened, takes focus to the notice, and Undo restores it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await stub(page)
+  await page.goto('/organisation?kind=label')
+  await page.getByRole('button', { name: 'Actions for Tax' }).click()
+  await page.getByRole('menuitem', { name: 'Archive' }).click()
+  const notice = page.getByTestId('org-notice')
+  await expect(notice).toContainText('Tax is archived.')
+  await expect(notice).toBeFocused()
+  await expect(page.getByRole('table', { name: /^Labels/ })).not.toContainText('Tax')
+  await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Labels 2' })).toBeVisible()
+  await shot(page, 'organisation-archived-undo-1440-light')
+  await notice.getByRole('button', { name: 'Undo' }).click()
+  await expect(notice).toContainText('Tax is active again.')
+  await expect(page.getByRole('table', { name: /^Labels/ })).toContainText('Tax')
 })
+
+// 320 px with 200% text, both themes: every kind, and a row's ⋯ menu open.
+for (const theme of reflowThemes) {
+  test('at 320 px with 200% text nothing scrolls sideways, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    for (const kind of ['', '?kind=label', '?kind=bucket']) {
+      await page.goto('/organisation' + kind)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(page.getByRole('list').filter({ has: page.getByRole('button', { name: /^Actions for / }) }).first()).toBeVisible()
+      await expectNoSideways(page, 'organisation' + kind)
+    }
+    await shot(page, 'organisation-320-200pct-' + theme, true)
+    await page.goto('/organisation')
+    await page.getByRole('button', { name: 'Actions for Food' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Rename or move' })).toBeVisible()
+    await expectNoSideways(page, 'organisation menu')
+  })
+}

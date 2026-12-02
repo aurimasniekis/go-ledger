@@ -1,30 +1,45 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Plus, Store } from 'lucide-react'
 import { splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
+import { DESKTOP, useMediaQuery } from '@/lib/media'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { AboutThis } from '@/components/about-this'
+import { Card } from '@/components/card'
+import { Chip } from '@/components/chips'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
+import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
 import { EmptyState } from '@/components/state-panels'
 import { useLoadAll } from '@/features/organisation/api'
 import { createMerchant, merchantsKey, useMerchants } from './api'
 import { merchantProblem } from './problems'
 import type { MerchantRecord } from './types'
-import { AfterTitle } from '@/components/shell/header-slots'
 
-export const Badge = ({ children }: { children: string }) => <span className="ml-2 rounded border border-border px-1.5 py-0.5 text-xs font-normal text-muted-foreground">{children}</span>
+/** A record's state as a small neutral chip after its name: words, never colour alone. */
+export const Badge = ({ children }: { children: string }) => <Chip className="ml-2 h-5 px-1.5 align-middle">{children}</Chip>
 
 /** Folds text the way the server makes an alias key (ADR-0058, merchants.AliasKey): NFC, white space collapsed, lower case. */
 export const foldName = (s: string) => s.normalize('NFC').split(/\s+/).filter(Boolean).join(' ').toLowerCase().normalize('NFC')
 
-/** /merchants: the merchant records transactions are matched to. Names derive from bank text, so the whole screen needs merchants:read. */
+const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreground uppercase'
+const stateOf = (m: MerchantRecord) => (m.merged_into ? 'Merged' : m.archived ? 'Archived' : undefined)
+const otherAliases = (m: MerchantRecord) => m.aliases.filter((a) => a.name !== m.display_name)
+
+/**
+ * /merchants (spec v2 6.9, v1 4.13, ADR-0103): the merchant records transactions are matched to, as one card with a
+ * table from lg and a feed below it. Names derive from bank text, so the whole screen needs merchants:read.
+ */
 export function MerchantsPage() {
   const me = useMe()
   const qc = useQueryClient()
+  const desktop = useMediaQuery(DESKTOP)
   const canWrite = holds(me.data?.grants, 'merchants:write')
   const [showArchived, setShowArchived] = useState(false)
   const [find, setFind] = useState('')
@@ -45,66 +60,92 @@ export function MerchantsPage() {
 
   if (!holds(me.data?.grants, 'merchants:read') && me.data) {
     return (
-      <section className="space-y-3" aria-labelledby="merchants-title">
-        <h1 id="merchants-title" className="text-2xl font-semibold">Merchants</h1>
-        <AfterTitle />
-        <p role="status" className="text-sm text-muted-foreground">Merchants are shown to administrators only: their names come from bank text. Your token or role does not hold merchants:read.</p>
+      <section aria-labelledby="merchants-title">
+        <PageHeader titleId="merchants-title" title="Merchants" />
+        <p role="status" className="text-small text-muted-foreground">
+          Merchants are shown to administrators only: their names come from bank text. Your token or role does not hold merchants:read.
+        </p>
       </section>
     )
   }
   return (
-    <section className="space-y-6" aria-labelledby="merchants-title">
-      <header className="space-y-2">
-        <h1 id="merchants-title" ref={titleRef} tabIndex={-1} className="text-2xl font-semibold focus:outline-none">Merchants</h1>
-        <p className="text-sm text-muted-foreground">
-          A merchant record is a display name and the alias names that transactions are matched by. Your confirmations and corrections, and the categories and labels you assign, belong to the record, so renaming it changes
-          nothing else. Nothing is merged automatically: two spellings stay two merchants until you merge them. Merchant identity is presentation only; it never changes an amount or a payment status.
-        </p>
-        <AfterTitle />
-        {!canWrite && <p className="text-sm text-muted-foreground">You can read these but not change them: your token or role does not hold merchants:write.</p>}
-      </header>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label="Find a merchant by name or alias" name="merchant-find" className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
-            {(p) => <Input {...p} type="search" value={find} onChange={(e) => setFind(e.target.value)} />}
-          </Field>
-          <label className="flex items-center gap-2 pb-2 text-sm">
-            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-            Show archived and merged merchants
-          </label>
-        </div>
-        {canWrite && <Button onClick={() => setAdding(true)}>Add merchant</Button>}
-      </div>
-      {notice && (
-        <div role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted p-3 text-sm">
-          {notice}
-          <Button variant="ghost" size="sm" onClick={() => setNotice(undefined)}>Dismiss</Button>
-        </div>
-      )}
-      <QueryState query={list} label="merchants">
-        {() =>
-          items.length === 0 ? (
-            <EmptyState id="merchants-empty" level={2} title={deferred ? 'No merchant matches that text' : showArchived ? 'No merchants yet' : 'No active merchants'}>
-              {deferred
-                ? 'Names and aliases are searched in the merchants loaded so far.'
-                : 'Merchants appear when you confirm or correct the merchant of a transaction, or add one here.'}
-            </EmptyState>
-          ) : (
-            <>
-              <ul className="space-y-2" aria-label="merchants">
-                {items.map((m) => (
-                  <MerchantRow key={m.id} m={m} />
-                ))}
-              </ul>
-              {list.hasNextPage && (
-                <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                  {list.isFetchingNextPage ? 'Loading…' : 'Load more merchants'}
-                </Button>
-              )}
-            </>
-          )
+    <section aria-labelledby="merchants-title">
+      <PageHeader
+        titleId="merchants-title"
+        titleRef={titleRef}
+        title="Merchants"
+        description="Nothing is merged automatically: two spellings stay two merchants until you merge them."
+        actions={
+          canWrite ? (
+            <Button onClick={() => setAdding(true)}>
+              <Plus aria-hidden className="size-4" />
+              Add merchant
+            </Button>
+          ) : undefined
         }
-      </QueryState>
+      />
+      <div className="space-y-3">
+        <AboutThis>
+          <p>
+            A merchant record is a display name and the alias names that transactions are matched by. Your confirmations and corrections, and the categories and labels you assign, belong to the record, so renaming it changes
+            nothing else. Nothing is merged automatically: two spellings stay two merchants until you merge them. Merchant identity is presentation only; it never changes an amount or a payment status.
+          </p>
+        </AboutThis>
+        {!canWrite && me.data && <p className="text-small text-muted-foreground">You can read these but not change them: your token or role does not hold merchants:write.</p>}
+        {notice && (
+          <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm shadow-card">
+            <span className="min-w-0 flex-[1_1_12rem]">{notice}</span>
+            <Button variant="ghost" size="sm" onClick={() => setNotice(undefined)}>
+              Dismiss
+            </Button>
+          </div>
+        )}
+        <Card>
+          <section aria-labelledby="merchants-list-title">
+            <div className="flex flex-wrap items-end gap-x-4 gap-y-3 px-4 pt-4 sm:px-5 sm:pt-5">
+              <h2 id="merchants-list-title" className="basis-full text-heading font-semibold">
+                Merchant records
+              </h2>
+              <Field label="Find a merchant by name or alias" name="merchant-find" className="min-w-[min(12rem,100%)] grow sm:max-w-xs">
+                {(p) => <Input {...p} type="search" value={find} onChange={(e) => setFind(e.target.value)} />}
+              </Field>
+              <label className="flex min-h-11 items-center gap-2 text-sm lg:min-h-9">
+                <input type="checkbox" className="size-4" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+                Show archived and merged merchants
+              </label>
+            </div>
+            <div className="px-4 pt-3 pb-1 sm:px-5">
+              <QueryState query={list} label="merchants">
+                {() =>
+                  items.length === 0 ? (
+                    <div className="pb-4">
+                      <EmptyState id="merchants-empty" level={3} bare icon={Store} title={deferred ? 'No merchant matches that text' : showArchived ? 'No merchants yet' : 'No active merchants'}>
+                        {deferred ? 'Names and aliases are searched in the merchants loaded so far.' : 'Merchants appear when you confirm or correct the merchant of a transaction, or add one here.'}
+                      </EmptyState>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="-mx-4 sm:-mx-5">{desktop ? <MerchantTable items={items} showArchived={showArchived} /> : <MerchantFeed items={items} />}</div>
+                      {list.hasNextPage && (
+                        <p role="status" className="py-3 text-small text-muted-foreground">
+                          {list.isFetchNextPageError ? 'Could not load every merchant.' : 'Loading more merchants…'}
+                        </p>
+                      )}
+                      {list.isFetchNextPageError && (
+                        <div className="pb-3">
+                          <Button variant="outline" onClick={() => void list.fetchNextPage()}>
+                            Try again
+                          </Button>
+                        </div>
+                      )}
+                    </>
+                  )
+                }
+              </QueryState>
+            </div>
+          </section>
+        </Card>
+      </div>
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent title="Add a merchant" description="The display name becomes the merchant's first alias. Add more aliases on its page.">
           {adding && (
@@ -123,20 +164,78 @@ export function MerchantsPage() {
   )
 }
 
-function MerchantRow({ m }: { m: MerchantRecord }) {
-  const others = m.aliases.filter((a) => a.name !== m.display_name)
+function NameLink({ m, className }: { m: MerchantRecord; className?: string }) {
   return (
-    <li className="rounded-md border border-border bg-surface p-3 text-sm">
-      <p className="font-medium break-words">
-        <Link to="/merchants/$id" params={{ id: m.id }} className="underline underline-offset-4">
-          {m.display_name}
-        </Link>
-        {m.merged_into ? <Badge>Merged</Badge> : m.archived ? <Badge>Archived</Badge> : null}
-      </p>
-      <p className="text-xs text-muted-foreground break-words">
-        {others.length === 0 ? 'No other aliases.' : `Also matched as: ${others.map((a) => a.name).join(', ')}`}
-      </p>
-    </li>
+    <Link
+      to="/merchants/$id"
+      params={{ id: m.id }}
+      className={cn('rounded-sm font-semibold [overflow-wrap:anywhere] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', className)}
+    >
+      {m.display_name}
+    </Link>
+  )
+}
+
+/** Desktop: name (the link to the record) with its state, the number of aliases and the other alias names. */
+function MerchantTable({ items, showArchived }: { items: MerchantRecord[]; showArchived: boolean }) {
+  return (
+    <table className="w-full table-fixed border-t border-border text-left text-small" data-testid="merchants-table">
+      <caption className="sr-only">Merchants{showArchived ? ', archived and merged included' : ', active only'}</caption>
+      <thead className="border-b border-border">
+        <tr>
+          <th scope="col" className={cn(TH, 'w-[34%] pl-5')}>
+            Name
+          </th>
+          <th scope="col" className={cn(TH, 'w-24 text-right')}>
+            Aliases
+          </th>
+          <th scope="col" className={cn(TH, 'pr-5')}>
+            Also matched as
+          </th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-border">
+        {items.map((m) => {
+          const others = otherAliases(m)
+          const state = stateOf(m)
+          return (
+            <tr key={m.id} data-merchant={m.id} className="h-13 align-middle hover:bg-muted/40">
+              <td className="py-2 pr-3 pl-5">
+                <NameLink m={m} />
+                {state && <Badge>{state}</Badge>}
+              </td>
+              <td className="px-3 py-2 text-right tabular-nums">{m.aliases.length}</td>
+              <td className="py-2 pr-5 pl-3 text-muted-foreground">
+                <span className="line-clamp-2 [overflow-wrap:anywhere]">{others.length === 0 ? 'No other aliases.' : others.map((a) => a.name).join(', ')}</span>
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
+/** Phone: one row per record, the name and its state, then the other aliases. */
+function MerchantFeed({ items }: { items: MerchantRecord[] }) {
+  return (
+    <ul aria-label="merchants" className="divide-y divide-border border-t border-border" data-testid="merchants-feed">
+      {items.map((m) => {
+        const others = otherAliases(m)
+        const state = stateOf(m)
+        return (
+          <li key={m.id} data-merchant={m.id} className="px-4 py-2.5">
+            <p className="text-small">
+              <NameLink m={m} />
+              {state && <Badge>{state}</Badge>}
+            </p>
+            <p className="mt-0.5 line-clamp-2 text-label text-muted-foreground [overflow-wrap:anywhere]">
+              {others.length === 0 ? 'No other aliases.' : `Also matched as: ${others.map((a) => a.name).join(', ')}`}
+            </p>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
