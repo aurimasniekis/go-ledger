@@ -125,7 +125,7 @@ function RunMatching({ offline, onResult, onFailed }: { offline?: boolean; onRes
 /** The view pills with the server's counts where it has them (B1 /attention); a list without a server count shows none. */
 function ViewPills({ state, set, counts }: { state: View; set: (v: View) => void; counts: Partial<Record<View, number>> }) {
   return (
-    <div role="group" aria-label="Show" className="flex min-w-0 flex-wrap gap-1.5 sm:gap-2">
+    <div role="group" aria-label="Show" className="flex min-w-min flex-1 basis-0 flex-wrap gap-1.5 sm:gap-2">
       {VIEWS.map((v) => {
         const on = v.state === state
         const n = counts[v.state]
@@ -247,8 +247,10 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
           <div className="max-w-full min-w-0">
             <AfterTitle />
           </div>
-          {/* The pills and Run matching share a row, also on a phone, where Run matching is an icon button. */}
-          <div className="flex min-w-0 flex-auto items-start gap-3">
+          {/* The pills and Run matching share a row, also on a phone, where Run matching is an icon button. When even the
+              widest pill and the button do not fit side by side (320 px, 200 % text), the button wraps to a line of its own
+              rather than being drawn over a pill. */}
+          <div className="flex min-w-0 flex-auto flex-wrap items-start gap-3">
             <ViewPills state={state} set={setState} counts={counts} />
             <div className="ml-auto flex shrink-0 flex-wrap items-center gap-3">
               {reviewing && <KeyHints />}
