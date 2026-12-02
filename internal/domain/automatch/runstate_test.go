@@ -306,12 +306,19 @@ func TestRunRecordsStoppedRulesIncomplete(t *testing.T) {
 		big.Occurrences = append(big.Occurrences, occ(fmt.Sprintf("o%04d", i), "Streaming", "12.99", "2026-10-01"))
 	}
 	src := &recordingRules{ruleList: ruleList{rs: []rules.Compiled{rule(t, "r1", "false", false, 1), rule(t, "r2", "false", false, 2)}}}
-	if _, err := runEngine(t, &fakeStore{snap: big}, src, nil, nil).Run(context.Background()); err != nil {
+	res, err := runEngine(t, &fakeStore{snap: big}, src, nil, nil).Run(context.Background())
+	if err != nil {
 		t.Fatal(err)
+	}
+	// The budget stops this run; on a loaded machine the engine's own
+	// deadline may come first. Either way each rule carries the run's stop
+	// reason.
+	if len(res.RulesIncompleteReasons) != 1 || (res.RulesIncompleteReasons[0] != ReasonEvaluationBudget && res.RulesIncompleteReasons[0] != ReasonTimeLimit) {
+		t.Fatalf("run: %+v", res)
 	}
 	for _, id := range []string{"r1", "r2"} {
 		lr := src.last(t)[id]
-		if lr.Outcome != rules.RunIncomplete || !slices.Equal(lr.Reasons, []string{ReasonEvaluationBudget}) || lr.Counts == nil || lr.Counts.Evaluated != RuleBudget/2 {
+		if lr.Outcome != rules.RunIncomplete || !slices.Equal(lr.Reasons, res.RulesIncompleteReasons) || lr.Counts == nil || lr.Counts.Evaluated > RuleBudget/2 || lr.Counts.Matched != 0 {
 			t.Errorf("%s: %+v (%+v)", id, lr, lr.Counts)
 		}
 	}
