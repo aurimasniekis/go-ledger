@@ -23,10 +23,18 @@ func (r ruleList) Active(context.Context) ([]rules.Compiled, int, error) {
 	return r.rs, r.skipped, nil
 }
 
-func runEngine(t *testing.T, st Store, src RuleSource, rec Recorder, now func() time.Time) *Engine {
+func runEngine(t *testing.T, st Store, src RuleSource, rec Recorder, now func() time.Time, opts ...func(*Options)) *Engine {
 	t.Helper()
-	return New(st, Options{Today: func(context.Context) (calendar.Date, error) { return date("2026-10-28"), nil }, Rules: src, Recorder: rec, Now: now})
+	o := Options{Today: func(context.Context) (calendar.Date, error) { return date("2026-10-28"), nil }, Rules: src, Recorder: rec, Now: now}
+	for _, f := range opts {
+		f(&o)
+	}
+	return New(st, o)
 }
+
+// outlastingTheRun is an engine rule deadline no test run reaches: the
+// evaluation budget alone decides when a run stops, whatever the machine's load.
+func outlastingTheRun(o *Options) { o.ruleDeadline = time.Hour }
 
 func rentSnapshot() Snapshot {
 	return Snapshot{
@@ -65,12 +73,26 @@ func TestEngineRunReportsEvaluationErrors(t *testing.T) {
 		big.Transactions = append(big.Transactions, booked(fmt.Sprintf("t%04d", i), "-50.00", "2026-10-01", ""))
 		big.Occurrences = append(big.Occurrences, occ(fmt.Sprintf("o%04d", i), "Streaming", "12.99", "2026-10-01"))
 	}
-	res, err = runEngine(t, &fakeStore{snap: big}, ruleList{rs: []rules.Compiled{failing}, skipped: 1}, nil, nil).Run(context.Background())
+	res, err = runEngine(t, &fakeStore{snap: big}, ruleList{rs: []rules.Compiled{failing}, skipped: 1}, nil, nil, outlastingTheRun).Run(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{ReasonEvaluationBudget, ReasonEvaluationErrors, ReasonRulesSkipped}; !slices.Equal(res.RulesIncompleteReasons, want) {
 		t.Errorf("budget + errors + skipped: %v, want %v", res.RulesIncompleteReasons, want)
+	}
+}
+
+// The engine's own rule deadline is reported as time_limit, alone and with the
+// other reasons, through the same ordering.
+func TestEngineRunReportsTimeLimit(t *testing.T) {
+	failing := rule(t, "r1", "decimal_cmp(tx.description, '1') == 0", false, 1)
+	expired := func(o *Options) { o.ruleDeadline = -time.Second }
+	res, err := runEngine(t, &fakeStore{snap: rentSnapshot()}, ruleList{rs: []rules.Compiled{failing}}, nil, nil, expired).Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.RulesIncomplete || !slices.Equal(res.RulesIncompleteReasons, []string{ReasonTimeLimit}) {
+		t.Errorf("engine deadline: %+v", res)
 	}
 }
 
