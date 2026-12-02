@@ -491,51 +491,6 @@ async function settled(page: Page, path: string) {
 
 const text200 = (page: Page) => page.addStyleTag({ content: 'html { font-size: 200% }' })
 
-test('Home overdue rows: a partly paid overdue commitment and an overdue one stay inside their rows at 320 and 390 px, 200% text', async ({ page }) => {
-  // Current-month commitments due on the 1st (already past on any day from the 2nd): one partly paid, so its chip reads
-  // "Partly paid, overdue". The demo seed has no such row; this test adds them after the seed, so the rows of the
-  // type-scale guard include them. On the 1st itself the due date is today, not overdue, so the test is skipped then.
-  test.setTimeout(120_000)
-  test.skip(new Date().getUTCDate() === 1, 'a commitment due on the 1st is due today, not overdue, on the 1st')
-  await signIn(page)
-  const session = await (await page.request.get('/api/v1/auth/session')).json()
-  const headers = { 'X-CSRF-Token': session.csrf_token }
-  const make = async (data: object) => {
-    const res = await page.request.post('/api/v1/commitments', { headers, data })
-    expect(res.status(), await res.text()).toBe(201)
-    return (await res.json()) as { id: string }
-  }
-  const sched = { version: 1, frequency: 'monthly', interval: 1, day: 1 }
-  const cur = d.currentMonth
-  const car = await make({ name: 'Car loan', kind: 'service', amount: { amount: '2318.45', currency: 'EUR' }, schedule: sched, start_date: cur + '-01', end_date: cur + '-28' })
-  const electricity = await make({ name: 'Electricity and heating', kind: 'service', amount: { amount: '96.00', currency: 'EUR' }, schedule: sched, start_date: cur + '-01', end_date: cur + '-28' })
-  // Entered last month, so the current month's occurrence is not "Not recorded" (as the seed's overdue rows are).
-  backdate([car.id, electricity.id], d.day(1) + 'T08:00:00.000000000Z')
-  const occ = await (await page.request.get('/api/v1/occurrences?month=' + cur + '&limit=200')).json()
-  const carOcc = occ.items.find((o: { commitment_id: string }) => o.commitment_id === car.id)
-  const paid = await page.request.post('/api/v1/occurrences/' + carOcc.id + '/manual-payments', {
-    headers,
-    data: { amount: { amount: '1200.00', currency: 'EUR' }, paid_on: new Date().toISOString().slice(0, 10) },
-  })
-  expect(paid.status()).toBe(201)
-  await page.goto('/')
-  const list = page.getByTestId('overdue-list')
-  await expect(list.getByRole('listitem').filter({ hasText: 'Car loan' })).toBeVisible()
-  await expect(list.getByRole('listitem').filter({ hasText: 'Electricity and heating' })).toBeVisible()
-  await expect(list.getByText('Partly paid, overdue')).toBeVisible()
-  await page.waitForLoadState('networkidle')
-  for (const width of [390, 320]) {
-    await page.setViewportSize({ width, height: 844 })
-    await text200(page)
-    await page.waitForTimeout(300)
-    await expectNoSideways(page, 'Home overdue rows at ' + width + ' px')
-    await expectRowsInside(page, 'Home overdue rows at ' + width + ' px')
-    await expectMoneyOrder(page, 'Home overdue rows at ' + width + ' px')
-    await page.reload()
-    await page.waitForLoadState('networkidle')
-  }
-})
-
 test('Bento type scale: text on every page doubles at 200%, and nothing scrolls sideways at 320 and 390 px', async ({ page }) => {
   test.setTimeout(360_000)
   await page.setViewportSize({ width: 390, height: 844 })
@@ -581,6 +536,51 @@ test('Bento type scale: text on every page doubles at 200%, and nothing scrolls 
   expect(failures).toEqual([])
 })
 
+test('Home overdue rows: a partly paid overdue commitment and an overdue one stay inside their rows at 320 and 390 px, 200% text', async ({ page }) => {
+  // Current-month commitments due on the 1st (already past on any day from the 2nd): one partly paid, so its chip reads
+  // "Partly paid, overdue". The demo seed has no such row; this test adds them after the seed, so the rows of the
+  // type-scale guard include them. On the 1st itself the due date is today, not overdue, so the test is skipped then.
+  test.setTimeout(120_000)
+  test.skip(new Date().getUTCDate() === 1, 'a commitment due on the 1st is due today, not overdue, on the 1st')
+  await signIn(page)
+  const session = await (await page.request.get('/api/v1/auth/session')).json()
+  const headers = { 'X-CSRF-Token': session.csrf_token }
+  const make = async (data: object) => {
+    const res = await page.request.post('/api/v1/commitments', { headers, data })
+    expect(res.status(), await res.text()).toBe(201)
+    return (await res.json()) as { id: string }
+  }
+  const sched = { version: 1, frequency: 'monthly', interval: 1, day: 1 }
+  const cur = d.currentMonth
+  const car = await make({ name: 'Car loan', kind: 'service', amount: { amount: '2318.45', currency: 'EUR' }, schedule: sched, start_date: cur + '-01', end_date: cur + '-28' })
+  const electricity = await make({ name: 'Electricity and heating', kind: 'service', amount: { amount: '96.00', currency: 'EUR' }, schedule: sched, start_date: cur + '-01', end_date: cur + '-28' })
+  // Entered last month, so the current month's occurrence is not "Not recorded" (as the seed's overdue rows are).
+  backdate([car.id, electricity.id], d.day(1) + 'T08:00:00.000000000Z')
+  const occ = await (await page.request.get('/api/v1/occurrences?month=' + cur + '&limit=200')).json()
+  const carOcc = occ.items.find((o: { commitment_id: string }) => o.commitment_id === car.id)
+  const paid = await page.request.post('/api/v1/occurrences/' + carOcc.id + '/manual-payments', {
+    headers,
+    data: { amount: { amount: '1200.00', currency: 'EUR' }, paid_on: new Date().toISOString().slice(0, 10) },
+  })
+  expect(paid.status()).toBe(201)
+  await page.goto('/')
+  const list = page.getByTestId('overdue-list')
+  await expect(list.getByRole('listitem').filter({ hasText: 'Car loan' })).toBeVisible()
+  await expect(list.getByRole('listitem').filter({ hasText: 'Electricity and heating' })).toBeVisible()
+  await expect(list.getByText('Partly paid, overdue')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await text200(page)
+    await page.waitForTimeout(300)
+    await expectNoSideways(page, 'Home overdue rows at ' + width + ' px')
+    await expectRowsInside(page, 'Home overdue rows at ' + width + ' px')
+    await expectMoneyOrder(page, 'Home overdue rows at ' + width + ' px')
+    await page.reload()
+    await page.waitForLoadState('networkidle')
+  }
+})
+
 test('Bento type scale: captures of every page', async ({ page }) => {
   const dir = process.env.TYPE_SHOTS_DIR
   test.skip(!dir, 'TYPE_SHOTS_DIR is not set')
@@ -595,6 +595,9 @@ test('Bento type scale: captures of every page', async ({ page }) => {
         await text200(page)
         await page.screenshot({ path: dir + '/' + name + '-' + width + '-200-' + theme + '.png', fullPage: true })
       }
+      await page.setViewportSize({ width: 390, height: 844 })
+      await settled(page, path)
+      await page.screenshot({ path: dir + '/' + name + '-390-100-' + theme + '.png', fullPage: true })
       await page.setViewportSize({ width: 1440, height: 900 })
       await settled(page, path)
       await page.screenshot({ path: dir + '/' + name + '-1440-100-' + theme + '.png', fullPage: true })
