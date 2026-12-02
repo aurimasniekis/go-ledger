@@ -191,8 +191,6 @@ export async function expectMoreSheetClear(page: Page, label: string) {
 
 
 // Glyph boxes of a node's text, cut to the visible area of every ancestor that clips its overflow (a truncated name, a
-// scroll box). Text in a 1 px box (screen-reader-only) is not drawn and gives nothing.
-// Glyph boxes of a node's text, cut to the visible area of every ancestor that clips its overflow (a truncated name, a
 // scroll box). Text in a 1 px box (screen-reader-only) is not drawn and gives nothing. Defined inside each evaluate below.
 
 // No text is drawn over a figure: no other text (a chip, a header, a name, another figure) has a drawn glyph box that
@@ -223,6 +221,37 @@ export async function expectNoAmountOverlap(page: Page, label: string) {
     const texts: Text[] = []
     const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT)
     for (let n = walker.nextNode(); n; n = walker.nextNode()) if ((n.textContent ?? '').trim() !== '') texts.push(n as Text)
+    // Every drawn border side in main, as a strip cut to the visible area of the boxes that clip it.
+    const bordered = [...main.querySelectorAll('*')].flatMap((e) => {
+      if (e.getClientRects().length === 0) return []
+      const cs = getComputedStyle(e)
+      const b = e.getBoundingClientRect()
+      const side = (s: 'Top' | 'Right' | 'Bottom' | 'Left') => {
+        const width = parseFloat(cs.getPropertyValue('border-' + s.toLowerCase() + '-width'))
+        const style = cs.getPropertyValue('border-' + s.toLowerCase() + '-style')
+        const color = cs.getPropertyValue('border-' + s.toLowerCase() + '-color')
+        return width > 0 && style !== 'none' && style !== 'hidden' && !/rgba\(.*,\s*0\)$|transparent/.test(color) ? width : 0
+      }
+      const [t, r, bt, l] = [side('Top'), side('Right'), side('Bottom'), side('Left')]
+      const strips = [
+        ...(t ? [{ left: b.left, top: b.top, right: b.right, bottom: b.top + t }] : []),
+        ...(bt ? [{ left: b.left, top: b.bottom - bt, right: b.right, bottom: b.bottom }] : []),
+        ...(l ? [{ left: b.left, top: b.top, right: b.left + l, bottom: b.bottom }] : []),
+        ...(r ? [{ left: b.right - r, top: b.top, right: b.right, bottom: b.bottom }] : []),
+      ]
+      if (strips.length === 0) return []
+      let cut = strips
+      for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) {
+        const ps = getComputedStyle(p)
+        if (ps.overflowX === 'visible' && ps.overflowY === 'visible') continue
+        const pb = p.getBoundingClientRect()
+        cut = cut.flatMap((s) => {
+          const l2 = Math.max(s.left, pb.left), t2 = Math.max(s.top, pb.top), r2 = Math.min(s.right, pb.right), b2 = Math.min(s.bottom, pb.bottom)
+          return r2 - l2 > 0 && b2 - t2 > 0 ? [{ left: l2, top: t2, right: r2, bottom: b2 }] : []
+        })
+      }
+      return cut.length ? [{ name: e.tagName.toLowerCase() + '[' + (e.textContent ?? '').trim().slice(0, 30) + ']', strips: cut }] : []
+    })
     const out: string[] = []
     for (const a of amounts) {
       const mine = drawnRects(a)
@@ -236,6 +265,20 @@ export async function expectNoAmountOverlap(page: Page, label: string) {
             const h = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top)
             if (w > 1 && h > 1) {
               out.push(name + ' under "' + (t.textContent ?? '').trim().slice(0, 40) + '"')
+              break
+            }
+          }
+        }
+      }
+      // Borders too: a drawn border line (a chip's outline, a divider) that runs through the figure's glyphs. A border is
+      // a strip as thick as its width along each side of its element's box, cut to the visible area like the text.
+      for (const e of bordered) {
+        for (const s of e.strips) {
+          for (const y of mine) {
+            const w = Math.min(s.right, y.right) - Math.max(s.left, y.left)
+            const h = Math.min(s.bottom, y.bottom) - Math.max(s.top, y.top)
+            if (w > 0.5 && h > 0.5) {
+              out.push(name + ' crossed by the border of ' + e.name)
               break
             }
           }
@@ -358,4 +401,107 @@ export async function expectRowsInside(page: Page, label: string) {
     }),
   )
   expect(outside, label + ': Home list rows that run past their tinted box').toEqual([])
+}
+
+// A chip's outline (a border, or the edge of its tint) never runs through its words, and the words keep the chip's inline
+// padding on both sides, at any text size. Checks every chip in main ([data-chip]) and every other pill-shaped box (a
+// border or a background, with a corner radius of at least half its height or width): each glyph box of its text lies
+// inside its content box on the inline axis (1 px slack) and inside the curve of every rounded corner (the radii as the
+// browser draws them, scaled down when they do not fit). A fully rounded chip whose words wrap is an oval, and its
+// outline crosses the first and last words: this fails it.
+export async function expectChipOutlines(page: Page, label: string) {
+  const wrong = await page.evaluate(() => {
+    const out: string[] = []
+    const main = document.querySelector('main')
+    if (!main) return ['no main']
+    for (const e of main.querySelectorAll('*')) {
+      if (e.getClientRects().length !== 1) continue
+      const b = e.getBoundingClientRect()
+      if (b.width <= 1 || b.height <= 1) continue
+      const cs = getComputedStyle(e)
+      const border = parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none'
+      const tint = !/rgba\(.*,\s*0\)$|transparent/.test(cs.backgroundColor)
+      if (!border && !tint) continue
+      const radius = (v: string) => { const [x, y] = v.split(' ').map(parseFloat); return [x ?? 0, y ?? x ?? 0] as const }
+      const [tl0, tl1] = radius(cs.borderTopLeftRadius), [tr0, tr1] = radius(cs.borderTopRightRadius)
+      const [br0, br1] = radius(cs.borderBottomRightRadius), [bl0, bl1] = radius(cs.borderBottomLeftRadius)
+      if (Math.max(tl0, tr0, br0, bl0) < 2) continue
+      if (!e.hasAttribute('data-chip') && Math.max(tl0, tr0, br0, bl0) < Math.min(b.width, b.height) / 2 - 0.5) continue
+      // CSS Backgrounds 5.5: when the radii of a side add up to more than the side, all are scaled down by one factor.
+      const f = Math.min(1, b.width / (tl0 + tr0), b.width / (bl0 + br0), b.height / (tl1 + bl1), b.height / (tr1 + br1))
+      const [tlx, tly, trx, try_, brx, bry, blx, bly] = [tl0 * f, tl1 * f, tr0 * f, tr1 * f, br0 * f, br1 * f, bl0 * f, bl1 * f]
+      const left = b.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft)
+      const right = b.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight)
+      const outside = (x: number, y: number, cx: number, cy: number, rx: number, ry: number) => rx > 0 && ry > 0 && ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 > 1.02
+      const range = document.createRange()
+      const walker = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+      const name = (e.textContent ?? '').trim().slice(0, 30)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if ((n.textContent ?? '').trim() === '') continue
+        // Screen-reader-only text (a 1 px clipped box) is not drawn.
+        let hidden = false
+        for (let p = n.parentElement; p && p !== e; p = p.parentElement) if (p.getBoundingClientRect().width <= 1) hidden = true
+        if (hidden) continue
+        range.selectNodeContents(n)
+        for (const r of [...range.getClientRects()].filter((x) => x.width > 0 && x.height > 0)) {
+          const top = r.top
+          const bottom = r.bottom
+          const bad =
+            r.left < left - 1 || r.right > right + 1 ||
+            outside(r.left, top, b.left + tlx, b.top + tly, tlx, tly) && r.left < b.left + tlx && top < b.top + tly ||
+            outside(r.right, top, b.right - trx, b.top + try_, trx, try_) && r.right > b.right - trx && top < b.top + try_ ||
+            outside(r.right, bottom, b.right - brx, b.bottom - bry, brx, bry) && r.right > b.right - brx && bottom > b.bottom - bry ||
+            outside(r.left, bottom, b.left + blx, b.bottom - bly, blx, bly) && r.left < b.left + blx && bottom > b.bottom - bly
+          if (bad) {
+            out.push('"' + (n.textContent ?? '').trim().slice(0, 30) + '" in "' + name + '" (' + Math.round(b.width) + 'x' + Math.round(b.height) + ' px, radius ' + Math.round(tlx) + ' px)')
+            break
+          }
+        }
+      }
+    }
+    return [...new Set(out)]
+  })
+  expect(wrong, label + ': chip words crossed by the outline or touching its edge').toEqual([])
+}
+
+// Home "Outlook through …": the box scrolls sideways only when a figure is out of view, so the edge fade and "Scroll
+// sideways for every currency" never show while every currency is already in view; and every row of the table is laid
+// out the same way (all stacked, or one column per currency), whatever the length of its figures.
+export async function expectOutlookTable(page: Page, label: string) {
+  const wrong = await page.evaluate(() => {
+    const box = document.querySelector('[data-testid="home-outlook-scroll"]')
+    if (!box || box.getClientRects().length === 0) return []
+    const out: string[] = []
+    const b = box.getBoundingClientRect()
+    const hidden = [...box.querySelectorAll('[data-amount="visual"]')].some((a) => a.getBoundingClientRect().right > b.right + 0.5)
+    if (box.scrollWidth > box.clientWidth + 1 && !hidden) out.push('the box scrolls sideways (' + box.scrollWidth + ' > ' + box.clientWidth + ' px) with every figure in view')
+    if (document.querySelector('[data-testid="home-outlook-scroll-cue"]') && !hidden) out.push('"Scroll sideways" shows with every figure in view')
+    const shapes = [...box.querySelectorAll('tbody tr')].map((tr) => new Set([...tr.querySelectorAll('td')].map((td) => Math.round(td.getBoundingClientRect().top))).size)
+    if (new Set(shapes).size > 1) out.push('rows laid out differently: ' + shapes.join(', ') + ' lines of figures')
+    return out
+  })
+  expect(wrong, label + ': the Outlook table').toEqual([])
+}
+
+// No two controls (buttons, and links drawn as buttons in a header) in main are drawn over each other: a button laid over
+// a pill hides its count. Nested controls are left out.
+export async function expectControlsApart(page: Page, label: string) {
+  const overlaps = await page.evaluate(() => {
+    const els = [...document.querySelectorAll('main button')].filter((e) => {
+      const r = e.getBoundingClientRect()
+      return e.getClientRects().length > 0 && r.width > 1 && r.height > 1
+    })
+    const out: string[] = []
+    for (let i = 0; i < els.length; i++)
+      for (let j = i + 1; j < els.length; j++) {
+        const a = els[i]!, c = els[j]!
+        if (a.contains(c) || c.contains(a)) continue
+        const x = a.getBoundingClientRect(), y = c.getBoundingClientRect()
+        const w = Math.min(x.right, y.right) - Math.max(x.left, y.left)
+        const h = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top)
+        if (w > 1 && h > 1) out.push((a.textContent ?? '').trim().slice(0, 30) + ' x ' + (c.textContent ?? '').trim().slice(0, 30))
+      }
+    return out
+  })
+  expect(overlaps, label + ': controls drawn over each other').toEqual([])
 }

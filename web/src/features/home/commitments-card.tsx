@@ -372,11 +372,14 @@ function Row({
           {sub.flatMap((x, i) => (i ? [<span key={'s' + i} aria-hidden>{' · '}</span>, x] : [x]))}
         </p>
       </div>
-      <div className="ml-auto flex min-w-0 max-w-full flex-col items-end gap-1">
+      <div className="ml-auto flex min-w-0 max-w-full flex-col items-end gap-1 text-right">
         {/* A partly paid row shows what is left to pay, labelled "left"; the paid part and the total are in the sub-line. */}
         {partial ? (
-          <span data-testid="row-remainder" className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1">
+          // The code and "left" are joined by a no-break space, so they wrap together (never "left" alone); the figure and
+          // its words are right-aligned on every line.
+          <span data-testid="row-remainder" className="block min-w-0 max-w-full text-right">
             <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" wrapCode className="text-small" />
+            {' '}
             <span className="text-label font-normal text-muted-foreground">left</span>
           </span>
         ) : (

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectCommitmentNamesShown, expectControlsInside, expectNoAmountOverlap, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
 import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
 // Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
@@ -451,7 +451,9 @@ test('the PurposeControl moves an account out of Balance after the server confir
 // feed and table rows) measures twice its 100% size; nothing scrolls sideways at 320 and 390 px with 200% text; every
 // fitted figure stays inside its parent at 320, 390 and 1440 px with 200% text; every amount stays inside its card (or
 // inside the visible area of its scroll box, with the first figure of each row in view); no text is drawn over an amount
-// (a chip, a header) at any of those widths; commitment names keep room at 1440 px; the More sheet's rows stay clear.
+// (a chip, a header) or crossed by a border at any of those widths; a chip's outline never runs through its words; the
+// Home outlook box scrolls only when a figure is out of view and lays out every row the same way; no two buttons are
+// drawn over each other; commitment names keep room at 1440 px; the More sheet's rows stay clear.
 // TYPE_SHOTS_DIR, when set, receives each page at 320x844 and 390x844 with 200% text and at 1440x900 at 100%, in both themes.
 const bentoPages: [string, string][] = [
   ['/', 'home'],
@@ -518,6 +520,9 @@ test('Bento type scale: text on every page doubles at 200%, and nothing scrolls 
       await check(() => expectScrollBoxes(page, name + ' at ' + width + ' px'))
       await check(() => expectNoAmountOverlap(page, name + ' at ' + width + ' px'))
       await check(() => expectControlsInside(page, name + ' at ' + width + ' px'))
+      await check(() => expectControlsApart(page, name + ' at ' + width + ' px'))
+      await check(() => expectChipOutlines(page, name + ' at ' + width + ' px'))
+      await check(() => expectOutlookTable(page, name + ' at ' + width + ' px'))
       await check(() => expectMoneyOrder(page, name + ' at ' + width + ' px'))
       await check(() => expectRowsInside(page, name + ' at ' + width + ' px'))
       if (name === 'home') await check(() => expectMoreSheetClear(page, 'More sheet at ' + width + ' px'))
@@ -530,6 +535,9 @@ test('Bento type scale: text on every page doubles at 200%, and nothing scrolls 
     await check(() => expectScrollBoxes(page, name + ' at 1440 px'))
     await check(() => expectNoAmountOverlap(page, name + ' at 1440 px'))
     await check(() => expectControlsInside(page, name + ' at 1440 px'))
+    await check(() => expectControlsApart(page, name + ' at 1440 px'))
+    await check(() => expectChipOutlines(page, name + ' at 1440 px'))
+    await check(() => expectOutlookTable(page, name + ' at 1440 px'))
     await check(() => expectCommitmentNamesShown(page, name + ' at 1440 px'))
     await check(() => expectMoneyOrder(page, name + ' at 1440 px'))
   }
@@ -575,6 +583,7 @@ test('Home overdue rows: a partly paid overdue commitment and an overdue one sta
     await page.waitForTimeout(300)
     await expectNoSideways(page, 'Home overdue rows at ' + width + ' px')
     await expectRowsInside(page, 'Home overdue rows at ' + width + ' px')
+    await expectChipOutlines(page, 'Home overdue rows at ' + width + ' px')
     await expectMoneyOrder(page, 'Home overdue rows at ' + width + ' px')
     await page.reload()
     await page.waitForLoadState('networkidle')

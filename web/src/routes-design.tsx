@@ -678,7 +678,8 @@ export function DesignPage() {
           <div className="rounded-md border border-border bg-surface p-3 shadow-sm">radius 6px, small badges</div>
           <div className="rounded-xl border border-border bg-muted p-3">radius 12px, wells, rows, controls</div>
           <div className="rounded-card border border-border bg-surface p-3 shadow-card">radius 16px, card and its shadow</div>
-          <div className="rounded-full border border-border bg-surface px-3 py-1.5">full, chips and pills</div>
+          <div className="rounded-full border border-border bg-surface px-3 py-1.5">full, pills and avatars</div>
+          <div className="rounded-chip border border-border bg-surface px-3 py-1.5">chip, 0.75rem: a pill on one line, a rounded box when it wraps</div>
         </div>
         <p>
           Identifier: <Mono>tx_01HZX4K9</Mono>
