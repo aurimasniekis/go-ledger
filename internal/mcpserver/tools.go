@@ -833,10 +833,10 @@ func organisationTools() []Tool {
 		item := d.path + "/{id}"
 		out = append(out,
 			Tool{Name: "list_" + d.many, Title: "List " + d.many, Method: "GET", Path: d.path, Grant: grantOrganisationRead, Kind: KindRead,
-				Description: "List " + d.many + ", one page at a time, with their version (needed to change one) and whether each is archived. " + d.gloss + " Archived ones are included unless archived is false.",
+				Description: "List " + d.many + ", one page at a time, with their version (needed to change one), whether each is archived and used_by (how many assignments it has: a delete of one with any is refused unless reassigned). " + d.gloss + " Archived ones are included unless archived is false.",
 				Schema:      object(pagingArgs(listProps))},
 			Tool{Name: "get_" + d.one, Title: "Get a " + d.one, Method: "GET", Path: item, Grant: grantOrganisationRead, Kind: KindRead,
-				Description: "Get one " + d.one + " with its version (needed to rename, archive or delete it).",
+				Description: "Get one " + d.one + " with its version (needed to rename, archive or delete it) and used_by (how many assignments it has).",
 				Schema:      object(map[string]any{"id": idArg(d.one)}, "id")},
 			Tool{Name: "create_" + d.one, Title: "Create a " + d.one, Method: "POST", Path: d.path, Grant: grantOrganisationWrite, Kind: KindWrite,
 				Description: "Create a " + d.one + ". " + d.gloss + " The same validation as the HTTP API applies. Not idempotent for a retry after an unclear answer: list " + d.many + " by name first (a duplicate name is refused as duplicate_name).",

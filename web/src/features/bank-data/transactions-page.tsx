@@ -672,8 +672,14 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
   const hasRows = list.data !== undefined
   useLayoutEffect(() => {
     if (desktop || id || !hasRows) return
-    const y = (window.history.state as { feedY?: unknown } | null)?.feedY
+    const state = window.history.state as { feedY?: unknown } | null
+    const y = state?.feedY
     if (typeof y !== 'number') return
+    // Forget the saved place once it is applied: this entry is revisited later (Back after leaving by the tab bar, a reload),
+    // and the feed then starts where the browser puts it, not at a position it left long ago.
+    const next = { ...state }
+    delete next.feedY
+    window.history.replaceState(next, '')
     requestAnimationFrame(() => window.scrollTo(0, y))
   }, [desktop, id, hasRows])
   const tbody = useRef<HTMLTableSectionElement>(null)

@@ -159,8 +159,8 @@ function usePageTitleAndFocus() {
         h1.setAttribute('tabindex', '-1')
         h1.setAttribute('data-route-focus', '')
       }
-      // No preventScroll change needed for a real navigation (the router has taken the page to the top); preventScroll keeps a
-      // position the page restored itself, such as the phone's feed on Back, where the heading is off screen.
+      // Focus without scrolling. On a real navigation the router has already taken the page to the top. On Back, the page has
+      // restored its own position (the phone's feed), and the heading may be off screen: focusing it must not move that position.
       h1.focus({ preventScroll: true })
       return true
     }

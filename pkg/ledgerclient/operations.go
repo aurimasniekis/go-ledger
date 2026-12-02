@@ -84,8 +84,8 @@ var (
 	opResetBankAccountPurposeCounting = operation{ID: "resetBankAccountPurposeCounting", Method: http.MethodDelete, Path: "/bank-account-purposes/{purpose}"}
 	opResetBankAccountPurpose         = operation{ID: "resetBankAccountPurpose", Method: http.MethodDelete, Path: "/bank-accounts/{id}/purpose"}
 	opListBankAccountBalances         = operation{ID: "listBankAccountBalances", Method: http.MethodGet, Path: "/bank-accounts/{id}/balances", Query: []string{"limit", "cursor", "order", "type", "obtained_at[gte]", "obtained_at[lt]"}}
-	opListTransactions                = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "q"}}
-	opCountTransactions               = operation{ID: "countTransactions", Method: http.MethodGet, Path: "/transactions/counts", Query: []string{"account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "q"}}
+	opListTransactions                = operation{ID: "listTransactions", Method: http.MethodGet, Path: "/transactions", Query: []string{"limit", "cursor", "order", "account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "merchant_id", "countable", "q"}}
+	opCountTransactions               = operation{ID: "countTransactions", Method: http.MethodGet, Path: "/transactions/counts", Query: []string{"account_id", "date[gte]", "date[lte]", "status", "reported", "direction", "match_state", "transfer", "category_id", "merchant_id", "countable", "q"}}
 	opGetTransaction                  = operation{ID: "getTransaction", Method: http.MethodGet, Path: "/transactions/{id}"}
 	opListBankConns                   = operation{ID: "listBankConnections", Method: http.MethodGet, Path: "/bank-connections", Query: []string{"limit", "cursor"}}
 	opStartBankConn                   = operation{ID: "startBankConnection", Method: http.MethodPost, Path: "/bank-connections"}

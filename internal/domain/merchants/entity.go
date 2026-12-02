@@ -10,6 +10,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 )
 
@@ -169,4 +170,33 @@ type EntityStore interface {
 	// Merge moves everything of merchant from into merchant into atomically
 	// and leaves from archived, pointing at into.
 	Merge(ctx context.Context, actor audit.Actor, into string, expected int64, from string) (MergeResult, error)
+	// Usage returns what uses each merchant in ids, read in one transaction
+	// with a fixed number of queries however many ids there are. An id of no
+	// merchant gets a zero Usage.
+	Usage(ctx context.Context, ids []string) (map[string]Usage, error)
+	// TransactionIDs returns the bank transactions whose resolved merchant
+	// (what the transaction's merchant read shows, see [Resolve]) is one of
+	// ids, sorted. An id of no merchant selects nothing.
+	TransactionIDs(ctx context.Context, ids []string) ([]banking.TransactionID, error)
+}
+
+// Usage is what refers to a merchant record (ADR-0105): its "used by".
+// Decisions, Assignments and MergedMerchants are what keeps the merchant from
+// being deleted (see [EntityStore.DeleteEntity]); Transactions is derived and
+// never blocks anything.
+type Usage struct {
+	// Transactions counts the bank transactions whose resolved merchant is
+	// this record: the person's decision about the transaction (its own, or
+	// the one it inherits from the pending transaction it superseded), else a
+	// reliable identified enrichment. Superseded pending rows count too, as
+	// the transaction list shows them.
+	Transactions int
+	// Decisions counts the person's confirmations and corrections attached to
+	// the merchant.
+	Decisions int
+	// Assignments counts its category assignment (an explicit "no category"
+	// included) and its labels; a person's stored label removal is not one.
+	Assignments int
+	// MergedMerchants counts the merchants merged into this one.
+	MergedMerchants int
 }

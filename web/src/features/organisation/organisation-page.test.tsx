@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ApiError, setCsrfToken } from '@/lib/api'
 import { waitClickable } from '@/test/clickable'
-import { ALL_GRANTS, fail, installApi, none, ok, renderApp, signedIn } from '@/test/fake-api'
+import { ALL_GRANTS, fail, installApi, none, ok, renderApp, signedIn, type Reply } from '@/test/fake-api'
 import { def } from './fixtures'
 import { problemText } from './organisation-page'
 
@@ -54,6 +54,22 @@ describe('organisation page', () => {
     renderApp('/organisation')
     expect(await screen.findByText(/organised on their own page \(\/merchants\/<id>\).*merchants:read and merchants:write/)).toBeInTheDocument()
     expect(screen.queryByText(/cannot be organised yet/)).toBeNull()
+  })
+
+  it('shows the error state with Try again, not a spinner, when /me fails, and loads the page on retry', async () => {
+    const user = userEvent.setup()
+    const meReply = signedIn(undefined, ALL_GRANTS)['GET /api/v1/me'] as Reply
+    let meFails = true
+    installApi(routes({ 'GET /api/v1/me': () => (meFails ? fail(500, 'internal', 'the server failed') : meReply) }))
+    renderApp('/organisation', new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Organisation not loaded')
+    expect(screen.queryByText(/Loading/)).toBeNull()
+    expect(screen.queryByRole('table', { name: /^Categories/ })).toBeNull()
+    meFails = false
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('table', { name: /^Categories/ })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('words a refused merchant assignment (409 merchant_archived)', () => {

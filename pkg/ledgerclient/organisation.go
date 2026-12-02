@@ -28,6 +28,14 @@ type Definition struct {
 	UpdatedAt  string  `json:"updated_at"`
 }
 
+// ListedDefinition is a definition as ListDefinitions and GetDefinition
+// return it (ADR-0105): with UsedBy, the number of its assignments, counted
+// as a delete counts them before refusing with definition_in_use.
+type ListedDefinition struct {
+	Definition
+	UsedBy int `json:"used_by"`
+}
+
 // NewDefinition is the body of a create. ParentID is for categories only.
 type NewDefinition struct {
 	Name     string  `json:"name"`
@@ -123,8 +131,8 @@ func opsOf(kind string) (definitionOps, error) {
 
 // ListDefinitions returns one page of categories, labels or buckets (kind is
 // KindCategory, KindLabel or KindBucket; needs organisation:read).
-func (c *Client) ListDefinitions(ctx context.Context, kind string, f DefinitionFilter) (Page[Definition], error) {
-	var p Page[Definition]
+func (c *Client) ListDefinitions(ctx context.Context, kind string, f DefinitionFilter) (Page[ListedDefinition], error) {
+	var p Page[ListedDefinition]
 	ops, err := opsOf(kind)
 	if err != nil {
 		return p, err
@@ -134,8 +142,8 @@ func (c *Client) ListDefinitions(ctx context.Context, kind string, f DefinitionF
 }
 
 // AllDefinitions walks every definition of kind matching f.
-func (c *Client) AllDefinitions(ctx context.Context, kind string, f DefinitionFilter) iter.Seq2[Definition, error] {
-	return Walk(ctx, func(ctx context.Context, cur string) (Page[Definition], error) {
+func (c *Client) AllDefinitions(ctx context.Context, kind string, f DefinitionFilter) iter.Seq2[ListedDefinition, error] {
+	return Walk(ctx, func(ctx context.Context, cur string) (Page[ListedDefinition], error) {
 		f.Cursor = cur
 		return c.ListDefinitions(ctx, kind, f)
 	})
@@ -154,9 +162,9 @@ func (c *Client) CreateDefinition(ctx context.Context, kind string, in NewDefini
 	return &d, nil
 }
 
-// GetDefinition returns one definition.
-func (c *Client) GetDefinition(ctx context.Context, kind, id string) (*Definition, error) {
-	var d Definition
+// GetDefinition returns one definition with its used_by count.
+func (c *Client) GetDefinition(ctx context.Context, kind, id string) (*ListedDefinition, error) {
+	var d ListedDefinition
 	ops, err := opsOf(kind)
 	if err != nil {
 		return nil, err

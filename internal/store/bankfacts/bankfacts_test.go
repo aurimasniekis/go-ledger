@@ -499,6 +499,40 @@ func (e *env) exec(query string, args ...any) error {
 	})
 }
 
+// TestCountableSQLDropsSupersededBooked pins the superseded term of the countable rule (ADR-0105)
+// on its own: a booked, still reported row that another row supersedes is not countable. The
+// importer only supersedes pending rows, so the link is set directly.
+func TestCountableSQLDropsSupersededBooked(t *testing.T) {
+	e := newEnv(t, banking.ModeApp)
+	conn, sess := e.connect("s")
+	e.importAll(conn, sess, bankingtest.October2026())
+	var booked []banking.StoredTransaction
+	for _, x := range e.eurTransactions(conn) {
+		if x.Countable() {
+			booked = append(booked, x)
+		}
+	}
+	if len(booked) < 2 {
+		t.Fatalf("need two countable transactions, have %d", len(booked))
+	}
+	old, next := booked[0], booked[1]
+	if err := e.exec("UPDATE bank_transactions SET superseded_by = ? WHERE id = ?", next.ID, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	countable := func(id banking.TransactionID) (n int) {
+		t.Helper()
+		if err := e.db.ReadTx(e.ctx, func(ctx context.Context, tx *sql.Tx) error {
+			return tx.QueryRowContext(ctx, "SELECT count(*) FROM bank_transactions WHERE id = ? AND "+bankfacts.CountableSQL("bank_transactions"), id).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if countable(old.ID) != 0 || countable(next.ID) != 1 {
+		t.Errorf("superseded booked row counts %d, the row that supersedes it %d; want 0 and 1", countable(old.ID), countable(next.ID))
+	}
+}
+
 // A superseded pair whose referenced (booked) row was inserted first must not
 // make the purge fail on the self-referencing foreign key.
 func TestPurgeWithSupersededPairInsertedBookedFirst(t *testing.T) {
