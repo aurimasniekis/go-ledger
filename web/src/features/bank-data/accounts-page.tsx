@@ -113,7 +113,8 @@ function PurposeTile({ label, rows, empty, note }: { label: string; rows: Purpos
               <li key={r.purpose} data-testid={'tile-' + r.purpose}>
                 <div className="flex flex-wrap gap-x-3">
                   {r.totals.map((m) => (
-                    // The first purpose's figure leads; the next (the emergency fund under savings) is a step smaller, as in the render.
+                    // The first purpose's figure leads; the next (the emergency fund under savings) is a step smaller, as in the
+                    // render, and never larger than the lead at any text size (MoneyScope caps a stat at the page's tile figures).
                     <Money key={m.currency} amount={m.amount} currency={m.currency} size={i === 0 ? 'tile' : 'stat'} />
                   ))}
                 </div>
@@ -159,8 +160,9 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
   const { saved, owed } = savingsParts(purposeRows(o, reporting))
   const caption = balanceCaption(o)
   return (
-    // The balance tiles share one figure size (MoneyFitRow), so the row reads even at 200 % text.
-    <MoneyFitRow amounts={lines.map((l) => l.balance.amount)}>
+    // Every tile figure in the row shares one size (MoneyFitRow): the balance tiles and the purpose tiles' figures, the
+    // emergency fund under savings included, so the row reads even at 200 % text (decision C-UI-TS-2).
+    <MoneyFitRow amounts={[...lines.map((l) => l.balance.amount), ...[...saved, ...owed].flatMap((r) => r.totals.map((m) => m.amount))]}>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="accounts-tiles">
       {lines.length === 0 ? (
         <StatTile label="Balance" icon={Wallet} value={<p className="text-small text-muted-foreground">No counted account has reported a balance.</p>} />

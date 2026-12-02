@@ -16,6 +16,7 @@ import { AreaNav, Rail, TabBar } from '@/components/shell/navigation'
 import { AccountMenu, SearchPlaceholder, ThemeToggle } from '@/components/shell/top-bar'
 import { FreshnessPill } from '@/components/shell/freshness-pill'
 import { ShellSlotsContext, type ShellSlots } from '@/components/shell/header-slots'
+import { MoneyScope } from '@/components/money'
 import { documentTitle } from '@/components/shell/nav-model'
 
 /**
@@ -70,7 +71,10 @@ export function AppShell() {
                         <UnderTitle />
                       </div>
                     )}
-                    <Outlet />
+                    {/* The page's money figures keep their order (hero, tile, stat) at any text size: see MoneyScope. */}
+                    <MoneyScope>
+                      <Outlet />
+                    </MoneyScope>
                   </main>
                   {navigable && slot && createPortal(<UnderTitle />, slot)}
                 </div>

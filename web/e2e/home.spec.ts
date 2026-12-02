@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectFittedInside, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
 import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
 // Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
@@ -512,12 +512,16 @@ test('Bento type scale: text on every page doubles at 200%, and nothing scrolls 
       await text200(page)
       await check(() => expectNoSideways(page, name + ' at ' + width + ' px'))
       await check(() => expectFittedInside(page, name + ' at ' + width + ' px'))
+      await check(() => expectAmountsInside(page, name + ' at ' + width + ' px'))
+      await check(() => expectMoneyOrder(page, name + ' at ' + width + ' px'))
       if (name === 'home') await check(() => expectMoreSheetClear(page, 'More sheet at ' + width + ' px'))
     }
     await page.setViewportSize({ width: 1440, height: 900 })
     await settled(page, path)
     await text200(page)
     await check(() => expectFittedInside(page, name + ' at 1440 px'))
+    await check(() => expectAmountsInside(page, name + ' at 1440 px'))
+    await check(() => expectMoneyOrder(page, name + ' at 1440 px'))
   }
   expect(failures).toEqual([])
 })
@@ -539,6 +543,8 @@ test('Bento type scale: captures of every page', async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 })
       await settled(page, path)
       await page.screenshot({ path: dir + '/' + name + '-1440-100-' + theme + '.png', fullPage: true })
+      await text200(page)
+      await page.screenshot({ path: dir + '/' + name + '-1440-200-' + theme + '.png', fullPage: true })
     }
   }
 })

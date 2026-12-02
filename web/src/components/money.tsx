@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, type ReactNode } from 'react'
+import { createContext, Fragment, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { formatAmount, GROUP_SEPARATOR, spokenAmount } from '@/lib/format'
 
@@ -10,7 +10,7 @@ export type MoneySize = 'hero' | 'tile' | 'stat' | 'row' | 'inline'
 const SIZE: Record<MoneySize, { value: string; code: string }> = {
   hero: { value: 'text-hero-sm lg:text-hero font-semibold tracking-tight', code: 'text-base lg:text-lg font-medium' },
   tile: { value: 'text-tile-sm lg:text-tile font-semibold tracking-tight', code: 'text-label lg:text-xs font-medium' },
-  stat: { value: 'text-stat font-semibold tracking-tight', code: 'text-label font-medium' },
+  stat: { value: 'text-stat leading-none font-semibold tracking-tight', code: 'text-label font-medium' },
   row: { value: 'font-semibold', code: 'text-label font-medium' },
   inline: { value: '', code: '' },
 }
@@ -28,7 +28,8 @@ const SIZE: Record<MoneySize, { value: string; code: string }> = {
 // width and the figure can outgrow its box (the e2e type-scale guard checks that each fitted figure stays inside its
 // parent).
 // Hierarchy at any text size: a tile figure is never larger than the hero at 100 % (40 px, 44 px from lg), so a tile
-// does not outgrow the Balance at 200 %; tiles in one row share one size through MoneyFitRow (the row's longest figure).
+// does not outgrow the Balance at 200 %; tiles in one row share one size through MoneyFitRow (the row's longest figure);
+// MoneyScope caps tiles at the rendered hero and stats at the smallest tile (decision C-UI-TS-2, see STAT_BASE).
 // The line height is the token's own ratio (48/40, 48/44, 28/22, 36/30), so at 100 % it is the token's px value and
 // at 200 % it follows the fitted size: a currency code that wraps under the figure sits close under it.
 // --money-base and the tile cap repeat the px value of the tokens at 100 % (index.css): money.test.ts ties them together.
@@ -59,11 +60,73 @@ export function MoneyFitRow({ amounts, signed = false, children }: { amounts: (s
   return <FitChars.Provider value={n}>{children}</FitChars.Provider>
 }
 
+// The page's money hierarchy at any text size (decision C-UI-TS-2): no tile or stat figure is larger than the page's
+// hero figure, and no stat figure is larger than a tile figure, as at 100 % text (hero 40/44 px, tile 22/30 px, stat
+// 20 px). A fitted figure's size depends on its own container, so CSS alone cannot compare two of them: MoneyScope (the
+// app shell's main) measures the rendered hero and tile figures and caps the smaller sizes at what it measured. A stat
+// never goes below its 100 % size (STAT_BASE), so 100 % text is unchanged; the e2e type-scale guard checks the order.
+const STAT_BASE = '20px'
+type MoneyCaps = { hero?: number; tile?: number }
+type Tracked = 'hero' | 'tile'
+type Scope = { caps: MoneyCaps; track: (kind: Tracked, el: HTMLElement) => () => void; remeasure: () => void }
+const ScopeContext = createContext<Scope | null>(null)
+
+/** Measures the hero and tile figures under it, so tile and stat figures never outgrow them (see STAT_BASE). */
+export function MoneyScope({ children }: { children: ReactNode }) {
+  const [caps, setCaps] = useState<MoneyCaps>({})
+  const tracked = useRef(new Map<HTMLElement, Tracked>())
+  const observer = useRef<ResizeObserver | null>(null)
+  const frame = useRef(0)
+  const measure = useCallback(() => {
+    const next: MoneyCaps = {}
+    tracked.current.forEach((kind, el) => {
+      if (el.getClientRects().length === 0) return
+      const px = parseFloat(getComputedStyle(el).fontSize)
+      // Rounded down, so a capped figure is never a fraction of a pixel above the figure it follows.
+      if (px > 0) next[kind] = Math.min(next[kind] ?? Infinity, Math.floor(px * 100) / 100)
+    })
+    if (next.tile !== undefined && next.hero !== undefined) next.tile = Math.min(next.tile, next.hero)
+    setCaps((c) => (c.hero === next.hero && c.tile === next.tile ? c : next))
+  }, [])
+  useLayoutEffect(
+    () => () => {
+      observer.current?.disconnect()
+      cancelAnimationFrame(frame.current)
+    },
+    [],
+  )
+  const track = useCallback(
+    (kind: Tracked, el: HTMLElement) => {
+      tracked.current.set(el, kind)
+      if (!observer.current && typeof ResizeObserver !== 'undefined') {
+        // A resize or a new text size changes a figure's container or line box; measuring in the next frame keeps the
+        // observer from resizing what it observes in its own callback.
+        observer.current = new ResizeObserver(() => {
+          cancelAnimationFrame(frame.current)
+          frame.current = requestAnimationFrame(measure)
+        })
+        observer.current.observe(document.documentElement)
+      }
+      const box = el.parentElement ?? el
+      observer.current?.observe(box)
+      measure()
+      return () => {
+        tracked.current.delete(el)
+        if (![...tracked.current.keys()].some((e) => (e.parentElement ?? e) === box)) observer.current?.unobserve(box)
+        measure()
+      }
+    },
+    [measure],
+  )
+  const value = useMemo(() => ({ caps, track, remeasure: measure }), [caps, track, measure])
+  return <ScopeContext.Provider value={value}>{children}</ScopeContext.Provider>
+}
+
 /** The fitted font size of a figure of n characters (see FIT). */
 function fitSize(n: number) {
   const withCode = (n * FIT_TENTHS_EM_PER_CHARACTER + FIT_TENTHS_EM_SEPARATOR) / 10
   const alone = (n * FIT_TENTHS_EM_PER_CHARACTER) / 10
-  return 'max(min(var(--money-size), (100cqi - var(--money-code)) / ' + withCode + '), min(var(--money-size), 100cqi / ' + alone + ', var(--money-base)))'
+  return 'max(min(var(--money-size), (100cqi - var(--money-code)) / ' + withCode + '), min(var(--money-size), 100cqi / ' + alone + ', max(var(--money-base), 1rem)))'
 }
 
 // A U+202F separator in its own span: normal tracking, and 0.07em of space before it, so the separator reads apart when
@@ -119,20 +182,50 @@ export function Money({
   const zero = /^[-+]?0*(\.0*)?$/.test(amount.trim())
   const shown = shownFigure(amount, signed)
   const rowChars = useContext(FitChars)
+  const scope = useContext(ScopeContext)
   const s = SIZE[size]
   const fit = FIT[size]
+  const ref = useRef<HTMLSpanElement>(null)
+  const track = scope?.track
+  useLayoutEffect(() => {
+    if (!track || !ref.current || (size !== 'hero' && size !== 'tile')) return
+    return track(size, ref.current)
+  }, [track, size])
+  // A tile follows the hero; a stat follows the smallest tile (or the hero), never below its 100 % size.
+  const heroCap = scope?.caps.hero
+  const statCap = scope?.caps.tile ?? heroCap
+  let fontSize: string | undefined
+  if (fit) fontSize = fitSize(Math.max(shown.length, rowChars))
+  if (size === 'tile' && heroCap !== undefined) fontSize = 'min(' + fontSize + ', ' + heroCap + 'px)'
+  if (size === 'stat' && statCap !== undefined) fontSize = 'max(' + STAT_BASE + ', min(var(--text-stat), ' + statCap + 'px))'
+  // A tile whose size changed (the hero cap reached it) changes the tile cap in turn: measured again before the paint.
+  const remeasure = scope?.remeasure
+  const tileSize = size === 'tile' ? fontSize : undefined
+  useLayoutEffect(() => {
+    if (tileSize !== undefined) remeasure?.()
+  }, [remeasure, tileSize])
   // A stat amount (and a row amount given wrapCode) stays on one line, but its code may move under the figure when the
   // two do not fit (a phone at 200 % text); the figure itself never breaks. Other row amounts and inline amounts never
   // break: in an auto-layout table a break opportunity would let the column shrink and wrap the code at 100 % text.
   const codeBreak = !!fit || size === 'stat' || (size === 'row' && wrapCode)
   return (
     <span
+      ref={ref}
       className={cn('tabular-nums', fit ? fit.value : !codeBreak && 'whitespace-nowrap', s.value, direction && !negative && !zero && 'text-status-paid', className)}
+      data-money={size === 'hero' || size === 'tile' || size === 'stat' ? size : undefined}
       data-money-fit={fit ? '' : undefined}
-      style={fit ? { fontSize: fitSize(Math.max(shown.length, rowChars)) } : undefined}
+      style={fontSize ? { fontSize } : undefined}
     >
       <span aria-hidden data-amount="visual">
-        <Grouped text={shown} />
+        {size === 'stat' ? (
+          // The figure keeps the stat line height (28/20); the amount's own line height is 1, so a currency code that
+          // wraps under the figure sits close under it instead of a full stat line below.
+          <span className="leading-[1.4]">
+            <Grouped text={shown} />
+          </span>
+        ) : (
+          <Grouped text={shown} />
+        )}
         {code && (
           <>
             <span className={SEPARATOR_CLASS}>

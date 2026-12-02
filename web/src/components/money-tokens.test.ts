@@ -50,6 +50,12 @@ describe('fitted Money repeats the type tokens', () => {
       expect(ratio(classValue(classes, 'leading-[', c.lg)) * tokenPx(c.token)).toBeCloseTo(tokenPx(c.token + '--line-height'), 6)
     })
   }
+  it('floors a stat at its token at 100 % and keeps the stat line-height ratio on the figure', () => {
+    expect(money).toContain("const STAT_BASE = '" + tokenPx('text-stat') + "px'")
+    const r = money.match(/<span className="leading-\[([\d.]+)\]">/)
+    expect(r).not.toBeNull()
+    expect(Number(r![1]) * tokenPx('text-stat')).toBeCloseTo(tokenPx('text-stat--line-height'), 6)
+  })
   it('caps a tile at the hero size at 100 %, on phones and from lg', () => {
     const classes = fit('tile')
     expect(classValue(classes, '[--money-size:', false)).toBe('min(var(--text-tile-sm),' + tokenPx('text-hero-sm') + 'px)')

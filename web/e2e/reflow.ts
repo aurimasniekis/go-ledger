@@ -59,7 +59,9 @@ export async function expectTextScales(page: Page, label: string) {
     texts.forEach((e, i) => {
       if (e.getClientRects().length === 0) return
       const after = size(e)
-      if (e.closest('[data-money-fit]')) {
+      // A stat figure follows the page's tile and hero figures (MoneyScope): it does not shrink, and grows at most 2x.
+      // A page title fits its longest word (PageHeader) in the same way.
+      if (e.closest('[data-money-fit], [data-money="stat"], [data-title-fit]')) {
         if (after < before[i]! - 0.01 || after > 2 * before[i]! + 0.01) wrong.push(e.tagName.toLowerCase() + '[' + (e.textContent ?? '').trim().slice(0, 30) + '] (fitted figure) ' + before[i] + 'px -> ' + after + 'px')
         return
       }
@@ -98,6 +100,58 @@ export async function expectFittedInside(page: Page, label: string) {
     }),
   )
   expect(outside, label + ': fitted figures that run out of their parent').toEqual([])
+}
+
+// Every amount's glyphs (each [data-amount=visual], at any size) stay inside its card's padding box and the viewport:
+// a row amount that runs out of its card is clipped at the screen edge without the page scrolling sideways, which
+// expectNoSideways cannot see. An amount in a horizontal scroll box (a wide table) is reachable by scrolling, and one
+// in screen-reader-only text is not drawn: both are left out.
+export async function expectAmountsInside(page: Page, label: string) {
+  const outside = await page.evaluate(() =>
+    [...document.querySelectorAll('main [data-amount="visual"]')].flatMap((visual) => {
+      if (visual.getClientRects().length === 0) return []
+      const card = visual.closest('.rounded-card') ?? document.querySelector('main')!
+      for (let p = visual.parentElement; p && p !== card; p = p.parentElement) {
+        const x = getComputedStyle(p).overflowX
+        // A scroll box, or text for screen readers only (sr-only: a 1 px clipped box).
+        if (x === 'auto' || x === 'scroll' || p.getBoundingClientRect().width <= 1) return []
+      }
+      const range = document.createRange()
+      range.selectNodeContents(visual)
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0)
+      if (rects.length === 0) return []
+      const cs = getComputedStyle(card)
+      const box = card.getBoundingClientRect()
+      const left = Math.max(0, box.left + parseFloat(cs.borderLeftWidth))
+      const right = Math.min(document.documentElement.clientWidth, box.right - parseFloat(cs.borderRightWidth))
+      const l = Math.min(...rects.map((r) => r.left))
+      const r = Math.max(...rects.map((x) => x.right))
+      if (l >= left - 0.5 && r <= right + 0.5) return []
+      return [(visual.textContent ?? '').trim() + ': ' + Math.round(l) + '-' + Math.round(r) + ' px, its card ' + Math.round(left) + '-' + Math.round(right) + ' px']
+    }),
+  )
+  expect(outside, label + ': amounts that run out of their card').toEqual([])
+}
+
+// Decision C-UI-TS-2: no tile or stat figure is larger than the page's hero figure, and no stat figure is larger than a
+// tile figure (a stat keeps at least its 100 % size, 20 px). Sizes are the computed font sizes of the visible figures
+// (data-money), read after MoneyScope has measured the page (two frames).
+export async function expectMoneyOrder(page: Page, label: string) {
+  const wrong = await page.evaluate(async () => {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))))
+    const sizes = (kind: string) =>
+      [...document.querySelectorAll('main [data-money="' + kind + '"]')]
+        .filter((e) => e.getClientRects().length > 0)
+        .map((e) => ({ text: (e.querySelector('[data-amount="visual"]')?.textContent ?? '').trim(), px: parseFloat(getComputedStyle(e).fontSize) }))
+    const hero = Math.min(...sizes('hero').map((s) => s.px))
+    const tiles = sizes('tile')
+    const tile = Math.min(hero, ...tiles.map((s) => s.px))
+    const out: string[] = []
+    for (const t of tiles) if (t.px > hero + 0.01) out.push('tile ' + t.text + ' at ' + t.px + 'px, the hero at ' + hero + 'px')
+    for (const s of sizes('stat')) if (s.px > Math.max(20, tile) + 0.01) out.push('stat ' + s.text + ' at ' + s.px + 'px, the smallest tile or hero at ' + tile + 'px')
+    return out
+  })
+  expect(wrong, label + ': money figures larger than the hero or tile figures above them').toEqual([])
 }
 
 // The More sheet (outside main, so expectTextScales does not see it): in every row the label, the count and the
