@@ -163,6 +163,7 @@ Two separate axes, separate types (`CommitmentStatus`, `DataState`), so a data s
 | Commitment | Upcoming | clock | default |
 | Commitment | Due today | calendar clock | default |
 | Commitment | Partly paid | dashed circle | default |
+| Commitment | Partly paid, overdue (the same status; its label says the remainder is overdue, see `paymentLabel`) | dashed circle | default |
 | Commitment | Overdue | triangle alert | strong |
 | Commitment | Deferred | hourglass | quiet |
 | Data state | Stale | history | default |

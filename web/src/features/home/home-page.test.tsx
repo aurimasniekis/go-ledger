@@ -6,6 +6,7 @@ import { fail, installApi, ok, renderApp, signedIn, admin, type Handler, type Re
 import { formatAmount, GROUP_SEPARATOR } from '@/lib/format'
 import { waitClickable } from '@/test/clickable'
 import { tx } from '@/features/bank-data/fixtures'
+import { item, payment } from '@/features/month/fixtures'
 import { makeQueryClient } from '@/lib/query'
 import { TODAY, acct, electricity, flowCurrency, gym, homeAttention, homeCashFlow, homeOutlook, homeSummary, streaming } from './fixtures'
 
@@ -138,6 +139,19 @@ describe('Home', () => {
     expect(overdue.getByText('Server hosting')).toBeInTheDocument()
     const next = within(within(card).getByTestId('next-due-list'))
     await waitFor(() => expect(next.getAllByRole('link').map((l) => l.textContent)).toEqual(['Electricity', 'Streaming service', 'Gym membership']))
+  })
+
+  it('says "Partly paid, overdue" on a partly paid next-due row whose remainder is overdue (paymentLabel)', async () => {
+    const loan = item('o-loan', {
+      commitment_name: 'Car loan', due_date: '2026-11-05', amount: { amount: '2318.45', currency: 'EUR' },
+      payment: payment({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: { amount: '1200.00', currency: 'EUR' }, outstanding_amount: { amount: '1118.45', currency: 'EUR' } }),
+    })
+    installApi(routes({ 'GET /api/v1/occurrences': ok({ items: [loan, electricity], next_cursor: null }) }))
+    renderApp('/')
+    const card = await screen.findByRole('region', { name: 'November commitments' })
+    const next = within(await within(card).findByTestId('next-due-list'))
+    await waitFor(() => expect(next.getByText('Partly paid, overdue')).toBeInTheDocument())
+    expect(next.getByText('Car loan')).toBeInTheDocument()
   })
 
   it('shows the attention chips most urgent first, needs_review before suggested', async () => {

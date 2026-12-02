@@ -38,7 +38,7 @@ export function RulesRunState({ showUnknown }: { showUnknown?: boolean }) {
   if (!q.data) {
     return showUnknown && q.isError ? (
       <p role="status" className="text-sm text-muted-foreground" data-testid="rules-run-unreadable">
-        The state of the last matching run could not be read{q.error instanceof Error ? `: ${q.error.message}` : ''}. Rules that were not all evaluated would still only be suggested, never confirmed.
+        The state of the last matching run could not be read{q.error instanceof Error ? `: ${q.error.message.replace(/[.\s]+$/, '')}` : ''}. Rules that were not all evaluated would still only be suggested, never confirmed.
       </p>
     ) : null
   }

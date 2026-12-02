@@ -688,7 +688,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
                 <Money amount={i.amount.amount} currency={i.amount.currency} size="row" className="text-small lg:text-base" />
               )}
             </span>
-            <StatusPill status={pay.status} label={paymentLabel(pay)} size="xs" className="lg:h-6 lg:px-2" />
+            <StatusPill status={pay.status} label={paymentLabel(pay)} size="xs" className="max-lg:h-auto max-lg:py-0 max-lg:leading-[13px] max-lg:whitespace-normal lg:h-6 lg:px-2" />
           </div>
         </div>
         <div className="hidden w-36 shrink-0 justify-end lg:flex">

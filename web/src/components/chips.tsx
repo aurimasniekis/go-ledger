@@ -40,7 +40,7 @@ export function StatusPill({ status, label, size = 'sm', className }: { status: 
   const { label: fallback, Icon, color } = STATUSES[status] as { label: string; Icon: IconType; color: string }
   return (
     <span data-status={status} className={cn(PILL, size === 'xs' && 'h-5 px-1.5', TINT[color], className)}>
-      <Icon aria-hidden className="size-3.5" />
+      <Icon aria-hidden className="size-3.5 shrink-0" />
       {label ?? fallback}
     </span>
   )

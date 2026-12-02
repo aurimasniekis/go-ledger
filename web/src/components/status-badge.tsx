@@ -122,7 +122,7 @@ export function StatusBadge({ status, label, className }: { status: Status; labe
         className,
       )}
     >
-      <Icon aria-hidden className="size-3.5" />
+      <Icon aria-hidden className="size-3.5 shrink-0" />
       {label ?? defaultLabel}
     </span>
   )
