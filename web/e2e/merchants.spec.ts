@@ -200,7 +200,25 @@ test('the list shows each merchant\'s category, labels and counted transactions,
   const list = page.getByRole('list', { name: 'Recent transactions of Lidl' })
   await expect(list.getByRole('listitem')).toHaveCount(3)
   await expect(list.getByRole('link', { name: 'LIDL KAUNAS' })).toHaveAttribute('href', '/transactions/t2')
-  await expect(page.getByTestId('merchant-transactions-total')).toContainText(`The 3 newest of 1${G}287 booked transactions.`)
+  // Three rows under a total of 1 287: fewer than five come back, so the total is not claimed.
+  await expect(page.getByTestId('merchant-transactions-total')).not.toContainText('newest of')
+})
+
+// The phone line spaces the dot evenly: the gap before it and the gap after it are the same (measured, not assumed).
+test('the phone merchant line spaces its dot evenly', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page)
+  await page.goto('/merchants')
+  const gaps = await page.getByTestId('merchants-feed').getByTestId('merchant-meta').first().evaluate((el) => {
+    const [name, labels] = Array.from(el.children) as HTMLElement[]
+    const dot = labels!.children[0] as HTMLElement
+    const text = labels!.children[1] as HTMLElement
+    const before = dot.getBoundingClientRect().left - name!.getBoundingClientRect().right
+    const after = text.getBoundingClientRect().left - dot.getBoundingClientRect().right
+    return { sameLine: Math.abs(name!.getBoundingClientRect().top - labels!.getBoundingClientRect().top) < 2, before, after }
+  })
+  expect(gaps.sameLine).toBe(true)
+  expect(Math.abs(gaps.before - gaps.after)).toBeLessThan(0.5)
 })
 
 test('without organisation:read the list leaves out category and labels and says why', async ({ page }) => {

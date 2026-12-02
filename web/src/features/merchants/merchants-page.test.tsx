@@ -576,6 +576,18 @@ describe('merchant usage, category and labels (ADR-0105)', () => {
     // Something blocks the delete: the refusal leads, with what to do instead.
     expect(dialog.textContent).toMatch(/^.*Deleting Iki will be refused: it is referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant\. Archive it or merge it instead\./)
     expect(dialog.textContent).not.toContain('It is refused while')
+    // The transactions part of the usage follows the refusal (ADR-0104 item 3).
+    expect(dialog).toHaveTextContent('Deleting cannot be undone. 1 234 booked transactions resolve to it.')
+  })
+
+  it('says no booked transaction resolves when the refusal is the only usage', async () => {
+    const user = userEvent.setup()
+    installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok({ ...USED, usage: { ...USED.usage, transactions: 0 } }) }))
+    renderApp('/merchants/' + USED.id)
+    await screen.findByTestId('merchant-usage')
+    await choose(user, 'Delete', 'Iki')
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Deleting Iki will be refused: it is referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant. Archive it or merge it instead. Deleting cannot be undone. No booked transaction resolves to it.')
   })
 
   it('says nothing blocks the delete, and lists what refers to the merchant, when nothing does', async () => {
@@ -601,7 +613,8 @@ describe('merchant usage, category and labels (ADR-0105)', () => {
     expect(within(list).getAllByRole('listitem')).toHaveLength(2)
     expect(within(list).getByRole('link', { name: 'IKI VILNIUS' })).toHaveAttribute('href', '/transactions/t1')
     expect(list).toHaveTextContent('2026-11-20')
-    expect(screen.getByTestId('merchant-transactions-total')).toHaveTextContent(`The 2 newest of 1 234 booked transactions.`)
+    // Two rows under a total of 1 234: fewer than five come back, so the total is not claimed.
+    expect(screen.getByTestId('merchant-transactions-total')).not.toHaveTextContent('newest of')
     const q = calls.find((c) => c.path === '/api/v1/transactions')!.query
     expect(q.getAll('merchant_id')).toEqual([USED.id])
     expect(q.get('countable')).toBe('true')
@@ -611,6 +624,7 @@ describe('merchant usage, category and labels (ADR-0105)', () => {
   it.each([
     ['older than the rows listed', 0, null],
     ['one, while two rows are listed', 1, null],
+    ['more than the rows listed, with fewer than five of them', 3, null],
     ['as many as the rows listed', 2, 'All 2 booked transactions.'],
   ])('never claims a total below the rows it lists (record says %s)', async (_, transactions, expected) => {
     const rows = page([tx('t1', { counterparty: 'IKI VILNIUS', date: '2026-11-20' }), tx('t2', { counterparty: 'IKI KAUNAS', date: '2026-11-18' })])
@@ -621,6 +635,14 @@ describe('merchant usage, category and labels (ADR-0105)', () => {
     if (expected) expect(total).toHaveTextContent(expected)
     else expect(total.textContent).not.toMatch(/All |Its one|newest of/)
     expect(total).toHaveTextContent('Each payment is counted once')
+  })
+
+  it('states the total once five rows come back under a higher total', async () => {
+    const rows = page([1, 2, 3, 4, 5].map((i) => tx('t' + i, { counterparty: 'IKI ' + i, date: '2026-11-1' + i })))
+    installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(USED), 'GET /api/v1/transactions': rows }))
+    renderApp('/merchants/' + USED.id)
+    await screen.findByRole('list', { name: 'Recent transactions of Iki' })
+    expect(screen.getByTestId('merchant-transactions-total')).toHaveTextContent('The 5 newest of 1 234 booked transactions.')
   })
 
   it('says so when no booked transaction resolves to the merchant', async () => {

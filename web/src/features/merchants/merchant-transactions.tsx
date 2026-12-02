@@ -9,17 +9,19 @@ import { Money } from '@/components/money'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import type { BankTransaction } from '@/features/bank-data/types'
-import { useMerchantTransactions } from './api'
+import { RECENT_LIMIT, useMerchantTransactions } from './api'
 import type { ListedMerchantRecord } from './types'
 
 const payee = (t: BankTransaction) => t.counterparty || t.description || (t.bank_text_redacted ? 'Bank text hidden' : 'Bank transaction')
 
 /**
  * The total under the rows. It comes from the record and the rows from a separate read, so for a moment they can disagree:
- * a total below the rows is never shown as "All N" or "Its one", and nothing is claimed about the total then.
+ * a total below the rows is never shown as "All N" or "Its one", and nothing is claimed about the total then. Nor is
+ * "The N newest of M" when fewer than RECENT_LIMIT rows come back under a higher total: that would name N of M while the list shows all it could read.
  */
 function totalText(total: number, rows: number): ReactNode {
   if (total > rows) {
+    if (rows < RECENT_LIMIT) return null
     return (
       <>
         The {rows} newest of <Count value={total} /> booked transactions.{' '}
