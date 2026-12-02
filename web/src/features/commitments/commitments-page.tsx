@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Ellipsis, ListChecks, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
 import { Chip, StatusPill } from '@/components/chips'
+import { paymentLabel } from '@/components/status-badge'
 import { DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
@@ -332,7 +333,7 @@ function MonthStatus({ r, facts, size = 'sm', align = 'start' }: { r: Row; facts
         Ended <DateText value={r.end_date!} />
       </Chip>
     )
-  } else if (m) main = <StatusPill status={m.payment.status} size={size} />
+  } else if (m) main = <StatusPill status={m.payment.status} label={paymentLabel(m.payment)} size={size} />
   else if (notStarted(r, facts.today)) {
     main = (
       <Chip className={chip}>
