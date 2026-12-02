@@ -89,7 +89,7 @@ func scan(row interface{ Scan(...any) error }) (rules.Rule, error) {
 }
 
 func get(ctx context.Context, tx *sql.Tx, id string) (rules.Rule, error) {
-	r, err := scan(tx.QueryRowContext(ctx, selectRule+" WHERE id = ?", id))
+	r, err := scan(tx.QueryRowContext(ctx, selectRule+" WHERE r.id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return rules.Rule{}, resource.ErrNotFound
 	}
@@ -161,32 +161,32 @@ func likeEscape(s string) string {
 
 // List returns up to f.Limit+1 rules after f.After, in ID order.
 func (s *Store) List(ctx context.Context, f rules.ListFilter) ([]rules.Rule, error) {
-	where := []string{"id > ?"}
+	where := []string{"r.id > ?"}
 	args := []any{f.After}
 	flag := func(col string, v *bool) {
 		if v != nil {
-			where = append(where, col+" = ?")
+			where = append(where, "r."+col+" = ?")
 			args = append(args, b2i(*v))
 		}
 	}
 	if f.Archived != nil {
 		if *f.Archived {
-			where = append(where, "archived_at IS NOT NULL")
+			where = append(where, "r.archived_at IS NOT NULL")
 		} else {
-			where = append(where, "archived_at IS NULL")
+			where = append(where, "r.archived_at IS NULL")
 		}
 	}
 	flag("enabled", f.Enabled)
 	flag("confirming", f.Confirming)
 	if f.Purpose != "" {
-		where = append(where, "purpose = ?")
+		where = append(where, "r.purpose = ?")
 		args = append(args, string(f.Purpose))
 	}
 	if f.NamePrefix != "" {
-		where = append(where, "name_key LIKE ? ESCAPE '\\'")
+		where = append(where, "r.name_key LIKE ? ESCAPE '\\'")
 		args = append(args, likeEscape(rules.NameKey(f.NamePrefix))+"%")
 	}
-	q := selectRule + " WHERE " + strings.Join(where, " AND ") + " ORDER BY id"
+	q := selectRule + " WHERE " + strings.Join(where, " AND ") + " ORDER BY r.id"
 	if f.Limit > 0 {
 		q += " LIMIT " + strconv.Itoa(f.Limit+1)
 	}
@@ -317,7 +317,7 @@ func (s *Store) Delete(ctx context.Context, actor audit.Actor, id string, expect
 func (s *Store) Active(ctx context.Context) ([]rules.Compiled, []rules.Ref, error) {
 	var all []rules.Rule
 	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, selectRule+" WHERE enabled = 1 AND archived_at IS NULL AND purpose = 'matching' ORDER BY priority, id")
+		rows, err := tx.QueryContext(ctx, selectRule+" WHERE r.enabled = 1 AND r.archived_at IS NULL AND r.purpose = 'matching' ORDER BY r.priority, r.id")
 		if err != nil {
 			return err
 		}
