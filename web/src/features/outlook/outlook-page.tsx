@@ -16,7 +16,6 @@ import { RelativeTime } from '@/components/relative-time'
 import { isNetworkError, useOnline } from '@/lib/connection'
 import { holds, useMe } from '@/lib/auth'
 import { SEP, formatAmount } from '@/lib/format'
-import { BANK_DATE_LAG_DAYS } from '@/lib/freshness'
 import { useMediaQuery, DESKTOP } from '@/lib/media'
 
 /** Tailwind's xl (80rem): from here one currency's card and the accounts it counts sit side by side. */
@@ -26,7 +25,7 @@ import { useAllDefinitions } from '@/features/organisation/api'
 import { STALE_AFTER_MS } from '@/features/month/month-board'
 import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from '@/features/month/month'
 import type { Money as MoneyT } from '@/features/month/types'
-import { balanceCaption, balanceLines, daysBetween, plural, worstFetch, type BalanceLine } from '@/features/home/home-model'
+import { balanceCaption, balanceLines, plural, worstFetch, type BalanceLine } from '@/features/home/home-model'
 import { bankTypeText, purposeLabel } from '@/features/bank-data/purposes'
 import { useOutlook } from './api'
 import type { ExchangeRate, FreshnessState, Outlook, OutlookAccount, OutlookConverted, OutlookCurrency } from './types'
@@ -165,7 +164,7 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
   const actions = (
     <>
       {data && shownThrough && (
-        <div role="group" aria-label="Commitments counted through" className="flex min-w-0 items-center gap-2">
+        <div role="group" aria-label="Commitments counted through" className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="icon"
@@ -176,7 +175,8 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
           >
             <ChevronLeft aria-hidden className="size-4" />
           </Button>
-          <LabelledSelect label="Through" labelClassName="max-sm:sr-only" value={shownThrough} onChange={(v) => go({ through: v })}>
+          {/* The group needs about 12.5 rem (the arrows, the month and the gaps; rem grows with the text size). When the action row is narrower than that, as on a phone at 200 % text, the month takes a row of its own and the arrows sit beneath it, so the month is not cut. At 100 % text a phone keeps them on one row. */}
+          <LabelledSelect label="Through" className="@max-[12.5rem]:order-first @max-[12.5rem]:basis-full" labelClassName="max-sm:sr-only" value={shownThrough} onChange={(v) => go({ through: v })}>
             {throughMonths(data.as_of, shownThrough).map((m) => (
               <option key={m} value={m}>
                 {monthLabel(m)}
@@ -393,7 +393,7 @@ function Currencies({ data, sliceName, reporting }: { data: Outlook; sliceName?:
       <h2 id="outlook-currencies" className="sr-only">
         By currency{sliceName ? ', bucket ' + sliceName + ' only' : ''}
       </h2>
-      <ul className={cn('grid grid-cols-1 gap-4', all.length > 1 && 'xl:grid-cols-2')}>
+      <ul className={cn('grid grid-cols-1 items-start gap-4', all.length > 1 && 'xl:grid-cols-2')}>
         {all.map((l) => (
           <CurrencyCard key={l.currency} l={l} data={data} line={lines.find((x) => x.currency === l.currency)} />
         ))}
@@ -404,23 +404,19 @@ function Currencies({ data, sliceName, reporting }: { data: Outlook; sliceName?:
 }
 
 /**
- * The note under the bars: how many balances are not fresh (notFresh, "1 of 2 balances not refreshed in 24 h") and how
- * old the balance is (as Home's outlook card words it). The word "stale" itself is left to the freshness line.
+ * The note under the bars: how many balances are not fresh, by our fetch clock ("1 of 2 balances not refreshed in
+ * 24 h"). Only that clock is used here. The bank's date and its age sit on the balance line above (FreshnessLine), so
+ * the two clocks are never mixed in one sentence.
  */
-function staleNote(l: OutlookCurrency, asOf: string, notFresh: string | null): string | null {
-  if (!l.balance) return null
-  const parts: string[] = []
-  if (notFresh) parts.push(notFresh + '.')
-  const days = daysBetween(l.balance_as_of, asOf)
-  if (days !== undefined && (days > BANK_DATE_LAG_DAYS || (l.stale_account_count > 0 && days > 0))) parts.push('The ' + l.currency + ' balance is ' + plural(days, 'day') + ' old.')
-  return parts.length ? parts.join(' ') : null
+function staleNote(notFresh: string): string {
+  return notFresh + '.'
 }
 
 function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; line?: BalanceLine }) {
   const through = data.window.through
   const shown = data.balances.shown
   const counted = data.accounts.filter((a) => a.counted && a.currency === l.currency)
-  const note = staleNote(l, data.as_of, l.stale_account_count > 0 ? notFreshLabel(l.stale_account_count, l.account_count, data.balances.stale_after_seconds, notFreshStates(data.accounts, [l.currency])) : null)
+  const note = l.balance && l.stale_account_count > 0 ? staleNote(notFreshLabel(l.stale_account_count, l.account_count, data.balances.stale_after_seconds, notFreshStates(data.accounts, [l.currency]))) : null
   const after = l.payments_after_balance && l.payments_after_balance.count > 0 ? l.payments_after_balance : null
   const overdue = !isZeroAmount(l.overdue.amount)
   return (

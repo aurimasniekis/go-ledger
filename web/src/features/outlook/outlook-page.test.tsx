@@ -286,7 +286,9 @@ describe('Outlook page', () => {
     expect(await screen.findByTestId('outlook-not-recorded')).toHaveTextContent('3 occurrences were due before the commitments they belong to were created, so they are left out of these figures. They show as "not recorded" in the monthly view for the month they were due.')
     expect(screen.getByTestId('outlook-stale-GBP')).toHaveTextContent('1 of 1 balance not refreshed in 90 min.')
     expect(screen.getByTestId('outlook-window')).toHaveTextContent('Everything still owed since your first commitment started (December 2025), through November 2026')
-    expect(screen.getByRole('group', { name: 'Commitments counted through' }).className).not.toContain('flex-wrap')
+    const through = screen.getByRole('group', { name: 'Commitments counted through' })
+    expect(within(through).getByRole('combobox', { name: 'Through' })).toBeInTheDocument()
+    expect(within(through).getAllByRole('button')).toHaveLength(2)
   })
 
   it('words the not-fresh count by state, so an account refreshed recently but now needing reconnect is not called stale', async () => {
@@ -431,8 +433,11 @@ describe('Outlook page', () => {
     const base = outlook()
     responder = () => ({ status: 200, json: outlook({ currencies: [{ ...base.currencies[0]!, balance_as_of: '2026-10-31', stale_account_count: 1 }, base.currencies[1]!] }) })
     renderApp('/outlook')
-    expect(await screen.findByTestId('outlook-stale-EUR')).toHaveTextContent('The EUR balance is 16 days old.')
-    expect(screen.getByTestId('outlook-stale-GBP')).toHaveTextContent('The GBP balance is 3 days old.')
+    // The note names the fetch clock only; the bank date and its age are on the balance line, not repeated here.
+    const note = await screen.findByTestId('outlook-stale-EUR')
+    expect(note).toHaveTextContent('1 of 1 balance not fresh.')
+    expect(note).not.toHaveTextContent('days old')
+    expect(screen.getByTestId('outlook-stale-GBP')).not.toHaveTextContent('days old')
   })
 
   it('offers the through, convert and bucket choices in the header row and keeps them in the address', async () => {

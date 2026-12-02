@@ -143,7 +143,8 @@ test.describe('1440x900', () => {
     // "Stale" once per card: in the balance's freshness line; the note under the bars gives the count and the age.
     await expect(card.locator('h3')).toHaveText('EUR')
     await expect(card.getByText(/stale/i)).toHaveCount(1)
-    await expect(page.getByTestId('outlook-stale-EUR')).toHaveText('1 of 2 balances not refreshed in 24 h. The EUR balance is 21 days old.')
+    // One clock in the note: the fetch ("not refreshed in 24 h"). The bank date is on the balance line above, not repeated here.
+    await expect(page.getByTestId('outlook-stale-EUR')).toHaveText('1 of 2 balances not refreshed in 24 h.')
     // The heading counts the counted accounts only: 3 of the 5 listed.
     await expect(page.getByRole('region', { name: 'Accounts counted 3' })).toBeVisible()
     await expect(page.getByTestId('outlook-stale-GBP')).toHaveCount(0)
@@ -345,5 +346,44 @@ test.describe('320 px', () => {
     await page.addStyleTag({ content: 'html { font-size: 200% }' })
     await noSideways(page)
     await shot(page, 'outlook-320-200pct', true)
+  })
+})
+
+// The month select at 200 % text: the whole selected month shows (a select that shrinks truncates it to "N…"), and at
+// 1440 each currency card is only as tall as its own rows.
+const selectRoom = (page: Page) =>
+  page.getByRole('group', { name: 'Commitments counted through' }).getByRole('combobox', { name: 'Through' }).evaluate((el: HTMLSelectElement) => {
+    const s = getComputedStyle(el)
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.font = s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily
+    const text = el.options[el.selectedIndex]!.text
+    const need = ctx.measureText(text).width + parseFloat(s.paddingLeft) + parseFloat(s.paddingRight)
+    return { text, need, have: el.clientWidth }
+  })
+
+for (const [width, height] of [[320, 720], [390, 844], [1440, 900]] as const) {
+  test.describe(width + ' px at 200 % text', () => {
+    test.use({ viewport: { width, height } })
+    test('the month select shows the whole month', async ({ page }) => {
+      await stub(page)
+      await open(page)
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const room = await selectRoom(page)
+      expect(room.text, 'selected month').toBe('November 2026')
+      expect(room.have, 'select width for "' + room.text + '"').toBeGreaterThanOrEqual(Math.ceil(room.need))
+      await shot(page, 'outlook-through-' + width + '-200pct')
+    })
+  })
+}
+
+test.describe('1440x900 cards', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  test('the GBP card is as tall as its own rows, not stretched to the EUR card', async ({ page }) => {
+    await stub(page)
+    await open(page)
+    const eur = await page.getByTestId('outlook-EUR').boundingBox()
+    const gbp = await page.getByTestId('outlook-GBP').boundingBox()
+    expect(eur && gbp).toBeTruthy()
+    expect(gbp!.height, 'GBP card height ' + gbp!.height + ' vs EUR ' + eur!.height).toBeLessThan(eur!.height - 40)
   })
 })
