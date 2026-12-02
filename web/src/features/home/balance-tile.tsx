@@ -123,9 +123,12 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
         <ul className="mt-4 space-y-2">
           {others.map((l) => (
             <li key={l.currency} data-testid={'balance-' + l.currency} className="rounded-xl bg-muted px-3 py-2.5">
+              {/* A size container, so the tile figure fits this well and not the viewport (see FIT in money.tsx). */}
+              <div className="@container">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <Money amount={l.balance.amount} currency={l.currency} size="tile" />
                 <FreshnessChip state={l.fetch} fetchedAt={l.fetchedAt} bankDate={l.bankDate} />
+              </div>
               </div>
               <p className="mt-1 text-xs text-muted-foreground [&_span.whitespace-nowrap]:whitespace-normal">
                 {plural(l.accountCount, 'account')}

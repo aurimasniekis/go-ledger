@@ -189,7 +189,7 @@ export function OutlookPage({ through, currency, bucket }: { through?: string; c
         </div>
       )}
       {offerConvert && (
-        <LabelledSelect label="Convert to" className="max-sm:order-2" value={currency ?? data?.converted?.currency ?? ''} onChange={(v) => go({ currency: v || undefined })}>
+        <LabelledSelect label="Convert to" className="max-sm:order-2 @max-[12.5rem]:flex-wrap" selectClassName={NARROW_SELECT} value={currency ?? data?.converted?.currency ?? ''} onChange={(v) => go({ currency: v || undefined })}>
           {!currency && !data?.converted && <option value="">Not converted</option>}
           {convertible.map((c) => (
             <option key={c} value={c}>

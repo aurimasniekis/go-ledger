@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { IconBox, Section, cardLinkClass } from '@/components/card'
 import { Chip, CorrectionChip, FreshnessChip, FreshnessLine } from '@/components/chips'
 import { DateText } from '@/components/formatted'
-import { Money } from '@/components/money'
+import { Money, MoneyFitRow } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
 import { EmptyState, FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
@@ -159,6 +159,8 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
   const { saved, owed } = savingsParts(purposeRows(o, reporting))
   const caption = balanceCaption(o)
   return (
+    // The balance tiles share one figure size (MoneyFitRow), so the row reads even at 200 % text.
+    <MoneyFitRow amounts={lines.map((l) => l.balance.amount)}>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="accounts-tiles">
       {lines.length === 0 ? (
         <StatTile label="Balance" icon={Wallet} value={<p className="text-small text-muted-foreground">No counted account has reported a balance.</p>} />
@@ -168,6 +170,7 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
       <PurposeTile label="Savings and emergency fund" rows={saved} empty="No account has the Savings or Emergency fund purpose." />
       <PurposeTile label="Owed" rows={owed} empty="No card or loan account." note="As your bank reports it · never in Balance" />
     </div>
+    </MoneyFitRow>
   )
 }
 

@@ -428,12 +428,14 @@ export function TransactionPanel({
   const note = freshnessNote(t.freshness.state)
   return (
     <article aria-labelledby={headingId} className="space-y-3" data-testid="transaction-panel" data-transaction-id={t.id}>
-      <header className="space-y-2">
-        <div className="flex items-start gap-3">
+      {/* A size container: narrower than 15rem (a phone or the side panel at 200 % text) the title takes a line of its own
+          under the initials and Close, so it never breaks inside a word; the figure fits the header, not the viewport. */}
+      <header className="space-y-2 @container">
+        <div className="flex items-start gap-3 @max-[15rem]:flex-wrap">
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
             {payeeInitials(t)}
           </span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 @max-[15rem]:order-last @max-[15rem]:basis-full">
             <H ref={headingRef} tabIndex={-1} id={headingId} className={cn('font-semibold break-words focus:outline-none', level === 1 ? 'text-page-sm' : 'text-heading')}>
               {name}
             </H>
@@ -446,7 +448,7 @@ export function TransactionPanel({
               type="button"
               aria-label="Close the transaction"
               onClick={onClose}
-              className="-mt-1 -mr-1 grid size-9 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="-mt-1 -mr-1 ml-auto grid size-9 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <X aria-hidden className="size-4" />
             </button>
@@ -679,7 +681,8 @@ export function MatchingChip({ t, compact = false }: { t: BankTransaction; compa
     )
   if (t.possible_own_transfer && t.transfer_mark?.mark !== 'not_own_transfer')
     return (
-      <span className={cn('inline-flex max-w-full items-center rounded-full border border-dashed border-border-control px-2 text-label font-medium text-muted-foreground', compact ? 'min-h-6 py-0.5' : 'h-6 whitespace-nowrap')}>
+      // On the phone feed the chip wraps only below 17rem of row (a phone at 200 % text); wider, it stays on one line.
+      <span className={cn('inline-flex items-center rounded-full border border-dashed border-border-control px-2 text-label font-medium text-muted-foreground', compact ? 'min-h-6 py-0.5 whitespace-nowrap @max-[17rem]:max-w-full @max-[17rem]:whitespace-normal' : 'h-6 whitespace-nowrap')}>
         Possible own transfer?
       </span>
     )

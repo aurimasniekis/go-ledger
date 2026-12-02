@@ -72,3 +72,61 @@ export async function expectTextScales(page: Page, label: string) {
   expect(result.headings, label + ': at least the h1 is measured').toBeGreaterThan(0)
   return result.measured
 }
+
+// Every hero or tile figure (data-money-fit) stays inside its parent's content box. A fitted figure takes its size
+// from the nearest size container; without one, 100cqi falls back to the viewport and the figure can outgrow its card
+// without the page scrolling sideways, which expectNoSideways cannot see. Measures the figure's glyphs (a Range over
+// its visual text), not its box, since a block figure's text can run past a box that fits.
+export async function expectFittedInside(page: Page, label: string) {
+  const outside = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-money-fit]')].flatMap((e) => {
+      const visual = e.querySelector('[data-amount="visual"]')
+      const parent = e.parentElement
+      if (!visual || !parent || e.getClientRects().length === 0) return []
+      const range = document.createRange()
+      range.selectNodeContents(visual)
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0)
+      if (rects.length === 0) return []
+      const cs = getComputedStyle(parent)
+      const box = parent.getBoundingClientRect()
+      const left = box.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft)
+      const right = box.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight)
+      const l = Math.min(...rects.map((r) => r.left))
+      const r = Math.max(...rects.map((x) => x.right))
+      if (l >= left - 0.5 && r <= right + 0.5) return []
+      return [(visual.textContent ?? '').trim() + ' at ' + getComputedStyle(e).fontSize + ': ' + Math.round(l) + '-' + Math.round(r) + ' px, its parent ' + Math.round(left) + '-' + Math.round(right) + ' px']
+    }),
+  )
+  expect(outside, label + ': fitted figures that run out of their parent').toEqual([])
+}
+
+// The More sheet (outside main, so expectTextScales does not see it): in every row the label, the count and the
+// chevron sit side by side, none drawn over another, at any text size. Opens the sheet and closes it again.
+export async function expectMoreSheetClear(page: Page, label: string) {
+  await page.getByRole('button', { name: /^More/ }).click()
+  const sheet = page.getByRole('dialog', { name: 'More' })
+  await expect(sheet).toBeVisible()
+  const overlaps = await sheet.evaluate((root) =>
+    [...root.querySelectorAll('nav a')].flatMap((a) => {
+      const parts = [...a.children].filter((c) => c.getClientRects().length > 0).map((c) => {
+        const range = document.createRange()
+        range.selectNodeContents(c)
+        const rects = c.tagName.toLowerCase() === 'svg' ? [c.getBoundingClientRect()] : [...range.getClientRects()].filter((r) => r.width > 0)
+        return { name: c.tagName.toLowerCase() + '[' + (c.textContent ?? '').trim() + ']', rects }
+      })
+      const out: string[] = []
+      for (let i = 0; i < parts.length; i++)
+        for (let j = i + 1; j < parts.length; j++)
+          for (const x of parts[i]!.rects)
+            for (const y of parts[j]!.rects) {
+              const w = Math.min(x.right, y.right) - Math.max(x.left, y.left)
+              const h = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top)
+              if (w > 0.5 && h > 0.5) out.push(parts[i]!.name + ' x ' + parts[j]!.name)
+            }
+      return out
+    }),
+  )
+  expect(overlaps, label + ': More sheet parts drawn over each other').toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+}

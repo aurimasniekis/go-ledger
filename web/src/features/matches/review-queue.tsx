@@ -105,7 +105,7 @@ function TxLine({ m, account, children }: { m: PaymentMatch; account?: string; c
           </span>
         </span>
       </span>
-      <Money amount={t.amount.amount} currency={t.amount.currency} className="ml-auto shrink-0 font-semibold" />
+      <Money amount={t.amount.amount} currency={t.amount.currency} wrapCode className="ml-auto max-w-full shrink-0 font-semibold" />
     </span>
   )
 }

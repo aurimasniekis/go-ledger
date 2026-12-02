@@ -86,7 +86,9 @@ export function AttentionStrip({
           Nothing needs you right now
         </p>
       ) : (
-        <ul className="-mx-1 min-w-0 flex-1 divide-y divide-border lg:mx-0 lg:flex lg:flex-wrap lg:gap-2 lg:divide-y-0">
+        // A size container: narrower than 15rem (a phone at 200 % text) a row drops its icon box, as the Transactions feed
+        // drops its initials, so the words keep the width; the chevron stays.
+        <ul className="-mx-1 min-w-0 flex-1 divide-y divide-border @container lg:mx-0 lg:flex lg:flex-wrap lg:gap-2 lg:divide-y-0">
           {chips.map((c) => {
             const Icon = ICON[c.kind]
             return (
@@ -100,10 +102,10 @@ export function AttentionStrip({
                     'lg:min-h-9 lg:w-auto lg:bg-muted lg:py-1 lg:pr-2 lg:pl-1.5 lg:hover:bg-secondary',
                   )}
                 >
-                  <span aria-hidden className={cn('grid size-7 shrink-0 place-items-center rounded-lg', BOX[c.tone])}>
+                  <span aria-hidden className={cn('grid size-7 shrink-0 place-items-center rounded-lg @max-[15rem]:hidden', BOX[c.tone])}>
                     <Icon aria-hidden className="size-4" />
                   </span>
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-0 flex-1 break-words">
                     {c.text}
                     {c.since && (
                       <>

@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Landmark } from 'lucide-react'
-import { Money } from '@/components/money'
+import { Money, MoneyFitRow } from '@/components/money'
 import { ProgressSplit } from '@/components/progress-split'
 import { RelativeTime, TimeLeft } from '@/components/relative-time'
 import { StatTile } from '@/components/stat-tile'
@@ -110,16 +110,41 @@ describe('Money', () => {
       unmount()
     }
   })
-  it('keeps stat, row and inline amounts on one line at the size token', () => {
-    for (const size of ['stat', 'row', 'inline'] as const) {
-      const { container, unmount } = render(<Money amount="3512.00" currency="EUR" size={size} />)
+  it('keeps stat amounts (and row amounts given wrapCode) at the size token, the code free to move under the figure; other row and inline amounts never break', () => {
+    for (const [size, wrapCode, breaks] of [['stat', false, true], ['row', true, true], ['row', false, false], ['inline', false, false]] as const) {
+      const { container, unmount } = render(<Money amount="3512.00" currency="EUR" size={size} wrapCode={wrapCode} />)
       const root = container.firstElementChild as HTMLElement
-      expect(root).toHaveClass('whitespace-nowrap')
       expect(root).not.toHaveAttribute('data-money-fit')
       expect(root.style.fontSize).toBe('')
-      expect(container.querySelectorAll('wbr')).toHaveLength(0)
+      if (!breaks) {
+        expect(root).toHaveClass('whitespace-nowrap')
+        expect(container.querySelectorAll('wbr')).toHaveLength(0)
+      } else {
+        // The figure has no break opportunity of its own (U+202F, digits, the point); only the <wbr> before the code.
+        expect(root).not.toHaveClass('whitespace-nowrap')
+        expect(container.querySelectorAll('[data-amount] wbr')).toHaveLength(1)
+      }
       unmount()
     }
+  })
+  it('fits the figures of a MoneyFitRow to its longest amount, so sibling tiles share one size', () => {
+    const { container } = render(
+      <MoneyFitRow amounts={['12.00', '-12345.00', undefined]}>
+        <Money amount="12.00" currency="EUR" size="tile" />
+        <Money amount="-12345.00" currency="EUR" size="tile" />
+      </MoneyFitRow>,
+    )
+    const [a, b] = [...container.querySelectorAll<HTMLElement>('[data-money-fit]')]
+    // "−12 345.00" is 10 characters: (10 × 0.6 + 0.3) em with the code, 6 em alone.
+    const ten = 'max(min(var(--money-size), (100cqi - var(--money-code)) / 6.3), min(var(--money-size), 100cqi / 6, var(--money-base)))'
+    expect(a!.style.fontSize).toBe(ten)
+    expect(b!.style.fontSize).toBe(ten)
+  })
+  it('caps a tile figure at the hero size at 100 % text, so a tile never outgrows the Balance', () => {
+    const { container } = render(<Money amount="12.00" currency="EUR" size="tile" />)
+    const root = container.firstElementChild as HTMLElement
+    expect(root).toHaveClass('[--money-size:min(var(--text-tile-sm),40px)]')
+    expect(root).toHaveClass('lg:[--money-size:min(var(--text-tile),44px)]')
   })
   it('resets the tight figure tracking on the currency code, at every size', () => {
     for (const size of ['hero', 'tile', 'stat', 'row', 'inline'] as const) {
