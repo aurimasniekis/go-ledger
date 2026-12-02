@@ -330,6 +330,7 @@ function Row({
   const Icon: IconType = tone === 'overdue' ? TriangleAlert : CalendarClock
   const carried = item.month < month
   const partial = item.payment.status === 'partially_paid'
+  const isOverdueRemainder = partial && item.payment.timing === 'overdue'
   const paid = item.payment.paid_amount
   const sub = [
     carried ? (
@@ -371,22 +372,27 @@ function Row({
           {sub.flatMap((x, i) => (i ? [<span key={'s' + i} aria-hidden>{' · '}</span>, x] : [x]))}
         </p>
       </div>
-      <div className="ml-auto flex shrink-0 flex-col items-end gap-1">
+      <div className="ml-auto flex min-w-0 max-w-full flex-col items-end gap-1">
         {/* A partly paid row shows what is left to pay, labelled "left"; the paid part and the total are in the sub-line. */}
         {partial ? (
-          <span data-testid="row-remainder" className="flex items-baseline gap-1">
+          <span data-testid="row-remainder" className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1">
             <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" wrapCode className="text-small" />
             <span className="text-label font-normal text-muted-foreground">left</span>
           </span>
         ) : (
           <Money amount={item.amount.amount} currency={item.amount.currency} size="row" wrapCode className="text-small" />
         )}
-        {/* Below 10rem of list (a 320 px phone at 200 % text) the icon goes and the words may wrap: the chip never runs past the row. */}
+        {/* A partly paid row that is overdue takes the overdue state (its colour, not the upcoming blue). Below 8rem of list
+            (a 320 px phone at 200 % text) the icon goes and the words wrap, so the chip never runs past the row; wider
+            lists keep the icon. The overdue list's chip sits on the surface, apart from the row's tint. */}
         <StatusPill
-          status={item.payment.status}
+          status={isOverdueRemainder ? 'overdue' : item.payment.status}
           label={paymentLabel(item.payment)}
           size="xs"
-          className="h-auto min-h-5 max-w-full py-0.5 whitespace-normal text-left [&>svg]:hidden @[10rem]:[&>svg]:block"
+          className={cn(
+            'h-auto min-h-5 max-w-full py-0.5 whitespace-normal text-left [&>svg]:hidden @[8rem]:[&>svg]:block',
+            tone === 'overdue' && 'bg-surface',
+          )}
         />
       </div>
       <DropdownMenu.Root>
