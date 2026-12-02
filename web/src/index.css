@@ -243,7 +243,7 @@
   --color-warning-bg: var(--warning-bg);
   --color-transparent: transparent;
   --color-current: currentColor;
-  /* Radii: 4 badges, 6 controls, 8 icon tiles, 12 inner tiles and pills, 16 cards. rounded-full is for dots and avatars; chips use rounded-chip. */
+  /* Radii: 4 badges, 6 controls, 8 icon tiles, 12 inner tiles, 16 cards. rounded-full is for dots, pills and avatars (pill-shaped controls: search fields, filter pills, switches); chips and chip-shaped badges with words use rounded-chip, as docs/design-system.md says. */
   --radius-sm: var(--radius-small);
   --radius-md: var(--radius);
   --radius-lg: var(--radius-large);
