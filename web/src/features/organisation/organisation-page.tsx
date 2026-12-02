@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { formatCount } from '@/lib/format'
 import { useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CornerDownRight, FolderTree, Plus, Tag, Tags } from 'lucide-react'
@@ -34,7 +35,7 @@ import {
   useDefinitions,
   useLoadAll,
 } from './api'
-import { KIND_NAME, KINDS, type BucketMember, type Definition, type Kind } from './types'
+import { KIND_NAME, KINDS, type BucketMember, type Definition, type Kind, type ListedDefinition } from './types'
 
 /** Why a change was not saved, in words: nothing is shown as saved until the server accepted it. */
 export function problemText(e: unknown): string {
@@ -45,6 +46,9 @@ export function problemText(e: unknown): string {
 }
 
 type Notice = { text: string; undo?: () => void }
+
+/** A definition's used_by count in words for the phone feed (the table's column says "Used by"). */
+export const usedBy = (n: number) => (n === 0 ? 'Not used' : `Used by ${formatCount(n)}`)
 
 const TITLE: Record<Kind, string> = { category: 'Categories', label: 'Labels', bucket: 'Buckets' }
 const ICON = { category: FolderTree, label: Tag, bucket: Tags } as const
@@ -116,6 +120,10 @@ export function OrganisationPage({ kind = 'category' }: { kind?: Kind }) {
           <p>
             Archiving keeps a definition and everything assigned to it, and only stops new use. Deleting is for one that nothing uses, or that you move to another first. Merchants are organised on their own page ({'/merchants/<id>'}),
             and that needs the administrator-only merchants:read and merchants:write grants as well.
+          </p>
+          <p>
+            <strong>Used by</strong> counts what each one is assigned to, as a delete counts it: for a category, the items in it (not those in the categories under it); for a label, the items carrying it; for a bucket, its
+            members.
           </p>
         </AboutThis>
         {!canWrite && me.data && <p className="text-small text-muted-foreground">You can read these but not change them: your token or role does not hold organisation:write.</p>}
@@ -227,7 +235,7 @@ function DefinitionSection({
   const tree = kind === 'category' && !deferred
   const nameOf = (id: string | null) => items.find((i) => i.id === id)?.name ?? everyCategory.items.find((i) => i.id === id)?.name
   // Categories in tree order: each top-level one followed by its children (a child whose parent is not listed stands alone).
-  const rows: { d: Definition; depth: number }[] = []
+  const rows: { d: ListedDefinition; depth: number }[] = []
   if (tree) {
     const roots = items.filter((i) => i.parent_id === null || !items.some((p) => p.id === i.parent_id))
     for (const r of roots) {
@@ -359,6 +367,9 @@ function DefinitionSection({
                                 Level
                               </th>
                             )}
+                            <th scope="col" className={cn(TH, 'w-28 text-right')}>
+                              Used by
+                            </th>
                             <th scope="col" className={cn(TH, 'w-36')}>
                               State
                             </th>
@@ -377,6 +388,9 @@ function DefinitionSection({
                                 </span>
                               </td>
                               {kind === 'category' && <td className="truncate px-3 py-2 text-muted-foreground">{where(d, depth) ?? '—'}</td>}
+                              <td className="px-3 py-2 text-right tabular-nums" data-testid="used-by">
+                                {formatCount(d.used_by)}
+                              </td>
                               <td className="px-3 py-2">
                                 <State d={d} pending={pendingFor(d)} />
                               </td>
@@ -398,12 +412,12 @@ function DefinitionSection({
                               {depth > 0 && <CornerDownRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
                               <div className="min-w-0 flex-1">
                                 <p className="text-small font-semibold [overflow-wrap:anywhere]">{d.name}</p>
-                                {(w || d.archived || pendingFor(d)) && (
-                                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-label text-muted-foreground">
-                                    {w && <span>{w}</span>}
-                                    {(d.archived || pendingFor(d)) && <State d={d} pending={pendingFor(d)} />}
-                                  </p>
-                                )}
+                                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-label text-muted-foreground">
+                                  {w && <span>{w}</span>}
+                                  {w && <span aria-hidden>·</span>}
+                                  <span data-testid="used-by">{usedBy(d.used_by)}</span>
+                                  {(d.archived || pendingFor(d)) && <State d={d} pending={pendingFor(d)} />}
+                                </p>
                               </div>
                               <ActionsMenu id={`org-menu-${d.id}`} name={d.name} actions={actions(d)} />
                             </li>

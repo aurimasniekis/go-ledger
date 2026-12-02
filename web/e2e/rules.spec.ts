@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
+// The group separator of counts and amounts (U+202F narrow no-break space).
+const G = String.fromCharCode(0x202f)
 
 // The matching rules screens (X2c) in a real browser against the embedded UI, with the API stubbed in the browser:
 // create with a compile error at line and column, a confirmed sensitive change, a dry run, archive and unarchive, a
@@ -12,12 +14,18 @@ const now = '2026-11-21T10:00:00Z'
 // An administrator holds every Organise grant, so the area's pages row shows as it does for a real administrator.
 const FULL_GRANTS = ['commitments:read', 'organisation:read', 'organisation:write', 'merchants:read', 'merchants:write', 'rules:read', 'rules:write']
 
-type Rule = { id: string; name: string; expression: string; purpose: 'matching'; confirming: boolean; priority: number; enabled: boolean; archived: boolean; archived_at: string | null; version: number; created_at: string; updated_at: string }
-const mk = (over: Partial<Rule>): Rule => ({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR01', name: 'Streaming', expression: "lowercase(tx.description) contains 'netflix'", purpose: 'matching', confirming: false, priority: 100, enabled: true, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now, ...over })
+type LastRun = { at: string; rule_version: number; outcome: 'complete' | 'incomplete' | 'failed'; evaluated: number | null; matched: number | null; errors: number | null; reasons: string[] }
+type Rule = { id: string; name: string; expression: string; purpose: 'matching'; confirming: boolean; priority: number; enabled: boolean; archived: boolean; archived_at: string | null; version: number; created_at: string; updated_at: string; last_run: LastRun | null }
+const mk = (over: Partial<Rule>): Rule => ({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR01', name: 'Streaming', expression: "lowercase(tx.description) contains 'netflix'", purpose: 'matching', confirming: false, priority: 100, enabled: true, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now, last_run: null, ...over })
+// Each rule's last run (ADR-0106): one of each outcome. Null is "Never run".
+const ran = (over: Partial<LastRun> = {}): LastRun => ({ at: '2026-11-21T09:30:00Z', rule_version: 1, outcome: 'complete', evaluated: 120, matched: 3, errors: 0, reasons: [], ...over })
 
 async function stub(page: Page) {
   const body = (json: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(json) })
-  const rules: Rule[] = [mk({}), mk({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR02', name: 'Energy', expression: "tx.description matches '^ENERGY'", priority: 10 })]
+  const rules: Rule[] = [
+    mk({ last_run: ran() }),
+    mk({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR02', name: 'Energy', expression: "tx.description matches '^ENERGY'", priority: 10, last_run: ran({ outcome: 'incomplete', evaluated: 2400, matched: 7, errors: 2, reasons: ['time_limit', 'evaluation_errors'] }) }),
+  ]
   let seq = 3
   await page.route('**/api/v1/auth/session', (r) =>
     r.fulfill(body({ user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
@@ -189,7 +197,12 @@ for (const theme of ['light', 'dark'] as const) {
       test.use({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.scale })
       test('list, new and edit: axe clean, nothing sideways', async ({ page }) => {
         await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
-        await stub(page)
+        const rules = await stub(page)
+        // Every last-run state in the captures: complete, incomplete (the stub's two), failed, and never run.
+        rules.push(
+          mk({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR0A', name: 'Old payee', priority: 20, version: 2, last_run: ran({ outcome: 'failed', evaluated: null, matched: null, errors: null, reasons: ['not_compiled'] }) }),
+          mk({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR0B', name: 'Brand new', priority: 30, enabled: false }),
+        )
         // The last run stopped at its time limit: the page shows its integrity notice (stale tone, with an icon).
         await page.route('**/api/v1/payment-matching/runs/latest', (r) =>
           r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ran: true, at: now, run: { candidates: 4, confirmed: 1, suggested: 2, dropped: 0, skipped: 0, rules_incomplete: true, rules_incomplete_reasons: ['time_limit'] } }) }))
@@ -214,3 +227,34 @@ for (const theme of ['light', 'dark'] as const) {
     })
   }
 }
+
+// Each rule's last run (ADR-0106): every outcome in the table and the phone feed, "Never run" for null, and on the rule's page.
+test('the list and the rule page show each rule\'s last run, and "Never run" when none', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const rules = await stub(page)
+  rules.push(
+    mk({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR0A', name: 'Old payee', priority: 20, version: 2, last_run: ran({ outcome: 'failed', evaluated: null, matched: null, errors: null, reasons: ['not_compiled'] }) }),
+    mk({ id: '01JD3Y4C8V9M2Q7W5R6T0XZR0B', name: 'Brand new', priority: 30, last_run: null }),
+  )
+  await page.goto('/admin/rules')
+  const table = page.getByTestId('rules-table')
+  await expect(table.getByRole('columnheader', { name: 'Last run' })).toBeVisible()
+  const cell = (name: string) => table.getByRole('row', { name: new RegExp('^\\d+ ' + name) }).getByTestId('rule-last-run')
+  await expect(cell('Energy')).toHaveAttribute('data-outcome', 'incomplete')
+  await expect(cell('Energy')).toContainText(`Matched at least 7 of 2${G}400 pairs, 2 errors: because the run spent its 10 seconds on rules first`)
+  await expect(cell('Old payee')).toHaveAttribute('data-outcome', 'failed')
+  await expect(cell('Old payee')).toContainText('Because its expression no longer compiles, so it was not evaluated.')
+  await expect(cell('Old payee')).toContainText('Before your last change: it ran version 1.')
+  await expect(cell('Brand new')).toHaveText('Never run')
+  await expect(cell('Streaming')).toContainText('Complete')
+  await expect(cell('Streaming')).toContainText('Matched 3 of 120 pairs.')
+  await page.goto('/admin/rules/01JD3Y4C8V9M2Q7W5R6T0XZR0B')
+  await expect(page.getByTestId('rule-page-last-run')).toHaveText('Last run: never. No matching run has evaluated this rule yet.')
+  await page.goto('/admin/rules/01JD3Y4C8V9M2Q7W5R6T0XZR02')
+  await expect(page.getByTestId('rule-page-last-run')).toContainText('Incomplete')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/admin/rules')
+  const feed = page.getByTestId('rules-feed')
+  await expect(feed.getByTestId('rule-last-run').first()).toContainText('Last run:')
+  await expect(feed.locator('li', { hasText: 'Brand new' }).getByTestId('rule-last-run')).toHaveText('Last run: never. No matching run has evaluated this rule yet.')
+})

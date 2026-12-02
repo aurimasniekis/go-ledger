@@ -5,7 +5,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, installApi, none, ok, renderApp, signedIn } from '@/test/fake-api'
+import { tx } from '@/features/bank-data/fixtures'
 import { alias, merchant } from './fixtures'
+import { usageText } from './merchant-detail'
+import { GROUP_SEPARATOR as G } from '@/lib/format'
 
 beforeAll(() => {
   // Radix DropdownMenu (the record's ⋯ menu) needs these in jsdom.
@@ -34,7 +37,7 @@ const page = (items: unknown[]) => ok({ items, next_cursor: null })
 const etag = (m: { version: number }) => ({ 'If-Match': `"${m.version}"` })
 
 function routes(extra: Parameters<typeof installApi>[0] = {}, grants = ALL_GRANTS) {
-  return { ...signedIn(undefined, grants), 'GET /api/v1/merchants': page([LIDL, MAXIMA]), ...extra }
+  return { ...signedIn(undefined, grants), 'GET /api/v1/merchants': page([LIDL, MAXIMA]), 'GET /api/v1/transactions': page([]), ...extra }
 }
 
 describe('merchants list', () => {
@@ -44,7 +47,7 @@ describe('merchants list', () => {
     renderApp('/merchants')
     const list = await screen.findByRole('table', { name: /^Merchants/ })
     expect(within(list).getByRole('link', { name: 'Lidl' })).toHaveAttribute('href', '/merchants/' + LIDL.id)
-    expect(within(list).getByRole('row', { name: /^Lidl/ })).toHaveTextContent(/Lidl\s*2\s*Lidl Vilnius/)
+    expect(within(list).getByRole('row', { name: /^Lidl/ })).toHaveTextContent(/Lidl\s*No category\s*No labels\s*0\s*2\s*Lidl Vilnius/)
     expect(calls.find((c) => c.path === '/api/v1/merchants')!.query.get('archived')).toBeNull()
     await user.click(screen.getByLabelText('Show archived and merged merchants'))
     await vi.waitFor(() => expect(calls.some((c) => c.path === '/api/v1/merchants' && c.query.get('archived') === 'true')).toBe(true))
@@ -491,5 +494,125 @@ describe('merchant record', () => {
     installApi(routes({ ['GET /api/v1/merchants/' + OLD.id]: fail(404, 'not_found', 'no merchant') }))
     renderApp('/merchants/' + OLD.id)
     expect(await screen.findByRole('heading', { name: 'Merchant not found' })).toBeInTheDocument()
+  })
+})
+
+describe('merchant usage, category and labels (ADR-0105)', () => {
+  const FOOD = { id: '01JD3Y4C8V9M2Q7W5R6T0XZF00', name: 'Food' }
+  const WEEKLY = { id: '01JD3Y4C8V9M2Q7W5R6T0XZL00', name: 'Weekly shop' }
+  const USED = merchant('U00', 'Iki', { usage: { transactions: 1234, decisions: 2, assignments: 3, merged_merchants: 1 }, category: FOOD, labels: [WEEKLY, { id: '01JD3Y4C8V9M2Q7W5R6T0XZL01', name: 'Cash' }] })
+
+  it('lists the category, labels and counted transactions of each merchant', async () => {
+    installApi(routes({ 'GET /api/v1/merchants': page([USED, MAXIMA]) }))
+    renderApp('/merchants')
+    const table = await screen.findByRole('table', { name: /^Merchants/ })
+    for (const h of ['Category', 'Labels', 'Transactions']) expect(within(table).getByRole('columnheader', { name: h })).toBeInTheDocument()
+    const iki = within(table).getByRole('row', { name: /^Iki/ })
+    expect(within(iki).getByTestId('merchant-category')).toHaveTextContent('Food')
+    expect(within(iki).getByTestId('merchant-labels')).toHaveTextContent('Weekly shop, Cash')
+    expect(within(iki).getByTestId('merchant-transactions')).toHaveTextContent(`1 234`)
+    const maxima = within(table).getByRole('row', { name: /^Maxima/ })
+    expect(maxima).toHaveTextContent(/No category\s*No labels\s*0/)
+  })
+
+  it('without organisation:read leaves the category and label columns out and says why', async () => {
+    const redacted = { ...USED, category: null, labels: [], organisation_redacted: true }
+    installApi(routes({ 'GET /api/v1/merchants': page([redacted]) }, ALL_GRANTS.filter((g) => !g.startsWith('organisation:'))))
+    renderApp('/merchants')
+    const table = await screen.findByRole('table', { name: /^Merchants/ })
+    expect(screen.getByTestId('merchants-organisation-redacted')).toHaveTextContent('Categories and labels are not shown: your token or role does not hold organisation:read.')
+    expect(within(table).queryByRole('columnheader', { name: 'Category' })).toBeNull()
+    expect(within(table).queryByRole('columnheader', { name: 'Labels' })).toBeNull()
+    expect(within(table).queryByText('No category')).toBeNull()
+    expect(within(table).getByTestId('merchant-transactions')).toHaveTextContent(`1 234`)
+  })
+
+  it('on a phone puts the category, labels and transactions under the name, and only the transactions when redacted', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    installApi(routes({ 'GET /api/v1/merchants': page([USED, { ...MAXIMA, organisation_redacted: false, usage: { ...MAXIMA.usage, transactions: 1 } }]) }))
+    renderApp('/merchants')
+    const feed = await screen.findByTestId('merchants-feed')
+    const metas = within(feed).getAllByTestId('merchant-meta').map((p) => p.textContent)
+    expect(metas).toEqual([`Food·Weekly shop, Cash·1${G}234 transactions`, 'No category·No labels·1 transaction'])
+  })
+
+  it('on a phone without organisation:read shows only the transactions', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    installApi(routes({ 'GET /api/v1/merchants': page([{ ...MAXIMA, organisation_redacted: true }]) }, ALL_GRANTS.filter((g) => !g.startsWith('organisation:'))))
+    renderApp('/merchants')
+    const feed = await screen.findByTestId('merchants-feed')
+    expect(within(feed).getByTestId('merchant-meta').textContent).toBe('No transactions')
+  })
+
+  it('words the usage: what blocks a delete, and the transactions that block nothing', () => {
+    expect(usageText(USED.usage)).toBe(`Referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant; 1${G}234 booked transactions resolve to it.`)
+    expect(usageText({ transactions: 1, decisions: 1, assignments: 0, merged_merchants: 0 })).toBe('Referred to by 1 decision of yours; 1 booked transaction resolves to it.')
+    expect(usageText({ transactions: 0, decisions: 0, assignments: 0, merged_merchants: 0 })).toBe('Nothing refers to it; no booked transaction resolves to it.')
+  })
+
+  it('shows the usage on the record and in the Delete dialog', async () => {
+    const user = userEvent.setup()
+    installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(USED) }))
+    renderApp('/merchants/' + USED.id)
+    expect(await screen.findByTestId('merchant-usage')).toHaveTextContent(`Referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant; 1 234 booked transactions resolve to it.`)
+    await choose(user, 'Delete', 'Iki')
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(/merge it into another\. Referred to by 2 decisions/)
+  })
+
+  it('lists the newest countable transactions of the merchant, five at most, with the total', async () => {
+    const calls = installApi(
+      routes({
+        ['GET /api/v1/merchants/' + USED.id]: ok(USED),
+        'GET /api/v1/transactions': page([tx('t1', { counterparty: 'IKI VILNIUS', date: '2026-11-20', amount: { amount: '-12.40', currency: 'EUR' } }), tx('t2', { counterparty: 'IKI KAUNAS', date: '2026-11-18' })]),
+      }),
+    )
+    renderApp('/merchants/' + USED.id)
+    const list = await screen.findByRole('list', { name: 'Recent transactions of Iki' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(list).getByRole('link', { name: 'IKI VILNIUS' })).toHaveAttribute('href', '/transactions/t1')
+    expect(list).toHaveTextContent('2026-11-20')
+    expect(screen.getByTestId('merchant-transactions-total')).toHaveTextContent(`The 2 newest of 1 234 booked transactions.`)
+    const q = calls.find((c) => c.path === '/api/v1/transactions')!.query
+    expect(q.getAll('merchant_id')).toEqual([USED.id])
+    expect(q.get('countable')).toBe('true')
+    expect(q.get('limit')).toBe('5')
+  })
+
+  it('says so when no booked transaction resolves to the merchant', async () => {
+    installApi(routes({ ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL) }))
+    renderApp('/merchants/' + LIDL.id)
+    expect(await screen.findByText('No booked transaction resolves to this merchant yet.')).toBeInTheDocument()
+  })
+
+  it('does not list transactions without connections:read, and says why', async () => {
+    const calls = installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(USED) }, ALL_GRANTS.filter((g) => !g.startsWith('connections:'))))
+    renderApp('/merchants/' + USED.id)
+    expect(await screen.findByText('Your token or role does not hold connections:read, so the transactions are not listed.')).toBeInTheDocument()
+    expect(calls.some((c) => c.path === '/api/v1/transactions')).toBe(false)
+  })
+
+  it('does not read transactions for a merged merchant', async () => {
+    const merged = { ...USED, archived: true, archived_at: '2026-11-20T10:00:00Z', merged_into: LIDL.id }
+    const calls = installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(merged) }))
+    renderApp('/merchants/' + USED.id)
+    expect(await screen.findByText(/Its transactions now resolve to the merchant that remains/)).toBeInTheDocument()
+    expect(calls.some((c) => c.path === '/api/v1/transactions')).toBe(false)
+  })
+
+  it('keeps the usage after a write that answers without it, and reloads the record', async () => {
+    const user = userEvent.setup()
+    let reads = 0
+    installApi(
+      routes({
+        ['GET /api/v1/merchants/' + USED.id]: () => (reads++, ok(USED)),
+        ['POST /api/v1/merchants/' + USED.id + '/archive']: ok({ ...USED, usage: undefined, category: undefined, labels: undefined, organisation_redacted: undefined, archived: true, archived_at: '2026-11-22T10:00:00Z', version: 2 }),
+      }),
+    )
+    renderApp('/merchants/' + USED.id)
+    await screen.findByTestId('merchant-usage')
+    await choose(user, 'Archive', 'Iki')
+    await screen.findByRole('button', { name: 'Undo' })
+    expect(screen.getByTestId('merchant-usage')).toHaveTextContent(`1 234 booked transactions`)
+    await vi.waitFor(() => expect(reads).toBeGreaterThan(1))
   })
 })

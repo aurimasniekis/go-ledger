@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
+import { formatCount } from '@/lib/format'
 import { Link, useLocation } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Store } from 'lucide-react'
@@ -20,7 +21,7 @@ import { EmptyState } from '@/components/state-panels'
 import { useLoadAll } from '@/features/organisation/api'
 import { createMerchant, merchantsKey, useMerchants } from './api'
 import { merchantProblem } from './problems'
-import type { MerchantRecord } from './types'
+import type { ListedMerchantRecord, MerchantRecord } from './types'
 
 /** A record's state as a small neutral chip after its name: words, never colour alone. */
 export const Badge = ({ children }: { children: string }) => <Chip className="ml-2 h-5 px-1.5 align-middle">{children}</Chip>
@@ -31,6 +32,10 @@ export const foldName = (s: string) => s.normalize('NFC').split(/\s+/).filter(Bo
 const TH = 'px-3 py-2.5 text-label font-semibold tracking-wider text-muted-foreground uppercase'
 const stateOf = (m: MerchantRecord) => (m.merged_into ? 'Merged' : m.archived ? 'Archived' : undefined)
 const otherAliases = (m: MerchantRecord) => m.aliases.filter((a) => a.name !== m.display_name)
+const count = (n: number, one: string, many = one + 's') => `${formatCount(n)} ${n === 1 ? one : many}`
+/** The counted transactions in words (ADR-0105: booked, still reported, not superseded, so each payment once). */
+export const transactionsText = (n: number) => (n === 0 ? 'No transactions' : count(n, 'transaction'))
+const labelsText = (m: ListedMerchantRecord) => (m.labels.length ? m.labels.map((l) => l.name).join(', ') : 'No labels')
 
 /**
  * /merchants (spec v2 6.9, v1 4.13, ADR-0104): the merchant records transactions are matched to, as one card with a
@@ -56,6 +61,8 @@ export function MerchantsPage() {
   useLoadAll(list)
   const all = list.data ?? []
   // The server filters only by archived: names and aliases are searched here, over every loaded record.
+  // The server leaves out category and labels without organisation:read (organisation_redacted); the columns go too.
+  const redacted = all.some((m) => m.organisation_redacted) || (!!me.data && !holds(me.data.grants, 'organisation:read'))
   const items = deferred ? all.filter((m) => foldName(m.display_name).includes(deferred) || m.aliases.some((a) => a.key.includes(deferred))) : all
 
   if (!holds(me.data?.grants, 'merchants:read') && me.data) {
@@ -90,8 +97,17 @@ export function MerchantsPage() {
             A merchant record is a display name and the alias names that transactions are matched by. Your confirmations and corrections, and the categories and labels you assign, belong to the record, so renaming it changes
             nothing else. Nothing is merged automatically: two spellings stay two merchants until you merge them. Merchant identity is presentation only; it never changes an amount or a payment status.
           </p>
+          <p>
+            <strong>Transactions</strong> counts the bank transactions that resolve to the merchant (by your decision, else by a reliable identification), each payment once: booked ones the bank still reports. A pending
+            transaction is not counted until it is booked.
+          </p>
         </AboutThis>
         {!canWrite && me.data && <p className="text-small text-muted-foreground">You can read these but not change them: your token or role does not hold merchants:write.</p>}
+        {redacted && (
+          <p className="text-small text-muted-foreground" data-testid="merchants-organisation-redacted">
+            Categories and labels are not shown: your token or role does not hold organisation:read.
+          </p>
+        )}
         {notice && (
           <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface p-3 text-sm shadow-card">
             <span className="min-w-0 flex-[1_1_12rem]">{notice}</span>
@@ -126,7 +142,7 @@ export function MerchantsPage() {
                     </div>
                   ) : (
                     <>
-                      <div className="-mx-4 sm:-mx-5">{desktop ? <MerchantTable items={items} showArchived={showArchived} /> : <MerchantFeed items={items} />}</div>
+                      <div className="-mx-4 sm:-mx-5">{desktop ? <MerchantTable items={items} showArchived={showArchived} redacted={redacted} /> : <MerchantFeed items={items} redacted={redacted} />}</div>
                       {list.hasNextPage && (
                         <p role="status" className="py-3 text-small text-muted-foreground">
                           {list.isFetchNextPageError ? 'Could not load every merchant.' : 'Loading more merchants…'}
@@ -178,15 +194,31 @@ function NameLink({ m, className }: { m: MerchantRecord; className?: string }) {
   )
 }
 
-/** Desktop: name (the link to the record) with its state, the number of aliases and the other alias names. */
-function MerchantTable({ items, showArchived }: { items: MerchantRecord[]; showArchived: boolean }) {
+/**
+ * Desktop: name (the link to the record) with its state, its category and labels (left out without organisation:read),
+ * its counted transactions, the number of aliases and the other alias names.
+ */
+function MerchantTable({ items, showArchived, redacted }: { items: ListedMerchantRecord[]; showArchived: boolean; redacted: boolean }) {
   return (
     <table className="w-full table-fixed border-t border-border text-left text-small" data-testid="merchants-table">
       <caption className="sr-only">Merchants{showArchived ? ', archived and merged included' : ', active only'}</caption>
       <thead className="border-b border-border">
         <tr>
-          <th scope="col" className={cn(TH, 'w-[34%] pl-5')}>
+          <th scope="col" className={cn(TH, 'w-[24%] pl-5')}>
             Name
+          </th>
+          {!redacted && (
+            <>
+              <th scope="col" className={cn(TH, 'w-[14%]')}>
+                Category
+              </th>
+              <th scope="col" className={cn(TH, 'w-[16%]')}>
+                Labels
+              </th>
+            </>
+          )}
+          <th scope="col" className={cn(TH, 'w-32 text-right')}>
+            Transactions
           </th>
           <th scope="col" className={cn(TH, 'w-24 text-right')}>
             Aliases
@@ -206,6 +238,19 @@ function MerchantTable({ items, showArchived }: { items: MerchantRecord[]; showA
                 <NameLink m={m} />
                 {state && <Badge>{state}</Badge>}
               </td>
+              {!redacted && (
+                <>
+                  <td className={cn('px-3 py-2 [overflow-wrap:break-word]', !m.category && 'text-muted-foreground')} data-testid="merchant-category">
+                    {m.category?.name ?? 'No category'}
+                  </td>
+                  <td className={cn('px-3 py-2', !m.labels.length && 'text-muted-foreground')} data-testid="merchant-labels">
+                    <span className="line-clamp-2 [overflow-wrap:break-word]">{labelsText(m)}</span>
+                  </td>
+                </>
+              )}
+              <td className="px-3 py-2 text-right tabular-nums" data-testid="merchant-transactions">
+                {formatCount(m.usage.transactions)}
+              </td>
               <td className="px-3 py-2 text-right tabular-nums">{m.aliases.length}</td>
               <td className="py-2 pr-5 pl-3 text-muted-foreground">
                 <span className="line-clamp-2 [overflow-wrap:anywhere]">{others.length === 0 ? 'No other aliases.' : others.map((a) => a.name).join(', ')}</span>
@@ -218,8 +263,8 @@ function MerchantTable({ items, showArchived }: { items: MerchantRecord[]; showA
   )
 }
 
-/** Phone: one row per record, the name and its state, then the other aliases. */
-function MerchantFeed({ items }: { items: MerchantRecord[] }) {
+/** Phone: one row per record, the name and its state, then its category, labels and transactions, then the other aliases. */
+function MerchantFeed({ items, redacted }: { items: ListedMerchantRecord[]; redacted: boolean }) {
   return (
     <ul aria-label="merchants" className="divide-y divide-border border-t border-border" data-testid="merchants-feed">
       {items.map((m) => {
@@ -230,6 +275,17 @@ function MerchantFeed({ items }: { items: MerchantRecord[] }) {
             <p className="text-small">
               <NameLink m={m} />
               {state && <Badge>{state}</Badge>}
+            </p>
+            <p className="mt-0.5 flex flex-wrap gap-x-2 text-label text-muted-foreground [overflow-wrap:break-word]" data-testid="merchant-meta">
+              {!redacted && (
+                <>
+                  <span>{m.category?.name ?? 'No category'}</span>
+                  <span aria-hidden>·</span>
+                  <span>{labelsText(m)}</span>
+                  <span aria-hidden>·</span>
+                </>
+              )}
+              <span className="tabular-nums">{transactionsText(m.usage.transactions)}</span>
             </p>
             <p className="mt-0.5 line-clamp-2 text-label text-muted-foreground [overflow-wrap:anywhere]">
               {others.length === 0 ? 'No other aliases.' : `Also matched as: ${others.map((a) => a.name).join(', ')}`}
