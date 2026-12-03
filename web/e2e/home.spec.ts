@@ -619,14 +619,14 @@ async function figureGeometry(page: Page) {
   })
 }
 
-/** Each digit group (data-money-group) of the amounts inside root, with the number of lines its text is drawn on. */
+/** Each digit group (data-money-group) of the amounts inside root: its text, the number of lines it is drawn on, and its top. */
 async function amountGroups(root: Locator) {
   return root.evaluate((el) => {
     const range = document.createRange()
     return [...el.querySelectorAll('[data-money-group]')].map((g) => {
       range.selectNodeContents(g)
       const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)))
-      return { text: g.textContent ?? '', lines: tops.size }
+      return { text: g.textContent ?? '', lines: tops.size, top: Math.min(...tops) }
     })
   })
 }
@@ -775,6 +775,8 @@ test('Home figures with six-digit amounts keep a gap and stay in their boxes at 
       const chip = await amountGroups(page.getByTestId('attention-strip').getByRole('link', { name: /overdue · / }))
       expect(chip.length, label + ': the overdue chip shows its amount').toBeGreaterThan(0)
       for (const g of chip) expect(g.lines, label + ': chip amount ' + g.text + ' is drawn on one line').toBe(1)
+      // The chip's digit groups share one line: a break between groups would split the number (only the code may wrap).
+      expect(new Set(chip.map((g) => g.top)).size, label + ': the overdue chip amount is not split between its digit groups').toBe(1)
       if (size === 200) await expectNoSideways(page, label)
     }
     if (dir) for (const shot of SHOTS) await captureFigures(page, dir, 'home-figures-six-digit-', theme, shot)
