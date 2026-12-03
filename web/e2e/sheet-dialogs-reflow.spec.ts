@@ -80,15 +80,14 @@ async function chooseLongName(page: Page) {
   await select.selectOption(value!)
 }
 
-// The sheet opens with focus on its amount field (data-autofocus). After that, the field and its label are inside the
-// screen and not covered by anything, and the sheet's header (the box with its title and the close button) covers at
-// most 40% of the screen: a header that takes half the height pushes the fields and their labels out of reach.
+// The sheet opens with focus on its amount field (data-autofocus), and the field and its label are inside the screen and
+// not covered by anything. The field is focused on open, so the sheet scrolls to it: a header that stays fixed above the
+// body then takes the room the field needs.
 async function expectFocusInView(page: Page, label: string) {
   const r = await page.evaluate(() => {
     const vh = window.innerHeight
     const field = document.activeElement as HTMLElement | null
     const labelEl = field?.closest('label') ?? null
-    const header = document.querySelector('[role="dialog"] button[aria-label="Close"]')?.parentElement ?? null
     const shown = (e: Element | null) => {
       if (!e) return false
       const b = e.getBoundingClientRect()
@@ -96,18 +95,34 @@ async function expectFocusInView(page: Page, label: string) {
       const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
       return !!at && e.contains(at)
     }
-    const hb = header?.getBoundingClientRect()
     return {
       field: field?.tagName ?? 'nothing',
       fieldShown: shown(field),
       labelShown: shown(labelEl),
-      headerShare: hb ? Math.max(0, Math.min(hb.bottom, vh) - Math.max(hb.top, 0)) / vh : 1,
     }
   })
   expect(r.field, label + ': the focused element').toBe('INPUT')
   expect(r.fieldShown, label + ': the focused amount field is in view and not covered').toBe(true)
   expect(r.labelShown, label + ': the focused amount field\'s label is in view and not covered').toBe(true)
-  expect(r.headerShare, label + ': the sheet header covers at most 40% of the screen').toBeLessThanOrEqual(0.4)
+}
+
+// Below lg the sheet scrolls as one (sheet.tsx): its header is not fixed, so the header is part of the scrolling box. Scrolled
+// to its end, the header moves up by exactly the distance the sheet scrolled. The previous sheet kept the header fixed and
+// scrolled only its body: the sheet did not scroll at all, so the header never moved.
+async function expectHeaderScrollsWithSheet(page: Page, label: string) {
+  const r = await page.getByRole('dialog').last().evaluate((el) => {
+    const header = el.querySelector<HTMLElement>('button[aria-label="Close"]')?.parentElement
+    if (!header) return null
+    const scrollable = el.scrollHeight - el.clientHeight
+    const top0 = header.getBoundingClientRect().top
+    const scroll0 = el.scrollTop
+    el.scrollTop = el.scrollHeight
+    return { scrollable, scrolled: el.scrollTop - scroll0, headerMoved: top0 - header.getBoundingClientRect().top }
+  })
+  expect(r, label + ': the sheet has a header with a close button').not.toBeNull()
+  expect(r!.scrollable, label + ': the sheet is taller than the screen, so it scrolls as a whole').toBeGreaterThan(0)
+  expect(r!.scrolled, label + ': the sheet scrolls to its end').toBeGreaterThan(0)
+  expect(Math.abs(r!.headerMoved - r!.scrolled), label + ': the header moves up with the sheet, by the distance it scrolled').toBeLessThanOrEqual(1)
 }
 
 // The page does not scroll sideways, at any text size (the 1440 px checks run at 100%).
@@ -211,6 +226,41 @@ for (const theme of reflowThemes) {
         await expectDialogFits(page, 'the delete confirmation, ' + width + ' px')
       })
     })
+  }
+}
+
+// Below lg the sheet scrolls as one, at two screen heights (640 and 844 px, phones' common heights): with the amount field
+// focused on open, the field and its label are in view, and scrolling the sheet moves its header away.
+for (const theme of reflowThemes) {
+  for (const width of [320, 390]) {
+    for (const height of [640, 844]) {
+      test.describe(width + ' x ' + height + ' px, 200% text, ' + theme + ', sheet header', () => {
+        test.beforeEach(async ({ page }) => {
+          await reflowSetUp(page, theme)
+          await page.setViewportSize({ width, height })
+          await stub(page)
+        })
+
+        test('the Record payment sheet of a row: the header scrolls with the sheet', async ({ page }) => {
+          await page.goto('/month?month=2026-11')
+          await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
+          await page.getByRole('button', { name: /^Actions for Electricity/ }).click()
+          await page.getByRole('menuitem', { name: 'Record payment' }).click()
+          await expect(page.getByRole('dialog', { name: 'Record a payment' })).toBeVisible()
+          await expectFocusInView(page, 'the Record payment sheet, ' + width + ' x ' + height)
+          await expectHeaderScrollsWithSheet(page, 'the Record payment sheet, ' + width + ' x ' + height)
+        })
+
+        test('the Record a payment sheet from the header: the header scrolls with the sheet', async ({ page }) => {
+          await page.goto('/month?month=2026-11')
+          await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
+          await page.getByRole('button', { name: 'Record a payment' }).click()
+          await expect(page.getByRole('dialog', { name: 'Record a payment' })).toBeVisible()
+          await expectFocusInView(page, 'the chooser sheet, ' + width + ' x ' + height)
+          await expectHeaderScrollsWithSheet(page, 'the chooser sheet, ' + width + ' x ' + height)
+        })
+      })
+    }
   }
 }
 
