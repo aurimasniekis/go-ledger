@@ -126,11 +126,11 @@ export function PaymentPanel(p: PaymentPanelProps) {
           Paid within the commitment&apos;s tolerance; <Amount amount={item.payment.shortfall_amount.amount} currency={item.payment.shortfall_amount.currency} /> short.
         </p>
       )}
-      <div className={sheet ? 'grid gap-3' : 'grid gap-3 sm:grid-cols-3'}>
-        {p.chooser && <label className={sheet ? 'grid gap-1 text-sm' : 'grid gap-1 text-sm sm:col-span-3'}>
+      <div className={sheet ? 'grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3' : 'grid gap-3 sm:grid-cols-3'}>
+        {p.chooser && <label className={sheet ? 'grid min-w-0 gap-1 text-sm' : 'grid min-w-0 gap-1 text-sm sm:col-span-3'}>
           Occurrence
           <select
-            className="h-9 rounded-md border border-border-control bg-surface px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="h-9 w-full min-w-0 rounded-md border border-border-control bg-surface px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             value={item.id}
             disabled={pending}
             onChange={(e) => {
@@ -151,14 +151,14 @@ export function PaymentPanel(p: PaymentPanelProps) {
             ))}
           </select>
         </label>}
-        <label className="grid gap-1 text-sm">
+        <label className="grid min-w-0 gap-1 text-sm">
           Amount paid ({item.amount.currency})
           <input
             ref={amountInput}
             data-autofocus={sheet ? '' : undefined}
             inputMode="decimal"
             autoComplete="off"
-            className="h-9 rounded-md border border-border-control bg-surface px-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="h-9 w-full min-w-0 rounded-md border border-border-control bg-surface px-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             value={amount}
             disabled={pending}
             onChange={(e) => setAmount(e.target.value)}
@@ -167,8 +167,8 @@ export function PaymentPanel(p: PaymentPanelProps) {
           />
           {fieldError('amount') && <span id={`${uid}-amount-err`}>{fieldError('amount')}</span>}
         </label>
-        <div className="grid content-start gap-1">
-          <label className="grid gap-1 text-sm">
+        <div className="grid min-w-0 content-start gap-1">
+          <label className="grid min-w-0 gap-1 text-sm">
             Paid on (YYYY-MM-DD)
             <input
               type="text"
@@ -177,7 +177,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
               placeholder="YYYY-MM-DD"
               maxLength={10}
               pattern="\d{4}-\d{2}-\d{2}"
-              className="h-9 rounded-md border border-border-control bg-surface px-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="h-9 w-full min-w-0 rounded-md border border-border-control bg-surface px-2 tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               value={paidOn}
               disabled={pending}
               onChange={(e) => {

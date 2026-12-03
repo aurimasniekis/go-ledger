@@ -11,7 +11,7 @@ import { createPlan, revisePlan, useRefreshAfterPlanChange, type PlanFields } fr
 import { PLAN_TYPE_HELP, PLAN_TYPE_LABEL, effectText, planFailure } from './deferral'
 import type { DeferralPlan, PlanType } from './types'
 
-const CONTROL = 'h-9 rounded-md border border-border-control bg-surface px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+const CONTROL = 'h-9 w-full min-w-0 rounded-md border border-border-control bg-surface px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const REASON_MAX = 500
 
 export interface PlanFormProps {
@@ -94,8 +94,8 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
           </label>
         ))}
       </fieldset>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="grid content-start gap-1 text-sm">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
+        <label className="grid min-w-0 content-start gap-1 text-sm">
           Planned date (YYYY-MM-DD)
           <input
             type="text"
@@ -119,12 +119,12 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
             </span>
           )}
         </label>
-        <label className="grid content-start gap-1 text-sm">
+        <label className="grid min-w-0 content-start gap-1 text-sm">
           Reason (optional)
           <textarea
             rows={2}
             maxLength={REASON_MAX}
-            className="rounded-md border border-border-control bg-surface px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="w-full min-w-0 rounded-md border border-border-control bg-surface px-2 py-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             value={reason}
             disabled={pending}
             onChange={(e) => setReason(e.target.value)}
