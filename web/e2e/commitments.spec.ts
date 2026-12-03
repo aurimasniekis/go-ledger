@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures'
+import { expectAmountsInside, expectChipOutlines, expectNoAmountOverlap, expectRowsInside, expectNoSideways } from './reflow'
 import { COMMITMENTS_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, deferralDates } from './journey-data.mjs'
 
 // The commitment forms (CM-UI): the real ledger binary with its embedded UI and a throwaway database (journey-server.mjs,
@@ -238,4 +239,42 @@ test('the phone feed keeps each name visible and its text clear of the amount an
       expect.soft(sideways, label + ': sideways scroll').toBeLessThanOrEqual(0)
     }
   }
+})
+
+// A partly paid loan of 2 318.45 EUR (1 200.00 paid) on the table at 1440 px, 200 % text. It runs on every day: the occurrence is
+// the current month's (due on the 1st or later, never skipped), and only its figures, pill and name are checked.
+test('the table keeps a partly paid 2 318.45 EUR loan inside its row at 1440 px, 200 % text', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('/month')
+  await page.getByLabel('Username').fill(JOURNEY_USER)
+  await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/\/month/)
+  const session = (await (await page.request.get('/api/v1/auth/session')).json()) as { csrf_token: string }
+  const headers = { 'X-CSRF-Token': session.csrf_token }
+  const today = ((await (await page.request.get('/api/v1/me')).json()) as { reporting: { today: string } }).reporting.today
+  const month = today.slice(0, 7)
+  const res = await page.request.post('/api/v1/commitments', {
+    headers,
+    data: { name: 'Car loan', kind: 'service', amount: { amount: '2318.45', currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 1 }, start_date: month + '-01', end_date: null },
+  })
+  expect(res.status(), await res.text()).toBe(201)
+  const id = ((await res.json()) as { id: string }).id
+  const occ = (await (await page.request.get('/api/v1/occurrences?month=' + month + '&limit=200')).json()) as { items: { id: string; commitment_id: string }[] }
+  const loan = occ.items.find((o) => o.commitment_id === id)!
+  const paid = await page.request.post('/api/v1/occurrences/' + loan.id + '/manual-payments', { headers, data: { amount: { amount: '1200.00', currency: 'EUR' }, paid_on: today } })
+  expect(paid.status()).toBe(201)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/commitments')
+  const table = page.getByTestId('commitments-table')
+  await expect(table.getByRole('row').filter({ hasText: 'Car loan' })).toBeVisible()
+  await page.addStyleTag({ content: 'html { font-size: 200% !important }' })
+  await page.waitForTimeout(200)
+  const label = 'Commitments at 1440 px, 200% text'
+  await expectNoSideways(page, label)
+  await expectRowsInside(page, label)
+  await expectAmountsInside(page, label)
+  await expectNoAmountOverlap(page, label)
+  await expectChipOutlines(page, label)
+  await expect(table.getByRole('row').filter({ hasText: 'Car loan' })).toContainText('Partly paid')
 })
