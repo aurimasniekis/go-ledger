@@ -9,6 +9,10 @@ import { ReturningContent } from '@/components/ui/dialog'
  * Radix traps focus inside it, closes it on Escape and on the close button, and labels it from its title. Focus goes
  * back to what opened it (ReturningContent), or to `focusInstead` when the opener is gone (a menu item, say). On
  * opening, focus goes to the element marked `data-autofocus` inside it, otherwise to the first focusable one.
+ *
+ * Below lg the sheet is the whole screen and scrolls as one: its header scrolls away with the fields, so a title and
+ * description that wrap at 200% text do not hold the fields and their labels out of the screen. From lg the header
+ * stays in place and only the body scrolls.
  */
 export const Sheet = DialogPrimitive.Root
 
@@ -34,13 +38,13 @@ export function SheetContent({
           }
         }}
         className={cn(
-          'fixed inset-0 z-50 flex flex-col bg-surface-raised text-foreground shadow-card focus:outline-none',
+          'fixed inset-0 z-50 flex flex-col bg-surface-raised text-foreground shadow-card focus:outline-none max-lg:overflow-y-auto',
           'lg:inset-y-0 lg:right-0 lg:left-auto lg:w-[440px] lg:border-l lg:border-border',
           className,
         )}
         {...props}
       >
-        <div className="flex items-start gap-3 border-b border-border px-4 py-3 sm:px-5">
+        <div className="flex shrink-0 items-start gap-3 border-b border-border px-4 py-3 sm:px-5">
           <div className="min-w-0 flex-1">
             <DialogPrimitive.Title className="text-heading font-semibold">{title}</DialogPrimitive.Title>
             {description ? (
@@ -56,7 +60,7 @@ export function SheetContent({
             <X aria-hidden className="size-4" />
           </DialogPrimitive.Close>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 max-lg:flex-none sm:px-5">{children}</div>
       </ReturningContent>
     </DialogPrimitive.Portal>
   )

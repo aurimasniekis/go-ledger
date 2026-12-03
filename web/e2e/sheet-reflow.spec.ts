@@ -1,11 +1,10 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
+import { reflowThemes } from './reflow'
 
-// The Record payment sheet (PaymentPanel, variant sheet) at 320 and 390 CSS px with 200% text, both themes (WCAG 1.4.10).
-// The page does not scroll sideways, and every field, label and button of the sheet sits inside the sheet's own box: the
-// sheet's body scrolls only vertically, so a field wider than the sheet is cut at its edge without the page scrolling.
-// The API is stubbed in the browser (ADR-0085); one unpaid occurrence, so the row's sheet and the header's chooser both open.
+// Review captures of the Record payment sheet (PaymentPanel, variant sheet) at 1440 x 900 and at 390 and 320 CSS px with
+// 200% text, both themes, written to SHEET_SHOTS_DIR when it is set (the test is skipped otherwise). The reflow guards for
+// these sheets are in sheet-dialogs-reflow.spec.ts. The API is stubbed in the browser (ADR-0085); one unpaid occurrence.
 const now = '2026-11-18T15:00:00Z'
 const eur = (amount: string) => ({ amount, currency: 'EUR' })
 const pay = (amount: ReturnType<typeof eur>) => ({
@@ -33,55 +32,6 @@ async function stub(page: Page) {
   await page.route('**/api/v1/occurrences/summary*', (r) => r.fulfill(body(month())))
   await page.route('**/api/v1/occurrences/*/manual-payments**', (r) => r.fulfill(body({ items: [], next_cursor: null })))
   await page.route(/\/api\/v1\/(commitments|categories|labels|buckets|payment-matches|attention)(\?.*)?$/, (r) => r.fulfill(body({ items: [], next_cursor: null, matches: { suggested: 0, needs_review: 0, to_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null, as_of: '2026-11-18' })))
-}
-
-// Every field, label and button of the open sheet lies inside the sheet's box, and the sheet inside the screen.
-async function expectSheetFits(page: Page, label: string) {
-  const sheet = page.getByRole('dialog', { name: 'Record a payment' })
-  await expect(sheet).toBeVisible()
-  const outside = await sheet.evaluate((root) => {
-    const box = root.getBoundingClientRect()
-    const screen = document.documentElement.clientWidth
-    const out: string[] = []
-    if (box.left < -0.5 || box.right > screen + 0.5) out.push('the sheet itself, ' + Math.round(box.left) + '-' + Math.round(box.right) + ' px on a ' + screen + ' px screen')
-    for (const e of root.querySelectorAll('input, select, button, label, textarea')) {
-      if (e.getClientRects().length === 0) continue
-      const b = e.getBoundingClientRect()
-      if (b.left < box.left - 0.5 || b.right > box.right + 0.5) out.push((e.textContent ?? '').trim().slice(0, 30) || e.tagName.toLowerCase() + ' ' + Math.round(b.left) + '-' + Math.round(b.right) + ' px')
-    }
-    return out
-  })
-  expect(outside, label + ': parts of the sheet outside its box').toEqual([])
-}
-
-for (const theme of reflowThemes) {
-  for (const width of [320, 390]) {
-    test.describe(width + ' px, 200% text, ' + theme, () => {
-      test.beforeEach(async ({ page }) => {
-        await reflowSetUp(page, theme)
-        await page.setViewportSize({ width, height: 640 })
-        await stub(page)
-        await page.goto('/month?month=2026-11')
-        await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
-      })
-
-      test('the Record payment sheet of a row fits the screen without sideways scrolling', async ({ page }) => {
-        // Below lg a row keeps its actions in its menu: Record payment is a menu item there.
-        await page.getByRole('button', { name: /^Actions for Electricity/ }).click()
-        await page.getByRole('menuitem', { name: 'Record payment' }).click()
-        await expect(page.getByRole('dialog', { name: 'Record a payment' })).toBeVisible()
-        await expectNoSideways(page, 'the Record payment sheet, ' + width + ' px')
-        await expectSheetFits(page, 'the Record payment sheet, ' + width + ' px')
-      })
-
-      test('the Record a payment sheet from the header (with the occurrence chooser) fits the screen', async ({ page }) => {
-        await page.getByRole('button', { name: 'Record a payment' }).click()
-        await expect(page.getByRole('dialog', { name: 'Record a payment' })).toBeVisible()
-        await expectNoSideways(page, 'the chooser sheet, ' + width + ' px')
-        await expectSheetFits(page, 'the chooser sheet, ' + width + ' px')
-      })
-    })
-  }
 }
 
 // Captures for the review (SHEET_SHOTS_DIR, when set): the Record payment sheet at 1440 x 900, 390 x 844 (100 % and 200 %) and

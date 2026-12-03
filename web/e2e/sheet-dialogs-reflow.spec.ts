@@ -15,12 +15,15 @@ const pay = (amount: ReturnType<typeof eur>) => ({
   overpaid_amount: { ...amount, amount: '0.00' }, shortfall_amount: { ...amount, amount: '0.00' }, unconverted_currencies: [], evidence_count: 0, manual_evidence_count: 0,
   bank_evidence_count: 0, purged_evidence_count: 0, evidence_purged_at: null, grace_until: null, within_grace: false, leeway: null, override: null,
 })
+// A long commitment name for the chooser: it is the longest option in the occurrence select.
+const LONG_NAME = 'Telecommunications-broadband-and-mobile-bundle-for-the-household-holiday-cottage-annexe-contract'
 const month = () => ({
   month: '2026-11', as_of: '2026-11-18',
   // An upcoming row (Electricity) and a part-paid overdue one: Mark paid… needs payment evidence on the occurrence.
   items: [
     { id: 'elec', commitment_id: 'c-elec', commitment_name: 'Electricity', month: '2026-11', due_date: '2026-11-22', amount: eur('64.30'), version: 1, payment: pay(eur('64.30')), deferral: null },
     { id: 'host', commitment_id: 'c-host', commitment_name: 'Server hosting', month: '2026-11', due_date: '2026-11-12', amount: eur('20.00'), version: 1, payment: { ...pay(eur('20.00')), status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: eur('5.00'), outstanding_amount: eur('15.00'), evidence_count: 1, bank_evidence_count: 1 }, deferral: null },
+    { id: 'net', commitment_id: 'c-net', commitment_name: LONG_NAME, month: '2026-11', due_date: '2026-11-25', amount: eur('39.99'), version: 1, payment: pay(eur('39.99')), deferral: null },
   ],
   carried_in: [],
   totals: [{ currency: 'EUR', due: eur('64.30'), paid: eur('0.00'), outstanding: eur('64.30'), overdue: eur('0.00'), upcoming: eur('64.30'), upcoming_count: 1, overpaid: eur('0.00'), occurrence_count: 1, overdue_count: 0,
@@ -69,6 +72,50 @@ async function expectDialogFits(page: Page, label: string) {
   expect(outside, label + ': parts of the dialog outside its box').toEqual([])
 }
 
+// Picks the long-named occurrence in the chooser's select (the header's Record a payment sheet).
+async function chooseLongName(page: Page) {
+  const select = page.getByRole('dialog', { name: 'Record a payment' }).locator('select')
+  const value = await select.locator('option', { hasText: LONG_NAME }).getAttribute('value')
+  expect(value, 'the long-named occurrence is an option of the chooser').not.toBeNull()
+  await select.selectOption(value!)
+}
+
+// The sheet opens with focus on its amount field (data-autofocus). After that, the field and its label are inside the
+// screen and not covered by anything, and the sheet's header (the box with its title and the close button) covers at
+// most 40% of the screen: a header that takes half the height pushes the fields and their labels out of reach.
+async function expectFocusInView(page: Page, label: string) {
+  const r = await page.evaluate(() => {
+    const vh = window.innerHeight
+    const field = document.activeElement as HTMLElement | null
+    const labelEl = field?.closest('label') ?? null
+    const header = document.querySelector('[role="dialog"] button[aria-label="Close"]')?.parentElement ?? null
+    const shown = (e: Element | null) => {
+      if (!e) return false
+      const b = e.getBoundingClientRect()
+      if (b.top < 0 || b.bottom > vh) return false
+      const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+      return !!at && e.contains(at)
+    }
+    const hb = header?.getBoundingClientRect()
+    return {
+      field: field?.tagName ?? 'nothing',
+      fieldShown: shown(field),
+      labelShown: shown(labelEl),
+      headerShare: hb ? Math.max(0, Math.min(hb.bottom, vh) - Math.max(hb.top, 0)) / vh : 1,
+    }
+  })
+  expect(r.field, label + ': the focused element').toBe('INPUT')
+  expect(r.fieldShown, label + ': the focused amount field is in view and not covered').toBe(true)
+  expect(r.labelShown, label + ': the focused amount field\'s label is in view and not covered').toBe(true)
+  expect(r.headerShare, label + ': the sheet header covers at most 40% of the screen').toBeLessThanOrEqual(0.4)
+}
+
+// The page does not scroll sideways, at any text size (the 1440 px checks run at 100%).
+async function expectPageWithinWidth(page: Page, label: string) {
+  const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
+  expect(scroll, label + ': horizontal scroll').toBeLessThanOrEqual(client)
+}
+
 // On the page itself (not in a dialog): every visible control of the main content lies inside the screen.
 async function expectControlsOnScreen(page: Page, label: string) {
   const outside = await page.evaluate(() => {
@@ -101,6 +148,7 @@ for (const theme of reflowThemes) {
         await expect(page.getByRole('dialog', { name: 'Record a payment' })).toBeVisible()
         await expectNoSideways(page, 'the Record payment sheet, ' + width + ' px')
         await expectDialogFits(page, 'the Record payment sheet, ' + width + ' px')
+        await expectFocusInView(page, 'the Record payment sheet, ' + width + ' px')
       })
 
       test('the Record a payment sheet from the header (with the occurrence chooser) fits the screen', async ({ page }) => {
@@ -110,6 +158,24 @@ for (const theme of reflowThemes) {
         await expect(page.getByRole('dialog', { name: 'Record a payment' })).toBeVisible()
         await expectNoSideways(page, 'the chooser sheet, ' + width + ' px')
         await expectDialogFits(page, 'the chooser sheet, ' + width + ' px')
+      })
+
+      test('the chooser sheet with a long commitment name fits the screen', async ({ page }) => {
+        await page.goto('/month?month=2026-11')
+        await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
+        await page.getByRole('button', { name: 'Record a payment' }).click()
+        await expect(page.getByRole('dialog', { name: 'Record a payment' })).toBeVisible()
+        await chooseLongName(page)
+        await expectNoSideways(page, 'the chooser sheet with a long name, ' + width + ' px')
+        await expectDialogFits(page, 'the chooser sheet with a long name, ' + width + ' px')
+      })
+
+      test('the chooser sheet keeps its focused amount field and label in view', async ({ page }) => {
+        await page.goto('/month?month=2026-11')
+        await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
+        await page.getByRole('button', { name: 'Record a payment' }).click()
+        await expect(page.getByRole('dialog', { name: 'Record a payment' })).toBeVisible()
+        await expectFocusInView(page, 'the chooser sheet, ' + width + ' px')
       })
 
       test('the Plan and Mark paid sheets of a row fit the screen', async ({ page }) => {
@@ -146,4 +212,35 @@ for (const theme of reflowThemes) {
       })
     })
   }
+}
+
+// 1440 x 900 at 100% text: the chooser with the long commitment name stays inside the 440 px sheet and the page does not
+// scroll sideways. Both themes.
+for (const theme of reflowThemes) {
+  test.describe('1440 x 900 px, 100% text, ' + theme, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await stub(page)
+      await page.goto('/month?month=2026-11')
+      await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
+    })
+
+    test('the chooser sheet with a long commitment name fits the screen', async ({ page }) => {
+      await page.getByRole('button', { name: 'Record a payment' }).click()
+      await expect(page.getByRole('dialog', { name: 'Record a payment' })).toBeVisible()
+      await chooseLongName(page)
+      await expectPageWithinWidth(page, 'the chooser sheet with a long name, 1440 px')
+      await expectDialogFits(page, 'the chooser sheet with a long name, 1440 px')
+    })
+
+    test('the Home chooser sheet with a long commitment name fits the screen', async ({ page }) => {
+      await page.goto('/')
+      await page.getByRole('button', { name: 'Record a payment' }).first().click()
+      await expect(page.getByRole('dialog', { name: 'Record a payment' })).toBeVisible()
+      await chooseLongName(page)
+      await expectPageWithinWidth(page, 'the Home chooser sheet with a long name, 1440 px')
+      await expectDialogFits(page, 'the Home chooser sheet with a long name, 1440 px')
+    })
+  })
 }
