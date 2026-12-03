@@ -615,6 +615,9 @@ test('Home overdue rows: a partly paid overdue commitment and an overdue one sta
   await expect(commitmentsPill.locator('svg.lucide-triangle-alert')).toHaveCount(1)
   const failures: string[] = []
   const check = collector(failures)
+  // The Outlook note about the payment recorded today must be on the page before its guards run, or they pass over nothing.
+  await settled(page, '/outlook')
+  await expect(page.getByTestId('outlook-after-EUR')).toContainText('payment')
   for (const [path, name] of [['/month', 'month'], ['/outlook', 'outlook'], ['/commitments', 'commitments']] as const) await guardPage(page, path, name + ' with a partly paid loan', check)
   expect(failures).toEqual([])
   // STATUS_SHOTS_DIR, when set, receives the overdue look (C-UI-ST-1) on Home and Month at 1440x900 and 390x844 in both

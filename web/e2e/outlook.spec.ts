@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectAmountsInside, expectChipOutlines, expectMoneyOrder, expectRowsInside } from './reflow'
 
 // The outlook (FX3, FX3c; redesigned in S7, spec v2 6.6) in a real browser against the embedded UI, with the API stubbed
 // in the browser: the caveat in the header, one card per currency with its three figures at equal weight (a computed-
@@ -412,6 +413,24 @@ for (const [width, height] of [[320, 720], [390, 844], [1440, 900]] as const) {
     })
   })
 }
+
+// Fixed clock, so it runs on every day: 1440 px at 200 % text. The note about payments recorded after the balance's date is
+// on the page before its guards run, so the guards cannot pass over a page that lacks it.
+test.describe('1440x900 at 200 % text', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  test('the payment note is shown, and the cards keep their figures inside them', async ({ page }) => {
+    await stub(page)
+    await open(page)
+    await page.addStyleTag({ content: 'html { font-size: 200% }' })
+    await expect(page.getByTestId('outlook-after-EUR')).toContainText('1 payment (850.00 EUR')
+    await noSideways(page)
+    await expectAmountsInside(page, 'Outlook at 1440 px, 200% text')
+    await expectRowsInside(page, 'Outlook at 1440 px, 200% text')
+    await expectChipOutlines(page, 'Outlook at 1440 px, 200% text')
+    await expectMoneyOrder(page, 'Outlook at 1440 px, 200% text')
+    await shot(page, 'outlook-1440-200pct', true)
+  })
+})
 
 test.describe('1440x900 cards', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
