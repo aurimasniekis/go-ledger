@@ -27,7 +27,7 @@ import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from '@/feat
 import type { Money as MoneyT } from '@/features/month/types'
 import { balanceCaption, balanceLines, plural, worstFetch, type BalanceLine } from '@/features/home/home-model'
 import { bankTypeText, purposeLabel } from '@/features/bank-data/purposes'
-import { useOutlook } from './api'
+import { sliceBucket, useOutlook } from './api'
 import type { ExchangeRate, FreshnessState, Outlook, OutlookAccount, OutlookConverted, OutlookCurrency } from './types'
 
 /** The staleness threshold as people say it: "24 h", "90 min", "3 days". */
@@ -119,8 +119,14 @@ function throughMonths(asOf: string, shown: string): string[] {
 }
 
 /** The /outlook screen (spec v2 6.6, S7): bank balances compared with recorded commitments still due, one card per currency. */
-export function OutlookPage({ through, currency, bucket }: { through?: string; currency?: string; bucket?: string }) {
+export function OutlookPage({ through, currency, bucket: address }: { through?: string; currency?: string; bucket?: string }) {
   const navigate = useNavigate()
+  // A bucket id the server would refuse is not a slice: it is never sent, and the address is corrected below (the router keeps the raw value).
+  const bucket = sliceBucket(address)
+  const refusedBucket = address !== undefined && bucket === undefined
+  useEffect(() => {
+    if (refusedBucket) void navigate({ to: '/outlook', search: { ...(through ? { through } : {}), ...(currency ? { currency } : {}) }, replace: true })
+  }, [refusedBucket, navigate, through, currency])
   const q = useOutlook(through, currency, bucket)
   const me = useMe()
   const grants = me.data?.grants
