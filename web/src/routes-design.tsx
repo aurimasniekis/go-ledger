@@ -247,7 +247,7 @@ function BentoSample() {
               <div className="text-right text-small">
                 <Money amount={amount} currency="EUR" />
                 <div className="mt-0.5">
-                  <StatusPill status={status} size="xs" />
+                  <StatusPill timing={null} status={status} size="xs" />
                 </div>
               </div>
             </li>
@@ -274,7 +274,7 @@ function ToastDemo() {
   return (
     <Card className="flex flex-wrap items-center gap-3 p-4">
       <p className="min-w-0 flex-1 basis-48 text-sm">
-        Rent, <DateText value="2026-11-01" />: <StatusPill status={paid ? 'paid' : 'upcoming'} />
+        Rent, <DateText value="2026-11-01" />: <StatusPill timing={null} status={paid ? 'paid' : 'upcoming'} />
       </p>
       <Button
         disabled={paid}
@@ -373,7 +373,7 @@ export function DesignPage() {
         <Card className="space-y-3 p-5">
           <div className="flex flex-wrap gap-2">
             {(['paid', 'upcoming', 'due', 'partially_paid', 'overdue', 'deferred', 'not_recorded', 'stale', 'error', 'pending'] as Status[]).map((s) => (
-              <StatusPill key={s} status={s} />
+              <StatusPill timing={null} key={s} status={s} />
             ))}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -655,7 +655,7 @@ export function DesignPage() {
             <ul className="flex flex-wrap gap-2">
               {(Object.keys(group) as Status[]).map((s) => (
                 <li key={s}>
-                  <StatusBadge status={s} />{' '}
+                  <StatusBadge timing={null} status={s} />{' '}
                   <span className="text-xs text-muted-foreground">{STATUSES[s].tier}</span>
                 </li>
               ))}

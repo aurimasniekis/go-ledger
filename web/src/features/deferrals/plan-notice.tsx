@@ -41,7 +41,7 @@ export function PlanNotice({ change, onDone }: { change: PlanChange; onDone: () 
       ) : (
         <>
           <p>
-            <StatusBadge status="deferred" label={kind === 'created' ? 'Plan saved' : 'Plan changed'} />{' '}
+            <StatusBadge timing={null} status="deferred" label={kind === 'created' ? 'Plan saved' : 'Plan changed'} />{' '}
             {name}, originally due <DateText value={item.due_date} />, is planned for <DateText value={plan.planned_date} />. {effectText(item.month, plan.planned_date)} Nothing is marked
             paid.
           </p>

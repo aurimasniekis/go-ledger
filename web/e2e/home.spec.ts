@@ -603,13 +603,60 @@ test('Home overdue rows: a partly paid overdue commitment and an overdue one sta
   // recorded after the balance's date, in a sentence) and Commitments (the pill in the This month column).
   await page.setViewportSize({ width: 1440, height: 900 })
   await settled(page, '/month')
-  await expect(page.getByTestId('occurrence-row').filter({ hasText: 'Car loan' }).locator('[data-status="partially_paid"]')).toContainText('Partly paid, overdue')
+  // The overdue look (words, tone and triangle icon) on Month and on Commitments, as on Home (C-UI-ST-1).
+  const monthPill = page.getByTestId('occurrence-row').filter({ hasText: 'Car loan' }).locator('[data-status="partially_paid"]')
+  await expect(monthPill).toContainText('Partly paid, overdue')
+  await expect(monthPill).toHaveClass(/text-status-overdue/)
+  await expect(monthPill.locator('svg.lucide-triangle-alert')).toHaveCount(1)
   await settled(page, '/commitments')
-  await expect(page.getByTestId('commitments-table').getByRole('row').filter({ hasText: 'Car loan' })).toContainText('Partly paid, overdue')
+  const commitmentsPill = page.getByTestId('commitments-table').getByRole('row').filter({ hasText: 'Car loan' }).locator('[data-status="partially_paid"]')
+  await expect(commitmentsPill).toContainText('Partly paid, overdue')
+  await expect(commitmentsPill).toHaveClass(/text-status-overdue/)
+  await expect(commitmentsPill.locator('svg.lucide-triangle-alert')).toHaveCount(1)
   const failures: string[] = []
   const check = collector(failures)
   for (const [path, name] of [['/month', 'month'], ['/outlook', 'outlook'], ['/commitments', 'commitments']] as const) await guardPage(page, path, name + ' with a partly paid loan', check)
   expect(failures).toEqual([])
+  // STATUS_SHOTS_DIR, when set, receives the overdue look (C-UI-ST-1) on Home and Month at 1440x900 and 390x844 in both
+  // themes, then Month's Details sheet for the car loan with an unpaid override over its part payment, where the
+  // "By the payments alone" pill keeps the overdue look (C-UI-ST-1a). The override is undone afterwards.
+  const shots = process.env.STATUS_SHOTS_DIR
+  if (shots) {
+    const views = [[1440, 900], [390, 844]] as const
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme })
+      for (const [width, height] of views) {
+        await page.setViewportSize({ width, height })
+        for (const [path, name] of [['/', 'home'], ['/month', 'month']] as const) {
+          await settled(page, path)
+          await page.screenshot({ path: shots + '/status-pill-overdue-' + name + '-' + width + 'x' + height + '-100-' + theme + '.png', fullPage: true })
+        }
+      }
+    }
+    const carOccurrence = async () => {
+      const list = await (await page.request.get('/api/v1/occurrences?month=' + cur + '&limit=200')).json()
+      return list.items.find((o: { commitment_id: string }) => o.commitment_id === car.id) as { id: string; version: number }
+    }
+    const overrideHeaders = (version: number) => ({ 'X-CSRF-Token': session.csrf_token, 'If-Match': '"' + version + '"' })
+    const before = await carOccurrence()
+    const set = await page.request.put('/api/v1/occurrences/' + before.id + '/status-override', { headers: overrideHeaders(before.version), data: { status: 'unpaid', reason: 'Bank reversed the part payment' } })
+    expect(set.status(), await set.text()).toBeLessThan(300)
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme })
+      for (const [width, height] of views) {
+        await page.setViewportSize({ width, height })
+        await settled(page, '/month')
+        await page.getByRole('button', { name: /^Actions for Car loan/ }).click()
+        await page.getByRole('menuitem', { name: 'Details' }).click()
+        await expect(page.getByTestId('details-payments')).toContainText('By the payments alone: Partly paid, overdue')
+        await page.screenshot({ path: shots + '/status-pill-overdue-month-details-override-' + width + 'x' + height + '-100-' + theme + '.png' })
+        await page.keyboard.press('Escape')
+      }
+    }
+    const after = await carOccurrence()
+    const undo = await page.request.delete('/api/v1/occurrences/' + after.id + '/status-override', { headers: overrideHeaders(after.version) })
+    expect(undo.status(), await undo.text()).toBeLessThan(300)
+  }
 })
 
 test('Bento type scale: captures of every page', async ({ page }) => {

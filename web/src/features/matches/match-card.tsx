@@ -180,7 +180,7 @@ function PurgedMatchCard({ match: m }: { match: PaymentMatch }) {
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={`${uid}-h`} className="min-w-0 font-semibold break-words">{heading}</h2>
         <span className="flex min-w-0 flex-wrap items-center gap-2">
-          <StatusBadge status={m.counts_as_evidence ? 'paid' : 'stale'} label={m.state.charAt(0).toUpperCase() + m.state.slice(1)} />
+          <StatusBadge timing={null} status={m.counts_as_evidence ? 'paid' : 'stale'} label={m.state.charAt(0).toUpperCase() + m.state.slice(1)} />
           <StatusBadge status="stale" label="Bank evidence purged" />
         </span>
       </header>
@@ -349,7 +349,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
     <>
       {m.state === 'suggested' && <span className="rounded-sm border border-border px-1.5 py-0.5 text-xs font-medium">Suggestion</span>}
       {m.state === 'confirmed' && (m.counts_as_evidence
-        ? <><StatusBadge status="paid" label="Confirmed, counts as payment" /><ProvenanceMarker kind="bank" /></>
+        ? <><StatusBadge timing={null} status="paid" label="Confirmed, counts as payment" /><ProvenanceMarker kind="bank" /></>
         : <StatusBadge status="stale" label="Confirmed, not counting" />)}
       {m.state === 'rejected' && <span className="rounded-sm border border-border px-1.5 py-0.5 text-xs font-medium">{wasUnmatched(m) ? 'Unmatched' : 'Rejected'}</span>}
       {m.state === 'reversed' && <span className="rounded-sm border border-border px-1.5 py-0.5 text-xs font-medium">Reversed</span>}

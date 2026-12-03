@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
 import { StatTile } from '@/components/stat-tile'
 import { StatusPill } from '@/components/chips'
-import { StatusBadge, paymentLabel } from '@/components/status-badge'
+import { StatusBadge } from '@/components/status-badge'
 import { Money } from '@/components/money'
 import { Caveat, CAVEAT } from '@/components/caveat'
 import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/components/state-panels'
@@ -692,7 +692,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
                 <Money amount={i.amount.amount} currency={i.amount.currency} size="row" wrapCode className="text-small lg:text-base" />
               )}
             </span>
-            <StatusPill status={pay.status} label={paymentLabel(pay)} size="xs" className="max-lg:h-auto max-lg:py-0 max-lg:rounded-md max-lg:leading-[1.18] max-lg:whitespace-normal lg:h-6 lg:px-2" />
+            <StatusPill status={pay.status} timing={pay.timing} size="xs" className="max-lg:h-auto max-lg:py-0 max-lg:rounded-md max-lg:leading-[1.18] max-lg:whitespace-normal lg:h-6 lg:px-2" />
           </div>
         </div>
         <div className="hidden shrink-0 justify-end lg:flex lg:@min-[48rem]:w-36">
@@ -807,8 +807,8 @@ export function OccurrenceFacts({ item: i, carriedInto }: { item: MonthItem; car
   return (
     <div className="space-y-2 text-small">
       <p className="flex flex-wrap items-center gap-2">
-        <StatusPill status={p.status} label={paymentLabel(p)} />
-        {i.deferral && <StatusBadge status="deferred" label={'Planned for ' + i.deferral.planned_date} />}
+        <StatusPill status={p.status} timing={p.timing} />
+        {i.deferral && <StatusBadge timing={null} status="deferred" label={'Planned for ' + i.deferral.planned_date} />}
         {provenanceOf(i) && <ProvenanceChips kind={provenanceOf(i)!} />}
         {(p.purged_evidence_count ?? 0) > 0 && p.evidence_purged_at && <PurgedEvidenceNote at={p.evidence_purged_at} />}
       </p>
@@ -831,7 +831,7 @@ export function OccurrenceFacts({ item: i, carriedInto }: { item: MonthItem; car
             </p>
             {p.derived_status !== p.status && (
               <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
-                By the payments alone: <StatusPill status={p.derived_status} size="xs" />
+                By the payments alone: <StatusPill status={p.derived_status} timing={p.timing} size="xs" />
               </p>
             )}
           </div>

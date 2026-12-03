@@ -228,7 +228,7 @@ export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: Paym
       ) : (
         <>
           <p>
-            <StatusBadge status="paid" label="Saved" /> Match confirmed for {where}: <Amount amount={saved.amount.amount} currency={saved.amount.currency} /> of the bank transaction of{' '}
+            <StatusBadge timing={null} status="paid" label="Saved" /> Match confirmed for {where}: <Amount amount={saved.amount.amount} currency={saved.amount.currency} /> of the bank transaction of{' '}
             {saved.transaction ? <Amount amount={saved.transaction.amount.amount} currency={saved.transaction.amount.currency} /> : 'a purged bank transaction'} now pays this occurrence.
           </p>
           <p className="flex flex-wrap items-center gap-2">

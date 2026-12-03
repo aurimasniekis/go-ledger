@@ -638,7 +638,7 @@ describe('chips', () => {
     expect(container.firstElementChild!.className).toMatch(/border-dashed/)
   })
   it('a status pill carries the status words, not colour alone', () => {
-    render(<StatusPill status="overdue" />)
+    render(<StatusPill timing={null} status="overdue" />)
     expect(screen.getByText('Overdue')).toBeInTheDocument()
   })
   it('the caveat is the exact sentence', () => {
