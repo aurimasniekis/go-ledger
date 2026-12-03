@@ -108,5 +108,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0104: Organise on the Bento shell (categories, labels, buckets, merchants, rules)](0104-organise-bento.md)
 - [ADR-0105: Merchant usage, merchant transactions and definition used_by](0105-merchant-usage-and-definition-used-by.md)
 - [ADR-0106: Each matching rule's last run outcome](0106-matching-rule-last-run.md)
+- [ADR-0107: User sign-in security fields, ending all other sessions, and the password date](0107-user-security-fields-and-ending-other-sessions.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

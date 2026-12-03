@@ -54,23 +54,23 @@ func (f UserFilter) query() url.Values {
 }
 
 // ListUsers returns one page of users.
-func (c *Client) ListUsers(ctx context.Context, f UserFilter) (Page[User], error) {
-	var p Page[User]
+func (c *Client) ListUsers(ctx context.Context, f UserFilter) (Page[ListedUser], error) {
+	var p Page[ListedUser]
 	err := c.do(ctx, request{op: opListUsers, query: f.query()}, &p)
 	return p, err
 }
 
 // AllUsers walks every user matching f (its Cursor is ignored).
-func (c *Client) AllUsers(ctx context.Context, f UserFilter) iter.Seq2[User, error] {
-	return Walk(ctx, func(ctx context.Context, cur string) (Page[User], error) {
+func (c *Client) AllUsers(ctx context.Context, f UserFilter) iter.Seq2[ListedUser, error] {
+	return Walk(ctx, func(ctx context.Context, cur string) (Page[ListedUser], error) {
 		f.Cursor = cur
 		return c.ListUsers(ctx, f)
 	})
 }
 
-// GetUser returns one user.
-func (c *Client) GetUser(ctx context.Context, id string) (*User, error) {
-	var u User
+// GetUser returns one user with its sign-in security.
+func (c *Client) GetUser(ctx context.Context, id string) (*ListedUser, error) {
+	var u ListedUser
 	if err := c.do(ctx, request{op: opGetUser, pathID: id}, &u); err != nil {
 		return nil, err
 	}

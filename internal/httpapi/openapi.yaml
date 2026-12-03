@@ -78,6 +78,10 @@ info:
       with a token, creating or promoting an administrator, re-enabling a
       disabled administrator and setting any password need the root token of
       the root account; other tokens get 403 `root_token_required`.
+    - **Roles that write.** Operations marked
+      `x-ledger-writing-roles-only: true` (ending all your other sessions)
+      refuse a role without any write grant, the read-only role, with 403
+      `forbidden`, before anything is changed or audited.
     - **API tokens** (ADR-0029). Send `Authorization: Bearer ldgr_…`
       (`ldgr_` and 43 base62 characters). A request with an Authorization
       header is judged by it alone: a wrong, expired or revoked token is 401
@@ -308,7 +312,7 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/User"
+                      $ref: "#/components/schemas/ListedUser"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -375,6 +379,7 @@ paths:
       operationId: getUser
       x-ledger-access: users:read
       summary: Get a user
+      description: The user with its sign-in security (two_factor_enabled, sso_linked, last_sign_in_at, password_changed_at), derived from recorded data. Writes answer the plain User.
       tags: [users]
       responses:
         "200":
@@ -385,7 +390,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/User"
+                $ref: "#/components/schemas/ListedUser"
         default:
           $ref: "#/components/responses/Error"
     patch:
@@ -1025,6 +1030,31 @@ paths:
       responses:
         "204":
           description: Ended.
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/sessions/end-others:
+    post:
+      operationId: endMyOtherSessions
+      x-ledger-access: session
+      x-ledger-writing-roles-only: true
+      security:
+        - sessionCookie: []
+      summary: End all your other sessions
+      description: |
+        Ends every session of the signed-in user except the current one;
+        each ended session's next request is 401. Other users' sessions are
+        never touched. Answers how many sessions it ended (0 when there were
+        none). Audited as one auth.other_sessions_ended entry on the user
+        with sessions_ended, also when it is 0. The read-only role is
+        refused with 403 (x-ledger-writing-roles-only).
+      tags: [auth]
+      responses:
+        "200":
+          description: The other sessions are ended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionsEnded"
         default:
           $ref: "#/components/responses/Error"
   /auth/reauthenticate:
@@ -10297,6 +10327,27 @@ components:
         updated_at:
           type: string
           format: date-time
+    ListedUser:
+      description: A user as GET /users and GET /users/{id} show it, with its sign-in security. Every member is derived from recorded data and never guessed.
+      allOf:
+        - $ref: "#/components/schemas/User"
+        - type: object
+          required: [two_factor_enabled, sso_linked, last_sign_in_at, password_changed_at]
+          properties:
+            two_factor_enabled:
+              type: boolean
+              description: The user has an active TOTP authenticator (an enrolment still waiting for confirmation does not count).
+            sso_linked:
+              type: boolean
+              description: The user's account is linked to an identity at the OpenID Connect provider. True even while single sign-on is turned off.
+            last_sign_in_at:
+              type: [string, "null"]
+              format: date-time
+              description: UTC time of the user's latest successful sign-in by any method (the auth.signin_succeeded audit entry, written with the session it starts); null when none is recorded.
+            password_changed_at:
+              type: [string, "null"]
+              format: date-time
+              description: UTC time the user's current password was set, by the user, an administrator or the host; null when the user has no password.
     AuditActorKind:
       type: string
       enum: [user, token, system, anonymous]
@@ -11020,8 +11071,12 @@ components:
           format: date-time
     Principal:
       type: object
-      required: [kind, user_id, token_id, role, grants, username, display_name, reporting]
+      required: [kind, user_id, token_id, role, grants, username, display_name, password_changed_at, reporting]
       properties:
+        password_changed_at:
+          description: UTC time the user's current password was set (for an API token, its owner's); null when the user has no password.
+          type: [string, "null"]
+          format: date-time
         kind:
           type: string
           enum: [user, token]
@@ -11104,6 +11159,14 @@ components:
           type: string
           format: password
           description: At least the configured minimum length in bytes (auth.password.min_length), at most 1024 bytes; no composition rules.
+    SessionsEnded:
+      type: object
+      required: [sessions_ended]
+      properties:
+        sessions_ended:
+          type: integer
+          minimum: 0
+          description: How many sessions were ended.
     PasswordSet:
       type: object
       required: [sessions_ended]

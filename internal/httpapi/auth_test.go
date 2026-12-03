@@ -140,6 +140,11 @@ func TestCSRFAndRecentAuthentication(t *testing.T) {
 		{"confined session reaches enrolment routes", fixed(confined, nil), recentYes, SessionOnly().WithRecentAuth().DuringEnrollment(), "POST", nil, 200, ""},
 		{"enrolment routes still need CSRF", fixed(confined, nil), recentYes, SessionOnly().DuringEnrollment(), "POST", map[string]string{"X-Test-CSRF": "bad"}, 403, CodeCSRF},
 		{"unconfined session on an enrolment route", fixed(admin, nil), nil, SessionOnly().DuringEnrollment(), "GET", nil, 200, ""},
+		// ForWritingRoles (task B-S10): the read-only role is refused, an
+		// administrator's session passes, tokens stay refused.
+		{"writing-roles route refuses the read-only role", fixed(authz.Principal{Kind: authz.PrincipalUser, UserID: "R", Role: authz.RoleReadOnly, SessionID: "S"}, nil), nil, SessionOnly().ForWritingRoles(), "POST", nil, 403, CodeForbidden},
+		{"writing-roles route admits an administrator's session", fixed(admin, nil), nil, SessionOnly().ForWritingRoles(), "POST", nil, 200, ""},
+		{"writing-roles route still refuses tokens", noCSRF(token), nil, SessionOnly().ForWritingRoles(), "POST", nil, 403, CodeForbidden},
 	}
 	for _, c := range cases {
 		opts := []Option{WithAuthenticators(c.authn), WithAuditRecorder(nopRecorder{}, nil)}
@@ -175,6 +180,12 @@ func TestCSRFAndRecentAuthentication(t *testing.T) {
 	}
 	if !SessionOnly().DuringEnrollment().AllowedDuringEnrollment() || SessionOnly().AllowedDuringEnrollment() {
 		t.Error("DuringEnrollment flag")
+	}
+	for name, a := range map[string]Access{"grant": Requires(write).ForWritingRoles(), "authenticated": Authenticated().ForWritingRoles(), "public": Public().ForWritingRoles()} {
+		mustPanic(t, "ForWritingRoles on a "+name+" route", func() { apiServer(t).HandleAPI("GET /api/v1/x", a, http.NotFoundHandler()) })
+	}
+	if !SessionOnly().ForWritingRoles().WritingRolesOnly() || SessionOnly().WritingRolesOnly() {
+		t.Error("ForWritingRoles flag")
 	}
 }
 
@@ -309,6 +320,10 @@ func (m meUsers) Get(_ context.Context, id string) (users.User, error) {
 		return users.User{}, resource.ErrNotFound
 	}
 	return m.u, nil
+}
+
+func (m meUsers) Security(_ context.Context, _ []string) (map[string]users.Security, error) {
+	return map[string]users.Security{}, nil
 }
 
 func TestMeAndGrants(t *testing.T) {

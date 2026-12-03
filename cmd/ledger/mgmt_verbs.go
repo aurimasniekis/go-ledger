@@ -111,10 +111,10 @@ func usersList(m *mgmt, _ context.Context, args []string) int {
 	fs.StringVar(&disabled, "disabled", "", "")
 	fs.StringVar(&prefix, "username-prefix", "", "")
 	l := addListFlags(fs)
-	return runList(m, fs, args, l, func(ctx context.Context, cl *ledgerclient.Client, o ledgerclient.ListOptions) (ledgerclient.Page[ledgerclient.User], error) {
+	return runList(m, fs, args, l, func(ctx context.Context, cl *ledgerclient.Client, o ledgerclient.ListOptions) (ledgerclient.Page[ledgerclient.ListedUser], error) {
 		return cl.ListUsers(ctx, ledgerclient.UserFilter{ListOptions: o, Roles: roles, Disabled: disabled, UsernamePrefix: prefix})
-	}, []string{"ID", "USERNAME", "ROLE", "DISABLED", "VERSION"}, func(u ledgerclient.User) []any {
-		return []any{u.ID, u.Username, u.Role, u.Disabled, u.Version}
+	}, []string{"ID", "USERNAME", "ROLE", "DISABLED", "TWO-FACTOR", "SSO", "LAST SIGN-IN", "VERSION"}, func(u ledgerclient.ListedUser) []any {
+		return []any{u.ID, u.Username, u.Role, u.Disabled, u.TwoFactorEnabled, u.SSOLinked, deref(u.LastSignInAt), u.Version}
 	})
 }
 
@@ -129,7 +129,7 @@ func usersGet(m *mgmt, _ context.Context, args []string) int {
 		if err != nil {
 			return err
 		}
-		return m.emit(u, func(w io.Writer) { userText(w, u) })
+		return m.emit(u, func(w io.Writer) { listedUserText(w, u) })
 	})
 }
 

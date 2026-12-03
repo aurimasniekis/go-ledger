@@ -218,6 +218,20 @@ func equalPtr(a, b *string) bool {
 	return *a == *b
 }
 
+// Security is what a user's account shows about its sign-in security (task
+// B-S10). Every field is derived from data that is already recorded, never
+// guessed: TwoFactorEnabled from an active TOTP authenticator, SSOLinked from
+// an OIDC link, LastSignInAt from the latest successful sign-in in the audit
+// log (auth.signin_succeeded, any method) and PasswordChangedAt from when the
+// current password was set. The times are nil when there is no such record
+// (no successful sign-in, no password).
+type Security struct {
+	TwoFactorEnabled  bool
+	SSOLinked         bool
+	LastSignInAt      *time.Time
+	PasswordChangedAt *time.Time
+}
+
 // ListFilter selects users. Limit is the page size; implementations return
 // up to Limit+1 users after After in ID order.
 type ListFilter struct {
@@ -249,4 +263,7 @@ type Store interface {
 	// created on the database, whatever its current state; resource.ErrNotFound
 	// when there is none.
 	RootAccountID(ctx context.Context) (string, error)
+	// Security returns the sign-in security of each of the users ids, keyed by
+	// ID, in one read. An unknown ID has no entry.
+	Security(ctx context.Context, ids []string) (map[string]Security, error)
 }

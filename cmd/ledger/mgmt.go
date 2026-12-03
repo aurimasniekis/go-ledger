@@ -177,7 +177,8 @@ func runMgmt(args []string, stdout, stderr io.Writer, env mgmtEnv) int {
 					return err
 				}
 				return m.emit(p, func(w io.Writer) {
-					kv(w, "kind", p.Kind, "user", p.UserID, "token", deref(p.TokenID), "role", p.Role, "grants", strings.Join(p.Grants, ", "))
+					kv(w, "kind", p.Kind, "user", p.UserID, "token", deref(p.TokenID), "role", p.Role, "grants", strings.Join(p.Grants, ", "),
+						"password changed", deref(p.PasswordChangedAt))
 				})
 			}
 			g, err := c.Grants(ctx)

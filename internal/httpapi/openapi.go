@@ -307,6 +307,7 @@ func CheckContract(doc []byte, routes []Route) []string {
 	access := map[string]string{}
 	recent := map[string]bool{}
 	enrollment := map[string]bool{}
+	writer := map[string]bool{}
 	rootToken := map[string]any{}
 	sensitive := map[string]map[string][]string{}
 	opIDs := map[string]string{}
@@ -323,6 +324,7 @@ func CheckContract(doc []byte, routes []Route) []string {
 			access[key], _ = op["x-ledger-access"].(string)
 			recent[key], _ = op["x-ledger-recent-auth"].(bool)
 			enrollment[key], _ = op["x-ledger-during-enrollment"].(bool)
+			writer[key], _ = op["x-ledger-writing-roles-only"].(bool)
 			rootToken[key] = op["x-ledger-root-token"]
 			if m, err := sensitiveMembersDoc(op["x-ledger-sensitive-members"]); err != nil {
 				problems = append(problems, key+": "+err.Error())
@@ -380,6 +382,8 @@ func CheckContract(doc []byte, routes []Route) []string {
 			problems = append(problems, fmt.Sprintf("%s: x-ledger-recent-auth is %v, the route's is %v", r, recent[r.String()], r.Access.RecentAuth()))
 		} else if enrollment[r.String()] != r.Access.AllowedDuringEnrollment() {
 			problems = append(problems, fmt.Sprintf("%s: x-ledger-during-enrollment is %v, the route's is %v", r, enrollment[r.String()], r.Access.AllowedDuringEnrollment()))
+		} else if writer[r.String()] != r.Access.WritingRolesOnly() {
+			problems = append(problems, fmt.Sprintf("%s: x-ledger-writing-roles-only is %v, the route's is %v", r, writer[r.String()], r.Access.WritingRolesOnly()))
 		} else if got, want := rootToken[r.String()], r.Access.RootToken(); got != want {
 			problems = append(problems, fmt.Sprintf("%s: x-ledger-root-token is %v, the route's is %v", r, got, want))
 		} else if got, want := sensitive[r.String()], r.Access.SensitiveMembers(); !sameMembers(got, want) {
