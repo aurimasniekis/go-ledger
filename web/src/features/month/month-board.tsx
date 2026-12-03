@@ -655,7 +655,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
         {/* One icon per row: the overdue tint says overdue; the triangle is the status pill's. */}
         <IconBox icon={kindIcon(i.commitment_kind)} size="md" className={cn('max-lg:hidden', group === 'overdue' ? 'bg-status-overdue-bg text-status-overdue' : 'bg-muted text-muted-foreground')} />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 @max-[12rem]:order-last @max-[12rem]:basis-full lg:gap-x-4 lg:@min-[48rem]:flex-nowrap">
-          <div className="min-w-0 flex-1 basis-24 lg:@max-[48rem]:basis-40">
+          <div className="min-w-0 flex-1 basis-24">
             <Link
               to="/commitments/$id"
               params={{ id: i.commitment_id }}
@@ -696,8 +696,8 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
           </div>
         </div>
         {/* Record payment sits on the name's first line, not centred on a tall row (1440 px at 200 % text). The 2 rem button over
-            the 1.5 rem line is nudged up 4 px, which centres it on that line at both text sizes. */}
-        <div className="hidden shrink-0 justify-end lg:flex lg:@min-[48rem]:w-36 lg:self-start lg:-mt-[4px]">
+            the 1.5 rem line is nudged up 0.25 rem ((1.5 rem - 2 rem) / 2), which centres it on the first line of a tall row at 200 % text. */}
+        <div className="hidden shrink-0 justify-end lg:flex lg:@min-[48rem]:w-36 lg:self-start lg:-mt-1">
           {canRecord && (
             <Button
               variant={group === 'overdue' ? 'outline' : 'ghost'}
