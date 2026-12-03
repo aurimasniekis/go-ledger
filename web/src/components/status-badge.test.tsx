@@ -1,13 +1,45 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { COMMITMENT_STATUSES, DATA_STATES, STATUSES, StatusBadge, paymentLabel, type Status } from '@/components/status-badge'
+import { COMMITMENT_STATUSES, DATA_STATES, STATUSES, StatusBadge, paymentView, type Status } from '@/components/status-badge'
+import { StatusPill } from '@/components/chips'
 
-describe('paymentLabel', () => {
-  it('cues an overdue remainder on a partly paid pill and keeps the default label otherwise', () => {
-    expect(paymentLabel({ status: 'partially_paid', timing: 'overdue' })).toBe('Partly paid, overdue')
-    expect(paymentLabel({ status: 'partially_paid', timing: 'due' })).toBeUndefined()
-    expect(paymentLabel({ status: 'partially_paid', timing: 'upcoming' })).toBeUndefined()
-    expect(paymentLabel({ status: 'overdue', timing: 'overdue' })).toBeUndefined()
+describe('paymentView', () => {
+  it('gives a partly paid occurrence whose remainder is overdue the overdue status and the cue label', () => {
+    expect(paymentView('partially_paid', 'overdue')).toEqual({ status: 'overdue', label: 'Partly paid, overdue' })
+  })
+  it('keeps the partly paid status and the default label otherwise', () => {
+    for (const timing of ['due', 'upcoming', null, undefined]) {
+      expect(paymentView('partially_paid', timing)).toEqual({ status: 'partially_paid' })
+    }
+    expect(paymentView('overdue', 'overdue')).toEqual({ status: 'overdue' })
+    expect(paymentView('paid', 'overdue')).toEqual({ status: 'paid' })
+  })
+})
+
+// The shared pill draws the overdue rule itself, so every view that passes timing agrees (C-UI-ST-1).
+describe('StatusPill and StatusBadge with a partly paid overdue remainder', () => {
+  it('draw the overdue tone, the triangle icon and the cue label on the pill', () => {
+    const { container } = render(<StatusPill status="partially_paid" timing="overdue" />)
+    const pill = container.querySelector('[data-chip]') as HTMLElement
+    expect(pill.textContent).toBe('Partly paid, overdue')
+    expect(pill.className).toContain('text-status-overdue')
+    expect(pill.className).not.toContain('text-status-upcoming')
+    // Same icon as an overdue pill, and not the partly paid dashed circle.
+    const overdue = render(<StatusPill status="overdue" />).container.querySelector('svg')
+    const partly = render(<StatusPill status="partially_paid" />).container.querySelector('svg')
+    expect(pill.querySelector('svg')?.innerHTML).toBe(overdue?.innerHTML)
+    expect(pill.querySelector('svg')?.innerHTML).not.toBe(partly?.innerHTML)
+  })
+  it('keep the partly paid look when the remainder is not overdue', () => {
+    const { container } = render(<StatusPill status="partially_paid" timing="due" />)
+    const pill = container.querySelector('[data-chip]') as HTMLElement
+    expect(pill.textContent).toBe('Partly paid')
+    expect(pill.className).toContain('text-status-upcoming')
+  })
+  it('draw the same overdue look on the bordered badge', () => {
+    const { container } = render(<StatusBadge status="partially_paid" timing="overdue" />)
+    expect(screen.getByText('Partly paid, overdue')).toBeInTheDocument()
+    expect(container.querySelector('[data-tier="strong"]')?.className).toContain('bg-status-overdue')
   })
 })
 

@@ -7,7 +7,6 @@ import { cn } from '@/lib/utils'
 import { Section, cardLinkClass } from '@/components/card'
 import { Money } from '@/components/money'
 import { StatusPill } from '@/components/chips'
-import { paymentLabel } from '@/components/status-badge'
 import { ProgressSplit } from '@/components/progress-split'
 import { EmptyState, FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
@@ -330,7 +329,6 @@ function Row({
   const Icon: IconType = tone === 'overdue' ? TriangleAlert : CalendarClock
   const carried = item.month < month
   const partial = item.payment.status === 'partially_paid'
-  const isOverdueRemainder = partial && item.payment.timing === 'overdue'
   const paid = item.payment.paid_amount
   const sub = [
     carried ? (
@@ -389,8 +387,8 @@ function Row({
             (a 320 px phone at 200 % text) the icon goes and the words wrap, so the chip never runs past the row; wider
             lists keep the icon. The overdue list's chip sits on the surface, apart from the row's tint. */}
         <StatusPill
-          status={isOverdueRemainder ? 'overdue' : item.payment.status}
-          label={paymentLabel(item.payment)}
+          status={item.payment.status}
+          timing={item.payment.timing}
           size="xs"
           className={cn(
             'h-auto min-h-5 max-w-full py-0.5 whitespace-normal text-left [&>svg]:hidden @[8rem]:[&>svg]:block',

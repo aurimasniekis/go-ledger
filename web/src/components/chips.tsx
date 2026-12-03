@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import { CircleCheck, Hand, History, Link2Off, OctagonX, PenLine, Sparkles, CircleHelp, Unplug } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { STATUSES, type Status } from '@/components/status-badge'
+import { STATUSES, paymentView, type Status } from '@/components/status-badge'
 import { RelativeTime } from '@/components/relative-time'
 import { DateText } from '@/components/formatted'
 import { SEP, formatAmount } from '@/lib/format'
@@ -37,12 +37,25 @@ const TINT: Record<string, string> = {
  * A commitment status or data state as B's tinted pill: the same icon and words as StatusBadge, on the status tint.
  * Use it in cards and feeds; StatusBadge (bordered tiers) stays for dense tables. Never colour alone.
  */
-export function StatusPill({ status, label, size = 'sm', className }: { status: Status; label?: string; size?: 'xs' | 'sm'; className?: string }) {
-  const { label: fallback, Icon, color } = STATUSES[status] as { label: string; Icon: IconType; color: string }
+export function StatusPill({
+  status,
+  timing,
+  label,
+  size = 'sm',
+  className,
+}: {
+  status: Status
+  timing?: string | null
+  label?: string
+  size?: 'xs' | 'sm'
+  className?: string
+}) {
+  const view = paymentView(status, timing)
+  const { label: fallback, Icon, color } = STATUSES[view.status] as { label: string; Icon: IconType; color: string }
   return (
     <span data-chip data-status={status} className={cn(PILL, size === 'xs' && 'h-5 px-1.5', TINT[color], className)}>
       <Icon aria-hidden className="size-3.5 shrink-0" />
-      {label ?? fallback}
+      {label ?? view.label ?? fallback}
     </span>
   )
 }

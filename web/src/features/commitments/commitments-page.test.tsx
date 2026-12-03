@@ -133,7 +133,7 @@ it('shows an ended commitment that still owes this month with that pill, and "En
     expect(row(t, 'Old gym')).toHaveTextContent('Ended 2026-10-31')
   })
 
-  it('says "Partly paid, overdue" on a partly paid pill whose remainder is overdue, and "Partly paid" otherwise (paymentLabel)', async () => {
+  it('says "Partly paid, overdue" on a partly paid pill whose remainder is overdue, and "Partly paid" otherwise (paymentView)', async () => {
     installApi(
       routes({
         'GET /api/v1/occurrences/summary': ok(
