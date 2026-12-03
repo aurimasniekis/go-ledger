@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { reflowSetUp } from './reflow'
 
 // Accounts and Transactions (spec v2 6.3, slice S5) against the real embedded UI with the API stubbed in the browser,
 // using the invented data of the v2 renders (transactions-*): two banks, a day-to-day account in GBP, savings, a card, a
@@ -755,3 +756,46 @@ for (const s of sizes) {
     })
   })
 }
+
+// A refused id (resource.ValidID: a first character above 7) is taken out of the address before anything is sent or shown:
+// no account is sent or listed as "not loaded", no category is sent, no chip and no Try again.
+const REFUSED_ACCOUNT_ID = '9' + EVERYDAY!.slice(1)
+const REFUSED_CATEGORY_ID = 'Z' + EVERYDAY!.slice(1)
+test('an account and a category the server refuses are taken out of the address and never sent or shown', async ({ page }) => {
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/api/v1/transactions')) sent.push(r.url())
+  })
+  await stub(page)
+  await page.goto('/transactions?account=' + REFUSED_ACCOUNT_ID + '&category=' + REFUSED_CATEGORY_ID + '&direction=out')
+  await expect(page).toHaveURL(/\/transactions\?direction=out$/)
+  await expect(row(page, 't01')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+  await expect(page.getByText(REFUSED_ACCOUNT_ID)).toHaveCount(0)
+  await expect(page.locator('option', { hasText: '(not loaded)' })).toHaveCount(0)
+  expect(sent.length, 'the list asked the server').toBeGreaterThan(0)
+  for (const u of sent) expect(u, u).not.toMatch(/account_id=|category_id=/)
+})
+
+// Screenshots for review (REFUSED_SHOTS_DIR, set by hand): the screen with refused ids in the address, both themes.
+test('captures: Transactions with refused ids in the address, 1440 and 390 px and 320 px at 200% text, in both themes', async ({ page }) => {
+  test.skip(!process.env.REFUSED_SHOTS_DIR, 'set REFUSED_SHOTS_DIR to capture the screens')
+  const dir = process.env.REFUSED_SHOTS_DIR!
+  const url = '/transactions?account=' + REFUSED_ACCOUNT_ID + '&category=' + REFUSED_CATEGORY_ID + '&direction=out'
+  for (const theme of ['light', 'dark'] as const) {
+    for (const c of [{ name: '1440-900', w: 1440, h: 900 }, { name: '390-844', w: 390, h: 844 }, { name: '320-200pct', w: 320, h: 640 }]) {
+      const p = await page.context().newPage()
+      await stub(p)
+      if (c.name.startsWith('320')) await reflowSetUp(p, theme)
+      else {
+        await p.setViewportSize({ width: c.w, height: c.h })
+        await p.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+      }
+      await p.goto(url)
+      await expect(p.getByText('Corner Grocer').first()).toBeVisible()
+      await p.waitForTimeout(300)
+      await p.screenshot({ path: dir + '/transactions-refused-ids-' + c.name + '-' + theme + '.png' })
+      await p.close()
+    }
+  }
+})
