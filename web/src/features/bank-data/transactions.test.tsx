@@ -43,15 +43,17 @@ afterEach(() => {
   setCsrfToken(null)
 })
 
+// A category id the server accepts (a ULID, first character 0-7): the filter count only counts accepted ids.
+const CAT1 = '01JD3Y4C8V9M2Q7W5R6T0XZC01'
 const table = () => screen.findByRole('table', { name: /Bank transactions/ }, T)
 const bodyRows = (t: HTMLElement) => within(t).getAllByRole('row').slice(1)
 
 describe('model', () => {
   it('counts only the refinements the list applies: the search and the category need their grants', () => {
-    const s = { account: ACC1, q: 'rent', category: 'c1', direction: 'out' as const }
+    const s = { account: ACC1, q: 'rent', category: CAT1, direction: 'out' as const }
     expect(refinements(s, { search: true, category: true })).toBe(4)
     expect(refinements(s, { search: false, category: true })).toBe(3)
-    expect(refinements({ q: 'rent', category: 'c1' }, { search: false, category: false })).toBe(0)
+    expect(refinements({ q: 'rent', category: CAT1 }, { search: false, category: false })).toBe(0)
   })
 
   it('counts the merchant filter only with merchants:read, and no other grant changes it', () => {
@@ -571,6 +573,17 @@ describe('merchant filter', () => {
   })
 
 
+  it('drops a merchant_id whose first character is above 7 (the server refuses it): no chip, no request, no Try again', async () => {
+    const bad = '8' + M.id.slice(1)
+    start('/transactions?merchant_id=' + bad, { 'GET /api/v1/transactions': txRoute(three()) })
+    await table()
+    expect(screen.queryByTestId('merchant-filter')).toBeNull()
+    expect(list().at(-1)!.query.get('merchant_id')).toBeNull()
+    expect(calls.some((c) => c.path.includes(bad))).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull(), T)
+  })
+
   it('drops a malformed merchant_id: no chip, not sent, and not left in the address', async () => {
     start('/transactions?merchant_id=not-a-merchant', { 'GET /api/v1/transactions': txRoute(three()) })
     await table()
@@ -584,6 +597,8 @@ describe('merchant filter', () => {
     const chip = await screen.findByTestId('merchant-filter', {}, T)
     await waitFor(() => expect(chip).toHaveTextContent('Merchant:not found'), T)
     expect(within(chip).queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'Merchant not found' }, T)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'No transactions fit these filters' })).toBeNull()
     await userEvent.click(await screen.findByRole('button', { name: 'Show all transactions' }, T))
     await waitFor(() => expect(screen.queryByTestId('merchant-filter')).toBeNull(), T)
     await waitFor(() => expect(list().at(-1)!.query.get('merchant_id')).toBeNull(), T)
