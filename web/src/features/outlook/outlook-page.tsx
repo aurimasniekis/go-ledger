@@ -504,7 +504,7 @@ function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; li
                     <p role="note" data-testid={'outlook-after-' + l.currency} className="mt-1 flex items-start gap-1.5 rounded-md bg-status-stale-bg px-2 py-1.5 text-xs font-normal text-foreground">
                       <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-status-stale" />
                       <span>
-                        <strong className="font-semibold">This difference may be too high.</strong> {after.count} {after.count === 1 ? 'payment' : 'payments'} (<Money amount={after.amount.amount} currency={after.amount.currency} size="inline" />) recorded as paid after this balance's date {after.count === 1 ? 'is' : 'are'} already off "still due" but may not be in the bank balance yet. The balance is shown as the bank reported it.
+                        <strong className="font-semibold">This difference may be too high.</strong> {after.count} {after.count === 1 ? 'payment' : 'payments'} (<Money amount={after.amount.amount} currency={after.amount.currency} size="inline" wrapCode />) recorded as paid after this balance's date {after.count === 1 ? 'is' : 'are'} already off "still due" but may not be in the bank balance yet. The balance is shown as the bank reported it.
                       </span>
                     </p>
                   </dd>

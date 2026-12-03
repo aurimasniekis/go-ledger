@@ -475,7 +475,10 @@ describe('MonthBoard review round 2 (PR 293)', () => {
   it('keeps the ⋯ button in its own column beside the wrapping middle, never inside it', () => {
     board({ data: summary([water]) })
     const trigger = within(row('Water bill')).getByRole('button', { name: /^Actions for Water bill/ })
-    expect(trigger.parentElement!.className).not.toContain('flex-wrap')
+    // Only a row narrower than 12rem (a phone at 200 % text) wraps here: the middle then takes its own line under the
+    // date and the ⋯, since the three columns cannot share 190 px.
+    expect(trigger.parentElement!.className.split(' ')).not.toContain('flex-wrap')
+    expect(trigger.parentElement!.className.split(' ')).toContain('@max-[12rem]:flex-wrap')
     expect(trigger.parentElement!.contains(within(row('Water bill')).getByTestId('row-amount'))).toBe(true)
     expect(within(row('Water bill')).getByTestId('row-amount').closest('.flex-wrap')).not.toBe(trigger.parentElement)
   })

@@ -493,62 +493,73 @@ async function settled(page: Page, path: string) {
 
 const text200 = (page: Page) => page.addStyleTag({ content: 'html { font-size: 200% }' })
 
-test('Bento type scale: text on every page doubles at 200%, and nothing scrolls sideways at 320 and 390 px', async ({ page }) => {
-  test.setTimeout(360_000)
-  await page.setViewportSize({ width: 390, height: 844 })
-  await signIn(page)
-  // Every page is checked before the test fails, so one run names every page that breaks.
-  const failures: string[] = []
-  const check = async (what: () => Promise<unknown>) => {
+/** Collects a guard's failure instead of stopping, so one run names every page that breaks. */
+type Check = (what: () => Promise<unknown>) => Promise<void>
+function collector(failures: string[]): Check {
+  return async (what) => {
     try {
       await what()
     } catch (e) {
       failures.push((e as Error).message.split('\n').filter((l) => l.trim()).slice(0, 12).join(' '))
     }
   }
-  for (const [path, name] of await withAccount(page)) {
-    await page.setViewportSize({ width: 390, height: 844 })
-    await settled(page, path)
-    await check(() => expectTextScales(page, name))
-    for (const width of [390, 320]) {
-      await page.setViewportSize({ width, height: 844 })
-      await settled(page, path)
-      await text200(page)
-      await check(() => expectNoSideways(page, name + ' at ' + width + ' px'))
-      await check(() => expectFittedInside(page, name + ' at ' + width + ' px'))
-      await check(() => expectAmountsInside(page, name + ' at ' + width + ' px'))
-      await check(() => expectScrollBoxes(page, name + ' at ' + width + ' px'))
-      await check(() => expectNoAmountOverlap(page, name + ' at ' + width + ' px'))
-      await check(() => expectControlsInside(page, name + ' at ' + width + ' px'))
-      await check(() => expectControlsApart(page, name + ' at ' + width + ' px'))
-      await check(() => expectChipOutlines(page, name + ' at ' + width + ' px'))
-      await check(() => expectOutlookTable(page, name + ' at ' + width + ' px'))
-      await check(() => expectMoneyOrder(page, name + ' at ' + width + ' px'))
-      await check(() => expectRowsInside(page, name + ' at ' + width + ' px'))
-      if (name === 'home') await check(() => expectMoreSheetClear(page, 'More sheet at ' + width + ' px'))
-    }
-    await page.setViewportSize({ width: 1440, height: 900 })
+}
+
+/** The type-scale guards on one page: its text doubles; at 390 and 320 px with 200% text, then at 1440 px with 200% text, nothing runs out of its card or row, scrolls sideways or is drawn over an amount. */
+async function guardPage(page: Page, path: string, name: string, check: Check) {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await settled(page, path)
+  await check(() => expectTextScales(page, name))
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
     await settled(page, path)
     await text200(page)
-    await check(() => expectFittedInside(page, name + ' at 1440 px'))
-    await check(() => expectAmountsInside(page, name + ' at 1440 px'))
-    await check(() => expectScrollBoxes(page, name + ' at 1440 px'))
-    await check(() => expectNoAmountOverlap(page, name + ' at 1440 px'))
-    await check(() => expectControlsInside(page, name + ' at 1440 px'))
-    await check(() => expectControlsApart(page, name + ' at 1440 px'))
-    await check(() => expectChipOutlines(page, name + ' at 1440 px'))
-    await check(() => expectOutlookTable(page, name + ' at 1440 px'))
-    await check(() => expectCommitmentNamesShown(page, name + ' at 1440 px'))
-    await check(() => expectMoneyOrder(page, name + ' at 1440 px'))
+    await check(() => expectNoSideways(page, name + ' at ' + width + ' px'))
+    await check(() => expectFittedInside(page, name + ' at ' + width + ' px'))
+    await check(() => expectAmountsInside(page, name + ' at ' + width + ' px'))
+    await check(() => expectScrollBoxes(page, name + ' at ' + width + ' px'))
+    await check(() => expectNoAmountOverlap(page, name + ' at ' + width + ' px'))
+    await check(() => expectControlsInside(page, name + ' at ' + width + ' px'))
+    await check(() => expectControlsApart(page, name + ' at ' + width + ' px'))
+    await check(() => expectChipOutlines(page, name + ' at ' + width + ' px'))
+    await check(() => expectOutlookTable(page, name + ' at ' + width + ' px'))
+    await check(() => expectMoneyOrder(page, name + ' at ' + width + ' px'))
+    await check(() => expectRowsInside(page, name + ' at ' + width + ' px'))
+    if (name === 'home') await check(() => expectMoreSheetClear(page, 'More sheet at ' + width + ' px'))
   }
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await settled(page, path)
+  await text200(page)
+  await check(() => expectFittedInside(page, name + ' at 1440 px'))
+  await check(() => expectAmountsInside(page, name + ' at 1440 px'))
+  await check(() => expectScrollBoxes(page, name + ' at 1440 px'))
+  await check(() => expectNoAmountOverlap(page, name + ' at 1440 px'))
+  await check(() => expectControlsInside(page, name + ' at 1440 px'))
+  await check(() => expectControlsApart(page, name + ' at 1440 px'))
+  await check(() => expectChipOutlines(page, name + ' at 1440 px'))
+  await check(() => expectOutlookTable(page, name + ' at 1440 px'))
+  await check(() => expectCommitmentNamesShown(page, name + ' at 1440 px'))
+  await check(() => expectMoneyOrder(page, name + ' at 1440 px'))
+}
+
+test('Bento type scale: text on every page doubles at 200%, and nothing scrolls sideways at 320 and 390 px', async ({ page }) => {
+  test.setTimeout(360_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(page)
+  // Every page is checked before the test fails, so one run names every page that breaks.
+  const failures: string[] = []
+  const check = collector(failures)
+  for (const [path, name] of await withAccount(page)) await guardPage(page, path, name, check)
   expect(failures).toEqual([])
 })
 
-test('Home overdue rows: a partly paid overdue commitment and an overdue one stay inside their rows at 320 and 390 px, 200% text', async ({ page }) => {
-  // Current-month commitments due on the 1st (already past on any day from the 2nd): one partly paid, so its chip reads
-  // "Partly paid, overdue". The demo seed has no such row; this test adds them after the seed, so the rows of the
-  // type-scale guard include them. On the 1st itself the due date is today, not overdue, so the test is skipped then.
-  test.setTimeout(120_000)
+test('Home overdue rows: a partly paid overdue commitment and an overdue one stay inside their rows at 320 and 390 px, 200% text; Month, Outlook and Commitments keep them inside their cards', async ({ page }) => {
+  // Current-month commitments due on the 1st (already past on any day from the 2nd): one partly paid (1 200.00 of
+  // 2 318.45 EUR, the widest amounts), so its chip reads "Partly paid, overdue". The demo seed has no such row; this test
+  // adds them after the seed and the type-scale sweep, then runs the sweep's guards again on Month, Outlook and
+  // Commitments, which show the same amounts. On the 1st itself the due date is today, not overdue, so the test is
+  // skipped then.
+  test.setTimeout(300_000)
   test.skip(new Date().getUTCDate() === 1, 'a commitment due on the 1st is due today, not overdue, on the 1st')
   await signIn(page)
   const session = await (await page.request.get('/api/v1/auth/session')).json()
@@ -588,6 +599,17 @@ test('Home overdue rows: a partly paid overdue commitment and an overdue one sta
     await page.reload()
     await page.waitForLoadState('networkidle')
   }
+  // The same amounts on Month (the row's figure, "of" the total, the pill and Record payment), Outlook (the payment
+  // recorded after the balance's date, in a sentence) and Commitments (the pill in the This month column).
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await settled(page, '/month')
+  await expect(page.getByTestId('occurrence-row').filter({ hasText: 'Car loan' }).locator('[data-status="partially_paid"]')).toContainText('Partly paid, overdue')
+  await settled(page, '/commitments')
+  await expect(page.getByTestId('commitments-table').getByRole('row').filter({ hasText: 'Car loan' })).toContainText('Partly paid, overdue')
+  const failures: string[] = []
+  const check = collector(failures)
+  for (const [path, name] of [['/month', 'month'], ['/outlook', 'outlook'], ['/commitments', 'commitments']] as const) await guardPage(page, path, name + ' with a partly paid loan', check)
+  expect(failures).toEqual([])
 })
 
 test('Bento type scale: captures of every page', async ({ page }) => {

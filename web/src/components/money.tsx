@@ -159,7 +159,8 @@ function Grouped({ text }: { text: string }) {
  * - `signed`: show "+" before a positive amount (money in). A negative amount is shown with U+2212 and spoken as "minus".
  * - `code`: false leaves the currency code out of the sighted text ("of 2 318.45" under "1 200.00 EUR"), where the code
  *   is already beside it; the spoken text keeps it.
- * - `wrapCode`: let a row amount's code move under its figure when the two do not fit (outside tables only).
+ * - `wrapCode`: let a row or inline amount's code move under (or after) its figure when the two do not fit (outside
+ *   tables only): a long amount in a sentence on a phone at 200 % text.
  * - `secondary`: a figure of a further-currency well inside a tile (not the lead figure); it does not lower the stat cap.
  * - `direction`: tint incoming amounts in the paid colour, for transaction lists only. Outgoing amounts are never
  *   coloured as an error: money direction is not good or bad.
@@ -217,7 +218,7 @@ export function Money({
   // A stat amount (and a row amount given wrapCode) stays on one line, but its code may move under the figure when the
   // two do not fit (a phone at 200 % text); the figure itself never breaks. Other row amounts and inline amounts never
   // break: in an auto-layout table a break opportunity would let the column shrink and wrap the code at 100 % text.
-  const codeBreak = !!fit || size === 'stat' || (size === 'row' && wrapCode)
+  const codeBreak = !!fit || size === 'stat' || ((size === 'row' || size === 'inline') && wrapCode)
   return (
     <span
       ref={ref}
