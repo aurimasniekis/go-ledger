@@ -129,6 +129,13 @@ describe('Money', () => {
       unmount()
     }
   })
+  it('keeps a row amount given wrapCode whole: its figure is one no-break run, and only the code moves under it', () => {
+    const { container } = render(<Money amount="345678.90" currency="EUR" size="row" wrapCode />)
+    const figure = container.querySelector('[data-amount] > span.whitespace-nowrap')
+    expect(figure).not.toBeNull()
+    expect(figure!.textContent).toBe('345' + NNBSP + '678.90')
+    expect(container.querySelectorAll('[data-amount] wbr')).toHaveLength(1)
+  })
   it('fits the figures of a MoneyFitRow to its longest amount, so sibling tiles share one size', () => {
     const { container } = render(
       <MoneyFitRow amounts={['12.00', '-12345.00', undefined]}>

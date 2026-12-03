@@ -243,6 +243,12 @@ export function Money({
           <span className="leading-[1.4]">
             <Grouped text={shown} breakAt />
           </span>
+        ) : // A row amount given wrapCode keeps its figure whole (the groups and the separators between them): only its code
+        // may move under it.
+        size === 'row' && wrapCode ? (
+          <span className="whitespace-nowrap">
+            <Grouped text={shown} />
+          </span>
         ) : (
           <Grouped text={shown} />
         )}
