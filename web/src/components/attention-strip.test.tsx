@@ -25,6 +25,13 @@ describe('AttentionStrip', () => {
     expect(link.textContent).not.toContain('1178.45')
   })
 
+  it('keeps each digit group of a six-digit chip amount whole, as Money draws it', () => {
+    const { container } = render(<AttentionStrip chips={[overdue('345678.90')]} />)
+    const groups = [...container.querySelectorAll('[data-money-group]')]
+    expect(groups.map((g) => g.textContent)).toEqual(['345', '678.90'])
+    for (const g of groups) expect(g).toHaveClass('whitespace-nowrap')
+  })
+
   it('shows a chip without an amount as its text alone', () => {
     render(<AttentionStrip chips={[{ key: 'x', kind: 'suggested', tone: 'upcoming', to: '/matches', text: '2 payment matches to review' }]} />)
     const link = screen.getByRole('link', { name: '2 payment matches to review' })

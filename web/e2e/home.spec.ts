@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { expectAmountsInside, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
 import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
@@ -590,9 +590,76 @@ test('Home overdue rows: a partly paid overdue commitment and an overdue one sta
   }
 })
 
+// The three commitment figures as drawn: each amount's text (its client rects, not the box it sits in) and the Figure box
+// around it. A figure's amounts never break inside a group of digits (amountGroups counts the lines of each group).
+async function figureGeometry(page: Page) {
+  return page.evaluate(() => {
+    const rects = (el: Element) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return [...range.getClientRects()].filter((r) => r.width > 0)
+    }
+    return ['figure-paid', 'figure-upcoming', 'figure-overdue'].map((id) => {
+      const root = document.querySelector('[data-testid="' + id + '"]')!
+      const visual = root.querySelector('[data-amount="visual"]')
+      if (!visual) return null
+      const box = root.getBoundingClientRect()
+      const drawn = rects(visual)
+      return {
+        id,
+        box: { left: box.left, right: box.right, bottom: box.bottom },
+        drawn: {
+          left: Math.min(...drawn.map((r) => r.left)),
+          right: Math.max(...drawn.map((r) => r.right)),
+          top: Math.min(...drawn.map((r) => r.top)),
+          bottom: Math.max(...drawn.map((r) => r.bottom)),
+        },
+      }
+    })
+  })
+}
+
+/** Each digit group (data-money-group) of the amounts inside root, with the number of lines its text is drawn on. */
+async function amountGroups(root: Locator) {
+  return root.evaluate((el) => {
+    const range = document.createRange()
+    return [...el.querySelectorAll('[data-money-group]')].map((g) => {
+      range.selectNodeContents(g)
+      const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)))
+      return { text: g.textContent ?? '', lines: tops.size }
+    })
+  })
+}
+
+/**
+ * The figures stay in their boxes, and each pair is apart: side by side at least the 16 px column gap (gap-x-4), one above
+ * the other at least the 12 px row gap (gap-y-3). A figure that does not fit its row moves to its own row.
+ */
+async function expectFiguresApart(page: Page, label: string) {
+  // A figure without an amount (no payment this month, for instance) has nothing to measure: it is skipped.
+  const figs = (await figureGeometry(page)).filter((f) => f !== null)
+  for (const f of figs) {
+    const what = label + ', ' + f.id
+    expect(f.drawn.left, what + ': the amount starts inside its box').toBeGreaterThanOrEqual(f.box.left - 1)
+    expect(f.drawn.right, what + ': the amount ends inside its box').toBeLessThanOrEqual(f.box.right + 1)
+    expect(f.drawn.bottom, what + ': the amount ends inside its box').toBeLessThanOrEqual(f.box.bottom + 1)
+    for (const g of await amountGroups(page.getByTestId(f.id))) {
+      expect(g.lines, what + ': ' + g.text + ' is drawn on one line').toBe(1)
+    }
+  }
+  for (let i = 0; i < figs.length; i++) {
+    for (let j = i + 1; j < figs.length; j++) {
+      const a = figs[i]!.drawn
+      const b = figs[j]!.drawn
+      const across = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4
+      const gap = across ? Math.max(b.left - a.right, a.left - b.right) : Math.max(b.top - a.bottom, a.top - b.bottom)
+      expect(gap, label + ': ' + figs[i]!.id + ' and ' + figs[j]!.id + (across ? ', side by side' : ', one above the other')).toBeGreaterThanOrEqual(across ? 16 : 12)
+    }
+  }
+}
+
 test('Home figures keep a gap at 320 and 390 px, 100% and 200% text, and the overdue chip groups its amount', async ({ page }) => {
-  // Paid and Upcoming sit side by side in the commitments card (or one above the other when the card is too narrow). The
-  // visible amounts of the two never touch: at least the 16 px column gap across a row (gap-x-4), 8 px down a column.
+  // Paid, Upcoming and Overdue (the commitments card) are apart at every size: see expectFiguresApart.
   test.setTimeout(120_000)
   await signIn(page)
   for (const width of [390, 320]) {
@@ -602,25 +669,7 @@ test('Home figures keep a gap at 320 and 390 px, 100% and 200% text, and the ove
       await page.waitForLoadState('networkidle')
       if (size === 200) await text200(page)
       await page.waitForTimeout(300)
-      const gap = await page.evaluate(() => {
-        const drawn = (id: string) => {
-          const visual = document.querySelector('[data-testid="' + id + '"] [data-amount="visual"]')!
-          const range = document.createRange()
-          range.selectNodeContents(visual)
-          const rects = [...range.getClientRects()].filter((r) => r.width > 0)
-          return {
-            left: Math.min(...rects.map((r) => r.left)), right: Math.max(...rects.map((r) => r.right)),
-            top: Math.min(...rects.map((r) => r.top)), bottom: Math.max(...rects.map((r) => r.bottom)),
-          }
-        }
-        const p = drawn('figure-paid')
-        const u = drawn('figure-upcoming')
-        const sideBySide = Math.min(p.bottom, u.bottom) - Math.max(p.top, u.top) > 4
-        return sideBySide
-          ? { axis: 'across', gap: Math.max(u.left - p.right, p.left - u.right), min: 16 }
-          : { axis: 'down', gap: Math.max(u.top - p.bottom, p.top - u.bottom), min: 8 }
-      })
-      expect(gap.gap, width + ' px, ' + size + '% text: Paid and Upcoming ' + gap.axis).toBeGreaterThanOrEqual(gap.min)
+      await expectFiguresApart(page, 'Home figures at ' + width + ' px, ' + size + '% text')
       if (size === 200) await expectNoSideways(page, 'Home figures at ' + width + ' px, 200% text')
     }
   }
@@ -637,6 +686,27 @@ test('Home figures keep a gap at 320 and 390 px, 100% and 200% text, and the ove
   expect(visual).toBe(shown(over!.amount))
 })
 
+const SHOTS = [
+  [1440, 900, 100],
+  [1440, 900, 200],
+  [390, 844, 100],
+  [390, 844, 200],
+  [320, 844, 200],
+] as const
+
+/** Screenshots of the commitments card and the attention strip (and the whole page) into dir, named with prefix. */
+async function captureFigures(page: Page, dir: string, prefix: string, theme: string, [width, height, size]: readonly [number, number, number]) {
+  await page.setViewportSize({ width, height })
+  await page.reload()
+  await page.waitForLoadState('networkidle')
+  if (size === 200) await text200(page)
+  await page.waitForTimeout(300)
+  const name = prefix + width + 'x' + height + '-' + size + '-' + theme
+  await page.screenshot({ path: dir + '/' + name + '.png', fullPage: true })
+  await page.getByTestId('figure-paid').locator('xpath=ancestor::section[1]').screenshot({ path: dir + '/' + name + '-commitments.png' })
+  await page.getByTestId('attention-strip').screenshot({ path: dir + '/' + name + '-attention.png' })
+}
+
 test('Home figures: captures of the commitments card and the attention strip', async ({ page }) => {
   const dir = process.env.FIGURE_SHOTS_DIR
   test.skip(!dir, 'FIGURE_SHOTS_DIR is not set')
@@ -644,17 +714,70 @@ test('Home figures: captures of the commitments card and the attention strip', a
   await signIn(page)
   for (const theme of reflowThemes) {
     await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
-    for (const [width, height, size] of [[1440, 900, 100], [390, 844, 100], [390, 844, 200], [320, 844, 200]] as const) {
-      await page.setViewportSize({ width, height })
+    for (const shot of SHOTS) await captureFigures(page, dir!, 'home-figures-', theme, shot)
+  }
+})
+
+function lastDayOf(month: string) {
+  return new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()
+}
+
+// Six-digit commitments for the figure test: 123 456.78 paid this month, 234 567.89 not yet due (it falls on the last day of
+// this month) and 345 678.90 overdue (it fell on the 1st). They add to the seed's, so each figure has six digits or more.
+async function addSixDigitFigures(page: Page) {
+  const session = await (await page.request.get('/api/v1/auth/session')).json()
+  const headers = { 'X-CSRF-Token': session.csrf_token }
+  const cur = d.currentMonth
+  const make = async (name: string, amount: string, day: number, date: string) => {
+    const res = await page.request.post('/api/v1/commitments', {
+      headers,
+      data: { name, kind: 'service', amount: { amount, currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day }, start_date: date, end_date: date },
+    })
+    expect(res.status(), await res.text()).toBe(201)
+    return ((await res.json()) as { id: string }).id
+  }
+  const last = cur + '-' + String(lastDayOf(cur)).padStart(2, '0')
+  const paidId = await make('Six-digit paid', '123456.78', 1, cur + '-01')
+  await make('Six-digit upcoming', '234567.89', lastDayOf(cur), last)
+  const overdueId = await make('Six-digit overdue', '345678.90', 1, cur + '-01')
+  backdate([paidId, overdueId], d.day(1) + 'T08:00:00.000000000Z')
+  const occ = (await (await page.request.get('/api/v1/occurrences?month=' + cur + '&limit=200')).json()) as { items: { id: string; commitment_id: string }[] }
+  const paidOcc = occ.items.find((o) => o.commitment_id === paidId)!
+  const paid = await page.request.post('/api/v1/occurrences/' + paidOcc.id + '/manual-payments', {
+    headers,
+    data: { amount: { amount: '123456.78', currency: 'EUR' }, paid_on: new Date().toISOString().slice(0, 10) },
+  })
+  expect(paid.status()).toBe(201)
+  await page.goto('/')
+}
+
+test('Home figures with six-digit amounts keep a gap and stay in their boxes at 320 and 390 px, in both themes', async ({ page }) => {
+  test.setTimeout(240_000)
+  const today = new Date().getUTCDate()
+  test.skip(today === 1 || today === lastDayOf(d.currentMonth), 'on the 1st the overdue six-digit commitment is due today; on the last day the upcoming one is')
+  const dir = process.env.FIGURE_SHOTS_DIR
+  await signIn(page)
+  await addSixDigitFigures(page)
+  for (const theme of reflowThemes) {
+    await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
+    for (const [width, size] of [[390, 100], [390, 200], [320, 100], [320, 200]] as const) {
+      await page.setViewportSize({ width, height: 844 })
       await page.reload()
       await page.waitForLoadState('networkidle')
       if (size === 200) await text200(page)
       await page.waitForTimeout(300)
-      const name = 'home-figures-' + width + 'x' + height + '-' + size + '-' + theme
-      await page.screenshot({ path: dir + '/' + name + '.png', fullPage: true })
-      await page.getByTestId('figure-paid').locator('xpath=ancestor::section[1]').screenshot({ path: dir + '/' + name + '-commitments.png' })
-      await page.getByTestId('attention-strip').screenshot({ path: dir + '/' + name + '-attention.png' })
+      const label = 'Home, six-digit figures, ' + width + ' px, ' + size + '% text, ' + theme
+      for (const id of ['figure-paid', 'figure-upcoming', 'figure-overdue']) {
+        const amount = (await page.getByTestId(id).locator('[data-amount="visual"]').textContent()) ?? ''
+        expect(amount, label + ': ' + id + ' has six digits before the point').toMatch(/\d{3}\u202f\d{3}\.\d{2}/)
+      }
+      await expectFiguresApart(page, label)
+      const chip = await amountGroups(page.getByTestId('attention-strip').getByRole('link', { name: /overdue · / }))
+      expect(chip.length, label + ': the overdue chip shows its amount').toBeGreaterThan(0)
+      for (const g of chip) expect(g.lines, label + ': chip amount ' + g.text + ' is drawn on one line').toBe(1)
+      if (size === 200) await expectNoSideways(page, label)
     }
+    if (dir) for (const shot of SHOTS) await captureFigures(page, dir, 'home-figures-six-digit-', theme, shot)
   }
 })
 
