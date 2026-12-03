@@ -644,7 +644,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
       data-occurrence={i.id}
       data-carried={row.carried ? '' : undefined}
       data-group={group}
-      className={cn('@container relative px-4 sm:px-5', isManual(provenance) && 'border-l-2 border-dashed border-l-manual pl-[14px] sm:pl-[18px]')}
+      className={cn('@container relative px-4 sm:px-5', isManual(provenance) && 'border-l-2 border-dashed border-l-manual pl-[calc(1rem-2px)] sm:pl-[calc(1.25rem-2px)]')}
     >
       {/* The date block, the icon and the ⋯ keep their own columns; only the middle wraps (the amount moves under the name when it does not fit). */}
       <div className="flex min-h-14 items-center gap-x-3 py-2 @max-[12rem]:flex-wrap lg:gap-x-4 lg:py-2.5">
@@ -655,11 +655,11 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
         {/* One icon per row: the overdue tint says overdue; the triangle is the status pill's. */}
         <IconBox icon={kindIcon(i.commitment_kind)} size="md" className={cn('max-lg:hidden', group === 'overdue' ? 'bg-status-overdue-bg text-status-overdue' : 'bg-muted text-muted-foreground')} />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 @max-[12rem]:order-last @max-[12rem]:basis-full lg:gap-x-4 lg:@min-[48rem]:flex-nowrap">
-          <div className="min-w-0 flex-1 basis-24">
+          <div className="min-w-0 flex-1 basis-24 lg:@max-[48rem]:basis-40">
             <Link
               to="/commitments/$id"
               params={{ id: i.commitment_id }}
-              className="block truncate rounded-sm text-small font-semibold @max-[12rem]:break-words @max-[12rem]:whitespace-normal max-[359px]:line-clamp-2 max-[359px]:whitespace-normal max-[359px]:break-words hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:text-base"
+              className="block truncate lg:@max-[48rem]:overflow-visible lg:@max-[48rem]:whitespace-normal lg:@max-[48rem]:break-words rounded-sm text-small font-semibold @max-[12rem]:break-words @max-[12rem]:whitespace-normal max-[359px]:line-clamp-2 max-[359px]:whitespace-normal max-[359px]:break-words hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:text-base"
             >
               {name}
             </Link>
@@ -679,12 +679,12 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
             </SubLine>
           </div>
           {/* A part payment stacks at every width: what is paid as the figure, "of" the amount muted under it. */}
-          <div className="ml-auto flex max-w-full shrink-0 flex-col items-end gap-1 max-lg:max-w-28 lg:@min-[48rem]:flex-row-reverse lg:@min-[48rem]:items-center lg:@min-[48rem]:gap-4">
+          <div className="ml-auto flex max-w-full shrink-0 flex-col items-end gap-1 max-lg:max-w-[min(7rem,100%)] lg:@min-[48rem]:flex-row-reverse lg:@min-[48rem]:items-center lg:@min-[48rem]:gap-4">
             <span className="max-w-full text-right lg:@min-[48rem]:w-36" data-testid="row-amount">
               {pay.status === 'partially_paid' || overriddenShort(i) ? (
                 <span className="flex flex-col items-end">
                   <Money amount={pay.paid_amount.amount} currency={pay.paid_amount.currency} size="row" wrapCode className="text-small leading-5 lg:text-base lg:leading-6" />{' '}
-                  <span data-testid="row-amount-of" className="text-label leading-4 whitespace-nowrap text-muted-foreground lg:text-small lg:leading-5">
+                  <span data-testid="row-amount-of" className="text-label leading-4 text-muted-foreground lg:text-small lg:leading-5 lg:whitespace-nowrap">
                     of <Money amount={i.amount.amount} currency={i.amount.currency} size="inline" code={false} />
                   </span>
                 </span>
@@ -692,10 +692,12 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
                 <Money amount={i.amount.amount} currency={i.amount.currency} size="row" wrapCode className="text-small lg:text-base" />
               )}
             </span>
-            <StatusPill status={pay.status} label={paymentLabel(pay)} size="xs" className="max-lg:h-auto max-lg:py-0 max-lg:rounded-md max-lg:leading-[1.18] max-lg:whitespace-normal lg:h-6 lg:px-2" />
+            <StatusPill status={pay.status} label={paymentLabel(pay)} size="xs" className="max-lg:h-auto max-lg:py-0 max-lg:rounded-md max-lg:leading-[1.18] max-lg:whitespace-normal max-lg:justify-end max-lg:text-right lg:h-6 lg:px-2" />
           </div>
         </div>
-        <div className="hidden shrink-0 justify-end lg:flex lg:@min-[48rem]:w-36">
+        {/* Record payment sits on the name's first line, not centred on a tall row (1440 px at 200 % text). The 2 rem button over
+            the 1.5 rem line is nudged up 4 px, which centres it on that line at both text sizes. */}
+        <div className="hidden shrink-0 justify-end lg:flex lg:@min-[48rem]:w-36 lg:self-start lg:-mt-[4px]">
           {canRecord && (
             <Button
               variant={group === 'overdue' ? 'outline' : 'ghost'}
