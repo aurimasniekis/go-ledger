@@ -2,6 +2,7 @@ import { useId, type ComponentType, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeftRight, BellRing, CalendarClock, ChevronRight, CircleCheck, History, Link2, Link2Off, Sparkles, TriangleAlert, Unplug } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Money } from '@/components/money'
 import { RelativeTime } from '@/components/relative-time'
 import { Skeleton } from '@/components/skeleton'
 import type { AttentionChip, AttentionKind, AttentionTone } from '@/features/home/home-model'
@@ -107,6 +108,15 @@ export function AttentionStrip({
                   </span>
                   <span className="min-w-0 flex-1 break-words">
                     {c.text}
+                    {c.amount && (
+                      <>
+                        {/* In a narrow row (@max-[15rem]) the separator goes and the amount takes its own line: a dot alone never does. */}
+                        {' '}
+                        <span className="@max-[15rem]:hidden">·</span>
+                        {' '}
+                        <Money amount={c.amount.amount} currency={c.amount.currency} size="row" wrapCode className="font-medium @max-[15rem]:block" />
+                      </>
+                    )}
                     {c.since && (
                       <>
                         {' '}

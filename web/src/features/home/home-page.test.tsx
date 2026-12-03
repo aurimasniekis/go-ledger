@@ -126,7 +126,7 @@ describe('Home', () => {
     expect(amountText(within(card).getByTestId('figure-overdue'))).toBe(shown({ amount: '65.00', currency: 'EUR' }))
     // The overdue count is the outlook's, the same the attention strip shows.
     expect(within(card).getByTestId('figure-overdue')).toHaveTextContent('2 · since 2026-10')
-    expect(await screen.findByRole('link', { name: /2 overdue · 65.00 EUR/ })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /2 overdue · 65.00 Euro/ })).toBeInTheDocument()
     expect(within(card).getByText('Also 34.00 GBP upcoming. Currencies are never added together.')).toBeInTheDocument()
     // October has an overdue occurrence and no row on Home (no plan brings it into November): a line links to that month.
     const overdue = within(within(card).getByTestId('overdue-list'))
