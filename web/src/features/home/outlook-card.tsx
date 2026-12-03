@@ -114,7 +114,7 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
                     {cols.map((c) => {
                       const m = r.pick(c)
                       return (
-                        <td key={c.currency} className="py-2.5 pl-3 text-right @max-[12rem]:basis-full @max-[12rem]:pt-0 @max-[12rem]:pl-0 @max-[12rem]:text-left">
+                        <td key={c.currency} className="py-2.5 pl-3 text-right @max-[12rem]:basis-full @max-[12rem]:pt-0 @max-[12rem]:pb-0 @max-[12rem]:pl-0 @max-[12rem]:text-left">
                           {m ? <Money amount={m.amount} currency={m.currency} size="row" className="font-normal" /> : <span className="text-muted-foreground">No balance</span>}
                         </td>
                       )

@@ -42,9 +42,9 @@ export function ProvenanceChips({ kind, compact = false }: { kind: Provenance; c
   const bank = (
     <span
       key="bank"
-      data-provenance="bank"
+      data-chip data-provenance="bank"
       title={MARKERS.bank.hint}
-      className={'inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-border px-1.5 align-middle text-label font-medium whitespace-nowrap text-muted-foreground' + small}
+      className={'inline-flex h-5 shrink-0 items-center gap-1 rounded-chip border border-border px-1.5 align-middle text-label font-medium whitespace-nowrap text-muted-foreground' + small}
     >
       <Landmark aria-hidden className="size-3" />
       <span className={words}>Bank match</span>
@@ -53,9 +53,9 @@ export function ProvenanceChips({ kind, compact = false }: { kind: Provenance; c
   const mine = (set: boolean) => (
     <span
       key={set ? 'override' : 'manual'}
-      data-provenance={set ? 'override' : 'manual'}
+      data-chip data-provenance={set ? 'override' : 'manual'}
       title={set ? MARKERS.override.hint : MARKERS.manual.hint}
-      className={'inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-dashed border-manual px-1.5 align-middle text-label font-medium whitespace-nowrap text-manual' + small}
+      className={'inline-flex h-5 shrink-0 items-center gap-1 rounded-chip border border-dashed border-manual px-1.5 align-middle text-label font-medium whitespace-nowrap text-manual' + small}
     >
       {set ? <PenLine aria-hidden className="size-3" /> : <Hand aria-hidden className="size-3" />}
       <span className={words}>{set ? 'Set by you' : 'Recorded by you'}</span>
