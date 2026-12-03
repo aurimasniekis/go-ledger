@@ -146,7 +146,7 @@ export function leadCurrency(reporting: string | null | undefined, outlook: Outl
 
 /**
  * An occurrence the server counts as overdue (overdue_count): status overdue, or partly paid whose remainder is overdue
- * (its pill still says Partly paid). The same rule as the Monthly view's Overdue group.
+ * (its pill says Partly paid, overdue). The same rule as the Monthly view's Overdue group.
  */
 export const isOverdueRow = (i: MonthItem) => groupOf(i) === 'overdue'
 

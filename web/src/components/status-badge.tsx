@@ -110,8 +110,16 @@ export function paymentView(status: string, timing?: string | null): { status: S
   return { status: status as Status }
 }
 
+/**
+ * What a StatusBadge or StatusPill draws. A commitment status is a payment's status, so it takes the payment's `timing`
+ * (a string or null, never left out): a view that omits it is a type error, so a partly paid occurrence whose remainder
+ * is overdue cannot read "Partly paid" by accident (C-UI-ST-1). A data state takes no timing.
+ */
+export type StatusDisplay = { status: CommitmentStatus; timing: string | null } | { status: DataState; timing?: null }
+export type StatusDisplayProps = StatusDisplay & { label?: string; className?: string }
+
 /** A bordered status badge. `timing` is the payment's timing: a partly paid occurrence whose remainder is overdue shows the overdue look (see paymentView). */
-export function StatusBadge({ status, timing, label, className }: { status: Status; timing?: string | null; label?: string; className?: string }) {
+export function StatusBadge({ status, timing, label, className }: StatusDisplayProps) {
   const view = paymentView(status, timing)
   const { label: defaultLabel, Icon, tier, color } = STATUSES[view.status] as Entry
   return (

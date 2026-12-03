@@ -808,7 +808,7 @@ export function OccurrenceFacts({ item: i, carriedInto }: { item: MonthItem; car
     <div className="space-y-2 text-small">
       <p className="flex flex-wrap items-center gap-2">
         <StatusPill status={p.status} timing={p.timing} />
-        {i.deferral && <StatusBadge status="deferred" label={'Planned for ' + i.deferral.planned_date} />}
+        {i.deferral && <StatusBadge timing={null} status="deferred" label={'Planned for ' + i.deferral.planned_date} />}
         {provenanceOf(i) && <ProvenanceChips kind={provenanceOf(i)!} />}
         {(p.purged_evidence_count ?? 0) > 0 && p.evidence_purged_at && <PurgedEvidenceNote at={p.evidence_purged_at} />}
       </p>
@@ -831,7 +831,7 @@ export function OccurrenceFacts({ item: i, carriedInto }: { item: MonthItem; car
             </p>
             {p.derived_status !== p.status && (
               <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
-                By the payments alone: <StatusPill status={p.derived_status} size="xs" />
+                By the payments alone: <StatusPill status={p.derived_status} timing={p.timing} size="xs" />
               </p>
             )}
           </div>
