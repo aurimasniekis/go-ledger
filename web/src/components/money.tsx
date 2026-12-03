@@ -21,9 +21,10 @@ const SIZE: Record<MoneySize, { value: string; code: string }> = {
 // divided by the figure's width in em (about 0.6 em per character with tabular digits, 0.3 em for the separator), so a
 // 320 px phone at 200 % text never scrolls sideways and the amount stays on one line. When that would make the figure
 // smaller than at 100 % text (--money-base, px), the figure keeps its 100 % size (or the whole width, if less) and the
-// currency code moves under it instead (a <wbr> after its separator). The figure itself never breaks: U+202F, digits, the point and a
-// leading sign give no break opportunity. Below hero and tile sizes an amount stays on one line, as before. The nearest
-// @container is the tile's figure slot (StatTile). Every other place that shows a hero or tile figure must give it a
+// currency code moves under it instead (a <wbr> after its separator). A hero or tile figure never breaks
+// inside its digits: U+202F, digits, the point and a leading sign give no break opportunity. Below hero and tile sizes an
+// amount stays on one line, as before (a stat figure may break after a group separator as a last resort, see Grouped).
+// The nearest @container is the tile's figure slot (StatTile). Every other place that shows a hero or tile figure must give it a
 // size container of its own (a block wrapper with @container): without one, cqi falls back to the small viewport
 // width and the figure can outgrow its box (the e2e type-scale guard checks that each fitted figure stays inside its
 // parent).
@@ -142,11 +143,20 @@ const SEPARATOR_CLASS = 'tracking-normal pl-[0.07em]'
 /**
  * The grouped figure text, with each U+202F group separator in its own span (see SEPARATOR_CLASS).
  */
-function Grouped({ text }: { text: string }) {
+// Each digit group is a no-break run (data-money-group): the figure never breaks inside a group. With breakAt (a stat figure)
+// a <wbr> after each group separator is the last-resort break, taken only when the figure is wider than its box.
+function Grouped({ text, breakAt = false }: { text: string; breakAt?: boolean }) {
   return text.split(GROUP_SEPARATOR).map((part, i) => (
     <Fragment key={i}>
-      {i > 0 && <span className={SEPARATOR_CLASS}>{GROUP_SEPARATOR}</span>}
-      {part}
+      {i > 0 && (
+        <>
+          <span className={SEPARATOR_CLASS}>{GROUP_SEPARATOR}</span>
+          {breakAt && <wbr />}
+        </>
+      )}
+      <span data-money-group className="whitespace-nowrap break-normal">
+        {part}
+      </span>
     </Fragment>
   ))
 }
@@ -233,6 +243,12 @@ export function Money({
           // The figure keeps the stat line height (28/20); the amount's own line height is 1, so a currency code that
           // wraps under the figure sits close under it instead of a full stat line below.
           <span className="leading-[1.4]">
+            <Grouped text={shown} breakAt />
+          </span>
+        ) : // A row amount given wrapCode keeps its figure whole (the groups and the separators between them): only its code
+        // may move under it.
+        size === 'row' && wrapCode ? (
+          <span className="whitespace-nowrap">
             <Grouped text={shown} />
           </span>
         ) : (

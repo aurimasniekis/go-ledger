@@ -85,7 +85,7 @@ describe('attentionChips (W0)', () => {
     const chips = attentionChips(homeAttention(), [{ name: 'North Bank', fetchedAt: '2026-11-15T09:00:00Z' }])
     expect(chips.map((c) => c.kind)).toEqual(['needs-review', 'overdue', 'suggested', 'stale-bank', 'consent', 'unmatched', 'suggestions'])
     expect(chips[0]).toMatchObject({ tone: 'error', text: '1 payment match lost its bank transaction' })
-    expect(chips[1]!.text).toBe('2 overdue · 65.00 EUR')
+    expect(chips[1]).toMatchObject({ text: '2 overdue', amount: { amount: '65.00', currency: 'EUR' } })
     expect(chips[2]).toMatchObject({ tone: 'upcoming', text: '2 payment matches to review' })
   })
   it('words the needs-review chip for suggested and confirmed matches alike, never as paid', () => {

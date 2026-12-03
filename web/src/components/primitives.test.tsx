@@ -94,7 +94,7 @@ describe('Money', () => {
   })
   it('gives an ungrouped figure no group separator span, only the one before the code', () => {
     const { container } = render(<Money amount="969.99" currency="EUR" size="tile" />)
-    expect(container.querySelectorAll('[data-amount] > span')).toHaveLength(2)
+    expect(container.querySelectorAll('[data-amount] > span:not([data-money-group])')).toHaveLength(2)
     expect(container.querySelector('[data-amount]')!.textContent).toBe('969.99' + NNBSP + 'EUR')
   })
   it('fits hero and tile figures to their container: a size token capped by the width, and the code may wrap under it', () => {
@@ -120,12 +120,21 @@ describe('Money', () => {
         expect(root).toHaveClass('whitespace-nowrap')
         expect(container.querySelectorAll('wbr')).toHaveLength(0)
       } else {
-        // The figure has no break opportunity of its own (U+202F, digits, the point); only the <wbr> before the code.
+        // The figure breaks only after its group separators (a stat, as the last resort) and before the code: no break
+        // inside a group of digits (each is a whitespace-nowrap run). A row given wrapCode breaks before its code only.
         expect(root).not.toHaveClass('whitespace-nowrap')
-        expect(container.querySelectorAll('[data-amount] wbr')).toHaveLength(1)
+        expect(container.querySelectorAll('[data-money-group]')).toHaveLength(2)
+        expect(container.querySelectorAll('[data-amount] wbr')).toHaveLength(size === 'stat' ? 2 : 1)
       }
       unmount()
     }
+  })
+  it('keeps a row amount given wrapCode whole: its figure is one no-break run, and only the code moves under it', () => {
+    const { container } = render(<Money amount="345678.90" currency="EUR" size="row" wrapCode />)
+    const figure = container.querySelector('[data-amount] > span.whitespace-nowrap')
+    expect(figure).not.toBeNull()
+    expect(figure!.textContent).toBe('345' + NNBSP + '678.90')
+    expect(container.querySelectorAll('[data-amount] wbr')).toHaveLength(1)
   })
   it('fits the figures of a MoneyFitRow to its longest amount, so sibling tiles share one size', () => {
     const { container } = render(

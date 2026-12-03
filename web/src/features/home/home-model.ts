@@ -238,6 +238,8 @@ export interface AttentionChip {
   kind: AttentionKind
   tone: AttentionTone
   text: string
+  /** An amount shown after the text with the shared Money component ("4 overdue · 1 279.45 EUR"), grouped like every amount. */
+  amount?: Money
   to: '/matches' | '/month' | '/connections' | '/transactions' | '/suggestions'
   search?: Record<string, string>
   /** An instant shown after the text as relative time ("North Bank: fetched 3 days ago"). */
@@ -274,7 +276,7 @@ export function attentionChips(a: Attention | undefined, stale: StaleBank[] = []
     out.push({ key: 'needs-review', kind: 'needs-review', tone: 'error', to: '/matches', text: `${plural(n, 'payment match', 'payment matches')} lost ${n === 1 ? 'its' : 'their'} bank transaction` })
   }
   for (const o of a.overdue ?? []) {
-    if (o.count > 0) out.push({ key: 'overdue-' + o.currency, kind: 'overdue', tone: 'overdue', to: '/month', text: `${formatAmount(String(o.count))} overdue · ${money(o.amount)}` })
+    if (o.count > 0) out.push({ key: 'overdue-' + o.currency, kind: 'overdue', tone: 'overdue', to: '/month', text: `${formatAmount(String(o.count))} overdue`, amount: o.amount })
   }
   if (a.matches && a.matches.suggested > 0) {
     out.push({ key: 'suggested', kind: 'suggested', tone: 'upcoming', to: '/matches', text: `${plural(a.matches.suggested, 'payment match', 'payment matches')} to review` })

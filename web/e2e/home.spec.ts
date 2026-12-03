@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { expectAmountsInside, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
 import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
@@ -181,7 +181,7 @@ test('the Balance is the outlook balance of each currency, with the caveat under
   await expect(balance.getByTestId('balance-uncounted')).toHaveText('Savings, emergency fund and cards are not counted. See what counts')
   await expect(balance).not.toContainText('every account')
   // The overdue chip and the month card's Overdue figure are the same outlook figure.
-  const overdueChip = page.getByTestId('attention-strip').getByRole('link', { name: /overdue · / })
+  const overdueChip = page.getByTestId('attention-strip').getByRole('link', { name: /overdue/ })
   await expect(overdueChip).toContainText('2 overdue · 65.00 EUR')
   await expect(page.getByTestId('figure-overdue')).toContainText('65.00')
   // Last month's overdue occurrences have no row on Home (no plan brings them into this month): a line links to that month (F1).
@@ -659,6 +659,256 @@ test('Home overdue rows: a partly paid overdue commitment and an overdue one sta
     const after = await carOccurrence()
     const undo = await page.request.delete('/api/v1/occurrences/' + after.id + '/status-override', { headers: overrideHeaders(after.version) })
     expect(undo.status(), await undo.text()).toBeLessThan(300)
+  }
+})
+
+// The three commitment figures as drawn: each amount's text (its client rects, not the box it sits in) and the Figure box
+// around it. A figure's amounts never break inside a group of digits (amountGroups counts the lines of each group).
+async function figureGeometry(page: Page) {
+  return page.evaluate(() => {
+    const rects = (el: Element) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return [...range.getClientRects()].filter((r) => r.width > 0)
+    }
+    return ['figure-paid', 'figure-upcoming', 'figure-overdue'].map((id) => {
+      const root = document.querySelector('[data-testid="' + id + '"]')!
+      const visual = root.querySelector('[data-amount="visual"]')
+      if (!visual) return null
+      const box = root.getBoundingClientRect()
+      const list = root.closest('dl')!.getBoundingClientRect()
+      const drawn = rects(visual)
+      // The figure's width on one line: the break opportunities (wbr) are taken out while they are measured, then put back.
+      const breaks = [...root.querySelectorAll('wbr')].map((w) => ({ w, parent: w.parentNode!, next: w.nextSibling }))
+      breaks.forEach((b) => b.w.remove())
+      // The figure without its currency code: the digits and the separator before the code (the code may wrap under them).
+      const beforeCode = [...visual.children].slice(0, -1).flatMap((c) => rects(c))
+      breaks.forEach((b) => b.parent.insertBefore(b.w, b.next))
+      const digitsWidth = Math.max(...beforeCode.map((r) => r.right)) - Math.min(...beforeCode.map((r) => r.left))
+      return {
+        id,
+        box: { left: box.left, right: box.right, bottom: box.bottom },
+        list: { left: list.left, right: list.right, bottom: list.bottom, width: list.width },
+        digitsWidth,
+        drawn: {
+          left: Math.min(...drawn.map((r) => r.left)),
+          right: Math.max(...drawn.map((r) => r.right)),
+          top: Math.min(...drawn.map((r) => r.top)),
+          bottom: Math.max(...drawn.map((r) => r.bottom)),
+        },
+      }
+    })
+  })
+}
+
+/**
+ * No line of the overdue chip holds only the "·" separator: at a narrow chip the separator goes and the amount takes its
+ * own line (C-UI-FIG-1a), so a dot alone on a line never shows. Lines are the chip's visible characters grouped by their
+ * vertical overlap.
+ */
+async function expectNoLoneDot(page: Page, label: string) {
+  const lines = await page.getByTestId('attention-strip').getByRole('link', { name: /overdue/ }).evaluate((el) => {
+    const range = document.createRange()
+    const chars: { ch: string; top: number; bottom: number }[] = []
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+      if (n.parentElement?.closest('.sr-only')) continue
+      const text = n.textContent ?? ''
+      for (let i = 0; i < text.length; i++) {
+        if (/\s/.test(text[i]!)) continue
+        range.setStart(n, i)
+        range.setEnd(n, i + 1)
+        const r = [...range.getClientRects()].find((x) => x.width > 0)
+        if (r) chars.push({ ch: text[i]!, top: r.top, bottom: r.bottom })
+      }
+    }
+    const rows: { top: number; bottom: number; text: string }[] = []
+    for (const c of chars) {
+      const row = rows.find((l) => Math.min(l.bottom, c.bottom) - Math.max(l.top, c.top) > 0.5 * Math.min(l.bottom - l.top, c.bottom - c.top))
+      if (row) row.text += c.ch
+      else rows.push({ top: c.top, bottom: c.bottom, text: c.ch })
+    }
+    return rows.map((r) => r.text)
+  })
+  expect(lines.length, label + ': the chip has text').toBeGreaterThan(0)
+  expect(lines.filter((l) => /^·+$/.test(l)), label + ': no line of the chip is a lone "·"').toEqual([])
+}
+
+/** Each digit group (data-money-group) of the amounts inside root: its text, the number of lines it is drawn on, and its top. */
+async function amountGroups(root: Locator) {
+  return root.evaluate((el) => {
+    const range = document.createRange()
+    return [...el.querySelectorAll('[data-money-group]')].map((g) => {
+      range.selectNodeContents(g)
+      const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)))
+      return { text: g.textContent ?? '', lines: tops.size, top: Math.min(...tops) }
+    })
+  })
+}
+
+/**
+ * The figures stay in their boxes, and each pair is apart: side by side at least the 16 px column gap (gap-x-4), one above
+ * the other at least the 12 px row gap (gap-y-3). A figure that does not fit its row moves to its own row.
+ * Each amount ends inside its own figure box and inside the commitments list (the dl). Its digit groups share one line
+ * whenever the digits fit the list on one line; a figure wider than the list may break after a group separator, the
+ * last resort (decision C-UI-FIG-1), and then only the box and list checks apply.
+ */
+async function expectFiguresApart(page: Page, label: string) {
+  // A figure without an amount (no payment this month, for instance) has nothing to measure: it is skipped.
+  const figs = (await figureGeometry(page)).filter((f) => f !== null)
+  for (const f of figs) {
+    const what = label + ', ' + f.id
+    expect(f.drawn.left, what + ': the amount starts inside its box').toBeGreaterThanOrEqual(f.box.left - 1)
+    expect(f.drawn.right, what + ': the amount ends inside its box').toBeLessThanOrEqual(f.box.right + 1)
+    expect(f.drawn.bottom, what + ': the amount ends inside its box').toBeLessThanOrEqual(f.box.bottom + 1)
+    expect(f.drawn.left, what + ': the amount starts inside the list').toBeGreaterThanOrEqual(f.list.left - 1)
+    expect(f.drawn.right, what + ': the amount ends inside the list').toBeLessThanOrEqual(f.list.right + 1)
+    expect(f.drawn.bottom, what + ': the amount ends inside the list').toBeLessThanOrEqual(f.list.bottom + 1)
+    const groups = await amountGroups(page.getByTestId(f.id))
+    for (const g of groups) {
+      expect(g.lines, what + ': ' + g.text + ' is drawn on one line').toBe(1)
+    }
+    if (f.digitsWidth <= f.list.width) {
+      expect(new Set(groups.map((g) => g.top)).size, what + ': the digit groups share one line').toBe(1)
+    }
+  }
+  for (let i = 0; i < figs.length; i++) {
+    for (let j = i + 1; j < figs.length; j++) {
+      const a = figs[i]!.drawn
+      const b = figs[j]!.drawn
+      const across = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 4
+      const gap = across ? Math.max(b.left - a.right, a.left - b.right) : Math.max(b.top - a.bottom, a.top - b.bottom)
+      expect(gap, label + ': ' + figs[i]!.id + ' and ' + figs[j]!.id + (across ? ', side by side' : ', one above the other')).toBeGreaterThanOrEqual(across ? 16 : 12)
+    }
+  }
+}
+
+test('Home figures keep a gap at 320 and 390 px, 100% and 200% text, and the overdue chip groups its amount', async ({ page }) => {
+  // Paid, Upcoming and Overdue (the commitments card) are apart at every size: see expectFiguresApart.
+  test.setTimeout(120_000)
+  await signIn(page)
+  for (const width of [390, 320]) {
+    for (const size of [100, 200]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.reload()
+      await page.waitForLoadState('networkidle')
+      if (size === 200) await text200(page)
+      await page.waitForTimeout(300)
+      await expectFiguresApart(page, 'Home figures at ' + width + ' px, ' + size + '% text')
+      await expectNoLoneDot(page, 'Home overdue chip at ' + width + ' px, ' + size + '% text')
+      if (size === 200) await expectNoSideways(page, 'Home figures at ' + width + ' px, 200% text')
+    }
+  }
+  // The overdue chip shows its amount through Money: grouped, never a four-digit integer run together.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await page.waitForLoadState('networkidle')
+  // The chip's amount is the server's overdue Money for that currency, drawn with Money: grouped as shown() groups it.
+  const attention = (await (await page.request.get('/api/v1/attention')).json()) as { overdue?: { count: number; amount: M }[] }
+  const over = attention.overdue?.find((o) => o.count > 0)
+  expect(over, 'the attention feed has an overdue entry').toBeDefined()
+  const chip = page.getByTestId('attention-strip').getByRole('link', { name: /overdue/ })
+  const visual = (await chip.locator('[data-amount="visual"]').textContent()) ?? ''
+  expect(visual).toBe(shown(over!.amount))
+})
+
+const SHOTS = [
+  [1440, 900, 100],
+  [1440, 900, 200],
+  [390, 844, 100],
+  [390, 844, 200],
+  [320, 844, 200],
+] as const
+
+/** Screenshots of the commitments card and the attention strip (and the whole page) into dir, named with prefix. */
+async function captureFigures(page: Page, dir: string, prefix: string, theme: string, [width, height, size]: readonly [number, number, number]) {
+  await page.setViewportSize({ width, height })
+  await page.reload()
+  await page.waitForLoadState('networkidle')
+  if (size === 200) await text200(page)
+  await page.waitForTimeout(300)
+  const name = prefix + width + 'x' + height + '-' + size + '-' + theme
+  await page.screenshot({ path: dir + '/' + name + '.png', fullPage: true })
+  await page.getByTestId('figure-paid').locator('xpath=ancestor::section[1]').screenshot({ path: dir + '/' + name + '-commitments.png' })
+  await page.getByTestId('attention-strip').screenshot({ path: dir + '/' + name + '-attention.png' })
+}
+
+test('Home figures: captures of the commitments card and the attention strip', async ({ page }) => {
+  const dir = process.env.FIGURE_SHOTS_DIR
+  test.skip(!dir, 'FIGURE_SHOTS_DIR is not set')
+  test.setTimeout(240_000)
+  await signIn(page)
+  for (const theme of reflowThemes) {
+    await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
+    for (const shot of SHOTS) await captureFigures(page, dir!, 'home-figures-', theme, shot)
+  }
+})
+
+function lastDayOf(month: string) {
+  return new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()
+}
+
+// Large commitments for the figure test: 123 456.78 paid this month, 234 567.89 not yet due (it falls on the last day of
+// this month) and 1 234 567.89 overdue (it fell on the 1st). They add to the seed's, so each figure has six digits or more.
+// The overdue amount has seven: a figure wider than its card at 320 px and 200 % text, where only the last-resort break
+// after a group separator (decision C-UI-FIG-1) lets it fit, so that test fails without the break.
+async function addSixDigitFigures(page: Page) {
+  const session = await (await page.request.get('/api/v1/auth/session')).json()
+  const headers = { 'X-CSRF-Token': session.csrf_token }
+  const cur = d.currentMonth
+  const make = async (name: string, amount: string, day: number, date: string) => {
+    const res = await page.request.post('/api/v1/commitments', {
+      headers,
+      data: { name, kind: 'service', amount: { amount, currency: 'EUR' }, schedule: { version: 1, frequency: 'monthly', interval: 1, day }, start_date: date, end_date: date },
+    })
+    expect(res.status(), await res.text()).toBe(201)
+    return ((await res.json()) as { id: string }).id
+  }
+  const last = cur + '-' + String(lastDayOf(cur)).padStart(2, '0')
+  const paidId = await make('Six-digit paid', '123456.78', 1, cur + '-01')
+  await make('Six-digit upcoming', '234567.89', lastDayOf(cur), last)
+  const overdueId = await make('Seven-digit overdue', '1234567.89', 1, cur + '-01')
+  backdate([paidId, overdueId], d.day(1) + 'T08:00:00.000000000Z')
+  const occ = (await (await page.request.get('/api/v1/occurrences?month=' + cur + '&limit=200')).json()) as { items: { id: string; commitment_id: string }[] }
+  const paidOcc = occ.items.find((o) => o.commitment_id === paidId)!
+  const paid = await page.request.post('/api/v1/occurrences/' + paidOcc.id + '/manual-payments', {
+    headers,
+    data: { amount: { amount: '123456.78', currency: 'EUR' }, paid_on: new Date().toISOString().slice(0, 10) },
+  })
+  expect(paid.status()).toBe(201)
+  await page.goto('/')
+}
+
+test('Home figures with six- and seven-digit amounts keep a gap and stay in their boxes at 320 and 390 px, in both themes', async ({ page }) => {
+  test.setTimeout(240_000)
+  const today = new Date().getUTCDate()
+  test.skip(today === 1 || today === lastDayOf(d.currentMonth), 'on the 1st the overdue large commitment is due today; on the last day the upcoming one is')
+  const dir = process.env.FIGURE_SHOTS_DIR
+  await signIn(page)
+  await addSixDigitFigures(page)
+  for (const theme of reflowThemes) {
+    await page.evaluate((t) => localStorage.setItem('ledger.theme', t), theme)
+    for (const [width, size] of [[390, 100], [390, 200], [320, 100], [320, 200]] as const) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.reload()
+      await page.waitForLoadState('networkidle')
+      if (size === 200) await text200(page)
+      await page.waitForTimeout(300)
+      const label = 'Home, large figures, ' + width + ' px, ' + size + '% text, ' + theme
+      for (const id of ['figure-paid', 'figure-upcoming', 'figure-overdue']) {
+        const amount = (await page.getByTestId(id).locator('[data-amount="visual"]').textContent()) ?? ''
+        expect(amount, label + ': ' + id + ' has six digits before the point').toMatch(/\d{3}\u202f\d{3}\.\d{2}/)
+      }
+      await expectFiguresApart(page, label)
+      await expectNoLoneDot(page, label + ', overdue chip')
+      const chip = await amountGroups(page.getByTestId('attention-strip').getByRole('link', { name: /overdue/ }))
+      expect(chip.length, label + ': the overdue chip shows its amount').toBeGreaterThan(0)
+      for (const g of chip) expect(g.lines, label + ': chip amount ' + g.text + ' is drawn on one line').toBe(1)
+      // The chip's digit groups share one line: a break between groups would split the number (only the code may wrap).
+      expect(new Set(chip.map((g) => g.top)).size, label + ': the overdue chip amount is not split between its digit groups').toBe(1)
+      if (size === 200) await expectNoSideways(page, label)
+    }
+    if (dir) for (const shot of SHOTS) await captureFigures(page, dir, 'home-figures-large-', theme, shot)
   }
 })
 
