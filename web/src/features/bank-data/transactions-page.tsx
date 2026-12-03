@@ -18,7 +18,6 @@ import { StatusBadge } from '@/components/status-badge'
 import { useToastPlacement } from '@/components/toast'
 import { ApiError, apiFetch } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
-import { isULID } from '@/lib/ulid'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
 import { useAllDefinitions } from '@/features/organisation/api'
@@ -31,6 +30,7 @@ import { MatchingChip, TransactionPanel, bookingLabel } from './transaction-pane
 import { useMerchant } from '@/features/merchants/api'
 import { withoutPill, activePill, byDay, dayHeading, orderWords, payee, payeeInitials, refinements, visiblePills } from './transactions-model'
 import { merchantFilter } from './merchant-filter'
+import { withoutRefusedIds } from './address-ids'
 import type { BankAccountEntry, BankTransaction, TransactionCounts, TxSearch } from './types'
 
 export { TEXT_HIDDEN, MATCH_HIDDEN, bookingLabel, matchStateLabel } from './transaction-panel'
@@ -160,7 +160,7 @@ function MerchantChip({ mf, onClear }: { mf: MerchantFilter; onClear: () => void
           type="button"
           aria-label={mf.label ? 'Remove the merchant filter: ' + mf.label : 'Remove the merchant filter'}
           onClick={onClear}
-          className="inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:-my-px lg:size-7"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ml-auto max-lg:-my-px lg:size-7"
         >
           <X aria-hidden className="size-4" />
         </button>
@@ -729,7 +729,10 @@ function useToastBeside(aside: RefObject<HTMLElement | null>, on: boolean) {
  * so /transactions/:id deep-links into the panel). Phone: pills, a Filters sheet and the day feed; /transactions/:id is
  * the panel's content as a page. Filters and order live in the address.
  */
-export function TransactionsPage({ search, id }: { search: TxSearch; id?: string }) {
+export function TransactionsPage({ search: address, id }: { search: TxSearch; id?: string }) {
+  // The page works from the address without the ids the server would refuse (account, category, merchant_id): nothing
+  // below shows or sends them, and the address is corrected once (see the effect after setSearch).
+  const search = useMemo(() => withoutRefusedIds(address), [address])
   const navigate = useNavigate()
   const desktop = useMediaQuery(DESKTOP)
   const me = useMe()
@@ -770,12 +773,11 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
   // Counts Clear presses, so a date field whose value is already empty still drops what was typed in it.
   const [clears, setClears] = useState(0)
   const setSearch = (n: TxSearch) => void navigate({ to: id ? '/transactions/$id' : '/transactions', params: id ? { id } : {}, search: n, replace: true })
-  // The router keeps the raw value of a search param it merges (TanStack), so a malformed merchant_id stays in the address:
-  // it is taken out here, and the list and the chip never send or show it.
-  const badMerchant = search.merchant_id !== undefined && !isULID(search.merchant_id)
+  // The router keeps the raw value of a search param it merges (TanStack), so a refused id stays in the address: it is
+  // taken out here, once, and the list, the counts and the chips never send or show it.
   useEffect(() => {
-    if (badMerchant) setSearch({ ...search, merchant_id: undefined })
-  }, [badMerchant, search, setSearch])
+    if (search !== address) void navigate({ to: id ? '/transactions/$id' : '/transactions', params: id ? { id } : {}, search, replace: true })
+  }, [address, search, id, navigate])
   const clearMerchant = () => {
     focusFilterStart()
     setSearch({ ...search, merchant_id: undefined })

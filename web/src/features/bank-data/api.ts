@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, apiFetch } from '@/lib/api'
 import { usePagedList } from '@/lib/paged'
+import { isULID } from '@/lib/ulid'
 import { useLoadAll } from '@/features/organisation/api'
 import { merchantFilter } from './merchant-filter'
 import type { BalanceSnapshot, BankAccountEntry, BankTransaction, TransferMark, TransferMarkValue, TxSearch } from './types'
@@ -41,7 +42,8 @@ export interface TxGrants {
 /** The server's query parameters for the address filters; a filter the session may not use is never sent (TxGrants). */
 export function txParams(s: TxSearch, can: TxGrants): Record<string, string | string[] | undefined> {
   return {
-    account_id: s.account,
+    // A refused id is never sent (resource.ValidID): the list and the counts then show what the address can ask for.
+    account_id: isULID(s.account) ? s.account : undefined,
     'date[gte]': s.from,
     'date[lte]': s.to,
     status: s.status,
@@ -50,7 +52,7 @@ export function txParams(s: TxSearch, can: TxGrants): Record<string, string | st
     direction: s.direction,
     // The transfer, category and text filters (ADR-0099).
     transfer: s.transfer,
-    category_id: can.category ? s.category : undefined,
+    category_id: can.category && isULID(s.category) ? s.category : undefined,
     merchant_id: merchantFilter(s, can),
     q: can.search ? s.q : undefined,
     order: s.order,

@@ -43,15 +43,17 @@ afterEach(() => {
   setCsrfToken(null)
 })
 
+// A category id the server accepts (a ULID, first character 0-7): the filter count only counts accepted ids.
+const CAT1 = '01JD3Y4C8V9M2Q7W5R6T0XZC01'
 const table = () => screen.findByRole('table', { name: /Bank transactions/ }, T)
 const bodyRows = (t: HTMLElement) => within(t).getAllByRole('row').slice(1)
 
 describe('model', () => {
   it('counts only the refinements the list applies: the search and the category need their grants', () => {
-    const s = { account: ACC1, q: 'rent', category: 'c1', direction: 'out' as const }
+    const s = { account: ACC1, q: 'rent', category: CAT1, direction: 'out' as const }
     expect(refinements(s, { search: true, category: true })).toBe(4)
     expect(refinements(s, { search: false, category: true })).toBe(3)
-    expect(refinements({ q: 'rent', category: 'c1' }, { search: false, category: false })).toBe(0)
+    expect(refinements({ q: 'rent', category: CAT1 }, { search: false, category: false })).toBe(0)
   })
 
   it('counts the merchant filter only with merchants:read, and no other grant changes it', () => {
