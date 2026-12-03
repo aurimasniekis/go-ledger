@@ -142,11 +142,20 @@ const SEPARATOR_CLASS = 'tracking-normal pl-[0.07em]'
 /**
  * The grouped figure text, with each U+202F group separator in its own span (see SEPARATOR_CLASS).
  */
-function Grouped({ text }: { text: string }) {
+// Each digit group is a no-break run (data-money-group): the figure never breaks inside a group. With breakAt (a stat figure)
+// a <wbr> after each group separator is the last-resort break, taken only when the figure is wider than its box.
+function Grouped({ text, breakAt = false }: { text: string; breakAt?: boolean }) {
   return text.split(GROUP_SEPARATOR).map((part, i) => (
     <Fragment key={i}>
-      {i > 0 && <span className={SEPARATOR_CLASS}>{GROUP_SEPARATOR}</span>}
-      {part}
+      {i > 0 && (
+        <>
+          <span className={SEPARATOR_CLASS}>{GROUP_SEPARATOR}</span>
+          {breakAt && <wbr />}
+        </>
+      )}
+      <span data-money-group className="whitespace-nowrap break-normal">
+        {part}
+      </span>
     </Fragment>
   ))
 }
@@ -232,7 +241,7 @@ export function Money({
           // The figure keeps the stat line height (28/20); the amount's own line height is 1, so a currency code that
           // wraps under the figure sits close under it instead of a full stat line below.
           <span className="leading-[1.4]">
-            <Grouped text={shown} />
+            <Grouped text={shown} breakAt />
           </span>
         ) : (
           <Grouped text={shown} />

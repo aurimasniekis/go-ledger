@@ -126,7 +126,8 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
     .filter((x): x is string => !!x)
   return (
     <Section title={title} action={action} className={p.className} bodyClassName="space-y-4">
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(6rem,100%),1fr))] gap-x-4 gap-y-3">
+      {/* Figures wrap as whole items: a figure that does not fit its row moves to its own row (decision C-UI-FIG-1). */}
+      <dl className="flex flex-wrap gap-x-4 gap-y-3">
         <Figure
           label="Paid"
           dot="bg-status-paid"
@@ -219,7 +220,7 @@ function Figure({
 }) {
   if (!money && pending) {
     return (
-      <div data-testid={testId} className="min-w-0" aria-busy="true">
+      <div data-testid={testId} className="flex-1 basis-[max-content]" aria-busy="true">
         <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span aria-hidden className={cn('size-2 shrink-0 rounded-full', dot)} />
           {label}
@@ -232,7 +233,7 @@ function Figure({
     )
   }
   return (
-    <div data-testid={testId} className="min-w-0">
+    <div data-testid={testId} className="flex-1 basis-[max-content]">
       <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <span aria-hidden className={cn('size-2 shrink-0 rounded-full', dot)} />
         {label}
@@ -240,7 +241,7 @@ function Figure({
       <dd className="mt-0.5">
         {money ? <Money amount={money.amount} currency={money.currency} size="stat" /> : <span className="text-stat font-semibold text-muted-foreground">{missing ? '—' : none}</span>}
       </dd>
-      <dd className="text-label text-muted-foreground">{money || !missing ? sub : 'Outlook not loaded'}</dd>
+      <dd className="w-0 min-w-full text-label text-muted-foreground">{money || !missing ? sub : 'Outlook not loaded'}</dd>
     </div>
   )
 }
