@@ -158,6 +158,9 @@ describe('Home', () => {
     const overdue = within(await within(card).findByTestId('overdue-list'))
     const row = overdue.getByTestId('row-o-loan')
     expect(within(row).getByText('Car loan')).toBeInTheDocument()
+    // The row's pill takes the payment's timing: the overdue words and tone, not the partly paid ones (C-UI-ST-1).
+    expect(within(row).getByText('Partly paid, overdue')).toBeInTheDocument()
+    expect(row.querySelector('[data-status="partially_paid"]')).toHaveClass('text-status-overdue')
     // The overdue remainder, labelled as what is left, not the commitment's full amount; the paid part is in the sub-line.
     const left = within(row).getByTestId('row-remainder')
     expect(amountText(left)).toBe(shown({ amount: '1118.45', currency: 'EUR' }))

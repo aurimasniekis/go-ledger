@@ -148,8 +148,11 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(row(page, 'Mobile plan').locator('[data-provenance="manual"]')).toContainText('Recorded by you')
       await expect(row(page, 'Mobile plan')).toHaveClass(/border-dashed/)
       await expect(row(page, 'Rent')).not.toHaveClass(/border-dashed/)
-      // A partly paid row whose remainder is overdue says so in its pill; the colour and icon stay the partly paid ones.
-      await expect(row(page, 'Car loan').locator('[data-status="partially_paid"]')).toContainText('Partly paid, overdue')
+      // A partly paid row whose remainder is overdue takes the overdue look, as on Home (C-UI-ST-1): its words, the overdue tone and the triangle icon.
+      const carPill = row(page, 'Car loan').locator('[data-status="partially_paid"]')
+      await expect(carPill).toContainText('Partly paid, overdue')
+      await expect(carPill).toHaveClass(/text-status-overdue/)
+      await expect(carPill.locator('svg.lucide-triangle-alert')).toHaveCount(1)
       await expect(page.getByTestId('suggestion-waiting')).toHaveAttribute('href', '/matches?occurrence=host')
       await expect(page.getByTestId('suggestion-waiting')).toContainText('HOSTING INVOICE 11/2026')
       // No figure in an amount cell runs under the row's button, even for a part payment of a total over 1 000.
@@ -264,7 +267,7 @@ for (const theme of reflowThemes) {
     // The manual row's border is 2 px and its padding makes up the rest of the 1 rem column, so its name starts where the others' do.
     const x = async (name: string) => (await row(page, name).getByRole('link').boundingBox())!.x
     expect(await x('Mobile plan'), label + ': manual row name against the bank row name').toBeCloseTo(await x('Rent'), 0)
-    // Record payment's centre is the first line's centre on a tall row (Car loan: its name is one line, its amount and pill stack beside it).
+    // Record payment's centre is the first line's centre on a tall row (Car loan: its name is one line, its amount and pill stack under it).
     const centre = async (el: ReturnType<Page['locator']>) => {
       const b = (await el.boundingBox())!
       return b.y + b.height / 2

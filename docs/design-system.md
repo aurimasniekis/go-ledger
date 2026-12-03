@@ -182,7 +182,7 @@ Two separate axes, separate types (`CommitmentStatus`, `DataState`), so a data s
 | Commitment | Upcoming | clock | default |
 | Commitment | Due today | calendar clock | default |
 | Commitment | Partly paid | dashed circle | default |
-| Commitment | Partly paid, overdue (the same status; its label says the remainder is overdue, see `paymentLabel`) | dashed circle | default |
+| Commitment | Partly paid, overdue (a partly paid occurrence whose remainder is overdue: the overdue look, label "Partly paid, overdue"; see `paymentView`) | triangle alert | overdue tone (strong in `StatusBadge`, tint in `StatusPill`) |
 | Commitment | Overdue | triangle alert | strong |
 | Commitment | Deferred | hourglass | quiet |
 | Data state | Stale | history | default |
@@ -197,7 +197,7 @@ Two separate axes, separate types (`CommitmentStatus`, `DataState`), so a data s
 | Data state | Not fetched yet (connected, never refreshed) | question circle | quiet |
 | Data state | Up to date (refreshed within 24 h) | badge check | quiet, no hue |
 
-**Emphasis tiers** order badges by visual mass so the order survives greyscale: *strong* is a solid fill with `status-strong-foreground` text (things the user must act on or a failure), *default* is a tint with a coloured border, *quiet* is coloured text and icon on a neutral border with no tint (settled or parked). Overdue (amber/orange, triangle) and Error (red/magenta, octagon) differ in hue and shape.
+**Emphasis tiers** order badges by visual mass so the order survives greyscale: *strong* is a solid fill with `status-strong-foreground` text (things the user must act on or a failure), *default* is a tint with a coloured border, *quiet* is coloured text and icon on a neutral border with no tint (settled or parked). Overdue (amber/orange, triangle) and Error (red/magenta, octagon) differ in hue and shape. **Overdue wins on every view (C-UI-ST-1):** a partly paid occurrence whose remainder is overdue takes the overdue tone and icon in `StatusPill` and `StatusBadge`, with the words "Partly paid, overdue". The pill decides it from the payment's `timing` (`paymentView` in `status-badge.tsx`). `StatusBadge` and `StatusPill` take a props union: a commitment (payment) status needs `timing` (a string or null, never left out, so `tsc` rejects a view that omits it), and a data state takes none. A view passes the payment's own timing; where a commitment-status word is not a payment's ("Saved", "Planned for", the design gallery) it passes `timing={null}`. The Month details' "By the payments alone" pill follows the same rule. No view re-derives the look.
 
 **Hue rules**: status tokens are never equal to, and stay at least 20 CIE76 delta-E from, any accent or the focus ring, and from each other; overdue and error at least 35 apart. The dark focus ring is near-white for that reason. `contrast.test.ts` enforces it in both themes. Violet and warm accents therefore never read as a commitment or freshness state.
 

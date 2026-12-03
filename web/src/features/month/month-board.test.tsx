@@ -370,6 +370,17 @@ describe('OccurrenceFacts (the Details sheet)', () => {
     facts({ status: 'overdue', timing: 'overdue', leeway: 'not_recorded' })
     expect(screen.queryByTestId(/^leeway-/)).toBeNull()
   })
+  it('draws a partly paid occurrence whose remainder is overdue with the overdue words (C-UI-ST-1)', () => {
+    facts({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: eur('1200.00'), outstanding_amount: eur('1118.45') })
+    expect(screen.getByText('Partly paid, overdue')).toBeInTheDocument()
+  })
+  it('gives the "By the payments alone" pill the same overdue look when an override sets another status (C-UI-ST-1a)', () => {
+    facts({
+      status: 'overdue', derived_status: 'partially_paid', timing: 'overdue', paid_amount: eur('1200.00'), outstanding_amount: eur('1118.45'),
+      evidence_count: 1, manual_evidence_count: 1, override: { status: 'unpaid', reason: 'Bank reversed the part payment', set_at: '2026-11-20T10:00:00Z', applied: true },
+    })
+    expect(screen.getByTestId('details-payments')).toHaveTextContent('By the payments alone: Partly paid, overdue')
+  })
   it('says a paid occurrence within tolerance is short, and an overpaid one how much more was paid', () => {
     facts({ status: 'paid', shortfall_amount: eur('2.00'), overpaid_amount: eur('3.00') })
     expect(screen.getByText(/short\./)).toHaveTextContent('2.00')
