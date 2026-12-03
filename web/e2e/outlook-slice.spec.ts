@@ -76,3 +76,17 @@ test('at 390 px the slice label does not scroll sideways', async ({ page }) => {
   const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
   expect(scroll, 'no horizontal scrolling').toBeLessThanOrEqual(client)
 })
+
+test('a bucket id the server would refuse is taken out of the address and never sent', async ({ page }) => {
+  const asked: string[] = []
+  await stub(page, asked)
+  // first character 8: refused by the server (resource.ValidID), so the whole outlook is shown and no slice is asked for.
+  await page.goto('/outlook?bucket=8' + bucketId.slice(1))
+  await expect(page).toHaveURL(/\/outlook$/)
+  await expect(page.getByTestId('outlook-notice')).toBeVisible()
+  await expect(page.getByTestId('outlook-slice')).toHaveCount(0)
+  await expect(page.getByTestId('outlook-slice-failed')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+  expect(asked.length, 'the outlook was asked for').toBeGreaterThan(0)
+  expect(asked.every((b) => b === ''), asked.join(',')).toBe(true)
+})

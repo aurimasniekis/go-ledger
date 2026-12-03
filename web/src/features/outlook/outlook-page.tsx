@@ -27,7 +27,7 @@ import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from '@/feat
 import type { Money as MoneyT } from '@/features/month/types'
 import { balanceCaption, balanceLines, plural, worstFetch, type BalanceLine } from '@/features/home/home-model'
 import { bankTypeText, purposeLabel } from '@/features/bank-data/purposes'
-import { useOutlook } from './api'
+import { sliceBucket, useOutlook } from './api'
 import type { ExchangeRate, FreshnessState, Outlook, OutlookAccount, OutlookConverted, OutlookCurrency } from './types'
 
 /** The staleness threshold as people say it: "24 h", "90 min", "3 days". */
@@ -119,8 +119,14 @@ function throughMonths(asOf: string, shown: string): string[] {
 }
 
 /** The /outlook screen (spec v2 6.6, S7): bank balances compared with recorded commitments still due, one card per currency. */
-export function OutlookPage({ through, currency, bucket }: { through?: string; currency?: string; bucket?: string }) {
+export function OutlookPage({ through, currency, bucket: address }: { through?: string; currency?: string; bucket?: string }) {
   const navigate = useNavigate()
+  // A bucket id the server would refuse is not a slice: it is never sent, and the address is corrected below (the router keeps the raw value).
+  const bucket = sliceBucket(address)
+  const refusedBucket = address !== undefined && bucket === undefined
+  useEffect(() => {
+    if (refusedBucket) void navigate({ to: '/outlook', search: { ...(through ? { through } : {}), ...(currency ? { currency } : {}) }, replace: true })
+  }, [refusedBucket, navigate, through, currency])
   const q = useOutlook(through, currency, bucket)
   const me = useMe()
   const grants = me.data?.grants
@@ -504,7 +510,7 @@ function CurrencyCard({ l, data, line }: { l: OutlookCurrency; data: Outlook; li
                     <p role="note" data-testid={'outlook-after-' + l.currency} className="mt-1 flex items-start gap-1.5 rounded-md bg-status-stale-bg px-2 py-1.5 text-xs font-normal text-foreground">
                       <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-status-stale" />
                       <span>
-                        <strong className="font-semibold">This difference may be too high.</strong> {after.count} {after.count === 1 ? 'payment' : 'payments'} (<Money amount={after.amount.amount} currency={after.amount.currency} size="inline" />) recorded as paid after this balance's date {after.count === 1 ? 'is' : 'are'} already off "still due" but may not be in the bank balance yet. The balance is shown as the bank reported it.
+                        <strong className="font-semibold">This difference may be too high.</strong> {after.count} {after.count === 1 ? 'payment' : 'payments'} (<Money amount={after.amount.amount} currency={after.amount.currency} size="inline" wrapCode />) recorded as paid after this balance's date {after.count === 1 ? 'is' : 'are'} already off "still due" but may not be in the bank balance yet. The balance is shown as the bank reported it.
                       </span>
                     </p>
                   </dd>

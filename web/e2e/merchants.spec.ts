@@ -97,6 +97,20 @@ test('Open in Transactions opens the Transactions screen filtered by the merchan
   await expect(page.getByTestId('merchant-filter')).toHaveCount(0)
 })
 
+test('the phone chip is 44 px tall like the filter controls, and an id the server would refuse is dropped from the address', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stubLidl(page)
+  await page.goto('/transactions?merchant_id=01HZX3K8M2N4P6Q8R0S2T4V6W8')
+  const chip = page.getByTestId('merchant-filter').locator('[data-chip]')
+  await expect(chip).toContainText('Lidl')
+  expect((await chip.boundingBox())!.height).toBe(44)
+  // A first character above 7 is refused by the server (resource.ValidID): not kept, not sent, no Try again that cannot succeed.
+  await page.goto('/transactions?merchant_id=8' + '01HZX3K8M2N4P6Q8R0S2T4V6W8'.slice(1))
+  await expect(page).toHaveURL(/\/transactions$/)
+  await expect(page.getByTestId('merchant-filter')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+})
+
 test('the merge preview says what moves and that it cannot be undone in place', async ({ page }) => {
   await stub(page)
   await page.goto('/merchants/01HZX3K8M2N4P6Q8R0S2T4V6W8')

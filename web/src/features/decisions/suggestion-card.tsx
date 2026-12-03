@@ -185,7 +185,7 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved,
         {s.decision.confidence && <span className="text-muted-foreground">the model's confidence: {s.decision.confidence}</span>}
       </p>
       <p className="flex flex-wrap items-center gap-1 text-small text-muted-foreground" data-testid="provenance">
-        <span data-chip className="inline-flex h-5 items-center gap-1 rounded-chip bg-muted px-1.5 text-label font-semibold">
+        <span data-chip className="inline-flex min-h-5 items-center gap-1 rounded-chip bg-muted px-1.5 text-label font-semibold">
           <Bot aria-hidden className="size-3" />
           Model output
         </span>
