@@ -288,6 +288,11 @@ type passwordSetJSON struct {
 	SessionsEnded int `json:"sessions_ended"`
 }
 
+// sessionsEndedJSON is the answer of POST /auth/sessions/end-others.
+type sessionsEndedJSON struct {
+	SessionsEnded int `json:"sessions_ended"`
+}
+
 func registerSessions(s *Server, svc *auth.Service) {
 	current := func(w http.ResponseWriter, r *http.Request, x auth.Session, token string, status int) {
 		cfg := svc.Config()
@@ -451,6 +456,19 @@ func registerSessions(s *Server, svc *auth.Service) {
 			clearSessionCookie(w)
 		}
 		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	// Ending every other session is the user's own protective step (task
+	// B-S10): the current session stays, the others fail on their next
+	// request, and the count comes back. The read-only role is refused.
+	s.HandleAPI("POST "+SessionsPath+"/end-others", SessionOnly().ForWritingRoles(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, err := svc.EndOtherSessions(r.Context(), principal(r))
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		noStore(w)
+		WriteJSON(w, http.StatusOK, sessionsEndedJSON{SessionsEnded: n})
 	}))
 
 	s.HandleAPI("POST "+AuthPath+"/reauthenticate", SessionOnly().DuringEnrollment(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

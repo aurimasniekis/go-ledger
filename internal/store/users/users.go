@@ -7,6 +7,7 @@ package users
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -110,6 +111,71 @@ func (s *Store) Create(ctx context.Context, actor audit.Actor, n users.New) (use
 		return users.User{}, err
 	}
 	return u, nil
+}
+
+// securityQuery derives [users.Security] from recorded data only: an active
+// TOTP secret (user_totp.secret, migration 0013), an OIDC link (oidc_links,
+// 0015), the latest successful sign-in in the append-only audit log (by its
+// target index; a sign-in is recorded with the session it starts) and when the
+// current password was set (user_passwords.changed_at, 0010, written only by
+// setting a password: a rehash keeps it).
+const securityQuery = `SELECT u.id,
+    EXISTS (SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.secret IS NOT NULL),
+    EXISTS (SELECT 1 FROM oidc_links l WHERE l.user_id = u.id),
+    (SELECT a.occurred_at FROM audit_log a WHERE a.target_type = 'user' AND a.target_id = u.id AND a.action = ? ORDER BY a.seq DESC LIMIT 1),
+    (SELECT p.changed_at FROM user_passwords p WHERE p.user_id = u.id)
+FROM users u WHERE u.id IN (SELECT value FROM json_each(?))`
+
+// Security returns the sign-in security of the users ids (see
+// [users.Security]); an unknown ID has no entry.
+func (s *Store) Security(ctx context.Context, ids []string) (map[string]users.Security, error) {
+	out := make(map[string]users.Security, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	err = s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, securityQuery, string(audit.SignInSucceeded), string(list))
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var id string
+			var sec users.Security
+			var signIn, changed sql.NullString
+			if err := rows.Scan(&id, &sec.TwoFactorEnabled, &sec.SSOLinked, &signIn, &changed); err != nil {
+				return err
+			}
+			if sec.LastSignInAt, err = nullTime(signIn); err != nil {
+				return err
+			}
+			if sec.PasswordChangedAt, err = nullTime(changed); err != nil {
+				return err
+			}
+			out[id] = sec
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func nullTime(v sql.NullString) (*time.Time, error) {
+	if !v.Valid {
+		return nil, nil
+	}
+	t, err := store.ParseTime(v.String)
+	if err != nil {
+		return nil, err
+	}
+	t = t.UTC()
+	return &t, nil
 }
 
 // RootAccountID returns the ID of the root account (decision D25,

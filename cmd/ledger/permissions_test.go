@@ -47,31 +47,32 @@ import (
 // written out by hand, so adding a route or changing its access needs a
 // deliberate change here; TestPermissionMatrixCoversEveryRoute fails otherwise.
 var permissionMatrix = map[string]string{
-	"GET /api/v1/openapi.json":          "public",
-	"POST /api/v1/mcp":                  "token",
-	"GET /api/v1/openapi.yaml":          "public",
-	"GET /api/v1/me":                    "authenticated",
-	"GET /api/v1/grants":                "authenticated",
-	"GET /api/v1/audit":                 "audit:read",
-	"GET /api/v1/users":                 "users:read",
-	"POST /api/v1/users":                "users:write+recent",
-	"GET /api/v1/users/{id}":            "users:read",
-	"PATCH /api/v1/users/{id}":          "users:write+recent",
-	"PUT /api/v1/users/{id}/password":   "users:write+recent",
-	"POST /api/v1/auth/sign-in":         "public",
-	"POST /api/v1/auth/sign-out":        "session+enroll",
-	"GET /api/v1/auth/session":          "session+enroll",
-	"GET /api/v1/auth/sessions":         "session",
-	"DELETE /api/v1/auth/sessions/{id}": "session",
-	"POST /api/v1/auth/reauthenticate":  "session+enroll",
-	"PUT /api/v1/auth/password":         "session+recent",
-	"GET /api/v1/auth/tokens":           "session",
-	"POST /api/v1/auth/tokens":          "session-or-root-token+recent",
-	"GET /api/v1/auth/tokens/{id}":      "session",
-	"DELETE /api/v1/auth/tokens/{id}":   "session",
-	"GET /api/v1/tokens":                "tokens:read",
-	"GET /api/v1/tokens/{id}":           "tokens:read",
-	"DELETE /api/v1/tokens/{id}":        "tokens:write",
+	"GET /api/v1/openapi.json":              "public",
+	"POST /api/v1/mcp":                      "token",
+	"GET /api/v1/openapi.yaml":              "public",
+	"GET /api/v1/me":                        "authenticated",
+	"GET /api/v1/grants":                    "authenticated",
+	"GET /api/v1/audit":                     "audit:read",
+	"GET /api/v1/users":                     "users:read",
+	"POST /api/v1/users":                    "users:write+recent",
+	"GET /api/v1/users/{id}":                "users:read",
+	"PATCH /api/v1/users/{id}":              "users:write+recent",
+	"PUT /api/v1/users/{id}/password":       "users:write+recent",
+	"POST /api/v1/auth/sign-in":             "public",
+	"POST /api/v1/auth/sign-out":            "session+enroll",
+	"GET /api/v1/auth/session":              "session+enroll",
+	"GET /api/v1/auth/sessions":             "session",
+	"DELETE /api/v1/auth/sessions/{id}":     "session",
+	"POST /api/v1/auth/sessions/end-others": "session+writer",
+	"POST /api/v1/auth/reauthenticate":      "session+enroll",
+	"PUT /api/v1/auth/password":             "session+recent",
+	"GET /api/v1/auth/tokens":               "session",
+	"POST /api/v1/auth/tokens":              "session-or-root-token+recent",
+	"GET /api/v1/auth/tokens/{id}":          "session",
+	"DELETE /api/v1/auth/tokens/{id}":       "session",
+	"GET /api/v1/tokens":                    "tokens:read",
+	"GET /api/v1/tokens/{id}":               "tokens:read",
+	"DELETE /api/v1/tokens/{id}":            "tokens:write",
 
 	"POST /api/v1/auth/sign-in/second-factor":     "public",
 	"GET /api/v1/auth/two-factor":                 "session+enroll",
@@ -261,6 +262,9 @@ func matrixAccess(a httpapi.Access) string {
 	}
 	if a.AllowedDuringEnrollment() {
 		s += "+enroll"
+	}
+	if a.WritingRolesOnly() {
+		s += "+writer"
 	}
 	return s
 }
@@ -593,7 +597,8 @@ func TestPermissionMatrix(t *testing.T) {
 			case "authenticated":
 				allowed = s.valid
 			case "session":
-				allowed = s.valid && s.session
+				// A writing-roles-only route refuses the read-only role.
+				allowed = s.valid && s.session && (!a.WritingRolesOnly() || !s.readOnly)
 			case "token":
 				// The MCP endpoint takes any valid API token and checks grants
 				// per tool (TestMCPHTTPGrantParity); sessions are refused.

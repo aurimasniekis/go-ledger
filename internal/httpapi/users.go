@@ -28,9 +28,12 @@ type principalJSON struct {
 	Grants  []string            `json:"grants"`
 	// Username and DisplayName are the owning user's (for a token, the
 	// token's owner); DisplayName is null when the user has none.
-	Username    string        `json:"username"`
-	DisplayName *string       `json:"display_name"`
-	Reporting   reportingJSON `json:"reporting"`
+	Username    string  `json:"username"`
+	DisplayName *string `json:"display_name"`
+	// PasswordChangedAt is when the user's current password was set (for a
+	// token, its owner's); null when the user has no password.
+	PasswordChangedAt *time.Time    `json:"password_changed_at"`
+	Reporting         reportingJSON `json:"reporting"`
 }
 
 // reportingJSON is the reporting context every principal may read: the
@@ -80,6 +83,12 @@ func registerAuthz(s *Server, st users.Store, zone calendar.ZoneFunc, currency f
 		}
 		out.Username = u.Username
 		out.DisplayName = u.DisplayName
+		sec, err := st.Security(r.Context(), []string{u.ID})
+		if err != nil {
+			WriteError(w, r, Internal(err))
+			return
+		}
+		out.PasswordChangedAt = utcPtr(sec[u.ID].PasswordChangedAt)
 		// The zone pinned for this request (pinZone) is the effective one.
 		z := zone.In(r.Context())
 		if z.IsZero() {
@@ -123,6 +132,42 @@ type userJSON struct {
 	Version     int64      `json:"version"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+// listedUserJSON is a user as GET /users and GET /users/{id} show it: the
+// user with its sign-in security (task B-S10), derived from recorded data.
+// Writes answer the plain userJSON.
+type listedUserJSON struct {
+	userJSON
+	userSecurityJSON
+}
+
+type userSecurityJSON struct {
+	TwoFactorEnabled  bool       `json:"two_factor_enabled"`
+	SSOLinked         bool       `json:"sso_linked"`
+	LastSignInAt      *time.Time `json:"last_sign_in_at"`
+	PasswordChangedAt *time.Time `json:"password_changed_at"`
+}
+
+func toUserSecurityJSON(s users.Security) userSecurityJSON {
+	return userSecurityJSON{TwoFactorEnabled: s.TwoFactorEnabled, SSOLinked: s.SSOLinked, LastSignInAt: utcPtr(s.LastSignInAt), PasswordChangedAt: utcPtr(s.PasswordChangedAt)}
+}
+
+// listedUsers adds the sign-in security of each user in one read.
+func listedUsers(r *http.Request, st users.Store, items []users.User) ([]listedUserJSON, error) {
+	ids := make([]string, len(items))
+	for i, u := range items {
+		ids[i] = u.ID
+	}
+	sec, err := st.Security(r.Context(), ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]listedUserJSON, len(items))
+	for i, u := range items {
+		out[i] = listedUserJSON{userJSON: toUserJSON(u), userSecurityJSON: toUserSecurityJSON(sec[u.ID])}
+	}
+	return out, nil
 }
 
 func toUserJSON(u users.User) userJSON {
@@ -206,11 +251,12 @@ func registerUsers(s *Server, st users.Store) {
 			WriteError(w, r, err)
 			return
 		}
-		out := make([]userJSON, len(items))
-		for i, u := range items {
-			out[i] = toUserJSON(u)
+		out, err := listedUsers(r, st, items)
+		if err != nil {
+			WriteError(w, r, err)
+			return
 		}
-		WriteJSON(w, http.StatusOK, NewPage(out, q, func(u userJSON) string { return u.ID }))
+		WriteJSON(w, http.StatusOK, NewPage(out, q, func(u listedUserJSON) string { return u.ID }))
 	}))
 	s.HandleAPI("POST "+UsersPath, Requires(grantUsersWrite).WithRecentAuth(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -251,8 +297,13 @@ func registerUsers(s *Server, st users.Store) {
 			WriteError(w, r, err)
 			return
 		}
+		out, err := listedUsers(r, st, []users.User{u})
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
 		SetVersion(w, u.Version)
-		WriteJSON(w, http.StatusOK, toUserJSON(u))
+		WriteJSON(w, http.StatusOK, out[0])
 	}))
 	// PATCH is a JSON Merge Patch (ADR-0015, ADR-0017). display_name is the
 	// only optional member (null clears it). Role changes and disabling are
