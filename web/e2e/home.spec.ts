@@ -608,6 +608,9 @@ test('Home overdue rows: a partly paid overdue commitment and an overdue one sta
   await expect(page.getByTestId('commitments-table').getByRole('row').filter({ hasText: 'Car loan' })).toContainText('Partly paid, overdue')
   const failures: string[] = []
   const check = collector(failures)
+  // The Outlook note about the payment recorded today must be on the page before its guards run, or they pass over nothing.
+  await settled(page, '/outlook')
+  await expect(page.getByTestId('outlook-after-EUR')).toContainText('payment')
   for (const [path, name] of [['/month', 'month'], ['/outlook', 'outlook'], ['/commitments', 'commitments']] as const) await guardPage(page, path, name + ' with a partly paid loan', check)
   expect(failures).toEqual([])
 })
