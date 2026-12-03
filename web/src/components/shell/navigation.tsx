@@ -5,6 +5,7 @@ import { CalendarCheck, ChevronRight, Menu, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useMe } from '@/lib/auth'
 import { reviewCount, useAttention, type Attention } from '@/lib/attention'
+import { RemProbe, TabLabelViewer, useTabLabelViewer, type ViewerShown } from './tab-label-viewer'
 import { ACCOUNT_PAGES, activeArea, moreAreas, phoneTabs, visibleAreas, type AreaPage, type VisibleArea } from './nav-model'
 
 const clean = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p)
@@ -139,9 +140,14 @@ export function Rail() {
 const TAB =
   'relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-2xl py-1 text-[11px] leading-[16px] focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring'
 
+// A tab held (touch, pen) while the label viewer shows takes the pressed fill; keyboard focus keeps its ring instead.
+const TAB_HELD = 'bg-secondary text-secondary-foreground'
+const held = (shown: ViewerShown, key: string) => shown?.via === 'touch' && shown.key === key
+
 /**
  * The phone tab bar (spec v2 1.2): Home, Accounts, Transactions, Month and More, each at least 44 px tall (56 here),
- * a 20 px icon over an 11 px label. More opens the More sheet and carries the Review count.
+ * a 20 px icon over an 11 px label. More opens the More sheet and carries the Review count. Above 100 % text, holding a
+ * tab or keeping keyboard focus on it shows its label at the text size above the bar (tab-label-viewer.tsx).
  */
 export function TabBar() {
   const { areas, review } = useNavigation()
@@ -150,24 +156,33 @@ export function TabBar() {
   const tabs = phoneTabs(areas)
   const more = moreAreas(areas)
   const moreCurrent = (!!current && more.some((a) => a.key === current)) || ACCOUNT_PAGES.some((p) => pageCurrent(p.to, pathname))
+  const viewer = useTabLabelViewer()
   return (
     <nav
       aria-label="Main"
       data-shell="tabs"
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
+      data-label-viewer={viewer.enabled ? 'on' : undefined}
+      {...viewer.navProps}
+      className={cn(
+        'fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden',
+        // While the viewer is on, a long press belongs to it: no scrolling from the bar, no text selection, no callout.
+        viewer.enabled && 'touch-none select-none [-webkit-touch-callout:none] [&_[data-tab]]:[-webkit-touch-callout:none]',
+      )}
     >
+      <RemProbe probe={viewer.probe} />
+      <TabLabelViewer shown={viewer.shown} tabs={[...tabs, { key: 'more', label: 'More', icon: Menu }]} current={moreCurrent ? 'more' : (current ?? undefined)} review={review} />
       {/* At most 480 px wide and centred, so on a tablet the five labels do not drift apart. */}
       <div className="mx-auto grid max-w-120" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
       {tabs.map((a) => {
         const on = a.key === current
         return (
-          <Link key={a.key} to={a.to} aria-current={on ? 'page' : undefined} className={cn(TAB, on ? 'font-semibold text-primary' : 'text-muted-foreground')}>
+          <Link key={a.key} to={a.to} data-tab={a.key} aria-current={on ? 'page' : undefined} className={cn(TAB, on ? 'font-semibold text-primary' : 'text-muted-foreground', held(viewer.shown, a.key) && TAB_HELD)}>
             <a.icon aria-hidden className="size-5" />
             {a.label}
           </Link>
         )
       })}
-      <MoreSheet areas={more} review={review} current={moreCurrent} />
+      <MoreSheet areas={more} review={review} current={moreCurrent} held={held(viewer.shown, 'more')} />
       </div>
     </nav>
   )
@@ -215,7 +230,7 @@ function SheetLink({ page, current: on, icon: Icon, badge, onPick }: { page: Are
  * Organise and Settings, and the account pages. It traps focus, closes on Escape (focus back on More) and on choosing
  * a page (focus then goes to the new page's title; choosing the page already shown returns it to More).
  */
-export function MoreSheet({ areas, review, current }: { areas: VisibleArea[]; review: { count: number; urgent: boolean }; current: boolean }) {
+export function MoreSheet({ areas, review, current, held = false }: { areas: VisibleArea[]; review: { count: number; urgent: boolean }; current: boolean; held?: boolean }) {
   const pathname = usePathname()
   // Open for one place only: navigating elsewhere closes it without an effect.
   const [openAt, setOpenAt] = useState<string | null>(null)
@@ -231,7 +246,7 @@ export function MoreSheet({ areas, review, current }: { areas: VisibleArea[]; re
   return (
     <Dialog.Root open={open} onOpenChange={(o) => setOpenAt(o ? pathname : null)}>
       <div className="relative grid">
-        <Dialog.Trigger aria-label={review.count > 0 ? 'More' + waiting(review.count) : undefined} className={cn(TAB, current ? 'font-semibold text-primary' : 'text-muted-foreground')}>
+        <Dialog.Trigger data-tab="more" aria-label={review.count > 0 ? 'More' + waiting(review.count) : undefined} className={cn(TAB, current ? 'font-semibold text-primary' : 'text-muted-foreground', held && TAB_HELD)}>
           <Menu aria-hidden className="size-5" />
           More
         </Dialog.Trigger>
