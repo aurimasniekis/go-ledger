@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectChipOutlines } from './reflow'
 
 // The /matches screen (spec v2 6.5, S6) against the real embedded UI with the API stubbed in the browser (fake data, no
 // database, no bank). The data is the v2 render's: a confirmed Rent match whose bank transaction is gone, two bank
@@ -441,6 +442,7 @@ for (const s of sizes) {
       if (s.textScale) await page.addStyleTag({ content: 'html { font-size: 200% }' })
       await expect(queue(page).getByRole('article')).toHaveCount(3)
       await noOverflow(page)
+      await expectChipOutlines(page, '/matches at ' + s.name)
       if (s.viewport.width === 320 && !s.textScale) await shot(page, 'matches-320', true)
       const pills = page.getByRole('group', { name: 'Show' }).getByRole('button')
       await expect(pills).toHaveCount(3)

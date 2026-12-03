@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectChipOutlines } from './reflow'
 
 // The suggestions and alerts review (L7) in a real browser against the embedded UI, with the API stubbed in the browser
 // (as merchants.spec.ts does): no model, bank or network service is involved. Nothing here needs its own server or port:
@@ -122,11 +123,23 @@ for (const s of [
 ]) {
   test.describe('suggestions at ' + s.name, () => {
     test.use({ viewport: { width: s.width, height: s.height } })
+    for (const theme of ['light', 'dark'] as const) {
+      test('the chips keep their outline at 200% text (' + theme + ')', async ({ page }) => {
+        await stub(page)
+        await page.emulateMedia({ colorScheme: theme })
+        await page.goto('/suggestions')
+        await expect(page.getByRole('article')).toHaveCount(2)
+        await page.addStyleTag({ content: 'html { font-size: 200% }' })
+        await expectChipOutlines(page, 'suggestions at ' + s.name + ', 200% text, ' + theme)
+        if (process.env.MATCHES_SHOTS_DIR) await page.screenshot({ path: process.env.MATCHES_SHOTS_DIR + '/suggestions-200-' + s.name + '-' + theme + '.png', fullPage: true })
+      })
+    }
     test('the list, the correct form and the alerts reflow without sideways scrolling', async ({ page }) => {
       await stub(page)
       await page.goto('/suggestions')
       await expect(page.getByRole('article')).toHaveCount(2)
       await noOverflow(page)
+      await expectChipOutlines(page, 'suggestions at ' + s.name)
       await page.getByRole('button', { name: 'Give my own…' }).first().click()
       await expect(page.getByLabel('Your category')).toBeVisible()
       await noOverflow(page)

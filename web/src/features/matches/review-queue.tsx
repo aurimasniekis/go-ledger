@@ -157,7 +157,7 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
               )}
             </p>
             {n > 1 && (
-              <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-status-stale-bg px-2 text-label font-semibold text-status-stale">
+              <span data-chip className="inline-flex h-6 shrink-0 items-center gap-1 rounded-chip bg-status-stale-bg px-2 text-label font-semibold text-status-stale">
                 <TriangleAlert aria-hidden className="size-3.5" />
                 {n} compete
               </span>
@@ -377,7 +377,7 @@ export function LostMatchCard({ match: m, offline, current, onFocus }: { match: 
         <div className="min-w-0 flex-1 space-y-3">
           <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
             <h2 id={uid + '-h'} className="min-w-0 text-heading font-semibold break-words">{label} · confirmed match lost its bank transaction</h2>
-            <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-status-error-bg px-2 text-label font-semibold text-status-error">
+            <span data-chip className="inline-flex h-6 shrink-0 items-center gap-1 rounded-chip bg-status-error-bg px-2 text-label font-semibold text-status-error">
               <OctagonX aria-hidden className="size-3.5" />
               Needs review
             </span>

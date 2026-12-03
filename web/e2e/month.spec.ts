@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectChipOutlines } from './reflow'
 
 // The Monthly view (spec v2 6.4, slice S3) against the real embedded UI with the API stubbed in the browser, using the data
 // of the v2 render (month-1440-*, month-390-*): two overdue rows (one carried in from October with a plan, one with a
@@ -202,6 +203,10 @@ test.describe('320 px', () => {
       await open(page, theme)
       await noSideways(page)
       await pillFits(page, 'Car loan')
+      await expectChipOutlines(page, 'Monthly view at 320 px ' + theme)
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      await expectChipOutlines(page, 'Monthly view at 320 px, 200% text ' + theme)
+      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-320-200-' + theme + '-full.png', fullPage: true })
       if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-320-' + theme + '-full.png', fullPage: true })
     })
   }
