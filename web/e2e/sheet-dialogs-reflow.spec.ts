@@ -1,0 +1,149 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
+
+// Sheets and dialogs at 320 and 390 CSS px with 200% text, both themes (WCAG 1.4.10), with the API stubbed in the browser
+// (ADR-0085). Each opened surface must sit inside the screen, every control inside it must lie inside its box, and the
+// page must not scroll sideways: a sheet's body scrolls only up and down, so a field wider than the sheet is cut at its
+// edge without the page scrolling, and expectNoSideways alone cannot see it.
+// Covered: the Record payment sheet (a row's and the header's chooser), the Plan and Mark paid sheets of a row, the
+// Filters sheet of the transactions list (the phone's), the commitment edit page and its Delete confirm dialog.
+const now = '2026-11-18T15:00:00Z'
+const eur = (amount: string) => ({ amount, currency: 'EUR' })
+const pay = (amount: ReturnType<typeof eur>) => ({
+  status: 'upcoming', derived_status: 'upcoming', timing: 'upcoming', paid_amount: { ...amount, amount: '0.00' }, outstanding_amount: amount,
+  overpaid_amount: { ...amount, amount: '0.00' }, shortfall_amount: { ...amount, amount: '0.00' }, unconverted_currencies: [], evidence_count: 0, manual_evidence_count: 0,
+  bank_evidence_count: 0, purged_evidence_count: 0, evidence_purged_at: null, grace_until: null, within_grace: false, leeway: null, override: null,
+})
+const month = () => ({
+  month: '2026-11', as_of: '2026-11-18',
+  // An upcoming row (Electricity) and a part-paid overdue one: Mark paid… needs payment evidence on the occurrence.
+  items: [
+    { id: 'elec', commitment_id: 'c-elec', commitment_name: 'Electricity', month: '2026-11', due_date: '2026-11-22', amount: eur('64.30'), version: 1, payment: pay(eur('64.30')), deferral: null },
+    { id: 'host', commitment_id: 'c-host', commitment_name: 'Server hosting', month: '2026-11', due_date: '2026-11-12', amount: eur('20.00'), version: 1, payment: { ...pay(eur('20.00')), status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: eur('5.00'), outstanding_amount: eur('15.00'), evidence_count: 1, bank_evidence_count: 1 }, deferral: null },
+  ],
+  carried_in: [],
+  totals: [{ currency: 'EUR', due: eur('64.30'), paid: eur('0.00'), outstanding: eur('64.30'), overdue: eur('0.00'), upcoming: eur('64.30'), upcoming_count: 1, overpaid: eur('0.00'), occurrence_count: 1, overdue_count: 0,
+    unconverted_evidence_count: 0, planned: eur('0.00'), deferred_out: eur('0.00'), carried_in: eur('0.00'), adjustments: eur('0.00') }],
+  filter: null,
+  freshness: { computed_at: now, occurrences_changed_at: now, bank: { available: true, connections: 1, state: 'fresh', last_success_at: now, note: '' } },
+})
+const commitment = {
+  id: 'c1', name: 'Web hosting and domain renewals for the whole family', kind: 'server', amount: eur('20.00'), schedule: { version: 1, frequency: 'monthly', interval: 1, day: 12 },
+  start_date: '2026-01-12', end_date: null, priority: 'essential', notes: null, match_tolerance: null, leeway: null, version: 1, created_at: now, updated_at: now,
+}
+const grants = ['commitments:read', 'commitments:write', 'organisation:read', 'banking:read', 'connections:read', 'merchants:read']
+
+async function stub(page: Page) {
+  const body = (json: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(json) })
+  await page.route('**/api/v1/auth/session', (r) =>
+    r.fulfill(body({ user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
+      session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
+  await page.route('**/api/v1/me', (r) => r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants, username: 'alice', display_name: 'Alice Example', reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-18' } })))
+  await page.route('**/api/v1/attention', (r) => r.fulfill(body({ as_of: '2026-11-18', matches: { suggested: 0, needs_review: 0, to_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
+  await page.route('**/api/v1/occurrences/summary*', (r) => r.fulfill(body(month())))
+  await page.route('**/api/v1/occurrences/*/manual-payments**', (r) => r.fulfill(body({ items: [], next_cursor: null })))
+  await page.route('**/api/v1/commitments/c1', (r) => r.fulfill(body(commitment)))
+  await page.route('**/api/v1/transactions*', (r) => r.fulfill(body({ items: [], next_cursor: null })))
+  await page.route('**/api/v1/bank-accounts*', (r) => r.fulfill(body({ items: [], next_cursor: null })))
+  await page.route('**/api/v1/bank-connections*', (r) => r.fulfill(body({ items: [], next_cursor: null })))
+  await page.route(/\/api\/v1\/(commitments|categories|labels|buckets|payment-matches)(\?.*)?$/, (r) => r.fulfill(body({ items: [], next_cursor: null })))
+}
+
+// The open dialog or sheet (role dialog or alertdialog) is inside the screen, and every control in it is inside its box.
+async function expectDialogFits(page: Page, label: string) {
+  const dialog = page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible').last()
+  await expect(dialog).toBeVisible()
+  const outside = await dialog.evaluate((root) => {
+    const box = root.getBoundingClientRect()
+    const screen = document.documentElement.clientWidth
+    const out: string[] = []
+    if (box.left < -0.5 || box.right > screen + 0.5) out.push('the dialog itself, ' + Math.round(box.left) + '-' + Math.round(box.right) + ' px on a ' + screen + ' px screen')
+    for (const e of root.querySelectorAll('input, select, textarea, button, label, a')) {
+      if (e.getClientRects().length === 0) continue
+      const b = e.getBoundingClientRect()
+      if (b.left < box.left - 0.5 || b.right > box.right + 0.5) out.push((e.textContent ?? '').trim().slice(0, 30) || e.tagName.toLowerCase() + ' ' + Math.round(b.left) + '-' + Math.round(b.right) + ' px')
+    }
+    return out
+  })
+  expect(outside, label + ': parts of the dialog outside its box').toEqual([])
+}
+
+// On the page itself (not in a dialog): every visible control of the main content lies inside the screen.
+async function expectControlsOnScreen(page: Page, label: string) {
+  const outside = await page.evaluate(() => {
+    const screen = document.documentElement.clientWidth
+    return [...document.querySelectorAll('main input, main select, main textarea, main button')]
+      .filter((e) => e.getClientRects().length > 0)
+      .flatMap((e) => {
+        const b = e.getBoundingClientRect()
+        return b.left < -0.5 || b.right > screen + 0.5 ? [(e.textContent ?? '').trim().slice(0, 30) || e.tagName.toLowerCase() + ' ' + Math.round(b.left) + '-' + Math.round(b.right)] : []
+      })
+  })
+  expect(outside, label + ': controls outside the screen').toEqual([])
+}
+
+for (const theme of reflowThemes) {
+  for (const width of [320, 390]) {
+    test.describe(width + ' px, 200% text, ' + theme, () => {
+      test.beforeEach(async ({ page }) => {
+        await reflowSetUp(page, theme)
+        await page.setViewportSize({ width, height: 640 })
+        await stub(page)
+      })
+
+      test('the Record payment sheet of a row fits the screen', async ({ page }) => {
+        await page.goto('/month?month=2026-11')
+        await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
+        // Below lg a row keeps its actions in its menu: Record payment is a menu item there.
+        await page.getByRole('button', { name: /^Actions for Electricity/ }).click()
+        await page.getByRole('menuitem', { name: 'Record payment' }).click()
+        await expect(page.getByRole('dialog', { name: 'Record a payment' })).toBeVisible()
+        await expectNoSideways(page, 'the Record payment sheet, ' + width + ' px')
+        await expectDialogFits(page, 'the Record payment sheet, ' + width + ' px')
+      })
+
+      test('the Record a payment sheet from the header (with the occurrence chooser) fits the screen', async ({ page }) => {
+        await page.goto('/month?month=2026-11')
+        await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
+        await page.getByRole('button', { name: 'Record a payment' }).click()
+        await expect(page.getByRole('dialog', { name: 'Record a payment' })).toBeVisible()
+        await expectNoSideways(page, 'the chooser sheet, ' + width + ' px')
+        await expectDialogFits(page, 'the chooser sheet, ' + width + ' px')
+      })
+
+      test('the Plan and Mark paid sheets of a row fit the screen', async ({ page }) => {
+        await page.goto('/month?month=2026-11')
+        await expect(page.getByRole('heading', { level: 1, name: 'November 2026' })).toBeVisible()
+        for (const item of ['Plan a later date', 'Mark paid…']) {
+          await page.getByRole('button', { name: /^Actions for Server hosting/ }).click()
+          await page.getByRole('menuitem', { name: item }).click()
+          await expect(page.getByRole('dialog').last()).toBeVisible()
+          await expectNoSideways(page, item + ', ' + width + ' px')
+          await expectDialogFits(page, item + ', ' + width + ' px')
+          await page.keyboard.press('Escape')
+          await expect(page.getByRole('dialog')).toHaveCount(0)
+        }
+      })
+
+      test('the Filters sheet of the transactions list fits the screen', async ({ page }) => {
+        await page.goto('/transactions')
+        await page.getByRole('button', { name: /^Filters/ }).click()
+        await expect(page.getByRole('dialog', { name: 'Filters' })).toBeVisible()
+        await expectNoSideways(page, 'the Filters sheet, ' + width + ' px')
+        await expectDialogFits(page, 'the Filters sheet, ' + width + ' px')
+      })
+
+      test('the commitment edit page and its delete confirmation fit the screen', async ({ page }) => {
+        await page.goto('/commitments/c1')
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+        await expectNoSideways(page, 'the commitment edit page, ' + width + ' px')
+        await expectControlsOnScreen(page, 'the commitment edit page, ' + width + ' px')
+        await page.getByRole('button', { name: 'Delete commitment' }).click()
+        await expect(page.getByRole('alertdialog')).toBeVisible()
+        await expectNoSideways(page, 'the delete confirmation, ' + width + ' px')
+        await expectDialogFits(page, 'the delete confirmation, ' + width + ' px')
+      })
+    })
+  }
+}
