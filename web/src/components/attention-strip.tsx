@@ -110,8 +110,11 @@ export function AttentionStrip({
                     {c.text}
                     {c.amount && (
                       <>
-                        {' · '}
-                        <Money amount={c.amount.amount} currency={c.amount.currency} size="row" wrapCode className="font-medium" />
+                        {/* In a narrow row (@max-[15rem]) the separator goes and the amount takes its own line: a dot alone never does. */}
+                        {' '}
+                        <span className="@max-[15rem]:hidden">·</span>
+                        {' '}
+                        <Money amount={c.amount.amount} currency={c.amount.currency} size="row" wrapCode className="font-medium @max-[15rem]:block" />
                       </>
                     )}
                     {c.since && (

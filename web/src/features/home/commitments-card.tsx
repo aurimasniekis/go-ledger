@@ -220,7 +220,7 @@ function Figure({
 }) {
   if (!money && pending) {
     return (
-      <div data-testid={testId} className="flex-1 basis-[max-content]" aria-busy="true">
+      <div data-testid={testId} className="flex-1 basis-[max-content] max-w-full" aria-busy="true">
         <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span aria-hidden className={cn('size-2 shrink-0 rounded-full', dot)} />
           {label}
@@ -233,7 +233,7 @@ function Figure({
     )
   }
   return (
-    <div data-testid={testId} className="flex-1 basis-[max-content]">
+    <div data-testid={testId} className="flex-1 basis-[max-content] max-w-full">
       <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <span aria-hidden className={cn('size-2 shrink-0 rounded-full', dot)} />
         {label}

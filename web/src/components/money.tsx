@@ -21,9 +21,10 @@ const SIZE: Record<MoneySize, { value: string; code: string }> = {
 // divided by the figure's width in em (about 0.6 em per character with tabular digits, 0.3 em for the separator), so a
 // 320 px phone at 200 % text never scrolls sideways and the amount stays on one line. When that would make the figure
 // smaller than at 100 % text (--money-base, px), the figure keeps its 100 % size (or the whole width, if less) and the
-// currency code moves under it instead (a <wbr> after its separator). The figure itself never breaks: U+202F, digits, the point and a
-// leading sign give no break opportunity. Below hero and tile sizes an amount stays on one line, as before. The nearest
-// @container is the tile's figure slot (StatTile). Every other place that shows a hero or tile figure must give it a
+// currency code moves under it instead (a <wbr> after its separator). A hero or tile figure never breaks
+// inside its digits: U+202F, digits, the point and a leading sign give no break opportunity. Below hero and tile sizes an
+// amount stays on one line, as before (a stat figure may break after a group separator as a last resort, see Grouped).
+// The nearest @container is the tile's figure slot (StatTile). Every other place that shows a hero or tile figure must give it a
 // size container of its own (a block wrapper with @container): without one, cqi falls back to the small viewport
 // width and the figure can outgrow its box (the e2e type-scale guard checks that each fitted figure stays inside its
 // parent).
