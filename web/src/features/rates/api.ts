@@ -6,8 +6,9 @@ import type { CachedRate, RatesRun, RatesStatus } from './types'
 export const ratesKey = ['rates'] as const
 
 /** Provider, freshness policy and the last refresh (rates:read). The provider is optional; this never gates anything. */
-export function useRatesStatus() {
+export function useRatesStatus(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [...ratesKey, 'status'],
     queryFn: ({ signal }) => apiFetch<RatesStatus>('/api/v1/rates/status', { signal }),
   })

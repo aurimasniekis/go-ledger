@@ -50,12 +50,12 @@ const CHIP = 'inline-flex min-h-6 max-w-full items-center gap-1 rounded-chip px-
  * violet with a pen: a change a person made) and the built-in or captured value (a quiet outline). `plain` is for the
  * Deployment page, where every key is configuration, so a lock would say nothing.
  */
-export function SourceChip({ source, plain = false, className }: { source: SettingsSource | undefined; plain?: boolean; className?: string }) {
+export function SourceChip({ source, plain = false, label, className }: { source: SettingsSource | undefined; plain?: boolean; /** Other words for a stored value ("Set by you" on Purposes). */ label?: string; className?: string }) {
   if (source === 'api')
     return (
       <span data-chip data-source="api" className={cn(CHIP, 'border border-dashed border-manual text-manual', className)}>
         <PenLine aria-hidden className="size-3 shrink-0" />
-        {SOURCE_LABEL.api}
+        {label ?? SOURCE_LABEL.api}
       </span>
     )
   if (source && isLayer(source))
@@ -153,7 +153,7 @@ export function SettingRow({
   /** The value in force, when the row holds an unsaved change. */
   was?: string
   error?: string
-  /** A row of several parts (a secret: its state and its buttons) is a group named by its label. */
+  /** A row of several parts (a secret: its state and its buttons), or of text alone, is a group named by its label. */
   group?: boolean
   /** The label is the control's own <label> (an input, a select); otherwise the control names it with aria-labelledby. */
   labelsControl?: boolean

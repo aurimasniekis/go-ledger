@@ -14,7 +14,7 @@ describe('navigation per role', () => {
     expect(areas.find((a) => a.key === 'settings')!.foot).toBe(true)
     expect(areas.find((a) => a.key === 'review')!.visiblePages.map((p) => p.label)).toEqual(['Payment matches', 'Suggestions', 'Alerts'])
     expect(areas.find((a) => a.key === 'organise')!.visiblePages.map((p) => p.label)).toEqual(['Categories & labels', 'Merchants', 'Matching rules'])
-    expect(areas.find((a) => a.key === 'settings')!.visiblePages.map((p) => p.label)).toEqual(['Runtime settings', 'Purposes', 'Bank applications', 'Exchange rates', 'Users', 'Roles', 'All API tokens'])
+    expect(areas.find((a) => a.key === 'settings')!.visiblePages.map((p) => p.label)).toEqual(['Runtime settings', 'Purposes', 'Bank applications', 'Exchange rates', 'Decision settings', 'Users', 'Roles', 'All API tokens'])
     expect(phoneTabs(areas).map((a) => a.label)).toEqual(['Home', 'Accounts', 'Transactions', 'Month'])
     expect(moreAreas(areas).map((a) => a.label)).toEqual(['Outlook', 'Commitments', 'Review', 'Organise', 'Settings'])
   })

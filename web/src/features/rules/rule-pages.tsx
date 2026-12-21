@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
@@ -65,6 +65,13 @@ export function NewRulePage() {
       {holds(me.data?.grants, 'rules:write') ? <RuleForm rule={null} /> : <p role="status" className="text-small">Your token or role can read rules but not create them: it lacks rules:write.</p>}
     </section>
   )
+}
+
+/** The route's component: the rule and whether it was just created come from the address. */
+export function EditRuleRoutePage() {
+  const { id = '' } = useParams({ strict: false }) as { id?: string }
+  const { created } = useSearch({ strict: false }) as { created?: boolean }
+  return <EditRulePage id={id} created={created} />
 }
 
 export function EditRulePage({ id, created }: { id: string; created?: boolean }) {

@@ -341,7 +341,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
                       source={source}
                       was={isChanged ? shown(g[m.name]) : undefined}
                       error={fieldError(m)}
-                      group={isSecret(m)}
+                      group={fixed || isSecret(m)}
                       labelsControl={!fixed && !isSecret(m) && m.kind !== 'bool'}
                       onUndo={() => undo(m.name)}
                       control={(ids) =>
