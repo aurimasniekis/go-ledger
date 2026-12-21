@@ -12,12 +12,15 @@ export interface MemberDef {
   /** A sensitive write: it asks for a recent sign-in (ADR-0066 point 19). */
   sensitive?: boolean
   options?: string[]
+  /** The card of the group page the member sits in (ADR-0108). Members of one card follow each other; without one, the card is named after the group. */
+  section?: string
   /** A single sign-on client credential: while password sign-in is off the server refuses a change (409 passwords_required_for_credential_change, ADR-0066 point 19a). */
   credential?: boolean
 }
 
 export interface GroupDef {
   name: string
+  /** The page's title and the name of its row on the Settings screen: never with the word "settings". */
   title: string
   /** The configuration key prefix of the members, which validation errors name (ADR-0066 point 9). */
   prefix: string
@@ -30,8 +33,6 @@ export interface GroupDef {
   /** The group takes part in the sign-in lock-out guard (ADR-0066 point 19a) and shows its guidance. */
   signIn?: boolean
 }
-
-const DURATION = 'A duration with a unit, such as 30s, 15m or 6h.'
 
 export const GROUPS: GroupDef[] = [
   {
@@ -59,29 +60,29 @@ export const GROUPS: GroupDef[] = [
     grant: 'settings',
     summary: 'Consent, refresh and freshness settings shared by every bank connection. Bank applications and their keys are managed elsewhere.',
     members: [
-      { name: 'redirect_url', label: 'Redirect URL', kind: 'url', sensitive: true, hint: 'Where the bank sends you back after consent.' },
-      { name: 'consent_ttl', label: 'Consent lifetime', kind: 'duration', hint: DURATION },
-      { name: 'stale_after', label: 'Treat data as stale after', kind: 'duration', hint: DURATION },
-      { name: 'refresh.enabled', label: 'Refresh automatically', kind: 'bool' },
-      { name: 'refresh.interval', label: 'Refresh interval', kind: 'duration', hint: DURATION },
-      { name: 'refresh.request_cooldown', label: 'Cool-down between refresh requests', kind: 'duration', hint: DURATION },
-      { name: 'refresh.max_backoff', label: 'Longest wait after failures', kind: 'duration', hint: DURATION },
-      { name: 'enable_banking.base_url', label: 'Enable Banking API address', kind: 'url', sensitive: true, hint: 'The default address of the Enable Banking API for every application.' },
+      { name: 'redirect_url', label: 'Redirect URL', kind: 'url', section: 'Consent and freshness', sensitive: true, hint: 'Where the bank sends you back after consent.' },
+      { name: 'consent_ttl', label: 'Consent lifetime', kind: 'duration', section: 'Consent and freshness' },
+      { name: 'stale_after', label: 'Treat data as stale after', kind: 'duration', section: 'Consent and freshness' },
+      { name: 'refresh.enabled', label: 'Refresh automatically', kind: 'bool', section: 'Automatic refresh' },
+      { name: 'refresh.interval', label: 'Refresh interval', kind: 'duration', section: 'Automatic refresh' },
+      { name: 'refresh.request_cooldown', label: 'Cool-down between refresh requests', kind: 'duration', section: 'Automatic refresh' },
+      { name: 'refresh.max_backoff', label: 'Longest wait after failures', kind: 'duration', section: 'Automatic refresh' },
+      { name: 'enable_banking.base_url', label: 'Enable Banking API address', kind: 'url', section: 'Provider address', sensitive: true, hint: 'The default address of the Enable Banking API for every application.' },
     ],
   },
   {
     name: 'rates',
     prefix: 'rates.',
-    title: 'Exchange rates',
+    title: 'Exchange-rate provider',
     grant: 'settings',
     summary: 'The exchange-rate provider and how fresh its cached rates must be. A stale rate is never used in a converted total.',
     members: [
-      { name: 'enabled', label: 'Fetch exchange rates', kind: 'bool' },
-      { name: 'base_url', label: 'Provider address', kind: 'url', sensitive: true },
-      { name: 'source', label: 'Rate source', kind: 'text' },
-      { name: 'refresh_interval', label: 'Refresh interval', kind: 'duration', hint: DURATION },
-      { name: 'stale_after', label: 'Treat rates as stale after', kind: 'duration', hint: DURATION },
-      { name: 'timeout', label: 'Request timeout', kind: 'duration', hint: DURATION },
+      { name: 'enabled', label: 'Fetch exchange rates', kind: 'bool', section: 'Provider' },
+      { name: 'base_url', label: 'Provider address', kind: 'url', section: 'Provider', sensitive: true },
+      { name: 'source', label: 'Rate source', kind: 'text', section: 'Provider' },
+      { name: 'timeout', label: 'Request timeout', kind: 'duration', section: 'Provider' },
+      { name: 'refresh_interval', label: 'Refresh interval', kind: 'duration', section: 'Freshness' },
+      { name: 'stale_after', label: 'Treat rates as stale after', kind: 'duration', section: 'Freshness' },
     ],
   },
   {
@@ -92,14 +93,14 @@ export const GROUPS: GroupDef[] = [
     summary: 'An optional remote service that identifies merchants the local mapping and your confirmations cannot.',
     caution: 'Turning this on sends one cleaned merchant string per transaction to the configured service. No service is approved by default.',
     members: [
-      { name: 'enabled', label: 'Ask the remote service', kind: 'bool', sensitive: true },
-      { name: 'url', label: 'Service address', kind: 'url', sensitive: true },
-      { name: 'api_key', label: 'API key', kind: 'secret', sensitive: true },
-      { name: 'country', label: 'Country', kind: 'text', sensitive: true },
-      { name: 'timeout', label: 'Request timeout', kind: 'duration', sensitive: true, hint: DURATION },
-      { name: 'attribution', label: 'Attribution text', kind: 'text', sensitive: true },
-      { name: 'store_logo_ref', label: 'Keep a reference to the merchant logo', kind: 'bool', sensitive: true },
-      { name: 'retention', label: 'Keep answers for', kind: 'duration', sensitive: true, hint: DURATION },
+      { name: 'enabled', label: 'Ask the remote service', kind: 'bool', section: 'Service', sensitive: true },
+      { name: 'url', label: 'Service address', kind: 'url', section: 'Service', sensitive: true },
+      { name: 'api_key', label: 'API key', kind: 'secret', section: 'Service', sensitive: true },
+      { name: 'country', label: 'Country', kind: 'text', section: 'Service', sensitive: true },
+      { name: 'timeout', label: 'Request timeout', kind: 'duration', section: 'Service', sensitive: true },
+      { name: 'attribution', label: 'Attribution text', kind: 'text', section: 'Answers', sensitive: true },
+      { name: 'store_logo_ref', label: 'Keep a reference to the merchant logo', kind: 'bool', section: 'Answers', sensitive: true },
+      { name: 'retention', label: 'Keep answers for', kind: 'duration', section: 'Answers', sensitive: true },
     ],
   },
   {
@@ -109,12 +110,12 @@ export const GROUPS: GroupDef[] = [
     grant: 'integrations',
     summary: 'Optional publishing of Ledger events to a Pulse server. Changing a connection setting reconnects at once.',
     members: [
-      { name: 'enabled', label: 'Publish events', kind: 'bool', sensitive: true },
-      { name: 'url', label: 'Pulse server address', kind: 'url', sensitive: true },
-      { name: 'source', label: 'Event source', kind: 'text', sensitive: true },
-      { name: 'name', label: 'Client name', kind: 'text', sensitive: true },
-      { name: 'creds', label: 'Credentials (.creds content)', kind: 'secret-multiline', sensitive: true },
-      { name: 'ca_pem', label: 'Extra CA certificate (PEM)', kind: 'pem', sensitive: true, hint: 'Optional. A public certificate to trust for the Pulse server.' },
+      { name: 'enabled', label: 'Publish events', kind: 'bool', section: 'Publishing', sensitive: true },
+      { name: 'source', label: 'Event source', kind: 'text', section: 'Publishing', sensitive: true },
+      { name: 'name', label: 'Client name', kind: 'text', section: 'Publishing', sensitive: true },
+      { name: 'url', label: 'Pulse server address', kind: 'url', section: 'Connection', sensitive: true },
+      { name: 'creds', label: 'Credentials (.creds content)', kind: 'secret-multiline', section: 'Connection', sensitive: true },
+      { name: 'ca_pem', label: 'Extra CA certificate (PEM)', kind: 'pem', section: 'Connection', sensitive: true, hint: 'Optional. A public certificate to trust for the Pulse server.' },
     ],
   },
   {
@@ -151,38 +152,38 @@ GROUPS.push(
     signIn: true,
     summary: 'Password rules, session lifetimes, sign-in limits and required two-factor authentication.',
     members: [
-      { name: 'password.enabled', label: 'Password sign-in', kind: 'bool', sensitive: true, hint: 'Turning it off is checked: single sign-on must be usable by you, or the save is refused so nobody is locked out.' },
-      { name: 'password.min_length', label: 'Shortest password', kind: 'int', sensitive: true, hint: COUNT },
-      { name: 'session.idle_timeout', label: 'Sign out after idle for', kind: 'duration', sensitive: true, hint: DURATION },
-      { name: 'session.absolute_timeout', label: 'Longest session', kind: 'duration', sensitive: true, hint: DURATION },
-      { name: 'session.reauth_window', label: 'How long a sign-in counts as recent', kind: 'duration', sensitive: true, hint: DURATION },
-      { name: 'sign_in.account_max_failures', label: 'Failed sign-ins per account', kind: 'int', sensitive: true, hint: COUNT },
-      { name: 'sign_in.address_max_failures', label: 'Failed sign-ins per address', kind: 'int', sensitive: true, hint: COUNT },
-      { name: 'sign_in.window', label: 'Window for counting failures', kind: 'duration', sensitive: true, hint: DURATION },
-      { name: 'sign_in.device_cookie_ttl', label: 'Remember a device for', kind: 'duration', sensitive: true, hint: DURATION },
-      { name: 'require_2fa', label: 'Require two-factor authentication', kind: 'bool', sensitive: true },
+      { name: 'password.enabled', label: 'Password sign-in', kind: 'bool', section: 'Password and two-factor', sensitive: true, hint: 'Turning it off is checked: single sign-on must be usable by you, or the save is refused so nobody is locked out.' },
+      { name: 'password.min_length', label: 'Shortest password', kind: 'int', section: 'Password and two-factor', sensitive: true, hint: COUNT },
+      { name: 'require_2fa', label: 'Require two-factor authentication', kind: 'bool', section: 'Password and two-factor', sensitive: true },
+      { name: 'session.idle_timeout', label: 'Sign out after idle for', kind: 'duration', section: 'Sessions', sensitive: true },
+      { name: 'session.absolute_timeout', label: 'Longest session', kind: 'duration', section: 'Sessions', sensitive: true },
+      { name: 'session.reauth_window', label: 'How long a sign-in counts as recent', kind: 'duration', section: 'Sessions', sensitive: true },
+      { name: 'sign_in.account_max_failures', label: 'Failed sign-ins per account', kind: 'int', section: 'Failed sign-ins', sensitive: true, hint: COUNT },
+      { name: 'sign_in.address_max_failures', label: 'Failed sign-ins per address', kind: 'int', section: 'Failed sign-ins', sensitive: true, hint: COUNT },
+      { name: 'sign_in.window', label: 'Window for counting failures', kind: 'duration', section: 'Failed sign-ins', sensitive: true },
+      { name: 'sign_in.device_cookie_ttl', label: 'Remember a device for', kind: 'duration', section: 'Failed sign-ins', sensitive: true },
     ],
   },
   {
     name: 'oidc',
     prefix: 'auth.oidc.',
-    title: 'Single sign-on (OIDC)',
+    title: 'Single sign-on',
     grant: 'settings',
     signIn: true,
     summary: 'An optional OpenID Connect identity provider. The client secret is write-only.',
-    caution: 'These settings decide who can sign in. Changing them is checked and recorded; read the rotation steps below before changing the client credentials.',
+    caution: 'These settings decide who can sign in. Read the four steps under Client credentials before you change them.',
     members: [
-      { name: 'enabled', label: 'Single sign-on enabled', kind: 'bool', sensitive: true },
-      { name: 'name', label: 'Provider name shown on the sign-in page', kind: 'text', sensitive: true },
-      { name: 'issuer', label: 'Issuer address', kind: 'url', sensitive: true },
-      { name: 'client_id', label: 'Client ID', kind: 'text', sensitive: true, credential: true },
-      { name: 'client_secret', label: 'Client secret', kind: 'secret', sensitive: true, credential: true },
-      { name: 'redirect_url', label: 'Redirect URL', kind: 'url', sensitive: true, credential: true },
-      { name: 'scopes', label: 'Scopes', kind: 'list', sensitive: true, credential: true, hint: 'Separated by commas or spaces.' },
-      { name: 'require_2fa', label: 'Require two-factor authentication after single sign-on', kind: 'bool', sensitive: true },
-      { name: 'clock_skew', label: 'Allowed clock difference', kind: 'duration', sensitive: true, hint: DURATION },
-      { name: 'provisioning.enabled', label: 'Create an account for an unknown identity', kind: 'bool', sensitive: true, hint: 'A new identity gets a new read-only account. It does not give an existing administrator a way in.' },
-      { name: 'provisioning.role', label: 'Role of a new account', kind: 'text', sensitive: true },
+      { name: 'enabled', label: 'Single sign-on enabled', kind: 'bool', section: 'Provider', sensitive: true },
+      { name: 'name', label: 'Provider name shown on the sign-in page', kind: 'text', section: 'Provider', sensitive: true },
+      { name: 'issuer', label: 'Issuer address', kind: 'url', section: 'Provider', sensitive: true },
+      { name: 'clock_skew', label: 'Allowed clock difference', kind: 'duration', section: 'Provider', sensitive: true },
+      { name: 'client_id', label: 'Client ID', kind: 'text', section: 'Client credentials', sensitive: true, credential: true },
+      { name: 'client_secret', label: 'Client secret', kind: 'secret', section: 'Client credentials', sensitive: true, credential: true },
+      { name: 'redirect_url', label: 'Redirect URL', kind: 'url', section: 'Client credentials', sensitive: true, credential: true },
+      { name: 'scopes', label: 'Scopes', kind: 'list', section: 'Client credentials', sensitive: true, credential: true, hint: 'Separated by commas or spaces.' },
+      { name: 'require_2fa', label: 'Require two-factor authentication after single sign-on', kind: 'bool', section: 'After sign-in', sensitive: true },
+      { name: 'provisioning.enabled', label: 'Create an account for an unknown identity', kind: 'bool', section: 'After sign-in', sensitive: true, hint: 'A new identity gets a new read-only account. It does not give an existing administrator a way in.' },
+      { name: 'provisioning.role', label: 'Role of a new account', kind: 'text', section: 'After sign-in', sensitive: true },
     ],
   },
   {
@@ -200,7 +201,7 @@ GROUPS.push(
         hint: 'Empty keeps alerts in the app: nothing leaves this machine. The only channel is pulse, which needs Pulse publishing; it sends the kind and the object, never the message or an amount.',
       },
       { name: 'consent_horizon_days', label: 'Warn about a consent ending within (days)', kind: 'int', hint: 'A whole number from 1 to 365.' },
-      { name: 'interval', label: 'Check for alerts every', kind: 'duration', hint: DURATION + ' From 1m to 24h.' },
+      { name: 'interval', label: 'Check for alerts every', kind: 'duration', hint: 'From 1m to 24h.' },
     ],
   },
 )

@@ -1,27 +1,34 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useParams } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { CircleCheck, Clock } from 'lucide-react'
 import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
+import { cn } from '@/lib/utils'
 import { useAnnounce } from '@/components/announcer'
+import { Breadcrumb } from '@/components/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, Dialog, DialogContent } from '@/components/ui/dialog'
+import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
+import { Section } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { Notice } from '@/components/notice'
+import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
-import { StatusBadge } from '@/components/status-badge'
+import { Sheet, SheetContent } from '@/components/sheet'
+import { Switch } from '@/components/switch'
+import { useToast } from '@/components/toast'
 import { Mono } from '@/components/mono'
 import { groupKey, patchGroup, resetGroup, settingsKey, useSettingsGroup, type PatchVars } from './api'
+import { useLeaveGuard } from './leave-guard'
 import { GuardHelp, PasswordGuardNote, RotationSteps } from './signin-guide'
 import { groupDef, type GroupDef, type MemberDef } from './registry'
-import { ApplyBadge, isLayer, SOURCE_LABEL } from './shared'
+import { Band, Facts, Flag, isLayer, ReadOnlyBand, SettingRow, SOURCE_LABEL, SourceChip, UnsavedBar, ValueWell, type RowIds } from './shared'
 import type { SettingsGroup, SettingsSource } from './types'
-import { AfterTitle } from '@/components/shell/header-slots'
 
 type Draft = Record<string, string | boolean>
 const isSecret = (m: MemberDef) => m.kind === 'secret' || m.kind === 'secret-multiline'
@@ -32,6 +39,9 @@ const secretInfo = (g: SettingsGroup, m: MemberDef) => ({
   state: g[m.name + '_state'] as 'ok' | 'unreadable' | undefined,
   setAt: g[m.name + '_set_at'] as string | null | undefined,
 })
+
+// What Go's time.ParseDuration takes, which is what the server parses: "90s", "1h30m", "0".
+const DURATION = /^[+-]?(0|((\d+(\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h))+)$/
 
 /** The changed members as a merge patch, and what is wrong with the edits. Secrets are written through their own dialog, never here. */
 function buildPatch(def: GroupDef, g: SettingsGroup, draft: Draft) {
@@ -55,21 +65,55 @@ function buildPatch(def: GroupDef, g: SettingsGroup, draft: Draft) {
     } else if (m.kind === 'int') {
       if (/^\d+$/.test(text)) patch[m.name] = Number(text)
       else errors[m.name] = 'Enter a whole number.'
+    } else if (m.kind === 'duration' && !DURATION.test(text)) {
+      errors[m.name] = 'Write a duration with a unit, such as 30s, 15m or 6h.'
     } else patch[m.name] = text
   }
   return { patch, errors }
 }
 
+/** The name a configuration layer sets a member by: its variable, flag or key. A value is never part of it. */
+function outsideName(key: string, source: SettingsSource): string {
+  if (source === 'environment' || source === 'dotenv') return 'LEDGER_' + key.toUpperCase().replaceAll('.', '_')
+  if (source === 'flag') return '--' + key
+  if (source === 'file') return key + '_file'
+  return key
+}
+
+/** A member's value in words, for a well and for "was …". */
+const shown = (v: unknown): string => {
+  const t = asText(v)
+  return typeof t === 'boolean' ? (t ? 'On' : 'Off') : t === '' ? 'Empty' : t
+}
+
+/** Focus on a member's control: after Undo, Discard and a save, and on the first value that needs fixing. */
+function focusMember(name: string | undefined): boolean {
+  if (!name) return false
+  const el = document.querySelector<HTMLElement>(`[data-member="${name}"] :is(input, select, textarea, [role="switch"])`)
+  el?.focus()
+  return !!el
+}
+
+/** The route's component: one page per group, so moving to another group never carries an edit along. */
+export function SettingsGroupRoutePage() {
+  const { group = '' } = useParams({ strict: false }) as { group?: string }
+  return <SettingsGroupPage key={group} name={group} />
+}
+
+const Trail = () => (
+  <Breadcrumb>
+    <Link to="/admin/settings">Settings</Link>
+  </Breadcrumb>
+)
+
 export function SettingsGroupPage({ name }: { name: string }) {
   const def = groupDef(name)
   if (!def) {
     return (
-      <section className="space-y-3">
-        <h1 className="text-2xl font-semibold">Settings group not found</h1>
-        <p className="text-muted-foreground">Ledger has no settings group called <Mono>{name}</Mono> in this screen.</p>
-        <AfterTitle />
-        <Link to="/admin/settings" className="underline">Back to settings</Link>
-      </section>
+      <div>
+        <Trail />
+        <PageHeader title="Settings group not found" description={<>Ledger has no settings group called <Mono>{name}</Mono> in this screen.</>} />
+      </div>
     )
   }
   return <GroupPage def={def} />
@@ -77,22 +121,21 @@ export function SettingsGroupPage({ name }: { name: string }) {
 
 function GroupPage({ def }: { def: GroupDef }) {
   const q = useSettingsGroup(def.name)
+  const title = useRef<HTMLHeadingElement>(null)
   return (
-    <section className="space-y-4" aria-labelledby="settings-title">
-      <nav aria-label="Breadcrumb" className="text-sm">
-        <Link to="/admin/settings" className="underline">Settings</Link>
-      </nav>
-      <h1 id="settings-title" tabIndex={-1} className="text-2xl font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">{def.title} settings</h1>
-      <p className="text-sm text-muted-foreground">{def.summary}</p>
-      <AfterTitle />
-      <QueryState query={q} label={`${def.title.toLowerCase()} settings`}>{(g) => <GroupForm def={def} g={g} />}</QueryState>
-    </section>
+    <div>
+      <Trail />
+      <PageHeader title={def.title} titleId="settings-title" titleRef={title} description={def.summary} />
+      <QueryState query={q} label={`${def.title} settings`} stamp="none">{(g) => <GroupForm def={def} g={g} />}</QueryState>
+    </div>
   )
 }
 
 function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   const qc = useQueryClient()
   const me = useMe()
+  const toast = useToast()
+  const formId = useId()
   const canWrite = holds(me.data?.grants, def.grant + ':write')
   const [draft, setDraft] = useState<Draft>({})
   const [local, setLocal] = useState<Record<string, string>>({})
@@ -101,8 +144,10 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   const [secretFor, setSecretFor] = useState<MemberDef | null>(null)
   const [clearing, setClearing] = useState<MemberDef | null>(null)
   const [resetting, setResetting] = useState(false)
-  /** The members the last save cleared, to say where each one now comes from. */
-  const [cleared, setCleared] = useState<string[]>([])
+  /** The members edited since the last refused save: the server's message about one no longer describes what is typed. */
+  const [edited, setEdited] = useState<string[]>([])
+  /** The edits the running save sends. A field changed while it runs is newer than that and stays unsaved. */
+  const sent = useRef<Draft>({})
   const zoneConfirmed = useRef(false)
   /** A save that turns password sign-in off, waiting for the person to confirm it. */
   const [askingOff, setAskingOff] = useState<PatchVars | null>(null)
@@ -114,7 +159,6 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   /** Set once a Clear or Reset succeeded: only then did the action take away what opened its dialog. */
   const clearedSecret = useRef<string | null>(null)
   const resetDone = useRef(false)
-  const statusRef = useRef<HTMLSpanElement>(null)
   const staleConflict = (e: unknown) => {
     // A conflict means the loaded version is old: reload it, so the retry sends the current If-Match.
     if (!isVersionConflict(e)) throw e
@@ -133,23 +177,37 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
     queryKey: groupKey(def.name),
     mutationFn: (v) => patchGroup(def.name, v),
     reconcile: (_c, server) => server,
-    onSaved: () => {
-      setDraft({})
+    onSaved: (s, vars) => {
+      const was = sent.current
+      setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k, v]) => !(k in was) || was[k] !== v)))
+      // The bar with the Save button goes away: focus moves to the first member that was saved, never to the page body.
+      const active = document.activeElement
+      if (!active || active === document.body || active.closest('[data-unsaved-bar]')) focusMember(def.members.find((m) => m.name in vars.patch)?.name)
+      // A change that was stored but not applied is told by the band on the page, not by a toast that reads as success.
+      if (s.apply_state.state !== 'failed') {
+        const cleared = def.members.filter((m) => vars.patch[m.name] === null && s.sources[m.name]).map((m) => `${m.label} now comes from ${SOURCE_LABEL[s.sources[m.name]!]}.`)
+        toast({ title: `${def.title} settings saved`, description: cleared.length > 0 ? cleared.join(' ') : undefined })
+      }
       void qc.invalidateQueries({ queryKey: [...settingsKey, 'list'] })
       // A new zone or currency changes what other screens show.
       if (def.name === 'reporting') void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'settings' && q.queryKey[0] !== 'session' && q.queryKey[0] !== 'me' })
     },
     messages: {
-      saved: (s) => (s.apply_state.state === 'failed' ? `${def.title} settings saved, but not applied (${s.apply_state.code ?? 'apply_failed'}).` : `${def.title} settings saved.`),
+      saved: (s) => (s.apply_state.state === 'failed' ? `${def.title} settings saved, but not applied (${s.apply_state.code ?? 'apply_failed'}).` : ''),
       failed: (e) => (e instanceof ApiError && e.code === 'reclassification_required' ? '' : `Not saved: ${e.message}`),
     },
   })
 
   const { patch, errors } = buildPatch(def, g, draft)
-  const dirty = Object.keys(patch).length > 0 || Object.keys(errors).length > 0
+  const pending = save.phase === 'pending'
+  const changed = def.members.filter((m) => m.name in patch || m.name in errors)
+  // A running save still counts: its values are in the cache already, but the server's answer is not confirmed on screen.
+  const count = Math.max(changed.length, pending ? Object.keys(save.vars?.patch ?? {}).length : 0)
+  const guard = useLeaveGuard(count > 0)
   const known = def.members.flatMap((m) => [m.name, def.prefix + m.name])
   const server = splitErrors(save.phase === 'failed' ? save.error : undefined, known)
-  const fieldError = (m: MemberDef) => local[m.name] ?? server.fields[m.name] ?? server.fields[def.prefix + m.name]
+  const fieldError = (m: MemberDef) => local[m.name] ?? (edited.includes(m.name) ? undefined : (server.fields[m.name] ?? server.fields[def.prefix + m.name]))
+  const invalid = def.members.filter((m) => fieldError(m))
   const err = save.phase === 'failed' ? save.error : undefined
   // The server asks for the confirmation itself when a write changes the zone in a way this form did not foresee (removing a stored zone).
   const ask = err instanceof ApiError && err.code === 'reclassification_required' ? err.reclassification : undefined
@@ -161,10 +219,16 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
       : server.form
 
   const submit = () => {
+    if (pending) return
     setLocal(errors)
-    if (Object.keys(errors).length > 0 || Object.keys(patch).length === 0) return
+    if (Object.keys(errors).length > 0) {
+      focusMember(def.members.find((m) => m.name in errors)?.name)
+      return
+    }
+    if (Object.keys(patch).length === 0) return
+    sent.current = draft
+    setEdited([])
     const vars: PatchVars = { version: g.version, patch }
-    setCleared(Object.keys(patch).filter((k) => patch[k] === null))
     if (def.name === 'reporting' && 'timezone' in patch) {
       setAsking({ vars, from: String(g.timezone ?? ''), to: patch.timezone === null ? 'the zone captured at the first start' : String(patch.timezone) })
       return
@@ -181,99 +245,179 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
     save.save({ ...vars, reclassify: true })
   }
   const firstUnreadable = def.members.find((m) => isSecret(m) && secretInfo(g, m).state === 'unreadable')?.name
+  const undo = (name: string) => {
+    setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== name)))
+    setLocal((l) => Object.fromEntries(Object.entries(l).filter(([k]) => k !== name)))
+    setEdited((e) => [...e, name])
+    // The last change is gone, and with it what a refused save was about.
+    if (changed.every((m) => m.name === name)) save.discard()
+    focusMember(name)
+  }
+  const discard = () => {
+    const first = changed[0]?.name
+    setDraft({})
+    setLocal({})
+    save.discard()
+    focusMember(first)
+  }
   const storedAny = def.members.some((m) => (isSecret(m) ? secretInfo(g, m).source === 'api' : g.sources[m.name] === 'api'))
-  const pending = save.phase === 'pending'
+  const allSensitive = def.members.every((m) => m.sensitive)
+  const sections = def.members.reduce<[string, MemberDef[]][]>((all, m) => {
+    const name = m.section ?? def.title
+    const last = all.at(-1)
+    if (last?.[0] === name) last[1].push(m)
+    else all.push([name, [m]])
+    return all
+  }, [])
+  const sourceOf = (m: MemberDef) => (isSecret(m) ? (secretInfo(g, m).source ?? g.sources[m.name] ?? 'default') : g.sources[m.name])
+  const isPinned = (m: MemberDef) => g.pinned.includes(m.name) || (isSecret(m) && isLayer(secretInfo(g, m).source))
+  const layer = def.members.map(sourceOf).find((s) => isLayer(s)) ?? 'environment'
+  const failedApply = g.apply_state.state === 'failed'
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-border bg-surface p-3 text-sm">
-        <ApplyBadge state={g.apply_state} detailed />
-        <span className="text-muted-foreground">
-          Version {g.version}. {g.updated_at ? <>Last stored {formatInstant(g.updated_at)}.</> : 'Nothing stored here yet: the values come from configuration and defaults.'}
-        </span>
-      </div>
-      {g.apply_state.state === 'failed' && (
-        <p role="alert" className="rounded-md border border-status-error bg-status-error-bg p-3 text-sm text-status-error">
-          The last change is stored but Ledger could not apply it{g.apply_state.code ? <> (<Mono>{g.apply_state.code}</Mono>)</> : null}. The component this group controls may be off.
-          Check the values, or write the secret again if one is unreadable, then save.
-        </p>
+    // A field reached with Tab scrolls clear of the unsaved bar and the phone's tab bar.
+    <div data-version={g.version} className="[&_:is(input,select,textarea,button)]:scroll-mb-36">
+      {failedApply && (
+        <Band title={<>Stored, but not applied{g.apply_state.code ? <> ({g.apply_state.code})</> : null}</>}>
+          {g.apply_state.code === 'secret_unreadable' ? (
+            <>
+              A stored secret cannot be opened with the current encryption key, so it is not used and what this page controls may be off. Replace it to repair this, or run <Mono>ledger settings reseal</Mono> on the host.
+            </>
+          ) : (
+            <>The last change is stored, but Ledger could not apply it, so what this page controls may be off. Check the values, or write the secret again if one is unreadable, then save.</>
+          )}
+        </Band>
       )}
-      {g.apply_state.state === 'restart_required' && <Notice>The stored values are valid but take effect only at the next start of Ledger.</Notice>}
-      {def.caution && <Notice>{def.caution}</Notice>}
-      {def.members.some((m) => m.sensitive) && (
-        <p className="text-xs text-muted-foreground">Settings marked Sensitive send data out or affect sign-in: saving one asks you to confirm it is you again if you have not signed in recently.</p>
+      {g.apply_state.state === 'restart_required' && (
+        <Band tone="stale" icon={Clock} title="Stored, in force after a restart">
+          The stored values are valid but take effect only at the next start of Ledger.
+        </Band>
       )}
-      {def.name === 'auth' && <PasswordGuardNote />}
+      {!canWrite && me.data && <ReadOnlyBand grant={def.grant + ':write'} />}
+      {def.caution && canWrite && <Notice className="mb-4 rounded-xl border">{def.caution}</Notice>}
+      {def.name === 'auth' && canWrite && <PasswordGuardNote />}
       {def.name === 'oidc' && passwordOn === false && (
-        <Notice role="alert">
-          Password sign-in is off, so the client ID, client secret, redirect URL and scopes cannot be changed here. Follow the steps below: turn password sign-in on first.
+        <Notice role="alert" className="mb-4 rounded-xl border">
+          Password sign-in is off, so the client ID, client secret, redirect URL and scopes cannot be changed here. Follow the four steps under Client credentials: turn password sign-in on first.
         </Notice>
       )}
-      {def.name === 'oidc' && <RotationSteps passwordOn={passwordOn} ssoOn={g.enabled === true && canWrite} />}
-      {!canWrite && <p className="text-sm text-muted-foreground">You can read these settings but not change them.</p>}
-
-      <form
-        className="space-y-5"
-        noValidate
-        aria-label={`${def.title} settings`}
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        <FormError message={formMessage} />
-        <GuardHelp error={err} />
-        {def.members.map((m) =>
-          isSecret(m) ? (
-            <SecretRow key={m.name} m={m} g={g} canWrite={canWrite && !locked(m)} alert={g.apply_state.state !== 'failed' && m.name === firstUnreadable} onSet={() => setSecretFor(m)} onClear={() => setClearing(m)} />
-          ) : (
-            <MemberField
-              key={m.name}
-              m={m}
-              g={g}
-              value={draft[m.name] ?? asText(g[m.name])}
-              disabled={!canWrite || g.pinned.includes(m.name) || locked(m)}
-              error={fieldError(m)}
-              onChange={(v) => {
-                setDraft((d) => ({ ...d, [m.name]: v }))
-                setLocal((l) => Object.fromEntries(Object.entries(l).filter(([k]) => k !== m.name)))
-              }}
-            />
-          ),
-        )}
-        {canWrite && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" disabled={!dirty || pending}>
-              {pending ? 'Saving…' : 'Save changes'}
-            </Button>
-            <Button type="button" variant="outline" disabled={!dirty || pending} onClick={() => { setDraft({}); setLocal({}); save.discard() }}>
-              Discard changes
-            </Button>
-            <span ref={statusRef} tabIndex={-1} role="status" className="flex items-center gap-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-              {pending && <StatusBadge status="pending" />}
-              {save.phase === 'failed' && !ask && <StatusBadge status="save_failed" />}
-              {save.phase === 'saved' && !dirty && (
-                <span>
-                  Saved.
-                  {cleared.map((n) => {
-                    const m = def.members.find((x) => x.name === n)
-                    const src = g.sources[n]
-                    return m && src ? ` ${m.label} now comes from ${SOURCE_LABEL[src]}.` : ''
-                  })}
-                </span>
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
+        <form
+          id={formId}
+          className="min-w-0 space-y-4"
+          noValidate
+          aria-label={`${def.title} settings`}
+          onSubmit={(e) => {
+            e.preventDefault()
+            submit()
+          }}
+        >
+          <FormError message={formMessage} />
+          <GuardHelp error={err} onLeave={guard.allowOnce} />
+          {sections.map(([title, members]) => (
+            <Section key={title} title={title} flush>
+              <ul className="@container divide-y divide-border border-t border-border">
+                {members.map((m) => {
+                  const source = sourceOf(m)
+                  const pinned = isPinned(m)
+                  const isChanged = changed.includes(m)
+                  // A credential that became locked while it was being edited stays a field, so the edit is not hidden; the server refuses it.
+                  const fixed = !canWrite || pinned || (locked(m) && !isChanged)
+                  return (
+                    <SettingRow
+                      key={m.name}
+                      name={m.name}
+                      label={m.label}
+                      hint={
+                        pinned && source ? (
+                          <>
+                            Set outside Ledger as <span className="font-mono">{outsideName(def.prefix + m.name, source)}</span>. Change it there and restart.
+                          </>
+                        ) : (
+                          m.hint
+                        )
+                      }
+                      sensitive={m.sensitive && !allSensitive}
+                      source={source}
+                      was={isChanged ? shown(g[m.name]) : undefined}
+                      error={fieldError(m)}
+                      group={isSecret(m)}
+                      labelsControl={!fixed && !isSecret(m) && m.kind !== 'bool'}
+                      onUndo={() => undo(m.name)}
+                      control={(ids) =>
+                        isSecret(m) ? (
+                          <SecretControl m={m} g={g} canWrite={!fixed} alert={!failedApply && m.name === firstUnreadable} onSet={() => setSecretFor(m)} onClear={() => setClearing(m)} />
+                        ) : fixed ? (
+                          <ValueWell className={short(m) ? '@min-[46rem]:max-w-44' : undefined}>{shown(g[m.name])}</ValueWell>
+                        ) : (
+                          <MemberControl
+                            m={m}
+                            ids={ids}
+                            value={draft[m.name] ?? asText(g[m.name])}
+                            invalid={!!fieldError(m)}
+                            onChange={(v) => {
+                              setDraft((d) => ({ ...d, [m.name]: v }))
+                              setLocal((l) => Object.fromEntries(Object.entries(l).filter(([k]) => k !== m.name)))
+                              setEdited((e) => (e.includes(m.name) ? e : [...e, m.name]))
+                            }}
+                          />
+                        )
+                      }
+                    />
+                  )
+                })}
+              </ul>
+              {def.name === 'oidc' && title === 'Client credentials' && <RotationSteps passwordOn={passwordOn} ssoOn={g.enabled === true && canWrite} />}
+            </Section>
+          ))}
+        </form>
+        <aside aria-label="About these values" className="space-y-4">
+          <Section title="Status">
+            <p className="flex items-center gap-2 text-sm font-medium">
+              {failedApply ? (
+                <Flag tone="error">Not applied</Flag>
+              ) : g.apply_state.state === 'restart_required' ? (
+                <Flag tone="stale" icon={Clock}>Restart needed</Flag>
+              ) : (
+                <>
+                  <CircleCheck aria-hidden className="size-4 text-muted-foreground" />
+                  In force
+                </>
               )}
-              {dirty && save.phase !== 'pending' && <span className="text-muted-foreground">Unsaved changes.</span>}
-            </span>
-          </div>
-        )}
-      </form>
-
-      {canWrite && storedAny && (
-        <div className="space-y-1 border-t border-border pt-3">
-          <Button variant="outline" data-reset-button onClick={() => setResetting(true)}>Reset stored values</Button>
-          <p className="text-xs text-muted-foreground">Removes every value and secret stored here. Values set by configuration are kept and the rest fall back to configuration or the defaults.</p>
-        </div>
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">{g.updated_at ? <>Last changed here {formatInstant(g.updated_at)}</> : 'Nothing has been stored here: every value comes from your configuration or the default.'}</p>
+            {canWrite && def.members.some((m) => m.sensitive) && (
+              <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">
+                {allSensitive ? (
+                  'Saving asks you to confirm it is you, unless you signed in recently.'
+                ) : (
+                  <>
+                    Saving a value marked <span className="font-medium text-foreground">Sensitive</span> asks you to confirm it is you, unless you signed in recently.
+                  </>
+                )}
+              </p>
+            )}
+            {canWrite && storedAny && (
+              <div className="mt-3 border-t border-border pt-3">
+                <Button variant="outline" size="sm" className="w-full" data-reset-button onClick={() => setResetting(true)}>Reset stored values</Button>
+                <p className="mt-2 text-xs text-muted-foreground">Removes what is stored here. Pinned values stay, the rest go back to the default.</p>
+              </div>
+            )}
+          </Section>
+          <Section title="Where values come from">
+            <dl className="space-y-3 text-xs text-muted-foreground">
+              <Origin source="api">Saved on this page. Clear it to go back to the default.</Origin>
+              <Origin source={layer}>Your configuration sets it, so it wins and is read-only here.</Origin>
+              {def.members.some((m) => sourceOf(m) === 'captured') && <Origin source="captured">Kept from the first start. A value saved here replaces it.</Origin>}
+              <Origin source="default">Built into Ledger.</Origin>
+            </dl>
+          </Section>
+        </aside>
+      </div>
+      {canWrite && count > 0 && (
+        <UnsavedBar count={count} invalid={invalid.length} phase={pending ? 'pending' : save.phase === 'failed' && !ask ? 'failed' : 'editing'} form={formId} onDiscard={discard} className="xl:mr-[19rem]" />
       )}
+      {guard.dialog}
 
       <ZoneDialog
         open={asking !== null || ask !== undefined}
@@ -282,7 +426,8 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
         onCloseAutoFocus={(e) => {
           if (!zoneConfirmed.current) return // cancelled: focus goes back to where it was, the form is unchanged
           zoneConfirmed.current = false
-          focusAfter(e, () => statusRef.current)
+          e.preventDefault()
+          focusMember('timezone')
         }}
         onCancel={() => {
           setAsking(null)
@@ -299,7 +444,8 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
           onCloseAutoFocus={(e) => {
             if (!offConfirmed.current) return // cancelled: focus goes back to where it was
             offConfirmed.current = false
-            focusAfter(e, () => statusRef.current)
+            e.preventDefault()
+            focusMember('password.enabled')
           }}
           description={
             <>
@@ -325,18 +471,18 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
           </div>
         </AlertDialogContent>
       </AlertDialog>
-      {secretFor && <SecretDialog def={def} m={secretFor} g={g} onClose={() => setSecretFor(null)} />}
+      {secretFor && <SecretSheet def={def} m={secretFor} g={g} onClose={() => setSecretFor(null)} />}
       <ConfirmDialog
         open={clearing !== null}
         onOpenChange={(o) => !o && setClearing(null)}
-        title={`Clear ${clearing?.label ?? 'the secret'}?`}
+        title={`Clear ${clearing ? lower(clearing.label) : 'the secret'}?`}
         description="The stored secret is removed. The feature that uses it stops working until you set a new one."
         confirmLabel="Clear secret"
         onCloseAutoFocus={(e) => {
-          // The Clear button is gone once the secret is unset: its row's Set button takes focus. After a cancel the opener is still there and keeps it.
+          // The Clear button is gone once the secret is unset: its row's Add button takes focus. After a cancel the opener is still there and keeps it.
           const name = clearedSecret.current
           clearedSecret.current = null
-          if (name) focusAfter(e, () => document.querySelector<HTMLElement>(`[data-secret-row="${name}"] button`))
+          if (name) focusAfter(e, () => document.querySelector<HTMLElement>(`[data-member="${name}"] button`))
         }}
         onConfirm={async () => {
           let s: SettingsGroup
@@ -353,7 +499,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
       <ConfirmDialog
         open={resetting}
         onOpenChange={setResetting}
-        title={`Reset ${def.title.toLowerCase()} settings?`}
+        title={`Reset ${lower(def.title)} settings?`}
         description={
           def.name === 'reporting'
             ? 'Every value and secret stored here is removed. If a reporting zone was stored here, the zone falls back to the configured or captured one, which reclassifies due dates and monthly views. Confirming here confirms that reclassification.'
@@ -406,91 +552,65 @@ function ZoneDialog({ open, from, to, onCancel, onConfirm, onCloseAutoFocus }: {
   )
 }
 
-function SourceNote({ m, g }: { m: MemberDef; g: SettingsGroup }): ReactNode {
-  const src = g.sources[m.name]
-  const pinned = g.pinned.includes(m.name)
-  return (
-    <span data-source={src}>
-      Source: <strong>{src ? SOURCE_LABEL[src] : 'unknown'}</strong>
-      {pinned && <> (pinned: set by configuration, so it cannot be changed here; change it there and restart Ledger)</>}
-      {!pinned && src === 'captured' && <> (kept in the database; saving a zone here replaces it)</>}
-      {m.sensitive && <> · Sensitive</>}
-    </span>
-  )
-}
+/** One look of the source chip with what it means. */
+const Origin = ({ source, children }: { source: SettingsSource; children: ReactNode }) => (
+  <div>
+    <dt className="mb-1"><SourceChip source={source} /></dt>
+    <dd>{children}</dd>
+  </div>
+)
+
+/** A label inside a sentence: "Client secret" is "client secret", an abbreviation ("API key") keeps its capitals. */
+const lower = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0]!.toLowerCase() + label.slice(1) : label)
+/** Numbers, durations and choices are short: their control does not span the column. */
+const short = (m: MemberDef) => m.kind === 'int' || m.kind === 'duration' || m.kind === 'enum' || m.kind === 'bool'
 
 const area =
-  'min-h-24 w-full rounded-md border border-border-control bg-surface px-3 py-2 font-mono text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 aria-[invalid=true]:border-status-error'
+  'min-h-24 w-full rounded-xl border border-border-control bg-surface px-3 py-2 font-mono text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[invalid=true]:border-status-error'
 
-function MemberField({ m, g, value, disabled, error, onChange }: { m: MemberDef; g: SettingsGroup; value: string | boolean; disabled: boolean; error?: string; onChange: (v: string | boolean) => void }) {
-  const uid = useId()
-  const hint = (
-    <>
-      {m.hint && <>{m.hint} </>}
-      {g.sources[m.name] === 'api' && m.kind !== 'bool' && m.kind !== 'enum' && !disabled && <>Clear to fall back to configuration or the default. </>}
-      <SourceNote m={m} g={g} />
-    </>
-  )
+function MemberControl({ m, ids, value, invalid, onChange }: { m: MemberDef; ids: RowIds; value: string | boolean; invalid: boolean; onChange: (v: string | boolean) => void }) {
   if (m.kind === 'bool') {
-    const hintId = uid + '-hint'
-    const errId = uid + '-error'
     return (
-      <div className="space-y-1">
-        <label className="flex min-h-9 items-center gap-2 text-sm font-medium">
-          <input
-            type="checkbox"
-            className="size-5"
-            name={m.name}
-            checked={value === true}
-            disabled={disabled}
-            aria-describedby={error ? hintId + ' ' + errId : hintId}
-            aria-invalid={error ? true : undefined}
-            onChange={(e) => onChange(e.target.checked)}
-          />
-          {m.label}
-        </label>
-        <p id={hintId} className="text-xs text-muted-foreground">{hint}</p>
-        {error && <p id={errId} className="text-xs font-medium text-status-error">{error}</p>}
-      </div>
+      <span className="flex items-center gap-2">
+        <Switch checked={value === true} onChange={onChange} labelledBy={ids.labelId} describedBy={ids.describedBy} />
+        <span aria-hidden className="text-sm">{value === true ? 'On' : 'Off'}</span>
+      </span>
     )
   }
+  const text = String(value)
+  const p = { id: ids.id, name: m.name, 'aria-describedby': ids.describedBy, 'aria-invalid': invalid ? (true as const) : undefined }
+  const width = short(m) ? '@min-[46rem]:max-w-44' : undefined
+  if (m.kind === 'enum')
+    return (
+      <Select {...p} className={width} value={text} onChange={(e) => onChange(e.target.value)}>
+        {m.options!.map((o) => (
+          <option key={o} value={o}>{o}</option>
+        ))}
+      </Select>
+    )
+  if (m.kind === 'pem') return <textarea {...p} className={area} spellCheck={false} autoCapitalize="none" placeholder="-----BEGIN CERTIFICATE-----" value={text} onChange={(e) => onChange(e.target.value)} />
   return (
-    <Field label={m.label} name={m.name} hint={hint} error={error}>
-      {(p) => {
-        const text = String(value)
-        if (m.kind === 'enum')
-          return (
-            <Select {...p} value={text} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-              {m.options!.map((o) => (
-                <option key={o} value={o}>{o}</option>
-              ))}
-            </Select>
-          )
-        if (m.kind === 'pem') return <textarea {...p} className={area} spellCheck={false} autoCapitalize="none" value={text} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
-        return (
-          <>
-            <Input
-              {...p}
-              value={text}
-              disabled={disabled}
-              autoCapitalize="none"
-              autoComplete="off"
-              spellCheck={false}
-              inputMode={m.kind === 'int' ? 'numeric' : m.kind === 'url' ? 'url' : undefined}
-              list={m.kind === 'zone' ? uid + '-zones' : undefined}
-              onChange={(e) => onChange(e.target.value)}
-            />
-            {m.kind === 'zone' && (
-              <datalist id={uid + '-zones'}>
-                {zones().map((z) => (
-                  <option key={z} value={z} />
-                ))}
-              </datalist>
-            )}
-          </>
-        )
-      }}
-    </Field>
+    <>
+      <Input
+        {...p}
+        className={cn(width)}
+        value={text}
+        placeholder="Not set"
+        autoCapitalize="none"
+        autoComplete="off"
+        spellCheck={false}
+        inputMode={m.kind === 'int' ? 'numeric' : m.kind === 'url' ? 'url' : undefined}
+        list={m.kind === 'zone' ? ids.id + '-zones' : undefined}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {m.kind === 'zone' && (
+        <datalist id={ids.id + '-zones'}>
+          {zones().map((z) => (
+            <option key={z} value={z} />
+          ))}
+        </datalist>
+      )}
+    </>
   )
 }
 
@@ -505,46 +625,41 @@ function zones(): string[] {
   return zoneCache
 }
 
-/** A write-only secret: its state and where it comes from, never its value. */
-function SecretRow({ m, g, canWrite, alert, onSet, onClear }: { m: MemberDef; g: SettingsGroup; canWrite: boolean; /** Announce the unreadable state: false when the group's own failure alert already does. */ alert: boolean; onSet: () => void; onClear: () => void }) {
-  const id = useId()
+/** A write-only secret: whether it is set and when it was written, never its value. */
+function SecretControl({ m, g, canWrite, alert, onSet, onClear }: { m: MemberDef; g: SettingsGroup; canWrite: boolean; /** Announce the unreadable state: false when the group's own failure band already does. */ alert: boolean; onSet: () => void; onClear: () => void }) {
   const s = secretInfo(g, m)
-  const pinned = g.pinned.includes(m.name) || isLayer(s.source)
+  const unreadable = s.state === 'unreadable'
   return (
-    <div role="group" aria-labelledby={id + '-label'} data-secret-row={m.name} className="space-y-2 rounded-md border border-border bg-surface p-3">
-      <p id={id + '-label'} className="text-sm font-medium">{m.label}</p>
-      <p className="flex flex-wrap items-center gap-2 text-sm">
-        {s.state === 'unreadable' ? <StatusBadge status="error" label="Unreadable" /> : s.set ? <StatusBadge status="fresh" label="Set" /> : <StatusBadge status="never_fetched" label="Not set" />}
-        <span className="text-xs text-muted-foreground">
-          The value is never shown. {s.set && s.source ? <>Source: <strong>{SOURCE_LABEL[s.source]}</strong>{s.source === 'api' && s.setAt ? <>, written {formatInstant(s.setAt)}</> : null}. </> : null}
-          {m.sensitive && 'Sensitive.'}
-        </span>
-      </p>
-      {s.state === 'unreadable' && (
-        <p role={alert ? 'alert' : undefined} className="text-sm text-status-error">
-          The stored value cannot be opened with the current encryption key, so it is not used and nothing falls back to another source. Replace it to repair this
-          (an administrator can also run <Mono>ledger settings reseal</Mono> on the host after a key change).
-        </p>
-      )}
-      {pinned && s.set && <p className="text-xs text-muted-foreground">Set by configuration, so it cannot be changed here; change it there and restart Ledger.</p>}
-      {canWrite && !pinned && (
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" size="sm" aria-label={`${s.set ? 'Replace' : 'Set'} ${m.label}`} onClick={onSet}>
-            {s.set ? 'Replace' : 'Set'}
-          </Button>
-          {s.set && (
-            <Button type="button" variant="outline" size="sm" aria-label={`Clear ${m.label}`} onClick={onClear}>
-              Clear
-            </Button>
-          )}
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1 basis-36 text-sm">
+          {unreadable ? <Flag tone="error">Unreadable</Flag> : <p>{s.set ? 'Set' : 'Not set'}</p>}
+          <p className="text-xs text-muted-foreground">{s.set ? <>{s.source === 'api' && s.setAt ? <>Written {formatInstant(s.setAt)}. </> : null}Never shown.</> : 'Never shown once written.'}</p>
         </div>
+        {canWrite && (
+          <span className="flex flex-wrap gap-1">
+            <Button type="button" variant="outline" size="sm" aria-label={`${s.set ? 'Replace' : 'Add'} ${m.label}`} onClick={onSet}>
+              {s.set ? 'Replace' : 'Add'}
+            </Button>
+            {s.set && (
+              <Button type="button" variant="ghost" size="sm" aria-label={`Clear ${m.label}`} onClick={onClear}>
+                Clear
+              </Button>
+            )}
+          </span>
+        )}
+      </div>
+      {unreadable && (
+        <p role={alert ? 'alert' : undefined} className="text-xs text-status-error [overflow-wrap:anywhere]">
+          The stored value cannot be opened with the current encryption key, so it is not used and nothing falls back to another source. Replace it to repair this, or run <Mono>ledger settings reseal</Mono> on the host after a key change.
+        </p>
       )}
     </div>
   )
 }
 
-/** Writes a secret. The value lives only in this dialog's state, is never rendered back and is dropped when the dialog closes. */
-function SecretDialog({ def, m, g, onClose }: { def: GroupDef; m: MemberDef; g: SettingsGroup; onClose: () => void }) {
+/** Writes a secret. The value lives only in this sheet's state, is never rendered back and is dropped when the sheet closes. */
+function SecretSheet({ def, m, g, onClose }: { def: GroupDef; m: MemberDef; g: SettingsGroup; onClose: () => void }) {
   const qc = useQueryClient()
   const announce = useAnnounce()
   const [value, setValue] = useState('')
@@ -564,40 +679,54 @@ function SecretDialog({ def, m, g, onClose }: { def: GroupDef; m: MemberDef; g: 
   })
   const { fields, form } = splitErrors(mut.error, [m.name, def.prefix + m.name])
   const message = isVersionConflict(mut.error) ? 'These settings were changed elsewhere. The latest values have been loaded; try again.' : form
-  const had = secretInfo(g, m).set
+  const s = secretInfo(g, m)
+  // What the sheet was opened for: a save makes the secret set before the sheet has closed.
+  const [had] = useState(s.set)
   return (
-    <Dialog open onOpenChange={(o) => !o && !mut.isPending && onClose()}>
-      <DialogContent title={`${had ? 'Replace' : 'Set'} ${m.label}`} description="The value is sealed and stored, and is never shown again. It is sent only to the service this setting configures.">
-        <form
-          className="space-y-4"
-          noValidate
-          onSubmit={(e) => {
+    <Sheet open onOpenChange={(o) => !o && !mut.isPending && onClose()}>
+      <SheetContent
+        title={`${had ? 'Replace' : 'Add'} ${lower(m.label)}`}
+        description="The value is sealed when you save and is never shown again."
+        form={{
+          onSubmit: (e) => {
             e.preventDefault()
+            if (mut.isPending) return
             if (value === '') return setLocal('Enter a value.')
             setLocal(undefined)
             mut.mutate(value)
-          }}
-        >
+          },
+        }}
+        footer={
+          <>
+            <Button type="button" variant="outline" onClick={onClose} disabled={mut.isPending}>Cancel</Button>
+            <Button type="submit" disabled={mut.isPending}>{mut.isPending ? 'Saving…' : 'Save'}</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {def.name === 'oidc' && <Notice className="rounded-xl border">Test the new secret with a single sign-on before you turn password sign-in off.</Notice>}
           <FormError message={message} />
           <GuardHelp error={mut.error} />
-          <Field label={m.label} name={m.name} error={local ?? fields[m.name] ?? fields[def.prefix + m.name]}>
+          <Field label={had ? `New ${lower(m.label)}` : m.label} name={m.name} hint="It is sent only to the service this setting configures." error={local ?? fields[m.name] ?? fields[def.prefix + m.name]}>
             {(p) =>
               m.kind === 'secret-multiline' ? (
-                <textarea {...p} className={area + ' [-webkit-text-security:disc]'} autoFocus autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} />
+                <textarea {...p} data-autofocus className={area + ' [-webkit-text-security:disc]'} autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} />
               ) : (
-                <Input {...p} type="password" autoFocus autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} />
+                <Input {...p} data-autofocus type="password" autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} />
               )
             }
           </Field>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="outline" onClick={onClose} disabled={mut.isPending}>Cancel</Button>
-            <Button type="submit" disabled={mut.isPending}>
-              {mut.isPending ? 'Saving…' : 'Save secret'}
-            </Button>
-          </div>
-          {mut.isPending && <p role="status"><StatusBadge status="pending" /></p>}
-        </form>
-      </DialogContent>
-    </Dialog>
+          {had && (
+            <Facts
+              items={[
+                ['Current value', s.source === 'api' && s.setAt ? <>Set, written {formatInstant(s.setAt)}</> : 'Set'],
+                ['Source', <SourceChip key="source" source={s.source} />],
+              ]}
+            />
+          )}
+          {mut.isPending && <p role="status" className="text-small text-muted-foreground">Not saved yet</p>}
+        </div>
+      </SheetContent>
+    </Sheet>
   )
 }

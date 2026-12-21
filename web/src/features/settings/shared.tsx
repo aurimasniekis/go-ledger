@@ -1,6 +1,9 @@
-import type { ReactNode } from 'react'
+import { useId, type ComponentType, type ReactNode } from 'react'
+import { Eye, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { formatInstant } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { Mono } from '@/components/mono'
 import type { ApplyState, SettingsSource } from './types'
 
@@ -35,4 +38,245 @@ export function ApplyBadge({ state, detailed = false }: { state: ApplyState; det
   }
   if (state.state === 'restart_required') return <StatusBadge status="stale" label="Restart required" />
   return <StatusBadge status="fresh" label="Applied" />
+}
+
+type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
+
+// Chips on the settings screens may wrap: at 200 % text a one-line chip is wider than a phone's column.
+const CHIP = 'inline-flex min-h-6 max-w-full items-center gap-1 rounded-chip px-2 py-0.5 text-label font-semibold'
+
+/**
+ * Where a value comes from (ADR-0108). Three looks: pinned by a configuration layer (solid, lock), stored here (dashed
+ * violet with a pen: a change a person made) and the built-in or captured value (a quiet outline). `plain` is for the
+ * Deployment page, where every key is configuration, so a lock would say nothing.
+ */
+export function SourceChip({ source, plain = false, className }: { source: SettingsSource | undefined; plain?: boolean; className?: string }) {
+  if (source === 'api')
+    return (
+      <span data-chip data-source="api" className={cn(CHIP, 'border border-dashed border-manual text-manual', className)}>
+        <PenLine aria-hidden className="size-3 shrink-0" />
+        {SOURCE_LABEL.api}
+      </span>
+    )
+  if (source && isLayer(source))
+    return (
+      <span data-chip data-source={source} className={cn(CHIP, 'bg-secondary text-secondary-foreground', className)}>
+        {!plain && <Lock aria-hidden className="size-3 shrink-0" />}
+        <span className="min-w-0">{plain ? SOURCE_LABEL[source] : 'Pinned · ' + SOURCE_LABEL[source]}</span>
+      </span>
+    )
+  return (
+    <span data-chip data-source={source} className={cn(CHIP, 'border border-border font-medium text-muted-foreground', className)}>
+      {source ? SOURCE_LABEL[source] : 'Source unknown'}
+    </span>
+  )
+}
+
+const TONE = { error: 'bg-status-error-bg text-status-error', stale: 'bg-status-stale-bg text-status-stale', neutral: 'bg-secondary text-secondary-foreground' }
+/** An exception on a settings row or in Status: shown only when something needs the person (a healthy row says nothing). */
+export function Flag({ tone, icon: Icon = OctagonX, children }: { tone: keyof typeof TONE; icon?: IconType; children: ReactNode }) {
+  return (
+    <span data-chip className={cn(CHIP, TONE[tone])}>
+      <Icon aria-hidden className="size-3.5 shrink-0" />
+      <span className="min-w-0">{children}</span>
+    </span>
+  )
+}
+
+const BAND = {
+  neutral: 'border-border bg-surface text-foreground',
+  error: 'border-status-error bg-status-error-bg text-status-error',
+  stale: 'border-status-stale bg-status-stale-bg text-status-stale',
+}
+/** A band above the content it is about: a failed apply, a pending restart, or that the page is read-only. */
+export function Band({ tone = 'error', icon: Icon = OctagonX, title, children, action }: { tone?: keyof typeof BAND; icon?: IconType; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div role={tone === 'error' ? 'alert' : 'note'} className={cn('mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3', BAND[tone])}>
+      <div className="flex min-w-[min(14rem,100%)] flex-1 items-start gap-2.5">
+        <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <p className="text-sm font-semibold">{title}</p>
+          {children && <div className="mt-0.5 text-small text-foreground">{children}</div>}
+        </div>
+      </div>
+      {action}
+    </div>
+  )
+}
+
+/** Shown in place of every control when the caller may read a page but not change it. */
+export function ReadOnlyBand({ grant }: { grant: string }) {
+  return (
+    <Band tone="neutral" icon={Eye} title="You can read these settings but not change them.">
+      Changing needs the <span className="font-mono text-xs">{grant}</span> grant.
+    </Band>
+  )
+}
+
+/** A value nobody can change here (pinned, locked, or no write grant): text in a quiet well at full contrast, never a greyed input. */
+export const ValueWell = ({ children, className }: { children: ReactNode; className?: string }) => (
+  <p data-value-well className={cn('min-h-9 rounded-xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]', className)}>{children}</p>
+)
+
+/** What a control needs to be named and described by its row. */
+export interface RowIds {
+  /** The control's id: the label points at it. */
+  id: string
+  labelId: string
+  /** The hint and the error, in that order; undefined when the row has neither. */
+  describedBy?: string
+}
+
+/**
+ * One setting: its label and hint, the control, and its source chip in a column of its own (stacked below 46rem of card).
+ * A row with an unsaved change gets a bar on its left edge and says "Unsaved · was … · Undo", never the colour alone.
+ */
+export function SettingRow({
+  name,
+  label,
+  hint,
+  sensitive,
+  source,
+  was,
+  error,
+  group = false,
+  labelsControl = false,
+  onUndo,
+  control,
+}: {
+  name: string
+  label: string
+  hint?: ReactNode
+  /** Say that saving this value asks for a recent sign-in. */
+  sensitive?: boolean
+  source: SettingsSource | undefined
+  /** The value in force, when the row holds an unsaved change. */
+  was?: string
+  error?: string
+  /** A row of several parts (a secret: its state and its buttons) is a group named by its label. */
+  group?: boolean
+  /** The label is the control's own <label> (an input, a select); otherwise the control names it with aria-labelledby. */
+  labelsControl?: boolean
+  onUndo?: () => void
+  control: (ids: RowIds) => ReactNode
+}) {
+  const id = useId()
+  const labelId = id + '-label'
+  const hintId = id + '-hint'
+  const errorId = id + '-error'
+  const changed = was !== undefined
+  const hasHint = !!hint || !!sensitive
+  return (
+    <li
+      data-member={name}
+      data-changed={changed || undefined}
+      className={cn('relative', changed && 'before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-r-full before:bg-primary')}
+    >
+      <div
+        role={group ? 'group' : undefined}
+        aria-labelledby={group ? labelId : undefined}
+        className="grid gap-x-6 gap-y-2 px-4 py-3.5 sm:px-5 @min-[46rem]:grid-cols-[minmax(0,1fr)_minmax(0,22rem)_10.5rem]"
+      >
+        <div className="min-w-0 @min-[46rem]:pt-2">
+          {labelsControl ? (
+            <label id={labelId} htmlFor={id} className="block text-sm font-medium">{label}</label>
+          ) : (
+            <p id={labelId} className="text-sm font-medium">{label}</p>
+          )}
+          {hasHint && (
+            <p id={hintId} className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              {hint}
+              {sensitive && (
+                <>
+                  {hint ? ' ' : ''}
+                  <span className="font-medium text-foreground">Sensitive.</span>
+                </>
+              )}
+            </p>
+          )}
+        </div>
+        <div className="min-w-0">
+          {control({ id, labelId, describedBy: [hasHint && hintId, error && errorId].filter(Boolean).join(' ') || undefined })}
+          {error && <p id={errorId} className="mt-1 text-xs font-medium text-status-error [overflow-wrap:anywhere]">{error}</p>}
+          {changed && (
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs">
+              <span className="font-semibold text-primary">Unsaved</span>
+              <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">was {was}</span>
+              <button
+                type="button"
+                aria-label={'Undo the change to ' + label}
+                onClick={onUndo}
+                className="inline-flex min-h-6 items-center gap-1 rounded-sm font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:min-h-11"
+              >
+                <RotateCcw aria-hidden className="size-3" />
+                Undo
+              </button>
+            </p>
+          )}
+        </div>
+        <div className="min-w-0 @min-[46rem]:pt-1.5"><SourceChip source={source} /></div>
+      </div>
+    </li>
+  )
+}
+
+/**
+ * The unsaved-changes bar. Sticky and the last thing in the page's flow, so its own height is reserved and the last
+ * field scrolls clear of it; on a phone it sits above the tab bar. Save submits `form`, so Enter in a field does too.
+ */
+export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, className }: { count: number; invalid?: number; phase: 'editing' | 'pending' | 'failed'; form: string; onDiscard: () => void; className?: string }) {
+  const pending = phase === 'pending'
+  return (
+    <div
+      data-unsaved-bar
+      className={cn(
+        'pointer-events-none sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 bg-linear-to-t from-background from-50% to-transparent pt-4 pb-2 lg:bottom-0 lg:pb-4',
+        className,
+      )}
+    >
+      <div role="region" aria-label="Unsaved changes" className="@container pointer-events-auto rounded-2xl border border-border-control bg-surface-raised p-2 shadow-md">
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="status" className="min-w-0 flex-1 basis-32 px-2 text-sm font-semibold @max-[17rem]:basis-full">
+            {count} unsaved {count === 1 ? 'change' : 'changes'}
+            {pending && <span className="block text-xs font-medium text-muted-foreground">Not saved yet</span>}
+            {!pending && invalid > 0 && (
+              <span className="block text-xs font-medium text-status-error">
+                {invalid} {invalid === 1 ? 'value needs' : 'values need'} fixing before you can save
+              </span>
+            )}
+            {phase === 'failed' && invalid === 0 && <span className="block text-xs font-medium text-status-error">Not saved</span>}
+          </div>
+          <div className="flex gap-2 @max-[17rem]:w-full">
+            <Button type="button" variant="ghost" disabled={pending} onClick={onDiscard} className="@max-[17rem]:flex-1 @max-[17rem]:px-1">
+              Discard
+            </Button>
+            <Button type="submit" form={form} disabled={pending} className="@max-[17rem]:flex-1 @max-[17rem]:px-1">
+              {pending ? (
+                'Saving…'
+              ) : (
+                <span>
+                  {/* On a phone the word "changes" is read out, not shown. */}
+                  Save <span className="@max-[24rem]:sr-only">changes</span>
+                </span>
+              )}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Facts of a record: the label over the value on a narrow sheet, beside it when there is room. */
+export function Facts({ items }: { items: [string, ReactNode][] }) {
+  return (
+    <dl className="@container divide-y divide-border">
+      {items.map(([k, v]) => (
+        <div key={k} className="grid gap-x-4 gap-y-0.5 py-2.5 @min-[22rem]:grid-cols-[9rem_minmax(0,1fr)]">
+          <dt className="text-small text-muted-foreground">{k}</dt>
+          <dd className="min-w-0 text-sm [overflow-wrap:anywhere]">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  )
 }
