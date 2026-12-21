@@ -1,0 +1,968 @@
+{
+ "deployment-1440-dark": {
+  "height": 1248,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "deployment-1440-light": {
+  "height": 1248,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "deployment-390-dark": {
+  "height": 1857,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "deployment-390-light": {
+  "height": 1857,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-alerts-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-alerts-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-alerts-390-dark": {
+  "height": 1443,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-alerts-390-light": {
+  "height": 1443,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-auth-1440-dark": {
+  "height": 1162,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-auth-1440-light": {
+  "height": 1162,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-auth-390-dark": {
+  "height": 2626,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-auth-390-light": {
+  "height": 2626,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-banking-1440-dark": {
+  "height": 976,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-banking-1440-light": {
+  "height": 976,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-banking-320-200-dark": {
+  "height": 6331,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-banking-320-200-light": {
+  "height": 6331,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-banking-390-dark": {
+  "height": 2240,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-banking-390-light": {
+  "height": 2240,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-banking-invalid-1440-dark": {
+  "height": 1138,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "barClear": {
+   "lastFieldToBar": 1,
+   "barToTabs": null
+  }
+ },
+ "group-banking-invalid-1440-light": {
+  "height": 1138,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "barClear": {
+   "lastFieldToBar": 1,
+   "barToTabs": null
+  }
+ },
+ "group-banking-invalid-390-dark": {
+  "height": 2450,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "barClear": {
+   "lastFieldToBar": 543,
+   "barToTabs": 39
+  }
+ },
+ "group-banking-invalid-390-light": {
+  "height": 2450,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "barClear": {
+   "lastFieldToBar": 543,
+   "barToTabs": 39
+  }
+ },
+ "group-banking-readonly-1440-dark": {
+  "height": 1062,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-banking-readonly-1440-light": {
+  "height": 1062,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-banking-readonly-390-dark": {
+  "height": 2140,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-banking-readonly-390-light": {
+  "height": 2140,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-banking-unsaved-1440-dark": {
+  "height": 1120,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "barClear": {
+   "lastFieldToBar": 1,
+   "barToTabs": null
+  }
+ },
+ "group-banking-unsaved-1440-light": {
+  "height": 1120,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "barClear": {
+   "lastFieldToBar": 1,
+   "barToTabs": null
+  }
+ },
+ "group-banking-unsaved-320-200-dark": {
+  "height": 7077,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "barClear": {
+   "lastFieldToBar": 1777,
+   "barToTabs": 79
+  }
+ },
+ "group-banking-unsaved-320-200-light": {
+  "height": 7077,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "barClear": {
+   "lastFieldToBar": 1777,
+   "barToTabs": 79
+  }
+ },
+ "group-banking-unsaved-390-dark": {
+  "height": 2470,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "barClear": {
+   "lastFieldToBar": 543,
+   "barToTabs": 39
+  }
+ },
+ "group-banking-unsaved-390-light": {
+  "height": 2470,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "barClear": {
+   "lastFieldToBar": 543,
+   "barToTabs": 39
+  }
+ },
+ "group-logging-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-logging-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-logging-390-dark": {
+  "height": 907,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-logging-390-light": {
+  "height": 907,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-mcp-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-mcp-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-mcp-390-dark": {
+  "height": 1294,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-mcp-390-light": {
+  "height": 1294,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-merchant-enrichment-1440-dark": {
+  "height": 902,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-merchant-enrichment-1440-light": {
+  "height": 902,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-merchant-enrichment-390-dark": {
+  "height": 2077,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-merchant-enrichment-390-light": {
+  "height": 2077,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-oidc-1440-dark": {
+  "height": 1298,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-oidc-1440-light": {
+  "height": 1298,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-oidc-390-dark": {
+  "height": 2812,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-oidc-390-light": {
+  "height": 2812,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-oidc-steps-1440-dark": {
+  "height": 1428,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-oidc-steps-1440-light": {
+  "height": 1428,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-oidc-steps-390-dark": {
+  "height": 3080,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-oidc-steps-390-light": {
+  "height": 3080,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-pulse-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-pulse-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-pulse-390-dark": {
+  "height": 1892,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-pulse-390-light": {
+  "height": 1892,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-pulse-failed-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-pulse-failed-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-pulse-failed-390-dark": {
+  "height": 2074,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-pulse-failed-390-light": {
+  "height": 2074,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-rates-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-rates-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-rates-390-dark": {
+  "height": 1848,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-rates-390-light": {
+  "height": 1848,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-reporting-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-reporting-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-reporting-390-dark": {
+  "height": 1355,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "group-reporting-390-light": {
+  "height": 1355,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "index-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "index-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "index-320-200-dark": {
+  "height": 6605,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "index-320-200-light": {
+  "height": 6605,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "index-390-dark": {
+  "height": 1773,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "index-390-light": {
+  "height": 1773,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "index-exceptions-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "index-exceptions-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "index-exceptions-390-dark": {
+  "height": 2035,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "index-exceptions-390-light": {
+  "height": 2035,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ]
+ },
+ "purposes-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Purposes"
+  ]
+ },
+ "purposes-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Purposes"
+  ]
+ },
+ "purposes-390-dark": {
+  "height": 1045,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Purposes"
+  ]
+ },
+ "purposes-390-light": {
+  "height": 1045,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Purposes"
+  ]
+ },
+ "purposes-readonly-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Purposes"
+  ]
+ },
+ "purposes-readonly-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Purposes"
+  ]
+ },
+ "purposes-readonly-390-dark": {
+  "height": 1050,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Purposes"
+  ]
+ },
+ "purposes-readonly-390-light": {
+  "height": 1050,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Purposes"
+  ]
+ },
+ "sheet-secret-1440-dark": {
+  "height": 1298,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "footerClear": 477
+ },
+ "sheet-secret-1440-light": {
+  "height": 1298,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "footerClear": 477
+ },
+ "sheet-secret-320-200-dark": {
+  "height": 8044,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "footerClear": 32
+ },
+ "sheet-secret-320-200-light": {
+  "height": 8044,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "footerClear": 32
+ },
+ "sheet-secret-390-dark": {
+  "height": 2812,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "footerClear": 369
+ },
+ "sheet-secret-390-light": {
+  "height": 2812,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Runtime settings"
+  ],
+  "footerClear": 369
+ }
+}
