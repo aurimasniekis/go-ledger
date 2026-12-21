@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { House, Landmark, Menu } from 'lucide-react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FOCUS_MS, HOLD_MS, TabLabelViewer, textEnlarged, useTabLabelViewer } from './tab-label-viewer'
+import { FOCUS_MS, HOLD_MS, RemProbe, TabLabelViewer, textEnlarged, useTabLabelViewer } from './tab-label-viewer'
 
 // The hook on a bare bar: three tabs side by side, 100 px each, at y 0-56; anything above y 0 is the page.
 const TABS = [
@@ -169,7 +169,109 @@ describe('tab label viewer, touch and pen', () => {
   })
 })
 
+describe('tab label viewer, other pointers and late events', () => {
+  const finger = (type: 'pointerDown' | 'pointerMove' | 'pointerUp' | 'pointerCancel', pointerId: number, key: string) =>
+    act(() => {
+      fireEvent[type](tab(key), { pointerId, pointerType: 'touch', ...at(key) })
+    })
+
+  it('a second finger on the bar while a tab is held closes its card; neither release activates, and the next tap works', () => {
+    const activate = vi.fn()
+    render(<Bar onActivate={activate} />)
+    finger('pointerDown', 7, 'accounts')
+    act(() => vi.advanceTimersByTime(HOLD_MS))
+    expect(open()).toBe(true)
+    finger('pointerDown', 8, 'home')
+    expect(open()).toBe(false)
+    expect(tab('accounts')).not.toHaveAttribute('data-held')
+    finger('pointerUp', 7, 'accounts')
+    finger('pointerUp', 8, 'home')
+    act(() => vi.advanceTimersByTime(HOLD_MS))
+    expect(open()).toBe(false)
+    expect(activate).not.toHaveBeenCalled()
+    finger('pointerDown', 9, 'more')
+    finger('pointerUp', 9, 'more')
+    fireEvent.click(tab('more'))
+    expect(activate.mock.calls).toEqual([['more']])
+  })
+
+  it('ignores the move, release and cancel of another pointer than the pressing one', () => {
+    const activate = vi.fn()
+    render(<Bar onActivate={activate} />)
+    finger('pointerDown', 7, 'accounts')
+    finger('pointerMove', 8, 'more') // would end the press as a swipe
+    finger('pointerUp', 8, 'accounts')
+    finger('pointerCancel', 8, 'accounts')
+    act(() => vi.advanceTimersByTime(HOLD_MS))
+    expect(open()).toBe(true)
+    finger('pointerMove', 8, 'more')
+    expect(viewer()).toHaveTextContent('Accounts')
+    finger('pointerUp', 8, 'accounts')
+    finger('pointerCancel', 8, 'accounts')
+    expect(open()).toBe(true)
+    expect(activate).not.toHaveBeenCalled()
+  })
+
+  it('a hold that got no click of its own does not swallow the next tap', () => {
+    const activate = vi.fn()
+    render(<Bar onActivate={activate} />)
+    finger('pointerDown', 7, 'accounts')
+    act(() => vi.advanceTimersByTime(HOLD_MS))
+    finger('pointerUp', 7, 'accounts')
+    finger('pointerDown', 8, 'home')
+    finger('pointerUp', 8, 'home')
+    fireEvent.click(tab('home'))
+    expect(activate.mock.calls).toEqual([['accounts'], ['home']])
+  })
+})
+
 describe('tab label viewer, the D1 gate', () => {
+  it('follows a text-size change through the 1rem probe, closing an open card', () => {
+    const observers: { run: () => void; el?: Element }[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private o: (typeof observers)[number]
+        constructor(run: () => void) {
+          this.o = { run }
+          observers.push(this.o)
+        }
+        observe(el: Element) {
+          this.o.el = el
+        }
+        disconnect() {
+          this.o.el = undefined
+        }
+      },
+    )
+    const resize = () => act(() => observers.filter((o) => o.el).forEach((o) => o.run()))
+    let big = false
+    function Probed() {
+      const v = useTabLabelViewer(() => big)
+      return (
+        <nav data-testid="bar" data-label-viewer={v.enabled ? 'on' : undefined} {...v.navProps}>
+          <RemProbe probe={v.probe} />
+          <TabLabelViewer shown={v.shown} tabs={TABS} current="home" review={{ count: 0, urgent: false }} />
+          <button type="button" data-tab="home">
+            Home
+          </button>
+        </nav>
+      )
+    }
+    render(<Probed />)
+    big = true
+    resize()
+    expect(screen.getByTestId('bar')).toHaveAttribute('data-label-viewer', 'on')
+    touch('pointerDown', tab('home'), at('home'))
+    act(() => vi.advanceTimersByTime(HOLD_MS))
+    expect(open()).toBe(true)
+    big = false
+    resize()
+    expect(open()).toBe(false)
+    expect(screen.getByTestId('bar')).not.toHaveAttribute('data-label-viewer')
+    vi.unstubAllGlobals()
+  })
+
   it('at 100 % text nothing happens: no viewer, the long-press menu stays', () => {
     render(<Bar onActivate={() => {}} enabled={() => false} />)
     expect(screen.getByTestId('bar')).not.toHaveAttribute('data-label-viewer')
@@ -232,6 +334,31 @@ describe('tab label viewer, keyboard (D3)', () => {
     expect(viewer()).toHaveTextContent('Home')
     act(() => screen.getByRole('button', { name: 'Outside' }).focus())
     expect(open()).toBe(false)
+  })
+
+  it('shows nothing when focus leaves the bar, or Escape is pressed, before the 600 ms are over', () => {
+    render(<Bar onActivate={() => {}} />)
+    act(() => tab('accounts').focus())
+    act(() => vi.advanceTimersByTime(FOCUS_MS - 1))
+    act(() => screen.getByRole('button', { name: 'Outside' }).focus())
+    act(() => vi.advanceTimersByTime(FOCUS_MS))
+    expect(viewer()).toBeNull()
+    act(() => tab('home').focus())
+    act(() => vi.advanceTimersByTime(FOCUS_MS - 1))
+    fireEvent.keyDown(tab('home'), { key: 'Escape' })
+    act(() => vi.advanceTimersByTime(FOCUS_MS))
+    expect(viewer()).toBeNull()
+  })
+
+  it('shows nothing for focus that is not :focus-visible', () => {
+    const real = Element.prototype.matches
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return selector === ':focus-visible' ? false : real.call(this, selector)
+    })
+    render(<Bar onActivate={() => {}} />)
+    act(() => tab('accounts').focus())
+    act(() => vi.advanceTimersByTime(FOCUS_MS * 2))
+    expect(viewer()).toBeNull()
   })
 
   it('never moves focus', () => {

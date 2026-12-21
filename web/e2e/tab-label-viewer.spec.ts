@@ -2,7 +2,7 @@ import type { CDPSession, Locator, Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 
-// The phone tab bar's press-and-hold label viewer (C-UI-TS-1 follow-up, decision C-UI-TS-2, docs/design-system.md):
+// The phone tab bar's press-and-hold label viewer (C-UI-TS-1 follow-up, decision C-UI-TS-4, docs/design-system.md):
 // above 100 % text, a touch held 500 ms on a tab, or 600 ms of keyboard focus on it, shows its icon and label at the text
 // size in a card above the bar. Playwright has no long press, so touch is driven through CDP Input.dispatchTouchEvent in
 // a touch context. The API is stubbed in the browser. TAB_LABEL_SHOTS_DIR, when set, receives the captures for the

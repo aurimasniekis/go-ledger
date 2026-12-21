@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FocusEvent, type Keyboar
 import type { LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
-// The tab bar's press-and-hold label viewer (C-UI-TS-1 follow-up, decision C-UI-TS-2, docs/design-system.md): the bar
+// The tab bar's press-and-hold label viewer (C-UI-TS-1 follow-up, decision C-UI-TS-4, docs/design-system.md): the bar
 // keeps its 11 px labels, and holding a tab (touch or pen) or keeping keyboard focus on it shows that tab's icon and
 // label at the user's text size in a card above the bar, as the iOS Large Content Viewer does. It is a visual aid only:
 // aria-hidden, no pointer events, never focused; the tabs' accessible names do not change.
@@ -104,6 +104,8 @@ export function useTabLabelViewer(isEnabled: () => boolean = textEnlarged) {
   const onPointerDown = (e: PointerEvent<HTMLElement>) => {
     if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return
     const tab = tabOf(e.target)
+    // A new press replaces a held one (a second finger): its card goes too, or neither release would close it.
+    if (press.current?.held) setShown(null)
     endPress()
     if (!tab || !check()) return
     const p: Press = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: undefined, held: false, nav: e.currentTarget }
