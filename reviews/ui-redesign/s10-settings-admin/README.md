@@ -64,7 +64,7 @@ Three cards and a Deployment row. Every row is one link: icon, name, one line of
 
 - The runtime group `rates` is called **Exchange-rate provider**, so it no longer shares a name with the Exchange rates page.
 - Rows a person can't read are left out; a card with no rows is left out.
-- One column below `lg`, three from `xl`.
+- One column below `lg`, two from `lg`, three from `xl`.
 
 ### Group pages
 
@@ -112,3 +112,69 @@ Captures: `deployment-*`. One table in four labelled sections with a "Find a key
 ### States to test
 
 Loading, load error with retry, 409 conflict (keep what was typed, show the newer value), refused save, and a session that ends mid-edit keep their current behaviour and components. They aren't mocked.
+
+## S10b
+
+### Build order
+
+| # | Change | Where |
+|---|---|---|
+| 1 | `Records` (a table from `lg`, blocks below it) and `Pairs` | shared component (mock: `src/ui.tsx`) |
+| 2 | Decision settings on one card with three segments | `features/decision-settings/` |
+| 3 | Bank applications table, detail Sheet, add and change Sheet | `features/bank-applications/` |
+| 4 | Exchange rates tiles and table | `features/rates/rates-page.tsx` |
+
+No table scrolls sideways. Row actions are at most one button plus a `⋯` menu. Every form opens in the Sheet with the sticky footer.
+
+### Decision settings
+
+Captures: `decisions-*`, `sheet-provider-*`, `sheet-task-*`, `sheet-consent-*`.
+
+- One card with a SegmentedControl: Providers, Tasks, Consents. No counts on the segments. Keep the choice in the address (`?tab=tasks`), so Back works and a link can open a tab.
+- "Optional model suggestions never change a bank fact, a match or a payment." is the page description and always visible.
+- Height at 1440: every tab fits in one 900 px screen (the limit was 1500 px).
+
+| Tab | Columns | Row actions |
+|---|---|---|
+| Providers | Provider (OpenRouter also shows its allowed upstreams), API key, Where it comes from, Chosen by | Edit, or Add key; ⋯ Clear stored key, Reset to defaults |
+| Tasks | Task, State, Asks (route, then fallback), Sends (fields and consent), Limits | Edit; ⋯ Reset to defaults |
+| Consents | Consent, May send, Granted, State | Revoke, on active ones |
+
+- **API key** says "Key set" and when it was written, "Set outside Ledger", "No key", or "Key unreadable". Clear is left out of the menu when the key is not stored here.
+- **Chosen by** counts a task's main route and its fallbacks.
+- **Sends** comes from `effective_fields_by_route`. If the server doesn't report it, say "Fields sent: unknown", as today; never guess.
+- **Consent that doesn't cover a field** is an amber flag that names the field, because the run is refused.
+- Field and task names are shown in words. The consent statement keeps its exact pinned text, identifiers included, so its version stays 1.
+- Task Sheet groups: Where it asks, What it sends, Limits, Without review (categorisation only). A pinned member is a text well with its source chip.
+- A failed apply shows one band above the card. It says that no decision task runs.
+- Read-only: the band names `integrations:write`; the action column goes away.
+
+### Bank applications
+
+Captures: `bank-applications-*`, `sheet-application-*`.
+
+- Columns: Name (opens the detail Sheet), Kind (mode, with the environment under it), State, Private key, Used by, Comes from, ⋯.
+- ⋯ holds Change, Replace key, Disable or Enable, Delete. Replace key opens the change Sheet at the key field. Delete is off while connections use the application, and says why in the menu. An application from the configuration has no menu.
+- "Used by" is shown only when the connection list is complete, as today; until then "Counting…".
+- The detail Sheet has what the table leaves out: application id, API address, public key fingerprint, what the mode reaches.
+- Mode and environment are always two separate facts. "Neither means sandbox" stays in the form, the detail Sheet and the disclosure under the table.
+- Problems get a band above the table and a flag in the row:
+
+| Problem | Flag in the row |
+|---|---|
+| `name_conflict` | Not in use |
+| `adoption_refused` | Not in use (same look; its band keeps today's text) |
+| unreadable key | Cannot be used, and Unreadable at the key |
+
+### Exchange rates
+
+Captures: `rates-*`.
+
+- Four tiles from `GET /rates/status`: Provider, Last refresh, Reporting currency, Stale after. The last one always says "A stale rate is never used in a converted total".
+- Table: Pair, Rate (with "was" for a revised one), Rate date, Retrieved, Source, Freshness. Rates are the server's text, never turned into a number.
+- A current rate says Current with a neutral tick. A stale one has an amber flag and the reason.
+- No count of stale rates: the list is paged, so a count would be partial.
+- **Failed refresh** (`rates-stale-*`): an amber band with the reason. The Last refresh tile shows the last one that worked.
+- **Provider off** (`rates-off-*`): a neutral band that links to Exchange-rate provider. Refresh now is off but stays focusable.
+- Without `rates:write` there is no Refresh button. There is no read-only band, since nothing else here can be changed.
+- The results of Refresh now (done, partial, asked too soon, already running) keep today's wording, in a band in the same place.

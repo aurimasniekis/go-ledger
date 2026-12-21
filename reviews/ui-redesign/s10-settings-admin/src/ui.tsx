@@ -129,7 +129,7 @@ export function SheetShell({ title, description, footer, children, onClose }: { 
               <DialogPrimitive.Title className="text-heading font-semibold">{title}</DialogPrimitive.Title>
               <DialogPrimitive.Description className={description ? 'mt-0.5 text-small text-muted-foreground' : 'sr-only'}>{description ?? title}</DialogPrimitive.Description>
             </div>
-            <DialogPrimitive.Close aria-label="Close" className="-mr-1 grid size-11 shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-9">
+            <DialogPrimitive.Close aria-label="Close" className="-mr-1 grid size-[44px] shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-9">
               <X aria-hidden className="size-4" />
             </DialogPrimitive.Close>
           </div>
@@ -221,3 +221,36 @@ export function Check({ label, hint, checked = false, mono = false }: { label: s
     </label>
   )
 }
+
+export interface Col<T> { head: string; /** Column width class. */ w?: string; right?: boolean; cell: (r: T) => ReactNode; /** A column of buttons: its heading is for screen readers. */ actions?: boolean }
+/** A table from lg; below it one block per record (card), so nothing scrolls sideways. The first column is the row's heading. */
+export function Records<T>({ caption, cols, rows, keyOf, card, top = true }: { caption: string; cols: Col<T>[]; rows: T[]; keyOf: (r: T) => string; card: (r: T) => ReactNode; top?: boolean }) {
+  return (
+    <>
+      <table className={cn('w-full table-fixed text-sm max-lg:hidden', top && 'border-t border-border')}>
+        <caption className="sr-only">{caption}</caption>
+        <colgroup>{cols.map((c) => <col key={c.head} className={c.w} />)}</colgroup>
+        <thead><tr>{cols.map((c) => <th key={c.head} scope="col" className={cn(TH, c.right && 'text-right')}>{c.actions ? <span className="sr-only">{c.head}</span> : c.head}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={keyOf(r)} className="border-t border-border">
+              {cols.map((c, i) => i === 0
+                ? <th key={c.head} scope="row" className={cn(TD, 'text-left font-normal')}>{c.cell(r)}</th>
+                : <td key={c.head} className={cn(TD, c.right && 'text-right')}>{c.actions ? <div className="flex items-center justify-end gap-1">{c.cell(r)}</div> : c.cell(r)}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <ul aria-label={caption} className={cn('divide-y divide-border lg:hidden', top && 'border-t border-border')}>
+        {rows.map((r) => <li key={keyOf(r)} className="@container px-4 py-3.5 text-sm sm:px-5">{card(r)}</li>)}
+      </ul>
+    </>
+  )
+}
+/** Label and value pairs inside a record's phone card. */
+export const Pairs = ({ items }: { items: [string, ReactNode][] }) => (
+  <dl className="mt-2.5 grid gap-x-4 gap-y-1.5 @min-[18rem]:grid-cols-[7.5rem_minmax(0,1fr)]">
+    {items.map(([k, v]) => <div key={k} className="contents"><dt className="text-xs text-muted-foreground @min-[18rem]:pt-0.5">{k}</dt><dd className="min-w-0 text-small [overflow-wrap:anywhere] max-[18rem]:mb-1">{v}</dd></div>)}
+  </dl>
+)
+export const Sub = ({ children, className }: { children: ReactNode; className?: string }) => <span className={cn('block text-xs text-muted-foreground', className)}>{children}</span>
