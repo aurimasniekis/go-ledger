@@ -20,6 +20,8 @@ import { DateText } from '@/components/formatted'
 import { TOKEN_GROUPS } from '@/lib/tokens'
 import { AttentionStrip } from '@/components/attention-strip'
 import { Sheet, SheetContent } from '@/components/sheet'
+import { Input } from '@/components/ui/input'
+import { SettingRow, ValueWell } from '@/features/settings/shared'
 import { SegmentedControl } from '@/components/segmented-control'
 import { AboutThis } from '@/components/about-this'
 import { ActionsMenu } from '@/components/actions-menu'
@@ -117,16 +119,26 @@ function SheetDemo() {
         Open a sheet
       </Button>
       {open && (
-        <SheetContent title="Record a payment" description="A sample form; nothing is saved.">
-          <form className="space-y-3" onSubmit={(e) => e.preventDefault()}>
-            <label className="grid gap-1 text-sm">
-              Amount paid (EUR)
-              <input data-autofocus defaultValue="64.30" className="h-11 rounded-xl border border-border-control bg-surface px-3 lg:h-9" />
-            </label>
-            <Button type="button" onClick={() => setOpen(false)}>
-              Close
-            </Button>
-          </form>
+        <SheetContent
+          title="Record a payment"
+          description="A sample form; nothing is saved."
+          form={{
+            onSubmit: (e) => {
+              e.preventDefault()
+              setOpen(false)
+            },
+          }}
+          footer={
+            <>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button type="submit">Done</Button>
+            </>
+          }
+        >
+          <label className="grid gap-1 text-sm">
+            Amount paid (EUR)
+            <input data-autofocus defaultValue="64.30" className="h-11 rounded-xl border border-border-control bg-surface px-3 lg:h-9" />
+          </label>
         </SheetContent>
       )}
     </Sheet>
@@ -574,8 +586,17 @@ export function DesignPage() {
         <AttentionStrip chips={DEMO_CHIPS} now={NOW} />
       </Entry>
 
-      <Entry id="sheet" title="Sheet" note="A dialog from the right, 440 px from lg and full screen below. Focus is trapped inside, starts on the field marked data-autofocus, Escape closes it and focus returns to what opened it.">
+      <Entry id="sheet" title="Sheet" note="A dialog from the right, 440 px from lg and full screen below. Focus is trapped inside, starts on the field marked data-autofocus, Escape closes it and focus returns to what opened it. Its footer keeps the actions in view: below lg the header scrolls away and the footer stays.">
         <SheetDemo />
+      </Entry>
+      <Entry id="setting-row" title="SettingRow and SourceChip" note="One setting (S10a): label and hint, the control, and where the value comes from. Dashed with a pen is stored here, solid with a lock is pinned by the configuration, the outline is the default. A pinned value is text, and a changed one says what it was, with Undo.">
+        <Card className="max-w-4xl">
+          <ul className="@container divide-y divide-border">
+            <SettingRow name="demo-changed" label="Refresh interval" source="api" was="6h" labelsControl control={(ids) => <Input id={ids.id} defaultValue="4h" className="@min-[46rem]:max-w-44" />} />
+            <SettingRow name="demo-pinned" label="Treat data as stale after" hint="Set outside Ledger. Change it there and restart." source="environment" group control={() => <ValueWell>24h</ValueWell>} />
+            <SettingRow name="demo-default" label="Consent lifetime" source="default" group control={() => <ValueWell>1h</ValueWell>} />
+          </ul>
+        </Card>
       </Entry>
 
       <Entry

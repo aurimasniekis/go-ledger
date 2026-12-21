@@ -42,7 +42,7 @@ export const GROUPS: GroupDef[] = [
     grant: 'settings',
     summary: 'The time zone that decides which day and month a due date belongs to, and the currency totals are converted to.',
     caution:
-      'Changing the reporting zone reclassifies due dates and the monthly views. It needs your explicit confirmation, and it is recorded in the audit log.',
+      'Changing the reporting zone reclassifies due dates and the monthly views. Ledger asks you to confirm it, and records it in the audit log.',
     members: [
       {
         name: 'timezone',

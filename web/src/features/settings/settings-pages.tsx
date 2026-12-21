@@ -62,7 +62,8 @@ export const INDEX_CARDS: [string, IndexRow[]][] = [
 
 const LINK = 'flex min-h-14 items-center gap-3 px-4 hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5'
 const RowIcon = ({ icon: Icon }: { icon: IconType }) => <Icon aria-hidden className="size-4.5 shrink-0 text-muted-foreground @max-[15rem]:hidden" />
-const Chevron = () => <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+/** Gives way, like the icon, when the text would have to break inside a word (320 px at 200 % text). */
+const Chevron = () => <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground @max-[10rem]:hidden" />
 
 /** One page of Settings as a link. It speaks up only for an exception; a healthy row says nothing about its state. */
 function Row({ row, meta, flags }: { row: IndexRow; meta?: ReactNode; flags: ReactNode[] }) {

@@ -301,7 +301,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
           Password sign-in is off, so the client ID, client secret, redirect URL and scopes cannot be changed here. Follow the four steps under Client credentials: turn password sign-in on first.
         </Notice>
       )}
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
         <form
           id={formId}
           className="min-w-0 space-y-4"
@@ -707,7 +707,7 @@ function SecretSheet({ def, m, g, onClose }: { def: GroupDef; m: MemberDef; g: S
           {def.name === 'oidc' && <Notice className="rounded-xl border">Test the new secret with a single sign-on before you turn password sign-in off.</Notice>}
           <FormError message={message} />
           <GuardHelp error={mut.error} />
-          <Field label={had ? `New ${lower(m.label)}` : m.label} name={m.name} hint="It is sent only to the service this setting configures." error={local ?? fields[m.name] ?? fields[def.prefix + m.name]}>
+          <Field label={had ? `New ${lower(m.label)}` : m.label} name={m.name} hint={def.name === 'oidc' ? 'Copy it from your identity provider. It is sent only to that provider.' : 'It is sent only to the service this setting configures.'} error={local ?? fields[m.name] ?? fields[def.prefix + m.name]}>
             {(p) =>
               m.kind === 'secret-multiline' ? (
                 <textarea {...p} data-autofocus className={area + ' [-webkit-text-security:disc]'} autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} />
@@ -719,7 +719,7 @@ function SecretSheet({ def, m, g, onClose }: { def: GroupDef; m: MemberDef; g: S
           {had && (
             <Facts
               items={[
-                ['Current value', s.source === 'api' && s.setAt ? <>Set, written {formatInstant(s.setAt)}</> : 'Set'],
+                ['Current secret', s.source === 'api' && s.setAt ? <>Set, written {formatInstant(s.setAt)}</> : 'Set'],
                 ['Source', <SourceChip key="source" source={s.source} />],
               ]}
             />

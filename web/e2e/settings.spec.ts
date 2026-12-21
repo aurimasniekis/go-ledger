@@ -517,6 +517,26 @@ const SCREENS: Screen[] = [
   { name: 'purposes-readonly', path: '/admin/settings/purposes', grants: READER, ready: (p) => p.getByTestId('counting-savings') },
   { name: 'deployment', path: '/admin/settings/deployment', ready: (p) => p.getByText('database.path').filter({ visible: true }) },
 ]
+/** At 320 px with 200 % text a word may move to the next line, but never breaks inside it. Keys, addresses and values may (they have no spaces). */
+async function expectWholeWords(page: Page, label: string) {
+  const broken = await page.evaluate(() => {
+    const out: string[] = []
+    const walker = document.createTreeWalker(document.querySelector('main')!, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement!
+      if (el.closest('.font-mono, code, [data-value-well], option, [data-shell="area-nav"]') || el.getClientRects().length === 0) continue
+      for (const m of (n.textContent ?? '').matchAll(/(?<![\w.:/])\p{L}+(?![\w:/]|\.\w)/gu)) {
+        const range = document.createRange()
+        range.setStart(n, m.index)
+        range.setEnd(n, m.index + m[0].length)
+        const lines = new Set([...range.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top)))
+        if (lines.size > 1) out.push(m[0])
+      }
+    }
+    return out
+  })
+  expect(broken, label + ': words broken inside').toEqual([])
+}
 async function openScreen(page: Page, x: Screen) {
   const s = await stub(page, x.grants ?? FULL, (x.over ?? full)())
   s.ratesFailed = !!x.ratesFailed
@@ -560,6 +580,7 @@ for (const theme of ['light', 'dark'] as const) {
       await openScreen(page, x)
       if (x.name === 'group-banking-invalid') await expectErrorClear(page, '320 at 200 %')
       await expectNoSideways(page, x.name)
+      await expectWholeWords(page, x.name)
       if (x.name !== 'sheet-secret') {
         await expectChipOutlines(page, x.name)
         if (x.name !== 'group-banking-unsaved' && x.name !== 'group-banking-invalid') await expectControlsApart(page, x.name)

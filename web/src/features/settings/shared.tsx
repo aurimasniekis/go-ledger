@@ -42,8 +42,9 @@ export function ApplyBadge({ state, detailed = false }: { state: ApplyState; det
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
 
-// Chips on the settings screens may wrap: at 200 % text a one-line chip is wider than a phone's column.
-const CHIP = 'inline-flex min-h-6 max-w-full items-center gap-1 rounded-chip px-2 py-0.5 text-label font-semibold'
+// Chips on the settings screens may wrap: at 200 % text a one-line chip is wider than a phone's column. Their side padding
+// stops growing with the text, so the longest word ("Environment") still fits beside the icon there.
+const CHIP = 'inline-flex min-h-6 max-w-full items-center gap-1 rounded-chip px-[min(0.5rem,10px)] py-0.5 text-label font-semibold'
 
 /**
  * Where a value comes from (ADR-0108). Three looks: pinned by a configuration layer (solid, lock), stored here (dashed
