@@ -281,7 +281,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
         <Band title={<>Stored, but not applied{g.apply_state.code ? <> ({g.apply_state.code})</> : null}</>}>
           {g.apply_state.code === 'secret_unreadable' ? (
             <>
-              A stored secret cannot be opened with the current encryption key, so it is not used and what this page controls may be off. Replace it to repair this, or run <Mono>ledger settings reseal</Mono> on the host.
+              A stored secret cannot be opened with the current encryption key, so it is not used, nothing falls back to another source, and what this page controls may be off. Replace it to repair this, or run <Mono>ledger settings reseal</Mono> on the host.
             </>
           ) : (
             <>The last change is stored, but Ledger could not apply it, so what this page controls may be off. Check the values, or write the secret again if one is unreadable, then save.</>
