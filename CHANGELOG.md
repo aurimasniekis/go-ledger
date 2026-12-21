@@ -6,6 +6,11 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Security
+
+- **Go 1.27.5:** `go.mod` requires Go 1.27.5, which fixes GO-2026-7052 in the standard library's HTTP/2 support. `govulncheck` reported it as reachable from Ledger and from the Go client `pkg/ledgerclient`.
+- **Dependencies:** `github.com/klauspost/compress` 1.20.2 (an indirect dependency through the NATS client; upstream fixes a zstd decoder panic, and Ledger compiles no zstd package). `minimatch` 11.0.19 in the web lockfile, a development-only tool that is not part of the built UI.
+
 ### Added
 
 - **Merchant usage** ([ADR-0105](docs/decisions/0105-merchant-usage-and-definition-used-by.md)): the merchant list and record give each merchant's usage (the countable bank transactions that resolve to it, booked, still reported and not superseded, and the decisions, assignments and merged merchants that keep it from being deleted) and its category and labels (with `organisation:read`). `GET /transactions` and its counts take `merchant_id` for a merchant's recent transactions (needs `merchants:read`), and `countable`, the rule `usage.transactions` counts by. Categories, labels and buckets give `used_by`, the number of their assignments. The Go client, the OpenAPI document and the MCP tool descriptions follow; writes and the Terraform provider are unchanged.
