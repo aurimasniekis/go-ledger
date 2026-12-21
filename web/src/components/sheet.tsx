@@ -10,10 +10,13 @@ import { ReturningContent } from '@/components/ui/dialog'
  * back to what opened it (ReturningContent), or to `focusInstead` when the opener is gone (a menu item, say). On
  * opening, focus goes to the element marked `data-autofocus` inside it, otherwise to the first focusable one.
  *
- * `footer` holds the actions, the primary one last, and is always in view: from lg the header and the footer stay and
- * the body scrolls; below lg the sheet scrolls as one and only the footer stays, its buttons sharing the width. The
- * footer is in the flow (sticky, not fixed), so the last field always scrolls clear of it. `form` wraps the body and the
- * footer in one form, so Enter in a field submits it. Without a footer the sheet is unchanged.
+ * Below lg the sheet is the whole screen and scrolls as one: its header scrolls away with the fields, so a title and
+ * description that wrap at 200% text do not hold the fields and their labels out of the screen. From lg the header
+ * stays in place and only the body scrolls.
+ *
+ * `footer` holds the actions, the primary one last, and is always in view: it stays at the bottom while the rest scrolls,
+ * and below lg its buttons share the width. It is in the flow (sticky, not fixed), so the last field always scrolls clear
+ * of it. `form` wraps the body and the footer in one form, so Enter in a field submits it.
  */
 export const Sheet = DialogPrimitive.Root
 
@@ -35,7 +38,7 @@ export function SheetContent({
 } & Omit<ComponentProps<typeof DialogPrimitive.Content>, 'title' | 'form'>) {
   const content = (
     <>
-      <div data-sheet-body className={cn('min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5', footer && 'max-lg:flex-[1_0_auto] max-lg:overflow-visible')}>{children}</div>
+      <div data-sheet-body className={cn('min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5', footer ? 'max-lg:flex-[1_0_auto] max-lg:overflow-visible' : 'max-lg:flex-none')}>{children}</div>
       {footer && (
         <div
           data-sheet-footer
@@ -60,10 +63,10 @@ export function SheetContent({
           }
         }}
         className={cn(
-          'fixed inset-0 z-50 flex flex-col bg-surface-raised text-foreground shadow-card focus:outline-none',
+          'fixed inset-0 z-50 flex flex-col bg-surface-raised text-foreground shadow-card focus:outline-none max-lg:overflow-y-auto',
           'lg:inset-y-0 lg:right-0 lg:left-auto lg:w-[440px] lg:border-l lg:border-border',
           // The scroll padding keeps a field reached with Tab clear of the footer.
-          footer && 'max-lg:scroll-pb-24 max-lg:overflow-y-auto',
+          footer && 'max-lg:scroll-pb-24',
           className,
         )}
         {...props}
@@ -85,7 +88,7 @@ export function SheetContent({
           </DialogPrimitive.Close>
         </div>
         {form ? (
-          <form noValidate {...form} className={cn('flex min-h-0 flex-1 flex-col', footer && 'max-lg:flex-[1_0_auto]')}>
+          <form noValidate {...form} className="flex min-h-0 flex-1 flex-col max-lg:flex-[1_0_auto]">
             {content}
           </form>
         ) : (
