@@ -1,7 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
-  ArrowLeftRight, Bell, CalendarClock, ChevronRight, Clock, Coins, Fingerprint, KeyRound, Landmark, Lock, LogIn, Plug, Radio, ScrollText, Search, Server, ShieldCheck, Sparkles, Store, Target, Ticket, Users,
+  ArrowLeftRight, Bell, CalendarClock, ChevronRight, Clock, Coins, Fingerprint, KeyRound, Landmark, ListTree, Lock, LogIn, Plug, Radio, ScrollText, Search, Server, ShieldCheck, Sparkles, Store, Target, Ticket, Users,
 } from 'lucide-react'
 import { holds, useMe } from '@/lib/auth'
 import { cn } from '@/lib/utils'
@@ -209,13 +209,13 @@ function DeploymentKeys({ items }: { items: DeploymentSetting[] }) {
   const count = sections.reduce((n, [, keys]) => n + keys.length, 0)
   return (
     <Card>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center gap-x-4 px-4 py-3 sm:px-5">
         <label className="relative block w-full max-w-sm">
           <span className="sr-only">Find a key</span>
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input type="search" placeholder="Find a key" className="pl-9" autoCapitalize="none" autoComplete="off" spellCheck={false} value={find} onChange={(e) => setFind(e.target.value)} />
         </label>
-        <p role="status" className="text-xs text-muted-foreground">{wanted ? `${count} of ${items.length} keys` : ''}</p>
+        <p role="status" className="text-xs text-muted-foreground max-sm:not-empty:pt-2">{wanted ? `${count} of ${items.length} keys` : ''}</p>
       </div>
       {count === 0 ? (
         <p className="border-t border-border px-4 py-6 text-center text-sm text-muted-foreground [overflow-wrap:anywhere] sm:px-5">{wanted ? <>No key contains “{find.trim()}”.</> : 'No deployment settings.'}</p>
@@ -253,7 +253,10 @@ function DeploymentKeys({ items }: { items: DeploymentSetting[] }) {
           <div className="lg:hidden" data-testid="deployment-list">
             {sections.map(([name, keys]) => (
               <section key={name} aria-label={name}>
-                <h2 className="border-t border-border bg-muted px-4 py-2 text-label font-semibold sm:px-5">{name}</h2>
+                <h2 className="flex items-center gap-2 border-t border-border bg-muted px-4 py-2 text-label font-semibold sm:px-5">
+                  <ListTree aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                  {name}
+                </h2>
                 <ul className="divide-y divide-border border-t border-border">
                   {keys.map((s) => (
                     <li key={s.key} className="px-4 py-2.5 sm:px-5">

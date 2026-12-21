@@ -240,7 +240,8 @@ export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, classNa
             {count} unsaved {count === 1 ? 'change' : 'changes'}
             {pending && <span className="block text-xs font-medium text-muted-foreground">Not saved yet</span>}
             {!pending && invalid > 0 && (
-              <span className="block text-xs font-medium text-status-error">
+              // At 320 px with 200 % text this line would leave no room for the field, which says it and has the focus.
+              <span className="block text-xs font-medium text-status-error @max-[12rem]:sr-only">
                 {invalid} {invalid === 1 ? 'value needs' : 'values need'} fixing before you can save
               </span>
             )}

@@ -56,7 +56,7 @@ test('provider status, pins, what is sent, and a confirmed revoke', async ({ pag
   await stub(page)
   await page.goto('/month')
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click()
-  await page.getByRole('link', { name: 'Decision settings' }).click()
+  await page.getByRole('region', { name: 'Automation and integrations' }).getByRole('link', { name: 'Decision settings' }).click()
   await expect(page).toHaveURL(/\/settings\/decisions$/)
   const anthropic = page.getByRole('region', { name: 'anthropic' })
   await expect(anthropic.getByTestId('apply-note')).toContainText('no decision task runs until this is fixed')

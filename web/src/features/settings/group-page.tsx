@@ -276,7 +276,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
 
   return (
     // A field reached with Tab scrolls clear of the unsaved bar and the phone's tab bar.
-    <div data-version={g.version} className="[&_:is(input,select,textarea,button)]:scroll-mb-36">
+    <div data-version={g.version} className="[&_:is(input,select,textarea,button)]:scroll-mb-64">
       {failedApply && (
         <Band title={<>Stored, but not applied{g.apply_state.code ? <> ({g.apply_state.code})</> : null}</>}>
           {g.apply_state.code === 'secret_unreadable' ? (
@@ -346,7 +346,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
                       onUndo={() => undo(m.name)}
                       control={(ids) =>
                         isSecret(m) ? (
-                          <SecretControl m={m} g={g} canWrite={!fixed} alert={!failedApply && m.name === firstUnreadable} onSet={() => setSecretFor(m)} onClear={() => setClearing(m)} />
+                          <SecretControl m={m} g={g} canWrite={!fixed} alert={!failedApply && m.name === firstUnreadable} explain={!(failedApply && g.apply_state.code === 'secret_unreadable')} onSet={() => setSecretFor(m)} onClear={() => setClearing(m)} />
                         ) : fixed ? (
                           <ValueWell className={short(m) ? '@min-[46rem]:max-w-44' : undefined}>{shown(g[m.name])}</ValueWell>
                         ) : (
@@ -626,7 +626,7 @@ function zones(): string[] {
 }
 
 /** A write-only secret: whether it is set and when it was written, never its value. */
-function SecretControl({ m, g, canWrite, alert, onSet, onClear }: { m: MemberDef; g: SettingsGroup; canWrite: boolean; /** Announce the unreadable state: false when the group's own failure band already does. */ alert: boolean; onSet: () => void; onClear: () => void }) {
+function SecretControl({ m, g, canWrite, alert, explain, onSet, onClear }: { m: MemberDef; g: SettingsGroup; canWrite: boolean; /** Announce the unreadable state: false when the group's own failure band already does. */ alert: boolean; /** Say what an unreadable value means: false when that band has just said it. */ explain: boolean; onSet: () => void; onClear: () => void }) {
   const s = secretInfo(g, m)
   const unreadable = s.state === 'unreadable'
   return (
@@ -649,7 +649,7 @@ function SecretControl({ m, g, canWrite, alert, onSet, onClear }: { m: MemberDef
           </span>
         )}
       </div>
-      {unreadable && (
+      {unreadable && explain && (
         <p role={alert ? 'alert' : undefined} className="text-xs text-status-error [overflow-wrap:anywhere]">
           The stored value cannot be opened with the current encryption key, so it is not used and nothing falls back to another source. Replace it to repair this, or run <Mono>ledger settings reseal</Mono> on the host after a key change.
         </p>
