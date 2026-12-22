@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectTextScales, reflowSetUp } from './reflow'
+import { expectStackedButtonsEqual, expectTextScales, reflowSetUp } from './reflow'
 import { checkScreens, type Screen } from './settings-screens'
 
 // The decision settings screen (L7b, S10b, ADR-0109) in a real browser against the embedded UI, with the API stubbed in
@@ -292,6 +292,25 @@ test('Escape closes the close question the instant it has the focus', async ({ p
   await expect(page.getByRole('dialog', { name: 'Edit Alert wording' }).getByLabel('Model')).toBeFocused()
 })
 
+test('the buttons of the close question are equally wide when they stack', async ({ page }) => {
+  await reflowSetUp(page, 'dark')
+  await stub(page)
+  await page.goto(PATH + '?tab=tasks')
+  await typed(page)
+  await page.keyboard.press('Escape')
+  await expectStackedButtonsEqual(page, 'the close question, 320 px')
+})
+
+test('the buttons of the close question are equally wide on a 390 px phone, side by side or stacked', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page)
+  await page.goto(PATH + '?tab=tasks')
+  await typed(page)
+  await page.keyboard.press('Escape')
+  const [a, b] = await question(page).getByRole('button').evaluateAll((bs) => bs.map((x) => x.getBoundingClientRect().width))
+  expect(a).toBeCloseTo(b!, 0)
+})
+
 test('a sheet closes at once without changes, on Cancel and after a save, and gives the focus back', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await stub(page)
@@ -374,7 +393,7 @@ test('a conflict lists what changed elsewhere, and a second save undoes none of 
   const s = await stub(page)
   await page.goto(PATH + '?tab=tasks')
   const dlg = await conflict(page, s)
-  await expect(dlg.locator('[data-changed="fields"]')).toContainText('With your changes: Amount, Currency, Names to choose from, Booking date.')
+  await expect(dlg.locator('[data-changed="fields"]')).toContainText('Description was removed. With your changes: Amount, Currency, Names to choose from, Booking date.')
   await expect(dlg.locator('[data-changed="model"]')).toContainText('Now mistral-medium (was mistral-small). You had: mistral-large.')
   await dlg.getByRole('button', { name: 'Save changes' }).click()
   await expect(dlg).toBeHidden()

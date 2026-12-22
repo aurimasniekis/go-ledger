@@ -37,6 +37,7 @@
   color-scheme: light;
   --background: #edf1f6;
   --foreground: #15233a;
+  --scrim: #15233a;
   --surface: #ffffff;
   --surface-raised: #f7f9fc;
   --muted: #f1f4f9;
@@ -96,6 +97,7 @@
   color-scheme: dark;
   --background: #08131f;
   --foreground: #e3e9f2;
+  --scrim: #000000;
   --surface: #0f1e2e;
   --surface-raised: #152739;
   --muted: #13253a;
@@ -147,6 +149,7 @@
     color-scheme: dark;
     --background: #08131f;
     --foreground: #e3e9f2;
+    --scrim: #000000;
     --surface: #0f1e2e;
     --surface-raised: #152739;
     --muted: #13253a;
@@ -201,6 +204,7 @@
   --radius-*: initial;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-scrim: var(--scrim);
   --color-surface: var(--surface);
   --color-surface-raised: var(--surface-raised);
   --color-muted: var(--muted);

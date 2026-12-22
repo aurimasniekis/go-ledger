@@ -7,8 +7,8 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components
 
 /**
  * Asks before unsaved changes are dropped (ADR-0108): a dialog when the person follows a link or goes Back (another
- * settings group counts as leaving), and the browser's own prompt on reload or close. Focus starts on Stay, and Escape
- * means Stay. The sign-in page is let through: when a session ends there is nothing left to save to.
+ * settings group counts as leaving), and the browser's own prompt on reload or close. Staying is the safe choice: it
+ * has the primary fill (here and in the question below), focus starts on it, and Escape means it. The sign-in page is let through: when a session ends there is nothing left to save to.
  * The browser's prompt also stays away for the one departure to the identity provider that the page has just explained
  * (goToAsTold); a link followed after that asks as usual.
  */
@@ -41,9 +41,10 @@ export function useLeaveGuard(unsaved: boolean) {
       >
         <div className="flex flex-wrap justify-end gap-2">
           <AlertDialogCancel asChild>
-            <Button variant="outline">Stay</Button>
+            <Button>Stay</Button>
           </AlertDialogCancel>
           <Button
+            variant="outline"
             onClick={() => {
               leaving.current = true
               blocker.proceed?.()
@@ -110,9 +111,10 @@ export function useCloseGuard({ unsaved, pending, losing = 'What you changed in 
         >
           <div className="flex flex-wrap justify-end gap-2">
             <AlertDialogCancel asChild>
-              <Button variant="outline">Keep editing</Button>
+              <Button>Keep editing</Button>
             </AlertDialogCancel>
             <Button
+              variant="outline"
               onClick={() => {
                 proceed?.()
                 onClose()

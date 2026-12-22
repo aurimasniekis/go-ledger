@@ -48,7 +48,7 @@ describe('an edit of a settings group that was changed elsewhere', () => {
     change({ scopes: ['openid', 'email'] })
     await user.click(save())
     const note = await elsewhere()
-    expect(note).toHaveTextContent('Scopes. Now openid, email (was openid, email, profile). With your changes: openid, email, groups.')
+    expect(note).toHaveTextContent('Scopes. profile was removed. With your changes: openid, email, groups.')
     expect(screen.getByLabelText('Scopes')).toHaveValue('openid, email, groups')
     await user.click(save())
     await waitFor(() => expect(patches()).toHaveLength(2))

@@ -165,7 +165,7 @@ for (const theme of ['light', 'dark'] as const) {
       }
       await noSideways(page)
       await shot(page, 'month-1440-' + theme)
-      if (theme === 'light') await page.screenshot({ path: (process.env.MONTH_SHOTS_DIR || test.info().outputDir) + '/month-1440-' + theme + '-full.png', fullPage: true })
+      if (theme === 'light' && process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-1440-' + theme + '-full.png', fullPage: true })
     })
   })
 
