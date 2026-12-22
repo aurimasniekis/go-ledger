@@ -219,6 +219,9 @@ describe('a value of the person’s own that waits after a refused save', () => 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     await user.type(days(), '0')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    const bar = screen.getByRole('region', { name: 'Unsaved changes' })
+    expect(bar).toHaveTextContent('1 unsaved change')
+    expect(bar).not.toHaveTextContent('Not saved')
     await user.click(screen.getByRole('button', { name: 'Discard' }))
     await user.click(crumb())
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
@@ -261,6 +264,35 @@ describe('what a refused save takes over', () => {
     expect(await screen.findByText(/The latest values have not loaded yet/)).toBeInTheDocument()
     expect(interval()).toHaveValue('2h')
     expect(screen.queryByRole('region', { name: 'Changed elsewhere' })).not.toBeInTheDocument()
+  })
+
+  it('points at no list when only the version had moved', async () => {
+    const { change, reload, user } = server('alerts', alerts)
+    await user.clear(await screen.findByLabelText('Check for alerts every'))
+    await user.type(interval(), '2h')
+    change({})
+    await user.click(save())
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('review them and save again'))
+    await user.clear(interval())
+    await user.type(interval(), '1h')
+    expect(screen.getByRole('alert')).toHaveTextContent('The latest values have been loaded.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('see what changed below')
+    // The next reload is followed, and the message goes.
+    change({ interval: '6h' })
+    await reload()
+    await waitFor(() => expect(interval()).toHaveValue('6h'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('says in the secret sheet that the secret is not set once it was cleared elsewhere', async () => {
+    const { change, user } = server('merchant_enrichment', secretSet)
+    await user.click(await screen.findByRole('button', { name: 'Replace API key' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText('New API key'), 'k-example')
+    change({ api_key_set: false, api_key_set_at: null, api_key_source: undefined })
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(await within(dialog).findByText(/written again or cleared elsewhere/)).toBeInTheDocument()
+    expect(within(dialog).getByText('Current secret').nextElementSibling).toHaveTextContent('Not set')
   })
 
   it('lists a secret that was written elsewhere', async () => {

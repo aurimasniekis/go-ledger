@@ -211,7 +211,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const [refusal, setRefusal] = useState<unknown>(null)
   const [settled, setSettled] = useState<unknown[]>([])
   const changesView = useRef<HTMLDivElement>(null)
-  /** A refused save whose list of changes a later reload has removed: its message would point at nothing. */
+  /** A refused save that the page has since followed the server past: what it says is no longer about anything here. */
   const [outdated, setOutdated] = useState<unknown>(null)
   const staleConflict = (e: unknown) => {
     // A conflict means the loaded version is old: reload it, so the retry sends the current If-Match.
@@ -273,7 +273,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
     setHeld(latest)
     setDraft({})
     setChanges([])
-    if (changes.length > 0 && save.error) setOutdated(save.error)
+    if (save.error) setOutdated(save.error)
     // A refusal with no edit left to carry over is done with.
     if (refusal && !settled.includes(refusal)) setSettled((s) => [...s, refusal])
   }
@@ -316,7 +316,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
       ? undefined
       : refusals.includes(err as ApiError)
       ? 'Not saved: these settings were changed elsewhere. The latest values have not loaded yet; what you typed is kept.'
-      : `Not saved: these settings were changed elsewhere. The latest values have been loaded; ${count > 0 ? 'review them and save again' : 'see what changed below'}.`
+      : `Not saved: these settings were changed elsewhere. The latest values have been loaded${count > 0 ? '; review them and save again' : changes.length > 0 ? '; see what changed below' : ''}.`
     : ask
       ? undefined
       : server.form
@@ -447,7 +447,6 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
                 onKeep={(c) => {
                   const k = String(c.member)
                   setChanges((all) => all.map((x) => (x.member === c.member ? { member: x.member, text: x.text } : x)))
-                  setDraft((d) => Object.fromEntries(Object.entries(d).filter(([n]) => n !== k)))
                   setLocal((l) => Object.fromEntries(Object.entries(l).filter(([n]) => n !== k)))
                   setEdited((e) => (e.includes(k) ? e : [...e, k]))
                   // The button goes away with the offer.
@@ -568,7 +567,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
         </aside>
       </div>
       {canWrite && count > 0 && (
-        <UnsavedBar count={count} invalid={invalid.length} phase={pending ? 'pending' : save.phase === 'failed' && !ask ? 'failed' : 'editing'} form={formId} onDiscard={discard} className="xl:mr-[19rem]" />
+        <UnsavedBar count={count} invalid={invalid.length} phase={pending ? 'pending' : save.phase === 'failed' && !ask && err !== outdated ? 'failed' : 'editing'} form={formId} onDiscard={discard} className="xl:mr-[19rem]" />
       )}
       {leaveDialog}
 
@@ -884,7 +883,7 @@ function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupD
           {had && (
             <Facts
               items={[
-                ['Current secret', s.source === 'api' && s.setAt ? <>Set, written {formatInstant(s.setAt)}</> : 'Set'],
+                ['Current secret', !s.set ? 'Not set' : s.source === 'api' && s.setAt ? <>Set, written {formatInstant(s.setAt)}</> : 'Set'],
                 ['Source', <SourceChip key="source" source={s.source} />],
               ]}
             />
