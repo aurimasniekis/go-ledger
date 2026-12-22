@@ -358,6 +358,45 @@ for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768], [390, 844]
   }
 }
 
+// "Saving…" in the purpose sheet: while a choice is saved, the row's saving line stays inside the row's box at 320 px and 200 %
+// text, in both themes. It sits beside the purpose's name and hint, so a line that is too wide runs past the row's edge.
+for (const theme of reflowThemes) {
+  test('account detail 320 px at 200 % text, ' + theme + ': Saving… in the purpose sheet stays inside its row', async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await stub(page)
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    await page.route(/\/api\/v1\/bank-accounts\/a6\/purpose$/, async (r) => {
+      if (r.request().method() === 'PUT') await gate
+      return r.fallback()
+    })
+    await openAccount(page, theme)
+    await page.getByRole('button', { name: 'Change purpose' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Purpose' })
+    await sheet.getByRole('radio', { name: /^Day-to-day/ }).click()
+    await expect(sheet.getByText('Saving…')).toBeVisible()
+    const label = 'account detail 320 200% ' + theme + ' Saving…'
+    const outside = await sheet.evaluate((root) =>
+      [...root.querySelectorAll('label[data-purpose]')].flatMap((row) => {
+        const r = row.getBoundingClientRect()
+        return [...row.querySelectorAll('*')]
+          .filter((k) => k.getClientRects().length > 0 && k.getBoundingClientRect().width > 0 && (k.textContent ?? '').trim() !== '')
+          .filter((k) => {
+            const b = k.getBoundingClientRect()
+            return b.right > r.right + 0.5 || b.left < r.left - 0.5
+          })
+          .slice(0, 3)
+          .map((k) => row.getAttribute('data-purpose') + ': ' + (k.textContent ?? '').trim().slice(0, 30) + ' at ' + Math.round(k.getBoundingClientRect().left) + '-' + Math.round(k.getBoundingClientRect().right) + ' px, its row ' + Math.round(r.left) + '-' + Math.round(r.right) + ' px')
+      }),
+    )
+    expect(outside, label + ': purpose rows that run past their box').toEqual([])
+    await expectTextInCards(sheet, label)
+    release()
+    await expect(sheet.getByText('Saving…')).toHaveCount(0)
+  })
+}
+
 test.describe('the PurposeControl', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
   test('choosing saves at once with Saving…, then the Toast; Undo restores; Use bank default resets', async ({ page }) => {
