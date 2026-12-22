@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, setReauthHandler, splitErrors } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { goToAsTold, methodsQuery, navigation } from '@/lib/oidc'
+import { useSessionEnd } from '@/lib/session-end'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -49,6 +50,15 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
     return () => setReauthHandler(null)
   }, [])
 
+  // A session that ends has nothing left to confirm: the prompt closes and whatever waits on it gives up.
+  const { over } = useSessionEnd()
+  useEffect(() => {
+    if (!over) return
+    const w = waiters.current
+    waiters.current = []
+    w.forEach((r) => r(false))
+  }, [over])
+
   // Leaving the page with the prompt open must not strand the requests waiting on it.
   useEffect(
     () => () => {
@@ -87,7 +97,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
     <>
       {children}
       <Dialog
-        open={open}
+        open={open && !over}
         onOpenChange={(o) => {
           if (!o && !check.isPending) {
             check.reset()

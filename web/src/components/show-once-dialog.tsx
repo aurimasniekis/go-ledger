@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { noteSecretRemoved, useSessionEnd } from '@/lib/session-end'
 import { Download, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -33,6 +34,13 @@ export function ShowOnceDialog({
 }) {
   const [note, setNote] = useState('')
   const text = lines.join('\n')
+  // A session that ends takes the secret off the screen (ADR-0036).
+  const { over } = useSessionEnd()
+  useEffect(() => {
+    if (!over) return
+    noteSecretRemoved()
+    onDone()
+  }, [over, onDone])
 
   async function copy() {
     try {
@@ -55,6 +63,7 @@ export function ShowOnceDialog({
     setNote('Download started.')
   }
 
+  if (over) return null
   return (
     <Dialog open>
       <DialogContent

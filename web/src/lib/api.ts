@@ -1,3 +1,5 @@
+import { sessionEnd } from '@/lib/session-end'
+
 // Minimal API client. Server state is read through TanStack Query hooks built on
 // apiFetch; nothing here caches or copies it.
 
@@ -73,6 +75,13 @@ export function setReauthHandler(h: ReauthHandler | null) {
   reauthHandler = h
 }
 
+// A 401 unauthenticated from any other request means the session the app holds is over (expired, or ended elsewhere):
+// the handler asks the server about it, so the signed-in gate reacts.
+let sessionLostHandler: (() => void) | null = null
+export function setSessionLostHandler(h: (() => void) | null) {
+  sessionLostHandler = h
+}
+
 export interface ApiInit extends Omit<RequestInit, 'body'> {
   /** A value sent as a JSON body (Content-Type application/json, or the merge-patch type for PATCH). */
   json?: unknown
@@ -89,6 +98,9 @@ export interface ApiInit extends Omit<RequestInit, 'body'> {
 export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> {
   if (!path.startsWith('/api/')) throw new Error(`API paths start with /api/: ${path}`)
   const { json, noReauth, leaveTold, ...rest } = init
+  // A page kept after its session ended sends nothing and loads nothing: the request never settles, so the page does not
+  // change under the person either (ADR-0036).
+  if (sessionEnd().over) return new Promise<T>(() => {})
   const method = (rest.method ?? 'GET').toUpperCase()
   const headers: Record<string, string> = { Accept: 'application/json', ...(rest.headers as Record<string, string>) }
   if (!SAFE_METHODS.has(method) && csrfToken) headers['X-CSRF-Token'] = csrfToken
@@ -117,6 +129,8 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
     if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && (await reauthHandler(leaveTold === true))) {
       return apiFetch<T>(path, { ...init, noReauth: true })
     }
+    // The session request is left out: its own 401 is its answer, and asking again for it would never end.
+    if (err.status === 401 && err.code === 'unauthenticated' && path !== '/api/v1/auth/session') sessionLostHandler?.()
     throw err
   }
   if (res.status === 204) return undefined as T

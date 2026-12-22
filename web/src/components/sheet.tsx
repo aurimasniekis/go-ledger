@@ -3,6 +3,7 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ReturningContent } from '@/components/ui/dialog'
+import { SessionEndedNotice } from '@/components/session-ended-notice'
 
 /**
  * The side sheet (spec v2 2.4): a dialog that slides in from the right, 440 px wide from lg, the whole screen below lg.
@@ -80,6 +81,7 @@ export function SheetContent({
         )}
         {...props}
       >
+        <SessionEndedNotice className="m-3 mb-0" />
         <div className="flex shrink-0 items-start gap-3 border-b border-border px-4 py-3 sm:px-5">
           <div className="min-w-0 flex-1">
             <DialogPrimitive.Title className="text-heading font-semibold">{title}</DialogPrimitive.Title>

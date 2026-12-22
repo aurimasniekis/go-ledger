@@ -5,7 +5,10 @@ import type { CurrentSession, Principal } from '@/lib/types'
 const V1 = '/api/v1'
 export const api = (path: string) => `${V1}${path}`
 
-/** The signed-in session. A 401 is the answer "nobody is signed in" and is not retried. */
+/**
+ * The signed-in session. A 401 is the answer "nobody is signed in" and is not retried. After a session was loaded, a 401
+ * on a refetch keeps the old data beside the error: RequireSession reads the error (ADR-0036).
+ */
 export function useSession() {
   return useQuery({
     queryKey: ['session'],
