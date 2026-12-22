@@ -1,16 +1,18 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { Plus } from 'lucide-react'
 import { apiFetch } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { usePagedList } from '@/lib/paged'
 import type { ApiToken, CreatedApiToken } from '@/lib/types'
-import { Button } from '@/components/ui/button'
+import { Card } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
 import { ShowOnceDialog } from '@/components/show-once-dialog'
-import { CreateTokenDialog } from '@/features/tokens/create-token-dialog'
+import { Button } from '@/components/ui/button'
+import { CreateTokenSheet } from '@/features/tokens/create-token-sheet'
 import { TokenTable } from '@/features/tokens/token-table'
-import { AfterTitle } from '@/components/shell/header-slots'
 
 export function MyTokensPage() {
   const qc = useQueryClient()
@@ -19,41 +21,52 @@ export function MyTokensPage() {
   // The secret lives only here, only while its dialog is open; Done drops it for good.
   const [created, setCreated] = useState<CreatedApiToken | null>(null)
   const [revoking, setRevoking] = useState<ApiToken | null>(null)
+  const revoked = useRef(false)
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['all-tokens'] })
+    return qc.invalidateQueries({ queryKey: ['my-tokens'] })
+  }
 
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold">API tokens</h1>
-        <Button id="create-token-button" onClick={() => setCreating(true)}>Create token</Button>
-      </div>
-      <p className="text-sm text-muted-foreground">
-        Tokens let a script or tool use the API as you, within the grants you give them and never beyond your own role.
-        Requests made with a token skip two-factor authentication and password checks; each change it makes is audited.
-        A token is shown only when it is created.
-      </p>
-      <AfterTitle />
-      <QueryState query={list} label="your tokens">
+    <section aria-labelledby="my-tokens-title">
+      <PageHeader
+        title="Your API tokens"
+        titleId="my-tokens-title"
+        titleRef={titleRef}
+        description="A token lets a script or tool use the API as you, within what you allow. It skips two-factor and password checks."
+        actions={
+          <Button id="create-token-button" onClick={() => setCreating(true)}>
+            <Plus aria-hidden className="size-4 shrink-0" />
+            Create token
+          </Button>
+        }
+      />
+      <QueryState query={list} label="your tokens" stamp="none">
         {(tokens) => (
-          <>
+          <Card>
             <TokenTable tokens={tokens} caption="Your API tokens" onRevoke={setRevoking} />
             {list.hasNextPage && (
-              <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                {list.isFetchingNextPage ? 'Loading…' : 'Load more tokens'}
-              </Button>
+              <div className="border-t border-border px-[min(1rem,5vw)] py-3 sm:px-5">
+                <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                  {list.isFetchingNextPage ? 'Loading…' : 'Load more tokens'}
+                </Button>
+              </div>
             )}
-          </>
+          </Card>
         )}
       </QueryState>
 
-      <CreateTokenDialog
-        open={creating}
-        onOpenChange={setCreating}
-        onCreated={(c) => {
-          setCreating(false)
-          setCreated(c)
-          void qc.invalidateQueries({ queryKey: ['my-tokens'] })
-        }}
-      />
+      {creating && (
+        <CreateTokenSheet
+          onClose={() => setCreating(false)}
+          onCreated={(c) => {
+            setCreating(false)
+            setCreated(c)
+            void refresh()
+          }}
+        />
+      )}
       {created && (
         <ShowOnceDialog
           title={`Token “${created.token.name}” created`}
@@ -72,9 +85,17 @@ export function MyTokensPage() {
         title={`Revoke “${revoking?.name ?? ''}”?`}
         description="Anything using this token stops working at once. This cannot be undone; create a new token if you need one again."
         confirmLabel="Revoke token"
+        onCloseAutoFocus={(e) => {
+          // A revoked token has no Revoke button to go back to.
+          if (!revoked.current) return
+          revoked.current = false
+          e.preventDefault()
+          titleRef.current?.focus()
+        }}
         onConfirm={async () => {
           await apiFetch(api(`/auth/tokens/${revoking!.id}`), { method: 'DELETE' })
-          await qc.invalidateQueries({ queryKey: ['my-tokens'] })
+          revoked.current = true
+          await refresh()
         }}
       />
     </section>

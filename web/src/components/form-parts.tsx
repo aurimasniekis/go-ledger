@@ -68,5 +68,7 @@ export function CheckRow({ label, hint, error, checked, disabled, onChange, desc
 export function focusFirstInvalid(root: ParentNode | null | undefined): boolean {
   const el = root?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid] :is(input, textarea, select, button)')
   el?.focus()
+  // A group's message stands above its first box, and focus alone may leave it just off the screen.
+  el?.closest('[data-invalid]')?.querySelector('[data-group-error]')?.scrollIntoView?.({ block: 'nearest' })
   return !!el
 }

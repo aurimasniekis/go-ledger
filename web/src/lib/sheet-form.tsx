@@ -36,24 +36,46 @@ const words = (m: Any, v: unknown) => (m.show ? m.show(v) : typeof v === 'boolea
  * keeps their value. One that both changed takes the server's value, and theirs is kept beside it to choose; a set is
  * merged name by name instead, so nothing either side removed comes back. An empty set can mean something else than
  * "nothing" (the provider's default), so a merge never starts from one or ends in one.
+ *
+ * `before` is what the form lists from an earlier conflict: a value of theirs that still waits there is kept beside the
+ * form until they use it. An edit of a member that nobody can change any more is dropped, and the list says so.
  */
-export function takeOver<S, D extends object>(was: D, now: D, edits: Partial<D>, members: FormMembers<S, D>, locked: (k: keyof D) => boolean): { edits: Partial<D>; changes: Change<D>[] } {
+export function takeOver<S, D extends object>(
+  was: D,
+  now: D,
+  edits: Partial<D>,
+  members: FormMembers<S, D>,
+  locked: (k: keyof D) => boolean,
+  before: Change<D>[] = [],
+): { edits: Partial<D>; changes: Change<D>[] } {
   const kept: Partial<D> = {}
   const changes: Change<D>[] = []
   for (const k of Object.keys(members) as (keyof D)[]) {
     const m = spec(members, k)
     if (m.written) {
-      if (k in edits) kept[k] = edits[k]
+      if (!(k in edits)) continue
+      if (!locked(k)) kept[k] = edits[k]
+      else if (edits[k]) changes.push({ member: k, text: 'It can no longer be changed here, so what you typed is not saved.' })
       continue
     }
     const edited = k in edits && !same(m, edits[k], was[k])
-    if (same(m, was[k], now[k])) {
-      if (edited) kept[k] = edits[k]
+    const old = before.find((c) => c.member === k)
+    const waiting = old?.mine && !same(m, k in edits ? edits[k] : was[k], old.mine.value) ? old.mine : undefined
+    const moved = !same(m, was[k], now[k])
+    const text = 'Now ' + words(m, now[k]) + ' (was ' + words(m, was[k]) + ').'
+    if (locked(k)) {
+      const lost = edited ? { value: edits[k], text: words(m, edits[k]) } : waiting
+      const gone = lost && !same(m, lost.value, now[k]) ? 'You had: ' + lost.text + '. It can no longer be changed here, so that is not saved.' : ''
+      if (moved || gone) changes.push({ member: k, text: [moved && text, gone].filter(Boolean).join(' ') })
       continue
     }
-    const text = 'Now ' + words(m, now[k]) + ' (was ' + words(m, was[k]) + ').'
-    if (!edited || locked(k) || same(m, edits[k], now[k])) {
-      changes.push({ member: k, text })
+    if (!moved) {
+      if (edited) kept[k] = edits[k]
+      if (old && waiting) changes.push(old)
+      continue
+    }
+    if (!edited || same(m, edits[k], now[k])) {
+      changes.push({ member: k, text, mine: waiting && !same(m, waiting.value, now[k]) ? waiting : undefined })
       continue
     }
     if (m.set) {
@@ -61,7 +83,7 @@ export function takeOver<S, D extends object>(was: D, now: D, edits: Partial<D>,
       const merged = [...b.filter((x) => mine.includes(x) || !a.includes(x)), ...mine.filter((x) => !a.includes(x) && !b.includes(x))]
       if ([a, mine, b, merged].every((x) => x.length > 0)) {
         kept[k] = merged as unknown as D[keyof D]
-        changes.push({ member: k, text: text + ' With your changes: ' + words(m, merged) + '.' })
+        changes.push({ member: k, text: text + ' With your changes: ' + words(m, merged) + '.', mine: waiting })
         continue
       }
     }
@@ -137,7 +159,7 @@ export function ChangedElsewhere<D>({
  * else's change is refused by the server instead of quietly winning. After such a refusal the latest object is taken over
  * once: a later reload waits for the next refusal. `takeOver` says what happens to the edits, and `changedElsewhere`
  * lists every member that changed, with the person's own value to put back where both changed one, so a second save never
- * undoes a change they have not seen. A refusal about a field focuses that field (`refused` does it for a problem the
+ * undoes a change they have not seen. Their value stays there through a further refusal, until they use it. A refusal about a field focuses that field (`refused` does it for a problem the
  * form itself found).
  *
  * Closing with unsaved changes asks first (useCloseGuard). Put `closeQuestion` in the Sheet, `onOpenChange` on it, and
@@ -151,6 +173,7 @@ export function useSheetForm<S extends object, D extends object>({
   locked = () => false,
   error,
   pending,
+  losing,
   onClose,
 }: {
   /** Undefined for a new object, and once the object is gone: the form keeps the last one. */
@@ -161,6 +184,8 @@ export function useSheetForm<S extends object, D extends object>({
   locked?: (k: keyof D, s: S | undefined) => boolean
   error: unknown
   pending: boolean
+  /** What closing without saving loses, when it is not only what the person changed. */
+  losing?: string
   onClose: () => void
 }) {
   const announce = useAnnounce()
@@ -174,15 +199,16 @@ export function useSheetForm<S extends object, D extends object>({
   const lastField = useRef<HTMLElement | null>(null)
   const api = error instanceof ApiError ? error : undefined
   const conflict = api?.code === 'version_conflict'
-  const outdated = (conflict || api?.code === 'setting_pinned') && error !== settled
+  const pinned = api?.code === 'setting_pinned'
+  const outdated = (conflict || pinned) && error !== settled
   // The refusal can name the version it was refused for: a reload that is still older is not taken for the latest.
   const wanted = api?.reconciliation?.current_version
   const version = (latest as { version?: number | null } | undefined)?.version
   if (outdated && s && latest && latest !== s && !(typeof wanted === 'number' && typeof version === 'number' && version < wanted)) {
-    const next = takeOver<S, D>(draftOf(s), draftOf(latest), edits, members, (k) => locked(k, latest))
+    const next = takeOver<S, D>(draftOf(s), draftOf(latest), edits, members, (k) => locked(k, latest), changes)
     const written = (Object.keys(members) as (keyof D)[]).flatMap((k): Change<D>[] => {
       const w = members[k].written
-      if (!w || w(s) === w(latest)) return []
+      if (!w || w(s) === w(latest) || locked(k, latest)) return []
       return [{ member: k, text: 'It was written again or cleared elsewhere.' + (k in edits && edits[k] !== '' ? ' Saving replaces that with what you typed.' : '') }]
     })
     setS(latest)
@@ -206,6 +232,7 @@ export function useSheetForm<S extends object, D extends object>({
     // A value of theirs that is still beside the form is not saved either.
     unsaved: dirty || changes.some((c) => c.mine && !using(c)),
     pending,
+    losing,
     onClose,
     onKeep: () => (lastField.current?.isConnected ? lastField.current : formRef.current?.querySelector<HTMLElement>('input, select, textarea'))?.focus(),
   })
@@ -218,12 +245,13 @@ export function useSheetForm<S extends object, D extends object>({
     set,
     changed,
     dirty,
-    /** The form's message for a version conflict. */
-    conflict: !conflict
-      ? undefined
-      : outdated
-        ? 'Not saved: this changed elsewhere. The latest values have not loaded yet; what you typed is kept.'
-        : 'Not saved: this changed elsewhere. The latest values have been loaded; review them and save again.',
+    /** The form's message for a version conflict, or for a member that the configuration sets by now. */
+    conflict:
+      conflict || pinned
+        ? 'Not saved: ' +
+          (conflict ? 'this changed elsewhere.' : 'a member you changed is set by configuration and cannot be changed here.') +
+          (outdated ? ' The latest values have not loaded yet; what you typed is kept.' : ' The latest values have been loaded; review them and save again.')
+        : undefined,
     changedElsewhere: changes.length > 0 && (
       <ChangedElsewhere
         since="you opened this"
