@@ -323,20 +323,21 @@ exists for the API (version 1 until first written), follows the rules above (mer
 ### The decision settings screens (L7b)
 
 `/settings/decisions` (Settings in the navigation, then "Decision settings" on the Settings screen; `integrations:read`, writes need `integrations:write`) is the web
-front end of the objects above and of `/api/v1/decision-consents`; it adds no API of its own.
+front end of the objects above and of `/api/v1/decision-consents`; it adds no API of its own. It is one card with three segments
+(Providers, Tasks, Consents; the address keeps the open one as `?tab=`), and every change is made in a sheet ([ADR-0109](decisions/0109-settings-integrations-bento.md)).
 
 - **Providers.** Per provider: whether a key exists, where it comes from and when it was written (never the key; the field is
-  write-only and empties after a save), `allowed_upstreams` for OpenRouter, and the apply state. A failed apply (for example
-  `secret_unreadable`, `provider_unavailable`) is shown as "Not in force" with the code and a plain note that no task runs until it is fixed.
-- **Tasks.** Every member shows its value and its source (default, stored here, file, environment, flag); a pinned member is disabled and says
-  so. Each task states exactly what would be sent (fields, provider, model, fallback routes) against the active consent for that provider and
-  purpose, and says when no consent exists or the consent does not cover a field. The fields shown come only from the server's read-only `effective_fields_by_route` (the main route first, then each fallback, each with the fields it sends), never from a list in the client; the screen does not guess provider defaults. When the server does not report them (an older server) the summary says "Fields sent: unknown" and that coverage was not checked. Each route is checked against the active consent for its own provider and the task (their keys are not checked). A stored provider outside the four is shown as "unavailable: <value>". The badge says "Settings applied" (not "In force": whether a task actually runs also depends on consent and key). `capability` is shown but not editable here (the task's own
+  write-only and gone after a save), which tasks choose it, `allowed_upstreams` for OpenRouter, and the apply state. A failed apply (for example
+  `secret_unreadable`, `provider_unavailable`) is shown in a band above the card with the code and a plain note that no task runs until it is fixed.
+- **Tasks.** The sheet of a task shows every member with its source (default, stored here, file, environment, flag); a pinned member is text and says
+  so. Each task that is on states exactly what would be sent (fields, provider, model, fallback routes) against the active consent for that provider and
+  purpose, and says when no consent exists or the consent does not cover a field. The fields shown come only from the server's read-only `effective_fields_by_route` (the main route first, then each fallback, each with the fields it sends), never from a list in the client; the screen does not guess provider defaults. When the server does not report them (an older server) the summary says "Fields sent: unknown" and that coverage was not checked. Each route is checked against the active consent for its own provider and the task (their keys are not checked). A stored provider outside the four is shown as "unavailable: <value>". `capability` is shown but not editable here (the task's own
   capability is the only valid value).
 - **Consent.** Active and revoked consents with exact fields, the person's recorded attestations (labelled as unverified statements),
   who granted or revoked and when. Granting shows the exact statement built from the chosen provider, purpose, fields and attestations
   and needs an explicit acceptance; it records the fixed `terms` name `ledger-ui-consent-statement-1`, shown as "Consent statement version 1".
-  Revoking is a confirmed action that says it cannot be reinstated and that it stops future sends only. Focus returns to the "Record a consent…"
-  button after a grant and moves to the Consent heading after a revoke.
+  Revoking is a confirmed action that says it cannot be reinstated and that it stops future sends only. Focus returns to the "Record a consent"
+  button after a grant and moves to the message that says it was revoked after a revoke.
 - **Consent statement template (version 1, pinned).** The wording is built from the choice and pinned verbatim by a unit test in
   `web/src/features/decision-settings/decision-settings.test.tsx`. **Any wording change bumps the version suffix of `terms`
   (`CONSENT_STATEMENT_VERSION` in `consents.tsx`), the test and this text together.** Template, with `{…}` filled in:
