@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { noteSecretRemoved, useSessionEnd } from '@/lib/session-end'
+import { noteSecretRemoved, useSessionEnd, type Removed } from '@/lib/session-end'
 import { Download, Copy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -18,6 +18,7 @@ export function ShowOnceDialog({
   lines,
   warning,
   filename,
+  kind,
   listLabel,
   returnFocusId,
   onDone,
@@ -27,6 +28,8 @@ export function ShowOnceDialog({
   lines: string[]
   warning?: string | null
   filename: string
+  /** What the lines are: it decides what a session that ends says about them. */
+  kind: Exclude<Removed, 'setup-key'>
   listLabel: string
   /** The element that gets focus after Done. The control that opened the dialog is usually gone by then; without this, focus falls to the page heading. */
   returnFocusId?: string
@@ -38,9 +41,9 @@ export function ShowOnceDialog({
   const { over } = useSessionEnd()
   useEffect(() => {
     if (!over) return
-    noteSecretRemoved()
+    noteSecretRemoved(kind)
     onDone()
-  }, [over, onDone])
+  }, [over, onDone, kind])
 
   async function copy() {
     try {

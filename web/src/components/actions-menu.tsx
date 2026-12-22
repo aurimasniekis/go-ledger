@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { DropdownMenu } from 'radix-ui'
 import { Ellipsis } from 'lucide-react'
+import { MenuRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 
 export const MENU_ITEM =
@@ -27,7 +28,7 @@ export interface MenuAction {
 export function ActionsMenu({ id, name, actions, className, label }: { id: string; name: string; actions: MenuAction[]; className?: string; label?: ReactNode }) {
   if (actions.length === 0) return null
   return (
-    <DropdownMenu.Root>
+    <MenuRoot>
       <DropdownMenu.Trigger
         id={id}
         aria-label={label ? undefined : 'Actions for ' + name}
@@ -68,7 +69,7 @@ export function ActionsMenu({ id, name, actions, className, label }: { id: strin
           )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    </MenuRoot>
   )
 }
 

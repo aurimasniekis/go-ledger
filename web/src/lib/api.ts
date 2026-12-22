@@ -1,4 +1,4 @@
-import { sessionEnd } from '@/lib/session-end'
+import { noteRefusal, sessionEnd } from '@/lib/session-end'
 
 // Minimal API client. Server state is read through TanStack Query hooks built on
 // apiFetch; nothing here caches or copies it.
@@ -130,7 +130,10 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
       return apiFetch<T>(path, { ...init, noReauth: true })
     }
     // The session request is left out: its own 401 is its answer, and asking again for it would never end.
-    if (err.status === 401 && err.code === 'unauthenticated' && path !== '/api/v1/auth/session') sessionLostHandler?.()
+    if (err.status === 401 && err.code === 'unauthenticated' && path !== '/api/v1/auth/session' && sessionLostHandler) {
+      noteRefusal(err.message)
+      sessionLostHandler()
+    }
     throw err
   }
   if (res.status === 204) return undefined as T

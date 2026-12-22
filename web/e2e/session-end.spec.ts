@@ -75,15 +75,20 @@ const notice = (page: Page) => page.locator('[data-session-ended]')
 async function shots(page: Page, name: string) {
   const dir = process.env.SESSION_SHOTS_DIR
   if (!dir) return
-  for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+  // The last size is a phone's narrowest with the text at 200 %.
+  for (const [width, height, text] of [[1440, 900, 100], [390, 844, 100], [320, 640, 200]] as const) {
     await page.setViewportSize({ width, height })
+    await page.evaluate((t) => (document.documentElement.style.fontSize = t + '%'), text)
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
+      // As the notice does when it appears: below lg its top is brought into view.
+      if (width < 1024 && (await notice(page).count()) > 0) await notice(page).evaluate((el) => el.scrollIntoView({ block: 'start' }))
       await page.waitForTimeout(400) // colour transitions
       await page.screenshot({ path: `${dir}/${name}-${width}-${colorScheme}.png` })
     }
   }
   await page.emulateMedia({ colorScheme: 'light' })
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''))
   await page.setViewportSize({ width: 1280, height: 720 })
 }
 
@@ -143,6 +148,134 @@ test('ended elsewhere, with an open Sheet with edits: the notice is in the Sheet
   await signIn(page)
   await expect(page).toHaveURL(url(ports.elsewhere) + '/account/tokens')
   await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+/** The app asks for the session again when the window is come back to and what it holds is stale (30 s). */
+async function comeBackLater(page: Page) {
+  await page.clock.fastForward('00:31')
+  await comeBack(page)
+}
+
+test('an open actions menu closes, so the held page can be left by keyboard and by mouse', async ({ page, browser }) => {
+  await page.clock.install()
+  await open(page, ports.elsewhere, '/merchants')
+  const id = await page.evaluate(async () => {
+    const s = await (await fetch('/api/v1/auth/session')).json()
+    const r = await fetch('/api/v1/merchants', { method: 'POST', headers: { 'X-CSRF-Token': s.csrf_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ display_name: 'Corner Shop' }) })
+    return (await r.json()).id as string
+  })
+  for (const by of ['keyboard', 'mouse'] as const) {
+    await page.goto(url(ports.elsewhere) + '/merchants/' + id)
+    const alias = page.getByLabel('Add an alias')
+    await alias.fill('corner shop 24')
+    await page.getByRole('button', { name: 'Actions for Corner Shop' }).click()
+    await expect(page.getByRole('menu')).toBeVisible()
+    await endElsewhere(browser, ports.elsewhere)
+    await comeBackLater(page)
+    await expect(notice(page)).toBeFocused()
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(alias).toHaveValue('corner shop 24')
+    if (by === 'keyboard') {
+      await shots(page, 'held-after-menu')
+      await notice(page).focus()
+      await page.keyboard.press('Tab')
+      await expect(notice(page).getByRole('button', { name: 'Sign in again' })).toBeFocused()
+      await page.keyboard.press('Enter')
+    } else {
+      await notice(page).getByRole('button', { name: 'Sign in again' }).click()
+    }
+    await signIn(page)
+    await expect(page).toHaveURL(url(ports.elsewhere) + '/merchants/' + id)
+  }
+})
+
+test('on a phone, the More sheet closes and the notice is reached by touch', async ({ browser }) => {
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  const page = await phone.newPage()
+  await page.clock.install()
+  await open(page, ports.elsewhere, '/commitments/new')
+  await fillCommitment(page)
+  await page.getByRole('button', { name: /^More/ }).tap()
+  await expect(page.getByRole('dialog', { name: 'More' })).toBeVisible()
+  await endElsewhere(browser, ports.elsewhere)
+  await comeBackLater(page)
+  await expect(notice(page)).toBeFocused()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(notice(page)).toBeInViewport()
+  await shots(page, 'held-after-more')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await notice(page).getByRole('button', { name: 'Sign in again' }).tap()
+  await expect(page).toHaveURL(/\/sign-in\?/)
+  await phone.close()
+})
+
+test('a token or a setup key on screen is removed, and the notice says what to do', async ({ page, browser }) => {
+  await page.clock.install()
+  await open(page, ports.elsewhere, '/account/tokens')
+  await page.getByRole('button', { name: 'Create token' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Create a token' })
+  await sheet.getByLabel('Name').fill('ci')
+  await sheet.getByRole('checkbox', { name: 'Read Commitments' }).check()
+  await sheet.getByRole('button', { name: 'Create token' }).click()
+  await expect(page.getByRole('list', { name: 'API token' })).toBeVisible()
+  await endElsewhere(browser, ports.elsewhere)
+  await comeBackLater(page)
+  await expect(notice(page)).toContainText('revoke it and create a new one')
+  await expect(page.getByRole('list', { name: 'API token' })).toHaveCount(0)
+  await shots(page, 'token-removed')
+  // At 320 px with 200 % text the button is on the screen, clear of the tab bar.
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
+  await notice(page).evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  const bar = await page.getByRole('navigation', { name: 'Main' }).last().boundingBox()
+  const button = await notice(page).getByRole('button', { name: 'Sign in again' }).boundingBox()
+  expect(button!.y + button!.height).toBeLessThanOrEqual(bar!.y)
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''))
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await notice(page).getByRole('button', { name: 'Sign in again' }).click()
+  await signIn(page)
+  await expect(page).toHaveURL(url(ports.elsewhere) + '/account/tokens')
+
+  await page.goto(url(ports.elsewhere) + '/account/security')
+  await page.getByRole('button', { name: 'Set up an authenticator' }).click()
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await expect(page.getByLabel('Setup key', { exact: true })).toBeVisible()
+  await endElsewhere(browser, ports.elsewhere)
+  await comeBackLater(page)
+  await expect(notice(page)).toContainText('Two-factor sign-in has not changed')
+  await expect(page.getByLabel('Setup key', { exact: true })).toHaveCount(0)
+  await shots(page, 'setup-key-removed')
+})
+
+test('on a wide screen the page does not move when the notice appears, and nothing lies under it', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.clock.install()
+  await open(page, ports.elsewhere, '/commitments/new')
+  await fillCommitment(page)
+  const currency = page.getByLabel('Currency')
+  await page.evaluate(() => window.scrollTo(0, 300))
+  const top = async () => Math.round((await currency.boundingBox())!.y)
+  const before = await top()
+  await endElsewhere(browser, ports.elsewhere)
+  await comeBackLater(page)
+  await expect(notice(page)).toBeFocused()
+  expect(Math.abs((await top()) - before), 'the page stays where it was').toBeLessThanOrEqual(1)
+  const bottom = async () => (await notice(page).boundingBox())!.y + (await notice(page).boundingBox())!.height
+  const preview = page.getByRole('heading', { name: 'Preview' })
+  await expect.poll(async () => (await preview.boundingBox())!.y - (await bottom())).toBeGreaterThanOrEqual(0)
+  if (process.env.SESSION_SHOTS_DIR) await page.screenshot({ path: `${process.env.SESSION_SHOTS_DIR}/held-form-scrolled-1440-light.png` })
+  // Reached backwards with the keyboard, a field does not end up under the notice.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await page.getByLabel('Start date').focus()
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Shift+Tab')
+    const box = await page.evaluate(() => {
+      const el = document.activeElement!
+      const n = document.querySelector('[data-session-ended]')!
+      return n.contains(el) || !el.closest('main form') ? null : el.getBoundingClientRect().top - n.getBoundingClientRect().bottom
+    })
+    if (box !== null) expect(box).toBeGreaterThanOrEqual(0)
+  }
 })
 
 test('expired, on a read page: sign-in, and back to the same page', async ({ page }) => {

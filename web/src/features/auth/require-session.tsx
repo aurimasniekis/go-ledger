@@ -108,7 +108,9 @@ export function RequireSession() {
   const end = useSessionEnd()
   const [endedAt, setEndedAt] = useState<string>()
   const [leaving, setLeaving] = useState(false)
-  if (s.data && unauthorized && endedAt === undefined) setEndedAt(href)
+  // Only the server's own "unauthenticated" ends a session under an open page: a 401 without that code (a proxy in
+  // between, say) is no answer about the session, and the page it would throw away cannot be had back.
+  if (s.data && unauthorized && (s.error as ApiError).code === 'unauthenticated' && endedAt === undefined) setEndedAt(href)
   const ended = endedAt !== undefined
   // What was loaded for that session is dropped: the next sign-in, perhaps another user's, starts from nothing.
   const forget = useCallback(() => {
@@ -190,7 +192,7 @@ export function RequireSession() {
         <HeldBankReturn.Provider value={heldValue}>
           {/* Clear of the floating top bar; on a wide screen it stays in view while the page is scrolled (on a phone it would
               cover what there is to copy, and taking the focus already brings it into view). */}
-          <SessionEndedNotice className="z-40 clear-both mb-4 lg:sticky lg:top-2" />
+          <SessionEndedNotice className="z-40 clear-both mb-4 lg:sticky lg:top-0" />
           <Outlet />
         </HeldBankReturn.Provider>
       </ReauthProvider>

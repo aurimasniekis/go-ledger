@@ -28,6 +28,8 @@ export function freezePage(): () => void {
       el.readOnly = true
       undo.set(el, 'readonly')
     }
+    // Every control that now holds a value to copy looks the same (index.css).
+    undo.forEach((_, el) => !el.matches('button') && el.setAttribute('data-frozen', ''))
   }
   const handlers: [string, (e: Event) => void][] = [
     ['click', (e) => !allowed(e.target) && block(e)],
@@ -47,6 +49,7 @@ export function freezePage(): () => void {
     ],
   ]
   handlers.forEach(([type, h]) => window.addEventListener(type, h, true))
+  document.documentElement.setAttribute('data-session-held', '')
   lock()
   // A render may add a control, or take a lock off one.
   const obs = new MutationObserver(lock)
@@ -54,6 +57,10 @@ export function freezePage(): () => void {
   return () => {
     obs.disconnect()
     handlers.forEach(([type, h]) => window.removeEventListener(type, h, true))
-    undo.forEach((attr, el) => el.removeAttribute(attr))
+    undo.forEach((attr, el) => {
+      el.removeAttribute(attr)
+      el.removeAttribute('data-frozen')
+    })
+    document.documentElement.removeAttribute('data-session-held')
   }
 }

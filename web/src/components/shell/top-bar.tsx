@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LogOut, Monitor, Moon, Search, Sun } from 'lucide-react'
+import { useSessionEnd } from '@/lib/session-end'
 import { apiFetch, setCsrfToken } from '@/lib/api'
 import { api, useMe, useSession } from '@/lib/auth'
 import { cn } from '@/lib/utils'
@@ -112,7 +113,10 @@ export function AccountMenu({ className }: { className?: string }) {
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const [openAt, setOpenAt] = useState<string | null>(null)
-  const open = openAt === pathname
+  // A session that ends closes the menu, so it does not lie over the notice (lib/session-end).
+  const { over } = useSessionEnd()
+  if (over && openAt !== null) setOpenAt(null)
+  const open = !over && openAt === pathname
   const wrap = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const panelId = useId()

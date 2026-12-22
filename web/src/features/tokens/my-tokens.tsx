@@ -69,6 +69,7 @@ export function MyTokensPage() {
       )}
       {created && (
         <ShowOnceDialog
+          kind="token"
           title={`Token “${created.token.name}” created`}
           description="Copy the token now and keep it somewhere safe."
           lines={[created.secret]}

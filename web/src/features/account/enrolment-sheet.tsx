@@ -80,12 +80,8 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
   const { over } = useSessionEnd()
   const reset = start.reset
   useEffect(() => {
-    if (over && enrol) noteSecretRemoved()
-  }, [over, enrol])
-  useEffect(() => {
     if (over) reset()
   }, [over, reset])
-  if (over && enrol) setEnrol(null)
   const f = useSheetForm<object, Draft>({
     latest: undefined,
     draftOf: () => ({ code: '', factor: emptyFactor, key: false }),
@@ -96,6 +92,16 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
     onClose,
   })
   const d = f.v
+  const [removed, setRemoved] = useState(false)
+  if (over && enrol) {
+    setEnrol(null)
+    setRemoved(true)
+    // The key is gone, so there is nothing left to ask about or to keep the page for.
+    f.set({ key: false })
+  }
+  useEffect(() => {
+    if (over && removed) noteSecretRemoved('setup-key')
+  }, [over, removed])
   const { fields, form } = splitErrors(confirm.error, ['code', ...FACTOR_FIELDS])
   const wrongCode = confirm.error instanceof ApiError && confirm.error.code === 'invalid_second_factor' && !confirm.error.field?.startsWith('current_')
   const codeError = local ?? fields.code ?? (wrongCode ? confirm.error?.message : undefined)

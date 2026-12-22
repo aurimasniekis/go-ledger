@@ -93,7 +93,7 @@ export function SheetContent({
           </div>
           <DialogPrimitive.Close
             aria-label="Close"
-            className="-mr-1 grid size-[44px] shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-9"
+            className="-mr-1 grid size-[44px] shrink-0 place-items-center rounded-xl text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 lg:size-9"
           >
             <X aria-hidden className="size-4" />
           </DialogPrimitive.Close>

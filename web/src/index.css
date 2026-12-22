@@ -308,6 +308,27 @@ fieldset {
   min-width: 0;
 }
 
+/* A page kept after its session ended (lib/freeze): what was typed or chosen is there to be read and copied, so every
+   locked field and select has the same quiet look with its text at full strength. */
+[data-frozen]:is(textarea, select, input:not([type='checkbox'], [type='radio'], [type='file'])) {
+  background-color: var(--muted);
+  background-image: none;
+  border-color: var(--border);
+  color: var(--foreground);
+  opacity: 1;
+}
+
+/* From lg the notice sticks to the top of the page (--held-top is its height): a field reached with the keyboard and a
+   commitment's sticky Preview stay clear of it. */
+@media (min-width: 64rem) {
+  html[data-session-held] {
+    scroll-padding-top: var(--held-top, 0px);
+  }
+  html[data-session-held] aside[aria-labelledby$='-preview'] {
+    top: var(--held-top, 1rem);
+  }
+}
+
 /* A page title the shell focused after a navigation (S2b): it is not a control, so no focus ring is drawn on it. */
 h1[data-route-focus]:focus {
   outline: none;
