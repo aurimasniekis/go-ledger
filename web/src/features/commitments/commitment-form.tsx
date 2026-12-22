@@ -11,7 +11,7 @@ import { MONTH_NAMES } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } from './form-model'
-import { carryOver, fieldsOf, loadedFor, MEMBERS, same, toDraft, type Draft } from './conflict'
+import { carryOver, chosen, holds, loadedFor, MEMBERS, toDraft, type Draft } from './conflict'
 import { KINDS, PRIORITIES, type Commitment } from './types'
 
 const MONTHS = MONTH_NAMES
@@ -118,7 +118,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
   const dirty = useStore(form.store, (s) => !s.isDefaultValue)
   const submitting = useStore(form.store, (s) => s.isSubmitting)
   const current = toDraft(values)
-  const using = (c: Change<Draft>) => c.mine !== undefined && same(c.member, current[c.member], c.mine.value)
+  const using = (c: Change<Draft>) => holds(c, current)
   // A value of theirs that is still beside the form is not saved either.
   const offered = changes.some((c) => c.mine && !using(c))
 
@@ -127,7 +127,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
     if (refusal) {
       // After a refusal the latest is taken over once, with the entries on top and what changed listed.
       if (loadedFor(refusal, held, latest)) {
-        const next = carryOver(held, latest, current)
+        const next = carryOver(held, latest, current, changes)
         show(latest, next.values, next.changes)
         setRefusal(undefined)
       }
@@ -281,8 +281,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
               using={using}
               pending={submitting}
               onChoose={(c, mine) => {
-                const value = mine ? c.mine!.value : toDraft(base)[c.member]
-                for (const [k, v] of Object.entries(fieldsOf(c.member, value))) {
+                for (const [k, v] of Object.entries(chosen(c, mine, base, current))) {
                   clear(k as keyof FormValues)
                   form.setFieldValue(k as keyof FormValues, v as never)
                 }

@@ -336,11 +336,12 @@ function DeleteDialog({ onOpenChange, commitment, onDelete }: { onOpenChange: (o
       title={`Delete ${h.held.name}?`}
       description="This removes the commitment, its unpaid occurrences and its category, label and bucket assignments from the monthly view and the outlook. If cancelled history remains the server archives the commitment instead, so it is hidden but its history is kept. If any occurrence has payment evidence the server refuses and nothing changes: end the commitment instead. A deletion cannot be undone here."
       confirmLabel="Delete commitment"
+      destructive
       onConfirm={async () => {
         try {
           await onDelete(h.held)
         } catch (e) {
-          if (h.refused(e)) throw new Error('Not deleted: this commitment was changed elsewhere. Review what changed before deleting it.', { cause: e })
+          if (h.refused(e)) throw new Error('Not deleted: this commitment was changed elsewhere. Look it over before deleting it.', { cause: e })
           throw e
         }
       }}
@@ -399,6 +400,8 @@ function EndForm({ commitment: latest, onCancel, onEnd }: { commitment: Commitme
         if (!isIsoDate(on.trim())) return setFieldError('Enter the date as YYYY-MM-DD.')
         if (on.trim() < commitment.start_date) return setFieldError('The end date cannot be before the start date.')
         if (retro && !confirmed) return setConfirmMissing(true)
+        // The date sent is the person's, also when they left today's in the field: a refusal offers it back.
+        setTyped(on)
         busy.current = true
         setPending(true)
         try {
@@ -456,13 +459,26 @@ function EndedNotice({ ended, commitment, blocked, onRefused, onUndone, onDismis
   const [mine, setMine] = useState(false)
   // The Undo is of the End as the server confirmed it: a later change to the commitment is shown before anything is put back.
   const previous = ended.previous ?? ''
-  const h = useHeldCommitment(ended.after, commitment, { endDate: previous }, () => setMine(false))
+  const h = useHeldCommitment(
+    ended.after,
+    commitment,
+    // Once the earlier date is listed beside another one, it stays listed until that date is the commitment's again.
+    (listed) => (listed.some((c) => c.member === 'endDate' && c.mine) ? {} : { endDate: previous }),
+    // A choice made over one end date does not carry over to another.
+    (_, was, now) => was.end_date !== now.end_date && setMine(false),
+  )
   // Another end date than the one this End set is somebody else's: Undo waits for the person to choose over it.
   const theirs = h.held.end_date !== ended.after.end_date && h.held.end_date !== ended.previous && !mine
+  // The choice is brought into view: it can lie under a phone's bottom bar.
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    list.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [h.changes])
   return (
+    <>
     <div id={ENDED_NOTICE_ID} tabIndex={-1} role="status" className={cn('space-y-2 focus:outline-none focus-visible:outline-2 focus-visible:outline-ring', NOTICE)}>
       <p>
-        <StatusBadge timing={null} status="paid" label="Saved" /> {commitment.name} now ends on <DateText value={ended.on} />. Unpaid occurrences due after it were removed, overdue ones included; occurrences with a payment or a status override you set stay. Undo restores the end date and regenerates occurrences only from today on, so an overdue one that was removed does not come back.
+        <StatusBadge timing={null} status="paid" label="Saved" /> {commitment.name} {h.held.end_date === ended.after.end_date ? 'now ends on' : 'was ended on'} <DateText value={ended.on} />. Unpaid occurrences due after it were removed, overdue ones included; occurrences with a payment or a status override you set stay. Undo restores the end date and regenerates occurrences only from today on, so an overdue one that was removed does not come back.
       </p>
       {blocked && <p>{UNSAVED}</p>}
       <div className="flex flex-wrap items-center gap-2">
@@ -490,17 +506,28 @@ function EndedNotice({ ended, commitment, blocked, onRefused, onUndone, onDismis
         </Button>
         {pending && <StatusBadge status="pending" label="Undo not confirmed yet" />}
       </div>
-      {(h.waiting || h.changes.length > 0) && (
+      {(h.waiting || h.changes.length > 0 || h.takenOver) && (
         <p role="alert">
-          <StatusBadge status="error" label="Undo failed" /> {h.waiting ? WAITING : 'This commitment was changed elsewhere. Review what changed before undoing.'}
+          <StatusBadge status="error" label="Undo failed" />{' '}
+          {h.waiting
+            ? WAITING
+            : theirs
+              ? 'The end date was changed elsewhere. Choose below which one you mean before undoing.'
+              : h.changes.length > 0
+                ? 'This commitment was changed elsewhere. Review what changed before undoing.'
+                : 'This commitment was changed elsewhere and now reads as you last saw it. You can undo again.'}
         </p>
       )}
-      <Changes changes={h.changes} using={() => mine} pending={pending} onChoose={(_, m) => setMine(m)} />
       {error && (
         <p role="alert">
           <StatusBadge status="error" label="Undo failed" /> The end date is still set. {error}
         </p>
       )}
     </div>
+    {/* Under the notice, not in it: one box fewer around the list leaves room for its words at 320 px with 200 % text. */}
+    <div ref={list} className="scroll-mt-4 scroll-mb-24 empty:hidden lg:scroll-mb-4">
+      <Changes changes={h.changes} using={() => mine} pending={pending} onChoose={(_, m) => setMine(m)} />
+    </div>
+    </>
   )
 }

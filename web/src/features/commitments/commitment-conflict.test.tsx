@@ -16,11 +16,16 @@ afterEach(() => {
 async function open(start: Partial<Commitment> = {}) {
   let held: Commitment = commitment(start)
   const stale = () => fail(409, 'version_conflict', 'changed', { reconciliation: { current_version: held.version } })
+  /** An older version that reads answer with for a while. */
+  let lag: number | undefined
+  /** Holds the answer to the next PATCH back until released. */
+  let gate: Promise<void> | undefined
   const calls = installApi({
     ...signedIn(),
-    'GET /api/v1/commitments/c-rent': () => ok(held),
+    'GET /api/v1/commitments/c-rent': () => ok(lag === undefined ? held : { ...held, version: lag, notes: null }),
     'GET /api/v1/commitments': ok({ items: [], next_cursor: null }),
-    'PATCH /api/v1/commitments/c-rent': (req: Req) => {
+    'PATCH /api/v1/commitments/c-rent': async (req: Req) => {
+      await gate
       const { version, ...body } = req.body as Record<string, unknown>
       if (version !== held.version) return stale()
       held = { ...held, ...(body as Partial<Commitment>), version: held.version + 1 }
@@ -35,6 +40,12 @@ async function open(start: Partial<Commitment> = {}) {
   const user = userEvent.setup()
   return {
     user,
+    answerWith: (version: number | undefined) => (lag = version),
+    hold: () => {
+      let release!: () => void
+      gate = new Promise((r) => (release = r))
+      return () => act(async () => release())
+    },
     /** Somebody else's change, which the open page has not loaded. */
     change: (over: Partial<Commitment>) => (held = { ...held, ...over, version: held.version + 1 }),
     /** The background reload. */
@@ -99,11 +110,162 @@ describe('the edit form, changed elsewhere', () => {
     await type(s.user, field('Match tolerance (optional)'), '0.50')
     s.change({ amount: { amount: '900.00', currency: 'USD' } })
     await press(s.user, 'Save changes')
-    expect(await list()).toHaveTextContent('Amount. Now 900.00 USD (was 800.00 EUR). You had: 800.00 EUR, match tolerance 0.50 EUR.')
+    expect(await list()).toHaveTextContent('Amount. Now 900.00 USD, no match tolerance (was 800.00 EUR, no match tolerance). You had: 800.00 EUR, match tolerance 0.50 EUR.')
     expect(field('Match tolerance (optional)')).toHaveValue('')
     await press(s.user, 'Use mine for Amount', await list())
     expect(field('Currency')).toHaveValue('EUR')
     expect(field('Match tolerance (optional)')).toHaveValue('0.50')
+  })
+
+  // The match tolerance is in the commitment's currency: it is never saved under another one as a bare number.
+  it('saves the tolerance of the person’s own currency with their amount, not the other one’s number', async () => {
+    const s = await open({ match_tolerance: { amount: '1.00', currency: 'EUR' } })
+    await type(s.user, field('Amount per due date'), '810.00')
+    s.change({ amount: { amount: '9000.00', currency: 'SEK' }, match_tolerance: { amount: '10.00', currency: 'SEK' } })
+    await press(s.user, 'Save changes')
+    expect(await list()).toHaveTextContent('Amount. Now 9000.00 SEK, match tolerance 10.00 SEK (was 800.00 EUR, match tolerance 1.00 EUR). You had: 810.00 EUR, match tolerance 1.00 EUR.')
+    await press(s.user, 'Use mine for Amount', await list())
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()[1]).toEqual({ amount: { amount: '810.00', currency: 'EUR' }, match_tolerance: { amount: '1.00', currency: 'EUR' }, version: 4 }))
+  })
+
+  it('takes a typed tolerance away again with the newer amount in another currency', async () => {
+    const s = await open()
+    await type(s.user, field('Match tolerance (optional)'), '0.50')
+    s.change({ amount: { amount: '9000.00', currency: 'SEK' } })
+    await press(s.user, 'Save changes')
+    await press(s.user, 'Use mine for Amount', await list())
+    await press(s.user, 'Use the newer value for Amount', await list())
+    expect(field('Currency')).toHaveValue('SEK')
+    expect(field('Match tolerance (optional)')).toHaveValue('')
+    await type(s.user, field('Name'), 'Flat')
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()[1]).toEqual({ name: 'Flat', version: 4 }))
+  })
+
+  it('does not put a tolerance set elsewhere under the person’s currency', async () => {
+    const s = await open({ match_tolerance: { amount: '0.50', currency: 'EUR' } })
+    await type(s.user, field('Amount per due date'), '900.00')
+    await type(s.user, field('Currency'), 'SEK')
+    s.change({ match_tolerance: { amount: '5.00', currency: 'EUR' } })
+    await press(s.user, 'Save changes')
+    expect(await list()).toHaveTextContent('Amount. Now 800.00 EUR, match tolerance 5.00 EUR (was 800.00 EUR, match tolerance 0.50 EUR). You had: 900.00 SEK, no match tolerance.')
+    await press(s.user, 'Save changes')
+    expect(s.writes()).toHaveLength(1)
+    await press(s.user, 'Use mine for Amount', await list())
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()[1]).toEqual({ amount: { amount: '900.00', currency: 'SEK' }, match_tolerance: null, version: 4 }))
+  })
+
+  // An earlier conflict's values stay beside the form through the next one.
+  it('keeps a value that still waits through a second conflict', async () => {
+    const s = await open()
+    await type(s.user, field('Amount per due date'), '810.500')
+    s.change({ amount: { amount: '900.00', currency: 'EUR' } })
+    await press(s.user, 'Save changes')
+    await list()
+    await type(s.user, field('Name'), 'Flat')
+    s.change({ notes: 'theirs' })
+    await press(s.user, 'Save changes')
+    await waitFor(async () => expect(await list()).toHaveTextContent('Notes. Now theirs'))
+    expect(await list()).toHaveTextContent('You had: 810.500 EUR')
+    await press(s.user, 'Use mine for Amount', await list())
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()[2]).toEqual({ name: 'Flat', amount: { amount: '810.500', currency: 'EUR' }, version: 5 }))
+  })
+
+  it('keeps the currency of a waiting tolerance through a currency change', async () => {
+    const s = await open()
+    await type(s.user, field('Match tolerance (optional)'), '0.50')
+    s.change({ match_tolerance: { amount: '5.00', currency: 'EUR' } })
+    await press(s.user, 'Save changes')
+    expect(await list()).toHaveTextContent('Match tolerance. Now 5.00 EUR (was none). You had: 0.50 EUR.')
+    s.change({ amount: { amount: '9000.00', currency: 'SEK' }, match_tolerance: { amount: '50.00', currency: 'SEK' } })
+    await type(s.user, field('Name'), 'Flat')
+    await press(s.user, 'Save changes')
+    await waitFor(async () => expect(await list()).toHaveTextContent('You had: 800.00 EUR, match tolerance 0.50 EUR.'))
+    await press(s.user, 'Use mine for Amount', await list())
+    expect(field('Currency')).toHaveValue('EUR')
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()[2]).toEqual({ name: 'Flat', amount: { amount: '800.00', currency: 'EUR' }, match_tolerance: { amount: '0.50', currency: 'EUR' }, version: 5 }))
+  })
+
+  it('gives a waiting amount its tolerance back when the currency changes later', async () => {
+    const s = await open({ match_tolerance: { amount: '1.00', currency: 'EUR' } })
+    await type(s.user, field('Amount per due date'), '810.00')
+    s.change({ amount: { amount: '900.00', currency: 'EUR' } })
+    await press(s.user, 'Save changes')
+    await list()
+    s.change({ amount: { amount: '9000.00', currency: 'SEK' }, match_tolerance: { amount: '10.00', currency: 'SEK' } })
+    await type(s.user, field('Name'), 'Flat')
+    await press(s.user, 'Save changes')
+    await waitFor(async () => expect(await list()).toHaveTextContent('You had: 810.00 EUR, match tolerance 1.00 EUR.'))
+    await press(s.user, 'Use mine for Amount', await list())
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()[2]).toEqual({ name: 'Flat', amount: { amount: '810.00', currency: 'EUR' }, match_tolerance: { amount: '1.00', currency: 'EUR' }, version: 5 }))
+  })
+
+  it('says a tolerance with its currency, and takes it back with that currency', async () => {
+    const s = await open()
+    await type(s.user, field('Match tolerance (optional)'), '0.50')
+    s.change({ match_tolerance: { amount: '5.00', currency: 'EUR' } })
+    await press(s.user, 'Save changes')
+    await list()
+    await type(s.user, field('Currency'), 'SEK')
+    await press(s.user, 'Use mine for Match tolerance', await list())
+    expect(field('Currency')).toHaveValue('EUR')
+    expect(field('Match tolerance (optional)')).toHaveValue('0.50')
+  })
+
+  it('does not follow the server while a value is still offered', async () => {
+    const s = await open()
+    await type(s.user, field('Name'), 'Flat')
+    s.change({ name: 'Theirs' })
+    await press(s.user, 'Save changes')
+    expect(await list()).toHaveTextContent('You had: Flat.')
+    s.change({ notes: 'later' })
+    await s.reload()
+    expect(field('Notes (optional)')).toHaveValue('')
+    expect(await list()).toHaveTextContent('You had: Flat.')
+  })
+
+  it('takes over only a reload that is as new as the version the refusal names', async () => {
+    const s = await open()
+    await type(s.user, field('Name'), 'Flat')
+    s.change({ notes: 'first' })
+    s.change({ notes: 'second' })
+    s.answerWith(4)
+    await press(s.user, 'Save changes')
+    expect(await screen.findByText(/have not loaded yet/)).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Changed elsewhere' })).toBeNull()
+    s.answerWith(undefined)
+    await s.reload()
+    expect(await list()).toHaveTextContent('Notes. Now second')
+  })
+
+  it('keeps what was typed while a save ran, also when a reload arrives during it', async () => {
+    const s = await open()
+    await type(s.user, field('Name'), 'Flat')
+    const answer = s.hold()
+    await press(s.user, 'Save changes')
+    await type(s.user, field('Name'), 'Flat two')
+    await answer()
+    expect((await screen.findAllByText('Changes saved.')).length).toBeGreaterThan(0)
+    expect(field('Name')).toHaveValue('Flat two')
+  })
+
+  it('does not follow the server while a save runs', async () => {
+    const s = await open()
+    await type(s.user, field('Name'), 'Flat')
+    s.hold() // never answered: the save is still out when the test ends
+    await press(s.user, 'Save changes')
+    // Back to what was loaded: nothing is dirty, but the save is still out.
+    await type(s.user, field('Name'), 'Rent')
+    s.change({ notes: 'theirs', kind: 'server' })
+    await s.reload()
+    // The reload has arrived once the page's summary shows it.
+    await waitFor(() => expect(screen.getByTestId('commitment-summary')).toHaveTextContent('Server'))
+    expect(field('Notes (optional)')).toHaveValue('')
   })
 
   it('keeps a change of the schedule whole', async () => {
@@ -152,6 +314,48 @@ describe('End, changed elsewhere', () => {
   })
 })
 
+describe('End, changed elsewhere twice', () => {
+  it('keeps the typed date beside the form', async () => {
+    const s = await open()
+    const dialog = await openEnd(s.user)
+    await type(s.user, within(dialog).getByLabelText('End date'), '2099-01-31')
+    s.change({ end_date: '2099-06-30' })
+    await press(s.user, 'End commitment', dialog)
+    await list()
+    s.change({ notes: 'theirs' })
+    await press(s.user, 'End commitment', dialog)
+    await waitFor(async () => expect(await list()).toHaveTextContent('Notes. Now theirs'))
+    expect(await list()).toHaveTextContent('You had: 2099-01-31.')
+    await press(s.user, 'Use mine for End date', dialog)
+    await press(s.user, 'End commitment', dialog)
+    await waitFor(() => expect(s.writes()[2]).toEqual({ end_date: '2099-01-31', version: 5 }))
+  })
+
+  it('offers today’s date back when it was submitted as prefilled', async () => {
+    const s = await open()
+    const dialog = await openEnd(s.user)
+    const today = (within(dialog).getByLabelText('End date') as HTMLInputElement).value
+    s.change({ end_date: '2099-06-30' })
+    await press(s.user, 'End commitment', dialog)
+    expect(await list()).toHaveTextContent('You had: ' + today + '.')
+  })
+
+  it('asks for the confirmation again after a conflict', async () => {
+    const s = await open()
+    const dialog = await openEnd(s.user)
+    await type(s.user, within(dialog).getByLabelText('End date'), '2026-01-31')
+    const tick = () => within(dialog).getByRole('checkbox', { name: /I understand/ })
+    await s.user.click(tick())
+    s.change({ notes: 'theirs' })
+    await press(s.user, 'End commitment', dialog)
+    await list()
+    await press(s.user, 'End commitment', dialog)
+    expect(within(dialog).getByText('Confirm this before ending the commitment.')).toBeInTheDocument()
+    expect(tick()).not.toBeChecked()
+    expect(s.writes()).toHaveLength(1)
+  })
+})
+
 describe('Undo of End, changed elsewhere', () => {
   async function ended() {
     const s = await open()
@@ -174,6 +378,45 @@ describe('Undo of End, changed elsewhere', () => {
     await press(s.user, /Undo/, stopCard())
     expect(await screen.findByText(/End date restored/)).toBeInTheDocument()
     expect(s.writes()[2]).toEqual({ end_date: null, version: 5 })
+  })
+
+  it('still offers the choice after a second change', async () => {
+    const s = await ended()
+    s.change({ end_date: '2099-06-30' })
+    await press(s.user, /Undo/, stopCard())
+    await list()
+    s.change({ notes: 'theirs' })
+    await press(s.user, 'Use mine for End date', stopCard())
+    await press(s.user, 'Use the newer value for End date', stopCard())
+    await s.reload()
+    await press(s.user, 'Use mine for End date', stopCard())
+    await press(s.user, /Undo/, stopCard())
+    await waitFor(async () => expect(await list()).toHaveTextContent('Notes. Now theirs'))
+    expect(await list()).toHaveTextContent('Saving replaces that with yours: empty.')
+    // The end date did not move again, so the choice stands.
+    expect(within(stopCard()).getByRole('button', { name: /Undo/ })).toBeEnabled()
+    await press(s.user, /Undo/, stopCard())
+    expect(await screen.findByText(/End date restored/)).toBeInTheDocument()
+  })
+
+  it('asks again when the end date moved again after the choice', async () => {
+    const s = await ended()
+    s.change({ end_date: '2099-06-30' })
+    await press(s.user, /Undo/, stopCard())
+    await press(s.user, 'Use mine for End date', await screen.findByRole('region', { name: 'Stop this commitment' }))
+    s.change({ end_date: '2099-09-30' })
+    await press(s.user, /Undo/, stopCard())
+    await waitFor(async () => expect(await list()).toHaveTextContent('Now 2099-09-30'))
+    expect(within(stopCard()).getByRole('button', { name: /Undo/ })).toBeDisabled()
+    expect(await list()).toHaveTextContent('You had: empty.')
+  })
+
+  it('says why after a change that was changed back', async () => {
+    const s = await ended()
+    s.change({ notes: 'theirs' })
+    s.change({ notes: null })
+    await press(s.user, /Undo/, stopCard())
+    expect(await within(stopCard()).findByText(/reads as you last saw it/)).toBeInTheDocument()
   })
 
   it('lists another change and undoes when asked again', async () => {

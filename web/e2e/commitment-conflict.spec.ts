@@ -69,6 +69,20 @@ async function endConflict(page: Page) {
   return s
 }
 
+/** The person ends the commitment, somebody else sets another end date, and the person presses Undo. */
+async function undoConflict(page: Page) {
+  const s = await stub(page)
+  await page.getByRole('button', { name: 'End commitment' }).click()
+  const dialog = page.getByRole('dialog', { name: 'End Rent' })
+  await dialog.getByLabel('End date', { exact: true }).fill('2099-01-31')
+  await dialog.getByRole('button', { name: 'End commitment' }).click()
+  await expect(dialog).toBeHidden()
+  s.change({ end_date: '2099-06-30' })
+  await page.getByRole('button', { name: /^Undo/ }).click()
+  await shown(page)
+  return s
+}
+
 /** Somebody else changes the amount under the open delete question. */
 async function deleteConflict(page: Page) {
   const s = await stub(page)
@@ -107,10 +121,22 @@ test('End does not overwrite an end date set elsewhere, and Delete asks again', 
   await expect.poll(() => d.writes).toEqual(['"1"', '"2"'])
 })
 
+test('Undo does not put the earlier end date back over one set elsewhere until the person says so', async ({ page }) => {
+  const s = await undoConflict(page)
+  await expect(note(page)).toContainText('End date. Now 2099-06-30 (was 2099-01-31). You had: empty.')
+  await expect(page.getByRole('button', { name: /^Undo/ })).toBeDisabled()
+  expect(s.held.end_date).toBe('2099-06-30')
+  await note(page).getByRole('button', { name: 'Use mine for End date' }).click()
+  await page.getByRole('button', { name: /^Undo/ }).click()
+  await expect(page.getByText('End date restored.')).toBeVisible()
+  expect(s.held.end_date).toBeNull()
+})
+
 checkScreens(
   [
     { name: 'commitment-conflict', open: editConflict },
     { name: 'commitment-end-conflict', open: endConflict, over: 'dialog' },
+    { name: 'commitment-undo-conflict', open: undoConflict },
     { name: 'commitment-delete-conflict', open: deleteConflict, over: 'alertdialog' },
   ],
   'COMMITMENT_CONFLICT_SHOTS_DIR',
