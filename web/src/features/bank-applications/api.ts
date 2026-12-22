@@ -13,11 +13,11 @@ export function useManagedApplications() {
   })
 }
 
-/** body may hold the write-only private key: it is only ever passed to the request. */
-export const createApplication = (body: Record<string, unknown>) => apiFetch<ManagedApplication>(base, { method: 'POST', json: body })
+/** body may hold the write-only private key: it is only ever passed to the request. leaveTold: the save of the open form (lib/sheet-form). */
+export const createApplication = (body: Record<string, unknown>) => apiFetch<ManagedApplication>(base, { method: 'POST', json: body, leaveTold: true })
 
-export const updateApplication = (name: string, version: number, patch: Record<string, unknown>) =>
-  apiFetch<ManagedApplication>(`${base}/${encodeURIComponent(name)}`, { method: 'PATCH', headers: { 'If-Match': `"${version}"` }, json: patch })
+export const updateApplication = (name: string, version: number, patch: Record<string, unknown>, o?: { leaveTold: boolean }) =>
+  apiFetch<ManagedApplication>(`${base}/${encodeURIComponent(name)}`, { method: 'PATCH', headers: { 'If-Match': `"${version}"` }, json: patch, ...o })
 
 export const deleteApplication = (name: string, version: number) =>
   apiFetch<void>(`${base}/${encodeURIComponent(name)}`, { method: 'DELETE', headers: { 'If-Match': `"${version}"` } })

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect } from './fixtures'
 
 // WCAG 1.4.10 reflow with 1.4.4 resize text: 320 CSS px wide, text at 200%, both themes. Call before the first goto.
@@ -537,4 +537,44 @@ export async function expectControlsApart(page: Page, label: string) {
     return out
   })
   expect(overlaps, label + ': controls drawn over each other').toEqual([])
+}
+
+// Every piece of text drawn in the root (main, or a sheet) stays inside its card (or the root, outside a card) and no two pieces of text are drawn
+// over each other: text that runs out of a squeezed column does not scroll the page, so expectNoSideways cannot see it.
+// Measures glyph boxes, cut to what clipping ancestors show. Charts (svg) and screen-reader-only text are left out.
+export async function expectTextInCards(root: Locator, label: string) {
+  const wrong = await root.evaluate((main) => {
+    const drawn: { text: string; card: Element; rects: DOMRect[] }[] = []
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const text = (n.textContent ?? '').trim()
+      const parent = n.parentElement!
+      if (text === '' || parent.closest('svg')) continue
+      let hidden = false
+      for (let p: Element | null = parent; p && p !== main; p = p.parentElement) {
+        const b = p.getBoundingClientRect()
+        const cs = getComputedStyle(p)
+        if (cs.visibility === 'hidden' || (cs.display !== 'inline' && cs.display !== 'contents' && (b.width <= 1 || b.height <= 1))) hidden = true
+      }
+      if (hidden) continue
+      const range = document.createRange()
+      range.selectNodeContents(n)
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0)
+      if (rects.length) drawn.push({ text: text.slice(0, 30), card: parent.closest('.rounded-card') ?? main, rects })
+    }
+    const out: string[] = []
+    for (const [i, a] of drawn.entries()) {
+      const box = a.card.getBoundingClientRect()
+      const left = Math.min(...a.rects.map((r) => r.left))
+      const right = Math.max(...a.rects.map((r) => r.right))
+      if (left < box.left - 0.5 || right > box.right + 0.5) out.push('"' + a.text + '" ' + Math.round(left) + '-' + Math.round(right) + ' px runs out of its card ' + Math.round(box.left) + '-' + Math.round(box.right) + ' px')
+      for (const b of drawn.slice(i + 1)) {
+        // Line boxes of neighbouring lines may touch by a pixel or two.
+        const over = a.rects.some((x) => b.rects.some((y) => Math.min(x.right, y.right) - Math.max(x.left, y.left) > 2 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 4))
+        if (over) out.push('"' + a.text + '" is drawn over "' + b.text + '"')
+      }
+    }
+    return out
+  })
+  expect(wrong, label + ': text outside its card or over other text').toEqual([])
 }

@@ -47,33 +47,62 @@ const withApps = (items: ManagedApplication[], extra: Record<string, Handler> = 
   ...extra,
 })
 type Sent = { method: string; path: string; body: Record<string, unknown>; headers: Record<string, string> }
+/** The row of an application by its name; a shadowed one shares its name with the configured one, so it has its own finder. */
+const row = async (name: string) => (await screen.findByRole('button', { name })).closest('tr')!
+const shadowRow = async () => (await screen.findByText(/Name taken by the configured one/)).closest('tr')!
+const openMenu = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(await screen.findByRole('button', { name: new RegExp(`${name}, stored here`) }))
+  return screen.findByRole('menu')
+}
+const choose = async (user: ReturnType<typeof userEvent.setup>, name: string, item: string) => user.click(within(await openMenu(user, name)).getByRole('menuitem', { name: item }))
 const sent = (calls: { method: string }[], m: string) => calls.filter((c) => c.method === m) as unknown as Sent[]
 
 describe('bank applications', () => {
-  it('lists configured applications read-only with their layer, and stored ones with the fingerprint and connection count', async () => {
+  it('lists every application with its layer, and shows the rest of one in a sheet', async () => {
+    const user = userEvent.setup()
     installApi(withApps([configured(), stored(), stored({ id: '01JD3Y4C8V9M2Q7W5R6T0XZAP2', name: 'old', enabled: false })], {}, conns('personal', 'personal', 'developer')))
     renderApp('/admin/bank-applications')
-    const cfg = await screen.findByRole('listitem', { name: 'developer' })
-    expect(cfg).toHaveTextContent('Set by configuration')
-    expect(cfg).toHaveTextContent('YAML file')
-    expect(cfg).toHaveTextContent('Developer mode')
-    expect(cfg).toHaveTextContent('Sandbox')
-    expect(await within(cfg).findByText(/1 connection uses it/)).toBeInTheDocument()
-    expect(within(cfg).queryByRole('button')).not.toBeInTheDocument()
-    const mine = screen.getByRole('listitem', { name: 'personal' })
-    expect(mine).toHaveTextContent('ab12'.repeat(16))
-    expect(mine).toHaveTextContent('The value is never shown')
-    expect(mine).toHaveTextContent('11111111-2222-3333-4444-555555555555')
-    expect(await within(mine).findByText(/2 connections use it/)).toBeInTheDocument()
-    expect(within(mine).getByRole('button', { name: 'Delete personal' })).toBeDisabled()
-    expect(within(mine).getByText(/disable it instead of deleting/)).toBeInTheDocument()
-    const old = screen.getByRole('listitem', { name: 'old' })
+    const cfg = await row('developer')
+    expect(cfg).toHaveTextContent('Developer modeSandbox')
+    await waitFor(() => expect(cfg).toHaveTextContent('Pinned · YAML file'))
+    await waitFor(() => expect(cfg).toHaveTextContent('1 connection'))
+    expect(within(cfg).getAllByRole('button')).toHaveLength(1)
+    const mine = await row('personal')
+    expect(mine).toHaveTextContent('2 connections')
+    expect(mine).toHaveTextContent('Written 2026-11-20')
+    expect(mine).toHaveTextContent('Stored here')
+    const old = await row('old')
     expect(old).toHaveTextContent('Disabled')
-    expect(within(old).getByRole('button', { name: 'Enable old' })).toBeEnabled()
-    expect(within(old).getByRole('button', { name: 'Delete old' })).toBeEnabled()
+    expect(old).toHaveTextContent('None')
+
+    await user.click(screen.getByRole('button', { name: 'personal' }))
+    const sheet = await screen.findByRole('dialog', { name: 'personal' })
+    expect(sheet).toHaveTextContent('ab12'.repeat(16))
+    expect(sheet).toHaveTextContent('The value is never shown')
+    expect(sheet).toHaveTextContent('11111111-2222-3333-4444-555555555555')
+    expect(sheet).toHaveTextContent('every account you approve at the bank. It does not mean sandbox.')
+    expect(sheet).toHaveTextContent('Disable it instead')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'personal' })).toHaveFocus())
+
+    await user.click(screen.getByRole('button', { name: 'developer' }))
+    const fixed = await screen.findByRole('dialog', { name: 'developer' })
+    expect(fixed).toHaveTextContent('Defined by the YAML file (banking.enable_banking.developer)')
+    expect(fixed).toHaveTextContent('only accounts linked to it')
+    expect(within(fixed).queryByRole('button', { name: /Change|Disable/ })).not.toBeInTheDocument()
   })
 
-  it('counts connections across every page before showing a count or allowing a delete', async () => {
+  it('offers no delete while connections use an application, and says why', async () => {
+    const user = userEvent.setup()
+    installApi(withApps([stored()], {}, conns('personal')))
+    renderApp('/admin/bank-applications')
+    await screen.findByText('1 connection')
+    const del = within(await openMenu(user, 'personal')).getByRole('menuitem', { name: /Delete/ })
+    expect(del).toHaveAttribute('aria-disabled', 'true')
+    expect(del).toHaveTextContent('Connections use it. Disable it instead.')
+  })
+
+  it('counts connections across every page before showing a count', async () => {
     installApi({
       ...withApps([stored()], {
         'GET /api/v1/bank-connections': (req: { query: URLSearchParams }) =>
@@ -83,29 +112,40 @@ describe('bank applications', () => {
       }),
     })
     renderApp('/admin/bank-applications')
-    const card = await screen.findByRole('listitem', { name: 'personal' })
-    expect(await within(card).findByText(/1 connection uses it/)).toBeInTheDocument()
-    expect(within(card).queryByText(/or more/)).not.toBeInTheDocument()
-    expect(within(card).getByRole('button', { name: 'Delete personal' })).toBeDisabled()
-    expect(within(card).getByText(/disable it instead of deleting/)).toBeInTheDocument()
+    expect(await screen.findByText('1 connection')).toBeInTheDocument()
   })
 
-  it('gives a reader the list and nothing to change', async () => {
+  it('neither counts nor deletes while the connection list cannot be read', async () => {
+    const user = userEvent.setup()
+    installApi(withApps([stored()], { 'GET /api/v1/bank-connections': fail(500, 'internal', 'no') }))
+    renderApp('/admin/bank-applications')
+    expect(await screen.findByText('Could not be counted', undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(within(await openMenu(user, 'personal')).getByRole('menuitem', { name: /Delete/ })).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('gives a reader the list and the details, and nothing to change', async () => {
+    const user = userEvent.setup()
     installApi({ ...withApps([configured(), stored()]), ...signedIn(undefined, ['connections:read', 'settings:read']) })
     renderApp('/admin/bank-applications')
-    await screen.findByRole('listitem', { name: 'personal' })
-    expect(screen.queryByRole('button', { name: 'Add an application' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Change|Delete|Disable/ })).not.toBeInTheDocument()
-    expect(screen.getByText(/read the applications but not change them/)).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'personal' }))
+    const sheet = await screen.findByRole('dialog', { name: 'personal' })
+    expect(within(sheet).queryByRole('button', { name: /Change|Disable/ })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('button', { name: 'Add application' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /stored here/ })).not.toBeInTheDocument()
+    expect(screen.getByText(/but not change them/)).toBeInTheDocument()
   })
 
-  it('shows an empty list, an unreadable key and a failed adapter as problems, not as working', async () => {
+  it('shows an unreadable key and a failed application as problems, not as working', async () => {
     installApi(withApps([stored({ private_key_state: 'unreadable', apply_state: { state: 'failed', code: 'secret_unreadable', at: '2026-11-20T10:00:00Z' } })]))
     renderApp('/admin/bank-applications')
-    const li = await screen.findByRole('listitem', { name: 'personal' })
-    expect(within(li).getAllByText('Unreadable').length).toBeGreaterThan(0)
-    expect(within(li).getAllByRole('alert').map((a) => a.textContent).join(' ')).toContain('secret_unreadable')
-    expect(li).toHaveTextContent('ledger settings reseal')
+    const r = await row('personal')
+    expect(r).toHaveTextContent('Cannot be used')
+    expect(r).toHaveTextContent('Unreadable')
+    expect(r).not.toHaveTextContent('Enabled')
+    const band = screen.getByRole('alert')
+    expect(band).toHaveTextContent('secret_unreadable')
+    expect(band).toHaveTextContent('ledger settings reseal')
   })
 
   it('says when there is none', async () => {
@@ -127,7 +167,7 @@ describe('bank applications', () => {
       }),
     )
     renderApp('/admin/bank-applications')
-    await user.click(await screen.findByRole('button', { name: 'Add an application' }))
+    await user.click(await screen.findByRole('button', { name: 'Add application' }))
     const dlg = await screen.findByRole('dialog', { name: 'Add a bank application' })
     await user.click(within(dlg).getByRole('button', { name: 'Add application' }))
     expect(within(dlg).getByText(/Use 1 to 64 characters/)).toBeInTheDocument()
@@ -142,9 +182,9 @@ describe('bank applications', () => {
     await user.click(within(dlg).getByRole('button', { name: 'Add application' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(sent(calls, 'POST')[0]!.body).toEqual({ name: 'personal', mode: 'app', environment: 'production', app_id: '11111111-2222-3333-4444-555555555555', enabled: true, private_key: SENTINEL })
-    expect(await screen.findByRole('listitem', { name: 'personal' })).toBeInTheDocument()
+    expect(await row('personal')).toBeInTheDocument()
     expect(document.body.textContent).not.toContain(SENTINEL)
-    expect(screen.getByRole('button', { name: 'Add an application' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Add application' })).toHaveFocus()
   })
 
   it('explains the name-in-use refusal and keeps the dialog open without echoing the key', async () => {
@@ -155,7 +195,7 @@ describe('bank applications', () => {
       }),
     )
     renderApp('/admin/bank-applications')
-    await user.click(await screen.findByRole('button', { name: 'Add an application' }))
+    await user.click(await screen.findByRole('button', { name: 'Add application' }))
     const dlg = await screen.findByRole('dialog', { name: 'Add a bank application' })
     await user.type(within(dlg).getByLabelText('Name'), 'bank-a')
     await user.type(within(dlg).getByLabelText('Application id'), 'app-1')
@@ -175,8 +215,8 @@ describe('bank applications', () => {
     installApi(withApps([], { 'POST /api/v1/bank-applications': ok(stored(), 201) }, conns('personal', 'personal')))
     renderApp('/admin/bank-applications')
     await screen.findByText(/No bank application is set up/)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add an application' })).toBeEnabled())
-    await user.click(screen.getByRole('button', { name: 'Add an application' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add application' })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Add application' }))
     const dlg = await screen.findByRole('dialog', { name: 'Add a bank application' })
     await user.type(within(dlg).getByLabelText('Name'), 'personal')
     await user.type(within(dlg).getByLabelText('Application id'), 'app-1')
@@ -192,14 +232,14 @@ describe('bank applications', () => {
       withApps([stored({ base_url: 'https://api.example/' })], { 'PATCH /api/v1/bank-applications/personal': ok(stored({ version: 3 })) }, conns('personal')),
     )
     renderApp('/admin/bank-applications')
-    await waitFor(async () => expect(await screen.findByText(/1 connection uses it/)).toBeInTheDocument())
-    await user.click(await screen.findByRole('button', { name: 'Change personal' }))
+    await screen.findByText('1 connection')
+    await choose(user, 'personal', 'Change')
     const dlg = await screen.findByRole('dialog', { name: 'Change personal' })
     expect(within(dlg).getByRole('note')).toHaveTextContent('1 bank connection records this application')
-    expect(within(dlg).getByLabelText('Name')).toBeDisabled()
-    expect(within(dlg).getByLabelText('Mode')).toBeDisabled()
-    expect(within(dlg).getByLabelText('Environment')).toBeDisabled()
-    expect(within(dlg).getByLabelText('Application id')).toBeDisabled()
+    for (const label of ['Name', 'Mode', 'Environment', 'Application id']) {
+      expect(within(dlg).getByText(label)).toBeInTheDocument()
+      expect(within(dlg).queryByLabelText(label)).not.toBeInTheDocument()
+    }
     const save = within(dlg).getByRole('button', { name: 'Save changes' })
     expect(save).toBeDisabled()
     await user.clear(within(dlg).getByLabelText('API address (optional)'))
@@ -218,7 +258,7 @@ describe('bank applications', () => {
     const user = userEvent.setup()
     installApi(withApps([stored()], { 'PATCH /api/v1/bank-applications/personal': ok(stored({ name: 'renamed', version: 3 })) }, conns('renamed', 'renamed')))
     renderApp('/admin/bank-applications')
-    await user.click(await screen.findByRole('button', { name: 'Change personal' }))
+    await choose(user, 'personal', 'Change')
     const dlg = await screen.findByRole('dialog', { name: 'Change personal' })
     await user.clear(within(dlg).getByLabelText('Name'))
     await user.type(within(dlg).getByLabelText('Name'), 'renamed')
@@ -243,7 +283,7 @@ describe('bank applications', () => {
       }),
     )
     renderApp('/admin/bank-applications')
-    await user.click(await screen.findByRole('button', { name: 'Change personal' }))
+    await choose(user, 'personal', 'Change')
     const dlg = await screen.findByRole('dialog', { name: 'Change personal' })
     await user.selectOptions(within(dlg).getByLabelText('Environment'), 'sandbox')
     await user.click(within(dlg).getByRole('button', { name: 'Save changes' }))
@@ -253,6 +293,55 @@ describe('bank applications', () => {
     await user.click(within(dlg).getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(sent(calls, 'PATCH').map((c) => c.headers['If-Match'])).toEqual(['"2"', '"5"'])
+  })
+
+  it('tells of a key replaced meanwhile, and closing with a typed key asks first', async () => {
+    const user = userEvent.setup()
+    let current = stored()
+    installApi(
+      withApps([], {
+        'GET /api/v1/bank-applications': () => ok({ items: [current] }),
+        'PATCH /api/v1/bank-applications/personal': () => {
+          current = stored({ version: 3, private_key_set_at: '2026-11-21T10:00:00Z', environment: 'sandbox' })
+          return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 3 } })
+        },
+      }),
+    )
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Replace key')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
+    await user.click(dlg.getByLabelText('New private key (optional)'))
+    await user.paste(SENTINEL)
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    const list = await dlg.findByRole('region', { name: 'Changed elsewhere' })
+    expect(list).toHaveTextContent('Environment. Now Sandbox (was Production).')
+    expect(list).toHaveTextContent('Private key. It was written again or cleared elsewhere. Saving replaces that with what you typed.')
+    expect(list).not.toHaveTextContent('sentinel')
+    expect(dlg.getByLabelText('New private key (optional)')).toHaveValue(SENTINEL)
+    await user.click(dlg.getByRole('button', { name: 'Close' }))
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Close without saving?' })).getByRole('button', { name: 'Close without saving' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('says nothing about connections in the form while they are still being counted', async () => {
+    const user = userEvent.setup()
+    let release: (r: ReturnType<typeof ok>) => void = () => undefined
+    installApi(
+      withApps([stored()], {
+        'GET /api/v1/bank-connections': (req: { query: URLSearchParams }) =>
+          req.query.get('cursor') === 'p2' ? new Promise((r) => (release = r)) : ok({ next_cursor: 'p2', items: [connection({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC01', application: 'personal' })] }),
+      }),
+    )
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Change')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
+    expect(dlg.queryByText(/this application, so its name/)).not.toBeInTheDocument()
+    await user.type(dlg.getByLabelText('Name'), '-2')
+    release(ok({ next_cursor: null, items: [connection({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC02', application: 'personal' })] }))
+    expect(await dlg.findByText(/2 bank connections record this application/)).toBeInTheDocument()
+    // The name cannot change after all: what was typed is neither shown nor sent.
+    expect(dlg.queryByText('personal-2')).not.toBeInTheDocument()
+    expect(dlg.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   })
 
   it('confirms before disabling, enables at once, and shows the refusal of a stale write', async () => {
@@ -269,17 +358,43 @@ describe('bank applications', () => {
       }),
     )
     renderApp('/admin/bank-applications')
-    await user.click(await screen.findByRole('button', { name: 'Disable personal' }))
+    await choose(user, 'personal', 'Disable')
     const dlg = await screen.findByRole('alertdialog', { name: 'Disable personal?' })
     expect(dlg).toHaveTextContent('show as disconnected until it is enabled again')
     expect(sent(calls, 'PATCH')).toHaveLength(0)
     await user.click(within(dlg).getByRole('button', { name: 'Disable application' }))
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1))
     expect(sent(calls, 'PATCH')[0]!.body).toEqual({ enabled: false })
-    expect(await within(screen.getByRole('listitem', { name: 'personal' })).findByText('Disabled')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'personal' })).toHaveFocus())
-    await user.click(screen.getByRole('button', { name: 'Enable old' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere')
+    expect(await within(await row('personal')).findByText('Disabled')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: /personal, stored here/ })).toHaveFocus())
+    await choose(user, 'old', 'Enable')
+    expect(await screen.findByRole('alert')).toHaveTextContent('old was not enabled. This application was changed elsewhere')
+  })
+
+  it('leads from the details to the change sheet, and back to the row', async () => {
+    const user = userEvent.setup()
+    installApi(withApps([stored()]))
+    renderApp('/admin/bank-applications')
+    await user.click(await screen.findByRole('button', { name: 'personal' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'personal' })).getByRole('button', { name: 'Change' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Change personal' })
+    await waitFor(() => expect(within(dlg).getByLabelText('Name')).toHaveFocus())
+    await user.click(within(dlg).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'personal' })).toHaveFocus())
+  })
+
+  it('opens the change sheet at the key to replace it, and focuses the first refused field', async () => {
+    const user = userEvent.setup()
+    installApi(withApps([stored()], { 'PATCH /api/v1/bank-applications/personal': fail(422, 'validation_failed', 'invalid', { errors: [{ field: 'private_key', message: 'not a PEM key' }] }) }))
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Replace key')
+    const dlg = await screen.findByRole('dialog', { name: 'Change personal' })
+    const key = within(dlg).getByLabelText('New private key (optional)')
+    await waitFor(() => expect(key).toHaveFocus())
+    await user.paste('no key')
+    await user.click(within(dlg).getByRole('button', { name: 'Save changes' }))
+    expect(await within(dlg).findByText('not a PEM key')).toBeInTheDocument()
+    await waitFor(() => expect(key).toHaveFocus())
   })
 
   it('deletes after a confirmation and puts focus on the page heading', async () => {
@@ -295,7 +410,8 @@ describe('bank applications', () => {
       }),
     )
     renderApp('/admin/bank-applications')
-    await user.click(await screen.findByRole('button', { name: 'Delete personal' }))
+    await screen.findByText('None')
+    await choose(user, 'personal', 'Delete')
     const dlg = await screen.findByRole('alertdialog', { name: 'Delete personal?' })
     expect(dlg).toHaveTextContent('cannot be undone')
     expect(sent(calls, 'DELETE')).toHaveLength(0)
@@ -328,19 +444,20 @@ describe('bank applications', () => {
       ),
     )
     renderApp('/admin/bank-applications')
-    const cards = await screen.findAllByRole('listitem', { name: 'developer' })
-    expect(cards).toHaveLength(2)
-    const card = cards.find((c) => c.hasAttribute('data-shadowed'))!
-    expect(card).toHaveTextContent('name_conflict')
-    expect(card).toHaveTextContent('before the configuration drops that')
-    expect(within(card).queryByRole('button', { name: 'Change developer' })).not.toBeInTheDocument()
+    const r = await shadowRow()
+    expect(r).toHaveTextContent('Not in use')
+    expect(r).toHaveTextContent('Served by the configured one')
+    expect(await screen.findByRole('alert')).toHaveTextContent('before the configuration drops the name')
     // A connection records the name, but it belongs to the slot: delete stays available.
-    await waitFor(() => expect(within(card).getByRole('button', { name: 'Delete developer' })).toBeEnabled())
-    await user.click(within(card).getByRole('button', { name: 'Disable developer' }))
+    await screen.findByText('1 connection')
+    const menu = await openMenu(user, 'developer')
+    expect(within(menu).queryByRole('menuitem', { name: 'Change' })).not.toBeInTheDocument()
+    await user.click(within(menu).getByRole('menuitem', { name: 'Disable' }))
     await user.click(within(await screen.findByRole('alertdialog', { name: 'Disable developer?' })).getByRole('button', { name: 'Disable application' }))
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1))
     expect(sent(calls, 'PATCH')[0]!.body).toEqual({ enabled: false })
-    await user.click(within(card).getByRole('button', { name: 'Delete developer' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    await choose(user, 'developer', 'Delete')
     await user.click(within(await screen.findByRole('alertdialog', { name: 'Delete developer?' })).getByRole('button', { name: 'Delete application' }))
     await waitFor(() => expect(sent(calls, 'DELETE')).toHaveLength(1))
     expect(sent(calls, 'DELETE')[0]!.path).toContain('01JD3Y4C8V9M2Q7W5R6T0XZSH1')

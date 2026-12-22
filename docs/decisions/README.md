@@ -110,5 +110,6 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0106: Each matching rule's last run outcome](0106-matching-rule-last-run.md)
 - [ADR-0107: User sign-in security fields, ending all other sessions, and the password date](0107-user-security-fields-and-ending-other-sessions.md)
 - [ADR-0108: Settings screens on the Bento shell](0108-settings-screens-bento.md)
+- [ADR-0109: Decision settings, Bank applications and Exchange rates on the Bento shell](0109-settings-integrations-bento.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

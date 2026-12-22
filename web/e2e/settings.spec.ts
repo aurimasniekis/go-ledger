@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
 import { expectChipOutlines, expectControlsApart, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { axe, expectWholeWords, expectWordsInside } from './settings-screens'
 
 // The general settings screens (S11) in a real browser against the embedded UI, with the API stubbed in the browser:
 // the index, a group page and the deployment view without sideways scrolling at 390 and 320 px, a keyboard-only
@@ -325,10 +325,6 @@ const FULL_GROUPS: Record<string, G> = {
 const full = () => structuredClone(FULL_GROUPS)
 const failedPulse = () => ({ ...full().pulse!, creds_state: 'unreadable', apply_state: { state: 'failed', code: 'secret_unreadable', at: now } })
 
-async function axe(page: Page, label: string) {
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
-  expect(results.violations.map((v) => v.id + ': ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(' | ')), label + ': axe violations').toEqual([])
-}
 /** Scrolled to the end, the last row of the last card ends above the unsaved bar, and the bar above the phone's tab bar. */
 async function expectBarClear(page: Page, label: string) {
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
@@ -731,59 +727,6 @@ const SCREENS: Screen[] = [
 /** The unsaved bar lies over the page in these, and in REFUSED focus is on a field that needs fixing. */
 const WITH_BAR = ['group-banking-unsaved', 'group-banking-invalid', 'group-banking-saving', 'group-banking-refused', 'group-auth-refused']
 const REFUSED = ['group-banking-invalid', 'group-banking-refused', 'group-auth-refused']
-/** At 320 px with 200 % text a word may move to the next line, but never breaks inside it. Keys, addresses and values may (they have no spaces). */
-async function expectWholeWords(page: Page, label: string) {
-  const broken = await page.evaluate(() => {
-    const out: string[] = []
-    const walker = document.createTreeWalker(document.querySelector('main')!, NodeFilter.SHOW_TEXT)
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const el = n.parentElement!
-      if (el.closest('.font-mono, code, [data-value-well], option, [data-shell="area-nav"]') || el.getClientRects().length === 0) continue
-      for (const m of (n.textContent ?? '').matchAll(/(?<![\w.:/])\p{L}+(?![\w:/]|\.\w)/gu)) {
-        const range = document.createRange()
-        range.setStart(n, m.index)
-        range.setEnd(n, m.index + m[0].length)
-        const lines = new Set([...range.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top)))
-        if (lines.size > 1) out.push(m[0])
-      }
-    }
-    return out
-  })
-  expect(broken, label + ': words broken inside').toEqual([])
-}
-/**
- * No word sticks out of what holds it: a button, the unsaved bar, a box with an edge, a card. A word that is too long for its
- * box and may not break runs over the edge, which neither expectWholeWords nor expectNoSideways sees.
- */
-async function expectWordsInside(page: Page, label: string) {
-  const outside = await page.evaluate(() => {
-    const out: string[] = []
-    const walker = document.createTreeWalker(document.querySelector('main')!, NodeFilter.SHOW_TEXT)
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const el = n.parentElement!
-      // checkVisibility: the text of a closed disclosure has boxes but is not shown.
-      // Text for screen readers only (in a 1 px box) is not drawn.
-      if (el.closest('[data-shell="area-nav"], option') || !el.checkVisibility()) continue
-      let drawn = true
-      for (let p: Element | null = el; p && p.localName !== 'main'; p = p.parentElement) if (p.getBoundingClientRect().width === 1) drawn = false
-      if (!drawn) continue
-      const holders = ['button', 'details', '[data-guard-help]', '[data-unsaved-bar] [role="region"]', '.rounded-card'].flatMap((q) => el.closest(q) ?? [])
-      for (const m of (n.textContent ?? '').matchAll(/\S+/g)) {
-        const range = document.createRange()
-        range.setStart(n, m.index)
-        range.setEnd(n, m.index + m[0].length)
-        for (const r of [...range.getClientRects()].filter((x) => x.width > 1))
-          for (const h of holders) {
-            const b = h.getBoundingClientRect()
-            if (b.width > 1 && (r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5))
-              out.push(`${m[0]} at ${Math.round(r.left)}-${Math.round(r.right)}, ${h.tagName.toLowerCase()} at ${Math.round(b.left)}-${Math.round(b.right)}`)
-          }
-      }
-    }
-    return out
-  })
-  expect(outside, label + ': words outside their box').toEqual([])
-}
 async function openScreen(page: Page, x: Screen) {
   const s = await stub(page, x.grants ?? FULL, (x.over ?? full)())
   s.ratesFailed = !!x.ratesFailed
