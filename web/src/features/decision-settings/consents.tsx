@@ -1,16 +1,19 @@
-import { useId, useRef, useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Select } from '@/components/ui/input'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { useId, useRef, useState, type RefObject } from 'react'
+import { Ban, ShieldCheck } from 'lucide-react'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
-import { QueryState } from '@/components/query-state'
-import { ConfirmDialog } from '@/components/confirm-dialog'
-import { StatusBadge } from '@/components/status-badge'
+import { CheckRow, FieldGroup, FieldPair, focusFirstInvalid } from '@/components/form-parts'
 import { InstantText } from '@/components/formatted'
-import { ApiError } from '@/lib/api'
+import { Pairs, RecordHead, Records, Settled, Sub } from '@/components/records'
+import { Sheet, SheetContent } from '@/components/sheet'
+import { Button } from '@/components/ui/button'
+import { Select } from '@/components/ui/input'
+import { useAnnounce } from '@/components/announcer'
+import { ApiError, splitErrors } from '@/lib/api'
 import { useGrantConsent, useRevokeConsent } from './api'
-import { ATTESTATIONS, NEVER_SENT, SENDABLE_FIELDS } from './shared'
+import { NameCell } from './name-cell'
+import { ATTESTATIONS, explained, fieldNames, NEVER_SENT, PROVIDER_NAME, providerName, SENDABLE_FIELDS, TASK_NAME, taskName } from './shared'
 import { PROVIDERS, TASKS, type Actor, type Attestation, type DecisionConsent, type ProviderName, type TaskName } from './types'
 
 /**
@@ -29,7 +32,8 @@ export function termsLabel(terms: string): string {
 
 const OPENROUTER_ONLY: Attestation[] = ['no_data_collection', 'zdr_only']
 
-const actor = (a: Actor) => (a.kind === 'user' ? 'a person' : a.kind === 'token' ? 'an API token' : 'the system') + (a.via && a.via !== a.kind ? ' (via ' + a.via + ')' : '')
+/** Who did it. A person in this app is the ordinary case; any other way in is named. */
+const actor = (a: Actor) => (a.kind === 'user' ? 'a person' : a.kind === 'token' ? 'an API token' : 'the system') + (a.via && a.via !== a.kind && a.via !== 'session' ? ' (via ' + a.via + ')' : '')
 
 const GRANT_ERRORS: Record<string, string> = {
   consent_exists: 'Not recorded: an active consent already exists for this provider and purpose. Revoke it first, then grant the new one.',
@@ -49,228 +53,199 @@ export function consentStatement(provider: ProviderName, purpose: TaskName, fiel
   )
 }
 
-function GrantDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  // Always mounted, so closing runs Radix's focus return to the opener; the form inside mounts per opening and so starts empty.
-  const [pending, setPending] = useState(false)
-  return (
-    <Dialog open={open} onOpenChange={(o) => !o && !pending && onClose()}>
-      <DialogContent title="Record a consent" description="A consent covers one provider and one purpose and exactly the fields you tick. It cannot be edited: to change it, revoke it and grant a new one. It enables nothing by itself; a task still needs to be turned on. This asks for a recent sign-in.">
-        <GrantForm onClose={onClose} onPending={setPending} />
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function GrantForm({ onClose, onPending }: { onClose: () => void; onPending: (p: boolean) => void }) {
+/** Records one consent. It enables nothing by itself: a task still has to be turned on. */
+export function ConsentSheet({ onClose }: { onClose: () => void }) {
   const grant = useGrantConsent()
+  const announce = useAnnounce()
   const [provider, setProvider] = useState<ProviderName>('openrouter')
   const [purpose, setPurpose] = useState<TaskName>('categorisation')
   const [fields, setFields] = useState<string[]>([])
   const [att, setAtt] = useState<Attestation[]>([])
   const [agree, setAgree] = useState(false)
   const statementId = useId()
+  const formRef = useRef<HTMLFormElement>(null)
   const attestations = provider === 'openrouter' ? att : []
-  const err = grant.error
-  const message = !err ? undefined : err instanceof ApiError ? (GRANT_ERRORS[err.code] ?? err.errors.map((e) => e.message).join(' ')) || err.message : err.message
-  onPending(grant.isPending)
+  const known = grant.error instanceof ApiError ? GRANT_ERRORS[grant.error.code] : undefined
+  const errs = known ? { fields: {}, form: known } : splitErrors(grant.error, ['provider', 'purpose', 'fields', 'attestations'])
+  const fieldErrors: Record<string, string> = errs.fields
   return (
-    <form
-      className="space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        grant.mutate({ provider, purpose, terms: CONSENT_TERMS, fields, ...(attestations.length ? { attestations } : {}) }, { onSuccess: onClose })
-      }}
-    >
-      <FormError message={message} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Provider" name="provider">
-          {(p) => (
-            <Select {...p} value={provider} onChange={(e) => setProvider(e.target.value as ProviderName)}>
-              {PROVIDERS.map((n) => (
-                <option key={n}>{n}</option>
+    <Sheet open onOpenChange={(o) => !o && !grant.isPending && onClose()}>
+      <SheetContent
+        title="Record a consent"
+        description="One provider, one purpose, exactly the fields you tick. It can be revoked, never edited, and it turns no task on. This asks for a recent sign-in."
+        form={{
+          ref: formRef,
+          onSubmit: (e) => {
+            e.preventDefault()
+            if (grant.isPending || fields.length === 0 || !agree) return
+            grant.mutate(
+              { provider, purpose, terms: CONSENT_TERMS, fields, ...(attestations.length ? { attestations } : {}) },
+              {
+                onSuccess: () => {
+                  announce('Consent recorded.')
+                  onClose()
+                },
+                // Once the refusal is on the page.
+                onError: () => void requestAnimationFrame(() => focusFirstInvalid(formRef.current)),
+              },
+            )
+          },
+        }}
+        footer={
+          <>
+            <Button type="button" variant="outline" disabled={grant.isPending} onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={grant.isPending || fields.length === 0 || !agree}>{grant.isPending ? 'Recording…' : 'Record consent'}</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <FormError message={errs.form} />
+          <FieldPair>
+            <Field label="Provider" name="provider" error={fieldErrors.provider}>
+              {(p) => (
+                <Select {...p} data-autofocus value={provider} onChange={(e) => setProvider(e.target.value as ProviderName)}>
+                  {PROVIDERS.map((n) => (
+                    <option key={n} value={n}>{PROVIDER_NAME[n]}</option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="Purpose" name="purpose" error={fieldErrors.purpose}>
+              {(p) => (
+                <Select {...p} value={purpose} onChange={(e) => setPurpose(e.target.value as TaskName)}>
+                  {TASKS.map((n) => (
+                    <option key={n} value={n}>{TASK_NAME[n]}</option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          </FieldPair>
+          <FieldGroup title="Fields that may be sent" error={fieldErrors.fields}>
+            <div>
+              {SENDABLE_FIELDS.map((f) => (
+                <CheckRow key={f.name} label={f.label} hint={f.what} checked={fields.includes(f.name)} onChange={(on) => setFields(on ? [...fields, f.name] : fields.filter((x) => x !== f.name))} />
               ))}
-            </Select>
+            </div>
+            <p className="text-xs text-muted-foreground">Never available: {NEVER_SENT}.</p>
+          </FieldGroup>
+          {provider === 'openrouter' && (
+            <FieldGroup title="Your statements about OpenRouter (optional)" error={fieldErrors.attestations}>
+              <div>
+                {OPENROUTER_ONLY.map((a) => (
+                  <CheckRow key={a} label={ATTESTATIONS[a]!.text} checked={att.includes(a)} onChange={(on) => setAtt(on ? [...att, a] : att.filter((x) => x !== a))} />
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">Recorded as your own statements. Ledger cannot check them.</p>
+            </FieldGroup>
           )}
-        </Field>
-        <Field label="Purpose" name="purpose">
-          {(p) => (
-            <Select {...p} value={purpose} onChange={(e) => setPurpose(e.target.value as TaskName)}>
-              {TASKS.map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </Select>
-          )}
-        </Field>
-      </div>
-      <fieldset className="space-y-1">
-        <legend className="text-sm font-medium">Fields that may be sent</legend>
-        {SENDABLE_FIELDS.map((f) => (
-          <label key={f.name} className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-0.5 size-4" checked={fields.includes(f.name)} onChange={(e) => setFields(e.target.checked ? [...fields, f.name] : fields.filter((x) => x !== f.name))} />
-            <span className="min-w-0 [overflow-wrap:anywhere]">
-              <span className="font-mono">{f.name}</span>: {f.what}
-            </span>
-          </label>
-        ))}
-        <p className="text-xs text-muted-foreground">Never available: {NEVER_SENT}.</p>
-      </fieldset>
-      {provider === 'openrouter' && (
-        <fieldset className="space-y-1">
-          <legend className="text-sm font-medium">Your statements about OpenRouter (optional)</legend>
-          {OPENROUTER_ONLY.map((a) => (
-            <label key={a} className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-0.5 size-4" checked={att.includes(a)} onChange={(e) => setAtt(e.target.checked ? [...att, a] : att.filter((x) => x !== a))} />
-              <span>{ATTESTATIONS[a]!.text}</span>
-            </label>
-          ))}
-          <p className="text-xs text-muted-foreground">These are recorded with the consent as your own statements. Ledger cannot check them.</p>
-        </fieldset>
-      )}
-      <div className="rounded-md border border-border p-2" data-testid="consent-statement">
-        <p className="text-xs text-muted-foreground">{termsLabel(CONSENT_TERMS)}: this exact text is what you accept.</p>
-        <p id={statementId} className="text-sm">
-          {consentStatement(provider, purpose, fields, attestations)}
-        </p>
-      </div>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" className="mt-0.5 size-4" aria-describedby={statementId} checked={agree} onChange={(e) => setAgree(e.target.checked)} />
-        <span>I have read the statement above and consent.</span>
-      </label>
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" disabled={grant.isPending} onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={grant.isPending || fields.length === 0 || !agree}>
-          {grant.isPending ? 'Recording…' : 'Record consent'}
-        </Button>
-      </div>
-    </form>
+          <div className="rounded-xl bg-muted p-3" data-testid="consent-statement">
+            <p className="text-xs font-semibold">{termsLabel(CONSENT_TERMS)}: this exact text is what you accept</p>
+            <p id={statementId} className="mt-1 text-small [overflow-wrap:anywhere]">
+              {consentStatement(provider, purpose, fields, attestations)}
+            </p>
+          </div>
+          <CheckRow label="I have read the statement above and consent." describedBy={statementId} checked={agree} onChange={setAgree} />
+          {grant.isPending && <p role="status" className="text-small text-muted-foreground">Not recorded yet</p>}
+        </div>
+      </SheetContent>
+    </Sheet>
   )
 }
 
-function ConsentRow({ c, canWrite, onRevoke }: { c: DecisionConsent; canWrite: boolean; onRevoke: () => void }) {
-  const id = 'consent-' + c.id
+const State = ({ c }: { c: DecisionConsent }) =>
+  c.state === 'active' ? (
+    <Settled icon={ShieldCheck}>Active</Settled>
+  ) : (
+    <>
+      <Settled icon={Ban} off>Revoked</Settled>
+      {c.revoked_at && <Sub><InstantText value={c.revoked_at} wrap /></Sub>}
+      {c.revoked_by && <Sub>By {actor(c.revoked_by)}</Sub>}
+    </>
+  )
+const Granted = ({ c }: { c: DecisionConsent }) => (
+  <>
+    <InstantText value={c.granted_at} wrap className="block text-small" />
+    <Sub>
+      By {actor(c.granted_by)} · {termsLabel(c.terms).replace(/^Consent /, '')}
+    </Sub>
+  </>
+)
+const MaySend = ({ c }: { c: DecisionConsent }) => (
+  <>
+    <span className="block text-small">{fieldNames(c.fields)}</span>
+    {c.attestations.length > 0 && <Sub>Your {c.attestations.length === 1 ? 'statement' : 'statements'}, not checked: {c.attestations.map((a) => ATTESTATIONS[a]?.label ?? a).join(', ')}</Sub>}
+  </>
+)
+
+/** Consent records, active and revoked. The history stays: a consent is revoked, never edited or deleted. */
+export function Consents({ rows, canWrite, revokedRef, onRevoked, onStart }: { rows: DecisionConsent[]; canWrite: boolean; /** The message that says a consent was revoked: the Revoke button is gone by then, so focus goes there. */ revokedRef: RefObject<HTMLElement | null>; onRevoked: () => void; onStart: () => void }) {
+  const [revoking, setRevoking] = useState<DecisionConsent | null>(null)
+  const [open, setOpen] = useState(false)
+  const revoked = useRef(false)
+  const revoke = useRevokeConsent()
+  const title = (c: DecisionConsent) => providerName(c.provider) + ' consent for ' + taskName(c.purpose)
+  const action = (c: DecisionConsent) =>
+    canWrite && c.state === 'active' ? (
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label={'Revoke the ' + title(c)}
+        onClick={() => {
+          onStart()
+          setRevoking(c)
+          setOpen(true)
+        }}
+      >
+        Revoke
+      </Button>
+    ) : null
+  const name = (c: DecisionConsent, strong = false) => <NameCell strong={strong} sub={<Sub>for {taskName(c.purpose)}</Sub>}>{providerName(c.provider)}</NameCell>
   return (
-    <li aria-labelledby={id} data-testid={'consent-' + c.id} className="space-y-1 rounded-md border border-border bg-surface p-3 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 id={id} className="font-medium">
-          {c.provider} for {c.purpose}
-        </h4>
-        {c.state === 'active' ? <StatusBadge status="fresh" label="Active" /> : <StatusBadge status="never_fetched" label="Revoked" />}
-      </div>
-      <p>
-        Sends: <span className="font-mono">{c.fields.join(', ')}</span>. Nothing else is covered.
-      </p>
-      <p>
-        {c.attestations.length
-          ? 'Your recorded statements (not verified by Ledger): ' + c.attestations.map((a) => ATTESTATIONS[a]?.label ?? a).join(', ') + '.'
-          : 'No statements about the provider were recorded.'}
-      </p>
-      <p className="text-xs text-muted-foreground">
-        Granted by {actor(c.granted_by)} <InstantText value={c.granted_at} wrap />. {termsLabel(c.terms)}.
-        {c.revoked_at && c.revoked_by && (
+    <>
+      <Records
+        caption="Consents, active and revoked"
+        rows={rows}
+        keyOf={(c) => c.id}
+        columns={[
+          { head: 'Consent', width: 'w-[20%]', cell: (c) => name(c) },
+          { head: 'May send', cell: (c) => <MaySend c={c} /> },
+          { head: 'Granted', width: 'w-[22%]', cell: (c) => <Granted c={c} /> },
+          { head: 'State', width: 'w-[18%]', cell: (c) => <State c={c} /> },
+          ...(canWrite ? [{ head: 'Actions', width: 'w-28', actions: true, cell: action }] : []),
+        ]}
+        block={(c) => (
           <>
-            {' '}
-            Revoked by {actor(c.revoked_by)} <InstantText value={c.revoked_at} wrap />.
+            <RecordHead actions={action(c)}>{name(c, true)}</RecordHead>
+            <Pairs items={[['State', <State key="s" c={c} />], ['May send', <MaySend key="m" c={c} />], ['Granted', <Granted key="g" c={c} />]]} />
           </>
         )}
-      </p>
-      {c.state === 'active' && canWrite && (
-        <Button size="sm" variant="outline" onClick={onRevoke}>
-          Revoke…<span className="sr-only"> consent for {c.provider} and {c.purpose}</span>
-        </Button>
-      )}
-    </li>
-  )
-}
-
-type ConsentsQuery = Parameters<typeof QueryState<DecisionConsent[]>>[0]['query']
-
-/** Consent records, active and revoked, with grant and revoke. The history stays: a consent is revoked, never edited or deleted. */
-export function ConsentsSection({ query, canWrite }: { query: ConsentsQuery & { hasNextPage?: boolean; isFetchingNextPage?: boolean; fetchNextPage?: () => unknown }; canWrite: boolean }) {
-  const [granting, setGranting] = useState(false)
-  const [revoking, setRevoking] = useState<DecisionConsent | null>(null)
-  const [revokeOpen, setRevokeOpen] = useState(false)
-  const [revokedMsg, setRevokedMsg] = useState('')
-  const revoked = useRef(false)
-  const heading = useRef<HTMLHeadingElement>(null)
-  const revoke = useRevokeConsent()
-  return (
-    <section aria-labelledby="consents-title" className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="consents-title" ref={heading} tabIndex={-1} className="text-lg font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-ring">
-          Consent
-        </h2>
-        {canWrite && (
-          <Button
-            size="sm"
-            onClick={() => {
-              setRevokedMsg('')
-              setGranting(true)
-            }}
-          >
-            Record a consent…
-          </Button>
-        )}
-      </div>
-      <p className="text-sm">
-        Nothing is sent to a decision provider without a consent for that provider and purpose, naming exactly the fields. A consent is exact, is revoked and never edited, and the list below is also the history of what was allowed.
-      </p>
-      <QueryState query={query} label="consents">
-        {(items) =>
-          items.length === 0 ? (
-            <p data-testid="consents-empty" className="text-sm">
-              No consent has ever been recorded, so nothing is sent to any provider.
-            </p>
-          ) : (
-            <ul className="space-y-2">
-              {items.map((c) => (
-                <ConsentRow key={c.id} c={c} canWrite={canWrite} onRevoke={() => {
-                    setRevokedMsg('')
-                    setRevoking(c)
-                    setRevokeOpen(true)
-                  }} />
-              ))}
-            </ul>
-          )
-        }
-      </QueryState>
-      {query.hasNextPage && (
-        <Button variant="outline" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage?.()}>
-          {query.isFetchingNextPage ? 'Loading…' : 'Load more consents'}
-        </Button>
-      )}
-      <GrantDialog open={granting} onClose={() => setGranting(false)} />
+      />
       {revoking && (
         <ConfirmDialog
-          open={revokeOpen}
-          onOpenChange={setRevokeOpen}
-          title={'Revoke the ' + revoking.provider + ' consent for ' + revoking.purpose + '?'}
+          open={open}
+          onOpenChange={setOpen}
+          title={'Revoke the ' + title(revoking) + '?'}
           description={
             <>
-              From the next request, nothing is sent to {revoking.provider} for {revoking.purpose} (the run is refused). The record stays as history. A revoked consent cannot be reinstated: to allow it again you grant a new one. This asks for a recent sign-in.
+              From the next request, nothing is sent to {providerName(revoking.provider)} for {taskName(revoking.purpose)} (the run is refused). The record stays as history. A revoked consent cannot be reinstated: to allow it again you grant a new one. This asks for a recent sign-in.
             </>
           }
           confirmLabel="Revoke consent"
-          // The Revoke button is gone once the consent is revoked: focus goes to the Consent heading, not to the main region.
           onCloseAutoFocus={(e) => {
             if (revoked.current) {
               revoked.current = false
               e.preventDefault()
-              heading.current?.focus()
+              revokedRef.current?.focus()
             }
           }}
           onConfirm={async () => {
             revoked.current = false
-            await revoke.mutateAsync(revoking.id)
+            await explained(revoke.mutateAsync(revoking.id))
             revoked.current = true
-            setRevokedMsg('Consent revoked. It is kept in the list as revoked. Revoking stops future sends only; data already sent cannot be recalled.')
+            onRevoked()
           }}
         />
       )}
-      <p role="status" aria-live="polite" data-testid="revoke-status" className="text-sm">
-        {revokedMsg}
-      </p>
-    </section>
+    </>
   )
 }

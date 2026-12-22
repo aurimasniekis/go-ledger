@@ -16,6 +16,7 @@ export interface Column<T> {
   cell: (row: T) => ReactNode
 }
 
+// The side padding of a block stops growing with the text at 5 % of the screen, so "Categorisation" fits a 320 px phone at 200 %.
 /**
  * The records of a settings card (ADR-0109): a table from lg, one block per record below it, so nothing ever scrolls
  * sideways. The first column names the record and is the row's heading. `block` is the record on a phone: its name and
@@ -27,7 +28,7 @@ export function Records<T>({ caption, columns, rows, keyOf, block, top = true }:
     return (
       <ul aria-label={caption} className={cn('divide-y divide-border', top && 'border-t border-border')}>
         {rows.map((r) => (
-          <li key={keyOf(r)} data-record={keyOf(r)} className="@container px-4 py-3.5 text-sm sm:px-5">
+          <li key={keyOf(r)} data-record={keyOf(r)} className="@container px-[min(1rem,5vw)] py-3.5 text-sm sm:px-5">
             {block(r)}
           </li>
         ))}

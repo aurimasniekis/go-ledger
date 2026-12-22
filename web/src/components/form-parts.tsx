@@ -66,7 +66,7 @@ export function CheckRow({ label, hint, error, checked, disabled, onChange, desc
  * group). False when no field on the form is, so the form's own message keeps the focus it takes.
  */
 export function focusFirstInvalid(root: ParentNode | null | undefined): boolean {
-  const el = root?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid] input, [data-invalid] textarea')
+  const el = root?.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid] :is(input, textarea, select, button)')
   el?.focus()
   return !!el
 }
