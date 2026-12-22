@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
+import { hasUnsaved } from '@/lib/session-end'
 import { installApi, renderApp, signedIn, type Reply, type Req } from '@/test/fake-api'
 import { item, payment, summary } from '@/features/month/fixtures'
 import type { MonthItem, MonthSummary } from '@/features/month/types'
@@ -224,8 +225,11 @@ describe('Changing and undoing a plan', () => {
     const panel = await manage()
     await userEvent.click(within(panel).getByRole('button', { name: 'Record a fee or interest' }))
     const form = within(panel).getByRole('group', { name: 'Record a fee or interest' })
-    await userEvent.type(within(form).getByLabelText(/Amount/), '5.00')
+    expect(hasUnsaved()).toBe(false)
+    // The note alone is text a session that ends must not take.
     await userEvent.type(within(form).getByLabelText(/Note/), 'late charge')
+    expect(hasUnsaved()).toBe(true)
+    await userEvent.type(within(form).getByLabelText(/Amount/), '5.00')
     await userEvent.click(within(form).getByRole('button', { name: 'Save fee' }))
     expect(await within(panel).findByText('Not saved')).toBeInTheDocument()
     const again = within(panel).getByRole('group', { name: 'Record a fee or interest' })
@@ -235,6 +239,7 @@ describe('Changing and undoing a plan', () => {
     routes['addFee'] = () => json(201, plan({ version: 4 }))
     await userEvent.click(within(again).getByRole('button', { name: 'Save fee' }))
     await waitFor(() => expect(within(panel).queryByRole('group', { name: 'Record a fee or interest' })).toBeNull())
+    expect(hasUnsaved()).toBe(false)
   })
 
   it('refuses a zero amount written with extra zeros before sending', async () => {
@@ -254,6 +259,9 @@ describe('Changing and undoing a plan', () => {
     routes['undo'] = () => json(409, { code: 'deferral_adjustments_unpaid', message: 'a fee is planned', request_id: 'r' })
     const panel = await manage()
     await userEvent.click(within(panel).getByRole('button', { name: 'Undo plan' }))
+    expect(hasUnsaved()).toBe(false)
+    await userEvent.type(within(panel).getByLabelText(/Reason/), 'agreed otherwise')
+    expect(hasUnsaved()).toBe(true)
     await userEvent.click(within(panel).getByRole('group', { name: 'Undo this plan' }).querySelector('button')!)
     const alert = await within(panel).findByText(/A fee on this plan is still planned\. Mark it paid or remove it first/)
     expect(alert.closest('[role=alert]')).toHaveTextContent('Undo failed')

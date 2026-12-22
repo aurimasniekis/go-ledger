@@ -68,10 +68,12 @@ session under an open page: a 401 without it, from a proxy for example, leaves t
   that passwords and codes were cleared, and what was taken off the screen. The server's refusal is not repeated in the
   form or as a stale-data line. Locked fields and selects share one quiet look with their text at full strength. From
   `lg` the notice sticks to the top and the page keeps its place when it appears; below `lg` its top is brought into view.
-- **Unsaved** means what a leave or close guard reports (ADR-0108, ADR-0109), or a field of a form that was edited.
-  Search boxes, filters and page controls do not count. A choice made only in a custom control (no native field) on a
-  form without a guard does not count either. A form that stays open after a save (a settings group, a rule) reports its
-  own unsaved state, so what was saved does not count.
+- **Unsaved** means what a leave or close guard reports (ADR-0108, ADR-0109), a field of a form that was edited, or
+  text in a Monthly view plan's fee or undo fields, which are not in a form and report it themselves. Search boxes,
+  filters and page controls do not count. A choice made only in a custom control (no native field) on a form without a
+  guard does not count either. A form that stays open after a save (a settings group, a rule, a commitment) reports its
+  own unsaved state, so what was saved does not count; on a commitment this includes a value of the person's own that is
+  still offered beside the form after a change made elsewhere.
 - **Secrets:** password, code and key fields are emptied at once and do not count. A new token, recovery codes or a
   setup key on screen are removed, and the notice says what to do, by what the server holds at that moment: a token is
   active (revoke it and create a new one), new recovery codes have replaced the older ones (generate new ones), and an

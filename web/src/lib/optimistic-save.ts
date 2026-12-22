@@ -83,7 +83,8 @@ export function useOptimisticSave<TVars, TServer = unknown, TCache = unknown>(o:
       void qc.invalidateQueries({ queryKey })
       for (const k of alsoInvalidate ?? []) void qc.invalidateQueries({ queryKey: k })
       const text = messages?.failed?.(error) ?? (isVersionConflict(error) ? 'Not saved: this changed elsewhere. The latest version has been loaded; review it and save again.' : `Not saved: ${error.message}`)
-      if (text) announce(text, 'assertive')
+      // A session that ended says so itself (lib/session-end); the server's words would read as a second problem.
+      if (text && !(error instanceof ApiError && error.code === 'unauthenticated')) announce(text, 'assertive')
     },
     onSettled: () => {
       inFlight.current = false

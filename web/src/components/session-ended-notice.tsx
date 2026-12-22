@@ -90,8 +90,8 @@ export function SessionEndedNotice({ className }: { className?: string }) {
         {end.cleared && <p>Passwords and codes you typed were cleared.</p>}
         {end.removed && <p>{REMOVED[end.removed]}</p>}
       </div>
-      {/* Below lg a notice taller than the screen (large text) keeps its button in view, above the tab bar. */}
-      <Button type="button" className="max-sm:px-2 max-lg:sticky max-lg:bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.25rem)]" onClick={signInFromHeldPage}>
+      {/* Below lg a notice taller than the screen (large text) keeps its button in view, above the tab bar. A dialog has none. */}
+      <Button type="button" className="max-sm:px-2 max-lg:sticky max-lg:bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.25rem)] max-lg:[[role$=dialog]_&]:bottom-1" onClick={signInFromHeldPage}>
         Sign in again
       </Button>
     </div>

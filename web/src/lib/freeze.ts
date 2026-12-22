@@ -41,7 +41,8 @@ export function freezePage(): () => void {
       'keydown',
       (e) => {
         const k = e as KeyboardEvent
-        if (MOVES.has(k.key) || inNotice(k.target) || (k.key === 'Enter' && allowed(k.target))) return
+        // Escape is not the notice's: let through, it would reach the dialog the notice is in, and close it with the text.
+        if (MOVES.has(k.key) || (k.key !== 'Escape' && inNotice(k.target)) || (k.key === 'Enter' && allowed(k.target))) return
         // The browser's own shortcuts (copy, select all, reload) work; the app's do not see them.
         if (k.ctrlKey || k.metaKey || k.altKey || /^F\d+$/.test(k.key)) return e.stopImmediatePropagation()
         block(e)

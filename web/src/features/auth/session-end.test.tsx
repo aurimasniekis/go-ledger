@@ -5,9 +5,10 @@ import { createMemoryHistory } from '@tanstack/react-router'
 import { App } from '@/App'
 import { setCsrfToken } from '@/lib/api'
 import { resetSessionEnd } from '@/lib/session-end'
+import { commitment } from '@/features/commitments/fixtures'
 import { makeQueryClient } from '@/lib/query'
 import type { CurrentSession } from '@/lib/types'
-import { fail, installApi, ok, session, signedIn, token, type Handler } from '@/test/fake-api'
+import { ALL_GRANTS, fail, installApi, ok, session, signedIn, token, type Handler, type Req } from '@/test/fake-api'
 
 const gone = () => fail(401, 'unauthenticated', 'invalid credentials')
 
@@ -192,7 +193,8 @@ describe('a session that ends under an open page, with nothing typed', () => {
 
 describe('a session that ends under typed text', () => {
   it('keeps a settings page after a refused save, read-only and silent, until the person signs in again', async () => {
-    const api = server(banking)
+    // The save itself is what the server refuses.
+    const api = server({ ...banking, 'PATCH /api/v1/settings/banking': ok({}) })
     const { history, user } = open('/admin/settings/banking')
     const ttl = await screen.findByLabelText('Consent lifetime')
     await user.clear(ttl)
@@ -208,6 +210,9 @@ describe('a session that ends under typed text', () => {
     expect(n).not.toHaveTextContent('cleared')
     // The notice says why; the server's words for the refusal would read as a second problem.
     expect(screen.queryByText('invalid credentials')).not.toBeInTheDocument()
+    // Nor is it left for a screen reader.
+    await settle()
+    expect([...document.querySelectorAll('[data-announcer]')].map((r) => r.textContent).join('')).not.toContain('invalid credentials')
     expect(ttl).toHaveValue('48h')
     expect(ttl).toHaveAttribute('data-frozen')
     expect(ttl).toHaveAttribute('readonly')
@@ -397,5 +402,98 @@ describe('a session that ends under typed text', () => {
     await act(() => client.invalidateQueries({ queryKey: ['session'] }))
     await signInPage()
     expect(document.body.innerHTML).not.toContain('a long new password')
+  })
+})
+
+/** A commitment and a matching rule that keep what is saved to them. */
+function editable() {
+  let rent = commitment()
+  let rule = { id: 'r1', name: 'Streaming', expression: 'true', purpose: 'matching', confirming: false, priority: 100, enabled: true, archived: false, archived_at: null, version: 1, created_at: '2026-11-21T10:00:00Z', updated_at: '2026-11-21T10:00:00Z', last_run: null }
+  const save = <T extends { version: number }>(held: T, req: Req, keep: (next: T) => void) => {
+    // A commitment names the version in the body, a rule in If-Match.
+    const { version, ...body } = req.body as Record<string, unknown>
+    if ((version ?? Number(req.headers['If-Match']?.replaceAll('"', ''))) !== held.version) return fail(409, 'version_conflict', 'changed', { reconciliation: { current_version: held.version } })
+    const next = { ...held, ...body, version: held.version + 1 }
+    keep(next)
+    return ok(next)
+  }
+  const api = server({
+    ...signedIn(undefined, [...ALL_GRANTS, 'rules:read', 'rules:write']),
+    'GET /api/v1/commitments/c-rent': () => ok(rent),
+    'GET /api/v1/commitments': ok({ items: [], next_cursor: null }),
+    'PATCH /api/v1/commitments/c-rent': (req) => save(rent, req, (n) => (rent = n)),
+    'GET /api/v1/rules/r1': () => ok(rule),
+    'PATCH /api/v1/rules/r1': (req) => save(rule, req, (n) => (rule = n)),
+  })
+  return { ...api, changeElsewhere: (amount: string) => void (rent = { ...rent, amount: { amount, currency: 'EUR' }, version: rent.version + 1 }) }
+}
+
+describe.each([
+  { page: 'commitment', path: '/commitments/c-rent', saveButton: 'Save changes' },
+  { page: 'rule', path: '/admin/rules/r1', saveButton: 'Save changes' },
+])('the $page page, which stays open after a save', ({ path, saveButton }) => {
+  const openPage = async () => {
+    const api = editable()
+    const opened = open(path)
+    const name = await screen.findByLabelText('Name')
+    await waitFor(() => expect(name).toBeEnabled())
+    return { api, name, ...opened }
+  }
+  const sessionCheck = (client: ReturnType<typeof makeQueryClient>) => act(() => client.invalidateQueries({ queryKey: ['session'] }))
+
+  it('is kept while something typed is not saved', async () => {
+    const { api, name, client, user } = await openPage()
+    await user.type(name, ' two')
+    api.end()
+    await sessionCheck(client)
+    expect(await held()).toHaveTextContent('were not saved')
+  })
+
+  it('is not kept for what was just saved', async () => {
+    const { api, name, client, user } = await openPage()
+    await user.type(name, ' two')
+    await user.click(screen.getByRole('button', { name: saveButton }))
+    expect((await screen.findAllByText(/^(Changes saved\.|Saved\. The rule)/)).length).toBeGreaterThan(0)
+    await settle()
+    api.end()
+    await sessionCheck(client)
+    expect(await signInPage()).toBeInTheDocument()
+  })
+})
+
+describe('a commitment changed elsewhere', () => {
+  it('is kept for the person’s own value that is offered beside the form', async () => {
+    const api = editable()
+    const { client, user } = open('/commitments/c-rent')
+    const amount = await screen.findByLabelText('Amount per due date')
+    await waitFor(() => expect(amount).toBeEnabled())
+    await user.clear(amount)
+    await user.type(amount, '810.00')
+    api.changeElsewhere('900.00')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByRole('region', { name: 'Changed elsewhere' })
+    // The form shows theirs; the person's own is only beside it.
+    await waitFor(() => expect(amount).toHaveValue('900.00'))
+    api.end()
+    await act(() => client.invalidateQueries({ queryKey: ['session'] }))
+    expect(await held()).toHaveTextContent('were not saved')
+  })
+})
+
+describe('the account menu', () => {
+  it('closes when the session ends under typed text', async () => {
+    const api = editable()
+    const { client, user } = open('/commitments/c-rent')
+    const name = await screen.findByLabelText('Name')
+    await waitFor(() => expect(name).toBeEnabled())
+    await user.type(name, ' two')
+    const avatar = screen.getAllByRole('button', { name: 'Account menu' })[0]!
+    // Opened without taking the focus: a menu that holds it would close as the notice takes it, whatever else it did.
+    fireEvent.click(avatar)
+    expect(avatar).toHaveAttribute('aria-expanded', 'true')
+    api.end()
+    await act(() => client.invalidateQueries({ queryKey: ['session'] }))
+    await held()
+    expect(avatar).toHaveAttribute('aria-expanded', 'false')
   })
 })

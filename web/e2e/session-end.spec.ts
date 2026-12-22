@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import type { Browser, Page } from '@playwright/test'
+import type { Browser, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { JOURNEY_PASSWORD, JOURNEY_USER } from './journey-data.mjs'
 
@@ -148,6 +148,52 @@ test('ended elsewhere, with an open Sheet with edits: the notice is in the Sheet
   await signIn(page)
   await expect(page).toHaveURL(url(ports.elsewhere) + '/account/tokens')
   await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('Escape on a held page closes no dialog or sheet, so what was typed in it stays', async ({ page, browser }) => {
+  await page.clock.install()
+  await open(page, ports.elsewhere, '/merchants')
+  const id = await page.evaluate(async () => {
+    const s = await (await fetch('/api/v1/auth/session')).json()
+    const r = await fetch('/api/v1/merchants', { method: 'POST', headers: { 'X-CSRF-Token': s.csrf_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ display_name: 'Bakery' }) })
+    return (await r.json()).id as string
+  })
+  /** Escape from the notice, which has the focus, and from the field itself. */
+  const escapes = async (dialog: Locator, field: Locator, typed: string) => {
+    await endElsewhere(browser, ports.elsewhere)
+    await comeBackLater(page)
+    await expect(dialog.locator('[data-session-ended]')).toBeFocused()
+    for (const target of [notice(page), notice(page).getByRole('button', { name: 'Sign in again' }), field]) {
+      await target.press('Escape')
+      // A dialog closes on the next frames: give it the time to, so that staying open means something.
+      await page.waitForTimeout(300)
+      await expect(dialog).toBeVisible()
+      await expect(field).toHaveValue(typed)
+    }
+    await notice(page).getByRole('button', { name: 'Sign in again' }).click()
+    await signIn(page)
+  }
+
+  await page.goto(url(ports.elsewhere) + '/merchants/' + id)
+  await page.getByRole('button', { name: 'Rename', exact: true }).click()
+  const rename = page.getByRole('dialog', { name: 'Rename Bakery' })
+  const name = rename.getByRole('textbox')
+  await name.fill('The corner bakery')
+  await escapes(rename, name, 'The corner bakery')
+  await expect(page).toHaveURL(url(ports.elsewhere) + '/merchants/' + id)
+
+  await page.goto(url(ports.elsewhere) + '/commitments/new')
+  await fillCommitment(page)
+  await page.getByRole('button', { name: 'Create commitment' }).click()
+  await expect(page.getByText('Commitment created.').first()).toBeVisible()
+  await page.goto(url(ports.elsewhere) + '/month')
+  await page.getByRole('button', { name: /^Actions for Gym membership/ }).first().click()
+  await page.getByRole('menuitem', { name: 'Plan a later date' }).click()
+  const plan = page.getByRole('dialog', { name: 'Plan a later date' })
+  const reason = plan.getByLabel(/Reason/)
+  await reason.fill('salary arrives late')
+  await escapes(plan, reason, 'salary arrives late')
+  await expect(page).toHaveURL(url(ports.elsewhere) + '/month')
 })
 
 /** The app asks for the session again when the window is come back to and what it holds is stale (30 s). */
