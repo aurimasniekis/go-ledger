@@ -309,6 +309,19 @@ h1[data-route-focus]:focus {
   outline: none;
 }
 
+/* The tab bar's label viewer (tab-label-viewer.tsx): in from 96 % scale from its bottom centre; opacity only under reduced motion. */
+@keyframes tab-label-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+@keyframes tab-label-fade {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
