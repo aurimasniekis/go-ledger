@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { admin, fail, installApi, none, ok, renderApp, signedIn, token } from '@/test/fake-api'
@@ -182,6 +182,26 @@ describe('my API tokens', () => {
     expect(within(dlg).getByLabelText('Name')).toBeInvalid()
     expect(within(dlg).getByLabelText(/Expires/)).toHaveAccessibleDescription(/must be in the future/)
     expect(screen.queryByRole('dialog', { name: /created/ })).not.toBeInTheDocument()
+  })
+
+  it('sends the chosen expiry, and refuses one that has passed', async () => {
+    const user = userEvent.setup()
+    const calls = installApi({ ...signedIn(), ...list(), 'POST /api/v1/auth/tokens': ok({ secret: SECRET, token: token({ name: 'ci' }), warning: null }, 201) })
+    renderApp('/account/tokens')
+    await user.click(await screen.findByRole('button', { name: 'Create token' }))
+    const dlg = await screen.findByRole('dialog')
+    await user.type(await within(dlg).findByLabelText('Name'), 'ci')
+    await user.click(within(dlg).getByRole('checkbox', { name: 'Read Commitments' }))
+    const expires = within(dlg).getByLabelText(/Expires/)
+    fireEvent.change(expires, { target: { value: '2020-01-02T03:04' } })
+    await user.click(within(dlg).getByRole('button', { name: 'Create token' }))
+    expect(expires).toHaveAccessibleDescription(/The expiry must be in the future/)
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+    const year = new Date().getFullYear() + 2
+    fireEvent.change(expires, { target: { value: year + '-01-02T03:04' } })
+    await user.click(within(dlg).getByRole('button', { name: 'Create token' }))
+    await screen.findByText(SECRET)
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ name: 'ci', grants: ['commitments:read'], expires_at: new Date(year, 0, 2, 3, 4).toISOString() })
   })
 
   it('confirms a revoke, which cannot be undone, and shows the result only after the server accepts it', async () => {

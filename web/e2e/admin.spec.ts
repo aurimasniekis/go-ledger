@@ -86,12 +86,63 @@ const menuOf = (who: string) => async (p: Page) => {
 const enrol = async (p: Page) => {
   await p.route('**/api/v1/auth/two-factor/totp', (r) => r.fulfill(body({ secret: 'EXAMPLENOTAREALKEY', otpauth_uri: 'otpauth://totp/Ledger:alice?secret=EXAMPLENOTAREALKEY', expires_at: '2026-12-21T18:20:00Z' }, 201)))
   await press('Replace authenticator', 'Replace authenticator')(p)
-  await p.getByRole('button', { name: 'Start' }).click()
+  // Enter starts it: the focus is on Start, not on the close button.
+  await expect(p.getByRole('button', { name: 'Start' })).toBeFocused()
+  await p.keyboard.press('Enter')
   await expect(p.getByLabel('Setup key')).toBeVisible()
+}
+/** Twelve users, the last of them far down a phone: disabling that one brings the notice with Undo into view. */
+const MANY = [...USERS, ...['erin', 'frank', 'grace', 'heidi', 'ivan', 'judy', 'mallory', 'niaj'].map((n, i) => user('m' + i, n))]
+const disableLast = async (p: Page) => {
+  let last = MANY.at(-1)!
+  await p.route('**/api/v1/users*', (r) => r.fulfill(list([...MANY.slice(0, -1), last])))
+  await p.route('**/api/v1/users/' + last.id, (r) => {
+    last = { ...last, ...(r.request().postDataJSON() as G), version: (last.version as number) + 1 }
+    last.disabled_at = last.disabled ? now : null
+    return r.fulfill(body(last))
+  })
+  await menuOf('niaj')(p)
+  await p.getByRole('menuitem', { name: 'Disable' }).click()
+  const notice = p.getByRole('status').filter({ hasText: 'niaj is disabled' })
+  await expect(notice).toBeFocused()
+  await expect(p.getByRole('button', { name: 'Undo' })).toBeInViewport({ ratio: 1 })
+}
+/** Create token pressed with a name and nothing ticked: the message is on the screen with the first box, which has the focus. */
+const nothingChosen = async (p: Page) => {
+  await press('Create token', 'Create a token')(p)
+  const sheet = p.getByRole('dialog', { name: 'Create a token' })
+  await sheet.getByLabel('Name').fill('Script')
+  await sheet.getByRole('button', { name: 'Create token' }).click()
+  await expect(sheet.getByRole('checkbox').first()).toBeFocused()
+  await expect(sheet.getByText('Choose at least one, or make it a root token.')).toBeInViewport({ ratio: 1 })
+}
+/** A wrong code for turning two-factor off: the field has the focus again, with its label on the screen. */
+const wrongCode = async (p: Page) => {
+  await p.route('**/api/v1/auth/two-factor', (r) =>
+    r.request().method() === 'DELETE'
+      ? r.fulfill(body({ code: 'invalid_second_factor', message: 'The current authentication code or recovery code is not valid.', field: 'current_code', request_id: 'r' }, 400))
+      : r.fulfill(body(TWO_FACTOR)))
+  await press('Turn off two-factor', 'Turn off two-factor authentication?', 'alertdialog')(p)
+  const ask = p.getByRole('alertdialog')
+  const field = ask.getByLabel('Current code from your authenticator')
+  for (const code of ['', '000000']) {
+    await field.fill(code)
+    await ask.getByRole('button', { name: 'Turn off' }).click()
+    await expect(ask.getByText(code ? 'is not valid' : 'Enter the current 6-digit code')).toBeVisible()
+    await expect(field).toBeFocused()
+    await expect(ask.getByText('Current code from your authenticator', { exact: true })).toBeInViewport({ ratio: 1 })
+  }
+}
+const cannotRead = (path: string, text: string) => async (p: Page) => {
+  await visit(p, path, { grants: READER, me: { role: 'read-only' } })
+  await expect(p.getByText(text)).toBeVisible()
+  await expect(p.locator('[data-record]')).toHaveCount(0)
 }
 const SCREENS: Screen[] = [
   { name: 'users', open: at('/admin/users') },
   { name: 'users-readonly', open: at('/admin/users', { grants: ['users:read'] }) },
+  { name: 'users-noread', open: cannotRead('/admin/users', 'You cannot read the users.') },
+  { name: 'users-disabled-last', open: at('/admin/users', { users: MANY }, disableLast) },
   { name: 'users-menu', over: 'menu', open: at('/admin/users', {}, menuOf('bob')) },
   { name: 'users-menu-only-admin', over: 'menu', open: at('/admin/users', {}, menuOf('alice')) },
   { name: 'users-disable-own', over: 'alertdialog', open: at('/admin/users', { users: [USERS[0]!, { ...USERS[3]!, disabled: false, disabled_at: null }] }, choose('alice', 'Disable', 'Disable your own account?', 'alertdialog')) },
@@ -101,8 +152,10 @@ const SCREENS: Screen[] = [
   { name: 'roles', open: at('/admin/roles') },
   { name: 'tokens-all', open: at('/admin/tokens') },
   { name: 'tokens-all-readonly', open: at('/admin/tokens', { grants: ['tokens:read', 'users:read'] }) },
+  { name: 'tokens-all-noread', open: cannotRead('/admin/tokens', 'You cannot read the tokens.') },
   { name: 'tokens-yours', open: at('/account/tokens') },
   { name: 'sheet-token', sheet: true, open: at('/account/tokens', {}, press('Create token', 'Create a token')) },
+  { name: 'sheet-token-nothing-chosen', sheet: true, open: at('/account/tokens', {}, nothingChosen) },
   { name: 'sheet-token-reader', sheet: true, open: at('/account/tokens', { grants: READER }, press('Create token', 'Create a token')) },
   { name: 'tokens-revoke', over: 'alertdialog', open: at('/account/tokens', {}, press('Revoke token Terraform', 'Revoke “Terraform”?', 'alertdialog')) },
   { name: 'security', open: at('/account/security') },
@@ -111,6 +164,13 @@ const SCREENS: Screen[] = [
   { name: 'security-confined', open: at('/account/security', { confined: true, twoFactor: { enabled: false, required: true } }) },
   { name: 'sheet-password', sheet: true, open: at('/account/security', {}, press('Change password', 'Change password')) },
   { name: 'sheet-authenticator', sheet: true, open: at('/account/security', {}, enrol) },
+  { name: 'sheet-authenticator-start', sheet: true, open: at('/account/security', {}, press('Replace authenticator', 'Replace authenticator')) },
+  { name: 'authenticator-close', over: 'alertdialog', open: at('/account/security', {}, async (p) => {
+    await enrol(p)
+    await p.keyboard.press('Escape')
+    await expect(p.getByRole('alertdialog')).toContainText('The authenticator you use now keeps working.')
+  }) },
+  { name: 'security-turn-off-refused', over: 'alertdialog', open: at('/account/security', {}, wrongCode) },
   { name: 'security-turn-off', over: 'alertdialog', open: at('/account/security', {}, press('Turn off two-factor', 'Turn off two-factor authentication?', 'alertdialog')) },
   { name: 'sessions', open: at('/account/sessions') },
   { name: 'sessions-reader', open: at('/account/sessions', { grants: READER, me: { role: 'read-only' } }) },
@@ -190,7 +250,7 @@ test('disabling a user acts at once and Undo takes it back', async ({ page }) =>
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect(page.getByText('bob is enabled again.')).toBeVisible()
   expect(sent).toEqual([{ disabled: true }, { disabled: false }])
-  await expect(page.getByRole('button', { name: 'Actions for bob' })).toBeFocused()
+  await expect(page.getByRole('status').filter({ hasText: 'bob is enabled again.' })).toBeFocused()
 })
 
 test('without the write grant there is nothing that writes', async ({ page }) => {
@@ -201,6 +261,23 @@ test('without the write grant there is nothing that writes', async ({ page }) =>
   await expect(page.getByText('You can read the tokens but not change them.')).toBeVisible()
   await expect(page.getByRole('button', { name: /Revoke/ })).toHaveCount(0)
 })
+
+// Last used turns into a date after a week, in the narrowest column of the table.
+for (const width of [1440, 1280, 1024])
+  test(`a date in Last used stays whole and in its column at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await at('/admin/tokens')(page)
+    const cells = page.locator('td:has(time)').filter({ hasText: '2026-11-29' })
+    await expect(cells).toHaveCount(1)
+    const { lines, over } = await cells.locator('time > span').first().evaluate((el) => {
+      const cell = el.closest('td')!
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return { lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size, over: el.getBoundingClientRect().right - (cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight)) }
+    })
+    expect(lines).toBe(1)
+    expect(over).toBeLessThanOrEqual(0.5)
+  })
 
 // expectWholeWords skips dates and code, so their breaks are checked here: a date stays whole, a grant breaks after its colon.
 test('at 320 px with 200 % text no date breaks inside, and a grant only after its colon', async ({ page }) => {

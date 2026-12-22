@@ -112,6 +112,28 @@ describe('sessions', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
   })
 
+  it('takes a session that had already ended off the list', async () => {
+    const user = userEvent.setup()
+    let gone = false
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/auth/sessions': () => ok({ items: [sess({ id: A, current: true }), ...(gone ? [] : [sess({ id: B, user_agent: 'Other/2' })])] }),
+      ['DELETE /api/v1/auth/sessions/' + B]: () => {
+        gone = true
+        return fail(404, 'not_found', 'no such session')
+      },
+    })
+    renderApp('/account/sessions')
+    await user.click(await screen.findByRole('button', { name: /End the session on/ }))
+    const ask = await screen.findByRole('alertdialog')
+    await user.click(within(ask).getByRole('button', { name: 'End session' }))
+    expect(await within(ask).findByRole('alert')).toHaveTextContent('no such session')
+    await waitFor(() => expect(screen.queryByTitle('Other/2')).not.toBeInTheDocument())
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    // The button that asked went with the row.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Sessions' })).toHaveFocus())
+  })
+
   it('shows a failed end-session without removing the row', async () => {
     const user = userEvent.setup()
     installApi({

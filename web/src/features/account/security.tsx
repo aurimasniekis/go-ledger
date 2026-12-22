@@ -38,7 +38,7 @@ const Hint = ({ id, children }: { id?: string; children: ReactNode }) => (
 /** One way to sign in: its state in words at the top right, the facts, and what can be done about it at the bottom. */
 function Panel({ icon, title, status, children, actions }: { icon: typeof KeyRound; title: string; status: ReactNode; children: ReactNode; actions?: ReactNode }) {
   return (
-    <Section title={title} icon={icon} action={status && <span className="text-small">{status}</span>} className="flex flex-col" bodyClassName="flex flex-1 flex-col">
+    <Section title={title} icon={icon} action={status && <span className="text-small">{status}</span>} className="flex flex-col px-[min(1rem,5vw)] sm:px-5" bodyClassName="flex flex-1 flex-col">
       <div className="flex-1 space-y-3">{children}</div>
       {actions && <div className="mt-4 flex flex-wrap gap-2 max-lg:*:min-h-11">{actions}</div>}
     </Section>
@@ -66,9 +66,9 @@ export function SecurityPage() {
       <PageHeader title="Account security" titleId={TITLE} titleRef={titleRef} description="How you sign in to Ledger. Changes here ask you to confirm it is you." />
       {(confined || bankIncomplete) && (
         <div className="mb-4 space-y-3">
-          {confined && <Notice>This Ledger requires two-factor authentication. Set up an authenticator below to continue; nothing else is available until you do.</Notice>}
+          {confined && <Notice className="rounded-xl border">This Ledger requires two-factor authentication. Set up an authenticator below to continue; nothing else is available until you do.</Notice>}
           {bankIncomplete && (
-            <Notice>The bank connection was not completed because two-factor setup is required first. Set up an authenticator, then start connecting the bank again from Connections.</Notice>
+            <Notice className="rounded-xl border">The bank connection was not completed because two-factor setup is required first. Set up an authenticator, then start connecting the bank again from Connections.</Notice>
           )}
         </div>
       )}
@@ -170,7 +170,7 @@ function TwoFactor({ onCodes, toTitle }: { onCodes: (codes: string[]) => void; t
         open={open === 'disable'}
         onOpenChange={(o) => !o && close()}
         title="Turn off two-factor authentication?"
-        description="Signing in will need only your password, and your recovery codes stop working. You can set it up again at any time."
+        description="Signing in will no longer ask for a code, and your recovery codes stop working. You can set it up again at any time."
         confirmLabel="Turn off"
         onConfirm={async (factor) => {
           await apiFetch(api('/auth/two-factor'), { method: 'DELETE', json: factorBody(factor) })

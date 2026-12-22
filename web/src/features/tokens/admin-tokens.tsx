@@ -13,7 +13,7 @@ import { QueryState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
 import { useLoadAll } from '@/features/organisation/api'
-import { ReadOnlyBand } from '@/features/settings/shared'
+import { NoReadBand, ReadOnlyBand } from '@/features/settings/shared'
 import { TokenTable } from '@/features/tokens/token-table'
 
 /** Every user's API tokens (tokens:read); revoking needs tokens:write. */
@@ -25,7 +25,8 @@ export function AdminTokensPage() {
   const [owner, setOwner] = useState('')
   const users = usePagedList<User>(['users'], api('/users'), { limit: '200' }, { enabled: mayListUsers })
   useLoadAll(users)
-  const list = usePagedList<ApiToken>(['all-tokens'], api('/tokens'), { owner_id: owner || undefined })
+  const noRead = !!me.data && !holds(me.data.grants, 'tokens:read')
+  const list = usePagedList<ApiToken>(['all-tokens'], api('/tokens'), { owner_id: owner || undefined }, { enabled: me.data ? !noRead : me.isError })
   const [revoking, setRevoking] = useState<ApiToken | null>(null)
   const revoked = useRef(false)
   const titleRef = useRef<HTMLHeadingElement>(null)
@@ -37,47 +38,50 @@ export function AdminTokensPage() {
         <Link to="/admin/settings">Settings</Link>
       </Breadcrumb>
       <PageHeader title="All API tokens" titleId="all-tokens-title" titleRef={titleRef} description="Every user’s tokens, including expired and revoked ones. Only a hint is ever shown, never the token." />
-      {me.data && !mayRevoke && <ReadOnlyBand grant="tokens:write" what="the tokens" />}
-      <Card>
-        {mayListUsers && (
-          <div className="px-[min(1rem,5vw)] py-3 sm:px-5">
-            <label className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small font-medium">
-              Owner
-              <Select name="owner" className="w-auto max-w-full min-w-[min(10rem,100%)]" value={owner} onChange={(e) => setOwner(e.target.value)}>
-                <option value="">Everyone</option>
-                {(users.data ?? []).map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.username}
-                  </option>
-                ))}
-              </Select>
-            </label>
+      {noRead && <NoReadBand grant="tokens:read" what="the tokens" />}
+      {me.data && !noRead && !mayRevoke && <ReadOnlyBand grant="tokens:write" what="the tokens" />}
+      {!noRead && (
+        <Card>
+          {mayListUsers && (
+            <div className="px-[min(1rem,5vw)] py-3 sm:px-5">
+              <label className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small font-medium">
+                Owner
+                <Select name="owner" className="w-auto max-w-full min-w-[min(10rem,100%)]" value={owner} onChange={(e) => setOwner(e.target.value)}>
+                  <option value="">Everyone</option>
+                  {(users.data ?? []).map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.username}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            </div>
+          )}
+          {/* The table runs to the card's edge; what is said while it loads or fails does not. */}
+          <div className={list.data && !list.isError ? undefined : 'px-[min(1rem,5vw)] py-4 sm:px-5'}>
+            <QueryState query={list} label="tokens" stamp="none">
+              {(tokens) => (
+                <div>
+                  <TokenTable
+                    tokens={tokens}
+                    caption="All API tokens"
+                    empty={owner ? 'This user has no API tokens.' : undefined}
+                    ownerLabel={(id) => names.get(id) ?? id}
+                    onRevoke={mayRevoke ? setRevoking : undefined}
+                  />
+                  {list.hasNextPage && (
+                    <div className="border-t border-border px-[min(1rem,5vw)] py-3 sm:px-5">
+                      <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                        {list.isFetchingNextPage ? 'Loading…' : 'Load more tokens'}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </QueryState>
           </div>
-        )}
-        {/* The table runs to the card's edge; what is said while it loads or fails does not. */}
-        <div className={list.data && !list.isError ? undefined : 'px-[min(1rem,5vw)] py-4 sm:px-5'}>
-          <QueryState query={list} label="tokens" stamp="none">
-            {(tokens) => (
-              <div>
-                <TokenTable
-                  tokens={tokens}
-                  caption="All API tokens"
-                  empty={owner ? 'This user has no API tokens.' : undefined}
-                  ownerLabel={(id) => names.get(id) ?? id}
-                  onRevoke={mayRevoke ? setRevoking : undefined}
-                />
-                {list.hasNextPage && (
-                  <div className="border-t border-border px-[min(1rem,5vw)] py-3 sm:px-5">
-                    <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                      {list.isFetchingNextPage ? 'Loading…' : 'Load more tokens'}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )}
-          </QueryState>
-        </div>
-      </Card>
+        </Card>
+      )}
       <ConfirmDialog
         open={revoking !== null}
         onOpenChange={(o) => !o && setRevoking(null)}

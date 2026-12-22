@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { apiFetch, splitErrors } from '@/lib/api'
 import { api } from '@/lib/auth'
+import { sentence } from '@/lib/format'
 import { useSheetForm } from '@/lib/sheet-form'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -59,8 +60,8 @@ export function OwnPasswordSheet({ first, onClose, onDone }: { first: boolean; o
         }
       >
         <div className="space-y-4">
-          <FormError message={form} />
-          <Field label="New password" name="password" error={fields.password}>
+          <FormError message={form && sentence(form)} />
+          <Field label="New password" name="password" error={fields.password && sentence(fields.password)}>
             {(p) => (
               <Input
                 {...p}

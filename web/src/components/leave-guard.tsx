@@ -58,8 +58,9 @@ const samePlace = (a: Place, b: Place) => a.pathname === b.pathname && JSON.stri
  * prompt does it on reload or close. `request` closes at once when nothing is unsaved and does nothing while a save runs.
  * Focus starts on Keep editing, Escape means the same, and `onKeep` puts focus back where the person was typing. Cancel
  * is the explicit choice, so it calls onClose itself. The sign-in page and a departure that was explained pass, as above.
+ * `losing` says what closing loses when that is not only what the person changed.
  */
-export function useCloseGuard({ unsaved, pending, onClose, onKeep }: { unsaved: boolean; pending: boolean; onClose: () => void; onKeep: () => void }) {
+export function useCloseGuard({ unsaved, pending, losing = 'What you changed in this form will be lost.', onClose, onKeep }: { unsaved: boolean; pending: boolean; losing?: string; onClose: () => void; onKeep: () => void }) {
   const [asking, setAsking] = useState(false)
   const shouldBlockFn = useCallback(({ current, next }: { current: Place; next: Place }) => unsaved && !samePlace(current, next) && next.pathname !== '/sign-in', [unsaved])
   const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold(), [unsaved])
@@ -85,7 +86,7 @@ export function useCloseGuard({ unsaved, pending, onClose, onKeep }: { unsaved: 
       <AlertDialog open={asking || status === 'blocked'} onOpenChange={(o) => !o && keep()}>
         <AlertDialogContent
           title="Close without saving?"
-          description="What you changed in this form will be lost."
+          description={losing}
           onCloseAutoFocus={(e) => {
             // After closing for good the Sheet is gone too, and gives focus back to what opened it.
             e.preventDefault()

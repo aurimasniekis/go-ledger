@@ -140,6 +140,12 @@ export function CreateTokenSheet({ onClose, onCreated }: { onClose: () => void; 
               <p id={uid + '-hint'} className="text-xs text-muted-foreground">
                 {root ? 'A root token holds all of it.' : 'Only what your own role holds. Change also allows reading.'}
               </p>
+              {/* Above the list: the list is longer than a phone, and focus goes to its first box. */}
+              {err.grants && (
+                <p id={uid + '-error'} data-group-error className="mt-1 text-xs font-medium text-status-error [overflow-wrap:anywhere]">
+                  {err.grants}
+                </p>
+              )}
               <ul className={cn('@container mt-2 divide-y divide-border rounded-xl border border-border', root && 'opacity-60')}>
                 {offered.map((a) => (
                   <li key={a.name} className="flex flex-wrap items-center gap-x-4 px-3 py-1">
@@ -165,11 +171,6 @@ export function CreateTokenSheet({ onClose, onCreated }: { onClose: () => void; 
               {lost.length > 0 && (
                 <p role="status" className="mt-1 text-xs font-medium [overflow-wrap:anywhere]">
                   Your role no longer holds {lost.join(', ')}, so the token will not have it.
-                </p>
-              )}
-              {err.grants && (
-                <p id={uid + '-error'} className="mt-1 text-xs font-medium text-status-error [overflow-wrap:anywhere]">
-                  {err.grants}
                 </p>
               )}
             </fieldset>

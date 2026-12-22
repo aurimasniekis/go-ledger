@@ -66,6 +66,14 @@ describe('takeOver', () => {
       expect(again({ model: 'newer' }).changes).toEqual([{ member: 'model', text: 'Now newer (was theirs).', mine }])
     })
 
+    it('keeps a waiting set beside the form while newer edits of it are merged', () => {
+      const mineSet = { value: ['a', 'c'], text: 'a, c' }
+      const waiting = [{ member: 'fields' as const, text: 'Now a, b (was a).', mine: mineSet }]
+      const next = takeOver(d(), d({ fields: ['a', 'b', 'e'] }), { fields: ['a', 'b', 'x'] }, members, () => false, waiting)
+      expect(next.edits).toEqual({ fields: ['a', 'b', 'e', 'x'] })
+      expect(next.changes).toEqual([{ member: 'fields', text: 'Now a, b, e (was a, b). With your changes: a, b, e, x.', mine: mineSet }])
+    })
+
     it('lets it go once the server has it, it is in the form, or something else was typed over it', () => {
       expect(again({ model: 'mine' }).changes).toEqual([{ member: 'model', text: 'Now mine (was theirs).' }])
       expect(again({}, { model: 'mine' })).toEqual({ edits: { model: 'mine' }, changes: [] })
@@ -82,6 +90,9 @@ interface Thing {
   version: number
   model: string
   limit: string
+  /** When the write-only key was last written, and whether the configuration sets it. */
+  keyAt?: string
+  keyLocked?: boolean
 }
 interface Props {
   latest: Thing
@@ -92,10 +103,11 @@ const thing = (version: number, over: Partial<Thing> = {}): Thing => ({ version,
 const refusal = (current_version: number) => new ApiError(409, { code: 'version_conflict', message: 'stale', reconciliation: { current_version } })
 
 function ThingForm({ latest, error, pending, onClose }: Props & { onClose: () => void }) {
-  const f = useSheetForm<Thing, { model: string; limit: string }>({
+  const f = useSheetForm<Thing, { model: string; limit: string; key: string }>({
     latest,
-    draftOf: (s) => ({ model: s?.model ?? '', limit: s?.limit ?? '' }),
-    members: { model: { label: 'Model' }, limit: { label: 'Limit' } },
+    draftOf: (s) => ({ model: s?.model ?? '', limit: s?.limit ?? '', key: '' }),
+    members: { model: { label: 'Model' }, limit: { label: 'Limit' }, key: { label: 'Key', written: (s) => s.keyAt } },
+    locked: (k, s) => k === 'key' && s?.keyLocked === true,
     error,
     pending,
     onClose,
@@ -107,6 +119,7 @@ function ThingForm({ latest, error, pending, onClose }: Props & { onClose: () =>
         <p>{f.conflict}</p>
         {f.changedElsewhere}
         <input aria-label="Model" value={f.v.model} onChange={(e) => f.set({ model: e.target.value })} />
+        <input aria-label="Key" value={f.v.key} onChange={(e) => f.set({ key: e.target.value })} />
         <input aria-label="Limit" value={f.v.limit} onChange={(e) => f.set({ limit: e.target.value })} />
       </SheetContent>
     </Sheet>
@@ -222,6 +235,14 @@ describe('a refused save', () => {
     expect(list).toHaveTextContent('Model. Now theirs (was m). You had: mine.')
     await user.click(within(list).getByRole('button', { name: 'Use mine for Model' }))
     expect(screen.getByLabelText('Model')).toHaveValue('mine')
+  })
+
+  it('lists a key that was written again and is set by configuration by now only once', async () => {
+    const { user, give } = await open()
+    await type(user, 'Key', 'k-example')
+    give({ error: refusal(2), latest: thing(2, { keyAt: 'later', keyLocked: true }) })
+    const entries = within(screen.getByRole('region', { name: 'Changed elsewhere' })).getAllByRole('listitem')
+    expect(entries.map((e) => e.textContent)).toEqual(['Key. It can no longer be changed here, so what you typed is not saved.'])
   })
 
   it('waits for the version the refusal names: an older reload is not the latest', async () => {

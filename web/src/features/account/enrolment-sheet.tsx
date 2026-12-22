@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
+import { Copy } from 'lucide-react'
 import { ApiError, apiFetch, splitErrors } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
@@ -20,6 +21,34 @@ interface Draft {
   factor: CurrentFactor
   /** The setup key is on the screen. It is shown only now, so closing asks first even before a code is typed. */
   key: boolean
+}
+
+/** For someone whose authenticator app is on this device. */
+function CopyKey({ text }: { text: string }) {
+  const [note, setNote] = useState('')
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(text)
+            setNote('Copied to the clipboard.')
+          } catch {
+            setNote('Copying failed. Select the key and copy it yourself.')
+          }
+        }}
+      >
+        <Copy aria-hidden className="size-4 shrink-0" />
+        Copy key
+      </Button>
+      <span role="status" className="text-xs text-muted-foreground">
+        {note}
+      </span>
+    </div>
+  )
 }
 
 /** Sets up an authenticator, or replaces the one in use: a key to add to the app, then a code that proves it. The key lives only in this sheet. */
@@ -52,6 +81,7 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
     members: { code: { label: 'Code' }, factor: { label: 'Current code', same: (a, b) => a.value === b.value }, key: { label: 'Setup key' } },
     error: confirm.error,
     pending,
+    losing: 'This setup key is not shown again. To set it up later you start over with a new key.' + (replacing ? ' The authenticator you use now keeps working.' : ''),
     onClose,
   })
   const d = f.v
@@ -92,8 +122,8 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
             <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending}>
-              {enrol ? (confirm.isPending ? 'Confirming…' : 'Confirm and turn on') : start.isPending ? 'Starting…' : 'Start'}
+            <Button type="submit" data-autofocus={enrol ? undefined : ''} disabled={pending}>
+              {enrol ? (confirm.isPending ? 'Confirming…' : replacing ? 'Confirm and replace' : 'Confirm and turn on') : start.isPending ? 'Starting…' : 'Start'}
             </Button>
           </>
         }
@@ -116,6 +146,7 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
                   <Mono className="break-all select-all" aria-label="Setup key">
                     {enrol.secret}
                   </Mono>
+                  <CopyKey text={enrol.secret} />
                 </dd>
               </div>
               <div>

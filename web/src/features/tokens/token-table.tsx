@@ -63,7 +63,7 @@ const Expires = ({ t }: { t: ApiToken }) => (t.expires_at ? <span className="tab
 const Used = ({ t }: { t: ApiToken }) =>
   t.last_used_at ? (
     <span className="tabular-nums">
-      <RelativeTime value={t.last_used_at} className="!whitespace-normal" />
+      <RelativeTime value={t.last_used_at} wrap="whole-date" />
     </span>
   ) : (
     <Never />
@@ -104,7 +104,8 @@ export function TokenTable({
     { head: 'May do', cell: (t) => <Grants t={t} /> },
     { head: 'Status', width: 'w-[13%]', cell: (t) => <Status t={t} /> },
     { head: 'Expires', width: 'w-[16%]', cell: (t) => <Expires t={t} /> },
-    { head: 'Last used', width: 'w-[10%]', cell: (t) => <Used t={t} /> },
+    // Wide enough for a whole date at every table width.
+    { head: 'Last used', width: onRevoke ? 'w-30' : 'w-32', cell: (t) => <Used t={t} /> },
     ...(onRevoke ? [{ head: 'Actions', width: 'w-28', actions: true, cell: revoke }] : []),
   ]
   return (

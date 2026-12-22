@@ -89,15 +89,21 @@ describe('two-factor enrolment', () => {
     await user.click(await screen.findByRole('button', { name: 'Turn off two-factor' }))
     const dlg = await screen.findByRole('alertdialog')
     expect(dlg).toHaveAccessibleDescription(/recovery codes stop working/)
-    // Nothing typed: refused locally, nothing sent.
-    await user.click(within(dlg).getByRole('button', { name: 'Turn off' }))
+    // Nothing typed: refused locally, nothing sent, and the focus is on the field each time.
+    const off = within(dlg).getByRole('button', { name: 'Turn off' })
+    await user.click(off)
     const field = within(dlg).getByLabelText('Current code from your authenticator')
+    expect(field).toHaveFocus()
+    await user.click(off)
+    expect(field).toHaveFocus()
     expect(field).toHaveAccessibleDescription(/Enter the current 6-digit code/)
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
     // A wrong code: the error is on the field and the dialog stays open.
-    await user.type(field, '000000{Enter}')
+    await user.type(field, '000000')
+    await user.click(off)
     expect(await within(dlg).findByText('The current authentication code or recovery code is not valid.')).toBeInTheDocument()
     expect(field).toBeInvalid()
+    await waitFor(() => expect(field).toHaveFocus())
     expect(screen.getByText('Authenticator app')).toBeInTheDocument()
     await user.clear(field)
     await user.type(field, '654321{Enter}')
@@ -157,6 +163,37 @@ describe('two-factor enrolment', () => {
     await user.type(current, '222222{Enter}')
     expect(await screen.findByRole('dialog', { name: 'Your recovery codes' })).toBeInTheDocument()
     expect(calls.filter((c) => c.path.endsWith('/confirm')).at(-1)?.body).toEqual({ code: '111111', current_code: '222222' })
+  })
+
+  it.each([
+    ['the first authenticator', false],
+    ['a replacement', true],
+  ])('asks before the setup key of %s is closed away, and says what is lost', async (_, enabled) => {
+    const user = userEvent.setup()
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/auth/two-factor': ok(status({ enabled, recovery_codes_remaining: 3 })),
+      'POST /api/v1/auth/two-factor/totp': ok({ secret: 'JBSWY3DPEHPK3PXP', otpauth_uri: 'otpauth://totp/x', expires_at: '2026-11-21T10:10:00Z' }, 201),
+    })
+    renderApp('/account/security')
+    await user.click(await screen.findByRole('button', { name: enabled ? 'Replace authenticator' : 'Set up an authenticator' }))
+    // Enter starts; it does not close the sheet.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toHaveFocus())
+    await user.keyboard('{Enter}')
+    await screen.findByLabelText('Setup key')
+    expect(screen.getByRole('button', { name: enabled ? 'Confirm and replace' : 'Confirm and turn on' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Copy key' }))
+    expect(await screen.findByText('Copied to the clipboard.')).toBeInTheDocument()
+    expect(await navigator.clipboard.readText()).toBe('JBSWY3DPEHPK3PXP')
+    // Nothing was typed, and it asks all the same.
+    await user.keyboard('{Escape}')
+    const ask = await screen.findByRole('alertdialog', { name: 'Close without saving?' })
+    expect(ask).toHaveAccessibleDescription('This setup key is not shown again. To set it up later you start over with a new key.' + (enabled ? ' The authenticator you use now keeps working.' : ''))
+    await user.click(within(ask).getByRole('button', { name: 'Keep editing' }))
+    expect(screen.getByLabelText('Setup key')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await user.click(await screen.findByRole('button', { name: 'Close without saving' }))
+    await waitFor(() => expect(screen.queryByLabelText('Setup key')).not.toBeInTheDocument())
   })
 
   it('a first enrolment does not ask for a current code', async () => {
@@ -223,8 +260,9 @@ describe('change password', () => {
     expect(screen.getByLabelText('Repeat the new password')).toHaveAccessibleDescription('The two passwords do not match.')
     await user.clear(screen.getByLabelText('Repeat the new password'))
     await user.type(screen.getByLabelText('Repeat the new password'), 'short{Enter}')
-    expect(await screen.findByText('must be at least 12 bytes')).toBeInTheDocument()
+    expect(await screen.findByText('Must be at least 12 bytes')).toBeInTheDocument()
     expect(screen.getByLabelText('New password')).toBeInvalid()
+    await waitFor(() => expect(screen.getByLabelText('New password')).toHaveFocus())
     for (const l of ['New password', 'Repeat the new password']) {
       await user.clear(screen.getByLabelText(l))
       await user.type(screen.getByLabelText(l), 'a much longer password')
@@ -248,10 +286,34 @@ describe('change password', () => {
     })
     renderApp('/account/security')
     expect(await screen.findByRole('button', { name: 'Set a password' })).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Password' })).getByText('Not set')).toBeInTheDocument()
     expect(await screen.findByText('You sign in with single sign-on only.')).toBeInTheDocument()
     const unlink = await screen.findByRole('button', { name: 'Unlink' })
     expect(unlink).toBeDisabled()
     expect(unlink).toHaveAccessibleDescription('Set a password first: this is your only way to sign in.')
+  })
+
+  it('lets single sign-on be unlinked as soon as a password is set', async () => {
+    const user = userEvent.setup()
+    let at: string | null = null
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/me': () => ok({ ...admin(), password_changed_at: at }),
+      'GET /api/v1/auth/two-factor': ok(status()),
+      'GET /api/v1/auth/oidc/link': ok({ configured: true, linked: true, provider: 'Test IdP', subject: 's', email: null, created_at: '2026-11-21T10:00:00Z', last_used_at: null }),
+      'PUT /api/v1/auth/password': () => {
+        at = '2026-11-21T10:05:00Z'
+        return ok({ sessions_ended: 0 })
+      },
+    })
+    renderApp('/account/security')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unlink' })).toBeDisabled())
+    await user.click(screen.getByRole('button', { name: 'Set a password' }))
+    await user.type(await screen.findByLabelText('New password'), 'a much longer password')
+    await user.type(screen.getByLabelText('Repeat the new password'), 'a much longer password{Enter}')
+    expect(await screen.findByText('Password set. No other sessions were open.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Unlink' })).toBeEnabled())
+    expect(within(screen.getByRole('region', { name: 'Password' })).getByText('Set')).toBeInTheDocument()
   })
 
   it('keeps single sign-on linked while password sign-in is turned off', async () => {

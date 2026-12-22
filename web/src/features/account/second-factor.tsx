@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { splitErrors } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
+import { cardLinkClass } from '@/components/card'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
+import { focusFirstInvalid } from '@/components/form-parts'
 import { emptyFactor, FACTOR_FIELDS, factorMissing, type CurrentFactor } from './current-factor'
 
 /**
@@ -30,14 +33,16 @@ export function CurrentFactorField({ value, onChange, error }: { value: CurrentF
             {...p}
             inputMode={totp ? 'numeric' : 'text'}
             autoComplete={totp ? 'one-time-code' : 'off'}
+            // Focused after a refusal, it brings its label along (three lines on a small phone with large text).
+            className="scroll-mt-20"
             value={value.value}
             onChange={(e) => onChange({ ...value, value: e.target.value })}
           />
         )}
       </Field>
-      <Button type="button" variant="ghost" size="sm" onClick={() => onChange({ kind: totp ? 'recovery' : 'totp', value: '' })}>
+      <button type="button" className={cn(cardLinkClass, 'min-h-8 text-left text-small max-lg:min-h-11')} onClick={() => onChange({ kind: totp ? 'recovery' : 'totp', value: '' })}>
         {totp ? 'Use a recovery code instead' : 'Use your authenticator instead'}
-      </Button>
+      </button>
     </div>
   )
 }
@@ -69,6 +74,12 @@ export function SecondFactorDialog({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [local, setLocal] = useState<string>()
+  /** Counts refusals: each one puts the focus on the refused field, the same message twice included. */
+  const [refusals, setRefusals] = useState(0)
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (refusals) focusFirstInvalid(formRef.current)
+  }, [refusals])
   const close = (o: boolean) => {
     if (pending) return
     if (!o) {
@@ -84,11 +95,15 @@ export function SecondFactorDialog({
     <AlertDialog open={open} onOpenChange={close}>
       <AlertDialogContent title={title} description={description} onCloseAutoFocus={onCloseAutoFocus}>
         <form
+          ref={formRef}
           className="space-y-4"
           noValidate
           onSubmit={async (e) => {
             e.preventDefault()
-            if (!factor.value.trim()) return setLocal(factorMissing(factor))
+            if (!factor.value.trim()) {
+              setLocal(factorMissing(factor))
+              return setRefusals((n) => n + 1)
+            }
             setLocal(undefined)
             setPending(true)
             setError(null)
@@ -98,6 +113,7 @@ export function SecondFactorDialog({
               onOpenChange(false)
             } catch (err) {
               setError(err)
+              setRefusals((n) => n + 1)
             } finally {
               setPending(false)
             }

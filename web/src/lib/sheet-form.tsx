@@ -173,6 +173,7 @@ export function useSheetForm<S extends object, D extends object>({
   locked = () => false,
   error,
   pending,
+  losing,
   onClose,
 }: {
   /** Undefined for a new object, and once the object is gone: the form keeps the last one. */
@@ -183,6 +184,8 @@ export function useSheetForm<S extends object, D extends object>({
   locked?: (k: keyof D, s: S | undefined) => boolean
   error: unknown
   pending: boolean
+  /** What closing without saving loses, when it is not only what the person changed. */
+  losing?: string
   onClose: () => void
 }) {
   const announce = useAnnounce()
@@ -229,6 +232,7 @@ export function useSheetForm<S extends object, D extends object>({
     // A value of theirs that is still beside the form is not saved either.
     unsaved: dirty || changes.some((c) => c.mine && !using(c)),
     pending,
+    losing,
     onClose,
     onKeep: () => (lastField.current?.isConnected ? lastField.current : formRef.current?.querySelector<HTMLElement>('input, select, textarea'))?.focus(),
   })

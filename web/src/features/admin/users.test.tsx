@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { waitClickable } from '@/test/clickable'
-import { fail, installApi, ok, renderApp, session, signedIn, token, user as mkUser, vocab } from '@/test/fake-api'
+import { admin, fail, installApi, ok, renderApp, session, signedIn, token, user as mkUser, vocab } from '@/test/fake-api'
 import { setCsrfToken } from '@/lib/api'
 
 afterEach(() => {
@@ -59,7 +60,9 @@ describe('users', () => {
     })
     renderApp('/admin/users')
     await choose(user, 'bob', 'Disable')
-    expect(await screen.findByText(/bob is disabled/)).toBeInTheDocument()
+    const notice = (await screen.findByText(/bob is disabled/)).closest('[role="status"]')
+    // The notice can be far above the row, so the focus goes there.
+    await waitFor(() => expect(notice).toHaveFocus())
     const patch = calls.find((c) => c.method === 'PATCH')!
     expect(patch.headers['If-Match']).toBe('"1"')
     expect(patch.headers['Content-Type']).toBe('application/merge-patch+json')
@@ -69,11 +72,12 @@ describe('users', () => {
     await user.click(undoButton)
     expect(await screen.findByText(/bob is enabled again/)).toBeInTheDocument()
     expect(calls.filter((c) => c.method === 'PATCH')[1]!.headers['If-Match']).toBe('"2"')
+    await waitFor(() => expect(screen.getByText(/bob is enabled again/).closest('[role="status"]')).toHaveFocus())
   })
 
   it('says so when someone else changed the user first', async () => {
     const user = userEvent.setup()
-    installApi({
+    const calls = installApi({
       ...signedIn(),
       'GET /api/v1/users': ok({ items: [ALICE, BOB], next_cursor: null }),
       ['PATCH /api/v1/users/' + BOB.id]: fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 5 } }),
@@ -81,6 +85,8 @@ describe('users', () => {
     renderApp('/admin/users')
     await choose(user, 'bob', 'Disable')
     expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere')
+    // The message says the list is refreshed, and it is.
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/users')).toHaveLength(2))
   })
 
   it('hides write actions without users:write', async () => {
@@ -103,7 +109,7 @@ describe('users', () => {
     await choose(user, 'bob', 'Set password')
     const dlg = await screen.findByRole('dialog')
     await user.type(within(dlg).getByLabelText('New password'), 'x{Enter}')
-    expect(await within(dlg).findByText('too short')).toBeInTheDocument()
+    expect(await within(dlg).findByText('Too short')).toBeInTheDocument()
     expect(within(dlg).getByLabelText('New password')).toBeInvalid()
   })
 
@@ -183,6 +189,110 @@ describe('users', () => {
     await user.click(within(ask).getByRole('button', { name: 'Disable my account' }))
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
     expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ disabled: true })
+  })
+
+  it('says why your own account was not disabled, and loads the list again', async () => {
+    const user = userEvent.setup()
+    let reply = fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 5 } })
+    const calls = installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [ALICE, CAROL], next_cursor: null }), ['PATCH /api/v1/users/' + ALICE.id]: () => reply })
+    renderApp('/admin/users')
+    await choose(user, 'alice', 'Disable')
+    const ask = await screen.findByRole('alertdialog')
+    const disable = within(ask).getByRole('button', { name: 'Disable my account' })
+    await user.click(disable)
+    expect(await within(ask).findByRole('alert')).toHaveTextContent('Your account was changed elsewhere. The list is refreshed; try again.')
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/v1/users')).toHaveLength(2))
+    reply = fail(409, 'conflict', LAST)
+    await user.click(disable)
+    await waitFor(() => expect(within(ask).getByRole('alert')).toHaveTextContent('The last active administrator cannot be disabled or given another role. Make someone else an administrator first.'))
+  })
+
+  it('claims nothing about the only administrator from a list that could not be refreshed', async () => {
+    const user = userEvent.setup()
+    let down = false
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    installApi({ ...signedIn(), 'GET /api/v1/users': () => (down ? fail(503, 'unavailable', 'database is busy') : ok({ items: [ALICE, BOB], next_cursor: null })) })
+    renderApp('/admin/users', client)
+    await screen.findByRole('table', { name: 'Users' })
+    down = true
+    await client.invalidateQueries({ queryKey: ['users'] })
+    expect(await screen.findByText(/Could not refresh users/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Actions for alice' }))
+    expect(await screen.findByRole('menuitem', { name: 'Disable' })).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('has your new name in the shell too after you change your own user', async () => {
+    const user = userEvent.setup()
+    let name = 'Alice'
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/users': () => ok({ items: [{ ...ALICE, display_name: name }, CAROL], next_cursor: null }),
+      ['PATCH /api/v1/users/' + ALICE.id]: (r) => {
+        name = (r.body as { display_name: string }).display_name
+        return ok({ ...ALICE, display_name: name, version: 2 })
+      },
+    })
+    renderApp('/admin/users')
+    await choose(user, 'alice', 'Edit')
+    const asked = calls.filter((c) => c.path === '/api/v1/me').length
+    await user.type(within(await screen.findByRole('dialog')).getByLabelText('Display name (optional)'), ' B{Enter}')
+    expect(await screen.findByText('alice was saved.')).toBeInTheDocument()
+    expect(calls.filter((c) => c.path === '/api/v1/me')).toHaveLength(asked + 1)
+  })
+
+  it('takes the list away, and says why, once you have given up your own role', async () => {
+    const user = userEvent.setup()
+    let grants: string[] | undefined
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/me': () => ok(admin(grants)),
+      'GET /api/v1/users': () => (grants ? fail(403, 'forbidden', 'missing grant users:read') : ok({ items: [ALICE, CAROL], next_cursor: null })),
+      ['PATCH /api/v1/users/' + ALICE.id]: () => {
+        grants = ['commitments:read']
+        return ok({ ...ALICE, role: 'read-only', version: 2 })
+      },
+    })
+    renderApp('/admin/users')
+    await choose(user, 'alice', 'Edit')
+    await user.selectOptions(within(await screen.findByRole('dialog')).getByLabelText('Role'), 'read-only')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('alice was saved.')).toBeInTheDocument()
+    expect(screen.getByText('You cannot read the users.')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.queryByText(/You can read the users|Could not (load|refresh)/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['/admin/users', 'You cannot read the users.', '/api/v1/users'],
+    ['/admin/tokens', 'You cannot read the tokens.', '/api/v1/tokens'],
+  ])('says so on %s without the read grant, and asks the server for nothing', async (path, text, list) => {
+    const calls = installApi(signedIn(undefined, ['commitments:read']))
+    renderApp(path)
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.queryByText(/^You can read/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(calls.some((c) => c.path === list)).toBe(false)
+  })
+
+  it.each([
+    ['alice', /^Your other sessions are signed out. This one stays\./],
+    ['bob', /^Every session of this user is signed out\./],
+  ])('says whose sessions a new password for %s ends', async (name, text) => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [ALICE, BOB], next_cursor: null }) })
+    renderApp('/admin/users')
+    await choose(user, name, 'Set password')
+    expect(await screen.findByRole('dialog', { name: 'Set a password for ' + name })).toHaveAccessibleDescription(text)
+  })
+
+  it('does not warn about your own role when it is someone else’s', async () => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), 'GET /api/v1/users': ok({ items: [ALICE, CAROL], next_cursor: null }) })
+    renderApp('/admin/users')
+    await choose(user, 'carol', 'Edit')
+    const dlg = await screen.findByRole('dialog', { name: 'Edit carol' })
+    await user.selectOptions(within(dlg).getByLabelText('Role'), 'read-only')
+    expect(within(dlg).queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('warns that giving up your own administrator role cannot be taken back by you', async () => {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleOff, Plus } from 'lucide-react'
@@ -19,7 +19,7 @@ import { QueryState } from '@/components/query-state'
 import { Pairs, RecordHead, Records, Sub } from '@/components/records'
 import { Button } from '@/components/ui/button'
 import { initials } from '@/features/bank-data/accounts-model'
-import { Outcome, ReadOnlyBand, Tag } from '@/features/settings/shared'
+import { NoReadBand, Outcome, ReadOnlyBand, Tag } from '@/features/settings/shared'
 import { roleName } from './areas'
 import { LastSignIn, SingleSignOn, TwoFactor } from './user-facts'
 import { PasswordSheet, refusal, UserSheet } from './user-sheets'
@@ -68,11 +68,14 @@ export function UsersPage() {
   const navigate = useNavigate()
   const me = useMe()
   const canWrite = holds(me.data?.grants, 'users:write')
-  const list = usePagedList<ListedUser>(['users'], api('/users'))
+  // Someone who gives up their own role loses the list too: it is neither asked for nor left on the screen.
+  const noRead = !!me.data && !holds(me.data.grants, 'users:read')
+  const list = usePagedList<ListedUser>(['users'], api('/users'), {}, { enabled: me.data ? !noRead : me.isError })
   const [open, setOpen] = useState<Open | null>(null)
   const [notice, setNotice] = useState<{ text: string; changed?: User } | null>(null)
   const [problem, setProblem] = useState<string>()
   const titleRef = useRef<HTMLHeadingElement>(null)
+  const noticeBox = useRef<HTMLDivElement>(null)
   /** The ⋯ button that opened a sheet or a question. */
   const opener = useRef<HTMLElement | null>(null)
   const refresh = () => qc.invalidateQueries({ queryKey: ['users'] })
@@ -99,6 +102,14 @@ export function UsersPage() {
     },
   })
 
+  // The row can be far down a long list: focus goes to the notice, which holds Undo.
+  useEffect(() => {
+    if (!notice?.changed) return
+    // After the closing ⋯ menu has given focus back to its button, which a quick answer would otherwise lose to.
+    const t = setTimeout(() => noticeBox.current?.focus())
+    return () => clearTimeout(t)
+  }, [notice])
+
   const close = () => setOpen(null)
   const back = () => backTo(opener.current)()
   const start = (o: Open) => (trigger: HTMLElement | null) => {
@@ -109,7 +120,8 @@ export function UsersPage() {
   }
   const done = async (text: string, u?: User) => {
     // Your own name, role and password are also in the shell and on the account pages.
-    if (u && isOwn(u)) void qc.invalidateQueries({ queryKey: ['me'] })
+    // They come first: a role just given up decides whether the list may still be read.
+    if (u && isOwn(u)) await qc.invalidateQueries({ queryKey: ['me'] })
     await refresh()
     close()
     setNotice({ text })
@@ -152,17 +164,15 @@ export function UsersPage() {
           )
         }
       />
-      {me.data && !canWrite && <ReadOnlyBand grant="users:write" what="the users" />}
+      {noRead && <NoReadBand grant="users:read" what="the users" />}
+      {me.data && !noRead && !canWrite && <ReadOnlyBand grant="users:write" what="the users" />}
       <Outcome
+        box={noticeBox}
         text={notice?.text}
         undo={
           notice?.changed && {
             disabled: toggle.isPending,
-            run: () => {
-              const u = notice.changed!
-              document.getElementById('user-menu-' + u.id)?.focus()
-              toggle.mutate(u)
-            },
+            run: () => toggle.mutate(notice.changed!),
           }
         }
         onDismiss={() => {
@@ -175,48 +185,50 @@ export function UsersPage() {
           <FormError message={problem} />
         </div>
       )}
-      <QueryState query={list} label="users" stamp="none">
-        {(users) => (
-          <Card>
-            <Records
-              top={false}
-              caption="Users"
-              rows={users}
-              keyOf={(u) => u.id}
-              columns={[
-                { head: 'User', width: 'w-[27%]', cell: (u) => <Person u={u} own={isOwn(u)} /> },
-                { head: 'Role', width: 'w-[18%]', cell: (u) => <Access u={u} /> },
-                { head: 'Two-factor', width: 'w-[14%]', cell: (u) => <TwoFactor on={u.two_factor_enabled} /> },
-                { head: 'Single sign-on', width: 'w-[15%]', cell: (u) => <SingleSignOn on={u.sso_linked} /> },
-                { head: 'Last sign-in', cell: (u) => <LastSignIn at={u.last_sign_in_at} /> },
-                ...(canWrite ? [{ head: 'Actions', width: 'w-16', actions: true, cell: menu }] : []),
-              ]}
-              block={(u) => (
-                <>
-                  <RecordHead actions={menu(u)}>
-                    <Person u={u} own={isOwn(u)} />
-                  </RecordHead>
-                  <Pairs
-                    items={[
-                      ['Role', <Access key="r" u={u} />],
-                      ['Two-factor', <TwoFactor key="t" on={u.two_factor_enabled} />],
-                      ['Single sign-on', <SingleSignOn key="s" on={u.sso_linked} />],
-                      ['Last sign-in', <LastSignIn key="l" at={u.last_sign_in_at} />],
-                    ]}
-                  />
-                </>
+      {!noRead && (
+        <QueryState query={list} label="users" stamp="none">
+          {(users) => (
+            <Card>
+              <Records
+                top={false}
+                caption="Users"
+                rows={users}
+                keyOf={(u) => u.id}
+                columns={[
+                  { head: 'User', width: 'w-[27%]', cell: (u) => <Person u={u} own={isOwn(u)} /> },
+                  { head: 'Role', width: 'w-[18%]', cell: (u) => <Access u={u} /> },
+                  { head: 'Two-factor', width: 'w-[14%]', cell: (u) => <TwoFactor on={u.two_factor_enabled} /> },
+                  { head: 'Single sign-on', width: 'w-[15%]', cell: (u) => <SingleSignOn on={u.sso_linked} /> },
+                  { head: 'Last sign-in', cell: (u) => <LastSignIn at={u.last_sign_in_at} /> },
+                  ...(canWrite ? [{ head: 'Actions', width: 'w-16', actions: true, cell: menu }] : []),
+                ]}
+                block={(u) => (
+                  <>
+                    <RecordHead actions={menu(u)}>
+                      <Person u={u} own={isOwn(u)} />
+                    </RecordHead>
+                    <Pairs
+                      items={[
+                        ['Role', <Access key="r" u={u} />],
+                        ['Two-factor', <TwoFactor key="t" on={u.two_factor_enabled} />],
+                        ['Single sign-on', <SingleSignOn key="s" on={u.sso_linked} />],
+                        ['Last sign-in', <LastSignIn key="l" at={u.last_sign_in_at} />],
+                      ]}
+                    />
+                  </>
+                )}
+              />
+              {list.hasNextPage && (
+                <div className="border-t border-border px-[min(1rem,5vw)] py-3 sm:px-5">
+                  <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                    {list.isFetchingNextPage ? 'Loading…' : 'Load more users'}
+                  </Button>
+                </div>
               )}
-            />
-            {list.hasNextPage && (
-              <div className="border-t border-border px-[min(1rem,5vw)] py-3 sm:px-5">
-                <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                  {list.isFetchingNextPage ? 'Loading…' : 'Load more users'}
-                </Button>
-              </div>
-            )}
-          </Card>
-        )}
-      </QueryState>
+            </Card>
+          )}
+        </QueryState>
+      )}
 
       {open?.what === 'add' && <UserSheet focusInstead={back} onClose={close} onDone={(u) => done(`${u.username} was added. Set a password so they can sign in.`)} />}
       {open?.what === 'edit' && shown && (

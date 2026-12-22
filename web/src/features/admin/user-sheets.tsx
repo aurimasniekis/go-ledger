@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiFetch, splitErrors } from '@/lib/api'
 import { api } from '@/lib/auth'
+import { sentence } from '@/lib/format'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
 import type { ListedUser, Role, User } from '@/lib/types'
@@ -40,7 +41,7 @@ function patchOf(u: ListedUser, d: UserDraft): Record<string, unknown> {
 
 /** What the server said about a refused change to a user. The one conflict that names no field is about the last administrator. */
 export function refusal(e: unknown): string {
-  const text = e instanceof Error ? e.message.charAt(0).toUpperCase() + e.message.slice(1).replace(/\.$/, '') + '.' : 'Something went wrong.'
+  const text = e instanceof Error ? sentence(e.message).replace(/\.$/, '') + '.' : 'Something went wrong.'
   return e instanceof ApiError && e.code === 'conflict' && e.errors.length === 0 ? text + ' Make someone else an administrator first.' : text
 }
 
@@ -226,8 +227,8 @@ export function PasswordSheet({ user, own, focusInstead, onClose, onDone }: { us
         }
       >
         <div className="space-y-4">
-          <FormError message={form} />
-          <Field label="New password" name="password" error={fields.password}>
+          <FormError message={form && sentence(form)} />
+          <Field label="New password" name="password" error={fields.password && sentence(fields.password)}>
             {(p) => <Input {...p} type="password" autoComplete="new-password" data-autofocus="" value={f.v.password} onChange={(e) => f.set({ password: e.target.value })} />}
           </Field>
         </div>

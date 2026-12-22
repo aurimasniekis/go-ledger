@@ -124,11 +124,11 @@ const formMembers = (def: GroupDef) =>
     ]),
   ) as unknown as FormMembers<SettingsGroup, Values>
 
-/** The edits made on `was`, carried over to `now`, and what changed between the two (ADR-0109's rule, see takeOver). */
-function carryOver(def: GroupDef, was: SettingsGroup, now: SettingsGroup, draft: Draft, locked: (k: string) => boolean) {
+/** The edits made on `was`, carried over to `now`, and what changed between the two (ADR-0109's rule, see takeOver). `before` is what the page still lists from an earlier refusal. */
+function carryOver(def: GroupDef, was: SettingsGroup, now: SettingsGroup, draft: Draft, locked: (k: string) => boolean, before: Change<Values>[]) {
   const edits: Values = {}
   for (const m of def.members) if (m.name in draft) edits[m.name] = valueOf(m, draft[m.name]!)
-  const next = takeOver<SettingsGroup, Values>(valuesOf(def, was), valuesOf(def, now), edits, formMembers(def), (k) => locked(String(k)))
+  const next = takeOver<SettingsGroup, Values>(valuesOf(def, was), valuesOf(def, now), edits, formMembers(def), (k) => locked(String(k)), before)
   const kept: Draft = Object.fromEntries(
     Object.entries(next.edits).map(([k, v]) => [k, !Array.isArray(v) ? v! : sameNames(v, names(String(draft[k]))) ? draft[k]! : v.join(', ')]),
   )
@@ -283,7 +283,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   // The refusal can name the version it was refused for: a reload that is still older is not taken for the latest.
   const wanted = refusals[0]?.reconciliation?.current_version
   if (editing && refusals.length > 0 && latest !== held && !(typeof wanted === 'number' && latest.version < wanted)) {
-    const next = carryOver(def, held, latest, draft, (k) => latest.pinned.includes(k) || locked(def.members.find((m) => m.name === k)!))
+    const next = carryOver(def, held, latest, draft, (k) => latest.pinned.includes(k) || locked(def.members.find((m) => m.name === k)!), changes)
     setHeld(latest)
     setDraft(next.draft)
     setLocal({})

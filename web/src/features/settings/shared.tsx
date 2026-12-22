@@ -1,5 +1,5 @@
-import { useId, type ComponentType, type ReactNode } from 'react'
-import { CircleCheck, Eye, Loader2, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
+import { useId, type ComponentType, type ReactNode, type Ref } from 'react'
+import { CircleCheck, Eye, EyeOff, Loader2, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { formatInstant } from '@/lib/format'
@@ -119,10 +119,10 @@ export function Band({ tone = 'error', icon: Icon = OctagonX, title, children, a
   )
 }
 
-/** What the last action did, above the table it changed, until it is dismissed. The region around it stays, so it is announced. */
-export function Outcome({ text, undo, onDismiss }: { text: string | undefined; undo?: { run: () => void; disabled?: boolean }; onDismiss: () => void }) {
+/** What the last action did, above the table it changed, until it is dismissed. The region around it stays, so it is announced; `box` lets a page move focus to it. */
+export function Outcome({ text, undo, onDismiss, box }: { text: string | undefined; undo?: { run: () => void; disabled?: boolean }; onDismiss: () => void; box?: Ref<HTMLDivElement> }) {
   return (
-    <div role="status">
+    <div ref={box} tabIndex={box ? -1 : undefined} role="status" className="rounded-xl focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
       {text && (
         <Band
           tone="neutral"
@@ -151,6 +151,15 @@ export function ReadOnlyBand({ grant, what = 'these settings' }: { grant: string
   return (
     <Band tone="neutral" icon={Eye} title={'You can read ' + what + ' but not change them.'}>
       Changing needs the <span className="font-mono text-xs">{grant}</span> grant.
+    </Band>
+  )
+}
+
+/** Shown in place of the page's data when the caller may not read it. */
+export function NoReadBand({ grant, what }: { grant: string; what: string }) {
+  return (
+    <Band tone="neutral" icon={EyeOff} title={'You cannot read ' + what + '.'}>
+      Reading needs the <span className="font-mono text-xs">{grant}</span> grant.
     </Band>
   )
 }
