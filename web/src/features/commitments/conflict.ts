@@ -108,7 +108,7 @@ export const same = <K extends keyof Draft>(k: K, a: Draft[K], b: Draft[K]) => {
 }
 
 /** What waits beside the form, with a waiting amount or tolerance made into one value with its currency. */
-function together(before: Change<Draft>[], show: (m: Money) => string): Change<Draft>[] {
+function together(before: Change<Draft>[], show: (m: Money) => string, now: Money): Change<Draft>[] {
   const money = before.find((c) => c.member === 'money' && c.mine)
   const tolerance = before.find((c) => c.member === 'tolerance' && c.mine)
   if (!money && !tolerance) return before
@@ -116,7 +116,8 @@ function together(before: Change<Draft>[], show: (m: Money) => string): Change<D
     ? { ...(money.mine!.value as Money), tolerance: (money.mine!.value as Money).tolerance ?? (tolerance?.mine!.value as string | undefined) ?? hadOf(money).tolerance }
     : { ...hadOf(tolerance!), tolerance: tolerance!.mine!.value as string }
   const mine: Had = { value, text: show(value), had: value }
-  return [...before.filter((c) => !isMoney(c.member)), { member: 'money', text: (money ?? tolerance!).text, mine }]
+  // A tolerance's own line would read as the amount under "Amount", so the whole value is said instead.
+  return [...before.filter((c) => !isMoney(c.member)), { member: 'money', text: money ? money.text : 'Now ' + show(now) + '.', mine }]
 }
 
 /**
@@ -148,7 +149,7 @@ export function carryOver(was: Commitment, now: Commitment, edits: Partial<Draft
     const any = [a.tolerance, b.tolerance, own.tolerance, ...offered.map((c) => hadOf(c).tolerance)].some((t) => t?.trim())
     const show = (x: Money) => MEMBERS.money.show!(any ? x : { amount: x.amount, currency: x.currency })
     members = { ...MEMBERS, money: { ...MEMBERS.money, show } }
-    ;[from, to, waiting] = [whole(a), whole(b), together(before, show)]
+    ;[from, to, waiting] = [whole(a), whole(b), together(before, show, whole(b).money)]
     mine = { ...edits }
     delete mine.tolerance
     if (edits.money || typed !== undefined) mine.money = own

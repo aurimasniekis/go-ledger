@@ -278,6 +278,106 @@ describe('the edit form, changed elsewhere', () => {
   })
 })
 
+const removedNote = () => screen.queryByTestId('tolerance-removed')
+const oneEuro = { match_tolerance: { amount: '1.00', currency: 'EUR' } }
+
+describe('the edit form, currency changed by hand', () => {
+  it('empties a tolerance entered for the old currency, says so, and sends none', async () => {
+    const s = await open(oneEuro)
+    await type(s.user, field('Currency'), 'SEK')
+    expect(field('Match tolerance (optional)')).toHaveValue('')
+    const said = 'Match tolerance 1.00 EUR was removed because the currency changed. Enter one in SEK if you need it.'
+    expect(removedNote()).toHaveTextContent(said)
+    expect(field('Match tolerance (optional)')).toHaveAccessibleDescription(expect.stringContaining(said))
+    // Announced, too, for someone whose focus is on the currency.
+    await waitFor(() => expect(screen.getAllByText(said).length).toBeGreaterThan(1))
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()).toEqual([{ amount: { amount: '800.00', currency: 'SEK' }, match_tolerance: null, version: 3 }]))
+    await waitFor(() => expect(removedNote()).toBeNull())
+  })
+
+  it('leaves it alone while the code is half typed, and gives it back with the old currency', async () => {
+    const s = await open(oneEuro)
+    await type(s.user, field('Currency'), 'SE')
+    expect(field('Match tolerance (optional)')).toHaveValue('1.00')
+    expect(removedNote()).toBeNull()
+    await s.user.type(field('Currency'), 'K')
+    expect(field('Match tolerance (optional)')).toHaveValue('')
+    await type(s.user, field('Currency'), 'USD')
+    expect(removedNote()).toHaveTextContent('1.00 EUR was removed because the currency changed. Enter one in USD')
+    await type(s.user, field('Currency'), 'EUR')
+    expect(field('Match tolerance (optional)')).toHaveValue('1.00')
+    expect(removedNote()).toBeNull()
+  })
+
+  it('keeps a tolerance typed after the change, also when it is the old number', async () => {
+    const s = await open(oneEuro)
+    await type(s.user, field('Currency'), 'SEK')
+    await type(s.user, field('Match tolerance (optional)'), '1.00')
+    expect(removedNote()).toBeNull()
+    await s.user.type(field('Currency'), '{backspace}K')
+    expect(field('Match tolerance (optional)')).toHaveValue('1.00')
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()).toEqual([{ amount: { amount: '800.00', currency: 'SEK' }, match_tolerance: { amount: '1.00', currency: 'SEK' }, version: 3 }]))
+  })
+
+  it('empties a tolerance typed before the change', async () => {
+    const s = await open()
+    await type(s.user, field('Match tolerance (optional)'), '0.50')
+    await type(s.user, field('Currency'), 'SEK')
+    expect(field('Match tolerance (optional)')).toHaveValue('')
+    expect(removedNote()).toHaveTextContent('Match tolerance 0.50 EUR was removed')
+  })
+
+  it('does not save the newer number under a currency retyped after a conflict', async () => {
+    const s = await open(oneEuro)
+    await type(s.user, field('Amount per due date'), '810.00')
+    s.change({ amount: { amount: '9000.00', currency: 'SEK' }, match_tolerance: { amount: '10.00', currency: 'SEK' } })
+    await press(s.user, 'Save changes')
+    await list()
+    await type(s.user, field('Amount per due date'), '810.00')
+    await type(s.user, field('Currency'), 'EUR')
+    expect(removedNote()).toHaveTextContent('Match tolerance 10.00 SEK was removed because the currency changed. Enter one in EUR')
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()[1]).toEqual({ amount: { amount: '810.00', currency: 'EUR' }, match_tolerance: null, version: 4 }))
+  })
+
+  it('keeps saying it through a conflict that leaves the person’s currency, and drops it when the newer one takes the field', async () => {
+    const s = await open(oneEuro)
+    await type(s.user, field('Amount per due date'), '9000.00')
+    await type(s.user, field('Currency'), 'SEK')
+    s.change({ notes: 'theirs' })
+    await press(s.user, 'Save changes')
+    await list()
+    expect(removedNote()).toHaveTextContent('Match tolerance 1.00 EUR was removed')
+    s.change({ match_tolerance: { amount: '5.00', currency: 'EUR' } })
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(field('Currency')).toHaveValue('EUR'))
+    expect(field('Match tolerance (optional)')).toHaveValue('5.00')
+    expect(removedNote()).toBeNull()
+    // The newer number is in the newer currency: a change by hand removes it too.
+    await type(s.user, field('Currency'), 'SEK')
+    expect(removedNote()).toHaveTextContent('Match tolerance 5.00 EUR was removed')
+    await press(s.user, 'Use mine for Amount', await list())
+    expect(removedNote()).toBeNull()
+  })
+
+  it('says the whole value when a waiting tolerance becomes part of the amount', async () => {
+    const s = await open()
+    await type(s.user, field('Match tolerance (optional)'), '0.50')
+    s.change({ match_tolerance: { amount: '5.00', currency: 'EUR' } })
+    await press(s.user, 'Save changes')
+    await list()
+    await type(s.user, field('Amount per due date'), '9000.00')
+    await type(s.user, field('Currency'), 'SEK')
+    await type(s.user, field('Match tolerance (optional)'), '6.00')
+    s.change({ notes: 'theirs' })
+    await press(s.user, 'Save changes')
+    await waitFor(async () => expect(await list()).toHaveTextContent('Notes. Now theirs'))
+    expect(await list()).toHaveTextContent('Amount. Now 800.00 EUR, match tolerance 5.00 EUR. You had: 800.00 EUR, match tolerance 0.50 EUR.')
+  })
+})
+
 const stopCard = () => screen.getByRole('region', { name: 'Stop this commitment' })
 async function openEnd(user: ReturnType<typeof userEvent.setup>) {
   await press(user, 'End commitment')
@@ -440,6 +540,7 @@ describe('Delete, changed elsewhere', () => {
     await press(s.user, 'Delete commitment', dialog)
     expect(await within(dialog).findByRole('region', { name: 'Changed elsewhere' })).toHaveTextContent('Amount. Now 950.00 EUR (was 800.00 EUR).')
     expect(s.deletes()).toEqual(['"3"'])
+    expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete commitment' })).toHaveClass('text-status-error')
     await press(s.user, 'Delete commitment', dialog)
     await waitFor(() => expect(s.deletes()).toEqual(['"3"', '"4"']))
   })

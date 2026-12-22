@@ -278,3 +278,41 @@ test('the table keeps a partly paid 2 318.45 EUR loan inside its row at 1440 px,
   await expectChipOutlines(page, label)
   await expect(table.getByRole('row').filter({ hasText: 'Car loan' })).toContainText('Partly paid')
 })
+
+// The tolerance is a number in one currency. Somebody else moves the commitment to another one; the person then types their
+// own currency back by hand instead of choosing it from the list of changes. The newer tolerance must not come along.
+test('a currency typed back after a conflict does not take the other currency’s match tolerance with it', async ({ page }) => {
+  await page.goto('/month')
+  await page.getByLabel('Username').fill(JOURNEY_USER)
+  await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/\/month/)
+  const headers = { 'X-CSRF-Token': ((await (await page.request.get('/api/v1/auth/session')).json()) as { csrf_token: string }).csrf_token }
+  const eur = (amount: string) => ({ amount, currency: 'EUR' })
+  const sek = (amount: string) => ({ amount, currency: 'SEK' })
+  const created = await page.request.post('/api/v1/commitments', {
+    headers,
+    data: { name: 'Storage unit', kind: 'service', amount: eur('800.00'), match_tolerance: eur('1.00'), schedule: { version: 1, frequency: 'monthly', interval: 1, day: 2 }, start_date: d.month + '-01' },
+  })
+  expect(created.status(), await created.text()).toBe(201)
+  const { id, version } = (await created.json()) as { id: string; version: number }
+  const stored = async () => (await (await page.request.get('/api/v1/commitments/' + id)).json()) as { amount: unknown; match_tolerance: unknown }
+
+  await page.goto('/commitments/' + id)
+  await page.getByLabel('Amount per due date').fill('810.00')
+  const elsewhere = await page.request.patch('/api/v1/commitments/' + id, {
+    headers: { ...headers, 'Content-Type': 'application/merge-patch+json' },
+    data: { version, amount: sek('9000.00'), match_tolerance: sek('10.00') },
+  })
+  expect(elsewhere.status(), await elsewhere.text()).toBe(200)
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('region', { name: 'Changed elsewhere' })).toBeVisible()
+
+  await page.getByLabel('Amount per due date').fill('810.00')
+  await page.getByLabel('Currency').fill('EUR')
+  await expect(page.getByTestId('tolerance-removed')).toContainText('Match tolerance 10.00 SEK was removed because the currency changed.')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText('Changes saved.').first()).toBeVisible()
+  expect(await stored()).toMatchObject({ amount: eur('810.00') })
+  expect((await stored()).match_tolerance ?? null).toBeNull()
+})

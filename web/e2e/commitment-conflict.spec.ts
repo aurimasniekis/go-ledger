@@ -12,8 +12,8 @@ const rent = {
   notes: null as string | null, match_tolerance: null, leeway: null, version: 1, created_at: now, updated_at: now,
 }
 
-async function stub(page: Page) {
-  const s = { held: { ...rent }, writes: [] as unknown[] }
+async function stub(page: Page, over: object = {}) {
+  const s = { held: { ...rent, ...over }, writes: [] as unknown[] }
   const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
   const stale = () => json(409, { code: 'version_conflict', message: 'stale', request_id: 'r', reconciliation: { current_version: s.held.version } })
   await page.route('**/api/v1/auth/session', (r) =>
@@ -93,6 +93,15 @@ async function deleteConflict(page: Page) {
   return s
 }
 
+/** The person changes the currency of a commitment that has a match tolerance. */
+async function currencyChange(page: Page) {
+  const s = await stub(page, { match_tolerance: { amount: '1.00', currency: 'EUR' } })
+  await page.getByLabel('Currency').fill('SEK')
+  await page.getByTestId('tolerance-removed').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await expect(page.getByTestId('tolerance-removed')).toHaveText('Match tolerance 1.00 EUR was removed because the currency changed. Enter one in SEK if you need it.')
+  return s
+}
+
 test('the edit page lists a change made elsewhere and saves only what the person chooses', async ({ page }) => {
   const s = await editConflict(page)
   await expect(note(page)).toBeInViewport()
@@ -135,6 +144,7 @@ test('Undo does not put the earlier end date back over one set elsewhere until t
 checkScreens(
   [
     { name: 'commitment-conflict', open: editConflict },
+    { name: 'commitment-tolerance-removed', open: currencyChange },
     { name: 'commitment-end-conflict', open: endConflict, over: 'dialog' },
     { name: 'commitment-undo-conflict', open: undoConflict },
     { name: 'commitment-delete-conflict', open: deleteConflict, over: 'alertdialog' },

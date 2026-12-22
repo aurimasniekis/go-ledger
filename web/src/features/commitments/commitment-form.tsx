@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
+import { useAnnounce } from '@/components/announcer'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError, NetworkError } from '@/lib/api'
 import { ChangedElsewhere, type Change } from '@/lib/sheet-form'
@@ -15,6 +16,16 @@ import { carryOver, chosen, holds, loadedFor, MEMBERS, toDraft, type Draft } fro
 import { KINDS, PRIORITIES, type Commitment } from './types'
 
 const MONTHS = MONTH_NAMES
+/** A whole currency code; anything shorter is still being typed. */
+const CODE = /^[A-Z]{3}$/
+const codeOf = (s: string) => (CODE.test(s.trim()) ? s.trim() : undefined)
+/** A tolerance the form emptied because the currency was changed by hand, with the currency it was entered for and the new one. */
+interface Removed {
+  amount: string
+  currency: string
+  to: string
+}
+const removedText = (r: Removed) => `Match tolerance ${r.amount} ${r.currency} was removed because the currency changed. Enter one in ${r.to} if you need it.`
 const LEEWAY_LABEL = { '': 'Nothing recorded', unknown: 'I do not know', none: 'No grace', period: 'A number of days after each due date', deadline: 'Until a fixed date' } as const
 
 /** What the server did with a failed save, as the form shows it: a message per field and a message for the form. */
@@ -69,9 +80,15 @@ export function CommitmentForm(p: CommitmentFormProps) {
   const [on, setOn] = useState<{ held?: Commitment; changes: Change<Draft>[]; entries: Partial<FormValues>; n: number }>({ held: p.commitment, changes: [], entries: {}, n: 0 })
   const { held, changes } = on
   /** Puts the form on `next`, with `entries` as the fields that differ from it. */
-  const show = (next: Commitment, entries: Partial<FormValues>, listed: Change<Draft>[] = []) => setOn((o) => ({ held: next, entries, changes: listed, n: o.n + 1 }))
+  const show = (next: Commitment, entries: Partial<FormValues>, listed: Change<Draft>[] = []) => {
+    setToleranceCurrency((c) => codeOf(entries.currency ?? next.amount.currency) ?? c)
+    setOn((o) => ({ held: next, entries, changes: listed, n: o.n + 1 }))
+  }
   const changesView = useRef<HTMLDivElement>(null)
   const base = held ? toValues(held) : p.initial!
+  /** The currency the tolerance in the field was entered or loaded under; unset while it has none yet. */
+  const [toleranceCurrency, setToleranceCurrency] = useState(() => codeOf(base.currency))
+  const [removed, setRemoved] = useState<Removed>()
   const [invalid, setInvalid] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [confirmedFor, setConfirmedFor] = useState<string>()
@@ -91,8 +108,11 @@ export function CommitmentForm(p: CommitmentFormProps) {
       setRefusal(undefined)
       setConflict(false)
       try {
+        const sent = removed
         const saved = await p.onSave(value, held)
         if (saved) {
+          // What was removed before the save is settled by it.
+          setRemoved((r) => (r === sent ? undefined : r))
           // The entries are now made on the save's answer. What was typed while it ran is newer than what was sent.
           const now = form.state.values
           show(saved, Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== value[k as keyof FormValues])))
@@ -115,6 +135,32 @@ export function CommitmentForm(p: CommitmentFormProps) {
     },
   })
   const values = useStore(form.store, (s) => s.values)
+  const announce = useAnnounce()
+  // A tolerance is a number in one currency: a currency changed by hand does not take it along.
+  const currencyTyped = (typed: string) => {
+    const to = codeOf(typed)
+    if (!to) return
+    const from = toleranceCurrency
+    setToleranceCurrency(to)
+    const amount = form.state.values.tolerance
+    let next: Removed | undefined
+    if (amount.trim()) {
+      if (!from || from === to) return
+      next = { amount: amount.trim(), currency: from, to }
+      form.setFieldValue('tolerance', '')
+    } else if (removed?.currency === to) {
+      form.setFieldValue('tolerance', removed.amount)
+    } else if (removed && removed.to !== to) {
+      next = { ...removed, to }
+    } else return
+    clear('tolerance')
+    setRemoved(next)
+    if (next) announce(removedText(next))
+  }
+  const toleranceTyped = () => {
+    setToleranceCurrency(codeOf(form.state.values.currency))
+    setRemoved(undefined)
+  }
   const dirty = useStore(form.store, (s) => !s.isDefaultValue)
   const submitting = useStore(form.store, (s) => s.isSubmitting)
   const current = toDraft(values)
@@ -130,10 +176,14 @@ export function CommitmentForm(p: CommitmentFormProps) {
         const next = carryOver(held, latest, current, changes)
         show(latest, next.values, next.changes)
         setRefusal(undefined)
+        const currency = next.values.currency ?? latest.amount.currency
+        // The newer currency took the field: there is nothing left to say about the person's change.
+        if (currency !== current.money.currency) setRemoved(undefined)
       }
     } else if (!dirty && !offered && !submitting && latest.version > held.version) {
       // Nothing typed, nothing waiting: the form follows the server.
       show(latest, {})
+      setRemoved(undefined)
       setConflict(false)
     }
   }
@@ -171,7 +221,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
     if (serverErrors[name]) setServerErrors((s) => ({ ...s, [name]: undefined }))
   }
 
-  const text = (name: keyof FormValues, label: string, opts: { hint?: string; mode?: 'decimal' | 'numeric'; max?: number; className?: string; autoFocus?: boolean; placeholder?: string } = {}) => (
+  const text = (name: keyof FormValues, label: string, opts: { hint?: ReactNode; mode?: 'decimal' | 'numeric'; max?: number; className?: string; autoFocus?: boolean; placeholder?: string; typed?: (value: string) => void } = {}) => (
     <form.Field name={name}>
       {(f) => (
         <Field label={label} name={name} hint={opts.hint} error={err(name, f.state.meta)} className={opts.className}>
@@ -189,6 +239,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
               onChange={(e) => {
                 clear(name)
                 f.handleChange(e.target.value as never)
+                opts.typed?.(e.target.value)
               }}
             />
           )}
@@ -281,10 +332,14 @@ export function CommitmentForm(p: CommitmentFormProps) {
               using={using}
               pending={submitting}
               onChoose={(c, mine) => {
-                for (const [k, v] of Object.entries(chosen(c, mine, base, current))) {
+                const side = chosen(c, mine, base, current)
+                for (const [k, v] of Object.entries(side)) {
                   clear(k as keyof FormValues)
                   form.setFieldValue(k as keyof FormValues, v as never)
                 }
+                // A side brings its own tolerance, in the currency the form now has.
+                if ('tolerance' in side) setRemoved(undefined)
+                if ('tolerance' in side || 'currency' in side) setToleranceCurrency((c) => codeOf(form.state.values.currency) ?? c)
               }}
             />
           </div>
@@ -300,11 +355,21 @@ export function CommitmentForm(p: CommitmentFormProps) {
             </div>
             <div className={pair}>
               {text('amount', 'Amount per due date', { mode: 'decimal', hint: 'A plain decimal such as 12.50. It is kept exactly as you type it.' })}
-              {text('currency', 'Currency', { max: 3, hint: 'Three capital letters, for example EUR. Amounts are never converted.', placeholder: 'EUR' })}
+              {text('currency', 'Currency', { max: 3, hint: 'Three capital letters, for example EUR. Amounts are never converted.', placeholder: 'EUR', typed: currencyTyped })}
             </div>
             {text('tolerance', 'Match tolerance (optional)', {
               mode: 'decimal',
-              hint: 'How far short of the amount a bank payment may fall and still be confirmed automatically. Same currency. Empty means only the exact amount is confirmed automatically.',
+              typed: toleranceTyped,
+              hint: (
+                <>
+                  How far short of the amount a bank payment may fall and still be confirmed automatically. Same currency. Empty means only the exact amount is confirmed automatically.
+                  {removed && !values.tolerance.trim() && (
+                    <span data-testid="tolerance-removed" className="mt-1 block text-small font-medium text-foreground">
+                      {removedText(removed)}
+                    </span>
+                  )}
+                </>
+              ),
             })}
             <form.Field name="notes">
               {(f) => (
