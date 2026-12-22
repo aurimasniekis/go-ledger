@@ -884,7 +884,7 @@ function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupD
             <Facts
               items={[
                 ['Current secret', !s.set ? 'Not set' : s.source === 'api' && s.setAt ? <>Set, written {formatInstant(s.setAt)}</> : 'Set'],
-                ['Source', <SourceChip key="source" source={s.source} />],
+                ...(s.set ? [['Source', <SourceChip key="source" source={s.source} />] as [string, ReactNode]] : []),
               ]}
             />
           )}

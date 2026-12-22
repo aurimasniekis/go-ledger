@@ -293,6 +293,8 @@ describe('what a refused save takes over', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }))
     expect(await within(dialog).findByText(/written again or cleared elsewhere/)).toBeInTheDocument()
     expect(within(dialog).getByText('Current secret').nextElementSibling).toHaveTextContent('Not set')
+    // Nothing is set, so there is no source to name.
+    expect(within(dialog).queryByText('Source')).not.toBeInTheDocument()
   })
 
   it('lists a secret that was written elsewhere', async () => {
