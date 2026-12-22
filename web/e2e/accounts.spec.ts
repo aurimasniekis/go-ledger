@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
-import { expectBreadcrumbClear } from './reflow'
+import { expectBreadcrumbClear, expectNoSideways, expectTextInCards, reflowSetUp, reflowThemes } from './reflow'
 
 // Accounts and account detail (spec v2 6.1, 6.2 and the PurposeControl of 4.2, slice S4) against the real embedded UI with
 // the API stubbed in the browser, using the invented data of the v2 renders (accounts-*, account-*): two banks, three
@@ -326,6 +326,37 @@ test.describe('320 px at 200 % text', () => {
     await shot(page, 'account-320-200pct')
   })
 })
+
+// Account detail at 200 % text: the balance tiles' row is narrow beside the purpose column at 1440, and the purpose rows
+// are narrow everywhere, so text must wrap rather than run out of its card or over other text. A long bank name too.
+for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768], [390, 844], [320, 720]] as const) {
+  for (const theme of reflowThemes) {
+    test.describe('account detail ' + width + ' px at 200 % text, ' + theme, () => {
+      test('text stays in its card', async ({ page }) => {
+        await reflowSetUp(page, theme)
+        await page.setViewportSize({ width, height })
+        const state = await stub(page)
+        const account = state.accounts.find((a) => a.id === emergencyId)!
+        account.institution = { ...account.institution, name: 'Cooperative Savings and Agricultural Credit Bank of the Northern Lakelands' }
+        await openAccount(page, theme)
+        const label = 'account detail ' + width + ' ' + theme
+        await expectNoSideways(page, label)
+        await expectTextInCards(page.locator('main'), label)
+        await shot(page, 'account-' + width + '-200pct-' + theme)
+        const dir = process.env.ACCOUNTS_SHOTS_DIR
+        if (dir) await page.screenshot({ path: dir + '/account-' + width + '-200pct-' + theme + '-full.png', fullPage: true })
+        if (width < 1024) {
+          await page.getByRole('button', { name: 'Change purpose' }).click()
+          const sheet = page.getByRole('dialog', { name: 'Purpose' })
+          await expect(sheet.getByRole('radio', { name: /^Emergency fund/ })).toBeVisible()
+          await expectTextInCards(sheet, label + ' sheet')
+          await sheet.getByRole('radio', { name: /^Day-to-day/ }).scrollIntoViewIfNeeded()
+          await shot(page, 'account-' + width + '-200pct-sheet-' + theme)
+        }
+      })
+    })
+  }
+}
 
 test.describe('the PurposeControl', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
