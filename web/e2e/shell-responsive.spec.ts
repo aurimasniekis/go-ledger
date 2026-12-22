@@ -497,7 +497,12 @@ const twoBanksOneStale = (page: Page) =>
 // At 200% text the search field and a long pill are wider than the content column: the top bar must stay inside it, not
 // slide under the icon rail, and the pill's words must wrap, never be cut off.
 test.describe('the top bar with a long freshness pill at 200% text', () => {
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 1024, height: 768 }]) {
+  // oneLine: the search field narrows fully before the pill wraps, so at these widths the pill's text stays on one line.
+  for (const viewport of [
+    { width: 1440, height: 900, oneLine: true },
+    { width: 1280, height: 800, oneLine: true },
+    { width: 1024, height: 768, oneLine: false },
+  ]) {
     test(viewport.width + ' px: inside the content column, the whole pill readable', async ({ page }) => {
       await page.setViewportSize(viewport)
       await signedIn(page)
@@ -519,6 +524,24 @@ test.describe('the top bar with a long freshness pill at 200% text', () => {
       expect(cut, 'no part of the pill is cut off').toEqual([])
       const dateLines = await pill.getByText('2026-11-14', { exact: true }).evaluate((el) => el.getClientRects().length)
       expect(dateLines, 'the bank date stays on one line').toBe(1)
+      if (viewport.oneLine) {
+        // The text runs of the pill all sit on one line: their boxes overlap vertically (a wrapped pill spans two line heights).
+        const span = await pill.evaluate((el) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+          const boxes: DOMRect[] = []
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (!n.textContent?.trim()) continue
+            const range = document.createRange()
+            range.selectNodeContents(n)
+            boxes.push(...range.getClientRects())
+          }
+          const top = Math.min(...boxes.map((b) => b.top))
+          const bottom = Math.max(...boxes.map((b) => b.bottom))
+          const height = Math.max(...boxes.map((b) => b.height))
+          return { span: bottom - top, height }
+        })
+        expect(span.span, 'the pill stays on one line while the search field still has room').toBeLessThan(span.height * 1.5)
+      }
       await noOverflow(page, 'with a long pill at 200% text')
       await shot(page, 'topbar-' + viewport.width + '-200')
     })

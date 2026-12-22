@@ -111,7 +111,7 @@ function SignedOutHeader() {
 function TopBar({ navigable }: { navigable: boolean }) {
   return (
     <header data-shell-topbar className="float-right mb-2 ml-3 flex max-w-full items-center gap-2 lg:ml-6">
-      {navigable && <SearchPlaceholder className="min-w-11 shrink-[100] max-lg:hidden" />}
+      {navigable && <SearchPlaceholder className="min-w-11 shrink-[100000] max-lg:hidden" />}
       {navigable && <FreshnessPill className="max-w-96 min-w-0 max-lg:hidden" />}
       <ThemeToggle className="max-lg:hidden" />
       <AccountMenu />
