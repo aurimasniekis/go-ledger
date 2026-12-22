@@ -40,7 +40,11 @@ describe('takeOver', () => {
 
   it('names what was added to and removed from a set, not both lists', () => {
     expect(run({ fields: ['a'] }, {}).changes[0]!.text).toBe('b was removed.')
-    expect(run({ fields: ['b', 'c', 'd'] }, {}).changes[0]!.text).toBe('c, d were added. a was removed.')
+    expect(run({ fields: ['b', 'c', 'd'] }, {}).changes[0]!.text).toBe('c and d were added. a was removed.')
+    expect(run({ fields: ['a', 'b', 'c', 'd', 'e'] }, {}).changes[0]!.text).toBe('c, d and e were added.')
+    // A repeated name is named once; where only the repeating changed, both values are said.
+    expect(run({ fields: ['a', 'b', 'c', 'c'] }, {}).changes[0]!.text).toBe('c was added.')
+    expect(run({ fields: ['a', 'b', 'b'] }, {}).changes[0]!.text).toBe('Now a, b, b (was a, b).')
     expect(run({ fields: ['a'] }, { fields: ['a', 'b', 'c'] }).changes[0]!.text).toBe('b was removed. With your changes: a, c.')
     // An empty set can mean the default: both values are said.
     expect(run({ fields: [] }, {}).changes[0]!.text).toBe('Now none (was a, b).')

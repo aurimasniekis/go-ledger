@@ -262,6 +262,13 @@ describe('users', () => {
     expect(screen.queryByText(/You can read the users|Could not (load|refresh)/)).not.toBeInTheDocument()
   })
 
+  it('loads the list, and claims neither grant, when who you are cannot be read', async () => {
+    installApi({ ...signedIn(), 'GET /api/v1/me': fail(503, 'unavailable', 'database is busy'), 'GET /api/v1/users': ok({ items: [ALICE, BOB], next_cursor: null }) })
+    renderApp('/admin/users')
+    expect(await screen.findByRole('table', { name: 'Users' })).toBeInTheDocument()
+    expect(screen.queryByText(/You (cannot|can) read the users/)).not.toBeInTheDocument()
+  })
+
   it.each([
     ['/admin/users', 'You cannot read the users.', '/api/v1/users'],
     ['/admin/tokens', 'You cannot read the tokens.', '/api/v1/tokens'],

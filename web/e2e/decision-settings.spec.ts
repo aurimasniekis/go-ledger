@@ -301,6 +301,16 @@ test('the buttons of the close question are equally wide when they stack', async
   await expectStackedButtonsEqual(page, 'the close question, 320 px')
 })
 
+test('the buttons of the close question are equally wide on a 390 px phone, side by side or stacked', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page)
+  await page.goto(PATH + '?tab=tasks')
+  await typed(page)
+  await page.keyboard.press('Escape')
+  const [a, b] = await question(page).getByRole('button').evaluateAll((bs) => bs.map((x) => x.getBoundingClientRect().width))
+  expect(a).toBeCloseTo(b!, 0)
+})
+
 test('a sheet closes at once without changes, on Cancel and after a save, and gives the focus back', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await stub(page)

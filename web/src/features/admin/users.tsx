@@ -68,7 +68,8 @@ export function UsersPage() {
   const navigate = useNavigate()
   const me = useMe()
   const canWrite = holds(me.data?.grants, 'users:write')
-  // Someone who gives up their own role loses the list too: it is neither asked for nor left on the screen.
+  // Without the grant the list is not asked for. Someone who gives up their own role loses it from the screen too; the
+  // refresh after that save still sends one request, which the server refuses.
   const noRead = !!me.data && !holds(me.data.grants, 'users:read')
   const list = usePagedList<ListedUser>(['users'], api('/users'), {}, { enabled: me.data ? !noRead : me.isError })
   const [open, setOpen] = useState<Open | null>(null)

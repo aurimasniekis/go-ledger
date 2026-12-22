@@ -10,11 +10,13 @@ import { focusFirstUsable } from '@/lib/focus'
 // On the level of the Sheet: a dialog that opens over one comes later in the document, so its backdrop dims the Sheet too.
 // The scrim is dark in both themes, so two of them only darken the page further.
 const overlay = 'fixed inset-0 z-50 bg-scrim/50'
-// Below sm the buttons of an action row (`flex flex-wrap justify-end`) grow to the width: stacked, they are equal.
+// Below sm the buttons of an action row (`flex flex-wrap justify-end`) grow from half the row: two beside each other
+// are equal, and so are stacked ones. Of three, the one left alone on a line takes all of it. Buttons only: a status
+// beside them keeps its own width.
 // The margin to the screen edge and the padding grow with the text size but stay within 10 % and 5 % of the screen
 // width, so on a 320 px phone at 200 % text the words keep the room (they would otherwise wrap a word or two per line).
 const content =
-  'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100vw-min(2rem,10vw))] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-surface-raised p-[min(1.25rem,5vw)] shadow-md focus:outline-none max-sm:[&_.flex-wrap.justify-end>*]:flex-auto'
+  'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100vw-min(2rem,10vw))] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-surface-raised p-[min(1.25rem,5vw)] shadow-md focus:outline-none max-sm:[&_.flex-wrap.justify-end>button]:flex-[1_1_calc(50%-0.25rem)] max-sm:[&_.flex-wrap.justify-end>button]:min-w-fit'
 // A long word ("Categorisation?") at 200 % text on a 320 px phone is wider than the dialog: the title stays within the screen.
 const titleClass = 'text-[length:min(1.125rem,9vw)] leading-[min(1.75rem,14vw)] font-semibold break-words'
 
