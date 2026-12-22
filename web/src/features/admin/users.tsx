@@ -4,7 +4,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleOff, Plus } from 'lucide-react'
 import { apiFetch, setCsrfToken } from '@/lib/api'
 import { api, holds, useMe } from '@/lib/auth'
-import { formatInstant } from '@/lib/format'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { usePagedList } from '@/lib/paged'
 import type { ListedUser, User } from '@/lib/types'
@@ -14,6 +13,7 @@ import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { FormError } from '@/components/form-error'
+import { InstantText } from '@/components/formatted'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
 import { Pairs, RecordHead, Records, Sub } from '@/components/records'
@@ -52,7 +52,7 @@ const Access = ({ u }: { u: ListedUser }) => (
     {roleName(u.role)}
     {u.disabled && (
       <span className="mt-1 block">
-        <Tag icon={CircleOff}>Disabled {formatInstant(u.disabled_at)}</Tag>
+        <Tag icon={CircleOff}>Disabled{u.disabled_at && <> <InstantText value={u.disabled_at} wrap="whole-date" /></>}</Tag>
       </span>
     )}
   </>

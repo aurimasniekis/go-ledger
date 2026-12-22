@@ -9,6 +9,7 @@ import type { Page, Session } from '@/lib/types'
 import { describeAgent } from '@/lib/user-agent'
 import { Card, IconBox } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { InstantText } from '@/components/formatted'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
 import { Pairs, RecordHead, Records, Sub } from '@/components/records'
@@ -37,7 +38,7 @@ const Since = ({ s }: { s: Session }) => <span className="tabular-nums">{formatI
 const Ends = ({ s }: { s: Session }) => (
   <>
     <span className="block tabular-nums">{formatInstant(s.idle_expires_at)} if idle</span>
-    <Sub>Latest {formatInstant(s.expires_at)}</Sub>
+    <Sub>Latest <InstantText value={s.expires_at} wrap="whole-date" /></Sub>
   </>
 )
 

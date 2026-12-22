@@ -17,7 +17,7 @@ describe('sessions', () => {
     installApi({ ...signedIn(), 'GET /api/v1/auth/sessions': ok({ items: [sess({ id: A, current: true, idle_expires_at: '2026-11-30T12:30:00Z', expires_at: '2026-11-30T17:01:00Z' })] }) })
     renderApp('/account/sessions')
     expect(await screen.findByText('2026-11-30 12:30 UTC if idle')).toBeInTheDocument()
-    expect(screen.getByText('Latest 2026-11-30 17:01 UTC')).toBeInTheDocument()
+    expect(screen.getByText(/^Latest/)).toHaveTextContent('Latest 2026-11-30 17:01 UTC')
     expect(screen.getByText('You are not signed in anywhere else.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'End all other sessions' })).not.toBeInTheDocument()
   })

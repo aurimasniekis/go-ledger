@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectTextScales } from './reflow'
+import { expectTextScales, reflowSetUp } from './reflow'
 import { checkScreens, type Screen } from './settings-screens'
 
 // Users, Roles, API tokens, Security and Sessions (S10c, ADR-0110) in a real browser against the embedded UI, with the API
@@ -200,6 +200,31 @@ test('without the write grant there is nothing that writes', async ({ page }) =>
   await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'All API tokens' }).click()
   await expect(page.getByText('You can read the tokens but not change them.')).toBeVisible()
   await expect(page.getByRole('button', { name: /Revoke/ })).toHaveCount(0)
+})
+
+// expectWholeWords skips dates and code, so their breaks are checked here: a date stays whole, a grant breaks after its colon.
+test('at 320 px with 200 % text no date breaks inside, and a grant only after its colon', async ({ page }) => {
+  await reflowSetUp(page, 'light')
+  for (const path of ['/admin/users', '/account/security', '/account/sessions', '/admin/tokens']) {
+    await at(path)(page)
+    const broken = await page.locator('main').evaluate((main) => {
+      const out: string[] = []
+      const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.parentElement!.checkVisibility()) continue
+        const grant = n.parentElement!.closest('[data-chip].font-mono')
+        for (const m of (n.textContent ?? '').matchAll(grant ? /[a-z]+/g : /\d{4}-\d{2}-\d{2}/g)) {
+          const range = document.createRange()
+          range.setStart(n, m.index)
+          range.setEnd(n, m.index + m[0].length)
+          if (new Set([...range.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top))).size > 1) out.push(m[0])
+        }
+      }
+      return out
+    })
+    expect(broken, path).toEqual([])
+    await page.unrouteAll()
+  }
 })
 
 for (const path of ['/admin/users', '/admin/roles', '/account/tokens', '/account/security', '/account/sessions'])

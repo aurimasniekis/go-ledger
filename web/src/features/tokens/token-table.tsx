@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { CircleOff, TriangleAlert } from 'lucide-react'
 import { formatInstant } from '@/lib/format'
 import type { ApiToken } from '@/lib/types'
@@ -24,7 +24,13 @@ function Grants({ t }: { t: ApiToken }) {
     <span className="flex flex-wrap items-center gap-1">
       {(all ? t.grants : t.grants.slice(0, SHOWN)).map((g) => (
         <Tag key={g} className="font-mono font-medium">
-          {g}
+          {/* Too long for a phone with large text, it breaks after the colon and not inside a word. */}
+          {g.split(/(?<=:)/).map((part, i) => (
+            <Fragment key={i}>
+              {i > 0 && <wbr />}
+              {part}
+            </Fragment>
+          ))}
         </Tag>
       ))}
       {more > 0 && (

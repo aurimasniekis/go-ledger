@@ -10,6 +10,7 @@ import type { OIDCLinkStatus, RecoveryCodes, TwoFactorStatus } from '@/lib/types
 import { Section } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { FormError } from '@/components/form-error'
+import { InstantText } from '@/components/formatted'
 import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
@@ -139,7 +140,7 @@ function TwoFactor({ onCodes, toTitle }: { onCodes: (codes: string[]) => void; t
               <div>
                 <Facts
                   items={[
-                    ['Authenticator app', <>Since {formatInstant(s.enabled_at)}</>],
+                    ['Authenticator app', s.enabled_at ? <>Since <InstantText value={s.enabled_at} wrap="whole-date" /></> : 'On'],
                     ['Recovery codes', `${s.recovery_codes_remaining} left`],
                   ]}
                 />
