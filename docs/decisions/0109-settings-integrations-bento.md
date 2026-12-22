@@ -27,6 +27,7 @@ Decision settings was one page with every provider, task and consent open as a f
 
 ## Limits
 
+- The commitment page uses the same rule outside a Sheet (`features/commitments/conflict.ts`): its edit form, and the End, Undo and Delete actions, name the version the person was looking at. The edit form follows the server while nothing is typed; the dialogs keep the version they were opened on until a refusal.
 - Only the four forms of these screens ask before closing. The other forms in Sheets still drop their edits, and follow in a task of their own.
 - The time of the last refresh is lost when Ledger restarts, because the server keeps it in memory. The tile says "None yet" and "since Ledger started".
 - What the Enable Banking Control Panel shows to compare the key's fingerprint with is not known, so the screen does not claim that it can be compared.

@@ -1,16 +1,18 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { useForm } from '@tanstack/react-form'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useForm, useStore } from '@tanstack/react-form'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError, NetworkError } from '@/lib/api'
+import { ChangedElsewhere, type Change } from '@/lib/sheet-form'
 import { MONTH_NAMES } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
-import { type FormValues, formFieldOf, scheduleSentence, validate } from './form-model'
-import { KINDS, PRIORITIES } from './types'
+import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } from './form-model'
+import { carryOver, fieldsOf, loadedFor, MEMBERS, same, toDraft, type Draft } from './conflict'
+import { KINDS, PRIORITIES, type Commitment } from './types'
 
 const MONTHS = MONTH_NAMES
 const LEEWAY_LABEL = { '': 'Nothing recorded', unknown: 'I do not know', none: 'No grace', period: 'A number of days after each due date', deadline: 'Until a fixed date' } as const
@@ -32,19 +34,22 @@ function explain(err: unknown): { fields: Partial<Record<keyof FormValues, strin
 }
 
 export interface CommitmentFormProps {
-  initial: FormValues
+  /** What a new commitment's form starts with. */
+  initial?: FormValues
+  /** Edit: the latest commitment the server sent. The form says which one its entries were made on. */
+  commitment?: Commitment
   mode: 'create' | 'edit'
-  /** Saves; rejects with the server's error. The form keeps every entry when it does. */
-  onSave: (v: FormValues) => Promise<void>
+  /** Saves; rejects with the server's error. The form keeps every entry when it does. An edit answers with the saved commitment. */
+  onSave: (v: FormValues, on?: Commitment) => Promise<Commitment | void>
   /** Disables every control (a role without commitments:write). */
   readOnly?: boolean
   /** In edit mode: whether the entries differ from what was loaded, from the caller's point of view (drives the note about occurrences). */
-  occurrenceNote?: (v: FormValues) => string | null
+  occurrenceNote?: (v: FormValues, on: Commitment) => string | null
   /** In edit mode: a warning (and the need to confirm it) when this edit removes overdue unpaid occurrences. */
-  consequenceWarning?: (v: FormValues) => string | null
+  consequenceWarning?: (v: FormValues, on: Commitment) => string | null
   /** Reports whether the entries differ from what was loaded. */
   onDirtyChange?: (dirty: boolean) => void
-  /** After a version conflict: drops the entries and loads what the server holds now. */
+  /** Fetches the commitment again, after a refused save that the latest version has not arrived for. */
   onReload?: () => void
   onCancel: () => void
   /** What the page shows under the form's cards (desktop) or after the Preview (phone): Stop this commitment. */
@@ -56,14 +61,24 @@ export interface CommitmentFormProps {
 export function CommitmentForm(p: CommitmentFormProps) {
   const [serverErrors, setServerErrors] = useState<Partial<Record<keyof FormValues, string>>>({})
   const [formError, setFormError] = useState<string>()
+  /** The version conflict the last save was refused with, until the latest commitment has been taken over. */
+  const [refusal, setRefusal] = useState<ApiError>()
+  /** The server's version conflict message is about the last save, also once the latest is here. */
   const [conflict, setConflict] = useState(false)
+  /** The commitment the entries were made on: a reload behind typed entries changes nothing, so the save is refused. */
+  const [on, setOn] = useState<{ held?: Commitment; changes: Change<Draft>[]; entries: Partial<FormValues>; n: number }>({ held: p.commitment, changes: [], entries: {}, n: 0 })
+  const { held, changes } = on
+  /** Puts the form on `next`, with `entries` as the fields that differ from it. */
+  const show = (next: Commitment, entries: Partial<FormValues>, listed: Change<Draft>[] = []) => setOn((o) => ({ held: next, entries, changes: listed, n: o.n + 1 }))
+  const changesView = useRef<HTMLDivElement>(null)
+  const base = held ? toValues(held) : p.initial!
   const [invalid, setInvalid] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [confirmedFor, setConfirmedFor] = useState<string>()
   const [confirmMissing, setConfirmMissing] = useState(false)
   const formEl = useRef<HTMLFormElement>(null)
   const form = useForm({
-    defaultValues: p.initial,
+    defaultValues: base,
     validators: {
       onSubmit: ({ value }) => {
         const e = validate(value)
@@ -73,23 +88,73 @@ export function CommitmentForm(p: CommitmentFormProps) {
     onSubmit: async ({ value }) => {
       setServerErrors({})
       setFormError(undefined)
+      setRefusal(undefined)
       setConflict(false)
       try {
-        await p.onSave(value)
+        const saved = await p.onSave(value, held)
+        if (saved) {
+          // The entries are now made on the save's answer. What was typed while it ran is newer than what was sent.
+          const now = form.state.values
+          show(saved, Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== value[k as keyof FormValues])))
+          setConfirmedFor(undefined)
+        }
       } catch (e) {
+        if (isVersionConflict(e)) {
+          setRefusal(e)
+          setConflict(true)
+          return
+        }
         const x = explain(e)
         setServerErrors(x.fields)
-        setConflict(isVersionConflict(e))
         setFormError(
           e instanceof NetworkError
             ? 'Cannot reach the server. Nothing was saved; what you entered is still here, so you can try again.'
-            : isVersionConflict(e)
-              ? 'This commitment was changed somewhere else since you opened it. Nothing was saved. Load the latest version to see the changes (your entries here are replaced), or copy what you need first.'
-              : (x.form ?? (Object.keys(x.fields).length ? 'The server did not accept the commitment. Nothing was saved; fix the marked fields and save again.' : undefined)),
+            : (x.form ?? (Object.keys(x.fields).length ? 'The server did not accept the commitment. Nothing was saved; fix the marked fields and save again.' : undefined)),
         )
       }
     },
   })
+  const values = useStore(form.store, (s) => s.values)
+  const dirty = useStore(form.store, (s) => !s.isDefaultValue)
+  const submitting = useStore(form.store, (s) => s.isSubmitting)
+  const current = toDraft(values)
+  const using = (c: Change<Draft>) => c.mine !== undefined && same(c.member, current[c.member], c.mine.value)
+  // A value of theirs that is still beside the form is not saved either.
+  const offered = changes.some((c) => c.mine && !using(c))
+
+  const latest = p.commitment
+  if (latest && held && latest !== held) {
+    if (refusal) {
+      // After a refusal the latest is taken over once, with the entries on top and what changed listed.
+      if (loadedFor(refusal, held, latest)) {
+        const next = carryOver(held, latest, current)
+        show(latest, next.values, next.changes)
+        setRefusal(undefined)
+      }
+    } else if (!dirty && !offered && !submitting && latest.version > held.version) {
+      // Nothing typed, nothing waiting: the form follows the server.
+      show(latest, {})
+      setConflict(false)
+    }
+  }
+  useLayoutEffect(() => {
+    if (!on.held || on.n === 0) return
+    form.reset(toValues(on.held))
+    for (const [k, v] of Object.entries(on.entries)) form.setFieldValue(k as keyof FormValues, v as never)
+  }, [on, form])
+  // What changed is brought into view: the Save button that was refused can be far below it.
+  useEffect(() => {
+    changesView.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [changes])
+  const conflictMessage = !conflict
+    ? undefined
+    : refusal
+      ? 'Not saved: this commitment was changed elsewhere. The latest values have not loaded yet; what you typed is kept.'
+      : `Not saved: this commitment was changed elsewhere. The latest values have been loaded; ${dirty ? 'review them and save again' : 'see what changed below'}.`
+  const onDirtyChange = p.onDirtyChange
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
   const ro = !!p.readOnly
 
   // After a failed check: focus the first invalid control, so the keyboard and a screen reader land on the problem.
@@ -179,7 +244,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
           e.preventDefault()
           e.stopPropagation()
           const count = Object.keys(validate(form.state.values)).length
-          const warning = p.consequenceWarning?.(form.state.values) ?? null
+          const warning = (held && p.consequenceWarning?.(form.state.values, held)) ?? null
           setConfirmMissing(false)
           if (count === 0 && warning && confirmedFor !== warning) {
             // Nothing is sent until the warning is confirmed.
@@ -194,20 +259,36 @@ export function CommitmentForm(p: CommitmentFormProps) {
           })
         }}
       >
-        {p.onDirtyChange && (
-          <form.Subscribe selector={(s) => !s.isDefaultValue}>{(dirty) => <DirtyReporter dirty={dirty} onChange={p.onDirtyChange!} />}</form.Subscribe>
-        )}
         {invalid > 0 && (
           <div role="alert" className="rounded-xl border border-status-error bg-status-error-bg p-3 text-small font-medium text-status-error">
             {invalid === 1 ? '1 field needs attention' : `${invalid} fields need attention`}. Nothing was sent; the first one is focused.
           </div>
         )}
-        {formError && <StatusBadge status="save_failed" />}
-        <FormError message={formError} />
-        {conflict && p.onReload && (
+        {(formError || conflictMessage) && <StatusBadge status="save_failed" />}
+        <FormError message={conflictMessage ?? formError} />
+        {refusal && p.onReload && (
           <Button type="button" variant="outline" onClick={p.onReload}>
             Load the latest version
           </Button>
+        )}
+        {changes.length > 0 && (
+          <div ref={changesView} className="scroll-mt-4 scroll-mb-24 lg:scroll-mb-4">
+            <ChangedElsewhere
+              heading="h2"
+              since="you started editing"
+              changes={changes}
+              label={(k) => MEMBERS[k].label}
+              using={using}
+              pending={submitting}
+              onChoose={(c, mine) => {
+                const value = mine ? c.mine!.value : toDraft(base)[c.member]
+                for (const [k, v] of Object.entries(fieldsOf(c.member, value))) {
+                  clear(k as keyof FormValues)
+                  form.setFieldValue(k as keyof FormValues, v as never)
+                }
+              }}
+            />
+          </div>
         )}
 
         <div className={card}>
@@ -287,11 +368,11 @@ export function CommitmentForm(p: CommitmentFormProps) {
           </fieldset>
         </div>
 
-        {p.mode === 'edit' && p.occurrenceNote && (
+        {p.mode === 'edit' && p.occurrenceNote && held && (
           <form.Subscribe selector={(s) => s.values}>
             {(v) => {
-              const note = p.occurrenceNote!(v)
-              const warning = p.consequenceWarning?.(v) ?? null
+              const note = p.occurrenceNote!(v, held)
+              const warning = p.consequenceWarning?.(v, held) ?? null
               return (
                 <div className={card}>
                   <fieldset className="min-w-0 space-y-3" disabled={ro}>
@@ -376,9 +457,4 @@ function keepDatesWhole(sentence: string): ReactNode[] {
       part
     ),
   )
-}
-
-function DirtyReporter({ dirty, onChange }: { dirty: boolean; onChange: (d: boolean) => void }) {
-  useEffect(() => onChange(dirty), [dirty, onChange])
-  return null
 }

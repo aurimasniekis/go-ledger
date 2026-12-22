@@ -71,7 +71,7 @@ export interface Screen {
   open: (page: Page) => Promise<unknown>
   sheet?: boolean
   /** What lies over the page there instead: an open menu, or a question (also over a sheet). */
-  over?: 'menu' | 'alertdialog'
+  over?: 'menu' | 'dialog' | 'alertdialog'
 }
 
 /** An open menu or a question lies within the screen, and so does every word in it: no part of it is cut at the edge. */

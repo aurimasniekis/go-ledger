@@ -1,0 +1,117 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import { checkScreens } from './settings-screens'
+
+// A commitment edited, or about to be ended or deleted, while somebody else changes it, against the embedded UI with the
+// API stubbed in the browser: the write is refused, what changed is listed, and nothing is overwritten unseen.
+// COMMITMENT_CONFLICT_SHOTS_DIR, when set, receives screenshots for reviewers.
+const now = '2026-11-21T10:00:00Z'
+const rent = {
+  id: 'c-rent', name: 'Rent', kind: 'service', amount: { amount: '800.00', currency: 'EUR' },
+  schedule: { version: 1, frequency: 'monthly', interval: 1, day: 2 }, start_date: '2026-01-01', end_date: null as string | null, priority: 'essential',
+  notes: null as string | null, match_tolerance: null, leeway: null, version: 1, created_at: now, updated_at: now,
+}
+
+async function stub(page: Page) {
+  const s = { held: { ...rent }, writes: [] as unknown[] }
+  const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  const stale = () => json(409, { code: 'version_conflict', message: 'stale', request_id: 'r', reconciliation: { current_version: s.held.version } })
+  await page.route('**/api/v1/auth/session', (r) =>
+    r.fulfill(json(200, { user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
+      session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } })))
+  await page.route('**/api/v1/me', (r) => r.fulfill(json(200, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'commitments:write'], username: 'alice', display_name: null, reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-21' } })))
+  await page.route('**/api/v1/commitments/c-rent', (r) => {
+    const req = r.request()
+    if (req.method() === 'GET') return r.fulfill(json(200, s.held))
+    if (req.method() === 'DELETE') {
+      s.writes.push(req.headers()['if-match'])
+      return r.fulfill(req.headers()['if-match'] === '"' + s.held.version + '"' ? { status: 204 } : stale())
+    }
+    const { version, ...body } = req.postDataJSON() as { version: number }
+    s.writes.push(req.postDataJSON())
+    if (version !== s.held.version) return r.fulfill(stale())
+    s.held = { ...s.held, ...body, version: version + 1 }
+    return r.fulfill(json(200, s.held))
+  })
+  /** Somebody else's change, which the open page has not loaded. */
+  const change = (over: Partial<typeof rent>) => (s.held = { ...s.held, ...over, version: s.held.version + 1 })
+  await page.goto('/commitments/c-rent')
+  await expect(page.getByLabel('Name')).toBeEnabled()
+  return Object.assign(s, { change })
+}
+
+const note = (page: Page) => page.getByRole('region', { name: 'Changed elsewhere' })
+// A dialog taller than a small screen scrolls: the captures and checks look at what changed, not at its opening text.
+const shown = async (page: Page) => {
+  await expect(note(page)).toBeVisible()
+  await note(page).evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
+}
+
+/** The person changes the amount, somebody else changes its currency and the notes, and the person saves. */
+async function editConflict(page: Page) {
+  const s = await stub(page)
+  await page.getByLabel('Amount per due date').fill('810.50')
+  s.change({ amount: { amount: '900.00', currency: 'USD' }, notes: 'New lease from January' })
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(note(page)).toBeVisible()
+  return s
+}
+
+/** The person picks an end date while somebody else sets another one. */
+async function endConflict(page: Page) {
+  const s = await stub(page)
+  await page.getByRole('button', { name: 'End commitment' }).click()
+  const dialog = page.getByRole('dialog', { name: 'End Rent' })
+  await dialog.getByLabel('End date', { exact: true }).fill('2099-01-31')
+  s.change({ end_date: '2099-06-30' })
+  await dialog.getByRole('button', { name: 'End commitment' }).click()
+  await shown(page)
+  return s
+}
+
+/** Somebody else changes the amount under the open delete question. */
+async function deleteConflict(page: Page) {
+  const s = await stub(page)
+  await page.getByRole('button', { name: 'Delete commitment' }).click()
+  s.change({ amount: { amount: '950.00', currency: 'EUR' } })
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete commitment' }).click()
+  await shown(page)
+  return s
+}
+
+test('the edit page lists a change made elsewhere and saves only what the person chooses', async ({ page }) => {
+  const s = await editConflict(page)
+  await expect(note(page)).toBeInViewport()
+  await expect(note(page)).toContainText('Amount. Now 900.00 USD (was 800.00 EUR). You had: 810.50 EUR.')
+  await expect(note(page)).toContainText('Notes. Now New lease from January (was empty).')
+  await expect(page.getByLabel('Amount per due date')).toHaveValue('900.00')
+  await expect(page.getByLabel('Currency')).toHaveValue('USD')
+  await note(page).getByRole('button', { name: 'Use mine for Amount' }).click()
+  await expect(page.getByLabel('Amount per due date')).toHaveValue('810.50')
+  await expect(page.getByLabel('Currency')).toHaveValue('EUR')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(note(page)).toBeHidden()
+  expect(s.writes).toEqual([{ amount: { amount: '810.50', currency: 'EUR' }, version: 1 }, { amount: { amount: '810.50', currency: 'EUR' }, version: 2 }])
+})
+
+test('End does not overwrite an end date set elsewhere, and Delete asks again', async ({ page }) => {
+  const s = await endConflict(page)
+  await expect(note(page)).toContainText('End date. Now 2099-06-30 (was empty). You had: 2099-01-31.')
+  await expect(page.getByRole('dialog').getByLabel('End date', { exact: true })).toHaveValue('2099-06-30')
+  expect(s.held.end_date).toBe('2099-06-30')
+  await page.keyboard.press('Escape')
+
+  const d = await deleteConflict(page)
+  expect(d.writes).toEqual(['"1"'])
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete commitment' }).click()
+  await expect.poll(() => d.writes).toEqual(['"1"', '"2"'])
+})
+
+checkScreens(
+  [
+    { name: 'commitment-conflict', open: editConflict },
+    { name: 'commitment-end-conflict', open: endConflict, over: 'dialog' },
+    { name: 'commitment-delete-conflict', open: deleteConflict, over: 'alertdialog' },
+  ],
+  'COMMITMENT_CONFLICT_SHOTS_DIR',
+)
