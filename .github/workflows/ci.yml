@@ -149,7 +149,8 @@ jobs:
   e2e:
     name: end-to-end (Playwright, offline)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 12 to 17 min when healthy; 20 min cancelled runs whose apt mirror was slow (PR #378), so 40 leaves room for that.
+    timeout-minutes: 40
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -172,8 +173,21 @@ jobs:
         run: make web-install
       # The browser is a toolchain download; the tests themselves reach no bank, rate service or model: the
       # main journey (web/e2e/journey.spec.ts) runs the real binary against a simulated bank on loopback.
+      # --with-deps fetches OS packages with apt. In PR #378 that fetch took about 19 minutes in one attempt and hung in the
+      # other, against about 20 seconds on healthy runs. Each try gets 4.5 minutes and the step 10, so a stuck install fails
+      # early with a message instead of cancelling the job.
       - name: Install Chromium
-        run: cd web && pnpm exec playwright install --with-deps chromium
+        timeout-minutes: 10
+        run: |
+          cd web
+          for try in 1 2; do
+            if timeout --kill-after=20s 270 pnpm exec playwright install --with-deps chromium; then
+              exit 0
+            fi
+            echo "::warning title=Install Chromium::try $try of 2 failed or ran past 4.5 minutes"
+          done
+          echo "::error title=Install Chromium::Chromium did not install in 2 tries of 4.5 minutes; the package mirror or the browser download is slow. Re-run the job."
+          exit 1
       - name: Build the binary and run the end-to-end tests
         run: make e2e
       # Playwright keeps a trace (with its page snapshots) and error context for failed tests only (retain-on-failure in
