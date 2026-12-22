@@ -31,7 +31,9 @@ describe('required-2FA gate', () => {
   })
 
   it('tells a confined session that the bank connection was not completed, without keeping the code', async () => {
-    installApi({
+    // A redirect loop ends in React's update limit, which the router catches: only the console and the requests tell.
+    const errors = vi.spyOn(console, 'error')
+    const calls = installApi({
       ...signedIn(confined),
       'GET /api/v1/auth/two-factor': ok({ enabled: false, method: null, enabled_at: null, recovery_codes_remaining: 0, required: true, pending_enrollment_until: null }),
     })
@@ -40,6 +42,10 @@ describe('required-2FA gate', () => {
     expect(await screen.findByRole('heading', { name: 'Account security' })).toBeInTheDocument()
     expect(screen.getAllByRole('note').map((n) => n.textContent).join(' ')).toMatch(/bank connection was not completed/)
     expect(decodeURIComponent(history.location.href)).not.toMatch(/S3CRET|C0DE/)
+    expect(history.location.pathname).toBe('/account/security')
+    expect(calls.filter((c) => c.path === '/api/v1/bank-connections/complete')).toHaveLength(0)
+    expect(errors).not.toHaveBeenCalled()
+    errors.mockRestore()
   })
 
   it('moves to enrolment when a request answers two_factor_enrollment_required', async () => {
