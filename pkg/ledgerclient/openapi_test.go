@@ -152,17 +152,18 @@ func keys(m map[string]bool) []string {
 // method for, with the reason. Every other documented operation needs a row in
 // operations.
 var notImplemented = map[string]string{
-	"getOpenAPIJSON":    "the API description itself; the client is built against the document",
-	"getOpenAPIYAML":    "the API description itself",
-	"postMCP":           "the Model Context Protocol endpoint (ADR-0038); MCP clients speak JSON-RPC to it, and 'ledger mcp stdio' reaches the API through Client.Raw",
-	"setUserPassword":   "credential change; session/password flows are for the UI and 'ledger auth set-password', and need recent authentication that a token is not meant to bypass",
-	"signIn":            "cookie sessions belong to the browser UI; the client authenticates with API tokens",
-	"signOut":           "cookie sessions",
-	"getCurrentSession": "cookie sessions",
-	"listMySessions":    "cookie sessions",
-	"endMySession":      "cookie sessions",
-	"reauthenticate":    "cookie sessions",
-	"changeMyPassword":  "cookie sessions",
+	"getOpenAPIJSON":     "the API description itself; the client is built against the document",
+	"getOpenAPIYAML":     "the API description itself",
+	"postMCP":            "the Model Context Protocol endpoint (ADR-0038); MCP clients speak JSON-RPC to it, and 'ledger mcp stdio' reaches the API through Client.Raw",
+	"setUserPassword":    "credential change; session/password flows are for the UI and 'ledger auth set-password', and need recent authentication that a token is not meant to bypass",
+	"signIn":             "cookie sessions belong to the browser UI; the client authenticates with API tokens",
+	"signOut":            "cookie sessions",
+	"getCurrentSession":  "cookie sessions",
+	"listMySessions":     "cookie sessions",
+	"endMySession":       "cookie sessions",
+	"endMyOtherSessions": "cookie sessions",
+	"reauthenticate":     "cookie sessions",
+	"changeMyPassword":   "cookie sessions",
 
 	"signInSecondFactor":      "session-only: the second step of a browser sign-in, so not reachable with a bearer token",
 	"listMyTokens":            "session-only: own tokens are managed with the browser session; a bearer token uses the admin token routes (listTokens)",
@@ -258,6 +259,7 @@ func TestTypesMatchSchemas(t *testing.T) {
 	}{
 		{"Principal", reflect.TypeFor[Principal](), ref("Principal"), false},
 		{"User", reflect.TypeFor[User](), ref("User"), false},
+		{"ListedUser", reflect.TypeFor[ListedUser](), ref("ListedUser"), false},
 		{"Commitment", reflect.TypeFor[Commitment](), ref("Commitment"), false},
 		{"ListedCommitment", reflect.TypeFor[ListedCommitment](), ref("ListedCommitment"), false},
 		{"CommitmentNextDue", reflect.TypeFor[CommitmentNextDue](), ref("CommitmentNextDue"), false},
