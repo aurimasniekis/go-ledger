@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, Undo2 } from 'lucide-react'
+import { Undo2 } from 'lucide-react'
+import { Breadcrumb } from '@/components/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -28,21 +29,11 @@ import { cn } from '@/lib/utils'
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
 
-/** "Commitments ›" above the title, as Account detail has it (spec v2 6.2). */
-function Breadcrumb() {
+function Trail() {
   return (
-    <nav aria-label="Breadcrumb" className="mb-1 text-small">
-      <ol className="flex flex-wrap items-center gap-1">
-        <li>
-          <Link to="/commitments" className="text-link hover:underline">
-            Commitments
-          </Link>
-        </li>
-        <li aria-hidden>
-          <ChevronRight className="size-3.5 text-muted-foreground" />
-        </li>
-      </ol>
-    </nav>
+    <Breadcrumb>
+      <Link to="/commitments">Commitments</Link>
+    </Breadcrumb>
   )
 }
 
@@ -54,7 +45,7 @@ export function NewCommitmentPage() {
   const canWrite = holds(me.data?.grants, 'commitments:write')
   return (
     <section aria-labelledby="new-commitment-title">
-      <Breadcrumb />
+      <Trail />
       <PageHeader
         titleId="new-commitment-title"
         title="New commitment"
@@ -208,7 +199,7 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
 
   return (
     <section aria-labelledby="edit-commitment-title">
-      <Breadcrumb />
+      <Trail />
       <PageHeader
         titleId="edit-commitment-title"
         title={<span className="[overflow-wrap:anywhere]">{c.name}</span>}

@@ -221,8 +221,8 @@ jobs:
         run: make web-lint
       - name: pnpm typecheck
         run: make web-typecheck
-      - name: pnpm test
-        run: make web-test
+      - name: pnpm test (stops after 5 failures, so a broken app start fails fast)
+        run: make web-test WEB_TEST_ARGS=--bail=5
       - name: pnpm build
         run: make web-build
 
