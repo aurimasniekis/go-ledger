@@ -319,7 +319,7 @@ function RatesContent({ canRefresh, canSettings }: { canRefresh: boolean; canSet
                           For <DateText value={r.date} />
                         </Sub>
                       </div>
-                      <div className="space-y-1 text-right">
+                      <div className="ml-auto space-y-1 text-right">
                         {value(r)}
                         <div>{freshness(r)}</div>
                       </div>
