@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { formatInstantUtc } from '@/lib/format'
+import { formatInstantUtc, isIsoDate } from '@/lib/format'
 import { relativeTime, relativeTimeSpoken, timeLeft, timeLeftSpoken } from '@/lib/relative-time'
 
 // One shared 30-second clock for every RelativeTime on the page, so a list of fifty rows sets one timer, not fifty.
@@ -34,15 +34,19 @@ export function useNow(): number {
 /**
  * An instant as relative text ("12 min ago"), refreshed every 30 seconds, in a <time> element carrying the instant.
  * The exact UTC instant is the tooltip, and screen readers hear both: "12 minutes ago, 2026-11-30 06:50 UTC".
+ * `wrap="whole-date"` lets the words wrap in a narrow column, but not the date they become after a week.
  * Use it for our own fetch clock in lists and pills; detail views show the absolute instant (InstantText).
  */
-export function RelativeTime({ value, className, now: fixedNow }: { value: string; className?: string; now?: number }) {
+export function RelativeTime({ value, className, now: fixedNow, wrap }: { value: string; className?: string; now?: number; wrap?: 'whole-date' }) {
   const live = useSyncExternalStore(subscribe, snapshot, snapshot)
   const at = fixedNow ?? live
   const exact = formatInstantUtc(value)
+  const text = relativeTime(value, at)
   return (
-    <time dateTime={value} title={exact} className={`whitespace-nowrap ${className ?? ''}`.trim()}>
-      <span aria-hidden>{relativeTime(value, at)}</span>
+    <time dateTime={value} title={exact} className={`${wrap ? '' : 'whitespace-nowrap'} ${className ?? ''}`.trim() || undefined}>
+      <span aria-hidden className={wrap && isIsoDate(text) ? 'whitespace-nowrap' : undefined}>
+        {text}
+      </span>
       <span className="sr-only">
         {relativeTimeSpoken(value, at)}, {exact}
       </span>

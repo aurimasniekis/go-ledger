@@ -74,3 +74,6 @@ export function currencyName(code: string): string {
     return code
   }
 }
+
+/** A server's message as the start of a sentence: "password must be …" becomes "Password must be …". */
+export const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)

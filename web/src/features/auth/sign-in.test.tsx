@@ -139,7 +139,7 @@ describe('the redirect through the second factor', () => {
     await user.type(await screen.findByLabelText('Username'), 'alice')
     await user.type(screen.getByLabelText('Password'), 'pw{Enter}')
     await user.type(await screen.findByLabelText('Authenticator code'), '123456{Enter}')
-    expect(await screen.findByRole('heading', { name: 'API tokens' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Your API tokens' })).toBeInTheDocument()
     expect(calls.filter((c) => c.method === 'POST').at(-1)!.body).toEqual({ challenge: 'chal', code: '123456' })
   })
 
@@ -159,7 +159,7 @@ describe('the redirect through the second factor', () => {
     window.history.replaceState(null, '', path)
     mount(path)
     await user.type(await screen.findByLabelText('Authenticator code'), '123456{Enter}')
-    expect(await screen.findByRole('heading', { name: 'API tokens' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Your API tokens' })).toBeInTheDocument()
   })
 
   it('ignores a //evil target carried through the provider challenge', async () => {
