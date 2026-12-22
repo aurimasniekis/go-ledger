@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 
 export interface Segment<K extends string> {
@@ -11,7 +12,7 @@ export interface Segment<K extends string> {
  * The segmented control (spec v2 2.4): a rounded-xl group of pressed-state buttons that switch what one card shows (it
  * replaces tabs). Each segment says its label and, when known, its count; the pressed one is the raised surface. On a
  * phone the group scrolls sideways inside the width it gets and the segments never shrink, so nothing overflows at
- * 320 px or 200 % text. 44 px tall below lg, 36 px from lg.
+ * 320 px or 200 % text; the pressed one is scrolled into view, as the pages row does. 44 px tall below lg, 36 px from lg.
  */
 export function SegmentedControl<K extends string>({
   label,
@@ -33,8 +34,15 @@ export function SegmentedControl<K extends string>({
   disabled?: boolean
   className?: string
 }) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const widths = segments.map((s) => s.label + (s.count ?? '')).join()
+  useEffect(() => {
+    const el = scroller.current
+    const on = el?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (el && on && el.scrollWidth > el.clientWidth) el.scrollLeft = Math.max(0, on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2)
+  }, [value, widths])
   return (
-    <div className={cn('max-w-full min-w-0 overflow-x-auto [scrollbar-width:none]', className)}>
+    <div ref={scroller} className={cn('relative max-w-full min-w-0 overflow-x-auto [scrollbar-width:none]', className)}>
       <div role="group" aria-label={label} aria-busy={busy || undefined} data-segmented className="inline-flex gap-1 rounded-xl border border-border bg-muted p-1">
         {segments.map((s) => {
           const on = s.key === value

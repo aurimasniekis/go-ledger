@@ -4,7 +4,7 @@ import { Ellipsis } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export const MENU_ITEM =
-  'flex min-h-11 cursor-default items-center rounded-lg px-3 outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted lg:min-h-9'
+  'flex min-h-[44px] cursor-default items-center rounded-lg px-3 outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted lg:min-h-9'
 
 export interface MenuAction {
   key: string
@@ -14,6 +14,8 @@ export interface MenuAction {
   /** A router link rendered as the item (asChild), instead of onSelect. */
   link?: ReactNode
   disabled?: boolean
+  /** Why the action is off: turns it off and says so under its label. The item still takes focus, so the reason can be reached and read by keyboard. */
+  why?: string
   /** A choice that removes or cannot be undone in place: shown in the error colour, still words first. */
   destructive?: boolean
 }
@@ -39,7 +41,7 @@ export function ActionsMenu({ id, name, actions, className, label }: { id: strin
         {label}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 max-w-[calc(100vw-1rem)] min-w-52 rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
+        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] min-w-[min(13rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
           {actions.map((a) =>
             a.link ? (
               <DropdownMenu.Item key={a.key} className={MENU_ITEM} disabled={a.disabled} asChild>
@@ -48,11 +50,19 @@ export function ActionsMenu({ id, name, actions, className, label }: { id: strin
             ) : (
               <DropdownMenu.Item
                 key={a.key}
-                className={cn(MENU_ITEM, a.destructive && 'text-status-error')}
+                className={cn(MENU_ITEM, a.destructive && !a.why && 'text-status-error')}
                 disabled={a.disabled}
-                onSelect={() => a.onSelect?.(document.getElementById(id))}
+                aria-disabled={a.disabled || a.why !== undefined || undefined}
+                onSelect={(e) => (a.why ? e.preventDefault() : a.onSelect?.(document.getElementById(id)))}
               >
-                {a.label}
+                {a.why ? (
+                  <span className="min-w-0 py-1">
+                    <span className="opacity-50">{a.label}</span>
+                    <span className="block text-xs text-muted-foreground">{a.why}</span>
+                  </span>
+                ) : (
+                  a.label
+                )}
               </DropdownMenu.Item>
             ),
           )}
