@@ -253,7 +253,7 @@ export function MoreSheet({ areas, review, current, held = false }: { areas: Vis
         <ReviewBadge {...review} className="pointer-events-none top-[4px] left-1/2 ml-[8px]" />
       </div>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/40" />
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-scrim/40" />
         <Dialog.Content
           aria-describedby={undefined}
           onCloseAutoFocus={(e) => {

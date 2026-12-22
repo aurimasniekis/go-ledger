@@ -63,6 +63,7 @@ const exempt: Record<string, string> = {
   border: 'decorative divider; a control boundary uses border-control',
   'chart-track': 'decorative track behind chart fills; every chart carries its values as text',
   'manual-bg': 'tint, checked as the background of manual',
+  scrim: 'backdrop behind a dialog or sheet, never behind text of its own; checked below to darken the page',
   secondary: 'fill, checked as the secondary-foreground pair',
   'primary-foreground': 'checked on primary',
   'secondary-foreground': 'checked on secondary',
@@ -126,6 +127,19 @@ describe('theme tokens meet WCAG 2.2 AA', () => {
     it(`${name}: status hues are distinct from each other, overdue and error clearly apart`, () => {
       for (const a of [...STATUS, ...WARNING]) for (const b of [...STATUS, ...WARNING]) if (a < b) expect(deltaE(t[a]!, t[b]!), `${a} vs ${b}`).toBeGreaterThanOrEqual(20)
       expect(deltaE(t['status-overdue']!, t['status-error']!)).toBeGreaterThanOrEqual(35)
+    })
+  }
+
+  // The backdrop of a dialog or a Sheet darkens in both themes; a second one on top darkens further, never to grey.
+  for (const [name, t] of Object.entries(themes)) {
+    it(`${name}: the scrim darkens every surface, and a stacked one darkens further`, () => {
+      const over = (under: string, alpha: number) =>
+        '#' + [1, 3, 5].map((i) => Math.round(parseInt(t.scrim!.slice(i, i + 2), 16) * alpha + parseInt(under.slice(i, i + 2), 16) * (1 - alpha)).toString(16).padStart(2, '0')).join('')
+      for (const s of SURFACES) {
+        const sheet = over(t[s]!, 0.4)
+        expect(lum(sheet), s).toBeLessThan(lum(t[s]!))
+        expect(lum(over(sheet, 0.5)), s).toBeLessThan(lum(sheet))
+      }
     })
   }
 

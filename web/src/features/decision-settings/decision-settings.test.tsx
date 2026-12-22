@@ -460,7 +460,7 @@ describe('two people change one task', () => {
     await save(user)
     expect(await cat.findByText(/The latest values have been loaded; review them/)).toBeInTheDocument()
     const list = cat.getByRole('region', { name: 'Changed elsewhere' })
-    expect(list.querySelector('[data-changed="fields"]')).toHaveTextContent('Fields. Now Amount (was Description, Amount). With your changes: Amount, Currency.')
+    expect(list.querySelector('[data-changed="fields"]')).toHaveTextContent('Fields. Description was removed. With your changes: Amount, Currency.')
     // One that this person left alone is told too, and the form has it.
     expect(list.querySelector('[data-changed="timeout"]')).toHaveTextContent('Time limit per run. Now 45s (was 30s).')
     expect(cat.getByLabelText('Time limit per run')).toHaveValue('45s')
@@ -632,6 +632,9 @@ describe('closing a form with unsaved changes', () => {
     await user.keyboard('{Escape}')
     const dlg = within(await question())
     expect(dlg.getByRole('button', { name: 'Keep editing' })).toHaveFocus()
+    // Staying is the safe choice: it has the primary fill, dropping the changes is outlined.
+    expect(dlg.getByRole('button', { name: 'Keep editing' })).toHaveClass('bg-primary')
+    expect(dlg.getByRole('button', { name: 'Close without saving' })).not.toHaveClass('bg-primary')
     await user.keyboard('{Escape}')
     await waitFor(() => expect(alerts.getByLabelText('Model')).toHaveFocus())
     expect(alerts.getByLabelText('Model')).toHaveValue('m-1')

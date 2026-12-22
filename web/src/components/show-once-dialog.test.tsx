@@ -53,7 +53,7 @@ describe('ShowOnceDialog', () => {
     await screen.findByRole('dialog')
     await user.keyboard('{Escape}')
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    await user.click(document.querySelector('.bg-foreground\\/50') as HTMLElement)
+    await user.click(document.querySelector('.bg-scrim\\/50') as HTMLElement)
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(screen.getByText(SECRET)).toBeInTheDocument()
   })

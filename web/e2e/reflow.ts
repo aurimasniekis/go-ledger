@@ -16,6 +16,14 @@ export async function reflowSetUp(page: Page, theme: 'light' | 'dark') {
   })
 }
 
+// The two buttons of a question stack on a phone at 200% text, and are then equally wide.
+export async function expectStackedButtonsEqual(page: Page, label: string) {
+  const [a, b] = await page.getByRole('alertdialog').getByRole('button').evaluateAll((bs) => bs.map((x) => x.getBoundingClientRect()))
+  expect(b!.top, label + ': stacked').toBeGreaterThanOrEqual(a!.bottom)
+  expect(a!.left, label + ': same left edge').toBeCloseTo(b!.left, 0)
+  expect(a!.width, label + ': same width').toBeCloseTo(b!.width, 0)
+}
+
 // After the screen has loaded: the page must not scroll sideways. A failure names the widest elements.
 export async function expectNoSideways(page: Page, label: string) {
   const { scroll, client, size } = await page.evaluate(() => ({
