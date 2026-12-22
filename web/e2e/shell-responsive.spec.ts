@@ -459,8 +459,7 @@ test.describe('the breadcrumb and the top bar at 200% text', () => {
   }
 })
 
-// The freshness pill on a phone (C-UI-S2B-2): its state wraps, so it is readable at 320 CSS px with 200% text, in both
-// themes. Two banks, one stale; the pill's first clause is "1 of 2 banks stale".
+// Two banks, one stale: the pill's first clause is "1 of 2 banks stale" and its sentence is long.
 const bankConnection = (id: string, name: string, freshness: 'fresh' | 'stale', bankDate: string) => ({
   id, provider: 'enable_banking', application: 'app', mode: 'app', environment: 'production', account_access: 'all', institution: { id: 'i-' + id, name, country: 'FI' },
   status: 'active', needs_reconnect: false, freshness, consent_granted_at: '2026-09-03T10:00:00Z', consent_valid_until: '2027-03-02T10:00:00Z', consent_expires_soon: false,
@@ -473,6 +472,44 @@ const bankConnection = (id: string, name: string, freshness: 'fresh' | 'stale', 
   last_refresh_run: null, refresh_running: false, refresh_available_at: null, schedule: null, as_of: now, version: 1, created_at: now, updated_at: now,
 })
 
+const twoBanksOneStale = (page: Page) =>
+  page.route('**/api/v1/bank-connections*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      items: [bankConnection('k1', 'Example Bank', 'stale', '2026-11-14'), bankConnection('k2', 'North Bank', 'fresh', '2026-11-20')], next_cursor: null }) }))
+
+// At 200% text the search field and a long pill are wider than the content column: the top bar must stay inside it, not
+// slide under the icon rail, and the pill's words must wrap, never be cut off.
+test.describe('the top bar with a long freshness pill at 200% text', () => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 1024, height: 768 }]) {
+    test(viewport.width + ' px: inside the content column, the whole pill readable', async ({ page }) => {
+      await page.setViewportSize(viewport)
+      await signedIn(page)
+      await twoBanksOneStale(page)
+      await page.goto('/month?month=2026-11')
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const pill = page.getByRole('link', { name: /^1 of 2 banks stale\s*· oldest bank date 2026-11-14$/ })
+      await expect(pill).toHaveAttribute('data-freshness', 'stale')
+      await page.evaluate(() => document.fonts.ready)
+      const column = (await page.locator('main').boundingBox())!
+      const controls = [page.getByRole('button', { name: /Search or jump to/ }), pill, page.getByRole('button', { name: /^Theme:/ }), page.getByRole('button', { name: 'Account menu' })]
+      for (const control of controls) {
+        const box = (await control.boundingBox())!
+        expect(box.x, 'starts inside the content column').toBeGreaterThanOrEqual(column.x - 0.5)
+        expect(box.x + box.width, 'ends inside the content column').toBeLessThanOrEqual(column.x + column.width + 0.5)
+        expect(box.width, 'keeps a usable width').toBeGreaterThanOrEqual(44)
+      }
+      const cut = await pill.evaluate((el) => [el, ...el.querySelectorAll('span')].filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0).map((e) => e.textContent))
+      expect(cut, 'no part of the pill is cut off').toEqual([])
+      const dateLines = await pill.getByText('2026-11-14', { exact: true }).evaluate((el) => el.getClientRects().length)
+      expect(dateLines, 'the bank date stays on one line').toBe(1)
+      await noOverflow(page, 'with a long pill at 200% text')
+      await shot(page, 'topbar-' + viewport.width + '-200')
+    })
+  }
+})
+
+// The freshness pill on a phone (C-UI-S2B-2): its state wraps, so it is readable at 320 CSS px with 200% text, in both
+// themes.
 for (const theme of ['light', 'dark'] as const) {
   test.describe('320 CSS px wide with 200% text, ' + theme + ': the freshness pill wraps', () => {
     test.use({ viewport: { width: 320, height: 640 } })
