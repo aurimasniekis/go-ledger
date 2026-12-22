@@ -6,6 +6,11 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Security
+
+- **Go 1.27.5:** `go.mod` requires Go 1.27.5, which fixes GO-2026-7052 in the standard library's HTTP/2 support. `govulncheck` reported it as reachable from Ledger and from the Go client `pkg/ledgerclient`.
+- **Dependencies:** `github.com/klauspost/compress` 1.20.2 (an indirect dependency through the NATS client; upstream fixes a zstd decoder panic, and Ledger compiles no zstd package). `minimatch` 11.0.19 in the web lockfile, a development-only tool that is not part of the built UI.
+
 ### Added
 
 - **User sign-in security and ending other sessions** ([ADR-0107](docs/decisions/0107-user-security-fields-and-ending-other-sessions.md)): `GET /users` and `GET /users/{id}` give each user `two_factor_enabled`, `sso_linked`, `last_sign_in_at` (the latest successful sign-in in the audit log) and `password_changed_at` (UTC; null when nothing is recorded). They are derived from data Ledger already keeps, with no migration and no guessed dates. `GET /me` gives `password_changed_at`. `POST /auth/sessions/end-others` ends every session of the signed-in user except the current one and answers how many it ended (not counting already expired ones). Every signed-in role may use it, read-only included; API tokens are refused. It is audited as `auth.other_sessions_ended`. The Go client, `ledger users list`/`get`, `ledger me` and the MCP `ledger://me` description follow.
@@ -24,8 +29,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Fixed
 
-- **Record payment and Plan sheets at 320 px with 200% text**: the amount and paid-on fields, the occurrence chooser, and the plan form's date and reason fields are as wide as their sheet, so the sheet no longer scrolls sideways or cuts off its left edge (the reflow guard is in `web/e2e/sheet-reflow.spec.ts` and `web/e2e/sheet-dialogs-reflow.spec.ts`).
-
+- **Record payment and Plan sheets at 320 px with 200% text**: the amount and paid-on fields, the occurrence chooser, and the plan form's date and reason fields fit their sheet, so the sheet no longer scrolls sideways or cuts off its left edge. Below the large screens the sheet scrolls as one, so a long title and description no longer take half the screen and the focused amount field and its label stay in view. The reflow guards are in `web/e2e/sheet-dialogs-reflow.spec.ts`.
 - **Transactions keep their place:** selecting a transaction on the desktop list no longer scrolls the page to the top. The router's default scroll reset is off for the selection and for closing the DetailPanel, the list's focus moves into the panel without scrolling, and the focus that moves to a new page's heading no longer scrolls a restored position. On a phone, Back from an opened transaction returns to the feed at the same place, and that saved place is forgotten once restored, so a later Back or a reload does not jump to it.
 - **Cancelled requests:** a request whose client went away while its database transaction was open was logged and counted as `internal_error` ("store: commit: sql: transaction has already been committed or rolled back"). The transaction was already rolled back in full; the store now says it was cancelled, and the server records such a request as 499 at info level instead of a 500 (ADR-0006 amendment).
 - **Overdue look on every view:** a partly paid occurrence whose remainder is overdue takes the overdue tone and icon on Home, Month, Commitments, the payment panel and the Details sheet, with the words "Partly paid, overdue". The shared status pill decides it from the payment's timing, and a view that does not pass the timing no longer compiles.

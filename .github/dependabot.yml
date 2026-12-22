@@ -12,3 +12,7 @@ updates:
     target-branch: work
     schedule:
       interval: weekly
+    # The Node types follow the major of the Node version CI and releases run (NODE_VERSION).
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
