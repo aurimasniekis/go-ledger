@@ -542,7 +542,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(pill).toBeVisible()
       await expect(pill).toHaveAttribute('data-freshness', 'stale')
       // Wrapped, not clipped: the visible state fits its own box, and the pill sits inside the viewport.
-      const text = pill.locator('span').first()
+      const text = pill.getByText('1 of 2 banks stale', { exact: true })
       const fits = await text.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5 && el.textContent === '1 of 2 banks stale')
       expect(fits, 'the state is not truncated').toBe(true)
       await insideViewport(page, pill)
