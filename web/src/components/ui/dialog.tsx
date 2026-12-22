@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ComponentProps, type ReactNode } from 'react'
 import { AlertDialog as AlertPrimitive, Dialog as DialogPrimitive } from 'radix-ui'
 import { cn } from '@/lib/utils'
 import { focusFirstUsable } from '@/lib/focus'
@@ -69,7 +69,17 @@ export function DialogContent({
 }
 export const DialogClose = DialogPrimitive.Close
 
-export const AlertDialog = AlertPrimitive.Root
+// Radix listens for Escape only a render after a dialog appears, and until then the layer underneath still does, though
+// focus is already on the dialog: an Escape pressed at once was lost on an alert dialog over a sheet. An alert dialog
+// therefore takes an Escape from within it itself; Radix still handles one that comes from the page around it.
+const DismissAlert = createContext(() => {})
+export function AlertDialog({ onOpenChange, ...props }: ComponentProps<typeof AlertPrimitive.Root> & { onOpenChange: (open: boolean) => void }) {
+  return (
+    <DismissAlert value={() => onOpenChange(false)}>
+      <AlertPrimitive.Root onOpenChange={onOpenChange} {...props} />
+    </DismissAlert>
+  )
+}
 export function AlertDialogContent({
   title,
   description,
@@ -81,10 +91,23 @@ export function AlertDialogContent({
   children: ReactNode
   onCloseAutoFocus?: (e: Event) => void
 }) {
+  const dismiss = useContext(DismissAlert)
   return (
     <AlertPrimitive.Portal>
       <AlertPrimitive.Overlay className={overlay} />
-      <ReturningAlertContent className={content} onCloseAutoFocus={onCloseAutoFocus}>
+      <ReturningAlertContent
+        className={content}
+        onCloseAutoFocus={onCloseAutoFocus}
+        onEscapeKeyDown={(e) => {
+          if (e.target instanceof Element && e.target.closest('[role="alertdialog"]')) e.preventDefault()
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || e.nativeEvent.isComposing) return
+          e.preventDefault()
+          e.stopPropagation()
+          dismiss()
+        }}
+      >
         <AlertPrimitive.Title className={titleClass}>{title}</AlertPrimitive.Title>
         <AlertPrimitive.Description className="text-sm text-muted-foreground">{description}</AlertPrimitive.Description>
         {children}

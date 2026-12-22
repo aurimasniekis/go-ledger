@@ -270,6 +270,28 @@ test('a sheet with unsaved changes asks before it closes: outside, Escape, the c
   await expect(page.getByRole('table', { name: 'Decision providers' })).toBeVisible()
 })
 
+// Radix listens for Escape on the question one render after it appears, and focus is on Keep editing before that. The key
+// is pressed at exactly that point, forced from inside the page, so the order does not depend on how loaded the host is.
+test('Escape closes the close question the instant it has the focus', async ({ page }) => {
+  await stub(page)
+  await page.goto(PATH + '?tab=tasks')
+  await typed(page)
+  await page.evaluate(() => {
+    const on = (e: FocusEvent) => {
+      const target = e.target as HTMLElement
+      if (target.textContent !== 'Keep editing') return
+      document.removeEventListener('focusin', on)
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      document.documentElement.dataset.escaped = 'true'
+    }
+    document.addEventListener('focusin', on)
+  })
+  await page.mouse.click(300, 700)
+  await expect(page.locator('html')).toHaveAttribute('data-escaped', 'true')
+  await expect(question(page)).toBeHidden()
+  await expect(page.getByRole('dialog', { name: 'Edit Alert wording' }).getByLabel('Model')).toBeFocused()
+})
+
 test('a sheet closes at once without changes, on Cancel and after a save, and gives the focus back', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await stub(page)

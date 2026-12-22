@@ -20,7 +20,7 @@ export interface FormMember<S, V> {
 export type FormMembers<S, D> = { [K in keyof D]-?: FormMember<S, D[K]> }
 
 /** What someone else changed under an open form. `mine` is set when the person had changed the same member to something else. */
-interface Change<D> {
+export interface Change<D> {
   member: keyof D
   text: string
   mine?: { value: D[keyof D]; text: string }
@@ -90,6 +90,66 @@ export function takeOver<S, D extends object>(
     changes.push({ member: k, text, mine: { value: edits[k] as D[keyof D], text: words(m, edits[k]) } })
   }
   return { edits: kept, changes }
+}
+
+/** The list of what `takeOver` found, with the person's own value to put back where both changed one. */
+export function ChangedElsewhere<D>({
+  heading: Heading = 'h3',
+  since,
+  changes,
+  label,
+  using,
+  pending,
+  onChoose,
+}: {
+  /** The level under the page's or the Sheet's title. */
+  heading?: 'h2' | 'h3'
+  since: string
+  changes: Change<D>[]
+  label: (k: keyof D) => string
+  /** Whether the form holds the person's value of this change. */
+  using: (c: Change<D>) => boolean
+  pending: boolean
+  onChoose: (c: Change<D>, mine: boolean) => void
+}) {
+  const announce = useAnnounce()
+  return (
+    <section aria-label="Changed elsewhere" className="rounded-xl border border-border bg-muted p-3 text-small">
+      <Heading className="font-semibold">Changed elsewhere since {since}</Heading>
+      <ul className="mt-2 space-y-2">
+        {changes.map((c) => {
+          const name = label(c.member)
+          return (
+            <li key={String(c.member)} data-changed={String(c.member)} className="[overflow-wrap:anywhere]">
+              <span className="font-medium">{name}.</span> {c.text}
+              {c.mine && (
+                <>
+                  {' '}
+                  {using(c) ? 'Saving replaces that with yours: ' : 'You had: '}
+                  {c.mine.text}.
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-1.5 flex bg-surface"
+                    disabled={pending}
+                    aria-label={(using(c) ? 'Use the newer value for ' : 'Use mine for ') + name}
+                    onClick={() => {
+                      const mine = !using(c)
+                      onChoose(c, mine)
+                      announce(name + (mine ? ': your value is in the form.' : ': the newer value is in the form.'))
+                    }}
+                  >
+                    {using(c) ? 'Use the newer value' : 'Use mine'}
+                  </Button>
+                </>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
 }
 
 /**
@@ -189,41 +249,14 @@ export function useSheetForm<S extends object, D extends object>({
           (outdated ? ' The latest values have not loaded yet; what you typed is kept.' : ' The latest values have been loaded; review them and save again.')
         : undefined,
     changedElsewhere: changes.length > 0 && (
-      <section aria-label="Changed elsewhere" className="rounded-xl border border-border bg-muted p-3 text-small">
-        <h3 className="font-semibold">Changed elsewhere since you opened this</h3>
-        <ul className="mt-2 space-y-2">
-          {changes.map((c) => {
-            const { label } = members[c.member]
-            return (
-              <li key={String(c.member)} data-changed={String(c.member)} className="[overflow-wrap:anywhere]">
-                <span className="font-medium">{label}.</span> {c.text}
-                {c.mine && (
-                  <>
-                    {' '}
-                    {using(c) ? 'Saving replaces that with yours: ' : 'You had: '}
-                    {c.mine.text}.
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="mt-1.5 flex bg-surface"
-                      disabled={pending}
-                      aria-label={(using(c) ? 'Use the newer value for ' : 'Use mine for ') + label}
-                      onClick={() => {
-                        const mine = using(c)
-                        set({ [c.member]: mine ? base[c.member] : c.mine!.value } as Partial<D>)
-                        announce(label + (mine ? ': the newer value is in the form.' : ': your value is in the form.'))
-                      }}
-                    >
-                      {using(c) ? 'Use the newer value' : 'Use mine'}
-                    </Button>
-                  </>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      </section>
+      <ChangedElsewhere
+        since="you opened this"
+        changes={changes}
+        label={(k) => members[k].label}
+        using={using}
+        pending={pending}
+        onChoose={(c, mine) => set({ [c.member]: mine ? c.mine!.value : base[c.member] } as Partial<D>)}
+      />
     ),
     form: {
       ref: formRef,
