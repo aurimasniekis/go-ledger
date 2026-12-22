@@ -28,6 +28,7 @@ export function SheetContent({
   focusInstead,
   footer,
   form,
+  onEscapeKeyDown,
   ...props
 }: {
   title: ReactNode
@@ -53,7 +54,15 @@ export function SheetContent({
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-foreground/40" />
       <ReturningContent
+        data-sheet
         focusInstead={focusInstead}
+        // A dialog opened over the sheet has the focus before Radix listens for Escape there (see ui/dialog.tsx): an
+        // Escape from it is never the sheet's, so it neither closes the sheet nor asks to.
+        onEscapeKeyDown={(e) => {
+          const from = e.target instanceof Element ? e.target.closest('[role="dialog"], [role="alertdialog"]') : null
+          if (from && !from.hasAttribute('data-sheet')) e.preventDefault()
+          onEscapeKeyDown?.(e)
+        }}
         // Focus starts on the field marked data-autofocus (the form's first input), not on the close button.
         onOpenAutoFocus={(e) => {
           const target = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>('[data-autofocus]')

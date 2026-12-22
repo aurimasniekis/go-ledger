@@ -32,6 +32,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Fixed
 
+- **Escape right after a question appears:** an Escape pressed the moment "Close without saving?" or another confirmation appeared over a side sheet was lost, because it still went to the sheet underneath. The question now takes it, and an Escape from a dialog over a sheet never reaches the sheet.
 - **Breadcrumb at 1440 px with 200% text**: the breadcrumb above a page title no longer runs under the search field (nor under the account menu at 320 px); when there is no room beside the top bar it moves below it. Its chevron no longer drops to a line of its own on New commitment (390 px) or on Deployment and Purposes (320 px).
 - **Top bar with a long freshness message at 200% text**: on a desktop the search field no longer slides under the icon rail. The search field narrows first, then the freshness pill wraps onto more lines, keeping its whole text and its dates unbroken. A desktop pill too long for its 24rem limit now wraps instead of being cut off.
 - **Bank return while two-factor setup is required:** a session that had to set up two-factor authentication first and was sent back from a bank looped between the callback page and Account security until the browser stopped it, sending the bank's single-use code to Ledger again each time (each request was refused). It now goes to Account security once and does not send the code.
