@@ -70,8 +70,8 @@ web-lint: ## eslint
 web-typecheck: ## tsc --noEmit
 	cd web && pnpm typecheck
 
-web-test: ## Vitest and Testing Library
-	cd web && pnpm test
+web-test: ## Vitest and Testing Library (WEB_TEST_ARGS adds Vitest flags; CI passes --bail=5)
+	cd web && pnpm test $(WEB_TEST_ARGS)
 
 web-build: ## build the frontend into internal/web/dist (embedded by the Go binary)
 	cd web && pnpm build
