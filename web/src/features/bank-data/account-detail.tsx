@@ -49,12 +49,15 @@ const TILE_LABEL: Record<string, string> = { booked: 'Booked balance', available
  * row of its own, so no grid cell is left empty (one booked balance: two tiles side by side, never a third blank one).
  * A lone balance sits beside Bank data from sm (640 px) up; two or more balances sit side by side from 380 px (the 390
  * render), so Booked and Available share a row on a phone. Below those breakpoints every tile stacks full width.
+ * The row must also be wide enough for its text (container widths in rem, so they grow with the text size, which the
+ * viewport breakpoints do not): two columns need 20rem and three 30rem, both always met at 100 % text.
  */
 function tileGrid(balances: number) {
   const n = Math.max(1, balances)
-  if (n === 1) return { grid: 'sm:grid-cols-2', bank: '' }
-  if (n === 2) return { grid: 'min-[380px]:grid-cols-2 xl:grid-cols-3', bank: 'min-[380px]:col-span-2 xl:col-span-1' }
-  return { grid: 'min-[380px]:grid-cols-2 xl:grid-cols-3', bank: cn(n % 2 === 0 && 'min-[380px]:col-span-2', n % 3 === 1 ? 'xl:col-span-2' : n % 3 === 0 ? 'xl:col-span-3' : 'xl:col-span-1') }
+  if (n === 1) return { grid: 'sm:@min-[20rem]:grid-cols-2', bank: '' }
+  const grid = 'min-[380px]:@min-[20rem]:grid-cols-2 xl:@min-[30rem]:grid-cols-3'
+  if (n === 2) return { grid, bank: 'min-[380px]:@min-[20rem]:col-span-2 xl:@min-[30rem]:col-span-1' }
+  return { grid, bank: cn(n % 2 === 0 && 'min-[380px]:@min-[20rem]:col-span-2', n % 3 === 1 ? 'xl:@min-[30rem]:col-span-2' : n % 3 === 0 ? 'xl:@min-[30rem]:col-span-3' : 'xl:@min-[30rem]:col-span-1') }
 }
 
 function BalanceTiles({ a }: { a: BankAccountEntry }) {
@@ -65,6 +68,7 @@ function BalanceTiles({ a }: { a: BankAccountEntry }) {
     // A lone balance and Bank data side by side from sm (640 px); two or more balances side by side from 380 px. Bank data beside them at xl, or under them.
     // The balance figures share one size (MoneyFitRow).
     <MoneyFitRow amounts={a.balances.map((b) => b.amount.amount)}>
+    <div className="@container">
     <div className={cn('grid grid-cols-[minmax(0,1fr)] gap-4', layout.grid)} data-testid="account-tiles">
       {a.balances.length === 0 && (
         <StatTile label="Balance" value={<p className="text-small text-muted-foreground">The bank has not reported a balance for this account. Ledger does not guess one.</p>} />
@@ -106,6 +110,7 @@ function BalanceTiles({ a }: { a: BankAccountEntry }) {
           </>
         }
       />
+    </div>
     </div>
     </MoneyFitRow>
   )

@@ -149,6 +149,14 @@ const suggestionsRoute = createRoute({
   },
 })
 
+// Decision settings: ?tab=tasks and ?tab=consents open those segments (ADR-0109).
+const decisionSettingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/settings/decisions',
+  validateSearch: (s: Record<string, unknown>): { tab?: 'tasks' | 'consents' } => (s.tab === 'tasks' || s.tab === 'consents' ? { tab: s.tab } : {}),
+  component: DecisionSettingsPage, // itself, not a wrapper: the router preloads its chunk from it
+})
+
 // Bank connections (B4). The callback is where a bank sends the user back after consent: its address carries a
 // single-use state and code, which the page uses once and removes from the address.
 const connectionsRoute = createRoute({ getParentRoute: () => appRoute, path: '/connections', component: ConnectionsPage })
@@ -287,7 +295,7 @@ const routeTree = rootRoute.addChildren([
     child('/merchants', MerchantsPage),
     merchantRoute,
     child('/rates', RatesPage),
-    child('/settings/decisions', DecisionSettingsPage),
+    decisionSettingsRoute,
     organisationRoute,
     commitmentsRoute,
     commitmentNewRoute,

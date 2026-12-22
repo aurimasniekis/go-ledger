@@ -96,7 +96,7 @@ const BAND = {
 /** A band above the content it is about: a failed apply, a pending restart, or that the page is read-only. */
 export function Band({ tone = 'error', icon: Icon = OctagonX, title, children, action }: { tone?: keyof typeof BAND; icon?: IconType; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
   return (
-    <div role={tone === 'error' ? 'alert' : 'note'} className={cn('mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3', BAND[tone])}>
+    <div role={tone === 'error' ? 'alert' : 'note'} className={cn('mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-[min(1rem,5vw)] py-3', BAND[tone])}>
       <div className="flex min-w-[min(14rem,100%)] flex-1 items-start gap-2.5">
         <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
         <div className="min-w-0 [overflow-wrap:anywhere]">

@@ -17,6 +17,9 @@ const status = (over: Partial<RatesStatus> = {}): RatesStatus => ({
   stale_after_days: 5, last_run: null, last_success_at: null, as_of: '2026-11-21T09:30:00Z', ...over,
 })
 
+/** The tile with this label. */
+const tile = (name: string) => screen.getByRole('region', { name })
+
 describe('rates page', () => {
   it('lists exact rates with provenance, ISO rate date and retrieval time, and marks a stale rate', async () => {
     installApi({
@@ -35,19 +38,22 @@ describe('rates page', () => {
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(2)
     const gbp = within(rows[0]!)
-    expect(gbp.getByRole('rowheader')).toHaveTextContent('GBP/EUR')
+    expect(rows[0]).toHaveTextContent('GBP/EUR')
     expect(gbp.getByText('1.1500')).toBeInTheDocument()
     expect(gbp.getByText('2026-11-09')).toBeInTheDocument()
     expect(gbp.getByText('2026-11-10 09:00 UTC')).toBeInTheDocument()
     expect(gbp.getByText('frankfurter / ECB')).toBeInTheDocument()
-    expect(gbp.getByText('Stale: not retrieved recently')).toBeInTheDocument()
+    expect(gbp.getByText('Stale')).toBeInTheDocument()
+    expect(gbp.getByText('Not retrieved recently')).toBeInTheDocument()
     const usd = within(rows[1]!)
     expect(usd.getByText('0.90992')).toBeInTheDocument()
     expect(usd.getByText('Current')).toBeInTheDocument()
-    expect(usd.getByText('revised from 0.90500')).toBeInTheDocument()
-    expect(screen.getByText(/Rates come from frankfurter \(ECB\), fetched to EUR/)).toBeInTheDocument()
-    expect(screen.getByText(/A stale rate is never used in a converted total/)).toHaveTextContent('not retrieved for 5 days')
-    expect(screen.getByTestId('rates-last-run')).toHaveTextContent('scheduled refresh succeeded, 2 currencies refreshed (2026-11-21 09:00 UTC)')
+    expect(usd.getByText('was 0.90500')).toBeInTheDocument()
+    expect(tile('Provider')).toHaveTextContent('frankfurterSource: ECB')
+    expect(tile('Last refresh')).toHaveTextContent('2026-11-21 09:00 UTC09:00 UTCScheduled, 2 currencies')
+    expect(tile('Reporting currency')).toHaveTextContent('EUR')
+    expect(tile('Stale after')).toHaveTextContent('5 daysA stale rate is never used in a converted total')
+    expect(screen.getByText(/A rate is stale when it was not retrieved for 5 days/)).toBeInTheDocument()
   })
 
   it('says a failed refresh failed, why, and when the last full success was', async () => {
@@ -57,18 +63,40 @@ describe('rates page', () => {
       'GET /api/v1/rates': ok({ items: [rate()], next_cursor: null }),
     })
     renderApp('/rates')
-    const run = await screen.findByTestId('rates-last-run')
-    expect(run).toHaveTextContent('manual refresh failed: the rate provider did not answer (timeout), 0 currencies refreshed')
-    expect(run).toHaveTextContent('Last fully successful refresh: 2026-11-20 09:00 UTC')
+    const band = (await screen.findByText('The last refresh failed: the rate provider did not answer (timeout)')).closest('[role="note"]')
+    expect(band).toHaveTextContent('Tried 2026-11-21 10:00 UTC (manual), 0 currencies refreshed')
+    expect(tile('Last refresh')).toHaveTextContent('2026-11-20 09:00 UTC09:00 UTCThe last one that fully worked')
+  })
+
+  it('keeps the full time under a relative one, and only the time under a date', async () => {
+    const recent = new Date(Date.now() - 3 * 3_600_000).toISOString()
+    installApi({ ...signedIn(), 'GET /api/v1/rates/status': ok(status({ last_success_at: recent })), 'GET /api/v1/rates': ok({ items: [rate()], next_cursor: null }) })
+    renderApp('/rates')
+    const sub = (await screen.findByText('The last one that fully worked')).previousElementSibling
+    expect(screen.getByText('3 h ago')).toBeInTheDocument()
+    expect(sub).toHaveTextContent(recent.slice(0, 16).replace('T', ' ') + ' UTC')
+  })
+
+  it('claims no refresh when none has worked or finished since Ledger started', async () => {
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/rates/status': ok(status({ last_run: { trigger: 'scheduled', started_at: '2026-11-21T10:00:00Z', finished_at: '2026-11-21T10:00:15Z', outcome: 'partial', currencies_refreshed: 1, error: { kind: 'unavailable', code: 'timeout' } } })),
+      'GET /api/v1/rates': ok({ items: [rate()], next_cursor: null }),
+    })
+    renderApp('/rates')
+    expect(await screen.findByText(/The last refresh partly succeeded/)).toBeInTheDocument()
+    expect(tile('Last refresh')).toHaveTextContent('None yetNone has fully worked since Ledger started')
   })
 
   it('says the provider is off and what that means when nothing is cached', async () => {
     installApi({ ...signedIn(), 'GET /api/v1/rates/status': ok(status({ enabled: false, refresh_available: false })), 'GET /api/v1/rates': ok({ items: [], next_cursor: null }) })
     renderApp('/rates')
-    expect(await screen.findByText('Provider off')).toBeInTheDocument()
+    expect(await screen.findByText('The rate provider is off')).toBeInTheDocument()
+    expect(tile('Provider')).toHaveTextContent('Off')
+    expect(screen.getByRole('link', { name: 'Exchange-rate provider' })).toHaveAttribute('href', '/admin/settings/rates')
     expect(screen.getByRole('heading', { name: 'No exchange rates cached yet' })).toBeInTheDocument()
     expect(screen.getByText(/The rate provider is off, so nothing has been fetched/)).toBeInTheDocument()
-    expect(screen.queryByTestId('rates-last-run')).toBeNull()
+    expect(tile('Last refresh')).toHaveTextContent('No refresh has finished since Ledger started')
   })
 
   it('loads more rates with the cursor and keeps the page read-only', async () => {
@@ -160,6 +188,23 @@ describe('rates page', () => {
       expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1)
     })
 
+    it('says once that a refresh failed: as its result, not also as the last run', async () => {
+      const failed = { ...run, outcome: 'failed', currencies_refreshed: 0, error: { kind: 'unavailable', code: 'timeout' } }
+      let last: unknown = null
+      page({
+        'GET /api/v1/rates/status': () => ok(status({ last_run: last as RatesStatus['last_run'] })),
+        'POST /api/v1/rates/refreshes': () => {
+          last = failed
+          return ok(failed)
+        },
+      })
+      renderApp('/rates')
+      await userEvent.click(await screen.findByRole('button', { name: 'Refresh now' }))
+      expect(await screen.findByText('The refresh failed: the rate provider did not answer')).toBeInTheDocument()
+      expect(await screen.findByText('None has fully worked since Ledger started')).toBeInTheDocument()
+      expect(screen.queryByText(/The last refresh failed/)).toBeNull()
+    })
+
     it('says when a rate-limited refresh can be retried and keeps the button off until then', async () => {
       page({ 'POST /api/v1/rates/refreshes': { ...fail(429, 'rate_limited', 'slow down'), headers: { 'Retry-After': '45' } } })
       renderApp('/rates')
@@ -175,7 +220,7 @@ describe('rates page', () => {
       page({ 'POST /api/v1/rates/refreshes': fail(409, 'refresh_in_progress', 'busy') })
       renderApp('/rates')
       await userEvent.click(await screen.findByRole('button', { name: 'Refresh now' }))
-      expect(await screen.findByRole('alert')).toHaveTextContent('A refresh is already running. Nothing changed; wait a moment and check the list.')
+      expect(await screen.findByRole('alert')).toHaveTextContent('A refresh is already runningNothing changed; wait a moment and check the list.')
     })
 
     it('keeps keyboard focus on the button while pending and ignores clicks', async () => {
