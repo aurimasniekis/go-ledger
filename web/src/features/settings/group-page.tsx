@@ -6,6 +6,7 @@ import { ApiError, splitErrors } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
+import { ChangedElsewhere, takeOver, type Change, type FormMembers } from '@/lib/sheet-form'
 import { cn } from '@/lib/utils'
 import { useAnnounce } from '@/components/announcer'
 import { Breadcrumb } from '@/components/breadcrumb'
@@ -103,6 +104,40 @@ function focusProblem(name: string | undefined) {
   if (field.getBoundingClientRect().top < 0) field.scrollIntoView?.({ block: 'start' })
 }
 
+// A group for takeOver: a list is a set of names, a secret only says that it was written.
+type Values = Record<string, string | boolean | string[]>
+const names = (text: string) => text.split(/[\s,]+/).filter(Boolean)
+const sameNames = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x))
+const valueOf = (m: MemberDef, v: string | boolean): string | boolean | string[] => (m.kind === 'list' ? names(String(v)) : v)
+const valuesOf = (def: GroupDef, g: SettingsGroup): Values => Object.fromEntries(def.members.map((m) => [m.name, isSecret(m) ? '' : valueOf(m, asText(g[m.name]))]))
+const written = (g: SettingsGroup, m: MemberDef) => {
+  const s = secretInfo(g, m)
+  return [s.set, s.setAt, s.source].join()
+}
+const formMembers = (def: GroupDef) =>
+  Object.fromEntries(
+    def.members.map((m) => [
+      m.name,
+      m.kind === 'list'
+        ? { label: m.label, set: true, show: (v: string[]) => v.join(', ') || 'empty', same: sameNames }
+        : { label: m.label, written: isSecret(m) ? (g: SettingsGroup) => written(g, m) : undefined },
+    ]),
+  ) as unknown as FormMembers<SettingsGroup, Values>
+
+/** The edits made on `was`, carried over to `now`, and what changed between the two (ADR-0109's rule, see takeOver). */
+function carryOver(def: GroupDef, was: SettingsGroup, now: SettingsGroup, draft: Draft, locked: (k: string) => boolean) {
+  const edits: Values = {}
+  for (const m of def.members) if (m.name in draft) edits[m.name] = valueOf(m, draft[m.name]!)
+  const next = takeOver<SettingsGroup, Values>(valuesOf(def, was), valuesOf(def, now), edits, formMembers(def), (k) => locked(String(k)))
+  const kept: Draft = Object.fromEntries(
+    Object.entries(next.edits).map(([k, v]) => [k, !Array.isArray(v) ? v! : sameNames(v, names(String(draft[k]))) ? draft[k]! : v.join(', ')]),
+  )
+  const rewritten = def.members.flatMap((m): Change<Values>[] =>
+    isSecret(m) && written(was, m) !== written(now, m) ? [{ member: m.name, text: 'It was written again or cleared elsewhere.' }] : [],
+  )
+  return { draft: kept, changes: [...next.changes, ...rewritten] }
+}
+
 /** The route's component: one page per group, so moving to another group never carries an edit along. */
 export function SettingsGroupRoutePage() {
   const { group = '' } = useParams({ strict: false }) as { group?: string }
@@ -135,12 +170,12 @@ function GroupPage({ def }: { def: GroupDef }) {
     <div>
       <Trail />
       <PageHeader title={wholeSignOn(def.title)} titleId="settings-title" titleRef={title} description={def.summary} />
-      <QueryState query={q} label={`${def.title} settings`} stamp="none">{(g) => <GroupForm def={def} g={g} />}</QueryState>
+      <QueryState query={q} label={`${def.title} settings`} stamp="none">{(g) => <GroupForm def={def} latest={g} />}</QueryState>
     </div>
   )
 }
 
-function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
+function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const qc = useQueryClient()
   const me = useMe()
   const toast = useToast()
@@ -163,14 +198,23 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   const offConfirmed = useRef(false)
   // Single sign-on credentials cannot change while password sign-in is off (ADR-0066 point 19a); the oidc page reads that from the auth group.
   const authQ = useSettingsGroup('auth', def.name === 'oidc')
-  const passwordOn = def.name === 'auth' ? g['password.enabled'] === true : authQ.data ? authQ.data['password.enabled'] === true : undefined
+  const passwordOn = def.name === 'auth' ? latest['password.enabled'] === true : authQ.data ? authQ.data['password.enabled'] === true : undefined
   const locked = (m: MemberDef) => def.name === 'oidc' && m.credential === true && passwordOn === false
   /** Set once a Clear or Reset succeeded: only then did the action take away what opened its dialog. */
   const clearedSecret = useRef<string | null>(null)
   const resetDone = useRef(false)
+  /** The group the edits were made on. While something is being edited a reload changes nothing here, so a save over someone else's change is refused. */
+  const [held, setHeld] = useState(latest)
+  /** What changed under the edits, found when a save was refused. */
+  const [changes, setChanges] = useState<Change<Values>[]>([])
+  /** A refused write of a secret, Clear or Reset, and the refusal the latest group was already taken over for. */
+  const [refusal, setRefusal] = useState<unknown>(null)
+  const [settled, setSettled] = useState<unknown[]>([])
+  const changesView = useRef<HTMLDivElement>(null)
   const staleConflict = (e: unknown) => {
     // A conflict means the loaded version is old: reload it, so the retry sends the current If-Match.
     if (!isVersionConflict(e)) throw e
+    setRefusal(e)
     void qc.invalidateQueries({ queryKey: groupKey(def.name) })
     throw new Error('These settings were changed elsewhere. The latest values have been loaded; try again.')
   }
@@ -185,10 +229,15 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   const save = useOptimisticSave<PatchVars, SettingsGroup, SettingsGroup>({
     queryKey: groupKey(def.name),
     mutationFn: (v) => patchGroup(def.name, v, { leaveTold: true }),
-    reconcile: (_c, server) => server,
+    // The edits are now made on the save's answer, which holds nobody else's changes (the write named its version).
+    reconcile: (_c, server) => {
+      setHeld(server)
+      return server
+    },
     onSaved: (s, vars) => {
       const was = sent.current
       setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k, v]) => !(k in was) || was[k] !== v)))
+      setChanges([])
       // The bar with the Save button goes away: focus moves to the first member that was saved, never to the page body.
       const active = document.activeElement
       if (!active || active === document.body || active.closest('[data-unsaved-bar]')) focusMember(def.members.find((m) => m.name in vars.patch)?.name)
@@ -207,12 +256,50 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
     },
   })
 
-  const { patch, errors } = buildPatch(def, g, draft)
   const pending = save.phase === 'pending'
+  const differs = (m: MemberDef, from: SettingsGroup) => m.name in draft && !from.pinned.includes(m.name) && draft[m.name] !== asText(from[m.name])
+  const using = (c: Change<Values>) => {
+    const m = def.members.find((x) => x.name === c.member)!
+    if (!c.mine || !(m.name in draft)) return false
+    const mine = c.mine.value
+    return Array.isArray(mine) ? sameNames(mine, names(String(draft[m.name]))) : draft[m.name] === mine
+  }
+  // A value of theirs that is still beside the form is not saved either.
+  const offered = changes.some((c) => c.mine && !using(c))
+  const editing = pending || offered || secretFor !== null || clearing !== null || resetting || def.members.some((m) => differs(m, held))
+  if (!editing && held !== latest) {
+    setHeld(latest)
+    setDraft({})
+    setChanges([])
+    // A refusal with no edit left to carry over is done with.
+    if (refusal && !settled.includes(refusal)) setSettled((s) => [...s, refusal])
+  }
+  /** What the page shows, and what a write is made on. */
+  const g = editing ? held : latest
+  const { patch, errors } = buildPatch(def, g, draft)
+  const refusals = [save.phase === 'failed' ? save.error : undefined, refusal].filter(
+    (e): e is ApiError => e instanceof ApiError && (e.code === 'version_conflict' || e.code === 'setting_pinned') && !settled.includes(e),
+  )
+  // The refusal can name the version it was refused for: a reload that is still older is not taken for the latest.
+  const wanted = refusals[0]?.reconciliation?.current_version
+  if (editing && refusals.length > 0 && latest !== held && !(typeof wanted === 'number' && latest.version < wanted)) {
+    const next = carryOver(def, held, latest, draft, (k) => latest.pinned.includes(k) || locked(def.members.find((m) => m.name === k)!))
+    setHeld(latest)
+    setDraft(next.draft)
+    setLocal({})
+    setChanges(next.changes)
+    setSettled((s) => [...s, ...refusals])
+  }
+  /** After a write of this page's own: the edits are now made on its answer, which holds nobody else's changes. */
+  const adopt = (s: SettingsGroup) => {
+    setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k, v]) => v !== asText(g[k]))))
+    setHeld(s)
+    qc.setQueryData(groupKey(def.name), s)
+  }
   const changed = def.members.filter((m) => m.name in patch || m.name in errors)
   // A running save still counts: its values are in the cache already, but the server's answer is not confirmed on screen.
   const count = Math.max(changed.length, pending ? Object.keys(save.vars?.patch ?? {}).length : 0)
-  const leaveDialog = useLeaveGuard(count > 0)
+  const leaveDialog = useLeaveGuard(count > 0 || offered)
   const known = def.members.flatMap((m) => [m.name, def.prefix + m.name])
   const server = splitErrors(save.phase === 'failed' ? save.error : undefined, known)
   const fieldError = (m: MemberDef) => local[m.name] ?? (edited.includes(m.name) ? undefined : (server.fields[m.name] ?? server.fields[def.prefix + m.name]))
@@ -222,7 +309,9 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   const ask = err instanceof ApiError && err.code === 'reclassification_required' ? err.reclassification : undefined
   const conflict = isVersionConflict(err)
   const formMessage = conflict
-    ? 'These settings were changed elsewhere. The latest values have been loaded and your edits are kept; review them and save again.'
+    ? refusals.includes(err as ApiError)
+      ? 'Not saved: these settings were changed elsewhere. The latest values have not loaded yet; what you typed is kept.'
+      : `Not saved: these settings were changed elsewhere. The latest values have been loaded; ${count > 0 ? 'review them and save again' : 'see what changed below'}.`
     : ask
       ? undefined
       : server.form
@@ -233,6 +322,10 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   useEffect(() => {
     if (err) focusProblem(refused)
   }, [err, refused])
+  // The save button is at the bottom of the page: what changed is brought into view under the message that has the focus.
+  useEffect(() => {
+    changesView.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [changes])
 
   const send = (vars: PatchVars) => {
     setEdited([])
@@ -279,6 +372,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
     const first = changed[0]?.name
     setDraft({})
     setLocal({})
+    setChanges([])
     save.discard()
     focusMember(first)
   }
@@ -335,6 +429,27 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
           }}
         >
           <FormError message={formMessage} />
+          {changes.length > 0 && (
+            <div ref={changesView}>
+              <ChangedElsewhere
+                heading="h2"
+                since="you started editing"
+                changes={changes}
+                label={(k) => def.members.find((m) => m.name === k)!.label}
+                using={using}
+                pending={pending}
+                onChoose={(c, mine) => {
+                  const k = String(c.member)
+                  const v = c.mine!.value
+                  setDraft((d) =>
+                    mine ? { ...d, [k]: Array.isArray(v) ? v.join(', ') : v } : Object.fromEntries(Object.entries(d).filter(([n]) => n !== k)),
+                  )
+                  setLocal((l) => Object.fromEntries(Object.entries(l).filter(([n]) => n !== k)))
+                  setEdited((e) => (e.includes(k) ? e : [...e, k]))
+                }}
+              />
+            </div>
+          )}
           <GuardHelp error={err} />
           {sections.map(([title, members]) => (
             <Section key={title} title={title} flush>
@@ -494,7 +609,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
           </div>
         </AlertDialogContent>
       </AlertDialog>
-      {secretFor && <SecretSheet def={def} m={secretFor} g={g} onClose={() => setSecretFor(null)} />}
+      {secretFor && <SecretSheet def={def} m={secretFor} g={g} onWritten={adopt} onRefused={setRefusal} onClose={() => setSecretFor(null)} />}
       <ConfirmDialog
         open={clearing !== null}
         onOpenChange={(o) => !o && setClearing(null)}
@@ -515,7 +630,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
             return staleConflict(e)
           }
           clearedSecret.current = clearing!.name
-          qc.setQueryData(groupKey(def.name), s)
+          adopt(s)
           void qc.invalidateQueries({ queryKey: settingsKey })
         }}
       />
@@ -543,10 +658,11 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
             return staleConflict(e)
           }
           resetDone.current = true
-          qc.setQueryData(groupKey(def.name), s)
+          adopt(s)
           // What was typed stays, but nothing said about it before the reset does. A cleared field has nothing left to clear.
           setDraft((d) => Object.fromEntries(Object.entries(d).filter(([, v]) => typeof v !== 'string' || v.trim() !== '')))
           setLocal({})
+          setChanges([])
           save.discard()
           void qc.invalidateQueries({ queryKey: settingsKey })
         }}
@@ -686,7 +802,7 @@ function SecretControl({ m, g, canWrite, alert, explain, onSet, onClear }: { m: 
 }
 
 /** Writes a secret. The value lives only in this sheet's state, is never rendered back and is dropped when the sheet closes. */
-function SecretSheet({ def, m, g, onClose }: { def: GroupDef; m: MemberDef; g: SettingsGroup; onClose: () => void }) {
+function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupDef; m: MemberDef; g: SettingsGroup; onWritten: (s: SettingsGroup) => void; onRefused: (e: unknown) => void; onClose: () => void }) {
   const qc = useQueryClient()
   const announce = useAnnounce()
   const [value, setValue] = useState('')
@@ -695,13 +811,15 @@ function SecretSheet({ def, m, g, onClose }: { def: GroupDef; m: MemberDef; g: S
     gcTime: 0,
     mutationFn: (v: string) => patchGroup(def.name, { version: g.version, patch: { [m.name]: v } }),
     onSuccess: async (s) => {
-      qc.setQueryData(groupKey(def.name), s)
+      onWritten(s)
       void qc.invalidateQueries({ queryKey: settingsKey })
       announce(`${m.label} saved.`)
       onClose()
     },
     onError: (e) => {
-      if (isVersionConflict(e)) void qc.invalidateQueries({ queryKey: groupKey(def.name) })
+      if (!isVersionConflict(e)) return
+      onRefused(e)
+      void qc.invalidateQueries({ queryKey: groupKey(def.name) })
     },
   })
   const { fields, form } = splitErrors(mut.error, [m.name, def.prefix + m.name])
