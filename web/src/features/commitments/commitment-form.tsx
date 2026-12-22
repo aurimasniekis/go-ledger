@@ -81,13 +81,24 @@ export function CommitmentForm(p: CommitmentFormProps) {
   const { held, changes } = on
   /** Puts the form on `next`, with `entries` as the fields that differ from it. */
   const show = (next: Commitment, entries: Partial<FormValues>, listed: Change<Draft>[] = []) => {
-    setToleranceCurrency((c) => codeOf(entries.currency ?? next.amount.currency) ?? c)
+    sawCode(entries.currency ?? next.amount.currency)
     setOn((o) => ({ held: next, entries, changes: listed, n: o.n + 1 }))
   }
   const changesView = useRef<HTMLDivElement>(null)
   const base = held ? toValues(held) : p.initial!
+  /** The last whole code the currency field held. A half-typed code is not a currency yet, so it never replaces this. */
+  const [lastCode, setLastCode] = useState(() => codeOf(base.currency))
+  /** A tolerance typed while the code was half typed waits for the next whole one. */
+  const [waiting, setWaiting] = useState(false)
   /** The currency the tolerance in the field was entered or loaded under; unset while it has none yet. */
-  const [toleranceCurrency, setToleranceCurrency] = useState(() => codeOf(base.currency))
+  const toleranceCurrency = waiting ? undefined : lastCode
+  /** The field holds, or was given, `typed`: a whole code is now the currency of whatever tolerance is there. */
+  const sawCode = (typed: string) => {
+    const code = codeOf(typed)
+    if (!code) return
+    setLastCode(code)
+    setWaiting(false)
+  }
   const [removed, setRemoved] = useState<Removed>()
   const [invalid, setInvalid] = useState(0)
   const [attempt, setAttempt] = useState(0)
@@ -141,7 +152,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
     const to = codeOf(typed)
     if (!to) return
     const from = toleranceCurrency
-    setToleranceCurrency(to)
+    sawCode(to)
     const amount = form.state.values.tolerance
     let next: Removed | undefined
     if (amount.trim()) {
@@ -158,7 +169,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
     if (next) announce(removedText(next))
   }
   const toleranceTyped = () => {
-    setToleranceCurrency(codeOf(form.state.values.currency))
+    setWaiting(!codeOf(form.state.values.currency))
     setRemoved(undefined)
   }
   const dirty = useStore(form.store, (s) => !s.isDefaultValue)
@@ -173,12 +184,14 @@ export function CommitmentForm(p: CommitmentFormProps) {
     if (refusal) {
       // After a refusal the latest is taken over once, with the entries on top and what changed listed.
       if (loadedFor(refusal, held, latest)) {
-        const next = carryOver(held, latest, current, changes)
+        // With a half-typed code the entries go over under the last whole one.
+        const typed = codeOf(current.money.currency) ? current : { ...current, money: { ...current.money, currency: lastCode ?? held.amount.currency } }
+        const next = carryOver(held, latest, typed, changes)
         show(latest, next.values, next.changes)
         setRefusal(undefined)
         const currency = next.values.currency ?? latest.amount.currency
         // The newer currency took the field: there is nothing left to say about the person's change.
-        if (currency !== current.money.currency) setRemoved(undefined)
+        if (currency !== typed.money.currency) setRemoved(undefined)
       }
     } else if (!dirty && !offered && !submitting && latest.version > held.version) {
       // Nothing typed, nothing waiting: the form follows the server.
@@ -339,7 +352,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
                 }
                 // A side brings its own tolerance, in the currency the form now has.
                 if ('tolerance' in side) setRemoved(undefined)
-                if ('tolerance' in side || 'currency' in side) setToleranceCurrency((c) => codeOf(form.state.values.currency) ?? c)
+                if ('tolerance' in side || 'currency' in side) sawCode(form.state.values.currency)
               }}
             />
           </div>

@@ -376,6 +376,79 @@ describe('the edit form, currency changed by hand', () => {
     await waitFor(async () => expect(await list()).toHaveTextContent('Notes. Now theirs'))
     expect(await list()).toHaveTextContent('Amount. Now 800.00 EUR, match tolerance 5.00 EUR. You had: 800.00 EUR, match tolerance 0.50 EUR.')
   })
+  const eur1 = { amount: '1.00', currency: 'EUR' }
+  const sek = { amount: { amount: '9000.00', currency: 'SEK' }, match_tolerance: { amount: '10.00', currency: 'SEK' } }
+  /** Saves and, before the answer arrives, leaves the currency field at `code`. */
+  async function saveAndType(s: Awaited<ReturnType<typeof open>>, code: string, more?: () => Promise<void>) {
+    const release = s.hold()
+    await press(s.user, 'Save changes')
+    await s.user.clear(field('Currency'))
+    if (code) await s.user.type(field('Currency'), code)
+    await more?.()
+    await release()
+    await list()
+  }
+
+  it('does not take a half-typed code for the newer currency’s tolerance', async () => {
+    const s = await open()
+    await type(s.user, field('Match tolerance (optional)'), '2.00')
+    s.change(sek)
+    await saveAndType(s, 'SE')
+    expect(await list()).toHaveTextContent('You had: 800.00 EUR, match tolerance 2.00 EUR.')
+    await press(s.user, 'Use mine for Amount', await list())
+    expect(field('Currency')).toHaveValue('EUR')
+    await type(s.user, field('Currency'), 'SEK')
+    expect(field('Match tolerance (optional)')).toHaveValue('')
+    expect(screen.getByTestId('tolerance-removed')).toHaveTextContent('Match tolerance 2.00 EUR was removed')
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()[1]).toEqual({ amount: { amount: '800.00', currency: 'SEK' }, match_tolerance: null, version: 4 }))
+  })
+
+  it('keeps an untouched tolerance when only something else changed behind a half-typed code', async () => {
+    const s = await open({ match_tolerance: eur1 })
+    await type(s.user, field('Name'), 'Flat')
+    s.change({ notes: 'theirs' })
+    await saveAndType(s, 'SE')
+    expect(field('Currency')).toHaveValue('EUR')
+    expect(field('Match tolerance (optional)')).toHaveValue('1.00')
+  })
+
+  it('counts a tolerance typed into a cleared currency field for the last whole code', async () => {
+    const s = await open()
+    await type(s.user, field('Currency'), 'SEK')
+    s.change({ notes: 'theirs' })
+    await saveAndType(s, '', () => type(s.user, field('Match tolerance (optional)'), '3.00'))
+    expect(field('Currency')).toHaveValue('SEK')
+    expect(field('Match tolerance (optional)')).toHaveValue('3.00')
+  })
+
+  /** A new amount and currency, then a tolerance for it that is the same number as the old one. */
+  async function sameNumber(over: Partial<Commitment>) {
+    const s = await open({ match_tolerance: eur1 })
+    await type(s.user, field('Amount per due date'), '9100.00')
+    await type(s.user, field('Currency'), 'SEK')
+    await type(s.user, field('Match tolerance (optional)'), '1.00')
+    s.change(over)
+    await press(s.user, 'Save changes')
+    await list()
+    return s
+  }
+  const sameNumberSaved = { amount: { amount: '9100.00', currency: 'SEK' }, match_tolerance: { amount: '1.00', currency: 'SEK' }, version: 4 }
+
+  it('offers back the typed tolerance, not the newer number, when it equals the old one', async () => {
+    const s = await sameNumber(sek)
+    expect(await list()).toHaveTextContent('You had: 9100.00 SEK, match tolerance 1.00 SEK.')
+    await press(s.user, 'Use mine for Amount', await list())
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()[1]).toEqual(sameNumberSaved))
+  })
+
+  it('keeps the typed tolerance equal to the old one when the amount was not changed elsewhere', async () => {
+    const s = await sameNumber({ notes: 'theirs' })
+    expect(field('Match tolerance (optional)')).toHaveValue('1.00')
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()[1]).toEqual(sameNumberSaved))
+  })
 })
 
 const stopCard = () => screen.getByRole('region', { name: 'Stop this commitment' })

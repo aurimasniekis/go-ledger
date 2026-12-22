@@ -129,10 +129,11 @@ export function carryOver(was: Commitment, now: Commitment, edits: Partial<Draft
   const offered = before.filter((c) => isMoney(c.member) && c.mine)
   const m = edits.money ?? a.money
   const inCurrency = (x: Money) => trimmed(m.currency, x.currency)
-  // The tolerance the person typed or took back; otherwise they have none of their own.
+  // The tolerance the person typed or took back; otherwise they have none of their own. One in the field beside another
+  // currency than the commitment's is theirs even as the same number: the form empties a tolerance from another currency.
   const typed =
     edits.tolerance !== undefined &&
-    (!trimmed(edits.tolerance, a.tolerance) || (!inCurrency(a.money) && offered.some((c) => inCurrency(hadOf(c)) && trimmed(hadOf(c).tolerance!, edits.tolerance!))))
+    (!trimmed(edits.tolerance, a.tolerance) || (!inCurrency(a.money) && edits.tolerance.trim() !== ''))
       ? edits.tolerance
       : undefined
   // Without one of their own they had the one of the commitment in their currency, and none in a currency nobody set one for.
