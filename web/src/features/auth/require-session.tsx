@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { Outlet, useLocation, useRouter } from '@tanstack/react-router'
+import { Outlet, useLocation, useRouter, useRouterState } from '@tanstack/react-router'
 import { ApiError } from '@/lib/api'
 import { useSession } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
@@ -100,6 +100,9 @@ export function RequireSession() {
     if (needsStrip) void navigate({ to: BANK_CALLBACK_PATH, search: {}, replace: true })
   }, [needsStrip, navigate])
   const confinedAway = confined && loc.pathname !== ENROLMENT_PATH
+  // The address changes before the router swaps the page under <Outlet>: right after the redirect the old page is
+  // still the one it would render.
+  const shownPage = useRouterState({ select: (r) => r.matches[r.matches.length - 1]?.fullPath })
   // The code leaves the address first, on its own step, and only then does the session move on.
   const stripFirst = confinedAway && bankReturn && !!loc.searchStr
   useEffect(() => {
@@ -107,8 +110,9 @@ export function RequireSession() {
     else if (confinedAway) void navigate({ to: ENROLMENT_PATH, search: {}, replace: true, state: (bankReturn ? { bankIncomplete: true } : {}) as never })
   }, [stripFirst, confinedAway, bankReturn, navigate])
   if (s.data) {
-    if (s.data.two_factor.enrollment_required && loc.pathname !== ENROLMENT_PATH) {
-      // The bank's code is not kept; the user is told the connection was not completed.
+    if (confined && (confinedAway || shownPage !== ENROLMENT_PATH)) {
+      // The bank's code is not kept; the user is told the connection was not completed. A page mounted here again
+      // would act on the old address: the callback page would send that code and redirect in a loop.
       return null
     }
     return (
