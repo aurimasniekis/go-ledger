@@ -264,7 +264,7 @@ it('shows an ended commitment that still owes this month with that pill, and "En
   it('stops the count placeholder when GET /commitments fails, and offers Try again', async () => {
     installApi(routes({ 'GET /api/v1/commitments': fail(500, 'internal', 'boom') }))
     renderApp('/commitments')
-    expect(await screen.findByRole('button', { name: 'Try again' }, { timeout: 8000 })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
     const group = screen.getByRole('group', { name: 'Show commitments' })
     expect(group).not.toHaveAttribute('aria-busy')
     expect(group.querySelector('[data-count-pending]')).toBeNull()
@@ -277,7 +277,7 @@ it('shows an ended commitment that still owes this month with that pill, and "En
       }),
     )
     renderApp('/commitments')
-    expect(await screen.findByText(/Could not load every commitment/, undefined, { timeout: 8000 })).toBeInTheDocument()
+    expect(await screen.findByText(/Could not load every commitment/)).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Try again' }).length).toBeGreaterThan(0)
     const group = screen.getByRole('group', { name: 'Show commitments' })
     expect(group).not.toHaveAttribute('aria-busy')
@@ -296,7 +296,7 @@ it('shows an ended commitment that still owes this month with that pill, and "En
     installApi(routes({ 'GET /api/v1/occurrences/summary': fail(500, 'internal', 'boom') }))
     renderApp('/commitments')
     const t = await table()
-    await waitFor(() => expect(screen.getByTestId('commitments-facts-failed')).toHaveTextContent("Could not load this month's statuses, so that column shows"), { timeout: 8000 })
+    await waitFor(() => expect(screen.getByTestId('commitments-facts-failed')).toHaveTextContent("Could not load this month's statuses, so that column shows"))
     const r = row(t, 'Rent')
     expect(within(r).getAllByText('Not loaded')).toHaveLength(1)
     expect(r).toHaveTextContent('2026-12-02')

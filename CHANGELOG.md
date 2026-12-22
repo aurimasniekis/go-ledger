@@ -8,7 +8,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Security
 
-- **Go 1.27.5:** `go.mod` requires Go 1.27.5, which fixes GO-2026-7052 in the standard library's HTTP/2 support. `govulncheck` reported it as reachable from Ledger and from the Go client `pkg/ledgerclient`.
+- **Go 1.27.5:** `go.mod` requires Go 1.27.5, which fixes five standard-library vulnerabilities that `govulncheck` reported as reachable from Ledger on Go 1.27.4: GO-2026-7052 (CPU use when `ReverseProxy` forwards many trailers; reported through the HTTP/2 code), GO-2026-7051 (CPU use in IDNA processing in `net/http`), GO-2026-7049 (an HTTPS proxy HTTP/2 connection pooled under the target's authority), GO-2026-7038 (memory use from unused JSON errors in `encoding/json`) and GO-2026-7037 (allocations in media type parsing). The Go client `pkg/ledgerclient` reached all of them except GO-2026-7037.
 - **Dependencies:** `github.com/klauspost/compress` 1.20.2 (an indirect dependency through the NATS client; upstream fixes a zstd decoder panic, and Ledger compiles no zstd package). `minimatch` 11.0.19 in the web lockfile, a development-only tool that is not part of the built UI.
 
 ### Added

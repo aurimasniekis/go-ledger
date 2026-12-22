@@ -28,10 +28,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   setCsrfToken(null)
 })
-const T = { timeout: 5000 }
-// A failed page is retried twice before the alert shows (lib/query.ts: retry, with the default 1 s and 2 s backoff),
-// so the alert needs longer than a plain find under load; the failure itself is still required to show.
-const RETRY_T = { timeout: 10000 }
 
 describe('accounts', () => {
   it('shows an alert with a retry when a later page of accounts fails, and does not claim all are fresh', async () => {
@@ -40,21 +36,21 @@ describe('accounts', () => {
     start('/accounts', {
       'GET /api/v1/bank-accounts': (r) => (r.query.get('cursor') === 'c1' ? (fail2 ? fail(500, 'internal', 'down') : ok({ items: [account(ACC2)], next_cursor: null })) : ok({ items: [account(ACC1)], next_cursor: 'c1' })),
     })
-    expect(await screen.findByRole('alert', {}, RETRY_T)).toHaveTextContent(/Could not load the rest of the accounts/)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Could not load the rest of the accounts/)
     expect(screen.queryByText(/Loading more accounts/)).toBeNull()
     fail2 = false
     await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(screen.getAllByTestId('account-row')).toHaveLength(2), T)
+    await waitFor(() => expect(screen.getAllByTestId('account-row')).toHaveLength(2))
   })
 
   it('says so when nothing is imported', async () => {
     start('/accounts', { 'GET /api/v1/bank-accounts': ok({ items: [], next_cursor: null }) })
-    expect(await screen.findByRole('heading', { name: 'No accounts imported yet' }, T)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'No accounts imported yet' })).toBeInTheDocument()
   })
 
   it('shows an error state when the accounts cannot be loaded', async () => {
     start('/accounts', { 'GET /api/v1/bank-accounts': fail(400, 'bad_request', 'boom') })
-    expect(await screen.findByText(/boom/, {}, T)).toBeInTheDocument()
+    expect(await screen.findByText(/boom/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
@@ -64,14 +60,14 @@ describe('navigation', () => {
   it('offers Accounts and Transactions in the rail with connections:read, and Transactions from Accounts', async () => {
     start('/accounts')
     const rail = await findRail()
-    expect(await within(rail).findByRole('link', { name: 'Accounts' }, T)).toHaveAttribute('href', '/accounts')
+    expect(await within(rail).findByRole('link', { name: 'Accounts' })).toHaveAttribute('href', '/accounts')
     expect(within(rail).getByRole('link', { name: 'Transactions' })).toHaveAttribute('href', '/transactions')
   })
 
   it('makes Transactions the current rail item on the transactions screens (spec v2 1.1)', async () => {
     start('/transactions', { 'GET /api/v1/transactions': txRoute([tx('t1')]) })
     const rail = await findRail()
-    expect(await within(rail).findByRole('link', { name: 'Transactions' }, T)).toHaveAttribute('aria-current', 'page')
+    expect(await within(rail).findByRole('link', { name: 'Transactions' })).toHaveAttribute('aria-current', 'page')
     expect(within(rail).getByRole('link', { name: 'Accounts' })).not.toHaveAttribute('aria-current')
   })
 })

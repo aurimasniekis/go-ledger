@@ -51,14 +51,11 @@ export function installApi(routes: Record<string, Handler>) {
  * "Main", is in the tree too: tests that mean the rail take it by its data-shell mark.
  */
 export function findRail(): Promise<HTMLElement> {
-  return waitFor(
-    () => {
-      const el = document.querySelector<HTMLElement>('[data-shell="rail"]')
-      if (!el) throw new Error('the rail is not shown')
-      return el
-    },
-    { timeout: 5000 },
-  )
+  return waitFor(() => {
+    const el = document.querySelector<HTMLElement>('[data-shell="rail"]')
+    if (!el) throw new Error('the rail is not shown')
+    return el
+  })
 }
 
 export function renderApp(path: string, client?: QueryClient) {

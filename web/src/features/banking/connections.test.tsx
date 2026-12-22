@@ -177,9 +177,9 @@ describe('bank connections page', () => {
     await user.click(c.getByRole('button', { name: 'Refresh now' }))
     expect(await c.findByText(/still running at the bank/)).toBeInTheDocument()
     expect(c.getByRole('button', { name: 'Refreshing…' })).toBeDisabled()
-    await waitFor(() => expect(c.queryByText(/still running at the bank/)).toBeNull(), { timeout: 10000 })
+    await waitFor(() => expect(c.queryByText(/still running at the bank/)).toBeNull())
     expect(c.getByRole('button', { name: 'Refresh now' })).toBeEnabled()
-  }, 15000)
+  })
 
   it('turns a refresh that failed at the bank into the retry state, not a reconnect', async () => {
     const user = userEvent.setup()

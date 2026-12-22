@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installApi, renderApp, signedIn, type Reply, type Req } from '@/test/fake-api'
@@ -228,7 +228,7 @@ describe('Outlook page', () => {
     renderApp('/outlook')
     await screen.findByTestId('outlook-EUR')
     await userEvent.click(screen.getByRole('button', { name: 'Count commitments through December 2026' }))
-    await vi.waitFor(() => expect(screen.getByTestId('outlook-window')).toHaveTextContent(/through December 2026$/))
+    await waitFor(() => expect(screen.getByTestId('outlook-window')).toHaveTextContent(/through December 2026$/))
     expect(screen.getByRole('combobox', { name: 'Through' })).toHaveValue('2026-12')
     expect(calls.filter((c) => c.path === PATH).at(-1)!.query.get('through')).toBe('2026-12')
   })
@@ -465,10 +465,10 @@ describe('Outlook page', () => {
     const through = await screen.findByRole('combobox', { name: 'Through' })
     expect([...through.querySelectorAll('option')].map((o) => o.textContent).slice(0, 2)).toEqual(['November 2026', 'December 2026'])
     await userEvent.selectOptions(through, '2027-02')
-    await vi.waitFor(() => expect(calls.filter((c) => c.path === PATH).at(-1)!.query.get('through')).toBe('2027-02'))
+    await waitFor(() => expect(calls.filter((c) => c.path === PATH).at(-1)!.query.get('through')).toBe('2027-02'))
     const convert = screen.getByRole('combobox', { name: 'Convert to' })
     await userEvent.selectOptions(convert, 'GBP')
-    await vi.waitFor(() => expect(calls.filter((c) => c.path === PATH).at(-1)!.query.get('currency')).toBe('GBP'))
+    await waitFor(() => expect(calls.filter((c) => c.path === PATH).at(-1)!.query.get('currency')).toBe('GBP'))
   })
 
   it('offers no conversion choice when there is one currency only', async () => {
