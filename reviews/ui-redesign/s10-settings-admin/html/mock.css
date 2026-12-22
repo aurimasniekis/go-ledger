@@ -289,9 +289,6 @@
   .bottom-\[calc\(3\.5rem\+env\(safe-area-inset-bottom\)\)\] {
     bottom: calc(3.5rem + env(safe-area-inset-bottom));
   }
-  .bottom-\[calc\(4rem\+env\(safe-area-inset-bottom\)\)\] {
-    bottom: calc(4rem + env(safe-area-inset-bottom));
-  }
   .left-0 {
     left: 0px;
   }
@@ -811,6 +808,18 @@
   .w-\[6\.5rem\] {
     width: 6.5rem;
   }
+  .w-\[7\%\] {
+    width: 7%;
+  }
+  .w-\[9\%\] {
+    width: 9%;
+  }
+  .w-\[10\%\] {
+    width: 10%;
+  }
+  .w-\[11\%\] {
+    width: 11%;
+  }
   .w-\[13\%\] {
     width: 13%;
   }
@@ -843,6 +852,12 @@
   }
   .w-\[24\%\] {
     width: 24%;
+  }
+  .w-\[25\%\] {
+    width: 25%;
+  }
+  .w-\[27\%\] {
+    width: 27%;
   }
   .w-\[30\%\] {
     width: 30%;
@@ -942,6 +957,9 @@
   }
   .min-w-16 {
     min-width: calc(var(--spacing) * 16);
+  }
+  .min-w-40 {
+    min-width: calc(var(--spacing) * 40);
   }
   .min-w-48 {
     min-width: calc(var(--spacing) * 48);
@@ -2923,9 +2941,6 @@
     .lg\:bottom-0 {
       bottom: 0px;
     }
-    .lg\:bottom-4 {
-      bottom: calc(var(--spacing) * 4);
-    }
     .lg\:left-auto {
       left: auto;
     }
@@ -2967,6 +2982,12 @@
     }
     .lg\:-mt-1 {
       margin-top: calc(var(--spacing) * -1);
+    }
+    .lg\:mr-\[5\.25rem\] {
+      margin-right: 5.25rem;
+    }
+    .lg\:mr-\[5\.75rem\] {
+      margin-right: 5.75rem;
     }
     .lg\:mb-0 {
       margin-bottom: 0px;
@@ -3038,6 +3059,9 @@
     }
     .lg\:w-9 {
       width: calc(var(--spacing) * 9);
+    }
+    .lg\:w-\[4\.75rem\] {
+      width: 4.75rem;
     }
     .lg\:w-\[440px\] {
       width: 440px;
@@ -3382,17 +3406,6 @@
     }
   }
   @container (width < 17rem) {
-    .\@max-\[17rem\]\:sr-only {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      padding: 0;
-      margin: -1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-      border-width: 0;
-    }
     .\@max-\[17rem\]\:col-start-1 {
       grid-column-start: 1;
     }
@@ -3496,6 +3509,11 @@
     }
     .\@max-\[15rem\]\:whitespace-normal {
       white-space: normal;
+    }
+  }
+  @container (width < 14rem) {
+    .\@max-\[14rem\]\:hidden {
+      display: none;
     }
   }
   @container (width < 12.5rem) {
@@ -3639,6 +3657,14 @@
       padding-top: calc(var(--spacing) * 0.5);
     }
   }
+  @container (width >= 19rem) {
+    .\@min-\[19rem\]\:mr-\[5\.75rem\] {
+      margin-right: 5.75rem;
+    }
+    .\@min-\[19rem\]\:w-\[4\.75rem\] {
+      width: 4.75rem;
+    }
+  }
   @container (width >= 20rem) {
     .\@min-\[20rem\]\:grid {
       display: grid;
@@ -3699,9 +3725,6 @@
   @container (width >= 46rem) {
     .\@min-\[46rem\]\:max-w-44 {
       max-width: calc(var(--spacing) * 44);
-    }
-    .\@min-\[46rem\]\:grid-cols-\[minmax\(0\,1fr\)_minmax\(0\,20rem\)_11rem\] {
-      grid-template-columns: minmax(0,1fr) minmax(0,20rem) 11rem;
     }
     .\@min-\[46rem\]\:grid-cols-\[minmax\(0\,1fr\)_minmax\(0\,22rem\)_10\.5rem\] {
       grid-template-columns: minmax(0,1fr) minmax(0,22rem) 10.5rem;

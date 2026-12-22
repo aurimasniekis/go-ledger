@@ -37,14 +37,16 @@ const ROLE = { administrator: 'Administrator', 'read-only': 'Read-only' }
 const initials = (u: U) => (u.name ? u.name.split(' ').map((w) => w[0]).join('') : u.username.slice(0, 2)).toUpperCase()
 const Person = ({ u }: { u: U }) => (
   <span className="flex min-w-0 items-center gap-3">
-    <span aria-hidden className={cn('grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground', u.disabled && 'bg-muted text-muted-foreground')}>{initials(u)}</span>
+    <span aria-hidden className={cn('grid size-9 shrink-0 place-items-center rounded-full @max-[14rem]:hidden bg-secondary text-xs font-semibold text-secondary-foreground', u.disabled && 'bg-muted text-muted-foreground')}>{initials(u)}</span>
     <span className="min-w-0"><Name>{u.name ?? u.username}</Name>{u.you && <span className="text-xs text-muted-foreground"> (you)</span>}<Sub className="[overflow-wrap:anywhere]">{u.name ? u.username : 'No display name'}</Sub></span>
   </span>
 )
 const TwoFactor = ({ on }: { on: boolean }) => (on ? <Settled icon={ShieldCheck}>On</Settled> : <Off>Off</Off>)
 const Sso = ({ on }: { on: boolean }) => (on ? <Settled icon={Link2}>Linked</Settled> : <Off>Not linked</Off>)
-const LastIn = ({ u }: { u: U }) => <>{u.last ? <><When at={u.last} /><Sub>{formatInstant(u.last)}</Sub></> : <span className="text-muted-foreground">Never signed in</span>}</>
-const Access = ({ u }: { u: U }) => u.disabled ? <><Tag icon={CircleOff}>Disabled</Tag><Sub className="mt-0.5">{formatInstant(u.disabled)}</Sub></> : <>{ROLE[u.role]}</>
+// Past a week the relative time is only a date, so the full instant stands alone.
+const recent = (at: string) => Date.now() - Date.parse(at) < 7 * 864e5
+const LastIn = ({ u }: { u: U }) => <>{u.last ? recent(u.last) ? <><When at={u.last} /><Sub>{formatInstant(u.last)}</Sub></> : <span className="tabular-nums">{formatInstant(u.last)}</span> : <span className="text-muted-foreground">Never signed in</span>}</>
+const Access = ({ u }: { u: U }) => <>{ROLE[u.role]}{u.disabled && <span className="mt-1 block"><Tag icon={CircleOff}>Disabled {formatInstant(u.disabled)}</Tag></span>}</>
 const userMenu = (u: U) => !readOnly() && <ActionsMenu id={'user-' + u.id} name={u.username} actions={[['Edit'], ['Set password'], [u.disabled ? 'Enable' : 'Disable']].map(([l]): MenuAction => ({ key: l!, label: l, onSelect: noop }))} />
 function UserSheet() {
   const u = USERS[1]!
@@ -88,7 +90,7 @@ export function UsersPage() {
           ]}
           card={(u) => (
             <>
-              <div className="flex items-center gap-2"><div className="min-w-0 flex-1"><Person u={u} /></div>{userMenu(u)}</div>
+              <div className="flex flex-wrap items-center gap-2"><div className="min-w-[min(8rem,100%)] flex-1"><Person u={u} /></div>{userMenu(u)}</div>
               <Pairs items={[['Role', <Access key="r" u={u} />], ['Two-factor', <TwoFactor key="t" on={u.tf} />], ['Single sign-on', <Sso key="s" on={u.sso} />], ['Last sign-in', <LastIn key="l" u={u} />]]} />
             </>
           )}
@@ -168,12 +170,12 @@ function Tokens({ rows, owner, caption }: { rows: T[]; owner: boolean; caption: 
       rows={rows}
       keyOf={(t) => t.id}
       cols={[
-        { head: 'Token', w: 'w-[17%]', cell: name },
-        ...(owner ? [{ head: 'Owner', w: 'w-[9%]', cell: (t: T) => t.owner }] : []),
+        { head: 'Token', w: 'w-[15%]', cell: name },
+        ...(owner ? [{ head: 'Owner', w: 'w-[7%]', cell: (t: T) => t.owner }] : []),
         { head: 'May do', cell: (t) => <Grants t={t} /> },
-        { head: 'Status', w: 'w-[14%]', cell: (t) => <TStatus t={t} /> },
-        { head: 'Expires', w: 'w-[14%]', cell: (t) => <Expires t={t} /> },
-        { head: 'Last used', w: 'w-[11%]', cell: (t) => <Used t={t} /> },
+        { head: 'Status', w: 'w-[13%]', cell: (t) => <TStatus t={t} /> },
+        { head: 'Expires', w: 'w-[16%]', cell: (t) => <Expires t={t} /> },
+        { head: 'Last used', w: 'w-[10%]', cell: (t) => <Used t={t} /> },
         ...(readOnly() ? [] : [{ head: 'Actions', w: 'w-28', actions: true, cell: revoke }]),
       ]}
       card={(t) => (
@@ -210,12 +212,12 @@ function TokenSheet() {
         <fieldset>
           <legend className="text-sm font-medium">May do</legend>
           <p className="text-xs text-muted-foreground">Only what your own role holds. Change also allows reading.</p>
-          <ul className="mt-2 divide-y divide-border rounded-xl border border-border">
+          <ul className="@container mt-2 divide-y divide-border rounded-xl border border-border">
             {RESOURCES.map((r) => (
               <li key={r.name} className="flex flex-wrap items-center gap-x-4 px-3 py-1">
                 <span className="min-w-[min(8rem,100%)] flex-1 text-small font-medium">{r.title}</span>
                 {(['read', 'write'] as const).filter((a) => a === 'read' || !r.noWrite).map((a) => (
-                  <label key={a} className={cn('flex min-h-9 items-center gap-2 text-small max-lg:min-h-11', r.noWrite ? 'lg:mr-[5.25rem]' : '')}>
+                  <label key={a} className={cn('flex min-h-9 items-center gap-2 text-small max-lg:min-h-11', '@min-[19rem]:w-[4.75rem]', r.noWrite && '@min-[19rem]:mr-[5.75rem]')}>
                     <input type="checkbox" className="size-4 accent-primary" defaultChecked={on.includes(r.name + ':' + a)} aria-label={(a === 'read' ? 'Read ' : 'Change ') + r.title} />
                     {a === 'read' ? 'Read' : 'Change'}
                   </label>
@@ -255,7 +257,7 @@ function PasswordSheet() {
   return (
     <SheetShell title="Change password" description="Your other sessions are signed out. This one stays." footer={<Buttons save="Change password" />}>
       <div className="space-y-4">
-        <Field label="New password" name="pw" hint="At least 14 characters.">{(p) => <Input {...p} type="password" autoComplete="new-password" />}</Field>
+        <Field label="New password" name="pw">{(p) => <Input {...p} type="password" autoComplete="new-password" />}</Field>
         <Field label="Repeat the new password" name="again">{(p) => <Input {...p} type="password" autoComplete="new-password" />}</Field>
       </div>
     </SheetShell>
@@ -268,7 +270,7 @@ export function Security() {
       <PageHeader title="Account security" description="How you sign in to Ledger. Changes here ask you to confirm it is you." />
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
         <Panel icon={ShieldCheck} title="Two-factor" status={<TwoFactor on={!off} />} actions={off ? <Button>Set up an authenticator</Button> : <><Button variant="outline">Replace authenticator</Button><Button variant="outline">New recovery codes</Button></>}>
-          {off ? <p className="text-sm">Signing in needs only your password. An authenticator app adds a second step.</p> : <><Facts items={[['Authenticator app', <>Since 2026-08-14 10:22 UTC</>], ['Recovery codes', '8 left']]} /><p className="text-xs text-muted-foreground">This Ledger requires two-factor, so it can’t be turned off.</p></>}
+          {off ? <p className="text-sm">Signing in has no second step. An authenticator app adds one.</p> : <><Facts items={[['Authenticator app', <>Since 2026-08-14 10:22 UTC</>], ['Recovery codes', '8 left']]} /><p className="text-xs text-muted-foreground">This Ledger requires two-factor, so it can’t be turned off.</p></>}
         </Panel>
         <Panel icon={KeyRound} title="Password" status={off ? <Off>Not set</Off> : <Settled>Set</Settled>} actions={<Button variant="outline">{off ? 'Set a password' : 'Change password'}</Button>}>
           {off ? <p className="text-sm">You sign in with single sign-on only.</p> : <><Facts items={[['Changed', '2026-10-04 07:55 UTC']]} /><p className="text-xs text-muted-foreground">Changing it signs out your other sessions.</p></>}
@@ -293,9 +295,9 @@ const SESSIONS: S[] = [
 ]
 export function Sessions() {
   const rows = state() === 'one' ? SESSIONS.slice(0, 1) : SESSIONS
-  const what = (s: S) => <span className="flex min-w-0 items-center gap-3"><IconBox icon={s.icon} className="@max-[12rem]:hidden" /><span className="min-w-0"><Name>{s.what}</Name>{s.here ? <Sub className="font-medium text-foreground">This session</Sub> : <Sub className="[overflow-wrap:anywhere]">{s.address}</Sub>}</span></span>
-  const ends = (s: S) => <><span className="block tabular-nums">{formatInstant(s.idle)} if idle</span><Sub>{formatInstant(s.latest)} at the latest</Sub></>
-  const end = (s: S) => s.here ? <Button variant="ghost" size="sm" aria-label="Sign out of this session"><LogOut aria-hidden className="size-4" />Sign out</Button> : <Button variant="outline" size="sm" aria-label={'End the session on ' + s.what + ' from ' + s.address}>End</Button>
+  const what = (s: S, phone = false) => <span className="flex min-w-0 items-center gap-3"><IconBox icon={s.icon} className="@max-[12rem]:hidden" /><span className="min-w-0"><Name>{s.what}</Name>{s.here ? <Sub className="font-medium text-foreground">This session</Sub> : phone && <Sub className="[overflow-wrap:anywhere]">{s.address}</Sub>}</span></span>
+  const ends = (s: S) => <><span className="block tabular-nums">{formatInstant(s.idle)} if idle</span><Sub>Latest {formatInstant(s.latest)}</Sub></>
+  const end = (s: S) => s.here ? <Button variant="ghost" size="sm" aria-label="Sign out of this session" className="whitespace-nowrap"><LogOut aria-hidden className="size-4" />Sign out</Button> : <Button variant="outline" size="sm" aria-label={'End the session on ' + s.what + ' from ' + s.address}>End</Button>
   return (
     <div>
       <PageHeader title="Sessions" description="Where you are signed in. An ended session is signed out on its next request." actions={rows.length > 1 ? <Button variant="outline">End all other sessions</Button> : undefined} />
@@ -306,16 +308,16 @@ export function Sessions() {
           rows={rows}
           keyOf={(s) => s.id}
           cols={[
-            { head: 'Browser', w: 'w-[25%]', cell: what },
+            { head: 'Browser', w: 'w-[24%]', cell: (s) => what(s) },
             { head: 'Address', w: 'w-[14%]', cell: (s) => s.address },
             { head: 'Signed in', w: 'w-[17%]', cell: (s) => <span className="tabular-nums">{formatInstant(s.since)}</span> },
             { head: 'Last active', w: 'w-[11%]', cell: (s) => (s.here ? 'Now' : <When at={s.seen} />) },
             { head: 'Ends', cell: ends },
-            { head: 'Actions', w: 'w-32', actions: true, cell: end },
+            { head: 'Actions', w: 'w-36', actions: true, cell: end },
           ]}
           card={(s) => (
             <>
-              <div className="flex flex-wrap items-center gap-2"><div className="min-w-[min(9rem,100%)] flex-1">{what(s)}</div>{end(s)}</div>
+              <div className="flex flex-wrap items-center gap-2"><div className="min-w-[min(9rem,100%)] flex-1">{what(s, true)}</div>{end(s)}</div>
               <Pairs items={[...(s.here ? [['Address', s.address] as [string, ReactNode]] : []), ['Last active', s.here ? 'Now' : <When key="w" at={s.seen} />], ['Signed in', formatInstant(s.since)], ['Ends', ends(s)]]} />
             </>
           )}

@@ -1379,6 +1379,254 @@
    "Exchange rates"
   ]
  },
+ "roles-1440-dark": {
+  "height": 1072,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Roles"
+  ]
+ },
+ "roles-1440-light": {
+  "height": 1072,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Roles"
+  ]
+ },
+ "roles-390-dark": {
+  "height": 2079,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Roles"
+  ]
+ },
+ "roles-390-light": {
+  "height": 2079,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Roles"
+  ]
+ },
+ "security-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "security-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "security-390-dark": {
+  "height": 1147,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "security-390-light": {
+  "height": 1147,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "security-off-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "security-off-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "security-off-390-dark": {
+  "height": 958,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "security-off-390-light": {
+  "height": 958,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-320-200-dark": {
+  "height": 3204,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-320-200-light": {
+  "height": 3204,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-390-dark": {
+  "height": 844,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-390-light": {
+  "height": 844,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-confirm-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-confirm-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-confirm-390-dark": {
+  "height": 844,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-confirm-390-light": {
+  "height": 844,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-one-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-one-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-one-390-dark": {
+  "height": 844,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-one-390-light": {
+  "height": 844,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-reader-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-reader-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-reader-390-dark": {
+  "height": 844,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sessions-reader-390-light": {
+  "height": 844,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
  "sheet-application-1440-dark": {
   "height": 900,
   "overflowX": 0,
@@ -1506,6 +1754,38 @@
    "Decision settings"
   ],
   "footerClear": 16
+ },
+ "sheet-password-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sheet-password-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sheet-password-390-dark": {
+  "height": 1147,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "sheet-password-390-light": {
+  "height": 1147,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
  },
  "sheet-provider-1440-dark": {
   "height": 900,
@@ -1678,5 +1958,351 @@
    "Decision settings"
   ],
   "footerClear": 16
+ },
+ "sheet-token-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [],
+  "footerClear": 16
+ },
+ "sheet-token-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [],
+  "footerClear": 16
+ },
+ "sheet-token-320-200-dark": {
+  "height": 3349,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [],
+  "footerClear": 32
+ },
+ "sheet-token-320-200-light": {
+  "height": 3349,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [],
+  "footerClear": 32
+ },
+ "sheet-token-390-dark": {
+  "height": 988,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [],
+  "footerClear": 16
+ },
+ "sheet-token-390-light": {
+  "height": 988,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [],
+  "footerClear": 16
+ },
+ "sheet-user-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "sheet-user-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "sheet-user-390-dark": {
+  "height": 1183,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "sheet-user-390-light": {
+  "height": 1183,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "tokens-all-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "All API tokens"
+  ]
+ },
+ "tokens-all-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "All API tokens"
+  ]
+ },
+ "tokens-all-390-dark": {
+  "height": 1662,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "All API tokens"
+  ]
+ },
+ "tokens-all-390-light": {
+  "height": 1662,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "All API tokens"
+  ]
+ },
+ "tokens-all-readonly-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "All API tokens"
+  ]
+ },
+ "tokens-all-readonly-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "All API tokens"
+  ]
+ },
+ "tokens-all-readonly-390-dark": {
+  "height": 1732,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "All API tokens"
+  ]
+ },
+ "tokens-all-readonly-390-light": {
+  "height": 1732,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "All API tokens"
+  ]
+ },
+ "tokens-yours-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "tokens-yours-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "tokens-yours-390-dark": {
+  "height": 988,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "tokens-yours-390-light": {
+  "height": 988,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": []
+ },
+ "users-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-320-200-dark": {
+  "height": 3745,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-320-200-light": {
+  "height": 3745,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-390-dark": {
+  "height": 1183,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-390-light": {
+  "height": 1183,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-menu-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-menu-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-menu-390-dark": {
+  "height": 1183,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-menu-390-light": {
+  "height": 1183,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-readonly-1440-dark": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-readonly-1440-light": {
+  "height": 900,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-readonly-390-dark": {
+  "height": 1197,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
+ },
+ "users-readonly-390-light": {
+  "height": 1197,
+  "overflowX": 0,
+  "dialogOverflowX": 0,
+  "spill": [],
+  "cut": [],
+  "currentPages": [
+   "Users"
+  ]
  }
 }

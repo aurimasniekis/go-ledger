@@ -178,3 +178,73 @@ Captures: `rates-*`.
 - **Provider off** (`rates-off-*`): a neutral band that links to Exchange-rate provider. Refresh now is off but stays focusable.
 - Without `rates:write` there is no Refresh button. There is no read-only band, since nothing else here can be changed.
 - The results of Refresh now (done, partial, asked too soon, already running) keep today's wording, in a band in the same place.
+
+## S10c
+
+### Build order
+
+| # | Change | Where |
+|---|---|---|
+| 1 | Users table and Sheets (needs the B-S10 fields) | `features/admin/users.tsx` |
+| 2 | Roles matrix | `features/admin/roles.tsx` |
+| 3 | One token table for both pages; create Sheet | `features/tokens/` |
+| 4 | Security cards and password Sheet | `features/account/security.tsx` |
+| 5 | Sessions, with a user-agent parser | `features/account/sessions.tsx` |
+
+All of them use `Records` from S10b. Users, Roles and All API tokens are in the Settings pages row. Your API tokens, Security and Sessions belong to the account and have no row.
+
+### Users
+
+Captures: `users-*`, `users-menu-*`, `sheet-user-*`.
+
+- Columns: User, Role, Two-factor, Single sign-on, Last sign-in, ⋯. The last three facts come from `two_factor_enabled`, `sso_linked` and `last_sign_in_at` in `GET /users`.
+- Off and Not linked are quiet, not warnings: neither is an error.
+- Last sign-in is relative with the full time under it. After a week only the full time is shown. A null reads "Never signed in".
+- A disabled user keeps their role, with a "Disabled <time>" chip under it.
+- ⋯ holds Edit, Set password, and Disable or Enable. Disable still acts at once and offers Undo in a notice above the table; it isn't hidden behind a question.
+- Add user, Edit and Set password open in the Sheet. Edit shows the three sign-in facts below the form, as text.
+- Without `users:write`: the read-only band, no Add user, no ⋯.
+
+### Roles
+
+Captures: `roles-*`. One matrix: an area per row, a role per column.
+
+- Cells say Read and change, Read, or No access. The first two are neutral chips, the last is plain text. No status colours and no ticks.
+- Build it from `GET /grants`, not from a fixed list. An area the UI has no words for shows its API name and the server's description.
+- The API name stays next to the title, because tokens and error messages use it.
+
+### API tokens
+
+Captures: `tokens-all-*`, `tokens-yours-*`, `sheet-token-*`.
+
+- Columns: Token (name and hint), Owner (All API tokens only), May do, Status, Expires, Last used, Revoke.
+- May do shows two grants and "+N more", a button that opens the rest in place and reports `aria-expanded`. A root token has an amber flag instead of grants.
+- Revoke asks first, as today. A revoked token has no button; an expired one still has it.
+- The Owner filter uses `owner_id` on `GET /tokens`. No totals; Load more stays.
+- Without `tokens:write`: the read-only band and no Revoke.
+- Create token is a Sheet: name, a Read and a Change box per area, expiry, root. It offers only what the person's role holds. The root box is shown only to someone who may create one. The new token still appears in the show-once dialog.
+
+### Security
+
+Captures: `security-*`, `security-off-*`, `sheet-password-*`. Three cards, each with its state in words at the top right and its actions at the bottom.
+
+- **Two-factor**: since when, and recovery codes left. "Turn off two-factor" is a third button when this Ledger doesn't require it. When it does, the card says why there is no such button.
+- **Password**: "Changed <time>" from `password_changed_at` in `GET /me`; null reads "Not set". The form moves to the Sheet.
+- **Single sign-on**: provider, account, when it was linked. The card is left out when single sign-on isn't configured.
+- Unlink is off when it is the only way to sign in, with the reason above it. This is new in the UI. The server's own check stays, and its message is shown if it refuses.
+- Setting up or replacing an authenticator opens in the Sheet with today's steps and wording. Turning it off and new recovery codes keep today's dialogs.
+- While a person must set up two-factor before anything else, the page shows only today's notice and the Two-factor card.
+
+### Sessions
+
+Captures: `sessions-*`, `sessions-reader-*`, `sessions-confirm-*`, `sessions-one-*`.
+
+- Browser reads "Firefox 146 on Linux", parsed from the user agent, with a laptop or phone icon. If either part can't be told, show the part that can. If neither can, say "Unknown browser". Never guess. The raw text goes in a `title`.
+- This session comes first, says "This session", and has Sign out. The others have End. Both ask first, as today.
+- **End all other sessions** is above the table and only there when another session exists. It calls `POST /auth/sessions/end-others` after a confirm. Afterwards a notice says how many ended, from `sessions_ended`.
+- Every role sees the same page and buttons, read-only included (`sessions-reader-*`, C-S10-SESS-1).
+- Ends shows the idle limit, and the latest possible end under it.
+
+### Not mocked
+
+Add user, Set password, the authenticator steps, and the dialogs for revoking, ending one session, unlinking, turning off two-factor and new recovery codes. They reuse the Sheet and dialogs shown here with today's fields and text. Loading, empty and error states keep their current components.

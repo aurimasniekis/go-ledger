@@ -28,9 +28,9 @@ const JOBS = {
     ['rates', '/rates'], ['rates-stale', '/rates?state=stale'], ['rates-off', '/rates?state=off'], ['rates-readonly', '/rates?state=readonly'],
   ],
   c: [
-    ['users', '/admin/users'], ['users-readonly', '/admin/users?state=readonly'], ['users-menu', '/admin/users?state=menu'], ['sheet-user', '/admin/users?sheet=user'],
-    ['roles', '/admin/roles'], ['tokens-all', '/admin/tokens'], ['tokens-all-readonly', '/admin/tokens?state=readonly'], ['tokens-yours', '/account/tokens'], ['sheet-token', '/account/tokens?sheet=token', { end: true }],
-    ['security', '/account/security'], ['security-off', '/account/security?state=off'], ['sheet-password', '/account/security?sheet=password'], ['sessions', '/account/sessions'], ['sessions-reader', '/account/sessions?role=reader'], ['sessions-confirm', '/account/sessions?state=confirm'], ['sessions-one', '/account/sessions?state=one'],
+    ['users', '/admin/users', { large: true }], ['users-readonly', '/admin/users?state=readonly'], ['users-menu', '/admin/users?state=menu'], ['sheet-user', '/admin/users?sheet=user'],
+    ['roles', '/admin/roles'], ['tokens-all', '/admin/tokens'], ['tokens-all-readonly', '/admin/tokens?state=readonly'], ['tokens-yours', '/account/tokens'], ['sheet-token', '/account/tokens?sheet=token', { large: true, end: true }],
+    ['security', '/account/security'], ['security-off', '/account/security?state=off'], ['sheet-password', '/account/security?sheet=password'], ['sessions', '/account/sessions', { large: true }], ['sessions-reader', '/account/sessions?role=reader'], ['sessions-confirm', '/account/sessions?state=confirm'], ['sessions-one', '/account/sessions?state=one'],
   ],
 }
 const jobs = JOBS[group].filter(([n]) => !filter || new RegExp(filter).test(n))
