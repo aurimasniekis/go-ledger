@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
+import { Breadcrumb } from '@/components/breadcrumb'
 import { Section, cardLinkClass } from '@/components/card'
 import { FreshnessChip } from '@/components/chips'
 import { DateText, InstantText } from '@/components/formatted'
@@ -233,19 +234,9 @@ export function AccountDetailPage({ id }: { id: string }) {
   const purpose = PURPOSES[purposeOf(a)].label
   return (
     <div>
-      <nav aria-label="Breadcrumb" className="mb-1 text-small">
-        <ol className="flex flex-wrap items-center gap-1">
-          <li>
-            <Link to="/accounts" className="text-link hover:underline">
-              Accounts
-            </Link>
-          </li>
-          <li aria-hidden>
-            <ChevronRight className="size-3.5 text-muted-foreground" />
-          </li>
-          <li className="text-muted-foreground">{purpose}</li>
-        </ol>
-      </nav>
+      <Breadcrumb current={purpose}>
+        <Link to="/accounts">Accounts</Link>
+      </Breadcrumb>
       <PageHeader
         title={<AccountName a={a} suffixClassName="text-[0.7em]" />}
         description={

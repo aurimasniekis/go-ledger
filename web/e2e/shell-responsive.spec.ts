@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectBreadcrumbClear } from './reflow'
 
 // The shell (spec v2 3, S2b): the icon rail from lg (1024 px), the tab bar and More sheet below it, the top-bar tools,
 // document titles, focus after navigation, the offline state, and reflow at 320 CSS px and at 200 % zoom (WCAG 1.4.10,
@@ -440,6 +441,22 @@ test.describe('the page title and the top bar', () => {
     await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Roles' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Roles' })).toBeFocused()
   })
+})
+
+// The breadcrumb and the floated top bar at 200 % text: beside each other only while there is room.
+test.describe('the breadcrumb and the top bar at 200% text', () => {
+  const pages = ['/admin/settings/deployment', '/admin/settings/purposes', '/admin/settings/banking', '/commitments/new', '/merchants/m1', '/admin/rules/new', '/admin/bank-applications', '/settings/decisions']
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 640 }]) {
+    test(viewport.width + ' px: no breadcrumb runs under the top bar', async ({ page }) => {
+      await page.setViewportSize(viewport)
+      await signedIn(page, [...allGrants, 'integrations:read'])
+      for (const path of pages) {
+        await page.goto(path)
+        await page.addStyleTag({ content: 'html { font-size: 200% }' })
+        await expectBreadcrumbClear(page, path + ' at ' + viewport.width + ' px')
+      }
+    })
+  }
 })
 
 // The freshness pill on a phone (C-UI-S2B-2): its state wraps, so it is readable at 320 CSS px with 200% text, in both

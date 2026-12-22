@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectBreadcrumbClear } from './reflow'
 
 // Accounts and account detail (spec v2 6.1, 6.2 and the PurposeControl of 4.2, slice S4) against the real embedded UI with
 // the API stubbed in the browser, using the invented data of the v2 renders (accounts-*, account-*): two banks, three
@@ -466,6 +467,14 @@ async function switchGeometry(page: Page, name: string) {
     side: thumb!.x + thumb!.width / 2 < mid - 4 ? 'left' : thumb!.x + thumb!.width / 2 > mid + 4 ? 'right' : 'middle',
   }
 }
+
+test('account detail at 1440 px with 200% text: the breadcrumb does not run under the search field', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await stub(page)
+  await page.goto('/accounts/' + emergencyId)
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await expectBreadcrumbClear(page, 'account detail')
+})
 
 test('Settings › Purposes: turning Savings on changes Balance once the server confirms', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })

@@ -75,6 +75,31 @@ export async function expectTextScales(page: Page, label: string) {
   return result.measured
 }
 
+// The breadcrumb comes before the page header, beside the shell's floated top bar: what it draws (its text and chevron)
+// never runs under the search field, the pill, the theme toggle or the avatar. When the room beside them is too narrow
+// it moves under them. Glyphs are measured, not boxes, since text can run out of a squeezed box without any scroll.
+export async function expectBreadcrumbClear(page: Page, label: string) {
+  const crumb = page.getByRole('navigation', { name: 'Breadcrumb' })
+  await expect(crumb, label + ': the breadcrumb').toBeVisible()
+  const under = await crumb.evaluate((nav) => {
+    const drawn: DOMRect[] = [...nav.querySelectorAll('svg')].map((e) => e.getBoundingClientRect())
+    const walker = document.createTreeWalker(nav, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const range = document.createRange()
+      range.selectNodeContents(n)
+      drawn.push(...range.getClientRects())
+    }
+    return [...document.querySelectorAll('[data-shell-topbar] > *')]
+      .filter((c) => c.getClientRects().length > 0)
+      .filter((c) => {
+        const t = c.getBoundingClientRect()
+        return drawn.some((d) => d.left < t.right - 0.5 && d.right > t.left + 0.5 && d.top < t.bottom - 0.5 && d.bottom > t.top + 0.5)
+      })
+      .map((c) => (c.getAttribute('aria-label') ?? c.textContent ?? '').trim())
+  })
+  expect(under, label + ': top bar controls the breadcrumb runs under').toEqual([])
+}
+
 // Every hero or tile figure (data-money-fit) stays inside its parent's content box. A fitted figure takes its size
 // from the nearest size container; without one, 100cqi falls back to the viewport and the figure can outgrow its card
 // without the page scrolling sideways, which expectNoSideways cannot see. Measures the figure's glyphs (a Range over
