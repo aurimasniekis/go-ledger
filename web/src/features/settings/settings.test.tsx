@@ -684,6 +684,18 @@ describe('unsaved changes', () => {
     await waitFor(() => expect(patches(calls).map((p) => p.body)).toEqual([{ consent_ttl: '48h' }, { consent_ttl: '96h' }]))
   })
 
+  it('Reset stored values waits for a running save', async () => {
+    const save = held()
+    const { user, ttl, retype } = await open(save.handler)
+    const reset = screen.getByRole('button', { name: 'Reset stored values' })
+    await retype(ttl, '48h')
+    expect(reset).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(reset).toBeDisabled()
+    await save.answer(fail(500, 'internal_error', 'internal error'))
+    await waitFor(() => expect(reset).toBeEnabled())
+  })
+
   it('counts a save until the page has read the group again', async () => {
     const user = userEvent.setup()
     const reread = held()

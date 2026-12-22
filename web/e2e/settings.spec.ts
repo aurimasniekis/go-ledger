@@ -518,6 +518,32 @@ test('with password sign-in off, continuing to the provider is not asked about a
   expect(prompts).toEqual([])
 })
 
+for (const what of ['Reset stored values', 'saving a secret'] as const) {
+  test(`with password sign-in off, ${what} does not drop other unsaved edits without the browser asking`, async ({ page }) => {
+    await stub(page, FULL, full())
+    await page.route('**/api/v1/auth/methods', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ password: { enabled: false }, oidc: { enabled: true, name: 'Example ID', authorize_url: '/x' } }) }))
+    await page.route('**/api/v1/settings/pulse', (r) =>
+      r.request().method() === 'GET' ? r.fallback() : r.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ request_id: 'r', code: 'reauthentication_required', message: 'confirm it is you' }) }))
+    const asked = await provider(page, 200)
+    const prompts = browserPrompts(page)
+    await page.goto('/admin/settings/pulse')
+    await page.getByLabel('Client name', { exact: true }).fill('ledger-2')
+    if (what === 'Reset stored values') {
+      await page.getByRole('button', { name: 'Reset stored values' }).click()
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Reset stored values' }).click()
+    } else {
+      await page.getByRole('button', { name: 'Replace Credentials' }).click()
+      const sheet = page.getByRole('dialog', { name: 'Replace credentials' })
+      await sheet.getByRole('textbox').fill(SENTINEL)
+      await sheet.getByRole('button', { name: 'Save' }).click()
+    }
+    await page.getByRole('dialog', { name: 'Confirm with your identity provider' }).getByRole('button', { name: 'Continue to your provider' }).click()
+    await expect.poll(() => prompts).toEqual(['beforeunload'])
+    expect(asked.count).toBe(0)
+    await expect(page.getByLabel('Client name', { exact: true })).toHaveValue('ledger-2')
+  })
+}
+
 test('the re-authentication beside a refused save lifts the leave guard for that one departure only', async ({ page }) => {
   await stub(page, FULL, full())
   const asked = await provider(page, 204)

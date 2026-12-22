@@ -184,7 +184,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
 
   const save = useOptimisticSave<PatchVars, SettingsGroup, SettingsGroup>({
     queryKey: groupKey(def.name),
-    mutationFn: (v) => patchGroup(def.name, v),
+    mutationFn: (v) => patchGroup(def.name, v, { leaveTold: true }),
     reconcile: (_c, server) => server,
     onSaved: (s, vars) => {
       const was = sent.current

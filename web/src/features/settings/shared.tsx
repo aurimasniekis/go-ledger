@@ -263,7 +263,7 @@ export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, classNa
             </Button>
             <Button type="submit" form={form} disabled={pending} className="relative @max-[17rem]:flex-1 @max-[17rem]:px-1">
               {/* On a phone the word "changes" is read out, not shown, and a running save is a spinner beside "Save": "Saving…" is wider than the button. */}
-              {pending && <Loader2 aria-hidden className="absolute left-[3px] size-[12px] motion-safe:animate-spin @max-[17rem]:top-[8px] @max-[17rem]:left-1/2 @max-[17rem]:-translate-x-1/2 @min-[24rem]:hidden" />}
+              {pending && <Loader2 aria-hidden className="absolute left-[2px] size-[10px] motion-safe:animate-spin @max-[17rem]:top-[8px] @max-[17rem]:left-1/2 @max-[17rem]:-translate-x-1/2 @min-[24rem]:hidden" />}
               <span aria-hidden={pending || undefined} className={cn(pending && '@min-[24rem]:invisible')}>
                 Save <span className="@max-[24rem]:sr-only">changes</span>
               </span>
