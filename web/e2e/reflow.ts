@@ -541,7 +541,9 @@ export async function expectControlsApart(page: Page, label: string) {
 
 // Every piece of text drawn in the root (main, or a sheet) stays inside its card (or the root, outside a card) and no two pieces of text are drawn
 // over each other: text that runs out of a squeezed column does not scroll the page, so expectNoSideways cannot see it.
-// Measures glyph boxes, cut to what clipping ancestors show. Charts (svg) and screen-reader-only text are left out.
+// Measures the glyph boxes as laid out: they are not cut to clipping ancestors (overflow hidden or clip), so text that a
+// clipping box hides is still measured. Ancestors that are hidden or have no size leave their text out. Charts (svg) and
+// screen-reader-only text are left out.
 export async function expectTextInCards(root: Locator, label: string) {
   const wrong = await root.evaluate((main) => {
     const drawn: { text: string; card: Element; rects: DOMRect[] }[] = []
