@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -179,7 +179,7 @@ describe('transaction merchant', () => {
         <MerchantDisclosure transactionId="tx-1" subject="x" />
       </QueryClientProvider>,
     )
-    await vi.waitFor(() => expect(calls.some((c) => c.path === '/api/v1/me')).toBe(true))
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/me')).toBe(true))
     expect(screen.queryByRole('button', { name: /Merchant of/ })).toBeNull()
     expect(calls.some((c) => c.path === url)).toBe(false)
   })

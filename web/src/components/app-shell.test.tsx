@@ -290,7 +290,7 @@ describe('shell while signed in', () => {
       window.dispatchEvent(new Event('offline'))
     })
     await userEvent.click(within(rail()).getByRole('link', { name: 'Outlook' }))
-    expect(await screen.findByRole('heading', { name: 'Not available offline' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Not available offline' })).toBeInTheDocument()
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
     act(() => {
       window.dispatchEvent(new Event('online'))

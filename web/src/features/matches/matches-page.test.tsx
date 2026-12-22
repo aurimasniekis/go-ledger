@@ -77,7 +77,7 @@ describe('the review queue', () => {
   it('lists a suggestion with the bank fact, the origin and the hint warning, and never calls a score proof', async () => {
     start()
     // The first findBy waits for the session, /me, the list, the occurrence and the commitment: more than the default 1 s on a loaded CI machine.
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     expect(card).toHaveTextContent('Landlord Ltd · RENT NOVEMBER')
     expect(card).toHaveTextContent('Found by a matching rule')
     expect(card).toHaveTextContent('That is a hint, not proof.')
@@ -353,7 +353,7 @@ describe('rule evaluation state of the last run (X2d)', () => {
   it('says the last run hit the evaluation bound, with the reason and what that means', async () => {
     extra['GET /api/v1/payment-matching/runs/latest'] = ok({ ran: true, at: '2026-11-29T10:00:00Z', run: run({ rules_incomplete: true, rules_incomplete_reasons: ['evaluation_budget', 'rules_skipped'] }) })
     start()
-    const note = await screen.findByTestId('rules-incomplete', undefined, { timeout: 5000 })
+    const note = await screen.findByTestId('rules-incomplete')
     expect(note).toHaveTextContent('Rules incomplete')
     expect(note).toHaveTextContent('100 000 rule evaluations')
     expect(Array.from(note.querySelectorAll('span'), (s) => s.textContent)).toContain('\u202f')
@@ -364,7 +364,7 @@ describe('rule evaluation state of the last run (X2d)', () => {
   it('shows nothing extra when every rule was evaluated, or before the first run', async () => {
     extra['GET /api/v1/payment-matching/runs/latest'] = ok({ ran: true, at: '2026-11-29T10:00:00Z', run: run({}) })
     start()
-    await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    await screen.findByRole('article', { name: 'Rent' })
     expect(screen.queryByTestId('rules-incomplete')).not.toBeInTheDocument()
     expect(screen.queryByTestId('rules-run-unknown')).not.toBeInTheDocument()
   })
@@ -408,14 +408,14 @@ describe('rule evaluation state of the last run (X2d)', () => {
   it('says the state is unknown before the first run since the server started', async () => {
     extra['GET /api/v1/payment-matching/runs/latest'] = ok({ ran: false, failed: false, at: null, run: null })
     start()
-    expect(await screen.findByTestId('rules-run-unknown', undefined, { timeout: 5000 })).toHaveTextContent('Unknown since the server started')
+    expect(await screen.findByTestId('rules-run-unknown')).toHaveTextContent('Unknown since the server started')
     expect(screen.queryByTestId('rules-incomplete')).not.toBeInTheDocument()
   })
 
   it('says the latest run failed, not that every rule was evaluated', async () => {
     extra['GET /api/v1/payment-matching/runs/latest'] = ok({ ran: true, failed: true, at: '2026-11-29T10:00:00Z', run: null })
     start()
-    expect(await screen.findByTestId('rules-run-failed', undefined, { timeout: 5000 })).toHaveTextContent('failed')
+    expect(await screen.findByTestId('rules-run-failed')).toHaveTextContent('failed')
   })
 })
 
@@ -656,7 +656,7 @@ describe('"Already paid" says where the existing payment comes from (N1)', () =>
     store = [match('a', matchOver)]
     extra['GET /api/v1/occurrences/occ-a'] = () => ok({ ...occurrence('a'), payment })
     start()
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     const note = await within(card).findByTestId('already-paid')
     return { card, note }
   }
@@ -945,7 +945,7 @@ describe('"This is the payment I recorded" (D45)', () => {
       return ok(store[0])
     }
     start()
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     expect(await within(card).findByTestId('already-paid')).toHaveTextContent('choose "This is the payment I recorded"')
     expect(card).not.toHaveTextContent('Ledger cannot link')
     await userEvent.click(await within(card).findByRole('button', { name: 'This is the payment I recorded' }))
@@ -972,7 +972,7 @@ describe('"This is the payment I recorded" (D45)', () => {
       return ok(store[0])
     }
     start()
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     await userEvent.click(await within(card).findByRole('button', { name: 'This is the payment I recorded' }))
     await userEvent.click(within(card).getByRole('button', { name: 'Confirm and replace my record' }))
     const undo = await screen.findByRole('button', { name: 'Undo: bring my record back' })
@@ -987,7 +987,7 @@ describe('"This is the payment I recorded" (D45)', () => {
   it('is not offered when the manual records are already replaced, and a failed save says nothing was saved', async () => {
     records = [rec('mp1', { replaced_by_match_id: 'zz' })]
     start()
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     await within(card).findByTestId('already-paid')
     expect(within(card).queryByRole('button', { name: 'This is the payment I recorded' })).not.toBeInTheDocument()
   })
@@ -995,7 +995,7 @@ describe('"This is the payment I recorded" (D45)', () => {
   it('a refusal says nothing was saved and keeps the suggestion', async () => {
     extra['POST /api/v1/payment-matches/a/confirm-replacing'] = () => fail(409, 'manual_payment_not_replaceable', 'A listed payment cannot be replaced.')
     start()
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     await userEvent.click(await within(card).findByRole('button', { name: 'This is the payment I recorded' }))
     await userEvent.click(within(card).getByRole('button', { name: 'Confirm and replace my record' }))
     const alert = await within(card).findByRole('alert')
@@ -1104,12 +1104,12 @@ describe('"This is the payment I recorded" (D45)', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ }))
     const card = await details('Rent')
     await userEvent.click(within(card).getByRole('button', { name: 'Unmatch (final)' }))
-    await waitFor(() => expect(within(card).getByRole('form')).toHaveTextContent('Your manual records of this payment could not be checked, so this does not say whether they come back.'), { timeout: 5000 })
+    await waitFor(() => expect(within(card).getByRole('form')).toHaveTextContent('Your manual records of this payment could not be checked, so this does not say whether they come back.'))
     expect(within(card).getByRole('form')).not.toHaveTextContent('comes back')
     expect(within(card).getByRole('form')).not.toHaveTextContent('already counts')
     await userEvent.click(within(card).getByRole('button', { name: 'Cancel' }))
     await userEvent.click(within(card).getByRole('button', { name: 'Reverse (payment bounced)' }))
-    await waitFor(() => expect(within(card).getByRole('form')).toHaveTextContent('could not be checked, so this does not say whether they count again.'), { timeout: 5000 })
+    await waitFor(() => expect(within(card).getByRole('form')).toHaveTextContent('could not be checked, so this does not say whether they count again.'))
     expect(within(card).getByRole('form')).not.toHaveTextContent('counts again right now')
   })
 
@@ -1157,7 +1157,7 @@ describe('"This is the payment I recorded" (D45)', () => {
   })
 
   const openForm = async () => {
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     await userEvent.click(await within(card).findByRole('button', { name: 'This is the payment I recorded' }))
     return card
   }
@@ -1239,7 +1239,7 @@ describe('"This is the payment I recorded" (D45)', () => {
     }
     start()
     // One card for the occurrence; the chosen transaction offers the record.
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     await waitFor(() => expect(within(card).getAllByRole('button', { name: 'This is the payment I recorded' })).toHaveLength(1))
     await userEvent.click(within(card).getByRole('button', { name: 'This is the payment I recorded' }))
     await submit(card)
@@ -1256,7 +1256,7 @@ describe('"This is the payment I recorded" (D45)', () => {
       return fail(409, 'manual_payment_not_replaceable', 'x')
     }
     start()
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     await waitFor(() => expect(within(card).getAllByRole('button', { name: 'This is the payment I recorded' })).toHaveLength(1))
     await userEvent.click(within(card).getByRole('button', { name: 'This is the payment I recorded' }))
     await submit(card)
@@ -1301,7 +1301,7 @@ describe('"This is the payment I recorded" (D45)', () => {
 
   it('puts the recorded-payment choice first and relabels Confirm as a separate payment', async () => {
     start()
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     const choice = await within(card).findByRole('button', { name: 'This is the payment I recorded' })
     const sep = within(card).getByRole('button', { name: 'Confirm as a separate payment' })
     expect(within(card).queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
@@ -1311,7 +1311,7 @@ describe('"This is the payment I recorded" (D45)', () => {
   it('a record in another currency is not offered, and neither is anything for a pending transaction', async () => {
     records = [rec('mp1', { amount: { amount: '10.00', currency: 'USD' } })]
     start()
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     await within(card).findByTestId('already-paid')
     expect(within(card).queryByRole('button', { name: 'This is the payment I recorded' })).not.toBeInTheDocument()
   })
@@ -1322,7 +1322,7 @@ describe('"This is the payment I recorded" (D45)', () => {
   ] as [string, Partial<PaymentMatch['transaction']>][])('is not offered for a transaction that is %s', async (_n, tx) => {
     store = [match('a', { transaction: { ...match('a').transaction!, ...tx } })]
     start()
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     await within(card).findByTestId('already-paid')
     // Give the manual-payments query time to answer: the offer must still be absent.
     await waitFor(() => expect(calls.some((c) => c.path.endsWith('/manual-payments'))).toBe(true))
@@ -1472,7 +1472,7 @@ describe('Undo after a refusal, and the Closed card wording', () => {
     }
     extra['POST /api/v1/payment-matches/a/unconfirm'] = () => fail(status, code, 'raw server text')
     start()
-    await userEvent.click(within(await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })).getByRole('button', { name: 'Confirm' }))
+    await userEvent.click(within(await screen.findByRole('article', { name: 'Rent' })).getByRole('button', { name: 'Confirm' }))
     await clickWhenClickable('Undo')
     return screen.findByRole('alert')
   }
@@ -1594,7 +1594,7 @@ describe('opened for one occurrence from the Monthly view', () => {
     extra['GET /api/v1/occurrences/occ-b'] = ok(occurrence('b'))
     extra['GET /api/v1/commitments/c-b'] = ok({ id: 'c-b', name: 'Hosting' })
     start('/matches?occurrence=occ-b')
-    expect(await screen.findByRole('article', { name: 'Hosting' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByRole('article', { name: 'Hosting' })).toBeInTheDocument()
     const lists = calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/payment-matches')
     expect(lists.length).toBeGreaterThan(0)
     for (const c of lists) expect(c.query.get('occurrence_id')).toBe('occ-b')
@@ -1620,7 +1620,7 @@ describe('opened for one occurrence from the Monthly view', () => {
   it('narrows the Closed list to the occurrence too, and says so', async () => {
     extra['GET /api/v1/payment-matches'] = () => ok({ items: [], next_cursor: null })
     start('/matches?occurrence=occ-a&view=closed')
-    expect(await screen.findByTestId('closed-list', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByTestId('closed-list')).toBeInTheDocument()
     await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/payment-matches' && c.query.getAll('state').includes('rejected'))).toBe(true))
     for (const c of calls.filter((c) => c.path === '/api/v1/payment-matches')) expect(c.query.get('occurrence_id')).toBe('occ-a')
     const note = screen.getByTestId('matches-occurrence-note')
@@ -1634,7 +1634,7 @@ describe('the review queue keys and the lost match (S6, spec v2 6.5)', () => {
     store = [match('a'), match('lost', { occurrence_id: 'occ-a', state: 'confirmed', version: 2, needs_review: true, counts_as_evidence: false, transaction: { ...match('a').transaction!, id: 'tx-lost', countable: false, no_longer_reported_at: '2026-11-25T00:00:00Z' } })]
     extra['GET /api/v1/me'] = ok({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['commitments:read', 'commitments:write', 'connections:read'] })
     start()
-    const queue = await screen.findByRole('list', { name: /^To review( \d+)?$/ }, { timeout: 5000 })
+    const queue = await screen.findByRole('list', { name: /^To review( \d+)?$/ })
     const first = (await within(queue).findAllByRole('article'))[0]!
     expect(first).toHaveAttribute('data-needs-review')
     await waitFor(() => expect(first).toHaveTextContent('Rent · confirmed match lost its bank transaction'))
@@ -1661,7 +1661,7 @@ describe('the review queue keys and the lost match (S6, spec v2 6.5)', () => {
     }
     start()
     const user = userEvent.setup()
-    const rent = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const rent = await screen.findByRole('article', { name: 'Rent' })
     const gym = await screen.findByRole('article', { name: 'Gym' })
     await user.keyboard('j')
     expect(rent).toHaveFocus()
@@ -1704,7 +1704,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     }
     start()
     const user = userEvent.setup()
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     await user.click(within(card).getByRole('button', { name: 'Confirm selected' }))
     expect(await within(card).findAllByText('Not saved yet')).not.toHaveLength(0)
     expect(card).toHaveAttribute('aria-busy', 'true')
@@ -1737,7 +1737,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     }
     start()
     const user = userEvent.setup()
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     await user.click(within(card).getByRole('button', { name: 'Reject both…' }))
     const form = within(card).getByRole('form', { name: 'Reject both' })
     await user.click(within(card).getByRole('button', { name: 'Confirm selected' }))
@@ -1765,7 +1765,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     }
     start()
     const user = userEvent.setup()
-    const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ }, { timeout: 5000 })).findAllByRole('article'))[0]!
+    const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ })).findAllByRole('article'))[0]!
     await user.click(await within(card).findByRole('button', { name: 'Keep, it was paid' }))
     expect((await screen.findAllByText('Payment recorded'))[0]).toBeInTheDocument()
     expect(screen.getAllByText(/^Rent, November 2026 paid/)[0]).toBeInTheDocument()
@@ -1784,7 +1784,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     Object.assign(extra, writer())
     extra['GET /api/v1/occurrences/occ-a'] = ok({ ...occurrence('a'), payment: { status: 'paid', manual_evidence_count: 0, bank_evidence_count: 1 } })
     start()
-    const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ }, { timeout: 5000 })).findAllByRole('article'))[0]!
+    const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ })).findAllByRole('article'))[0]!
     await waitFor(() => expect(within(card).getByRole('button', { name: 'Unmatch…' })).toBeInTheDocument())
     await waitFor(() => expect(card).toHaveTextContent('Rent · confirmed match lost'))
     expect(within(card).queryByRole('button', { name: 'Keep, it was paid' })).not.toBeInTheDocument()
@@ -1795,7 +1795,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     Object.assign(extra, writer())
     extra['GET /api/v1/occurrences/occ-a'] = ok({ ...occurrence('a'), payment: { status: 'partially_paid', manual_evidence_count: 1, bank_evidence_count: 0 } })
     start()
-    const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ }, { timeout: 5000 })).findAllByRole('article'))[0]!
+    const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ })).findAllByRole('article'))[0]!
     const note = await within(card).findByTestId('keep-partial')
     expect(note).toHaveTextContent('already has a manual record')
     expect(within(note).getByRole('link', { name: /Monthly view/ })).toHaveAttribute('href', expect.stringContaining('/month'))
@@ -1810,7 +1810,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     extra['DELETE /api/v1/occurrences/occ-a/manual-payments/mp7'] = fail(404, 'not_found', 'raw server text')
     start()
     const user = userEvent.setup()
-    const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ }, { timeout: 5000 })).findAllByRole('article'))[0]!
+    const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ })).findAllByRole('article'))[0]!
     await user.click(await within(card).findByRole('button', { name: 'Keep, it was paid' }))
     await clickWhenClickable('Undo')
     const del = await waitFor(() => {
@@ -1832,7 +1832,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     extra['POST /api/v1/occurrences/occ-a/manual-payments'] = () => fail(409, 'version_conflict', 'The occurrence changed since you read it.', { reconciliation: { current_version: 2 } })
     start()
     const user = userEvent.setup()
-    const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ }, { timeout: 5000 })).findAllByRole('article'))[0]!
+    const card = (await within(await screen.findByRole('list', { name: /^To review( \d+)?$/ })).findAllByRole('article'))[0]!
     await user.click(await within(card).findByRole('button', { name: 'Keep, it was paid' }))
     expect(await within(card).findByRole('alert')).toHaveTextContent('Nothing was recorded.')
     // The occurrence reloads at the same version here, so the lock stays on: still no claim that anything was recorded.
@@ -1854,7 +1854,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     extra['POST /api/v1/payment-matches/b/reject'] = () => ok(match('b', { occurrence_id: 'occ-a', state: 'rejected', version: 2 }))
     start()
     const user = userEvent.setup()
-    const card = await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    const card = await screen.findByRole('article', { name: 'Rent' })
     await user.click(within(card).getByRole('button', { name: 'Reject both…' }))
     const form = within(card).getByRole('form', { name: 'Reject both' })
     await user.click(within(form).getByRole('button', { name: 'Reject both now' }))
@@ -1882,7 +1882,7 @@ describe('staff review round 1: the lost list, refused Undo focus and the correc
       return ok({ items: [match('a')], next_cursor: null })
     }
     start()
-    const state = await screen.findByTestId('lost-state', {}, { timeout: 5000 })
+    const state = await screen.findByTestId('lost-state')
     await waitFor(() => expect(state).toHaveTextContent('Could not check for confirmed matches whose bank transaction is gone'))
     expect(state).toHaveAttribute('role', 'alert')
     broken = false
@@ -1899,7 +1899,7 @@ describe('staff review round 1: the lost list, refused Undo focus and the correc
       return ok({ items: [], next_cursor: null })
     }
     start()
-    const more = await screen.findByRole('button', { name: 'Load more lost matches' }, { timeout: 5000 })
+    const more = await screen.findByRole('button', { name: 'Load more lost matches' })
     await userEvent.click(more)
     await waitFor(() => expect(document.querySelectorAll('[data-needs-review]')).toHaveLength(2))
     expect(screen.queryByRole('button', { name: 'Load more lost matches' })).not.toBeInTheDocument()
@@ -1912,7 +1912,7 @@ describe('staff review round 1: the lost list, refused Undo focus and the correc
     }
     extra['POST /api/v1/payment-matches/a/unconfirm'] = () => fail(409, 'match_undo_window_closed', 'raw server text')
     start()
-    await userEvent.click(within(await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })).getByRole('button', { name: 'Confirm' }))
+    await userEvent.click(within(await screen.findByRole('article', { name: 'Rent' })).getByRole('button', { name: 'Confirm' }))
     await clickWhenClickable('Undo')
     await screen.findByRole('alert')
     await waitFor(() => expect(document.activeElement).toHaveAttribute('aria-label', 'Dismiss notification'))
@@ -1947,7 +1947,7 @@ describe('the view pills count from GET /payment-matches/counts (#308)', () => {
   it('shows to_review, confirmed and closed, counting a suggested match that needs review once', async () => {
     store = [match('a', { needs_review: true }), match('b', { occurrence_id: 'occ-a' }), match('c', { state: 'confirmed', occurrence_id: 'occ-a', counts_as_evidence: true, version: 2 }), match('d', { state: 'rejected', occurrence_id: 'occ-a', version: 2 })]
     start()
-    const pills = await screen.findByRole('group', { name: 'Show' }, { timeout: 5000 })
+    const pills = await screen.findByRole('group', { name: 'Show' })
     expect(await within(pills).findByRole('button', { name: 'To review 2' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(pills).getByRole('button', { name: 'Confirmed 1' })).toBeInTheDocument()
     expect(within(pills).getByRole('button', { name: 'Closed 1' })).toBeInTheDocument()
@@ -1956,7 +1956,7 @@ describe('the view pills count from GET /payment-matches/counts (#308)', () => {
 
   it('shows no counts on a list narrowed to one occurrence, since they count every match', async () => {
     start('/matches?occurrence=occ-a')
-    await screen.findByRole('article', { name: 'Rent' }, { timeout: 5000 })
+    await screen.findByRole('article', { name: 'Rent' })
     // The counts have loaded (and are not shown): they count every match, not this occurrence's.
     await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/payment-matches/counts')).toBe(true))
     await act(async () => {})

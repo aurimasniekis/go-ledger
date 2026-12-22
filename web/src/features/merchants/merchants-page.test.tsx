@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
-import { screen, within } from '@testing-library/react'
+import { screen, within, waitFor } from '@testing-library/react'
 import { plainText } from '@/test/plain-text'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -51,7 +51,7 @@ describe('merchants list', () => {
     expect(within(list).getByRole('row', { name: /^Lidl/ })).toHaveTextContent(/Lidl\s*No category\s*No labels\s*0\s*2\s*Lidl Vilnius/)
     expect(calls.find((c) => c.path === '/api/v1/merchants')!.query.get('archived')).toBeNull()
     await user.click(screen.getByLabelText('Show archived and merged merchants'))
-    await vi.waitFor(() => expect(calls.some((c) => c.path === '/api/v1/merchants' && c.query.get('archived') === 'true')).toBe(true))
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/merchants' && c.query.get('archived') === 'true')).toBe(true))
   })
 
   it('filters by an alias', async () => {
@@ -245,7 +245,7 @@ describe('merchant record', () => {
     const undoButton = screen.getByRole('button', { name: 'Undo' })
     await waitClickable(undoButton)
     await user.click(undoButton)
-    await vi.waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/aliases'))?.body).toEqual({ name: 'Lidl Vilnius' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/aliases'))?.body).toEqual({ name: 'Lidl Vilnius' }))
   })
 
   it('moves focus to the notice after a rename, not back to the button that opened the dialog', async () => {
@@ -257,8 +257,8 @@ describe('merchant record', () => {
     await user.clear(within(dlg).getByLabelText('Display name'))
     await user.type(within(dlg).getByLabelText('Display name'), 'Lidl Lietuva{Enter}')
     const notice = (await screen.findByText('Renamed to Lidl Lietuva.')).closest('[role="status"]')!
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await vi.waitFor(() => expect(document.activeElement).toBe(notice))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(notice))
   })
 
   it('returns focus to the opening button when a dialog is cancelled', async () => {
@@ -268,7 +268,7 @@ describe('merchant record', () => {
     const open = await screen.findByRole('button', { name: 'Rename' })
     await user.click(open)
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }))
-    await vi.waitFor(() => expect(document.activeElement).toBe(open))
+    await waitFor(() => expect(document.activeElement).toBe(open))
   })
 
   it('returns focus to the opener when a dialog is cancelled while an older notice is showing', async () => {
@@ -286,8 +286,8 @@ describe('merchant record', () => {
     const open = screen.getByRole('button', { name: 'Rename' })
     await user.click(open)
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }))
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await vi.waitFor(() => expect(document.activeElement).toBe(open))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(open))
   })
 
   it('after a rename notice, Escape on the next dialog still returns focus to its opener', async () => {
@@ -308,14 +308,14 @@ describe('merchant record', () => {
     await user.clear(within(dlg).getByLabelText('Display name'))
     await user.type(within(dlg).getByLabelText('Display name'), 'Lidl Lietuva{Enter}')
     await screen.findByText('Renamed to Lidl Lietuva.')
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const open = screen.getByRole('button', { name: 'Rename' })
     await user.click(open)
     const second = await screen.findByRole('dialog')
     expect(within(second).getByLabelText('Display name')).toHaveValue('Lidl Lietuva')
     await user.keyboard('{Escape}')
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await vi.waitFor(() => expect(document.activeElement).toBe(open))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(open))
   })
 
   it('keeps focus on the Saving status while an Undo is pending, then on the new notice', async () => {
@@ -338,10 +338,10 @@ describe('merchant record', () => {
     await waitClickable(undoButton)
     await user.click(undoButton)
     const saving = await screen.findByText(/Saving… this change is not saved until the server confirms it/)
-    await vi.waitFor(() => expect(document.activeElement).toBe(saving))
+    await waitFor(() => expect(document.activeElement).toBe(saving))
     release()
     const notice = (await screen.findByText('Lidl is active again.')).closest('[role="status"]')!
-    await vi.waitFor(() => expect(document.activeElement).toBe(notice))
+    await waitFor(() => expect(document.activeElement).toBe(notice))
   })
 
   it('moves focus to the problem when an Undo is refused', async () => {
@@ -359,7 +359,7 @@ describe('merchant record', () => {
     await waitClickable(undoButton)
     await user.click(undoButton)
     const problem = await screen.findByText(/Nothing was changed/)
-    await vi.waitFor(() => expect(document.activeElement).toBe(problem.closest('[role="alert"]')))
+    await waitFor(() => expect(document.activeElement).toBe(problem.closest('[role="alert"]')))
   })
 
   it('archives with Undo, and only says so after the server answered', async () => {
@@ -400,8 +400,8 @@ describe('merchant record', () => {
     renderApp('/merchants/' + LIDL.id)
     await choose(user, 'Delete')
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
-    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Lidl' })).toHaveFocus())
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Lidl' })).toHaveFocus())
   })
 
   it('deletes an unused merchant and returns to the list', async () => {
@@ -411,7 +411,7 @@ describe('merchant record', () => {
     await choose(user, 'Delete', 'Maxima')
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete Maxima' }))
     const heading = await screen.findByRole('heading', { name: 'Merchants', level: 1 })
-    await vi.waitFor(() => expect(document.activeElement).toBe(heading))
+    await waitFor(() => expect(document.activeElement).toBe(heading))
     expect(calls.find((c) => c.method === 'DELETE')!.headers).toMatchObject(etag(MAXIMA))
   })
 
@@ -465,8 +465,8 @@ describe('merchant record', () => {
     const req = calls.find((c) => c.method === 'POST' && c.path.endsWith('/merge'))!
     expect(req.headers['If-Match']).toBe('"1"')
     expect(req.body).toEqual({ merchant_id: MAXIMA.id })
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByText(/Maxima was merged into Lidl/).closest('[role="status"]')))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText(/Maxima was merged into Lidl/).closest('[role="status"]')))
   })
 
   it('shows a merge refusal and moves nothing', async () => {
@@ -701,7 +701,7 @@ describe('merchant usage, category and labels (ADR-0105)', () => {
     await screen.findByTestId('merchant-usage')
     await choose(user, 'Archive', 'Iki')
     // The write is merged into the cached record before the reload starts, and the notice with Undo waits for that reload.
-    await vi.waitFor(() => expect(reads).toBeGreaterThan(1))
+    await waitFor(() => expect(reads).toBeGreaterThan(1))
     expect(screen.getByTestId('merchant-usage')).toHaveTextContent(`1 234 booked transactions`)
     release()
     await screen.findByRole('button', { name: 'Undo' })

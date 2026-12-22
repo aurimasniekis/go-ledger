@@ -26,6 +26,7 @@ const singleProcess = process.env.PLAYWRIGHT_SINGLE_PROCESS === '1'
 // SM_CHROMIUM_ARGS (space-separated) appends extra Chromium arguments for environments where Chromium's sandbox is
 // unavailable, e.g. "--no-sandbox --disable-gpu --disable-dev-shm-usage --no-zygote". Unset means none; see CONTRIBUTING.md.
 const chromiumArgs = [...(singleProcess ? ['--single-process'] : []), ...(process.env.SM_CHROMIUM_ARGS ?? '').split(' ').filter(Boolean)]
+const chromiumUse = { ...devices['Desktop Chrome'], ...(chromiumArgs.length > 0 ? { launchOptions: { args: chromiumArgs } } : {}) }
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -37,11 +38,14 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: {
-        ...devices['Desktop Chrome'],
-        ...(chromiumArgs.length > 0 ? { launchOptions: { args: chromiumArgs } } : {}),
-      },
+      // The accessibility checks run in their own projects below, after their setup.
+      testIgnore: /accessibility\.spec\.ts/,
+      use: chromiumUse,
     },
+    // The accessibility checks (accessibility.spec.ts) need the simulated bank's data, which its setup test seeds. A project
+    // dependency runs that setup once, before any check, whatever the worker count and whichever checks a -g filter picks.
+    { name: 'a11y-setup', testMatch: /accessibility\.spec\.ts/, grep: /connect the simulated bank/, use: chromiumUse },
+    { name: 'a11y', testMatch: /accessibility\.spec\.ts/, grepInvert: /connect the simulated bank/, dependencies: ['a11y-setup'], use: chromiumUse },
   ],
   webServer: [
     {
