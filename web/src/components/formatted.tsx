@@ -29,13 +29,22 @@ export function DateText({ value, className }: { value: string; className?: stri
 }
 
 /** A moment (RFC 3339 from the server), shown as ISO date and UTC time without seconds ("2026-11-22 15:10 UTC"); the full value stays in the <time> element. */
-export function InstantText({ value, className, wrap = false }: { value: string; className?: string; wrap?: boolean }) {
-  // `wrap` lets the date and the time part company at their space, for narrow containers (a 320 px screen at 200% text size);
-  // digits and hyphens never break, so the date and the time of day each stay whole.
+export function InstantText({ value, className, wrap = false }: { value: string; className?: string; wrap?: boolean | 'whole-date' }) {
+  // `wrap` lets the date and the time part company at their space, for narrow containers (a 320 px screen at 200% text size).
+  // Beside a word on the same line ("Since …") a browser may still break the date after a hyphen: `whole-date` prevents that.
+  // A no-break space keeps "UTC" with the time of day when the text wraps.
+  const text = formatInstantUtc(value).replace(/ UTC$/, '\xa0UTC')
+  const space = text.indexOf(' ')
   return (
     <time dateTime={value} className={(wrap ? '' : 'whitespace-nowrap ') + (className ?? '')}>
-      {/* a no-break space keeps "UTC" with the time of day when the text wraps */}
-      {formatInstantUtc(value).replace(/ UTC$/, '\xa0UTC')}
+      {wrap === 'whole-date' && space > 0 ? (
+        <>
+          <span className="whitespace-nowrap">{text.slice(0, space)}</span>
+          {text.slice(space)}
+        </>
+      ) : (
+        text
+      )}
     </time>
   )
 }

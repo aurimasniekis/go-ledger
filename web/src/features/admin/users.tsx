@@ -1,302 +1,268 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ApiError, apiFetch, splitErrors } from '@/lib/api'
+import { CircleOff, Plus } from 'lucide-react'
+import { apiFetch, setCsrfToken } from '@/lib/api'
 import { api, holds, useMe } from '@/lib/auth'
+import { isVersionConflict } from '@/lib/optimistic-save'
 import { usePagedList } from '@/lib/paged'
-import type { Role, User } from '@/lib/types'
-import { formatInstant } from '@/lib/format'
-import { Button } from '@/components/ui/button'
-import { Input, Select } from '@/components/ui/input'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { Field } from '@/components/field'
+import type { ListedUser, User } from '@/lib/types'
+import { cn } from '@/lib/utils'
+import { ActionsMenu, backTo, type MenuAction } from '@/components/actions-menu'
+import { Breadcrumb } from '@/components/breadcrumb'
+import { Card } from '@/components/card'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { FormError } from '@/components/form-error'
-import { Mono } from '@/components/mono'
+import { InstantText } from '@/components/formatted'
+import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
-import { AfterTitle } from '@/components/shell/header-slots'
+import { Pairs, RecordHead, Records, Sub } from '@/components/records'
+import { Button } from '@/components/ui/button'
+import { initials } from '@/features/bank-data/accounts-model'
+import { NoReadBand, Outcome, ReadOnlyBand, Tag } from '@/features/settings/shared'
+import { roleName } from './areas'
+import { LastSignIn, SingleSignOn, TwoFactor } from './user-facts'
+import { PasswordSheet, refusal, UserSheet } from './user-sheets'
 
-const ROLES: Role[] = ['administrator', 'read-only']
+/** What is open over the page. A user is named by id, so the sheet follows a reload of the list. */
+type Open = { what: 'add' } | { what: 'edit' | 'password' | 'disable-own'; id: string }
 
-type Notice = { text: string; undo?: () => void }
+const setDisabled = (u: User, disabled: boolean) =>
+  apiFetch<User>(api('/users/' + u.id), { method: 'PATCH', headers: { 'If-Match': `"${u.version}"` }, json: { disabled } })
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
+function Person({ u, own }: { u: ListedUser; own: boolean }) {
+  return (
+    <span className="flex min-w-0 items-center gap-3">
+      <span aria-hidden className={cn('grid size-9 shrink-0 place-items-center rounded-full text-xs font-semibold @max-[14rem]:hidden', u.disabled ? 'bg-muted text-muted-foreground' : 'bg-secondary text-secondary-foreground')}>
+        {initials(u.display_name ?? u.username)}
+      </span>
+      <span className="min-w-0">
+        <span className="font-medium [overflow-wrap:anywhere]">{u.display_name ?? u.username}</span>
+        {own && <span className="text-xs text-muted-foreground"> (you)</span>}
+        <Sub className="[overflow-wrap:anywhere]">{u.display_name ? u.username : 'No display name'}</Sub>
+      </span>
+    </span>
+  )
+}
+
+/** A disabled user keeps their role; the chip under it says since when. */
+const Access = ({ u }: { u: ListedUser }) => (
+  <>
+    {roleName(u.role)}
+    {u.disabled && (
+      <span className="mt-1 block">
+        <Tag icon={CircleOff}>Disabled{u.disabled_at && <> <InstantText value={u.disabled_at} wrap="whole-date" /></>}</Tag>
+      </span>
+    )}
+  </>
+)
+
+/**
+ * The users of this Ledger and how each one signs in (ADR-0110). Users are disabled, never deleted. Every write needs
+ * users:write and a recent sign-in. The server alone decides that an administrator remains; this page says beforehand why
+ * a change to the only one is off, and asks first when it would shut the person out of their own account.
+ */
 export function UsersPage() {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const me = useMe()
   const canWrite = holds(me.data?.grants, 'users:write')
-  const list = usePagedList<User>(['users'], api('/users'))
-  const [creating, setCreating] = useState(false)
-  const [editing, setEditing] = useState<User | null>(null)
-  const [passwordFor, setPasswordFor] = useState<User | null>(null)
-  const [notice, setNotice] = useState<Notice | null>(null)
-  const [rowError, setRowError] = useState<string>()
+  // Someone who gives up their own role loses the list too: it is neither asked for nor left on the screen.
+  const noRead = !!me.data && !holds(me.data.grants, 'users:read')
+  const list = usePagedList<ListedUser>(['users'], api('/users'), {}, { enabled: me.data ? !noRead : me.isError })
+  const [open, setOpen] = useState<Open | null>(null)
+  const [notice, setNotice] = useState<{ text: string; changed?: User } | null>(null)
+  const [problem, setProblem] = useState<string>()
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const noticeBox = useRef<HTMLDivElement>(null)
+  /** The ⋯ button that opened a sheet or a question. */
+  const opener = useRef<HTMLElement | null>(null)
   const refresh = () => qc.invalidateQueries({ queryKey: ['users'] })
+  const isOwn = (u: User) => u.id === me.data?.user_id
+  // Known only once every page has been read; a partial list says nothing and leaves it to the server.
+  const isOnlyAdmin = (u: User) =>
+    !!list.data && !list.hasNextPage && !list.isError && u.role === 'administrator' && !u.disabled && !list.data.some((x) => x.id !== u.id && x.role === 'administrator' && !x.disabled)
 
-  // Disabling is reversible, so it needs no confirmation: it says what happened and offers Undo.
-  // The notice appears only after the server has accepted the change.
+  // Disabling is reversible, so it acts at once, says what happened and offers Undo. The notice appears only after the
+  // server has accepted the change.
   const toggle = useMutation({
-    mutationFn: (u: User) =>
-      apiFetch<User>(api(`/users/${u.id}`), {
-        method: 'PATCH',
-        headers: { 'If-Match': `"${u.version}"` },
-        json: { disabled: !u.disabled },
-      }),
-    onMutate: () => setRowError(undefined),
+    mutationFn: (u: User) => setDisabled(u, !u.disabled),
+    onMutate: () => {
+      setProblem(undefined)
+      setNotice(null)
+    },
     onSuccess: async (u) => {
       await refresh()
-      setNotice({
-        text: u.disabled
-          ? `${u.username} is disabled; their sessions and tokens stopped working.`
-          : `${u.username} is enabled again.`,
-        undo: () => toggle.mutate(u),
-      })
+      setNotice({ text: u.disabled ? `${u.username} is disabled; their sessions and tokens stopped working.` : `${u.username} is enabled again.`, changed: u })
     },
-    onError: (e) => {
-      setNotice(null)
-      setRowError(e instanceof ApiError && e.code === 'version_conflict' ? 'That user was changed elsewhere. The list is refreshed; check it and try again.' : e.message)
+    onError: (e, u) => {
+      setProblem(`${u.username} was not ${u.disabled ? 'enabled' : 'disabled'}. ${isVersionConflict(e) ? 'That user was changed elsewhere. The list is refreshed; check it and try again.' : refusal(e)}`)
       void refresh()
     },
   })
 
+  // The row can be far down a long list: focus goes to the notice, which holds Undo.
+  useEffect(() => {
+    if (!notice?.changed) return
+    // After the closing ⋯ menu has given focus back to its button, which a quick answer would otherwise lose to.
+    const t = setTimeout(() => noticeBox.current?.focus())
+    return () => clearTimeout(t)
+  }, [notice])
+
+  const close = () => setOpen(null)
+  const back = () => backTo(opener.current)()
+  const start = (o: Open) => (trigger: HTMLElement | null) => {
+    opener.current = trigger
+    setNotice(null)
+    setProblem(undefined)
+    setOpen(o)
+  }
+  const done = async (text: string, u?: User) => {
+    // Your own name, role and password are also in the shell and on the account pages.
+    // They come first: a role just given up decides whether the list may still be read.
+    if (u && isOwn(u)) await qc.invalidateQueries({ queryKey: ['me'] })
+    await refresh()
+    close()
+    setNotice({ text })
+  }
+
+  const menu = (u: ListedUser) => {
+    if (!canWrite) return null
+    const actions: MenuAction[] = [
+      { key: 'edit', label: 'Edit', onSelect: start({ what: 'edit', id: u.id }) },
+      { key: 'password', label: 'Set password', onSelect: start({ what: 'password', id: u.id }) },
+      u.disabled
+        ? { key: 'enable', label: 'Enable', disabled: toggle.isPending, onSelect: () => toggle.mutate(u) }
+        : {
+            key: 'disable',
+            label: 'Disable',
+            disabled: toggle.isPending,
+            why: isOnlyAdmin(u) ? 'The only enabled administrator. Make someone else one first.' : undefined,
+            onSelect: isOwn(u) ? start({ what: 'disable-own', id: u.id }) : () => toggle.mutate(u),
+          },
+    ]
+    return <ActionsMenu id={'user-menu-' + u.id} name={u.username} actions={actions} />
+  }
+  const shown = open && 'id' in open ? list.data?.find((u) => u.id === open.id) : undefined
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Users</h1>
-        {canWrite && <Button onClick={() => setCreating(true)}>Add user</Button>}
-      </div>
-      <p className="text-sm text-muted-foreground">
-        Users are disabled, never deleted, so the audit history stays intact. Changes here ask for your password again if you
-        have not confirmed it recently.
-      </p>
-      <AfterTitle />
-      <FormError message={rowError} />
-      {notice && (
-        <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted p-3 text-sm">
-          {notice.text}
-          {notice.undo && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={toggle.isPending}
-              onClick={() => {
-                const u = notice.undo!
-                setNotice(null)
-                u()
-              }}
-            >
-              Undo
+    <section aria-labelledby="users-title">
+      <Breadcrumb>
+        <Link to="/admin/settings">Settings</Link>
+      </Breadcrumb>
+      <PageHeader
+        title="Users"
+        titleId="users-title"
+        titleRef={titleRef}
+        description="Who can sign in, and as what. A user is disabled, never deleted, so the history stays whole."
+        actions={
+          canWrite && (
+            <Button onClick={(e) => start({ what: 'add' })(e.currentTarget)}>
+              <Plus aria-hidden className="size-4 shrink-0" />
+              Add user
             </Button>
-          )}
-          <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>
-            Dismiss
-          </Button>
-        </p>
-      )}
-      <QueryState query={list} label="users">
-        {(users) => (
-          <>
-            <ul className="space-y-2" aria-label="Users">
-              {users.map((u) => (
-                <li key={u.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface p-3">
-                  <div className="min-w-0 text-sm">
-                    <p className="font-medium break-words">
-                      {u.display_name ? `${u.display_name} ` : ''}
-                      <Mono>{u.username}</Mono>
-                      {u.id === me.data?.user_id && <span className="ml-2 text-xs text-muted-foreground">(you)</span>}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {u.role}
-                      {u.disabled ? ` · Disabled ${formatInstant(u.disabled_at)}` : ' · Enabled'}
-                    </p>
-                  </div>
-                  {canWrite && (
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="outline" size="sm" aria-label={`Edit ${u.username}`} onClick={() => setEditing(u)}>
-                        Edit
-                      </Button>
-                      <Button variant="outline" size="sm" aria-label={`Set password for ${u.username}`} onClick={() => setPasswordFor(u)}>
-                        Set password
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={toggle.isPending}
-                        aria-label={`${u.disabled ? 'Enable' : 'Disable'} ${u.username}`}
-                        onClick={() => toggle.mutate(u)}
-                      >
-                        {toggle.isPending && toggle.variables?.id === u.id ? 'Saving…' : u.disabled ? 'Enable' : 'Disable'}
-                      </Button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {list.hasNextPage && (
-              <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                {list.isFetchingNextPage ? 'Loading…' : 'Load more users'}
-              </Button>
-            )}
-          </>
-        )}
-      </QueryState>
-
-      <Dialog open={creating} onOpenChange={setCreating}>
-        <DialogContent title="Add a user" description="The user is created enabled, without a password. Set one afterwards so they can sign in.">
-          <UserForm
-            onDone={async (u) => {
-              setCreating(false)
-              await refresh()
-              setNotice({ text: `${u.username} was added. Set a password so they can sign in.` })
-            }}
-            onCancel={() => setCreating(false)}
-          />
-        </DialogContent>
-      </Dialog>
-      <Dialog open={editing !== null} onOpenChange={(o) => !o && setEditing(null)}>
-        <DialogContent title={`Edit ${editing?.username ?? 'user'}`} description="Only the fields you change are sent.">
-          {editing && (
-            <UserForm
-              user={editing}
-              onDone={async (u) => {
-                setEditing(null)
-                await refresh()
-                setNotice({ text: `${u.username} was saved.` })
-              }}
-              onCancel={() => setEditing(null)}
-              onConflict={refresh}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
-      <Dialog open={passwordFor !== null} onOpenChange={(o) => !o && setPasswordFor(null)}>
-        <DialogContent
-          title={`Set a password for ${passwordFor?.username ?? 'user'}`}
-          description="All of this user's sessions end, except your own current session if it is yours."
-        >
-          {passwordFor && (
-            <PasswordForm
-              user={passwordFor}
-              onDone={(n) => {
-                setNotice({ text: `Password set for ${passwordFor.username}; ${n} session(s) ended.` })
-                setPasswordFor(null)
-              }}
-              onCancel={() => setPasswordFor(null)}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
-    </section>
-  )
-}
-
-function UserForm({
-  user,
-  onDone,
-  onCancel,
-  onConflict,
-}: {
-  user?: User
-  onDone: (u: User) => void | Promise<void>
-  onCancel: () => void
-  onConflict?: () => void
-}) {
-  const [username, setUsername] = useState(user?.username ?? '')
-  const [displayName, setDisplayName] = useState(user?.display_name ?? '')
-  const [role, setRole] = useState<Role>(user?.role ?? 'read-only')
-  const [local, setLocal] = useState<Record<string, string>>({})
-  const m = useMutation({
-    mutationFn: () => {
-      if (!user) {
-        return apiFetch<User>(api('/users'), {
-          method: 'POST',
-          json: { username: username.trim(), role, ...(displayName.trim() ? { display_name: displayName.trim() } : {}) },
-        })
-      }
-      // Merge patch: send only what changed; an emptied display name clears it (null).
-      const patch: Record<string, unknown> = {}
-      if (username.trim() !== user.username) patch.username = username.trim()
-      if (role !== user.role) patch.role = role
-      if (displayName.trim() !== (user.display_name ?? '')) patch.display_name = displayName.trim() || null
-      return apiFetch<User>(api(`/users/${user.id}`), { method: 'PATCH', headers: { 'If-Match': `"${user.version}"` }, json: patch })
-    },
-    onSuccess: (u) => onDone(u),
-    onError: (e) => {
-      if (e instanceof ApiError && e.code === 'version_conflict') onConflict?.()
-    },
-  })
-  const { fields, form } = splitErrors(m.error, ['username', 'display_name', 'role'])
-  const err = { ...fields, ...local }
-  const conflict = m.error instanceof ApiError && m.error.code === 'version_conflict'
-  return (
-    <form
-      className="space-y-4"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault()
-        const l: Record<string, string> = {}
-        if (!username.trim()) l.username = 'Enter a username.'
-        setLocal(l)
-        if (!l.username) m.mutate()
-      }}
-    >
-      <FormError
-        message={conflict ? 'This user was changed elsewhere. Close this dialog and open it again to see the current values.' : form}
+          )
+        }
       />
-      <Field label="Username" name="username" hint="Lower-case letters, digits, dots, dashes and underscores." error={err.username}>
-        {(p) => <Input {...p} autoFocus autoCapitalize="none" spellCheck={false} maxLength={64} value={username} onChange={(e) => setUsername(e.target.value)} />}
-      </Field>
-      <Field label="Display name (optional)" name="display_name" error={err.display_name}>
-        {(p) => <Input {...p} maxLength={100} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />}
-      </Field>
-      <Field label="Role" name="role" error={err.role}>
-        {(p) => (
-          <Select {...p} value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={m.isPending}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={m.isPending}>
-          {m.isPending ? 'Saving…' : user ? 'Save changes' : 'Add user'}
-        </Button>
-      </div>
-    </form>
-  )
-}
+      {noRead && <NoReadBand grant="users:read" what="the users" />}
+      {me.data && !noRead && !canWrite && <ReadOnlyBand grant="users:write" what="the users" />}
+      <Outcome
+        box={noticeBox}
+        text={notice?.text}
+        undo={
+          notice?.changed && {
+            disabled: toggle.isPending,
+            run: () => toggle.mutate(notice.changed!),
+          }
+        }
+        onDismiss={() => {
+          setNotice(null)
+          titleRef.current?.focus()
+        }}
+      />
+      {problem && (
+        <div className="mb-4">
+          <FormError message={problem} />
+        </div>
+      )}
+      {!noRead && (
+        <QueryState query={list} label="users" stamp="none">
+          {(users) => (
+            <Card>
+              <Records
+                top={false}
+                caption="Users"
+                rows={users}
+                keyOf={(u) => u.id}
+                columns={[
+                  { head: 'User', width: 'w-[27%]', cell: (u) => <Person u={u} own={isOwn(u)} /> },
+                  { head: 'Role', width: 'w-[18%]', cell: (u) => <Access u={u} /> },
+                  { head: 'Two-factor', width: 'w-[14%]', cell: (u) => <TwoFactor on={u.two_factor_enabled} /> },
+                  { head: 'Single sign-on', width: 'w-[15%]', cell: (u) => <SingleSignOn on={u.sso_linked} /> },
+                  { head: 'Last sign-in', cell: (u) => <LastSignIn at={u.last_sign_in_at} /> },
+                  ...(canWrite ? [{ head: 'Actions', width: 'w-16', actions: true, cell: menu }] : []),
+                ]}
+                block={(u) => (
+                  <>
+                    <RecordHead actions={menu(u)}>
+                      <Person u={u} own={isOwn(u)} />
+                    </RecordHead>
+                    <Pairs
+                      items={[
+                        ['Role', <Access key="r" u={u} />],
+                        ['Two-factor', <TwoFactor key="t" on={u.two_factor_enabled} />],
+                        ['Single sign-on', <SingleSignOn key="s" on={u.sso_linked} />],
+                        ['Last sign-in', <LastSignIn key="l" at={u.last_sign_in_at} />],
+                      ]}
+                    />
+                  </>
+                )}
+              />
+              {list.hasNextPage && (
+                <div className="border-t border-border px-[min(1rem,5vw)] py-3 sm:px-5">
+                  <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                    {list.isFetchingNextPage ? 'Loading…' : 'Load more users'}
+                  </Button>
+                </div>
+              )}
+            </Card>
+          )}
+        </QueryState>
+      )}
 
-function PasswordForm({ user, onDone, onCancel }: { user: User; onDone: (sessionsEnded: number) => void; onCancel: () => void }) {
-  const [pw, setPw] = useState('')
-  const m = useMutation({
-    mutationFn: () => apiFetch<{ sessions_ended: number }>(api(`/users/${user.id}/password`), { method: 'PUT', json: { password: pw } }),
-    onSuccess: (r) => onDone(r.sessions_ended),
-  })
-  const { fields, form } = splitErrors(m.error, ['password'])
-  return (
-    <form
-      className="space-y-4"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault()
-        m.mutate()
-      }}
-    >
-      <FormError message={form} />
-      <Field label="New password" name="password" error={fields.password}>
-        {(p) => <Input {...p} type="password" autoComplete="new-password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} />}
-      </Field>
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={m.isPending}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={m.isPending || pw === ''}>
-          {m.isPending ? 'Saving…' : 'Set password'}
-        </Button>
-      </div>
-    </form>
+      {open?.what === 'add' && <UserSheet focusInstead={back} onClose={close} onDone={(u) => done(`${u.username} was added. Set a password so they can sign in.`)} />}
+      {open?.what === 'edit' && shown && (
+        <UserSheet user={shown} own={isOwn(shown)} only={isOnlyAdmin(shown)} focusInstead={back} onClose={close} onDone={(u) => done(`${u.username} was saved.`, u)} />
+      )}
+      {open?.what === 'password' && shown && (
+        <PasswordSheet
+          user={shown}
+          own={isOwn(shown)}
+          focusInstead={back}
+          onClose={close}
+          onDone={(n) => done(`Password set for ${shown.username}; ${n === 0 ? 'no session was open' : plural(n, 'session') + ' ended'}.`, shown)}
+        />
+      )}
+      <ConfirmDialog
+        open={open?.what === 'disable-own'}
+        onOpenChange={(o) => !o && close()}
+        title="Disable your own account?"
+        description="You are signed out at once, here and everywhere else, and your API tokens stop working. Only another administrator can enable the account again."
+        confirmLabel="Disable my account"
+        onCloseAutoFocus={(e) => back() && e.preventDefault()}
+        onConfirm={async () => {
+          if (!shown) throw new Error('This user is no longer listed.')
+          try {
+            await setDisabled(shown, true)
+          } catch (e) {
+            void refresh()
+            throw new Error(isVersionConflict(e) ? 'Your account was changed elsewhere. The list is refreshed; try again.' : refusal(e), { cause: e })
+          }
+          setCsrfToken(null)
+          qc.clear()
+          await navigate({ to: '/sign-in' })
+        }}
+      />
+    </section>
   )
 }

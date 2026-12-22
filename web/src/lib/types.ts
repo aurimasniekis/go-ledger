@@ -69,6 +69,8 @@ export interface Principal {
   username: string
   /** null when the user has none. */
   display_name: string | null
+  /** When the password was last changed; null when the account has none. */
+  password_changed_at: string | null
   reporting: { timezone: string; currency: string | null; today: string }
 }
 export interface GrantVocabulary {
@@ -103,4 +105,12 @@ export interface User {
   version: number
   created_at: string
   updated_at: string
+}
+/** A user as GET /users returns it: the sign-in facts are derived by the server (ADR-0107) and are not in the answer to a write. */
+export interface ListedUser extends User {
+  two_factor_enabled: boolean
+  sso_linked: boolean
+  /** null when no sign-in is recorded. */
+  last_sign_in_at: string | null
+  password_changed_at: string | null
 }
