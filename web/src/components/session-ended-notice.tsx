@@ -29,7 +29,7 @@ export function SessionEndedNotice({ className }: { className?: string }) {
       className={cn('shrink-0 space-y-2 rounded-xl border-2 border-status-error bg-surface-raised p-3 text-sm text-foreground shadow-card [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', className)}
     >
       <p className="font-semibold">Your session ended</p>
-      <p>What you had not saved was not saved. Copy what you need, then sign in again: the form will not keep it. Passwords, codes and keys have been cleared.</p>
+      <p>What you typed here and had not saved is not saved. Copy what you need, then sign in again: it will not be kept. Passwords, codes and keys have been cleared.</p>
       {end.removed && <p>The new token, key or recovery codes that were on screen have been removed and cannot be shown again. Make new ones after you sign in.</p>}
       <Button type="button" onClick={signInFromHeldPage}>
         Sign in again

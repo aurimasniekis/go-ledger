@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Copy } from 'lucide-react'
 import { ApiError, apiFetch, splitErrors } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
+import { noteSecretRemoved, useSessionEnd } from '@/lib/session-end'
 import { useSheetForm } from '@/lib/sheet-form'
 import type { RecoveryCodes, TOTPEnrollment } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -75,6 +76,16 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
     },
   })
   const pending = start.isPending || confirm.isPending
+  // A session that ends takes the setup key off the screen (ADR-0036).
+  const { over } = useSessionEnd()
+  const reset = start.reset
+  useEffect(() => {
+    if (over && enrol) noteSecretRemoved()
+  }, [over, enrol])
+  useEffect(() => {
+    if (over) reset()
+  }, [over, reset])
+  if (over && enrol) setEnrol(null)
   const f = useSheetForm<object, Draft>({
     latest: undefined,
     draftOf: () => ({ code: '', factor: emptyFactor, key: false }),

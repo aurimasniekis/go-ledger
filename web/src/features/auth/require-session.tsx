@@ -188,8 +188,9 @@ export function RequireSession() {
     return (
       <ReauthProvider>
         <HeldBankReturn.Provider value={heldValue}>
-          {/* Clear of the floating top bar, and in view however far the page is scrolled. */}
-          <SessionEndedNotice className="sticky top-2 z-40 clear-both mb-4" />
+          {/* Clear of the floating top bar; on a wide screen it stays in view while the page is scrolled (on a phone it would
+              cover what there is to copy, and taking the focus already brings it into view). */}
+          <SessionEndedNotice className="z-40 clear-both mb-4 lg:sticky lg:top-2" />
           <Outlet />
         </HeldBankReturn.Provider>
       </ReauthProvider>

@@ -49,6 +49,29 @@ Task U1 (the app shell and shared state primitives) is not built yet, so the she
 10. **Timestamps** are shown in the browser's locale and zone. The reporting timezone (an open decision) applies to
     dates in reports, not to these instants.
 
+## A session that ends under an open page (amendment, decision C-S10-SESS-2)
+
+A session can expire, or be ended from another browser, while a page is open. The session query then keeps the
+session it had, with the 401 beside it, so the gate reads the error and not only the absence of data. Any request
+answered 401 `unauthenticated` makes the client ask for the session again, so every screen notices on its next request
+(an idle page notices when it next asks for something, such as on returning to the window).
+
+- **Nothing unsaved:** sign-in opens at once, says that the session ended, and returns to the same place. Everything
+  loaded for that session is dropped first (the query cache, pending mutations, toasts, the CSRF token).
+- **Something unsaved:** the page is kept with a notice that takes the focus, is announced and cannot be closed, in the
+  topmost dialog when one is open. The page sends and loads nothing more. It is read-only (text can be read, selected and
+  copied; links work; nothing else does), and an open "Close without saving?" or "Leave without saving?" question is
+  closed. "Sign in again", or following any link, leaves for sign-in.
+- **Unsaved** means what a leave or close guard reports (ADR-0108, ADR-0109), or a field of a form that was edited.
+  Search boxes, filters and page controls do not count. A choice made only in a custom control (no native field) on a
+  form without a guard does not count either.
+- **Secrets:** password, code and key fields are emptied at once and do not count. A new token, recovery codes or a
+  setup key on screen are removed, and the notice says so.
+- Nothing typed is put in storage, the URL or a log.
+
+**Known limit:** what was already on the page stays readable until "Sign in again" is pressed or a link is followed, also
+after "End all other sessions" elsewhere. Signing in over the kept page, and storing drafts, were not chosen.
+
 ## What U1 should take over
 
 The minimal `Shell` in `router.tsx` (header, skip link, `AccountNav`), the `RequireSession` layout, and
