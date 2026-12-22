@@ -186,7 +186,7 @@ describe('edit a commitment', () => {
     expect(screen.getByLabelText('Amount per due date')).toHaveValue('9')
   })
 
-  it('on a version conflict keeps the entries, refuses to resend and offers the latest version', async () => {
+  it('on a version conflict keeps the entries and offers to load a latest version that has not arrived', async () => {
     const user = userEvent.setup()
     const calls = installApi(routes(commitment(), {
       'PATCH /api/v1/commitments/c-rent': fail(409, 'version_conflict', 'changed', { reconciliation: { current_version: 5 } }),
@@ -194,11 +194,10 @@ describe('edit a commitment', () => {
     renderApp('/commitments/c-rent')
     await user.type(await screen.findByLabelText('Name'), '!')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
-    expect(await screen.findByText(/changed somewhere else/)).toBeInTheDocument()
+    expect(await screen.findByText(/changed elsewhere. The latest values have not loaded yet/)).toBeInTheDocument()
     expect(screen.getByLabelText('Name')).toHaveValue('Rent!')
     expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1)
-    await user.click(screen.getByRole('button', { name: 'Load the latest version' }))
-    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Rent'))
+    expect(screen.getByRole('button', { name: 'Load the latest version' })).toBeInTheDocument()
   })
 
   it('shows a read-only form without commitments:write and hides stop actions', async () => {

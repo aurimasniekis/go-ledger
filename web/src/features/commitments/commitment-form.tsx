@@ -1,18 +1,31 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { useForm } from '@tanstack/react-form'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useForm, useStore } from '@tanstack/react-form'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
+import { useAnnounce } from '@/components/announcer'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError, NetworkError } from '@/lib/api'
+import { ChangedElsewhere, type Change } from '@/lib/sheet-form'
 import { MONTH_NAMES } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
-import { type FormValues, formFieldOf, scheduleSentence, validate } from './form-model'
-import { KINDS, PRIORITIES } from './types'
+import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } from './form-model'
+import { carryOver, chosen, holds, loadedFor, MEMBERS, toDraft, type Draft } from './conflict'
+import { KINDS, PRIORITIES, type Commitment } from './types'
 
 const MONTHS = MONTH_NAMES
+/** A whole currency code; anything shorter is still being typed. */
+const CODE = /^[A-Z]{3}$/
+const codeOf = (s: string) => (CODE.test(s.trim()) ? s.trim() : undefined)
+/** A tolerance the form emptied because the currency was changed by hand, with the currency it was entered for and the new one. */
+interface Removed {
+  amount: string
+  currency: string
+  to: string
+}
+const removedText = (r: Removed) => `Match tolerance ${r.amount} ${r.currency} was removed because the currency changed. Enter one in ${r.to} if you need it.`
 const LEEWAY_LABEL = { '': 'Nothing recorded', unknown: 'I do not know', none: 'No grace', period: 'A number of days after each due date', deadline: 'Until a fixed date' } as const
 
 /** What the server did with a failed save, as the form shows it: a message per field and a message for the form. */
@@ -32,19 +45,22 @@ function explain(err: unknown): { fields: Partial<Record<keyof FormValues, strin
 }
 
 export interface CommitmentFormProps {
-  initial: FormValues
+  /** What a new commitment's form starts with. */
+  initial?: FormValues
+  /** Edit: the latest commitment the server sent. The form says which one its entries were made on. */
+  commitment?: Commitment
   mode: 'create' | 'edit'
-  /** Saves; rejects with the server's error. The form keeps every entry when it does. */
-  onSave: (v: FormValues) => Promise<void>
+  /** Saves; rejects with the server's error. The form keeps every entry when it does. An edit answers with the saved commitment. */
+  onSave: (v: FormValues, on?: Commitment) => Promise<Commitment | void>
   /** Disables every control (a role without commitments:write). */
   readOnly?: boolean
   /** In edit mode: whether the entries differ from what was loaded, from the caller's point of view (drives the note about occurrences). */
-  occurrenceNote?: (v: FormValues) => string | null
+  occurrenceNote?: (v: FormValues, on: Commitment) => string | null
   /** In edit mode: a warning (and the need to confirm it) when this edit removes overdue unpaid occurrences. */
-  consequenceWarning?: (v: FormValues) => string | null
+  consequenceWarning?: (v: FormValues, on: Commitment) => string | null
   /** Reports whether the entries differ from what was loaded. */
   onDirtyChange?: (dirty: boolean) => void
-  /** After a version conflict: drops the entries and loads what the server holds now. */
+  /** Fetches the commitment again, after a refused save that the latest version has not arrived for. */
   onReload?: () => void
   onCancel: () => void
   /** What the page shows under the form's cards (desktop) or after the Preview (phone): Stop this commitment. */
@@ -56,14 +72,41 @@ export interface CommitmentFormProps {
 export function CommitmentForm(p: CommitmentFormProps) {
   const [serverErrors, setServerErrors] = useState<Partial<Record<keyof FormValues, string>>>({})
   const [formError, setFormError] = useState<string>()
+  /** The version conflict the last save was refused with, until the latest commitment has been taken over. */
+  const [refusal, setRefusal] = useState<ApiError>()
+  /** The server's version conflict message is about the last save, also once the latest is here. */
   const [conflict, setConflict] = useState(false)
+  /** The commitment the entries were made on: a reload behind typed entries changes nothing, so the save is refused. */
+  const [on, setOn] = useState<{ held?: Commitment; changes: Change<Draft>[]; entries: Partial<FormValues>; n: number }>({ held: p.commitment, changes: [], entries: {}, n: 0 })
+  const { held, changes } = on
+  /** Puts the form on `next`, with `entries` as the fields that differ from it. */
+  const show = (next: Commitment, entries: Partial<FormValues>, listed: Change<Draft>[] = []) => {
+    sawCode(entries.currency ?? next.amount.currency)
+    setOn((o) => ({ held: next, entries, changes: listed, n: o.n + 1 }))
+  }
+  const changesView = useRef<HTMLDivElement>(null)
+  const base = held ? toValues(held) : p.initial!
+  /** The last whole code the currency field held. A half-typed code is not a currency yet, so it never replaces this. */
+  const [lastCode, setLastCode] = useState(() => codeOf(base.currency))
+  /** A tolerance typed while the code was half typed waits for the next whole one. */
+  const [waiting, setWaiting] = useState(false)
+  /** The currency the tolerance in the field was entered or loaded under; unset while it has none yet. */
+  const toleranceCurrency = waiting ? undefined : lastCode
+  /** The field holds, or was given, `typed`: a whole code is now the currency of whatever tolerance is there. */
+  const sawCode = (typed: string) => {
+    const code = codeOf(typed)
+    if (!code) return
+    setLastCode(code)
+    setWaiting(false)
+  }
+  const [removed, setRemoved] = useState<Removed>()
   const [invalid, setInvalid] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const [confirmedFor, setConfirmedFor] = useState<string>()
   const [confirmMissing, setConfirmMissing] = useState(false)
   const formEl = useRef<HTMLFormElement>(null)
   const form = useForm({
-    defaultValues: p.initial,
+    defaultValues: base,
     validators: {
       onSubmit: ({ value }) => {
         const e = validate(value)
@@ -73,23 +116,108 @@ export function CommitmentForm(p: CommitmentFormProps) {
     onSubmit: async ({ value }) => {
       setServerErrors({})
       setFormError(undefined)
+      setRefusal(undefined)
       setConflict(false)
       try {
-        await p.onSave(value)
+        const sent = removed
+        const saved = await p.onSave(value, held)
+        if (saved) {
+          // What was removed before the save is settled by it.
+          setRemoved((r) => (r === sent ? undefined : r))
+          // The entries are now made on the save's answer. What was typed while it ran is newer than what was sent.
+          const now = form.state.values
+          show(saved, Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== value[k as keyof FormValues])))
+          setConfirmedFor(undefined)
+        }
       } catch (e) {
+        if (isVersionConflict(e)) {
+          setRefusal(e)
+          setConflict(true)
+          return
+        }
         const x = explain(e)
         setServerErrors(x.fields)
-        setConflict(isVersionConflict(e))
         setFormError(
           e instanceof NetworkError
             ? 'Cannot reach the server. Nothing was saved; what you entered is still here, so you can try again.'
-            : isVersionConflict(e)
-              ? 'This commitment was changed somewhere else since you opened it. Nothing was saved. Load the latest version to see the changes (your entries here are replaced), or copy what you need first.'
-              : (x.form ?? (Object.keys(x.fields).length ? 'The server did not accept the commitment. Nothing was saved; fix the marked fields and save again.' : undefined)),
+            : (x.form ?? (Object.keys(x.fields).length ? 'The server did not accept the commitment. Nothing was saved; fix the marked fields and save again.' : undefined)),
         )
       }
     },
   })
+  const values = useStore(form.store, (s) => s.values)
+  const announce = useAnnounce()
+  // A tolerance is a number in one currency: a currency changed by hand does not take it along.
+  const currencyTyped = (typed: string) => {
+    const to = codeOf(typed)
+    if (!to) return
+    const from = toleranceCurrency
+    sawCode(to)
+    const amount = form.state.values.tolerance
+    let next: Removed | undefined
+    if (amount.trim()) {
+      if (!from || from === to) return
+      next = { amount: amount.trim(), currency: from, to }
+      form.setFieldValue('tolerance', '')
+    } else if (removed?.currency === to) {
+      form.setFieldValue('tolerance', removed.amount)
+    } else if (removed && removed.to !== to) {
+      next = { ...removed, to }
+    } else return
+    clear('tolerance')
+    setRemoved(next)
+    if (next) announce(removedText(next))
+  }
+  const toleranceTyped = () => {
+    setWaiting(!codeOf(form.state.values.currency))
+    setRemoved(undefined)
+  }
+  const dirty = useStore(form.store, (s) => !s.isDefaultValue)
+  const submitting = useStore(form.store, (s) => s.isSubmitting)
+  const current = toDraft(values)
+  const using = (c: Change<Draft>) => holds(c, current)
+  // A value of theirs that is still beside the form is not saved either.
+  const offered = changes.some((c) => c.mine && !using(c))
+
+  const latest = p.commitment
+  if (latest && held && latest !== held) {
+    if (refusal) {
+      // After a refusal the latest is taken over once, with the entries on top and what changed listed.
+      if (loadedFor(refusal, held, latest)) {
+        // With a half-typed code the entries go over under the last whole one.
+        const typed = codeOf(current.money.currency) ? current : { ...current, money: { ...current.money, currency: lastCode ?? held.amount.currency } }
+        const next = carryOver(held, latest, typed, changes)
+        show(latest, next.values, next.changes)
+        setRefusal(undefined)
+        const currency = next.values.currency ?? latest.amount.currency
+        // The newer currency took the field: there is nothing left to say about the person's change.
+        if (currency !== typed.money.currency) setRemoved(undefined)
+      }
+    } else if (!dirty && !offered && !submitting && latest.version > held.version) {
+      // Nothing typed, nothing waiting: the form follows the server.
+      show(latest, {})
+      setRemoved(undefined)
+      setConflict(false)
+    }
+  }
+  useLayoutEffect(() => {
+    if (!on.held || on.n === 0) return
+    form.reset(toValues(on.held))
+    for (const [k, v] of Object.entries(on.entries)) form.setFieldValue(k as keyof FormValues, v as never)
+  }, [on, form])
+  // What changed is brought into view: the Save button that was refused can be far below it.
+  useEffect(() => {
+    changesView.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [changes])
+  const conflictMessage = !conflict
+    ? undefined
+    : refusal
+      ? 'Not saved: this commitment was changed elsewhere. The latest values have not loaded yet; what you typed is kept.'
+      : `Not saved: this commitment was changed elsewhere. The latest values have been loaded; ${dirty ? 'review them and save again' : 'see what changed below'}.`
+  const onDirtyChange = p.onDirtyChange
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
   const ro = !!p.readOnly
 
   // After a failed check: focus the first invalid control, so the keyboard and a screen reader land on the problem.
@@ -106,7 +234,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
     if (serverErrors[name]) setServerErrors((s) => ({ ...s, [name]: undefined }))
   }
 
-  const text = (name: keyof FormValues, label: string, opts: { hint?: string; mode?: 'decimal' | 'numeric'; max?: number; className?: string; autoFocus?: boolean; placeholder?: string } = {}) => (
+  const text = (name: keyof FormValues, label: string, opts: { hint?: ReactNode; mode?: 'decimal' | 'numeric'; max?: number; className?: string; autoFocus?: boolean; placeholder?: string; typed?: (value: string) => void } = {}) => (
     <form.Field name={name}>
       {(f) => (
         <Field label={label} name={name} hint={opts.hint} error={err(name, f.state.meta)} className={opts.className}>
@@ -124,6 +252,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
               onChange={(e) => {
                 clear(name)
                 f.handleChange(e.target.value as never)
+                opts.typed?.(e.target.value)
               }}
             />
           )}
@@ -179,7 +308,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
           e.preventDefault()
           e.stopPropagation()
           const count = Object.keys(validate(form.state.values)).length
-          const warning = p.consequenceWarning?.(form.state.values) ?? null
+          const warning = (held && p.consequenceWarning?.(form.state.values, held)) ?? null
           setConfirmMissing(false)
           if (count === 0 && warning && confirmedFor !== warning) {
             // Nothing is sent until the warning is confirmed.
@@ -194,20 +323,39 @@ export function CommitmentForm(p: CommitmentFormProps) {
           })
         }}
       >
-        {p.onDirtyChange && (
-          <form.Subscribe selector={(s) => !s.isDefaultValue}>{(dirty) => <DirtyReporter dirty={dirty} onChange={p.onDirtyChange!} />}</form.Subscribe>
-        )}
         {invalid > 0 && (
           <div role="alert" className="rounded-xl border border-status-error bg-status-error-bg p-3 text-small font-medium text-status-error">
             {invalid === 1 ? '1 field needs attention' : `${invalid} fields need attention`}. Nothing was sent; the first one is focused.
           </div>
         )}
-        {formError && <StatusBadge status="save_failed" />}
-        <FormError message={formError} />
-        {conflict && p.onReload && (
+        {(formError || conflictMessage) && <StatusBadge status="save_failed" />}
+        <FormError message={conflictMessage ?? formError} />
+        {refusal && p.onReload && (
           <Button type="button" variant="outline" onClick={p.onReload}>
             Load the latest version
           </Button>
+        )}
+        {changes.length > 0 && (
+          <div ref={changesView} className="scroll-mt-4 scroll-mb-24 lg:scroll-mb-4">
+            <ChangedElsewhere
+              heading="h2"
+              since="you started editing"
+              changes={changes}
+              label={(k) => MEMBERS[k].label}
+              using={using}
+              pending={submitting}
+              onChoose={(c, mine) => {
+                const side = chosen(c, mine, base, current)
+                for (const [k, v] of Object.entries(side)) {
+                  clear(k as keyof FormValues)
+                  form.setFieldValue(k as keyof FormValues, v as never)
+                }
+                // A side brings its own tolerance, in the currency the form now has.
+                if ('tolerance' in side) setRemoved(undefined)
+                if ('tolerance' in side || 'currency' in side) sawCode(form.state.values.currency)
+              }}
+            />
+          </div>
         )}
 
         <div className={card}>
@@ -220,11 +368,21 @@ export function CommitmentForm(p: CommitmentFormProps) {
             </div>
             <div className={pair}>
               {text('amount', 'Amount per due date', { mode: 'decimal', hint: 'A plain decimal such as 12.50. It is kept exactly as you type it.' })}
-              {text('currency', 'Currency', { max: 3, hint: 'Three capital letters, for example EUR. Amounts are never converted.', placeholder: 'EUR' })}
+              {text('currency', 'Currency', { max: 3, hint: 'Three capital letters, for example EUR. Amounts are never converted.', placeholder: 'EUR', typed: currencyTyped })}
             </div>
             {text('tolerance', 'Match tolerance (optional)', {
               mode: 'decimal',
-              hint: 'How far short of the amount a bank payment may fall and still be confirmed automatically. Same currency. Empty means only the exact amount is confirmed automatically.',
+              typed: toleranceTyped,
+              hint: (
+                <>
+                  How far short of the amount a bank payment may fall and still be confirmed automatically. Same currency. Empty means only the exact amount is confirmed automatically.
+                  {removed && !values.tolerance.trim() && (
+                    <span data-testid="tolerance-removed" className="mt-1 block text-small font-medium text-foreground">
+                      {removedText(removed)}
+                    </span>
+                  )}
+                </>
+              ),
             })}
             <form.Field name="notes">
               {(f) => (
@@ -287,11 +445,11 @@ export function CommitmentForm(p: CommitmentFormProps) {
           </fieldset>
         </div>
 
-        {p.mode === 'edit' && p.occurrenceNote && (
+        {p.mode === 'edit' && p.occurrenceNote && held && (
           <form.Subscribe selector={(s) => s.values}>
             {(v) => {
-              const note = p.occurrenceNote!(v)
-              const warning = p.consequenceWarning?.(v) ?? null
+              const note = p.occurrenceNote!(v, held)
+              const warning = p.consequenceWarning?.(v, held) ?? null
               return (
                 <div className={card}>
                   <fieldset className="min-w-0 space-y-3" disabled={ro}>
@@ -376,9 +534,4 @@ function keepDatesWhole(sentence: string): ReactNode[] {
       part
     ),
   )
-}
-
-function DirtyReporter({ dirty, onChange }: { dirty: boolean; onChange: (d: boolean) => void }) {
-  useEffect(() => onChange(dirty), [dirty, onChange])
-  return null
 }
