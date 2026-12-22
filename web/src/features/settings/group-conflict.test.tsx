@@ -83,6 +83,28 @@ describe('an edit of a settings group that was changed elsewhere', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Changed elsewhere' })).not.toBeInTheDocument())
   })
 
+  it('still offers the person’s own value after a second refusal in a row', async () => {
+    const { change, patches, user } = server('alerts', alerts)
+    const interval = await screen.findByLabelText('Check for alerts every')
+    const days = screen.getByLabelText('Warn about a consent ending within (days)')
+    await user.clear(interval)
+    await user.type(interval, '2h')
+    change({ interval: '6h' })
+    await user.click(save())
+    expect(await elsewhere()).toHaveTextContent('You had: 2h.')
+
+    // The value waits while something else is saved, and that is refused as well.
+    await user.type(days, '0')
+    change({ interval: '12h' })
+    await user.click(save())
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Changed elsewhere' })).toHaveTextContent('Check for alerts every. Now 12h (was 6h). You had: 2h.'))
+    expect(days).toHaveValue('140')
+    await user.click(screen.getByRole('button', { name: 'Use mine for Check for alerts every' }))
+    await user.click(save())
+    await waitFor(() => expect(patches()).toHaveLength(3))
+    expect(patches()[2]).toMatchObject({ headers: { 'If-Match': '"3"' }, body: { interval: '2h', consent_horizon_days: 140 } })
+  })
+
   it('follows the server while nothing is edited, and again after the edits are discarded', async () => {
     const { change, patches, reload, user } = server('alerts', alerts)
     const interval = await screen.findByLabelText('Check for alerts every')

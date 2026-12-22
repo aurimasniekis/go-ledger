@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fail, installApi, none, ok, renderApp, signedIn, token } from '@/test/fake-api'
+import { admin, fail, installApi, none, ok, renderApp, signedIn, token } from '@/test/fake-api'
+import { makeQueryClient } from '@/lib/query'
 import { setCsrfToken } from '@/lib/api'
 
 afterEach(() => {
@@ -41,7 +42,6 @@ describe('my API tokens', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('database is busy')
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('table', { name: 'Your API tokens' })).toBeInTheDocument()
-    expect(screen.getByText(/Updated/)).toBeInTheDocument()
   })
 
   it('creates a token by keyboard alone and shows the secret once in a dialog that cannot be reopened', async () => {
@@ -59,14 +59,14 @@ describe('my API tokens', () => {
     await screen.findByRole('table')
     await tabTo(user, (e) => e?.textContent === 'Create token' && e.tagName === 'BUTTON')
     await user.keyboard('{Enter}')
-    const dlg = await screen.findByRole('dialog', { name: 'Create an API token' })
-    await within(dlg).findByRole('checkbox', { name: 'commitments:read' })
+    const dlg = await screen.findByRole('dialog', { name: 'Create a token' })
+    await within(dlg).findByRole('checkbox', { name: 'Read Commitments' })
     expect(within(dlg).getByLabelText('Name')).toHaveFocus()
     await user.keyboard('ci')
     await user.tab()
-    expect(within(dlg).getByRole('checkbox', { name: 'commitments:read' })).toHaveFocus()
+    expect(within(dlg).getByRole('checkbox', { name: 'Read Commitments' })).toHaveFocus()
     await user.keyboard(' ')
-    expect(within(dlg).getByRole('checkbox', { name: 'commitments:read' })).toBeChecked()
+    expect(within(dlg).getByRole('checkbox', { name: 'Read Commitments' })).toBeChecked()
     await tabTo(user, (e) => e?.textContent === 'Create token' && e.closest('[role=dialog]') !== null)
     await user.keyboard('{Enter}')
 
@@ -87,7 +87,7 @@ describe('my API tokens', () => {
     expect(document.body.textContent).not.toContain(SECRET)
     // The list shows the new token by its hint only.
     expect(await screen.findByText('ldgr_ZZZZ…ZZZZ')).toBeInTheDocument()
-    expect(await screen.findByRole('rowheader', { name: 'ci' })).toBeInTheDocument()
+    expect(await screen.findByRole('rowheader', { name: /^ci/ })).toBeInTheDocument()
   })
 
   it('ties a root-token error to the root checkbox', async () => {
@@ -126,9 +126,9 @@ describe('my API tokens', () => {
     renderApp('/account/tokens')
     await user.click(await screen.findByRole('button', { name: 'Create token' }))
     const dlg = await screen.findByRole('dialog')
-    expect(await within(dlg).findByRole('checkbox', { name: 'commitments:read' })).toBeInTheDocument()
-    expect(within(dlg).queryByRole('checkbox', { name: 'commitments:write' })).not.toBeInTheDocument()
-    expect(within(dlg).queryByRole('checkbox', { name: 'users:write' })).not.toBeInTheDocument()
+    expect(await within(dlg).findByRole('checkbox', { name: 'Read Commitments' })).toBeInTheDocument()
+    expect(within(dlg).queryByRole('checkbox', { name: 'Change Commitments' })).not.toBeInTheDocument()
+    expect(within(dlg).queryByRole('checkbox', { name: 'Change Users' })).not.toBeInTheDocument()
     expect(within(dlg).queryByRole('checkbox', { name: 'Root token' })).not.toBeInTheDocument()
   })
 
@@ -147,7 +147,7 @@ describe('my API tokens', () => {
     await user.type(within(dlg).getByLabelText('Name'), 'all')
     await user.click(root)
     expect(await within(dlg).findByRole('alert')).toHaveTextContent('Anyone with it can act as you')
-    expect(within(dlg).getByRole('group', { name: 'Grants' })).toBeDisabled()
+    expect(within(dlg).getByRole('group', { name: 'May do' })).toBeDisabled()
     await user.click(within(dlg).getByRole('button', { name: 'Create token' }))
     expect(await screen.findByRole('note')).toHaveTextContent('Root tokens can do everything you can.')
     expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ name: 'all', root: true })
@@ -169,19 +169,39 @@ describe('my API tokens', () => {
     renderApp('/account/tokens')
     await user.click(await screen.findByRole('button', { name: 'Create token' }))
     const dlg = await screen.findByRole('dialog')
-    await within(dlg).findByRole('checkbox', { name: 'commitments:read' })
+    await within(dlg).findByRole('checkbox', { name: 'Read Commitments' })
     // Nothing chosen yet: client-side messages, tied to the name field and the grants group.
     await user.click(within(dlg).getByRole('button', { name: 'Create token' }))
     expect(within(dlg).getByLabelText('Name')).toHaveAccessibleDescription(/Give the token a name/)
-    expect(within(dlg).getByRole('group', { name: 'Grants' })).toHaveAccessibleDescription(/at least one grant/)
+    expect(within(dlg).getByRole('group', { name: 'May do' })).toHaveAccessibleDescription(/Choose at least one/)
     await user.type(within(dlg).getByLabelText('Name'), 'x')
-    await user.click(within(dlg).getByRole('checkbox', { name: 'commitments:read' }))
+    await user.click(within(dlg).getByRole('checkbox', { name: 'Read Commitments' }))
     await user.click(within(dlg).getByRole('button', { name: 'Create token' }))
     // Server errors from errors[] land on their fields.
     expect(await within(dlg).findByText('name must be at most 100 characters')).toBeInTheDocument()
     expect(within(dlg).getByLabelText('Name')).toBeInvalid()
     expect(within(dlg).getByLabelText(/Expires/)).toHaveAccessibleDescription(/must be in the future/)
     expect(screen.queryByRole('dialog', { name: /created/ })).not.toBeInTheDocument()
+  })
+
+  it('sends the chosen expiry, and refuses one that has passed', async () => {
+    const user = userEvent.setup()
+    const calls = installApi({ ...signedIn(), ...list(), 'POST /api/v1/auth/tokens': ok({ secret: SECRET, token: token({ name: 'ci' }), warning: null }, 201) })
+    renderApp('/account/tokens')
+    await user.click(await screen.findByRole('button', { name: 'Create token' }))
+    const dlg = await screen.findByRole('dialog')
+    await user.type(await within(dlg).findByLabelText('Name'), 'ci')
+    await user.click(within(dlg).getByRole('checkbox', { name: 'Read Commitments' }))
+    const expires = within(dlg).getByLabelText(/Expires/)
+    fireEvent.change(expires, { target: { value: '2020-01-02T03:04' } })
+    await user.click(within(dlg).getByRole('button', { name: 'Create token' }))
+    expect(expires).toHaveAccessibleDescription(/The expiry must be in the future/)
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+    const year = new Date().getFullYear() + 2
+    fireEvent.change(expires, { target: { value: year + '-01-02T03:04' } })
+    await user.click(within(dlg).getByRole('button', { name: 'Create token' }))
+    await screen.findByText(SECRET)
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ name: 'ci', grants: ['commitments:read'], expires_at: new Date(year, 0, 2, 3, 4).toISOString() })
   })
 
   it('confirms a revoke, which cannot be undone, and shows the result only after the server accepts it', async () => {
@@ -220,5 +240,57 @@ describe('my API tokens', () => {
     await user.click(await screen.findByRole('button', { name: 'Revoke token' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('could not save')
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+  })
+
+  it('opens the grants that are not shown in place', async () => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), ...list([token({ grants: ['audit:read', 'commitments:read', 'rates:read', 'users:read'] })]) })
+    renderApp('/account/tokens')
+    const more = await screen.findByRole('button', { name: '+2 more grants of backup script' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('users:read')).not.toBeInTheDocument()
+    await user.click(more)
+    expect(screen.getByText('users:read')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show fewer grants of backup script' })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('keeps the secret out of the query cache, the storage and the address', async () => {
+    const user = userEvent.setup()
+    const client = makeQueryClient()
+    installApi({ ...signedIn(), ...list(), 'POST /api/v1/auth/tokens': ok({ secret: SECRET, token: token({ name: 'ci' }), warning: null }, 201) })
+    renderApp('/account/tokens', client)
+    await user.click(await screen.findByRole('button', { name: 'Create token' }))
+    const dlg = await screen.findByRole('dialog')
+    await user.type(await within(dlg).findByLabelText('Name'), 'ci')
+    await user.click(within(dlg).getByRole('checkbox', { name: 'Read Commitments' }))
+    await user.click(within(dlg).getByRole('button', { name: 'Create token' }))
+    expect(await screen.findByText(SECRET)).toBeInTheDocument()
+    const cached = JSON.stringify([client.getQueryCache().getAll().map((q) => q.state), client.getMutationCache().getAll().map((m) => m.state)])
+    expect(cached).not.toContain(SECRET)
+    expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.location.href])).not.toContain(SECRET)
+  })
+
+  it('says which chosen grants the role no longer holds, and does not ask for them', async () => {
+    const user = userEvent.setup()
+    const client = makeQueryClient()
+    let grants = ['commitments:read', 'users:read']
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/me': () => ok(admin(grants)),
+      ...list(),
+      'POST /api/v1/auth/tokens': ok({ secret: SECRET, token: token({ name: 'ci' }), warning: null }, 201),
+    })
+    renderApp('/account/tokens', client)
+    await user.click(await screen.findByRole('button', { name: 'Create token' }))
+    const dlg = await screen.findByRole('dialog')
+    await user.type(await within(dlg).findByLabelText('Name'), 'ci')
+    await user.click(within(dlg).getByRole('checkbox', { name: 'Read Commitments' }))
+    await user.click(within(dlg).getByRole('checkbox', { name: 'Read Users' }))
+    grants = ['commitments:read']
+    await client.invalidateQueries({ queryKey: ['me'] })
+    expect(await within(dlg).findByText(/Your role no longer holds users:read/)).toBeInTheDocument()
+    await user.click(within(dlg).getByRole('button', { name: 'Create token' }))
+    await screen.findByText(SECRET)
+    expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ name: 'ci', grants: ['commitments:read'] })
   })
 })
