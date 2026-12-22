@@ -44,8 +44,9 @@ export default defineConfig({
     },
     // The accessibility checks (accessibility.spec.ts) need the simulated bank's data, which its setup test seeds. A project
     // dependency runs that setup once, before any check, whatever the worker count and whichever checks a -g filter picks.
-    { name: 'a11y-setup', testMatch: /accessibility\.spec\.ts/, grep: /connect the simulated bank/, use: chromiumUse },
-    { name: 'a11y', testMatch: /accessibility\.spec\.ts/, grepInvert: /connect the simulated bank/, dependencies: ['a11y-setup'], use: chromiumUse },
+    // The setup test is selected by its @a11y-setup tag (not its title), so renaming it cannot move it out of this project.
+    { name: 'a11y-setup', testMatch: /accessibility\.spec\.ts/, grep: /@a11y-setup/, use: chromiumUse },
+    { name: 'a11y', testMatch: /accessibility\.spec\.ts/, grepInvert: /@a11y-setup/, dependencies: ['a11y-setup'], use: chromiumUse },
   ],
   webServer: [
     {
