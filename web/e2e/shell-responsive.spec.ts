@@ -459,6 +459,23 @@ test.describe('the breadcrumb and the top bar at 200% text', () => {
   }
 })
 
+// The chevron stays beside its link where the two fit on one line: it takes no line of its own.
+test.describe('the breadcrumb chevron at 200% text', () => {
+  for (const [path, width, height] of [['/commitments/new', 390, 844], ['/admin/settings/deployment', 320, 640], ['/admin/settings/purposes', 320, 640]] as const) {
+    test(path + ' at ' + width + ' px: the breadcrumb is one line', async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await signedIn(page, [...allGrants, 'integrations:read'])
+      await page.goto(path)
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const crumb = page.getByRole('navigation', { name: 'Breadcrumb' })
+      await expect(crumb).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      const { height: tall, line } = await crumb.locator('ol').evaluate((el) => ({ height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight) }))
+      expect(tall, 'one line').toBeLessThan(line * 1.5)
+    })
+  }
+})
+
 // Two banks, one stale: the pill's first clause is "1 of 2 banks stale" and its sentence is long.
 const bankConnection = (id: string, name: string, freshness: 'fresh' | 'stale', bankDate: string) => ({
   id, provider: 'enable_banking', application: 'app', mode: 'app', environment: 'production', account_access: 'all', institution: { id: 'i-' + id, name, country: 'FI' },
