@@ -34,6 +34,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Fixed
 
+- **Settings changed elsewhere:** where your value and a newer one differ on a settings page, **Keep the newer value** now sits beside **Use mine**. Before, the only way to settle it was to use yours and discard it, and until then the page stopped following reloads and leaving asked "Leave without saving?". After a reload has removed the list, the message no longer points at it. The sheet of a secret says when the secret itself was written or cleared elsewhere.
 - **Escape right after a question appears:** an Escape pressed the moment "Close without saving?" or another confirmation appeared over a side sheet was lost, because it still went to the sheet underneath. The question now takes it, and an Escape from a dialog over a sheet never reaches the sheet.
 - **Breadcrumb at 1440 px with 200% text**: the breadcrumb above a page title no longer runs under the search field (nor under the account menu at 320 px); when there is no room beside the top bar it moves below it. Its chevron no longer drops to a line of its own on New commitment (390 px) or on Deployment and Purposes (320 px).
 - **Top bar with a long freshness message at 200% text**: on a desktop the search field no longer slides under the icon rail. The search field narrows first, then the freshness pill wraps onto more lines, keeping its whole text and its dates unbroken. A desktop pill too long for its 24rem limit now wraps instead of being cut off.

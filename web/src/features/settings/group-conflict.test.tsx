@@ -17,22 +17,38 @@ function server(name: string, initial: Record<string, unknown>) {
   const change = (over: Record<string, unknown>) => {
     current = { ...current, ...over, version: current.version + 1 }
   }
+  /** While set, a GET answers with this: a reload that has not caught up yet. */
+  let lagging: SettingsGroup | undefined
   const calls = installApi({
     ...signedIn(),
     'GET /api/v1/settings/auth': ok({ version: 1, sources: {}, pinned: [], apply_state: { state: 'applied' }, 'password.enabled': true }),
-    [`GET /api/v1/settings/${name}`]: () => ok(current),
+    [`GET /api/v1/settings/${name}`]: () => ok(lagging ?? current),
+    [`DELETE /api/v1/settings/${name}`]: (req) => {
+      if (req.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version } })
+      change({})
+      return ok(current)
+    },
     [`PATCH /api/v1/settings/${name}`]: (req) => {
       if (req.headers['If-Match'] !== `"${current.version}"`) return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version } })
       change(req.body as Record<string, unknown>)
       return ok(current)
     },
   })
-  const patches = () => (calls as unknown as { method: string; body: unknown; headers: Record<string, string> }[]).filter((c) => c.method === 'PATCH')
+  const sentAs = (method: string) => (calls as unknown as { method: string; body: unknown; headers: Record<string, string> }[]).filter((c) => c.method === method)
+  const patches = () => sentAs('PATCH')
+  const lag = () => {
+    lagging = current
+  }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   renderApp(`/admin/settings/${name}`, client)
   /** The page loads the group again, as it does on focus or after another write. */
-  const reload = () => act(() => client.invalidateQueries({ queryKey: ['settings', 'group', name] }))
-  return { change, patches, reload, user: userEvent.setup() }
+  const reload = () =>
+    act(async () => {
+      await client.invalidateQueries({ queryKey: ['settings', 'group', name] })
+      // The query tells the page on a timer: without this, "nothing changed" would hold before it was told.
+      await new Promise((r) => setTimeout(r, 10))
+    })
+  return { change, patches, sentAs, lag, reload, user: userEvent.setup() }
 }
 
 const elsewhere = () => screen.findByRole('region', { name: 'Changed elsewhere' })
@@ -143,10 +159,152 @@ describe('an edit of a settings group that was changed elsewhere', () => {
     change({ api_key_set_at: '2026-11-21T10:00:00Z' })
     await reload()
     await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByText(/changed elsewhere. The latest values have been loaded/)).toBeInTheDocument()
+    expect(await screen.findByText(/written again or cleared elsewhere. Saving now replaces that/)).toBeInTheDocument()
     expect(patches()[0]).toMatchObject({ headers: { 'If-Match': '"1"' } })
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(patches()).toHaveLength(2))
     expect(patches()[1]).toMatchObject({ headers: { 'If-Match': '"2"' } })
+  })
+})
+
+const secretSet = { enabled: false, url: '', api_key_set: true, api_key_set_at: '2026-11-20T10:00:00Z', api_key_source: 'api', api_key_state: 'ok', country: '', timeout: '5s', sources: { api_key: 'api' } }
+const crumb = () => within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Settings' })
+const leaveQuestion = () => screen.queryByRole('alertdialog', { name: 'Leave without saving?' })
+const interval = () => screen.getByLabelText('Check for alerts every')
+const days = () => screen.getByLabelText('Warn about a consent ending within (days)')
+const keep = () => screen.queryByRole('button', { name: 'Keep the newer value for Check for alerts every' })
+const mine = () => screen.queryByRole('button', { name: 'Use mine for Check for alerts every' })
+
+/** The person sets the interval to 2h, somebody else to 6h, and the save is refused: only the offer of 2h is left. */
+async function offeredInterval() {
+  const s = server('alerts', alerts)
+  await s.user.clear(await screen.findByLabelText('Check for alerts every'))
+  await s.user.type(interval(), '2h')
+  s.change({ interval: '6h' })
+  await s.user.click(save())
+  await elsewhere()
+  return s
+}
+
+describe('a value of the person’s own that waits after a refused save', () => {
+  it('keeps the page on its version while it waits', async () => {
+    const { change, reload } = await offeredInterval()
+    change({ interval: '12h' })
+    await reload()
+    expect(interval()).toHaveValue('6h')
+    expect(mine()).toBeInTheDocument()
+  })
+
+  it('is asked about before leaving', async () => {
+    const { user } = await offeredInterval()
+    await user.click(crumb())
+    expect(await screen.findByRole('alertdialog', { name: 'Leave without saving?' })).toBeInTheDocument()
+  })
+
+  it('can be given up for the newer value: the page follows reloads again and leaving asks nothing', async () => {
+    const { change, patches, reload, user } = await offeredInterval()
+    await user.click(keep()!)
+    expect(interval()).toHaveValue('6h')
+    expect(interval()).toHaveFocus()
+    expect(mine()).not.toBeInTheDocument()
+    expect(keep()).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Changed elsewhere' })).toHaveTextContent('Check for alerts every. Now 6h (was 1h).')
+    expect(screen.getByRole('alert')).toHaveTextContent('see what changed below')
+
+    change({ interval: '12h' })
+    await reload()
+    await waitFor(() => expect(interval()).toHaveValue('12h'))
+    // The list went with the reload, and so does the message that pointed at it, also once something else is edited.
+    expect(screen.queryByRole('region', { name: 'Changed elsewhere' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await user.type(days(), '0')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+    await user.click(crumb())
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
+    expect(patches()).toHaveLength(1)
+  })
+
+  it('given up, leaves other unsaved changes as they are', async () => {
+    const { patches, user } = await offeredInterval()
+    await user.type(days(), '0')
+    await user.click(keep()!)
+    expect(days()).toHaveValue('140')
+    await user.click(crumb())
+    expect(await screen.findByRole('alertdialog', { name: 'Leave without saving?' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Stay' }))
+    await waitFor(() => expect(leaveQuestion()).not.toBeInTheDocument())
+    await user.click(save())
+    await waitFor(() => expect(patches()).toHaveLength(2))
+    expect(patches()[1]!.body).toEqual({ consent_horizon_days: 140 })
+  })
+
+  it('is not replaced by "Keep the newer value" while the field holds a third value', async () => {
+    const { user } = await offeredInterval()
+    await user.clear(interval())
+    await user.type(interval(), '3h')
+    expect(keep()).not.toBeInTheDocument()
+    expect(mine()).toBeInTheDocument()
+  })
+})
+
+describe('what a refused save takes over', () => {
+  it('waits for a reload that has caught up with the version the refusal names', async () => {
+    const { change, lag, reload, user } = server('alerts', alerts)
+    await user.clear(await screen.findByLabelText('Check for alerts every'))
+    await user.type(interval(), '2h')
+    change({ interval: '6h' })
+    await reload()
+    lag()
+    change({ interval: '12h' })
+    await user.click(save())
+    expect(await screen.findByText(/The latest values have not loaded yet/)).toBeInTheDocument()
+    expect(interval()).toHaveValue('2h')
+    expect(screen.queryByRole('region', { name: 'Changed elsewhere' })).not.toBeInTheDocument()
+  })
+
+  it('lists a secret that was written elsewhere', async () => {
+    const { change, user } = server('merchant_enrichment', secretSet)
+    await user.type(await screen.findByLabelText('Country'), 'LT')
+    change({ api_key_set_at: '2026-11-21T10:00:00Z' })
+    await user.click(save())
+    expect(await elsewhere()).toHaveTextContent('API key. It was written again or cleared elsewhere.')
+  })
+
+  it('lists an edit of a member that the configuration sets by now, though its value is the same', async () => {
+    const { change, user } = server('alerts', alerts)
+    await user.clear(await screen.findByLabelText('Check for alerts every'))
+    await user.type(interval(), '2h')
+    change({ pinned: ['interval'] })
+    await user.click(save())
+    expect(await elsewhere()).toHaveTextContent('Check for alerts every. You had: 2h. It can no longer be changed here, so that is not saved.')
+  })
+
+  it('says in the secret sheet that the secret itself was replaced', async () => {
+    const { change, user } = server('merchant_enrichment', secretSet)
+    await user.click(await screen.findByRole('button', { name: 'Replace API key' }))
+    await user.type(within(await screen.findByRole('dialog')).getByLabelText('New API key'), 'k-example')
+    change({ api_key_set_at: '2026-11-21T10:00:00Z' })
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await within(screen.getByRole('dialog')).findByText(/the API key was written again or cleared elsewhere. Saving now replaces that/)).toBeInTheDocument()
+  })
+})
+
+describe('Clear and Reset with a reload while their question is open', () => {
+  it.each([
+    ['Clear', 'PATCH', 'Clear API key', 'Clear secret'],
+    ['Reset', 'DELETE', 'Reset stored values', 'Reset stored values'],
+  ])('%s names the version it was asked on, and the new one only after the refusal', async (_name, method, open, confirm) => {
+    const { change, sentAs, reload, user } = server('merchant_enrichment', secretSet)
+    await user.click(await screen.findByRole('button', { name: open }))
+    const dialog = await screen.findByRole('alertdialog')
+    change({ country: 'LV' })
+    await reload()
+    await user.click(within(dialog).getByRole('button', { name: confirm }))
+    expect(await within(dialog).findByText(/changed elsewhere. The latest values have been loaded/)).toBeInTheDocument()
+    expect(sentAs(method).map((c) => c.headers['If-Match'])).toEqual(['"1"'])
+    await user.click(within(dialog).getByRole('button', { name: confirm }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(sentAs(method).map((c) => c.headers['If-Match'])).toEqual(['"1"', '"2"'])
   })
 })

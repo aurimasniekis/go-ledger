@@ -211,6 +211,8 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const [refusal, setRefusal] = useState<unknown>(null)
   const [settled, setSettled] = useState<unknown[]>([])
   const changesView = useRef<HTMLDivElement>(null)
+  /** A refused save whose list of changes a later reload has removed: its message would point at nothing. */
+  const [outdated, setOutdated] = useState<unknown>(null)
   const staleConflict = (e: unknown) => {
     // A conflict means the loaded version is old: reload it, so the retry sends the current If-Match.
     if (!isVersionConflict(e)) throw e
@@ -271,6 +273,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
     setHeld(latest)
     setDraft({})
     setChanges([])
+    if (changes.length > 0 && save.error) setOutdated(save.error)
     // A refusal with no edit left to carry over is done with.
     if (refusal && !settled.includes(refusal)) setSettled((s) => [...s, refusal])
   }
@@ -309,7 +312,9 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
   const ask = err instanceof ApiError && err.code === 'reclassification_required' ? err.reclassification : undefined
   const conflict = isVersionConflict(err)
   const formMessage = conflict
-    ? refusals.includes(err as ApiError)
+    ? err === outdated
+      ? undefined
+      : refusals.includes(err as ApiError)
       ? 'Not saved: these settings were changed elsewhere. The latest values have not loaded yet; what you typed is kept.'
       : `Not saved: these settings were changed elsewhere. The latest values have been loaded; ${count > 0 ? 'review them and save again' : 'see what changed below'}.`
     : ask
@@ -438,6 +443,16 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
                 label={(k) => def.members.find((m) => m.name === k)!.label}
                 using={using}
                 pending={pending}
+                canKeep={(c) => !differs(def.members.find((m) => m.name === c.member)!, g)}
+                onKeep={(c) => {
+                  const k = String(c.member)
+                  setChanges((all) => all.map((x) => (x.member === c.member ? { member: x.member, text: x.text } : x)))
+                  setDraft((d) => Object.fromEntries(Object.entries(d).filter(([n]) => n !== k)))
+                  setLocal((l) => Object.fromEntries(Object.entries(l).filter(([n]) => n !== k)))
+                  setEdited((e) => (e.includes(k) ? e : [...e, k]))
+                  // The button goes away with the offer.
+                  focusMember(k)
+                }}
                 onChoose={(c, mine) => {
                   const k = String(c.member)
                   const v = c.mine!.value
@@ -823,7 +838,12 @@ function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupD
     },
   })
   const { fields, form } = splitErrors(mut.error, [m.name, def.prefix + m.name])
-  const message = isVersionConflict(mut.error) ? 'These settings were changed elsewhere. The latest values have been loaded; try again.' : form
+  const [openedOn] = useState(() => written(g, m))
+  const message = !isVersionConflict(mut.error)
+    ? form
+    : written(g, m) === openedOn
+      ? 'These settings were changed elsewhere. The latest values have been loaded; try again.'
+      : `Not saved: the ${lower(m.label)} was written again or cleared elsewhere. Saving now replaces that with what you typed.`
   const s = secretInfo(g, m)
   // What the sheet was opened for: a save makes the secret set before the sheet has closed.
   const [had] = useState(s.set)
