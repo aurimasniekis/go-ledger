@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectNoSideways, reflowSetUp, reflowThemes } from './reflow'
+import { expectNoSideways, reflowSetUp, reflowThemes, expectStackedButtonsEqual } from './reflow'
 
 // Sheets and dialogs at 320 and 390 CSS px with 200% text, both themes (WCAG 1.4.10), with the API stubbed in the browser
 // (ADR-0085). Each opened surface must sit inside the screen, every control inside it must lie inside its box, and the
@@ -224,6 +224,7 @@ for (const theme of reflowThemes) {
         await expect(page.getByRole('alertdialog')).toBeVisible()
         await expectNoSideways(page, 'the delete confirmation, ' + width + ' px')
         await expectDialogFits(page, 'the delete confirmation, ' + width + ' px')
+        if (width === 320) await expectStackedButtonsEqual(page, 'the delete confirmation, 320 px')
       })
     })
   }

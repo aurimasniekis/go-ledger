@@ -31,9 +31,17 @@ describe('takeOver', () => {
     expect(run({ fields: ['a', 'b', 'c'] }, { fields: ['b'] }).edits).toEqual({ fields: ['b', 'c'] })
   })
 
+  it('names what was added to and removed from a set, not both lists', () => {
+    expect(run({ fields: ['a'] }, {}).changes[0]!.text).toBe('b was removed.')
+    expect(run({ fields: ['b', 'c', 'd'] }, {}).changes[0]!.text).toBe('c, d were added. a was removed.')
+    expect(run({ fields: ['a'] }, { fields: ['a', 'b', 'c'] }).changes[0]!.text).toBe('b was removed. With your changes: a, c.')
+    // An empty set can mean the default: both values are said.
+    expect(run({ fields: [] }, {}).changes[0]!.text).toBe('Now none (was a, b).')
+  })
+
   it('does not merge to or from an empty set, which can mean the default', () => {
     // Each removed one of the two: together nothing would be left, and that would send the provider's default.
-    expect(run({ fields: ['a'] }, { fields: ['b'] })).toEqual({ edits: {}, changes: [{ member: 'fields', text: 'Now a (was a, b).', mine: { value: ['b'], text: 'b' } }] })
+    expect(run({ fields: ['a'] }, { fields: ['b'] })).toEqual({ edits: {}, changes: [{ member: 'fields', text: 'b was removed.', mine: { value: ['b'], text: 'b' } }] })
     expect(run({ fields: [] }, { fields: ['a', 'b', 'c'] }).edits).toEqual({})
   })
 

@@ -31,6 +31,17 @@ const spec = <S, D>(members: FormMembers<S, D>, k: keyof D) => members[k] as unk
 const same = (m: Any, a: unknown, b: unknown) => (m.same ? m.same(a, b) : typeof a === 'string' && typeof b === 'string' ? a.trim() === b.trim() : a === b)
 const words = (m: Any, v: unknown) => (m.show ? m.show(v) : typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v).trim() || 'empty')
 
+/** What became of a value. A set of names is said by what was added and removed, not as two lists to compare. */
+function said(m: Any, was: unknown, now: unknown) {
+  const [a, b] = [was, now] as string[][]
+  // An empty set can mean the default, which "removed" would not say.
+  if (m.set && a!.length > 0 && b!.length > 0) {
+    const part = (names: string[], verb: string) => (names.length > 0 ? [words(m, names) + (names.length > 1 ? ' were ' : ' was ') + verb + '.'] : [])
+    return [...part(b!.filter((x) => !a!.includes(x)), 'added'), ...part(a!.filter((x) => !b!.includes(x)), 'removed')].join(' ')
+  }
+  return 'Now ' + words(m, now) + ' (was ' + words(m, was) + ').'
+}
+
 /**
  * The person's edits on a newer object. A member they did not touch takes the server's value. One that only they changed
  * keeps their value. One that both changed takes the server's value, and theirs is kept beside it to choose; a set is
@@ -51,7 +62,7 @@ export function takeOver<S, D extends object>(was: D, now: D, edits: Partial<D>,
       if (edited) kept[k] = edits[k]
       continue
     }
-    const text = 'Now ' + words(m, now[k]) + ' (was ' + words(m, was[k]) + ').'
+    const text = said(m, was[k], now[k])
     if (!edited || locked(k) || same(m, edits[k], now[k])) {
       changes.push({ member: k, text })
       continue
