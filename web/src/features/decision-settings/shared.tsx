@@ -50,7 +50,7 @@ export function memberErrors(err: unknown, shown: readonly string[]): { fields: 
   if (!(err instanceof ApiError)) return { fields: {}, form: err instanceof Error ? err.message : 'Something went wrong.' }
   const known: Record<string, string> = {
     version_conflict: 'Not saved: this changed elsewhere. The latest values have been loaded; review them and save again.',
-    setting_pinned: 'Not saved: a member you changed is set by configuration and cannot be changed here. The latest values have been loaded.',
+    setting_pinned: 'Not saved: a member you changed is set by configuration and cannot be changed here.',
     root_token_required: 'Not saved: changing these settings with an API token needs the root token of the root account.',
     reauthentication_required: 'Not saved: this needs a recent sign-in and the check was not completed. Nothing was changed.',
     secret_unreadable: 'Not saved: a stored key does not open with the key-encryption key. Write the key again.',
