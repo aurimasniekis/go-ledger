@@ -269,7 +269,7 @@ export function PurposeControl({
                   key={p}
                   data-purpose={p}
                   className={cn(
-                    'flex min-h-13 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
+                    'flex min-h-13 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 @max-[16rem]:gap-1.5 @max-[16rem]:px-1.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
                     correction ? 'border-dashed border-manual bg-manual-bg' : selected ? 'border-primary bg-secondary/50' : 'border-transparent hover:bg-muted',
                     disabled && 'cursor-not-allowed',
                     busy && 'cursor-progress',
