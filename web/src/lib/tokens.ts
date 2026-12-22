@@ -16,6 +16,7 @@ export const TOKEN_GROUPS: { id: string; title: string; tokens: TokenInfo[] }[] 
       { name: 'muted', swatch: 'bg-muted', note: 'Subtle fills' },
       { name: 'foreground', swatch: 'bg-foreground', note: 'Body text' },
       { name: 'muted-foreground', swatch: 'bg-muted-foreground', note: 'Secondary text' },
+      { name: 'scrim', swatch: 'bg-scrim', note: 'Backdrop of dialogs and sheets, at 40 to 50 %' },
     ],
   },
   {

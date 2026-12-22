@@ -52,7 +52,7 @@ export function SheetContent({
   )
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-foreground/40" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-scrim/40" />
       <ReturningContent
         data-sheet
         focusInstead={focusInstead}

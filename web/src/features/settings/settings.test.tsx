@@ -820,6 +820,8 @@ describe('unsaved changes', () => {
     await user.click(crumb)
     const dlg = await screen.findByRole('alertdialog', { name: 'Leave without saving?' })
     expect(within(dlg).getByRole('button', { name: 'Stay' })).toHaveFocus()
+    expect(within(dlg).getByRole('button', { name: 'Stay' })).toHaveClass('bg-primary')
+    expect(within(dlg).getByRole('button', { name: 'Leave without saving' })).not.toHaveClass('bg-primary')
     await user.click(within(dlg).getByRole('button', { name: 'Stay' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(ttl).toHaveValue('48h')

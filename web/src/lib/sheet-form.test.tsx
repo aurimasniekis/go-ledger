@@ -38,9 +38,21 @@ describe('takeOver', () => {
     expect(run({ fields: ['a', 'b', 'c'] }, { fields: ['b'] }).edits).toEqual({ fields: ['b', 'c'] })
   })
 
+  it('names what was added to and removed from a set, not both lists', () => {
+    expect(run({ fields: ['a'] }, {}).changes[0]!.text).toBe('b was removed.')
+    expect(run({ fields: ['b', 'c', 'd'] }, {}).changes[0]!.text).toBe('c and d were added. a was removed.')
+    expect(run({ fields: ['a', 'b', 'c', 'd', 'e'] }, {}).changes[0]!.text).toBe('c, d and e were added.')
+    // A repeated name is named once; where only the repeating changed, both values are said.
+    expect(run({ fields: ['a', 'b', 'c', 'c'] }, {}).changes[0]!.text).toBe('c was added.')
+    expect(run({ fields: ['a', 'b', 'b'] }, {}).changes[0]!.text).toBe('Now a, b, b (was a, b).')
+    expect(run({ fields: ['a'] }, { fields: ['a', 'b', 'c'] }).changes[0]!.text).toBe('b was removed. With your changes: a, c.')
+    // An empty set can mean the default: both values are said.
+    expect(run({ fields: [] }, {}).changes[0]!.text).toBe('Now none (was a, b).')
+  })
+
   it('does not merge to or from an empty set, which can mean the default', () => {
     // Each removed one of the two: together nothing would be left, and that would send the provider's default.
-    expect(run({ fields: ['a'] }, { fields: ['b'] })).toEqual({ edits: {}, changes: [{ member: 'fields', text: 'Now a (was a, b).', mine: { value: ['b'], text: 'b' } }] })
+    expect(run({ fields: ['a'] }, { fields: ['b'] })).toEqual({ edits: {}, changes: [{ member: 'fields', text: 'b was removed.', mine: { value: ['b'], text: 'b' } }] })
     expect(run({ fields: [] }, { fields: ['a', 'b', 'c'] }).edits).toEqual({})
   })
 
@@ -62,7 +74,7 @@ describe('takeOver', () => {
     const again = (now: Partial<D>, edits: Partial<D> = {}, locked: (k: keyof D) => boolean = () => false) => takeOver(was, { ...was, ...now }, edits, members, locked, before)
 
     it('keeps their waiting value beside the form, whether the member changed again or not', () => {
-      expect(again({ fields: ['a'] }).changes).toEqual([before[0], { member: 'fields', text: 'Now a (was a, b).' }])
+      expect(again({ fields: ['a'] }).changes).toEqual([before[0], { member: 'fields', text: 'b was removed.' }])
       expect(again({ model: 'newer' }).changes).toEqual([{ member: 'model', text: 'Now newer (was theirs).', mine }])
     })
 
@@ -71,7 +83,7 @@ describe('takeOver', () => {
       const waiting = [{ member: 'fields' as const, text: 'Now a, b (was a).', mine: mineSet }]
       const next = takeOver(d(), d({ fields: ['a', 'b', 'e'] }), { fields: ['a', 'b', 'x'] }, members, () => false, waiting)
       expect(next.edits).toEqual({ fields: ['a', 'b', 'e', 'x'] })
-      expect(next.changes).toEqual([{ member: 'fields', text: 'Now a, b, e (was a, b). With your changes: a, b, e, x.', mine: mineSet }])
+      expect(next.changes).toEqual([{ member: 'fields', text: 'e was added. With your changes: a, b, e, x.', mine: mineSet }])
     })
 
     it('lets it go once the server has it, it is in the form, or something else was typed over it', () => {

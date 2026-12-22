@@ -31,6 +31,27 @@ const spec = <S, D>(members: FormMembers<S, D>, k: keyof D) => members[k] as unk
 const same = (m: Any, a: unknown, b: unknown) => (m.same ? m.same(a, b) : typeof a === 'string' && typeof b === 'string' ? a.trim() === b.trim() : a === b)
 const words = (m: Any, v: unknown) => (m.show ? m.show(v) : typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v).trim() || 'empty')
 
+const without = (names: string[], others: string[]) => [...new Set(names)].filter((x) => !others.includes(x))
+/** "A", "A and B", "A, B and C". */
+const all = (m: Any, names: string[]) =>
+  names
+    .map((n) => words(m, [n]))
+    .join(', ')
+    .replace(/, ([^,]*)$/, ' and $1')
+
+/** What became of a value. A set of names is said by what was added and removed, not as two lists to compare. */
+function said(m: Any, was: unknown, now: unknown) {
+  const [a, b] = [was, now] as string[][]
+  // An empty set can mean the default, which "removed" would not say.
+  if (m.set && a!.length > 0 && b!.length > 0) {
+    const part = (names: string[], verb: string) => (names.length > 0 ? [all(m, names) + (names.length > 1 ? ' were ' : ' was ') + verb + '.'] : [])
+    const parts = [...part(without(b!, a!), 'added'), ...part(without(a!, b!), 'removed')]
+    // Nothing to name when only how often a name is listed changed: then both values are said.
+    if (parts.length > 0) return parts.join(' ')
+  }
+  return 'Now ' + words(m, now) + ' (was ' + words(m, was) + ').'
+}
+
 /**
  * The person's edits on a newer object. A member they did not touch takes the server's value. One that only they changed
  * keeps their value. One that both changed takes the server's value, and theirs is kept beside it to choose; a set is
@@ -62,7 +83,7 @@ export function takeOver<S, D extends object>(
     const old = before.find((c) => c.member === k)
     const waiting = old?.mine && !same(m, k in edits ? edits[k] : was[k], old.mine.value) ? old.mine : undefined
     const moved = !same(m, was[k], now[k])
-    const text = 'Now ' + words(m, now[k]) + ' (was ' + words(m, was[k]) + ').'
+    const text = said(m, was[k], now[k])
     if (locked(k)) {
       const lost = edited ? { value: edits[k], text: words(m, edits[k]) } : waiting
       const gone = lost && !same(m, lost.value, now[k]) ? 'You had: ' + lost.text + '. It can no longer be changed here, so that is not saved.' : ''
