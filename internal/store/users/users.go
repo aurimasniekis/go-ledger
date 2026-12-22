@@ -166,6 +166,23 @@ func (s *Store) Security(ctx context.Context, ids []string) (map[string]users.Se
 	return out, nil
 }
 
+// PasswordChangedAt reads the one member of [Store.Security] that GET /me
+// shows, without the rest of it.
+func (s *Store) PasswordChangedAt(ctx context.Context, id string) (*time.Time, error) {
+	var changed sql.NullString
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, "SELECT changed_at FROM user_passwords WHERE user_id = ?", id).Scan(&changed)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return nullTime(changed)
+}
+
 func nullTime(v sql.NullString) (*time.Time, error) {
 	if !v.Valid {
 		return nil, nil

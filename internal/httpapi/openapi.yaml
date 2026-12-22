@@ -78,10 +78,6 @@ info:
       with a token, creating or promoting an administrator, re-enabling a
       disabled administrator and setting any password need the root token of
       the root account; other tokens get 403 `root_token_required`.
-    - **Roles that write.** Operations marked
-      `x-ledger-writing-roles-only: true` (ending all your other sessions)
-      refuse a role without any write grant, the read-only role, with 403
-      `forbidden`, before anything is changed or audited.
     - **API tokens** (ADR-0029). Send `Authorization: Bearer ldgr_…`
       (`ldgr_` and 43 base62 characters). A request with an Authorization
       header is judged by it alone: a wrong, expired or revoked token is 401
@@ -1036,17 +1032,17 @@ paths:
     post:
       operationId: endMyOtherSessions
       x-ledger-access: session
-      x-ledger-writing-roles-only: true
       security:
         - sessionCookie: []
       summary: End all your other sessions
       description: |
         Ends every session of the signed-in user except the current one;
         each ended session's next request is 401. Other users' sessions are
-        never touched. Answers how many sessions it ended (0 when there were
-        none). Audited as one auth.other_sessions_ended entry on the user
-        with sessions_ended, also when it is 0. The read-only role is
-        refused with 403 (x-ledger-writing-roles-only).
+        never touched. Every signed-in role may do this, read-only included.
+        Answers how many sessions it ended, not counting sessions that had
+        already expired (0 when there were none). Audited as one
+        auth.other_sessions_ended entry on the user with sessions_ended, also
+        when it is 0.
       tags: [auth]
       responses:
         "200":
@@ -11166,7 +11162,7 @@ components:
         sessions_ended:
           type: integer
           minimum: 0
-          description: How many sessions were ended.
+          description: How many sessions were ended, not counting sessions that had already expired.
     PasswordSet:
       type: object
       required: [sessions_ended]

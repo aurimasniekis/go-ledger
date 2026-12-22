@@ -83,12 +83,12 @@ func registerAuthz(s *Server, st users.Store, zone calendar.ZoneFunc, currency f
 		}
 		out.Username = u.Username
 		out.DisplayName = u.DisplayName
-		sec, err := st.Security(r.Context(), []string{u.ID})
+		changed, err := st.PasswordChangedAt(r.Context(), u.ID)
 		if err != nil {
 			WriteError(w, r, Internal(err))
 			return
 		}
-		out.PasswordChangedAt = utcPtr(sec[u.ID].PasswordChangedAt)
+		out.PasswordChangedAt = utcPtr(changed)
 		// The zone pinned for this request (pinZone) is the effective one.
 		z := zone.In(r.Context())
 		if z.IsZero() {

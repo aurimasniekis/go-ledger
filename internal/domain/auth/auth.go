@@ -205,9 +205,10 @@ type Store interface {
 	// user has no such session.
 	DeleteSession(ctx context.Context, userID, id string, events ...audit.Event) error
 	// DeleteOtherSessions deletes every session of userID except keep, then
-	// writes events(ended) in the same transaction, and returns how many
-	// sessions it deleted. Other users' sessions are never touched.
-	DeleteOtherSessions(ctx context.Context, userID, keep string, events func(ended int) []audit.Event) (int, error)
+	// writes events(ended) in the same transaction. ended, which it also
+	// returns, counts the deleted sessions for which live is true. Other
+	// users' sessions are never touched.
+	DeleteOtherSessions(ctx context.Context, userID, keep string, live func(Session) bool, events func(ended int) []audit.Event) (int, error)
 	// DeleteExpired deletes sessions past their absolute expiry (at or before
 	// now) or idle since idleBefore.
 	DeleteExpired(ctx context.Context, now, idleBefore time.Time) (int, error)
@@ -804,6 +805,11 @@ func (s *Service) SetPassword(ctx context.Context, actor authz.Principal, system
 	})
 }
 
+// live reports whether x has passed neither timeout in force at now.
+func live(x Session, c *Config, now time.Time) bool {
+	return now.Before(x.expiresUnder(c.AbsoluteTimeout)) && now.Sub(x.LastSeenAt) < c.IdleTimeout
+}
+
 // Sessions lists the active sessions of a user, newest first. Sessions past
 // a timeout but not yet deleted are left out.
 func (s *Service) Sessions(ctx context.Context, userID string) ([]Session, error) {
@@ -816,7 +822,7 @@ func (s *Service) Sessions(ctx context.Context, userID string) ([]Session, error
 	out := all[:0]
 	for _, x := range all {
 		x.ExpiresAt = x.expiresUnder(c.AbsoluteTimeout)
-		if now.Before(x.ExpiresAt) && now.Sub(x.LastSeenAt) < c.IdleTimeout {
+		if live(x, c, now) {
 			out = append(out, x)
 		}
 	}
@@ -837,7 +843,9 @@ func (s *Service) EndSession(ctx context.Context, p authz.Principal, id string) 
 }
 
 // EndOtherSessions ends every session of p's user except the one p is
-// signed in with, and returns how many it ended. It is audited as one
+// signed in with, and returns how many it ended. Sessions past a timeout but
+// not yet deleted are deleted too, but not counted: they had already ended and
+// [Service.Sessions] does not list them. It is audited as one
 // auth.other_sessions_ended entry on the user with the count, even when the
 // count is zero. Each ended session fails on its next request. p must be a
 // signed-in session: without a current session there is nothing to keep.
@@ -846,7 +854,8 @@ func (s *Service) EndOtherSessions(ctx context.Context, p authz.Principal) (int,
 		return 0, errors.New("auth: ending other sessions needs a signed-in session")
 	}
 	now := s.now().UTC()
-	return s.store.DeleteOtherSessions(ctx, p.UserID, p.SessionID, func(ended int) []audit.Event {
+	c := s.conf()
+	return s.store.DeleteOtherSessions(ctx, p.UserID, p.SessionID, func(x Session) bool { return live(x, c, now) }, func(ended int) []audit.Event {
 		return []audit.Event{{Action: audit.OtherSessionsEnded, Actor: audit.ActorOf(p), TargetType: "user", TargetID: p.UserID, At: now,
 			Details: map[string]string{"sessions_ended": strconv.Itoa(ended)}}}
 	})

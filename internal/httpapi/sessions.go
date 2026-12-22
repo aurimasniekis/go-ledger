@@ -460,8 +460,9 @@ func registerSessions(s *Server, svc *auth.Service) {
 
 	// Ending every other session is the user's own protective step (task
 	// B-S10): the current session stays, the others fail on their next
-	// request, and the count comes back. The read-only role is refused.
-	s.HandleAPI("POST "+SessionsPath+"/end-others", SessionOnly().ForWritingRoles(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// request, and the count comes back. Every signed-in role may do it,
+	// read-only included (decision C-S10-SESS-1).
+	s.HandleAPI("POST "+SessionsPath+"/end-others", SessionOnly(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n, err := svc.EndOtherSessions(r.Context(), principal(r))
 		if err != nil {
 			WriteError(w, r, err)

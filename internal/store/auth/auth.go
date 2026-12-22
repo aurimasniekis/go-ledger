@@ -257,19 +257,32 @@ func (s *Store) DeleteSession(ctx context.Context, userID, id string, events ...
 }
 
 // DeleteOtherSessions deletes every session of the user except keep and
-// writes events(ended) in the same transaction.
-func (s *Store) DeleteOtherSessions(ctx context.Context, userID, keep string, events func(ended int) []audit.Event) (int, error) {
+// writes events(ended) in the same transaction; ended counts the deleted
+// sessions that were live.
+func (s *Store) DeleteOtherSessions(ctx context.Context, userID, keep string, live func(auth.Session) bool, events func(ended int) []audit.Event) (int, error) {
 	var ended int
 	err := s.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND id <> ?", userID, keep)
+		ended = 0
+		rows, err := tx.QueryContext(ctx, "SELECT "+sessionColumns+" FROM sessions WHERE user_id = ? AND id <> ?", userID, keep)
 		if err != nil {
 			return err
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			x, err := scanSession(rows)
+			if err != nil {
+				return err
+			}
+			if live(x) {
+				ended++
+			}
+		}
+		if err := rows.Err(); err != nil {
 			return err
 		}
-		ended = int(n)
+		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND id <> ?", userID, keep); err != nil {
+			return err
+		}
 		if events == nil {
 			return nil
 		}

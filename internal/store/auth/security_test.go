@@ -33,7 +33,8 @@ func TestDeleteOtherSessions(t *testing.T) {
 		return []audit.Event{{Action: audit.OtherSessionsEnded, Actor: audit.Actor{Kind: audit.ActorUser, UserID: alice}, TargetType: "user", TargetID: alice, At: t0,
 			Details: map[string]string{"sessions_ended": "x"}}}
 	}
-	n, err := s.DeleteOtherSessions(ctx, alice, "01JD3Y4C8V9M2Q7W5R6T0XZBA2", events)
+	every := func(auth.Session) bool { return true }
+	n, err := s.DeleteOtherSessions(ctx, alice, "01JD3Y4C8V9M2Q7W5R6T0XZBA2", every, events)
 	if err != nil || n != 2 {
 		t.Fatalf("ended %d, %v; want 2", n, err)
 	}
@@ -44,7 +45,7 @@ func TestDeleteOtherSessions(t *testing.T) {
 	if b, err := s.ListSessions(ctx, bob); err != nil || len(b) != 1 {
 		t.Fatalf("bob's sessions were touched: %+v %v", b, err)
 	}
-	if n, err := s.DeleteOtherSessions(ctx, alice, "01JD3Y4C8V9M2Q7W5R6T0XZBA2", events); err != nil || n != 0 {
+	if n, err := s.DeleteOtherSessions(ctx, alice, "01JD3Y4C8V9M2Q7W5R6T0XZBA2", every, events); err != nil || n != 0 {
 		t.Fatalf("second call ended %d, %v", n, err)
 	}
 	if len(counts) != 2 || counts[0] != 2 || counts[1] != 0 {
@@ -54,12 +55,25 @@ func TestDeleteOtherSessions(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Fatalf("audit %+v %v", got, err)
 	}
+	// A session that is not live is deleted but not counted.
+	for i, id := range []string{"01JD3Y4C8V9M2Q7W5R6T0XZBA5", "01JD3Y4C8V9M2Q7W5R6T0XZBA6"} {
+		if err := s.CreateSession(ctx, session(id, alice, hexOf(byte('6'+i)), t0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oneLive := func(x auth.Session) bool { return x.ID == "01JD3Y4C8V9M2Q7W5R6T0XZBA5" }
+	if n, err := s.DeleteOtherSessions(ctx, alice, "01JD3Y4C8V9M2Q7W5R6T0XZBA2", oneLive, events); err != nil || n != 1 {
+		t.Fatalf("ended %d, %v; want 1 live of 2", n, err)
+	}
+	if left, _ := s.ListSessions(ctx, alice); len(left) != 1 || counts[len(counts)-1] != 1 {
+		t.Errorf("%d sessions left and events saw %v, want 1 left and a last count of 1", len(left), counts)
+	}
 	// A failing audit write rolls the deletion back.
 	if err := s.CreateSession(ctx, session("01JD3Y4C8V9M2Q7W5R6T0XZBA4", alice, hexOf('5'), t0)); err != nil {
 		t.Fatal(err)
 	}
 	bad := func(int) []audit.Event { return []audit.Event{{Action: "no.such_action", Actor: audit.System, At: t0}} }
-	if _, err := s.DeleteOtherSessions(ctx, alice, "01JD3Y4C8V9M2Q7W5R6T0XZBA2", bad); err == nil {
+	if _, err := s.DeleteOtherSessions(ctx, alice, "01JD3Y4C8V9M2Q7W5R6T0XZBA2", every, bad); err == nil {
 		t.Fatal("an unknown audit action was accepted")
 	}
 	if left, _ := s.ListSessions(ctx, alice); len(left) != 2 {
@@ -115,7 +129,7 @@ func TestUserSecurityFromRecordedData(t *testing.T) {
 	signIn(true, t0.Add(3*time.Hour), "01JD3Y4C8V9M2Q7W5R6T0XZBA2", '2')
 	signIn(false, t0.Add(4*time.Hour), "", 0)
 	// Ending the sessions does not erase the last sign-in.
-	if _, err := s.DeleteOtherSessions(ctx, alice, "", nil); err != nil {
+	if _, err := s.DeleteOtherSessions(ctx, alice, "", func(auth.Session) bool { return true }, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Two-factor: bob only started an enrolment; alice confirmed one.

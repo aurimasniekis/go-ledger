@@ -9,13 +9,15 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	"github.com/aurimasniekis/go-ledger/internal/domain/auth"
+	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
+	"github.com/aurimasniekis/go-ledger/internal/domain/tokens"
 	"github.com/aurimasniekis/go-ledger/internal/store"
 )
 
 // TestEndOtherSessions: POST /auth/sessions/end-others ends every session of
 // the caller but the current one, never another user's, answers the count
-// and is audited once per call; the read-only role is refused before
-// anything changes or is audited.
+// and is audited once per call.
 func TestEndOtherSessions(t *testing.T) {
 	e := newSignInEnv(t, nil)
 	a1, _ := e.signIn("alice")
@@ -25,14 +27,7 @@ func TestEndOtherSessions(t *testing.T) {
 	b2, _ := e.signIn("bob")
 	const path = "/api/v1/auth/sessions/end-others"
 
-	// The read-only role is refused, and nothing is ended or audited.
-	if w := e.req("POST", path, "", b1, nil); w.Code != 403 || !strings.Contains(w.Body.String(), "read-only") {
-		t.Fatalf("read-only: %d %s", w.Code, w.Body.String())
-	}
-	if w := e.req("GET", "/api/v1/me", "", b2, nil); w.Code != 200 {
-		t.Fatalf("bob's other session after the refusal: %d", w.Code)
-	}
-	// Without the CSRF token the request is refused too.
+	// Without the CSRF token the request is refused.
 	if w := e.req("POST", path, "", &browser{cookie: a1.cookie}, nil); w.Code != 403 {
 		t.Fatalf("no CSRF token: %d", w.Code)
 	}
@@ -90,6 +85,70 @@ func TestEndOtherSessions(t *testing.T) {
 	}
 	if strings.Contains(e.log.String(), a1.cookie) || strings.Contains(e.log.String(), a2.cookie) {
 		t.Error("a session token reached the log")
+	}
+}
+
+// TestEndOtherSessionsReadOnly: the read-only role may end its own other
+// sessions (decision C-S10-SESS-1) and no one else's; its API token may not.
+func TestEndOtherSessionsReadOnly(t *testing.T) {
+	e := newSignInEnv(t, nil)
+	b1, _ := e.signIn("bob")
+	b2, _ := e.signIn("bob")
+	a1, _ := e.signIn("alice")
+	const path = "/api/v1/auth/sessions/end-others"
+
+	issued, err := e.parts.tokens.Create(context.Background(), audit.System, authz.UserPrincipal(e.ids["bob"], authz.RoleReadOnly),
+		tokens.New{Name: "t", Grants: authz.Grants{authz.G(authz.ResourceCommitments, authz.ActionRead)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := e.req("POST", path, "", nil, map[string]string{"Authorization": "Bearer " + issued.Secret}); w.Code != 403 {
+		t.Fatalf("API token: %d %s", w.Code, w.Body.String())
+	}
+	if w := e.req("GET", "/api/v1/me", "", b2, nil); w.Code != 200 {
+		t.Fatalf("bob's other session after the refused token: %d", w.Code)
+	}
+	if got := e.auditActions(audit.OtherSessionsEnded); len(got) != 0 {
+		t.Fatalf("a refused request was audited: %+v", got)
+	}
+
+	if w := e.req("POST", path, "", b1, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"sessions_ended":1`) {
+		t.Fatalf("read-only: %d %s", w.Code, w.Body.String())
+	}
+	if w := e.req("GET", "/api/v1/me", "", b2, nil); w.Code != 401 {
+		t.Errorf("bob's other session survived: %d", w.Code)
+	}
+	for name, b := range map[string]*browser{"current": b1, "another user's": a1} {
+		if w := e.req("GET", "/api/v1/me", "", b, nil); w.Code != 200 {
+			t.Errorf("the %s session ended: %d", name, w.Code)
+		}
+	}
+	got := e.auditActions(audit.OtherSessionsEnded)
+	if len(got) != 1 || got[0].Actor.UserID != e.ids["bob"] || got[0].TargetID != e.ids["bob"] || got[0].Details["sessions_ended"] != "1" {
+		t.Errorf("audit entries %+v", got)
+	}
+}
+
+// TestEndOtherSessionsCountsLiveOnly: a session past a timeout that no sweep
+// has deleted yet is neither listed nor counted as ended.
+func TestEndOtherSessionsCountsLiveOnly(t *testing.T) {
+	e := newSignInEnv(t, nil) // idle 30m
+	a1, _ := e.signIn("alice")
+	e.signIn("alice") // left idle
+	e.clock.advance(20 * time.Minute)
+	if w := e.req("GET", "/api/v1/me", "", a1, nil); w.Code != 200 {
+		t.Fatalf("keep alive: %d", w.Code)
+	}
+	e.clock.advance(20 * time.Minute)
+	if w := e.req("GET", "/api/v1/auth/sessions", "", a1, nil); strings.Count(w.Body.String(), `"id":`) != 1 {
+		t.Fatalf("listed sessions: %s", w.Body.String())
+	}
+	w := e.req("POST", "/api/v1/auth/sessions/end-others", "", a1, nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"sessions_ended":0`) {
+		t.Fatalf("end others: %d %s, want sessions_ended 0", w.Code, w.Body.String())
+	}
+	if got := e.auditActions(audit.OtherSessionsEnded); len(got) != 1 || got[0].Details["sessions_ended"] != "0" {
+		t.Errorf("audit entries %+v", got)
 	}
 }
 
@@ -209,5 +268,78 @@ func TestUserSecurityFields(t *testing.T) {
 	w = e.req("PATCH", "/api/v1/users/"+e.ids["nopass"], `{"display_name":"No Pass"}`, a, map[string]string{"If-Match": `"1"`})
 	if w.Code != 200 || strings.Contains(w.Body.String(), "two_factor_enabled") {
 		t.Errorf("PATCH: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// TestCLIUserSecurity: users list, users get and me print each sign-in
+// security field under its own name. Every value differs from its neighbours,
+// so a dropped or swapped one fails.
+func TestCLIUserSecurity(t *testing.T) {
+	c := newCLIFixture(t)
+	ctx := context.Background()
+	alice, bob := c.api.ids["alice"], c.api.ids["bob"]
+	if _, err := c.api.auth.SetPassword(ctx, authz.Principal{}, true, alice, testPassword, auth.ByHost); err != nil {
+		t.Fatal(err)
+	}
+	// alice has two-factor and no single sign-on, bob the reverse.
+	const signedIn, changed = "2026-11-03T08:00:00Z", "2026-10-02T07:00:00Z"
+	at := func(s string) store.Timestamp {
+		v, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store.Timestamp{Time: v}
+	}
+	if err := c.api.db.WriteTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE user_passwords SET changed_at = ? WHERE user_id = ?", at(changed), alice); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO user_totp (user_id, secret, enabled_at, last_step) VALUES (?, ?, ?, 1)", alice, "v1."+strings.Repeat("A", 48), at(changed)); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "INSERT INTO oidc_links (id, user_id, issuer, subject, created_at) VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZBC1', ?, 'https://idp.example.com', 'bob', ?)", bob, at(changed))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ev := audit.SignIn(audit.Actor{Kind: audit.ActorUser, UserID: alice}, true, "password", "", at(signedIn).Time)
+	if err := store.NewAuditLog(c.api.db).Record(ctx, ev); err != nil {
+		t.Fatal(err)
+	}
+
+	// Each want is a whole output line with its spacing collapsed.
+	cases := []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"users", "list", "--username-prefix", "alice"}, []string{
+			"ID USERNAME ROLE DISABLED TWO-FACTOR SSO LAST SIGN-IN VERSION",
+			alice + " alice administrator false true false " + signedIn + " 1",
+		}},
+		{[]string{"users", "list", "--username-prefix", "bob"}, []string{
+			bob + " bob read-only false false true - 1",
+		}},
+		{[]string{"users", "get", alice}, []string{
+			"two-factor: true", "sso linked: false", "last sign-in: " + signedIn, "password changed: " + changed,
+		}},
+		{[]string{"users", "get", bob}, []string{
+			"two-factor: false", "sso linked: true", "last sign-in: -",
+		}},
+		{[]string{"me"}, []string{"password changed: " + changed}},
+	}
+	for _, tc := range cases {
+		rc, out, errb := c.run(adminToken, tc.args...)
+		if rc != 0 {
+			t.Fatalf("%v: exit %d: %s", tc.args, rc, errb)
+		}
+		lines := map[string]bool{}
+		for _, l := range strings.Split(out, "\n") {
+			lines[strings.Join(strings.Fields(l), " ")] = true
+		}
+		for _, w := range tc.want {
+			if !lines[w] {
+				t.Errorf("%v: no line %q in:\n%s", tc.args, w, out)
+			}
+		}
 	}
 }

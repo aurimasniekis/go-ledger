@@ -63,7 +63,7 @@ var permissionMatrix = map[string]string{
 	"GET /api/v1/auth/session":              "session+enroll",
 	"GET /api/v1/auth/sessions":             "session",
 	"DELETE /api/v1/auth/sessions/{id}":     "session",
-	"POST /api/v1/auth/sessions/end-others": "session+writer",
+	"POST /api/v1/auth/sessions/end-others": "session",
 	"POST /api/v1/auth/reauthenticate":      "session+enroll",
 	"PUT /api/v1/auth/password":             "session+recent",
 	"GET /api/v1/auth/tokens":               "session",
@@ -262,9 +262,6 @@ func matrixAccess(a httpapi.Access) string {
 	}
 	if a.AllowedDuringEnrollment() {
 		s += "+enroll"
-	}
-	if a.WritingRolesOnly() {
-		s += "+writer"
 	}
 	return s
 }
@@ -597,8 +594,7 @@ func TestPermissionMatrix(t *testing.T) {
 			case "authenticated":
 				allowed = s.valid
 			case "session":
-				// A writing-roles-only route refuses the read-only role.
-				allowed = s.valid && s.session && (!a.WritingRolesOnly() || !s.readOnly)
+				allowed = s.valid && s.session
 			case "token":
 				// The MCP endpoint takes any valid API token and checks grants
 				// per tool (TestMCPHTTPGrantParity); sessions are refused.

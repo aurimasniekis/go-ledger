@@ -266,4 +266,7 @@ type Store interface {
 	// Security returns the sign-in security of each of the users ids, keyed by
 	// ID, in one read. An unknown ID has no entry.
 	Security(ctx context.Context, ids []string) (map[string]Security, error)
+	// PasswordChangedAt returns when the user's current password was set, in
+	// UTC, and nil for a user without one (or an unknown ID).
+	PasswordChangedAt(ctx context.Context, id string) (*time.Time, error)
 }
