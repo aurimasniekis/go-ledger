@@ -3,7 +3,7 @@ import { Link, useRouterState } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { ApiError, apiFetch } from '@/lib/api'
 import { api } from '@/lib/auth'
-import { navigation } from '@/lib/oidc'
+import { goToAsTold, navigation } from '@/lib/oidc'
 import { Button } from '@/components/ui/button'
 import { Mono } from '@/components/mono'
 import { Notice } from '@/components/notice'
@@ -25,19 +25,22 @@ export const isCredentialRefusal = (e: unknown): e is ApiError => e instanceof A
 /** The guard asks for a single-sign-on authentication ("a single sign-on", "single sign-on after the credential change"). */
 const wantsSso = (e: ApiError) => e.errors.some((x) => x.field === PASSWORD_KEY && /single sign-on/.test(x.message) && /(sign in|sign-on:|re-authenticate)/.test(x.message))
 
-/** Starts a re-authentication at the identity provider and leaves for it: the person comes back to this page. */
-export function SsoReauthButton({ label = 'Re-authenticate with single sign-on', onLeave }: { label?: string; /** Runs just before the browser leaves for the provider. */ onLeave?: () => void }) {
+/**
+ * Starts a re-authentication at the identity provider and leaves for it: the person comes back to this page. In a narrow
+ * container (320 px with 200 % text) it takes the whole width, so its longest word stays inside it.
+ */
+export function SsoReauthButton({ label = 'Re-authenticate with single sign-on', told = false }: { label?: string; /** The text beside it says that the form will be empty afterwards, so leaving asks nothing more. */ told?: boolean }) {
   const here = useRouterState({ select: (s) => s.location.href })
   const m = useMutation({
     mutationFn: async () => {
       const r = await apiFetch<{ authorization_url: string }>(api('/auth/oidc/reauthenticate'), { method: 'POST', json: { return_to: here }, noReauth: true })
-      onLeave?.()
-      navigation.goTo(r.authorization_url)
+      if (told) goToAsTold(r.authorization_url)
+      else navigation.goTo(r.authorization_url)
     },
   })
   return (
-    <span className="inline-flex max-w-full flex-col gap-1">
-      <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-center" disabled={m.isPending} onClick={() => m.mutate()}>
+    <span className="inline-flex max-w-full flex-col gap-1 @max-[14rem]:w-full">
+      <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-center @max-[14rem]:px-1" disabled={m.isPending} onClick={() => m.mutate()}>
         {m.isPending ? 'Starting…' : label}
       </Button>
       {m.isError && (
@@ -49,13 +52,10 @@ export function SsoReauthButton({ label = 'Re-authenticate with single sign-on',
   )
 }
 
-const HELP = 'space-y-2 rounded-xl border border-border bg-surface px-4 py-3 text-sm [overflow-wrap:anywhere]'
+const HELP = '@container space-y-2 rounded-xl border border-border bg-surface px-4 py-3 text-sm [overflow-wrap:anywhere]'
 
-/**
- * What to do after a refused write, shown next to the server's own message. `onLeave` runs when the person follows it to
- * the identity provider: the text says the form will be empty, so leaving asks nothing more.
- */
-export function GuardHelp({ error, onLeave }: { error: unknown; onLeave?: () => void }) {
+/** What to do after a refused write, shown next to the server's own message. */
+export function GuardHelp({ error }: { error: unknown }) {
   if (isCredentialRefusal(error)) {
     return (
       <div role="note" className={HELP} data-guard-help="credentials">
@@ -80,7 +80,7 @@ export function GuardHelp({ error, onLeave }: { error: unknown; onLeave?: () => 
         </p>
         {wantsSso(error) && (
           <p>
-            <SsoReauthButton onLeave={onLeave} />
+            <SsoReauthButton told />
             <span className="ml-2 text-xs text-muted-foreground">You return to this page afterwards; the form is empty, so enter the change again.</span>
           </p>
         )}
@@ -101,7 +101,8 @@ export function RotationSteps({ passwordOn, ssoOn }: { passwordOn: boolean | und
         <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
         <span className="min-w-0 [overflow-wrap:anywhere]">Changing the client credentials, in four steps</span>
       </summary>
-      <ol className="list-decimal space-y-1.5 py-2 pl-10" aria-label="Changing the client credentials, in four steps">
+      <div className="@container">
+      <ol className="list-decimal space-y-1.5 py-2 pl-10 @max-[14rem]:pl-[36px]" aria-label="Changing the client credentials, in four steps">
         <li>
           Turn password sign-in on in <Link to="/admin/settings/$group" params={{ group: 'auth' }} className="text-link underline">Sign-in and sessions</Link>
           {passwordOn === true ? '. It is on now.' : passwordOn === false ? '. It is off now: do this first.' : '.'} While it is off, the credentials cannot be changed.
@@ -110,13 +111,14 @@ export function RotationSteps({ passwordOn, ssoOn }: { passwordOn: boolean | und
         <li>
           Sign in again with single sign-on, or re-authenticate with it, to show the new credentials work.
           {ssoOn ? (
-            <span className="mt-1.5 block">
+            <span className="mt-1.5 block @max-[14rem]:-ml-[36px]">
               <SsoReauthButton />
             </span>
           ) : null}
         </li>
         <li>Turn password sign-in off again. Ledger checks that single sign-on works for you, and that you signed in with it after the change.</li>
       </ol>
+      </div>
       <p className="pb-2 pl-6 text-xs text-muted-foreground [overflow-wrap:anywhere]">
         Locked out? Set <Mono>LEDGER_AUTH_PASSWORD_ENABLED=true</Mono> in the environment and restart, or run <Mono>ledger auth recovery-sign-in</Mono> on the host.
       </p>

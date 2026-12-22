@@ -440,9 +440,11 @@ an exception: some values pinned, not applied, restart needed, the last rate ref
   Without the write grant every value is text and the page says which grant is missing.
 - A changed value is marked "Unsaved · was … · Undo", and a bar counts the unsaved changes with **Discard** and **Save changes**. A save
   sends only the changed members as a merge patch with the version it read. While it is sent the bar says **Not saved yet**; a refusal or lost
-  connection says **Not saved**, keeps the edit and shows the server's field errors; a version conflict loads the latest values, keeps the edit
+  connection says **Not saved**, keeps the edit, shows the server's field errors and moves focus to the first of them; Undo, Discard and Reset
+  wait until a running save has been answered; a version conflict loads the latest values, keeps the edit
   and asks for a new save.
 - Leaving a group page with unsaved changes asks "Leave without saving?"; reloading or closing the tab uses the browser's own prompt.
+  Going to the identity provider from a text that has just said so does not ask again.
 - The group's **apply state** is always visible under Status: in force, **Not applied** (with the stable error code in a band above: the value is
   stored but the component could not use it) or restart needed.
 - **Secrets** are write-only: the screen shows set or not set, the source, when it was written and an **Unreadable** state with the way
@@ -451,7 +453,8 @@ an exception: some values pinned, not applied, restart needed, the last rate ref
 - Sensitive writes ask for a password again through the usual re-authentication prompt.
 - Clearing a text field removes the value stored here, and the confirmation says which source it now comes from. Clearing a value that is not
   stored here is refused on the screen, naming its source. A **boolean** stored through the API has no cleared state (a switch is only on or
-  off): it is un-stored only by a **group reset**, which also removes the other stored values and secrets of the group.
+  off): it is un-stored only by a **group reset**, which also removes the other stored values and secrets of the group. A reset keeps what
+  was typed and not saved, and its question says so.
 - Clear secret and reset, like any save, send the version the screen read. On a version conflict the latest values are loaded, the dialog
   stays open saying so, and the retry sends the current version. When a dialog closes, focus moves to the secret's Add button, the page heading
   or the first saved value, never to the page body.

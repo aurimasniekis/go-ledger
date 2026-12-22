@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, ok, renderApp, signedIn } from '@/test/fake-api'
 import { setCsrfToken } from '@/lib/api'
-import { navigation } from '@/lib/oidc'
+import { leavingAsTold, navigation } from '@/lib/oidc'
 import type { SettingsGroup } from './types'
 
 afterEach(() => {
@@ -117,7 +117,8 @@ describe('sign-in settings', () => {
 
   it('explains a lock-out refusal and offers the single-sign-on re-authentication that the guard asks for', async () => {
     const user = userEvent.setup()
-    const goTo = vi.spyOn(navigation, 'goTo').mockImplementation(() => {})
+    const told: boolean[] = []
+    const goTo = vi.spyOn(navigation, 'goTo').mockImplementation(() => void told.push(leavingAsTold()))
     const calls = installApi({
       ...signedIn(),
       'GET /api/v1/settings/auth': ok(auth()),
@@ -142,6 +143,7 @@ describe('sign-in settings', () => {
     expect(screen.getAllByText(/must be a single sign-on/).length).toBeGreaterThan(0) // the server's own text stays visible
     await user.click(screen.getByRole('button', { name: 'Re-authenticate with single sign-on' }))
     await waitFor(() => expect(goTo).toHaveBeenCalledWith('https://id.example/authorize?x=1'))
+    expect(told).toEqual([true]) // the text beside it says the form will be empty: the browser does not ask again
     const post = calls.find((c) => c.path === '/api/v1/auth/oidc/reauthenticate')!
     expect(post.body).toEqual({ return_to: '/admin/settings/auth' })
     expect(screen.getByRole('switch', { name: 'Password sign-in' })).not.toBeChecked() // the edit stays for another try
@@ -170,6 +172,18 @@ describe('sign-in settings', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(patches(calls)).toHaveLength(1))
     expect(patches(calls)[0]!.body).toEqual({ scopes: ['openid', 'email', 'profile'] })
+  })
+
+  it('opens the other sign-in page without the edits made on this one, though both have a setting of the same name', async () => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), 'GET /api/v1/settings/oidc': ok(oidc()), 'GET /api/v1/settings/auth': ok(auth()) })
+    renderApp('/admin/settings/oidc')
+    await user.click(await screen.findByRole('switch', { name: 'Require two-factor authentication after single sign-on' }))
+    const steps = screen.getByRole('list', { name: 'Changing the client credentials, in four steps' })
+    await user.click(within(steps).getByRole('link', { name: 'Sign-in and sessions' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Leave without saving' }))
+    expect(await screen.findByRole('switch', { name: 'Require two-factor authentication' })).not.toBeChecked()
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
   })
 
   it('locks the client credentials while password sign-in is off, but not the other single sign-on settings', async () => {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, setReauthHandler, splitErrors } from '@/lib/api'
 import { api } from '@/lib/auth'
-import { methodsQuery, navigation } from '@/lib/oidc'
+import { goToAsTold, methodsQuery } from '@/lib/oidc'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -72,7 +72,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
         json: { return_to: here.startsWith('/sign-in') ? '/' : here },
         noReauth: true,
       })
-      navigation.goTo(r.authorization_url)
+      goToAsTold(r.authorization_url) // this dialog has just said so
     },
   })
   const { fields, form } = splitErrors(check.error, ['password'])

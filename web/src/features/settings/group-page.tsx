@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, Clock } from 'lucide-react'
@@ -27,7 +27,7 @@ import { groupKey, patchGroup, resetGroup, settingsKey, useSettingsGroup, type P
 import { useLeaveGuard } from './leave-guard'
 import { GuardHelp, PasswordGuardNote, RotationSteps } from './signin-guide'
 import { groupDef, type GroupDef, type MemberDef } from './registry'
-import { Band, Facts, Flag, isLayer, ReadOnlyBand, SettingRow, SOURCE_LABEL, SourceChip, UnsavedBar, ValueWell, type RowIds } from './shared'
+import { Band, Facts, Flag, isLayer, ReadOnlyBand, SettingRow, SOURCE_LABEL, SourceChip, UnsavedBar, ValueWell, wholeSignOn, type RowIds } from './shared'
 import type { SettingsGroup, SettingsSource } from './types'
 
 type Draft = Record<string, string | boolean>
@@ -86,12 +86,21 @@ const shown = (v: unknown): string => {
   return typeof t === 'boolean' ? (t ? 'On' : 'Off') : t === '' ? 'Empty' : t
 }
 
-/** Focus on a member's control: after Undo, Discard and a save, and on the first value that needs fixing. */
+/** Focus on a member's control (a secret has only its buttons): after Undo, Discard and a save. */
 function focusMember(name: string | undefined): boolean {
   if (!name) return false
-  const el = document.querySelector<HTMLElement>(`[data-member="${name}"] :is(input, select, textarea, [role="switch"])`)
+  const row = document.querySelector(`[data-member="${name}"]`)
+  const el = row?.querySelector<HTMLElement>('input, select, textarea, [role="switch"]') ?? row?.querySelector<HTMLElement>('button')
   el?.focus()
   return !!el
+}
+
+/** Focus on a value that needs fixing, with its message clear of the unsaved bar; when both do not fit, the field at the top. */
+function focusProblem(name: string | undefined) {
+  if (!focusMember(name)) return
+  document.querySelector(`[data-member="${name}"] [data-field-error]`)?.scrollIntoView?.({ block: 'nearest' })
+  const field = document.activeElement!
+  if (field.getBoundingClientRect().top < 0) field.scrollIntoView?.({ block: 'start' })
 }
 
 /** The route's component: one page per group, so moving to another group never carries an edit along. */
@@ -125,7 +134,7 @@ function GroupPage({ def }: { def: GroupDef }) {
   return (
     <div>
       <Trail />
-      <PageHeader title={def.title} titleId="settings-title" titleRef={title} description={def.summary} />
+      <PageHeader title={wholeSignOn(def.title)} titleId="settings-title" titleRef={title} description={def.summary} />
       <QueryState query={q} label={`${def.title} settings`} stamp="none">{(g) => <GroupForm def={def} g={g} />}</QueryState>
     </div>
   )
@@ -203,7 +212,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   const changed = def.members.filter((m) => m.name in patch || m.name in errors)
   // A running save still counts: its values are in the cache already, but the server's answer is not confirmed on screen.
   const count = Math.max(changed.length, pending ? Object.keys(save.vars?.patch ?? {}).length : 0)
-  const guard = useLeaveGuard(count > 0)
+  const leaveDialog = useLeaveGuard(count > 0)
   const known = def.members.flatMap((m) => [m.name, def.prefix + m.name])
   const server = splitErrors(save.phase === 'failed' ? save.error : undefined, known)
   const fieldError = (m: MemberDef) => local[m.name] ?? (edited.includes(m.name) ? undefined : (server.fields[m.name] ?? server.fields[def.prefix + m.name]))
@@ -218,6 +227,17 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
       ? undefined
       : server.form
 
+  // As the page's own check does, a refusal moves focus to the first field it names: that field can be off screen. Someone
+  // who went on typing while the save ran is not interrupted.
+  const refused = err && edited.length === 0 ? invalid[0]?.name : undefined
+  useEffect(() => {
+    if (err) focusProblem(refused)
+  }, [err, refused])
+
+  const send = (vars: PatchVars) => {
+    setEdited([])
+    save.save(vars)
+  }
   const submit = () => {
     if (pending) return
     setLocal(errors)
@@ -227,7 +247,6 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
     }
     if (Object.keys(patch).length === 0) return
     sent.current = draft
-    setEdited([])
     const vars: PatchVars = { version: g.version, patch }
     if (def.name === 'reporting' && 'timezone' in patch) {
       setAsking({ vars, from: String(g.timezone ?? ''), to: patch.timezone === null ? 'the zone captured at the first start' : String(patch.timezone) })
@@ -237,15 +256,17 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
       setAskingOff(vars)
       return
     }
-    save.save(vars)
+    send(vars)
   }
   const confirmZone = (vars: PatchVars) => {
     setAsking(null)
     zoneConfirmed.current = true
-    save.save({ ...vars, reclassify: true })
+    send({ ...vars, reclassify: true })
   }
   const firstUnreadable = def.members.find((m) => isSecret(m) && secretInfo(g, m).state === 'unreadable')?.name
+  // Undo and Discard wait for a running save: the server may store the value whatever the page shows.
   const undo = (name: string) => {
+    if (pending) return
     setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== name)))
     setLocal((l) => Object.fromEntries(Object.entries(l).filter(([k]) => k !== name)))
     setEdited((e) => [...e, name])
@@ -254,6 +275,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
     focusMember(name)
   }
   const discard = () => {
+    if (pending) return
     const first = changed[0]?.name
     setDraft({})
     setLocal({})
@@ -275,8 +297,8 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
   const failedApply = g.apply_state.state === 'failed'
 
   return (
-    // A field reached with Tab scrolls clear of the unsaved bar and the phone's tab bar.
-    <div data-version={g.version} className="[&_:is(input,select,textarea,button)]:scroll-mb-64">
+    // A field reached with Tab, and the reason of a failed save, scroll clear of the unsaved bar and the phone's tab bar.
+    <div data-version={g.version} className="[&_:is(input,select,textarea,button)]:scroll-mb-64 [&_:is([role=alert],[data-field-error])]:scroll-mb-48">
       {failedApply && (
         <Band title={<>Stored, but not applied{g.apply_state.code ? <> ({g.apply_state.code})</> : null}</>}>
           {g.apply_state.code === 'secret_unreadable' ? (
@@ -284,7 +306,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
               A stored secret cannot be opened with the current encryption key, so it is not used, nothing falls back to another source, and what this page controls may be off. Replace it to repair this, or run <Mono>ledger settings reseal</Mono> on the host.
             </>
           ) : (
-            <>The last change is stored, but Ledger could not apply it, so what this page controls may be off. Check the values, or write the secret again if one is unreadable, then save.</>
+            <>The last change is stored, but Ledger could not apply it, so what this page controls may be off. Check the values{def.members.some(isSecret) && ', or write the secret again if one is unreadable'}, then save.</>
           )}
         </Band>
       )}
@@ -313,7 +335,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
           }}
         >
           <FormError message={formMessage} />
-          <GuardHelp error={err} onLeave={guard.allowOnce} />
+          <GuardHelp error={err} />
           {sections.map(([title, members]) => (
             <Section key={title} title={title} flush>
               <ul className="@container divide-y divide-border border-t border-border">
@@ -344,6 +366,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
                       group={fixed || isSecret(m)}
                       labelsControl={!fixed && !isSecret(m) && m.kind !== 'bool'}
                       onUndo={() => undo(m.name)}
+                      undoDisabled={pending}
                       control={(ids) =>
                         isSecret(m) ? (
                           <SecretControl m={m} g={g} canWrite={!fixed} alert={!failedApply && m.name === firstUnreadable} explain={!(failedApply && g.apply_state.code === 'secret_unreadable')} onSet={() => setSecretFor(m)} onClear={() => setClearing(m)} />
@@ -399,7 +422,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
             )}
             {canWrite && storedAny && (
               <div className="mt-3 border-t border-border pt-3">
-                <Button variant="outline" size="sm" className="w-full" data-reset-button onClick={() => setResetting(true)}>Reset stored values</Button>
+                <Button variant="outline" size="sm" className="w-full" data-reset-button disabled={pending} onClick={() => setResetting(true)}>Reset stored values</Button>
                 <p className="mt-2 text-xs text-muted-foreground">Removes what is stored here. Pinned values stay, the rest go back to the default.</p>
               </div>
             )}
@@ -417,7 +440,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
       {canWrite && count > 0 && (
         <UnsavedBar count={count} invalid={invalid.length} phase={pending ? 'pending' : save.phase === 'failed' && !ask ? 'failed' : 'editing'} form={formId} onDiscard={discard} className="xl:mr-[19rem]" />
       )}
-      {guard.dialog}
+      {leaveDialog}
 
       <ZoneDialog
         open={asking !== null || ask !== undefined}
@@ -463,7 +486,7 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
                 const vars = askingOff
                 setAskingOff(null)
                 offConfirmed.current = true
-                if (vars) save.save(vars)
+                if (vars) send(vars)
               }}
             >
               Turn off password sign-in
@@ -501,9 +524,10 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
         onOpenChange={setResetting}
         title={`Reset ${lower(def.title)} settings?`}
         description={
-          def.name === 'reporting'
+          (def.name === 'reporting'
             ? 'Every value and secret stored here is removed. If a reporting zone was stored here, the zone falls back to the configured or captured one, which reclassifies due dates and monthly views. Confirming here confirms that reclassification.'
-            : 'Every value and secret stored here is removed. Values set by configuration are kept.'
+            : 'Every value and secret stored here is removed. Values set by configuration are kept.') +
+          (count > 0 ? ' Your unsaved changes stay on this page, still unsaved.' : '')
         }
         confirmLabel="Reset stored values"
         onCloseAutoFocus={(e) => {
@@ -520,7 +544,10 @@ function GroupForm({ def, g }: { def: GroupDef; g: SettingsGroup }) {
           }
           resetDone.current = true
           qc.setQueryData(groupKey(def.name), s)
-          setDraft({})
+          // What was typed stays, but nothing said about it before the reset does. A cleared field has nothing left to clear.
+          setDraft((d) => Object.fromEntries(Object.entries(d).filter(([, v]) => typeof v !== 'string' || v.trim() !== '')))
+          setLocal({})
+          save.discard()
           void qc.invalidateQueries({ queryKey: settingsKey })
         }}
       />

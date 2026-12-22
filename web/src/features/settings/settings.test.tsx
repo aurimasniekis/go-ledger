@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fail, installApi, none, ok, renderApp, session, signedIn, type Handler } from '@/test/fake-api'
+import { fail, installApi, none, ok, renderApp, session, signedIn, type Handler, type Reply } from '@/test/fake-api'
 import { setCsrfToken } from '@/lib/api'
 import { GROUPS } from './registry'
 import { INDEX_CARDS } from './settings-pages'
@@ -359,6 +359,30 @@ describe('settings secrets', () => {
     expect(document.body.textContent).not.toContain(SENTINEL)
   })
 
+  it('loads the newer version after a conflict, so saving the secret again is accepted', async () => {
+    const user = userEvent.setup()
+    let current = merchants()
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/settings/merchant_enrichment': () => ok(current),
+      'PATCH /api/v1/settings/merchant_enrichment': (r) => {
+        if (r.headers['If-Match'] === '"9"') return ok((current = merchants({ version: 10 })))
+        current = merchants({ version: 9 })
+        return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 9 } })
+      },
+    })
+    renderApp('/admin/settings/merchant_enrichment')
+    await user.click(await screen.findByRole('button', { name: 'Replace API key' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Replace API key' })
+    await user.type(within(dlg).getByLabelText('New API key'), SENTINEL)
+    await user.click(within(dlg).getByRole('button', { name: 'Save' }))
+    expect(await within(dlg).findByRole('alert')).toHaveTextContent('The latest values have been loaded; try again.')
+    await waitFor(() => expect(document.querySelector('[data-version="9"]')).not.toBeNull())
+    await user.click(within(dlg).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(patches(calls).map((p) => p.headers['If-Match'])).toEqual(['"1"', '"9"'])
+  })
+
   it('keeps the dialog and the typed value out of view when the write fails, with the error shown', async () => {
     const user = userEvent.setup()
     installApi({
@@ -632,6 +656,149 @@ describe('unsaved changes', () => {
     expect(ttl).toHaveAccessibleDescription(/Write a duration with a unit, such as 30s, 15m or 6h\./)
     expect(bar()).toHaveTextContent('1 value needs fixing before you can save')
     expect(patches(calls)).toHaveLength(0)
+  })
+
+  /** A handler whose answers wait: `answer` sends the reply to the oldest request still open. */
+  const held = () => {
+    const waiting: ((r: Reply) => void)[] = []
+    return { handler: (() => new Promise<Reply>((res) => waiting.push(res))) as Handler, answer: (r: Reply) => act(async () => waiting.shift()!(r)), open: () => waiting.length }
+  }
+  const toSettings = () => within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Settings' })
+
+  it('Undo waits for a running save, which stays counted and guarded, and the next save is sent', async () => {
+    const save = held()
+    const { user, calls, ttl, retype } = await open(save.handler)
+    await retype(ttl, '48h')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    const undo = screen.getByRole('button', { name: 'Undo the change to Consent lifetime' })
+    expect(undo).toBeDisabled()
+    await user.click(undo)
+    expect(ttl).toHaveValue('48h')
+    expect(bar()).toHaveTextContent(/1 unsaved change.*Not saved yet/)
+    await user.click(toSettings())
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Leave without saving?' })).getByRole('button', { name: 'Stay' }))
+    await save.answer(fail(500, 'internal_error', 'internal error'))
+    expect(await screen.findByRole('button', { name: 'Undo the change to Consent lifetime' })).toBeEnabled()
+    await retype(ttl, '96h')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(patches(calls).map((p) => p.body)).toEqual([{ consent_ttl: '48h' }, { consent_ttl: '96h' }]))
+  })
+
+  it('counts a save until the page has read the group again', async () => {
+    const user = userEvent.setup()
+    const reread = held()
+    let reads = 0
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/settings/banking': (r) => (++reads === 1 ? ok(banking()) : (reread.handler as (q: typeof r) => Promise<Reply>)(r)),
+      'PATCH /api/v1/settings/banking': ok(banking({ version: 2, consent_ttl: '48h' })),
+    })
+    renderApp('/admin/settings/banking')
+    const ttl = await screen.findByLabelText('Consent lifetime')
+    await user.clear(ttl)
+    await user.type(ttl, '48h')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    // The answer is on screen (no row is marked), but the save is not finished: the bar stays and leaving asks.
+    await waitFor(() => expect(reread.open()).toBe(1))
+    await waitFor(() => expect(document.querySelectorAll('[data-changed]')).toHaveLength(0))
+    expect(bar()).toHaveTextContent('1 unsaved change')
+    await reread.answer(ok(banking({ version: 2, consent_ttl: '48h' })))
+    await waitFor(() => expect(bar()).not.toBeInTheDocument())
+  })
+
+  it('keeps a field edited while a save runs, also the saved field itself', async () => {
+    const save = held()
+    let current = banking()
+    const user = userEvent.setup()
+    const calls = installApi({ ...signedIn(), 'GET /api/v1/settings/banking': () => ok(current), 'PATCH /api/v1/settings/banking': save.handler })
+    renderApp('/admin/settings/banking')
+    const ttl = await screen.findByLabelText('Consent lifetime')
+    const interval = screen.getByLabelText('Refresh interval')
+    await user.clear(ttl)
+    await user.type(ttl, '48h')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await user.clear(interval)
+    await user.type(interval, '4h')
+    await user.type(ttl, '30m')
+    current = banking({ version: 2, consent_ttl: '48h' })
+    await save.answer(ok(current))
+    expect(await screen.findByText('Banking settings saved')).toBeInTheDocument()
+    expect(interval).toHaveValue('4h')
+    expect(ttl).toHaveValue('48h30m')
+    expect(bar()).toHaveTextContent('2 unsaved changes')
+    expect(document.querySelector('[data-member="consent_ttl"]')).toHaveTextContent('was 48h')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(patches(calls)).toHaveLength(2))
+    expect(patches(calls)[1]!.body).toEqual({ consent_ttl: '48h30m', 'refresh.interval': '4h' })
+    expect(patches(calls)[1]!.headers['If-Match']).toBe('"2"')
+  })
+
+  it('moves focus to the first value the server refused, not to a later one or the bar', async () => {
+    const refusal = fail(400, 'validation_failed', 'invalid', { errors: [{ field: 'banking.refresh.interval', message: 'too short' }, { field: 'banking.consent_ttl', message: 'too long' }] })
+    const { user, ttl, retype } = await open(refusal)
+    await retype(ttl, '9000h')
+    await retype(screen.getByLabelText('Refresh interval'), '1s')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('too long')).toBeInTheDocument()
+    expect(ttl).toHaveFocus()
+    // The same refusal again: Save does not leave the person at the bar the second time either.
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(ttl).toHaveFocus())
+  })
+
+  it('does not take focus from someone who went on typing when the refusal arrives', async () => {
+    const save = held()
+    const { user, ttl, retype } = await open(save.handler)
+    await retype(ttl, '9000h')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    const interval = screen.getByLabelText('Refresh interval')
+    await retype(interval, '4h')
+    await save.answer(fail(400, 'validation_failed', 'invalid', { errors: [{ field: 'banking.consent_ttl', message: 'too long' }] }))
+    expect(await screen.findByText('too long')).toBeInTheDocument()
+    expect(interval).toHaveFocus()
+  })
+
+  it('Reset stored values keeps unsaved edits, says so, and drops what was said about them', async () => {
+    let current = banking()
+    const user = userEvent.setup()
+    const calls = installApi({
+      ...signedIn(),
+      'GET /api/v1/settings/banking': () => ok(current),
+      'DELETE /api/v1/settings/banking': () => ok((current = banking({ version: 3, stale_after: '12h', sources: { ...banking().sources, stale_after: 'default' } }))),
+    })
+    renderApp('/admin/settings/banking')
+    const ttl = await screen.findByLabelText('Consent lifetime')
+    await user.clear(ttl)
+    await user.type(ttl, '4 hours')
+    await user.clear(screen.getByLabelText('Treat data as stale after')) // clears the stored value, as the reset will
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(ttl).toBeInvalid()
+    await user.click(screen.getByRole('button', { name: 'Reset stored values' }))
+    const ask = await screen.findByRole('alertdialog')
+    expect(ask).toHaveTextContent('Your unsaved changes stay on this page, still unsaved.')
+    await user.click(within(ask).getByRole('button', { name: 'Reset stored values' }))
+    await waitFor(() => expect(screen.getByLabelText('Treat data as stale after')).toHaveValue('12h'))
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1)
+    expect(ttl).toHaveValue('4 hours')
+    expect(ttl).not.toBeInvalid()
+    expect(screen.queryByText(/Write a duration with a unit/)).not.toBeInTheDocument()
+    expect(bar()).toHaveTextContent('1 unsaved change')
+  })
+
+  it('says nothing about unsaved changes in the reset question when there are none', async () => {
+    const { user } = await open()
+    await user.click(screen.getByRole('button', { name: 'Reset stored values' }))
+    expect(await screen.findByRole('alertdialog')).not.toHaveTextContent('unsaved')
+  })
+
+  it('names the secret in the general failed-apply text only for a group that has one', async () => {
+    const failed = { apply_state: { state: 'failed', code: 'adapter_rebuild_failed' } }
+    installApi({ ...signedIn(), 'GET /api/v1/settings/banking': ok(banking(failed)), 'GET /api/v1/settings/merchant_enrichment': ok(merchants(failed)) })
+    const first = renderApp('/admin/settings/banking')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Check the values, then save.')
+    first.unmount()
+    renderApp('/admin/settings/merchant_enrichment')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Check the values, or write the secret again if one is unreadable, then save.')
   })
 
   it('asks before leaving with changes: Stay keeps them, leaving drops them', async () => {

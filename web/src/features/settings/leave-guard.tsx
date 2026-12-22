@@ -1,5 +1,6 @@
 import { useCallback, useRef } from 'react'
 import { useBlocker } from '@tanstack/react-router'
+import { leavingAsTold } from '@/lib/oidc'
 import { Button } from '@/components/ui/button'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
 
@@ -7,19 +8,16 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components
  * Asks before unsaved changes are dropped (ADR-0108): a dialog when the person follows a link or goes Back (another
  * settings group counts as leaving), and the browser's own prompt on reload or close. Focus starts on Stay, and Escape
  * means Stay. The sign-in page is let through: when a session ends there is nothing left to save to.
- * `allowOnce` lifts it for a departure the person has just been told about.
+ * The browser's prompt also stays away for the one departure to the identity provider that the page has just explained
+ * (goToAsTold); a link followed after that asks as usual.
  */
 export function useLeaveGuard(unsaved: boolean) {
-  const allowed = useRef(false)
-  const allowOnce = useCallback(() => {
-    allowed.current = true
-  }, [])
   const shouldBlockFn = useCallback(
     ({ current, next }: { current: { pathname: string }; next: { pathname: string } }) =>
-      unsaved && !allowed.current && next.pathname !== current.pathname && next.pathname !== '/sign-in',
+      unsaved && next.pathname !== current.pathname && next.pathname !== '/sign-in',
     [unsaved],
   )
-  const enableBeforeUnload = useCallback(() => unsaved && !allowed.current, [unsaved])
+  const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold(), [unsaved])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const leaving = useRef(false)
   const dialog = (
@@ -49,5 +47,5 @@ export function useLeaveGuard(unsaved: boolean) {
       </AlertDialogContent>
     </AlertDialog>
   )
-  return { dialog, allowOnce }
+  return dialog
 }

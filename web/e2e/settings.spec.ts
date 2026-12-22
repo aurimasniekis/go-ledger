@@ -347,11 +347,14 @@ async function expectErrorClear(page: Page, label: string) {
   const r = await page.evaluate(() => {
     const field = document.activeElement!
     const error = document.getElementById(field.getAttribute('aria-describedby')!.split(' ').find((id) => id.endsWith('-error'))!)!
-    return { invalid: field.getAttribute('aria-invalid'), top: field.getBoundingClientRect().top, error: error.getBoundingClientRect().bottom, bar: document.querySelector('[data-unsaved-bar] [role="region"]')!.getBoundingClientRect().top }
+    // A switch has no aria-invalid: its message is in its description, which the line above found.
+    return { invalid: field.getAttribute('role') === 'switch' ? 'true' : field.getAttribute('aria-invalid'), top: field.getBoundingClientRect().top, error: error.getBoundingClientRect(), bar: document.querySelector('[data-unsaved-bar] [role="region"]')!.getBoundingClientRect().top }
   })
   expect(r.invalid, label + ': focus is on the invalid field').toBe('true')
   expect(r.top, label + ': the field is on screen').toBeGreaterThanOrEqual(0)
-  expect(r.error, label + ': its message is above the bar').toBeLessThanOrEqual(r.bar)
+  // A message taller than the room above the bar (the lock-out refusal at 320 px with 200 % text) starts there at least.
+  const fits = r.error.bottom - r.top <= r.bar
+  expect(fits ? r.error.bottom : r.error.top + 32, label + ': its message is above the bar').toBeLessThanOrEqual(r.bar)
 }
 /** Three edits on the Banking page, as in the approved mock. */
 async function editBanking(page: Page) {
@@ -434,6 +437,167 @@ test('leaving with unsaved changes asks first, in the app, on Back and on reload
   expect(prompts).toHaveLength(1)
 })
 
+/** Answers the next writes of one group by hand: a refusal, or nothing at all until `release`. */
+const refuse = (page: Page, name: string, status: number, body: G) =>
+  page.route('**/api/v1/settings/' + name, (r) => (r.request().method() === 'PATCH' ? r.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ request_id: 'r', ...body }) }) : r.fallback()))
+async function hold(page: Page, name: string) {
+  let release = () => {}
+  const wait = new Promise<void>((res) => (release = res))
+  await page.route('**/api/v1/settings/' + name, async (r) => {
+    if (r.request().method() === 'PATCH') await wait
+    await r.fallback()
+  })
+  return () => release()
+}
+const LOCK_OUT = { code: 'validation_failed', message: 'invalid', errors: [{ field: 'auth.password.enabled', message: 'can only be false while single sign-on is usable by you: from a session, the recent authentication must be a single sign-on: sign in with it, or re-authenticate with it, then repeat the write' }] }
+/** Turns password sign-in off and confirms it; the server refuses and offers the re-authentication. */
+async function refusedPasswordOff(page: Page) {
+  await refuse(page, 'auth', 400, LOCK_OUT)
+  await page.getByRole('switch', { name: 'Password sign-in' }).click()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Turn off password sign-in' }).click()
+  await expect(page.locator('[data-guard-help]')).toBeVisible()
+}
+/** An identity provider that answers with a page, or with nothing to show (204): then the browser stays. */
+async function provider(page: Page, status: 200 | 204) {
+  const asked = { count: 0 }
+  await page.route('**/api/v1/auth/oidc/reauthenticate', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ authorization_url: '/idp/authorize?state=e2e' }) }))
+  await page.route('**/idp/authorize**', (r) => {
+    asked.count++
+    return r.fulfill(status === 204 ? { status } : { status, contentType: 'text/html', body: '<h1>Identity provider (stub)</h1>' })
+  })
+  return asked
+}
+/** The browser's own "Leave site?" prompts, each answered with Stay. */
+function browserPrompts(page: Page) {
+  const seen: string[] = []
+  page.on('dialog', (d) => {
+    seen.push(d.type())
+    void d.dismiss()
+  })
+  return seen
+}
+
+test('a running save cannot be undone, stays in the bar and is guarded; the next save is sent', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const s = await stub(page, FULL, full())
+  const release = await hold(page, 'banking')
+  await page.goto('/admin/settings/banking')
+  const ttl = page.getByLabel('Consent lifetime', { exact: true })
+  const bar = page.getByRole('region', { name: 'Unsaved changes' })
+  await ttl.fill('48h')
+  await bar.getByRole('button', { name: 'Save changes' }).click()
+  await expect(bar).toContainText('Not saved yet')
+  await expect(page.getByRole('button', { name: 'Undo the change to Consent lifetime' })).toBeDisabled()
+  await page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Purposes' }).click()
+  await page.getByRole('alertdialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Stay' }).click()
+  // Edited while the save runs: newer than what was sent, so it stays unsaved.
+  await page.getByLabel('Refresh interval', { exact: true }).fill('4h')
+  release()
+  await expect(page.locator('[data-toast]').filter({ hasText: 'Banking settings saved' })).toBeVisible()
+  await expect(ttl).toHaveValue('48h')
+  await expect(bar).toContainText('1 unsaved change')
+  await bar.getByRole('button', { name: 'Save changes' }).click()
+  await expect(bar).toHaveCount(0)
+  expect(s.calls.map((c) => [c.ifMatch, c.body])).toEqual([['"3"', { consent_ttl: '48h' }], ['"4"', { 'refresh.interval': '4h' }]])
+})
+
+test('with password sign-in off, continuing to the provider is not asked about a second time', async ({ page }) => {
+  await stub(page, FULL, full())
+  await page.route('**/api/v1/auth/methods', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ password: { enabled: false }, oidc: { enabled: true, name: 'Example ID', authorize_url: '/x' } }) }))
+  await refuse(page, 'pulse', 403, { code: 'reauthentication_required', message: 'confirm it is you' })
+  await provider(page, 200)
+  const prompts = browserPrompts(page)
+  await page.goto('/admin/settings/pulse')
+  await page.getByLabel('Client name', { exact: true }).fill('ledger-2')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  const dlg = page.getByRole('dialog', { name: 'Confirm with your identity provider' })
+  await expect(dlg).toContainText('you will be sent there and back')
+  await dlg.getByRole('button', { name: 'Continue to your provider' }).click()
+  await expect(page.getByRole('heading', { name: 'Identity provider (stub)' })).toBeVisible()
+  expect(prompts).toEqual([])
+})
+
+test('the re-authentication beside a refused save lifts the leave guard for that one departure only', async ({ page }) => {
+  await stub(page, FULL, full())
+  const asked = await provider(page, 204)
+  const prompts = browserPrompts(page)
+  await page.goto('/admin/settings/auth')
+  await refusedPasswordOff(page)
+  await page.getByRole('button', { name: 'Re-authenticate with single sign-on' }).click()
+  await expect.poll(() => asked.count).toBe(1)
+  expect(prompts).toEqual([])
+  // The provider had nothing to show, so the page and the edit are still here: a link and a reload ask again.
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toContainText('1 unsaved change')
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('alertdialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Stay' }).click()
+  await page.reload({ timeout: 2000 }).catch(() => {})
+  expect(prompts).toEqual(['beforeunload'])
+  await expect(page.getByRole('switch', { name: 'Password sign-in' })).not.toBeChecked()
+})
+
+for (const [width, height] of [[390, 844], [1440, 600]] as const) {
+  test(`a value the server refuses is brought into view with the focus at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await stub(page, FULL, full())
+    await refuse(page, 'banking', 400, { code: 'validation_failed', message: 'invalid', errors: [{ field: 'banking.redirect_url', message: 'must be an https address' }] })
+    await page.goto('/admin/settings/banking')
+    await page.getByLabel('Redirect URL', { exact: true }).fill('http://ledger.example.com/callback')
+    await page.getByLabel('Enable Banking API address', { exact: true }).fill('https://api.example.com')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByText('must be an https address')).toBeVisible()
+    await expect(page.getByLabel('Redirect URL', { exact: true })).toBeFocused()
+    await expectErrorClear(page, String(width))
+  })
+}
+
+for (const how of ['an internal error', 'no connection'] as const) {
+  test(`the reason of a failed save (${how}) is above the bar at 320 px with 200 % text`, async ({ page }) => {
+    await reflowSetUp(page, 'light')
+    await stub(page, FULL, full())
+    if (how === 'no connection') await page.route('**/api/v1/settings/banking', (r) => (r.request().method() === 'PATCH' ? r.abort('internetdisconnected') : r.fallback()))
+    else await refuse(page, 'banking', 500, { code: 'internal_error', message: 'internal error' })
+    await page.goto('/admin/settings/banking')
+    await page.getByLabel('Enable Banking API address', { exact: true }).fill('https://api.example.com')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    const band = page.getByRole('main').getByRole('alert')
+    await expect(band).toBeFocused()
+    const [b, bar] = [(await band.boundingBox())!, (await page.locator('[data-unsaved-bar] [role="region"]').boundingBox())!]
+    expect(b.y).toBeGreaterThanOrEqual(0)
+    expect(b.y + b.height, 'the band ends above the bar').toBeLessThanOrEqual(bar.y)
+    const dir = process.env.SETTINGS_SHOTS_DIR
+    if (dir) await page.screenshot({ path: dir + '/failed-save-' + (how === 'no connection' ? 'offline' : '500') + '-320-200-light.png' })
+  })
+}
+
+for (const width of [1440, 390]) {
+  test(`the unsaved bar and its Save button keep their size while a save runs at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await stub(page, FULL, full())
+    await hold(page, 'banking')
+    await page.goto('/admin/settings/banking')
+    await editBanking(page)
+    const save = page.locator('[data-unsaved-bar] button[type="submit"]')
+    const status = page.locator('[data-unsaved-bar] [role="status"]')
+    /** Lines the count takes: "3 unsaved changes" stays on one. */
+    const count = () => status.evaluate((el) => {
+      const range = document.createRange()
+      range.setStartBefore(el.firstChild!)
+      range.setEndAfter([...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).at(-1)!)
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
+    })
+    const before = (await save.boundingBox())!
+    expect(await count()).toBe(1)
+    await save.click()
+    await expect(status).toContainText('Not saved yet')
+    await expect(save).toHaveAccessibleName('Saving…')
+    const after = (await save.boundingBox())!
+    expect(after.width).toBeCloseTo(before.width, 0)
+    expect(after.x).toBeCloseTo(before.x, 0)
+    expect(await count()).toBe(1)
+  })
+}
+
 test('exactly one page of the Settings row is current on every settings screen', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await stub(page, FULL, full())
@@ -486,6 +650,13 @@ test('Home loads no settings or admin code; a page whose code cannot be fetched 
   await page.route(/\/assets\/settings-pages.*\.js$/, (r) => r.abort())
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Page not loaded' })).toBeVisible()
+  const gap = () => page.evaluate(() => document.querySelector('main [role="alert"]')!.getBoundingClientRect().top - document.querySelector('nav[aria-label="Settings pages"]')!.getBoundingClientRect().bottom)
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    expect(await gap(), width + ': the panel is clear of the pages row').toBeGreaterThanOrEqual(16)
+    await viewShot(page, 'page-not-loaded-' + width)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   // Without reloading the document: the app and its data are still there.
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
   await page.unroute(/\/assets\/settings-pages.*\.js$/)
@@ -507,6 +678,20 @@ const SCREENS: Screen[] = [
     await p.getByLabel('Refresh interval', { exact: true }).fill('4 hours')
     await p.getByRole('button', { name: 'Save changes' }).click()
   } },
+  { name: 'group-banking-saving', path: '/admin/settings/banking', ready: member, act: async (p) => {
+    await hold(p, 'banking')
+    await editBanking(p)
+    await p.getByRole('button', { name: 'Save changes' }).click()
+    await expect(p.getByText('Not saved yet')).toBeVisible()
+  } },
+  { name: 'group-banking-refused', path: '/admin/settings/banking', ready: member, act: async (p) => {
+    await refuse(p, 'banking', 400, { code: 'validation_failed', message: 'invalid', errors: [{ field: 'banking.redirect_url', message: 'must be an https address' }] })
+    await p.getByLabel('Redirect URL', { exact: true }).fill('http://ledger.example.com/callback')
+    await p.getByLabel('Enable Banking API address', { exact: true }).fill('https://api.example.com')
+    await p.getByRole('button', { name: 'Save changes' }).click()
+    await expect(p.getByText('must be an https address')).toBeVisible()
+  } },
+  { name: 'group-auth-refused', path: '/admin/settings/auth', ready: member, act: refusedPasswordOff },
   { name: 'group-banking-readonly', path: '/admin/settings/banking', grants: READER, ready: member },
   { name: 'group-pulse-failed', path: '/admin/settings/pulse', over: () => ({ ...full(), pulse: failedPulse() }), ready: member },
   { name: 'group-auth', path: '/admin/settings/auth', ready: member },
@@ -517,6 +702,9 @@ const SCREENS: Screen[] = [
   { name: 'purposes-readonly', path: '/admin/settings/purposes', grants: READER, ready: (p) => p.getByTestId('counting-savings') },
   { name: 'deployment', path: '/admin/settings/deployment', ready: (p) => p.getByText('database.path').filter({ visible: true }) },
 ]
+/** The unsaved bar lies over the page in these, and in REFUSED focus is on a field that needs fixing. */
+const WITH_BAR = ['group-banking-unsaved', 'group-banking-invalid', 'group-banking-saving', 'group-banking-refused', 'group-auth-refused']
+const REFUSED = ['group-banking-invalid', 'group-banking-refused', 'group-auth-refused']
 /** At 320 px with 200 % text a word may move to the next line, but never breaks inside it. Keys, addresses and values may (they have no spaces). */
 async function expectWholeWords(page: Page, label: string) {
   const broken = await page.evaluate(() => {
@@ -536,6 +724,39 @@ async function expectWholeWords(page: Page, label: string) {
     return out
   })
   expect(broken, label + ': words broken inside').toEqual([])
+}
+/**
+ * No word sticks out of what holds it: a button, the unsaved bar, a box with an edge, a card. A word that is too long for its
+ * box and may not break runs over the edge, which neither expectWholeWords nor expectNoSideways sees.
+ */
+async function expectWordsInside(page: Page, label: string) {
+  const outside = await page.evaluate(() => {
+    const out: string[] = []
+    const walker = document.createTreeWalker(document.querySelector('main')!, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement!
+      // checkVisibility: the text of a closed disclosure has boxes but is not shown.
+      // Text for screen readers only (in a 1 px box) is not drawn.
+      if (el.closest('[data-shell="area-nav"], option') || !el.checkVisibility()) continue
+      let drawn = true
+      for (let p: Element | null = el; p && p.localName !== 'main'; p = p.parentElement) if (p.getBoundingClientRect().width === 1) drawn = false
+      if (!drawn) continue
+      const holders = ['button', 'details', '[data-guard-help]', '[data-unsaved-bar] [role="region"]', '.rounded-card'].flatMap((q) => el.closest(q) ?? [])
+      for (const m of (n.textContent ?? '').matchAll(/\S+/g)) {
+        const range = document.createRange()
+        range.setStart(n, m.index)
+        range.setEnd(n, m.index + m[0].length)
+        for (const r of [...range.getClientRects()].filter((x) => x.width > 1))
+          for (const h of holders) {
+            const b = h.getBoundingClientRect()
+            if (b.width > 1 && (r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.top < b.top - 0.5 || r.bottom > b.bottom + 0.5))
+              out.push(`${m[0]} at ${Math.round(r.left)}-${Math.round(r.right)}, ${h.tagName.toLowerCase()} at ${Math.round(b.left)}-${Math.round(b.right)}`)
+          }
+      }
+    }
+    return out
+  })
+  expect(outside, label + ': words outside their box').toEqual([])
 }
 async function openScreen(page: Page, x: Screen) {
   const s = await stub(page, x.grants ?? FULL, (x.over ?? full)())
@@ -559,7 +780,7 @@ for (const theme of ['light', 'dark'] as const) {
         await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
         await page.emulateMedia({ reducedMotion: 'reduce' })
         await openScreen(page, x)
-        if (x.name === 'group-banking-invalid') await expectErrorClear(page, String(width))
+        if (REFUSED.includes(x.name)) await expectErrorClear(page, String(width))
         await noSidewaysScroll(page)
         await expectChipOutlines(page, x.name)
         await axe(page, x.name)
@@ -578,12 +799,13 @@ for (const theme of ['light', 'dark'] as const) {
       expect(reflowThemes).toContain(theme)
       await reflowSetUp(page, theme)
       await openScreen(page, x)
-      if (x.name === 'group-banking-invalid') await expectErrorClear(page, '320 at 200 %')
+      if (REFUSED.includes(x.name)) await expectErrorClear(page, '320 at 200 %')
       await expectNoSideways(page, x.name)
       await expectWholeWords(page, x.name)
+      await expectWordsInside(page, x.name)
       if (x.name !== 'sheet-secret') {
         await expectChipOutlines(page, x.name)
-        if (x.name !== 'group-banking-unsaved' && x.name !== 'group-banking-invalid') await expectControlsApart(page, x.name)
+        if (!WITH_BAR.includes(x.name)) await expectControlsApart(page, x.name)
       }
       await viewShot(page, [x.name, '320-200', theme].join('-'))
       if (x.name === 'group-banking-unsaved') {

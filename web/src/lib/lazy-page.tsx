@@ -1,6 +1,6 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { LoadingState, FailedState } from '@/components/state-panels'
-import { AfterTitle } from '@/components/shell/header-slots'
+import { PageHeader } from '@/components/page-header'
 
 /**
  * A route's page in a chunk of its own (ADR-0108). The router calls `preload` when a link is pointed at and again before
@@ -43,8 +43,7 @@ export function lazyPage(load: () => Promise<ComponentType>) {
     if (state === 'failed')
       return (
         <section>
-          <h1 className="mb-4 text-page-sm font-semibold tracking-tight lg:text-page">Page not loaded</h1>
-          <AfterTitle />
+          <PageHeader title="Page not loaded" />
           <FailedState title="This page could not be loaded" onRetry={() => setState('loading')} error={new Error('Check the connection. If Ledger was just upgraded, reload the page.')} />
         </section>
       )

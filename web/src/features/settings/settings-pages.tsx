@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input'
 import { useRatesStatus } from '@/features/rates/api'
 import { useDeploymentSettings, useSettingsList } from './api'
 import { groupDef } from './registry'
-import { Band, Flag, SourceChip } from './shared'
+import { Band, Flag, SourceChip, wholeSignOn } from './shared'
 import type { DeploymentSetting, SettingsGroupSummary } from './types'
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
@@ -73,7 +73,7 @@ function Row({ row, meta, flags }: { row: IndexRow; meta?: ReactNode; flags: Rea
         <RowIcon icon={row.icon} />
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
           <span className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <span className="text-sm font-medium">{row.title}</span>
+            <span className="text-sm font-medium">{wholeSignOn(row.title)}</span>
             {/* Beside the name when the card has 24rem, on its own line below that. */}
             {meta && <span className="text-xs text-muted-foreground @max-[24rem]:hidden">{meta}</span>}
           </span>

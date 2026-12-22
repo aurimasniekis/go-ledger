@@ -1,5 +1,5 @@
 import { useId, type ComponentType, type ReactNode } from 'react'
-import { Eye, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
+import { Eye, Loader2, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { formatInstant } from '@/lib/format'
@@ -39,6 +39,10 @@ export function ApplyBadge({ state, detailed = false }: { state: ApplyState; det
   if (state.state === 'restart_required') return <StatusBadge status="stale" label="Restart required" />
   return <StatusBadge status="fresh" label="Applied" />
 }
+
+/** "sign-on" and "sign-in" stay on one line, where a narrow screen would break them after the hyphen. */
+export const wholeSignOn = (text: string): ReactNode =>
+  /\bsign-(on|in)\b/i.test(text) ? text.split(/\b(sign-(?:on|in))\b/i).map((t, i) => (i % 2 ? <span key={i} className="whitespace-nowrap">{t}</span> : t)) : text
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
 
@@ -143,6 +147,7 @@ export function SettingRow({
   group = false,
   labelsControl = false,
   onUndo,
+  undoDisabled,
   control,
 }: {
   name: string
@@ -159,6 +164,8 @@ export function SettingRow({
   /** The label is the control's own <label> (an input, a select); otherwise the control names it with aria-labelledby. */
   labelsControl?: boolean
   onUndo?: () => void
+  /** A save is running: there is nothing to take back until the server has answered. */
+  undoDisabled?: boolean
   control: (ids: RowIds) => ReactNode
 }) {
   const id = useId()
@@ -198,7 +205,7 @@ export function SettingRow({
         </div>
         <div className="min-w-0">
           {control({ id, labelId, describedBy: [hasHint && hintId, error && errorId].filter(Boolean).join(' ') || undefined })}
-          {error && <p id={errorId} className="mt-1 text-xs font-medium text-status-error [overflow-wrap:anywhere]">{error}</p>}
+          {error && <p id={errorId} data-field-error className="mt-1 text-xs font-medium text-status-error [overflow-wrap:anywhere]">{error}</p>}
           {changed && (
             <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs">
               <span className="font-semibold text-primary">Unsaved</span>
@@ -207,7 +214,8 @@ export function SettingRow({
                 type="button"
                 aria-label={'Undo the change to ' + label}
                 onClick={onUndo}
-                className="inline-flex min-h-6 items-center gap-1 rounded-sm font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:min-h-11"
+                disabled={undoDisabled}
+                className="inline-flex min-h-6 items-center gap-1 rounded-sm font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 max-lg:min-h-11"
               >
                 <RotateCcw aria-hidden className="size-3" />
                 Undo
@@ -223,7 +231,8 @@ export function SettingRow({
 
 /**
  * The unsaved-changes bar. Sticky and the last thing in the page's flow, so its own height is reserved and the last
- * field scrolls clear of it; on a phone it sits above the tab bar. Save submits `form`, so Enter in a field does too.
+ * field scrolls clear of it; on a phone it sits above the tab bar. Save submits `form`, so Enter in a field does too, and
+ * keeps its width while it saves, so the bar does not change shape under the person's finger.
  */
 export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, className }: { count: number; invalid?: number; phase: 'editing' | 'pending' | 'failed'; form: string; onDiscard: () => void; className?: string }) {
   const pending = phase === 'pending'
@@ -252,15 +261,13 @@ export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, classNa
             <Button type="button" variant="ghost" disabled={pending} onClick={onDiscard} className="@max-[17rem]:flex-1 @max-[17rem]:px-1">
               Discard
             </Button>
-            <Button type="submit" form={form} disabled={pending} className="@max-[17rem]:flex-1 @max-[17rem]:px-1">
-              {pending ? (
-                'Saving…'
-              ) : (
-                <span>
-                  {/* On a phone the word "changes" is read out, not shown. */}
-                  Save <span className="@max-[24rem]:sr-only">changes</span>
-                </span>
-              )}
+            <Button type="submit" form={form} disabled={pending} className="relative @max-[17rem]:flex-1 @max-[17rem]:px-1">
+              {/* On a phone the word "changes" is read out, not shown, and a running save is a spinner beside "Save": "Saving…" is wider than the button. */}
+              {pending && <Loader2 aria-hidden className="absolute left-[3px] size-[12px] motion-safe:animate-spin @max-[17rem]:top-[8px] @max-[17rem]:left-1/2 @max-[17rem]:-translate-x-1/2 @min-[24rem]:hidden" />}
+              <span aria-hidden={pending || undefined} className={cn(pending && '@min-[24rem]:invisible')}>
+                Save <span className="@max-[24rem]:sr-only">changes</span>
+              </span>
+              {pending && <span className="absolute @max-[24rem]:sr-only">Saving…</span>}
             </Button>
           </div>
         </div>
