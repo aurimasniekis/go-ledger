@@ -123,7 +123,8 @@ export function patchBody(c: Commitment, v: FormValues): Record<string, unknown>
   const p: Record<string, unknown> = {}
   if (v.name.trim() !== o.name) p.name = v.name.trim()
   if (v.kind !== o.kind) p.kind = v.kind
-  // A currency change moves the tolerance's currency too (it is always in the commitment's currency).
+  // The tolerance is in the commitment's currency, so it is sent again when the currency changes. The form empties one that
+  // was not entered for the new currency, so a number still here was typed or loaded for it, even if it equals the old one.
   const toleranceMoved = v.tolerance.trim() !== o.tolerance.trim() || (v.tolerance.trim() !== '' && v.currency.trim() !== o.currency)
   if (v.amount.trim() !== o.amount || v.currency.trim() !== o.currency) p.amount = money(v.amount, v.currency)
   if (v.frequency !== o.frequency || v.day.trim() !== o.day || v.interval.trim() !== o.interval || v.month.trim() !== o.month) {

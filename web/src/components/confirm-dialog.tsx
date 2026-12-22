@@ -17,6 +17,7 @@ export function ConfirmDialog({
   onConfirm,
   onCloseAutoFocus,
   destructive = false,
+  children,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -28,6 +29,8 @@ export function ConfirmDialog({
   onCloseAutoFocus?: (e: Event) => void
   /** A Delete: the confirm button takes the destructive style (error ink on an outline), as the ⋯ menu's Delete does. */
   destructive?: boolean
+  /** Shown above the buttons, under the error. */
+  children?: ReactNode
 }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
@@ -40,6 +43,7 @@ export function ConfirmDialog({
     <AlertDialog open={open} onOpenChange={close}>
       <AlertDialogContent title={title} description={description} onCloseAutoFocus={onCloseAutoFocus}>
         <FormError message={error} />
+        {children}
         <div className="flex flex-wrap justify-end gap-2">
           <AlertDialogCancel asChild>
             <Button variant="outline" disabled={pending}>

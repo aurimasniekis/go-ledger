@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { expectAmountsInside, expectChipOutlines, expectNoAmountOverlap, expectRowsInside, expectNoSideways } from './reflow'
 import { COMMITMENTS_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, deferralDates } from './journey-data.mjs'
@@ -277,4 +278,118 @@ test('the table keeps a partly paid 2 318.45 EUR loan inside its row at 1440 px,
   await expectNoAmountOverlap(page, label)
   await expectChipOutlines(page, label)
   await expect(table.getByRole('row').filter({ hasText: 'Car loan' })).toContainText('Partly paid')
+})
+
+// The tolerance is a number in one currency. Somebody else moves the commitment to another one; the person then types their
+// own currency back by hand instead of choosing it from the list of changes. The newer tolerance must not come along.
+test('a currency typed back after a conflict does not take the other currency’s match tolerance with it', async ({ page }) => {
+  await page.goto('/month')
+  await page.getByLabel('Username').fill(JOURNEY_USER)
+  await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/\/month/)
+  const headers = { 'X-CSRF-Token': ((await (await page.request.get('/api/v1/auth/session')).json()) as { csrf_token: string }).csrf_token }
+  const eur = (amount: string) => ({ amount, currency: 'EUR' })
+  const sek = (amount: string) => ({ amount, currency: 'SEK' })
+  const created = await page.request.post('/api/v1/commitments', {
+    headers,
+    data: { name: 'Storage unit', kind: 'service', amount: eur('800.00'), match_tolerance: eur('1.00'), schedule: { version: 1, frequency: 'monthly', interval: 1, day: 2 }, start_date: d.month + '-01' },
+  })
+  expect(created.status(), await created.text()).toBe(201)
+  const { id, version } = (await created.json()) as { id: string; version: number }
+  const stored = async () => (await (await page.request.get('/api/v1/commitments/' + id)).json()) as { amount: unknown; match_tolerance: unknown }
+
+  await page.goto('/commitments/' + id)
+  await page.getByLabel('Amount per due date').fill('810.00')
+  const elsewhere = await page.request.patch('/api/v1/commitments/' + id, {
+    headers: { ...headers, 'Content-Type': 'application/merge-patch+json' },
+    data: { version, amount: sek('9000.00'), match_tolerance: sek('10.00') },
+  })
+  expect(elsewhere.status(), await elsewhere.text()).toBe(200)
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('region', { name: 'Changed elsewhere' })).toBeVisible()
+
+  await page.getByLabel('Amount per due date').fill('810.00')
+  await page.getByLabel('Currency').fill('EUR')
+  await expect(page.getByTestId('tolerance-removed')).toContainText('Match tolerance 10.00 SEK was removed because the currency changed.')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText('Changes saved.').first()).toBeVisible()
+  expect(await stored()).toMatchObject({ amount: eur('810.00') })
+  expect((await stored()).match_tolerance ?? null).toBeNull()
+})
+
+const eur = (amount: string) => ({ amount, currency: 'EUR' })
+const sek = (amount: string) => ({ amount, currency: 'SEK' })
+
+/** Signs in, creates a commitment of 800.00 EUR, opens its page, and gives what the server stores for it and a change from elsewhere. */
+async function ownCommitment(page: Page, name: string, tolerance?: string) {
+  await page.goto('/month')
+  await page.getByLabel('Username').fill(JOURNEY_USER)
+  await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL(/\/month/)
+  const headers = { 'X-CSRF-Token': ((await (await page.request.get('/api/v1/auth/session')).json()) as { csrf_token: string }).csrf_token }
+  const created = await page.request.post('/api/v1/commitments', {
+    headers,
+    data: { name, kind: 'service', amount: eur('800.00'), match_tolerance: tolerance ? eur(tolerance) : undefined, schedule: { version: 1, frequency: 'monthly', interval: 1, day: 2 }, start_date: d.month + '-01' },
+  })
+  expect(created.status(), await created.text()).toBe(201)
+  const { id, version } = (await created.json()) as { id: string; version: number }
+  await page.goto('/commitments/' + id)
+  await expect(page.getByLabel('Name')).toBeEnabled()
+  return {
+    stored: async () => (await (await page.request.get('/api/v1/commitments/' + id)).json()) as { amount: unknown; match_tolerance: unknown },
+    elsewhere: async () => {
+      const res = await page.request.patch('/api/v1/commitments/' + id, {
+        headers: { ...headers, 'Content-Type': 'application/merge-patch+json' },
+        data: { version, amount: sek('9000.00'), match_tolerance: sek('10.00') },
+      })
+      expect(res.status(), await res.text()).toBe(200)
+    },
+    /** Holds the page's next save back until released. */
+    holdSave: async () => {
+      let release!: () => void
+      const gate = new Promise<void>((r) => (release = r))
+      await page.route('**/api/v1/commitments/' + id, async (route) => {
+        if (route.request().method() === 'PATCH') await gate
+        await route.continue()
+      })
+      return release
+    },
+  }
+}
+
+// The currency is half typed while the save that will be refused is still running.
+test('a half-typed currency code does not move a match tolerance to the newer currency', async ({ page }) => {
+  const c = await ownCommitment(page, 'Parking space')
+  await page.getByLabel('Match tolerance (optional)').fill('2.00')
+  await c.elsewhere()
+  const release = await c.holdSave()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await page.getByLabel('Currency').fill('SE')
+  release()
+  const changed = page.getByRole('region', { name: 'Changed elsewhere' })
+  await expect(changed).toContainText('You had: 800.00 EUR, match tolerance 2.00 EUR.')
+  await changed.getByRole('button', { name: 'Use mine for Amount' }).click()
+  await page.getByLabel('Currency').fill('SEK')
+  await expect(page.getByTestId('tolerance-removed')).toContainText('Match tolerance 2.00 EUR was removed because the currency changed.')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText('Changes saved.').first()).toBeVisible()
+  expect(await c.stored()).toMatchObject({ amount: sek('800.00') })
+  expect((await c.stored()).match_tolerance ?? null).toBeNull()
+})
+
+test('a tolerance typed for the new currency is kept in a conflict when it is the same number as the old one', async ({ page }) => {
+  const c = await ownCommitment(page, 'Cloud backup', '1.00')
+  await page.getByLabel('Amount per due date').fill('9100.00')
+  await page.getByLabel('Currency').fill('SEK')
+  await page.getByLabel('Match tolerance (optional)').fill('1.00')
+  await c.elsewhere()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  const changed = page.getByRole('region', { name: 'Changed elsewhere' })
+  await expect(changed).toContainText('You had: 9100.00 SEK, match tolerance 1.00 SEK.')
+  await changed.getByRole('button', { name: 'Use mine for Amount' }).click()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText('Changes saved.').first()).toBeVisible()
+  expect(await c.stored()).toMatchObject({ amount: sek('9100.00'), match_tolerance: sek('1.00') })
 })
