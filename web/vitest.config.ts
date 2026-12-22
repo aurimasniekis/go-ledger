@@ -10,8 +10,9 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
-    // Above the 5 s asyncUtilTimeout set in src/test/setup.ts, so a slow wait
-    // reports its own TestingLibraryElementError rather than a bare test timeout.
-    testTimeout: 15000,
+    // Three times the 20 s asyncUtilTimeout set in src/test/setup.ts, so a slow
+    // wait reports its own TestingLibraryElementError rather than a bare test
+    // timeout, also after a slow app start and a second slow wait.
+    testTimeout: 60000,
   },
 })

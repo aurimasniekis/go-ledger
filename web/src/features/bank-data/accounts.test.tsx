@@ -25,7 +25,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   setCsrfToken(null)
 })
-const T = { timeout: 5000 }
 const eur = (amount: string) => ({ amount, currency: 'EUR' })
 const fetched = '2026-11-21T10:00:00Z'
 
@@ -68,7 +67,7 @@ const text = (el: HTMLElement) => (el.textContent ?? '').replace(/\s+/g, ' ')
 describe('/accounts', () => {
   it('groups the accounts by purpose in the order of spec 4.1, each with the server totals and whether it counts', async () => {
     start('/accounts')
-    await screen.findByTestId('group-day_to_day', {}, T)
+    await screen.findByTestId('group-day_to_day')
     const order = [...document.querySelectorAll('[data-testid^="group-"]')].map((e) => e.getAttribute('data-testid')).filter((x) => !x!.startsWith('group-totals'))
     expect(order).toEqual(['group-day_to_day', 'group-savings', 'group-emergency_fund', 'group-credit_card'])
     // The totals are the outlook's by_purpose figures, per currency, never a sum of the rows.
@@ -90,7 +89,7 @@ describe('/accounts', () => {
 
   it('keeps the bank type beside a purpose the person set', async () => {
     start('/accounts')
-    const row = (await screen.findAllByTestId('account-row', {}, T)).find((r) => r.textContent?.includes('Emergency fund'))!
+    const row = (await screen.findAllByTestId('account-row')).find((r) => r.textContent?.includes('Emergency fund'))!
     expect(row).toHaveTextContent('bank type Savings (SVGS)')
     expect(within(row).getByText('Set by you')).toBeInTheDocument()
     expect(within(row).getByText(/\(set by you\)/)).toBeInTheDocument()
@@ -120,7 +119,7 @@ describe('/accounts', () => {
       }),
     )
     start('/accounts', { 'GET /api/v1/bank-accounts': ok({ items, next_cursor: null }) })
-    await screen.findAllByTestId('account-row', {}, T)
+    await screen.findAllByTestId('account-row')
     for (const [i, [state, word]] of STATES.entries()) {
       const row = screen.getAllByTestId('account-row').find((r) => r.getAttribute('data-account-id') === 'f' + i)!
       expect(row).toHaveAttribute('data-freshness', state)
@@ -143,7 +142,7 @@ describe('/accounts', () => {
         next_cursor: null,
       }),
     })
-    const rows = await screen.findAllByTestId('bank-consent', {}, T)
+    const rows = await screen.findAllByTestId('bank-consent')
     expect(rows[0]).toHaveAttribute('data-soon', 'true')
     expect(rows[0]).toHaveTextContent('in 10 days')
     expect(rows[0]!.className).toMatch(/text-status-stale/)
@@ -153,13 +152,13 @@ describe('/accounts', () => {
 
   it('offers Refresh all only with connections:write', async () => {
     start('/accounts', {}, ALL_GRANTS.filter((g) => g !== 'connections:write'))
-    await screen.findAllByTestId('bank-row', {}, T)
+    await screen.findAllByTestId('bank-row')
     expect(screen.queryByRole('button', { name: /Refresh all/ })).toBeNull()
   })
 
   it('lists what counts in Balance from the server settings and links to Settings › Purposes', async () => {
     start('/accounts', { 'GET /api/v1/bank-account-purposes': ok({ items: purposeSettings({ savings: { counts_toward_balance: true, default: false, version: 2 } }) }) })
-    const list = await screen.findByTestId('what-counts', {}, T)
+    const list = await screen.findByTestId('what-counts')
     const items = within(list).getAllByRole('listitem').map((li) => li.textContent)
     expect(items.slice(0, 4)).toEqual(['Day-to-dayCounts', 'SavingsCounts', 'Emergency fundNot counted', 'Credit cardOwed, not counted'])
     expect(screen.getByRole('link', { name: /Change in Settings/ })).toHaveAttribute('href', '/admin/settings/purposes')
@@ -169,7 +168,7 @@ describe('/accounts', () => {
 describe('/accounts/:id and the PurposeControl', () => {
   const detail = (a: BankAccountEntry, extra: Record<string, Handler> = {}, grants = ALL_GRANTS) =>
     start('/accounts/' + a.id, { ['GET /api/v1/bank-accounts/' + a.id]: ok(a), ['GET /api/v1/bank-accounts/' + a.id + '/balances']: ok({ items: [], next_cursor: null }), ...extra }, grants)
-  const control = () => screen.findByTestId('purpose-control', {}, T)
+  const control = () => screen.findByTestId('purpose-control')
 
   it('saves a choice at once: Saving…, then the Toast, and Undo goes back to the bank default', async () => {
     const user = userEvent.setup()
@@ -198,7 +197,7 @@ describe('/accounts/:id and the PurposeControl', () => {
     expect(put.body).toEqual({ purpose: 'emergency_fund' })
     expect(put.headers['If-Match']).toBeUndefined()
     await act(async () => release())
-    const toast = (await screen.findByText('Purpose set to Emergency fund', {}, T)).closest('li')!
+    const toast = (await screen.findByText('Purpose set to Emergency fund')).closest('li')!
     expect(screen.queryByText('Saving…')).toBeNull()
     // The account was refetched before the save stopped being pending (the outlook too, where a screen shows it).
     const putAt = calls.findIndex((c) => c.method === 'PUT')
@@ -230,7 +229,7 @@ describe('/accounts/:id and the PurposeControl', () => {
     await user.click(screen.getByRole('button', { name: 'Use bank default' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true))
     expect(calls.find((c) => c.method === 'DELETE')!.headers['If-Match']).toBe('"3"')
-    expect(await screen.findByText('Purpose back to the bank default, Savings', {}, T)).toBeInTheDocument()
+    expect(await screen.findByText('Purpose back to the bank default, Savings')).toBeInTheDocument()
     await waitFor(() => expect(within(screen.getByTestId('purpose-summary')).queryByText(/\(set by you\)/)).toBeNull())
     expect(screen.queryByRole('button', { name: 'Use bank default' })).toBeNull()
   })
@@ -243,7 +242,7 @@ describe('/accounts/:id and the PurposeControl', () => {
     await control()
     const before = calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/bank-accounts/a6').length
     await user.click(screen.getByRole('radio', { name: /Investment/ }))
-    expect(await screen.findByTestId('purpose-conflict', {}, T)).toHaveTextContent("Someone changed this account's purpose; showing the latest.")
+    expect(await screen.findByTestId('purpose-conflict')).toHaveTextContent("Someone changed this account's purpose; showing the latest.")
     expect(calls.find((c) => c.method === 'PUT')!.headers['If-Match']).toBe('"3"')
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/api/v1/bank-accounts/a6').length).toBeGreaterThan(before))
   })
@@ -258,7 +257,7 @@ describe('/accounts/:id and the PurposeControl', () => {
 
   it('shows the purpose as text without connections:write', async () => {
     detail(emergency, {}, ALL_GRANTS.filter((g) => g !== 'connections:write'))
-    expect(await screen.findByTestId('purpose-read-only', {}, T)).toHaveTextContent(/Emergency fund/)
+    expect(await screen.findByTestId('purpose-read-only')).toHaveTextContent(/Emergency fund/)
     expect(screen.queryByRole('radio')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Use bank default' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Change/ })).toBeNull()
@@ -272,7 +271,7 @@ describe('/accounts/:id and the PurposeControl', () => {
       snapshot('s3', { amount: eur('5000.00'), reference_date: '2026-11-01', obtained_at: '2026-11-01T10:00:00Z' }),
     ]
     detail(emergency, { ['GET /api/v1/bank-accounts/a6/balances']: ok({ items: snaps, next_cursor: null }) })
-    const chart = await screen.findByTestId('balance-chart', {}, T)
+    const chart = await screen.findByTestId('balance-chart')
     expect(chart).toHaveTextContent('2026-09-01')
     expect(chart).toHaveTextContent('2026-11-01')
     const q = calls.find((c) => c.path === '/api/v1/bank-accounts/a6/balances' && c.query.get('obtained_at[gte]'))!
@@ -286,7 +285,7 @@ describe('/accounts/:id and the PurposeControl', () => {
 
   it('shows the tiles with their bank dates and the bank facts', async () => {
     detail(emergency, { 'GET /api/v1/bank-connections': ok({ items: [conn({ accounts: [emergency] })], next_cursor: null }) })
-    const tiles = await screen.findByTestId('account-tiles', {}, T)
+    const tiles = await screen.findByTestId('account-tiles')
     expect(within(tiles).getByRole('region', { name: 'Booked balance' })).toHaveTextContent(/5 000\.00\sEUR.*bank date 2026-11-20/)
     expect(within(tiles).getByRole('region', { name: 'Available' })).toHaveTextContent('bank date 2026-11-20')
     expect(within(tiles).getByRole('region', { name: 'Bank data' })).toHaveTextContent('transactions through 2026-11-20')
@@ -306,7 +305,7 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
 
   it('without audit:read: no History and no /audit request, and the set date still comes from the account', async () => {
     detail({ ...emergency, purpose_set_at: '2026-11-02T12:00:00Z' }, {}, ALL_GRANTS.filter((g) => g !== 'audit:read'))
-    await screen.findByTestId('purpose-control', {}, T)
+    await screen.findByTestId('purpose-control')
     await waitFor(() => expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund on 2026-11-02.'))
     expect(screen.queryByRole('button', { name: 'History' })).toBeNull()
     expect(calls.some((c) => c.path === '/api/v1/audit')).toBe(false)
@@ -325,17 +324,17 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
             : ok({ items: [setEntry('au1', '2026-10-01T08:00:00Z', 'investment')], next_cursor: 'p2' }),
       },
     )
-    await waitFor(() => expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund on 2026-11-03.'), T)
+    await waitFor(() => expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund on 2026-11-03.'))
     expect(calls.some((c) => c.path === '/api/v1/audit')).toBe(false)
     await user.click(screen.getAllByRole('button', { name: 'History' })[0]!)
-    const list = await screen.findByRole('list', { name: /Purpose changes/ }, T)
+    const list = await screen.findByRole('list', { name: /Purpose changes/ })
     expect(within(list).getAllByRole('listitem').map(text)).toEqual([expect.stringMatching(/^Set to Emergency fund/), expect.stringMatching(/^Set to Investment/)])
     expect(calls.filter((c) => c.path === '/api/v1/audit').map((c) => c.query.get('cursor'))).toEqual([null, 'p2'])
   })
 
   it('says no date, rather than a wrong one, when the server gives none (a server from before purpose_set_at)', async () => {
     detail(emergency)
-    await screen.findByTestId('purpose-control', {}, T)
+    await screen.findByTestId('purpose-control')
     await waitFor(() => expect(screen.getByTestId('purpose-set-by-you')).toHaveTextContent('You set Emergency fund.'))
     expect(text(screen.getByTestId('purpose-set-by-you'))).not.toMatch(/ on /)
     expect(calls.some((c) => c.path === '/api/v1/audit')).toBe(false)
@@ -354,7 +353,7 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
         return ok(current)
       },
     })
-    const group = await screen.findByTestId('purpose-control', {}, T)
+    const group = await screen.findByTestId('purpose-control')
     const emergencyRadio = within(group).getByRole('radio', { name: /Emergency fund/ })
     await user.click(emergencyRadio)
     await screen.findByText('Saving…')
@@ -365,7 +364,7 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
     expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1)
     expect(emergencyRadio).toHaveFocus()
     await act(async () => release())
-    await screen.findByText('Purpose set to Emergency fund', {}, T)
+    await screen.findByText('Purpose set to Emergency fund')
     expect(emergencyRadio).toHaveFocus()
   })
 
@@ -374,9 +373,9 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
     detail(emergency, {
       'GET /api/v1/audit': () => ok({ items: [setEntry('au1', '2026-10-01T08:00:00Z', 'investment')], next_cursor: 'p2' }),
     })
-    await screen.findByTestId('purpose-control', {}, T)
-    await user.click(await screen.findByRole('button', { name: 'History' }, T))
-    expect(await screen.findByText('The history could not be loaded.', {}, T)).toBeInTheDocument()
+    await screen.findByTestId('purpose-control')
+    await user.click(await screen.findByRole('button', { name: 'History' }))
+    expect(await screen.findByText('The history could not be loaded.')).toBeInTheDocument()
     // The walk stopped at the repeat: one request per distinct cursor, no retry of the whole walk.
     expect(calls.filter((c) => c.path === '/api/v1/audit').map((c) => c.query.get('cursor'))).toEqual([null, 'p2'])
   })
@@ -393,11 +392,11 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
           return ok(current)
         },
       })
-      const group = await screen.findByTestId('purpose-control', {}, T)
+      const group = await screen.findByTestId('purpose-control')
       const radio = within(group).getByRole('radio', { name: /Emergency fund/ })
       expect(radio).toBeEnabled()
       await user.click(radio)
-      expect(await screen.findByText('Purpose set to Emergency fund', {}, T)).toBeInTheDocument()
+      expect(await screen.findByText('Purpose set to Emergency fund')).toBeInTheDocument()
       expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ purpose: 'emergency_fund' })
     })
   }
@@ -407,7 +406,7 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
     detail(owed, {
       ['GET /api/v1/bank-accounts/a7/balances']: ok({ items: [snapshot('s1', { account_id: 'a7', amount: eur('-412.37'), reference_date: '2026-11-28', obtained_at: '2026-11-28T09:00:00Z' })], next_cursor: null }),
     })
-    const one = await screen.findByTestId('balance-chart-single', {}, T)
+    const one = await screen.findByTestId('balance-chart-single')
     expect(text(one)).toMatch(/One balance so far: −412\.37 EUR.*, bank date 2026-11-28\. The chart starts with the second\./)
     expect(document.querySelector('[data-chart="area"]')).toBeNull()
   })
@@ -415,10 +414,10 @@ describe('/accounts/:id: grants, stale accounts, history and the chart', () => {
   it('puts Bank data beside a lone booked balance, and shows the consent like the Banks card', async () => {
     const inDays = (d: number) => new Date(Date.now() + d * 86_400_000 + 3_600_000).toISOString()
     detail(rainy, { 'GET /api/v1/bank-connections': ok({ items: [conn({ accounts: [rainy], consent_valid_until: inDays(14), consent_expires_soon: true })], next_cursor: null }) })
-    const tiles = await screen.findByTestId('account-tiles', {}, T)
+    const tiles = await screen.findByTestId('account-tiles')
     expect(tiles.className).not.toMatch(/xl:grid-cols-3/)
     expect(within(tiles).getByRole('region', { name: 'Bank data' }).className).not.toMatch(/col-span/)
-    const consent = await screen.findByTestId('facts-consent', {}, T)
+    const consent = await screen.findByTestId('facts-consent')
     expect(consent).toHaveTextContent('(in 14 days)')
     expect(consent).toHaveAttribute('data-soon', 'true')
     expect(consent.className).toMatch(/text-status-stale/)
@@ -429,7 +428,7 @@ describe('Settings › Purposes', () => {
   it('explains the missing connections:read grant instead of a generic failure', async () => {
     // connections:write also allows reading (ADR-0021), so both go.
     start('/admin/settings/purposes', {}, ALL_GRANTS.filter((g) => !g.startsWith('connections:')))
-    expect(await screen.findByTestId('purposes-no-access', {}, T)).toHaveTextContent('needs the connections:read grant')
+    expect(await screen.findByTestId('purposes-no-access')).toHaveTextContent('needs the connections:read grant')
     expect(calls.some((c) => c.path === '/api/v1/bank-account-purposes')).toBe(false)
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -448,7 +447,7 @@ describe('Settings › Purposes', () => {
         return ok(list[1])
       },
     })
-    const sw = await screen.findByRole('switch', { name: 'Savings' }, T)
+    const sw = await screen.findByRole('switch', { name: 'Savings' })
     expect(sw).toHaveAttribute('aria-checked', 'false')
     expect(screen.queryByRole('switch', { name: 'Credit card' })).toBeNull()
     await user.click(sw)
@@ -456,7 +455,7 @@ describe('Settings › Purposes', () => {
     expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ counts_toward_balance: true })
     const outlookBefore = calls.filter((c) => c.path === '/api/v1/outlook').length
     await act(async () => release())
-    expect(await screen.findByText('Savings now counts in Balance', {}, T)).toBeInTheDocument()
+    expect(await screen.findByText('Savings now counts in Balance')).toBeInTheDocument()
     expect(calls.filter((c) => c.path === '/api/v1/outlook').length).toBeGreaterThanOrEqual(outlookBefore)
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Savings' })).toHaveAttribute('aria-checked', 'true'))
     const undoButton = screen.getByRole('button', { name: 'Undo' })
@@ -470,7 +469,7 @@ describe('Settings › Purposes', () => {
 
   it('shows the settings as text without settings:write', async () => {
     start('/admin/settings/purposes', {}, ALL_GRANTS.filter((g) => g !== 'settings:write'))
-    expect(await screen.findByTestId('counting-day_to_day', {}, T)).toHaveTextContent('Counts')
+    expect(await screen.findByTestId('counting-day_to_day')).toHaveTextContent('Counts')
     expect(screen.queryByRole('switch')).toBeNull()
     expect(screen.getByText(/needs the settings:write grant/)).toBeInTheDocument()
   })

@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, none, ok, renderApp, sess, session, signedIn } from '@/test/fake-api'
@@ -49,7 +49,7 @@ describe('sessions', () => {
     const dlg = await screen.findByRole('alertdialog', { name: 'End this session?' })
     await user.click(within(dlg).getByRole('button', { name: 'End session' }))
     expect(await screen.findByRole('heading', { name: 'Sessions' })).toBeInTheDocument()
-    await vi.waitFor(() => expect(screen.queryByText('Other/2')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText('Other/2')).not.toBeInTheDocument())
     expect(calls.find((c) => c.method === 'DELETE')!.headers['X-CSRF-Token']).toBe('csrf-abc')
   })
 

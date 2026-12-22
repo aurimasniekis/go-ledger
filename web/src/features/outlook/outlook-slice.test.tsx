@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeQueryClient } from '@/lib/query'
@@ -65,7 +65,7 @@ describe('Outlook sliced by a bucket (O3)', () => {
     expect(outlookCalls.at(-1)!.query.get('bucket')).toBe(bucket.id)
     await user.click(within(note).getByRole('link', { name: 'Show the whole outlook' }))
     await screen.findByLabelText('Bucket')
-    await vi.waitFor(() => expect(screen.queryByTestId('outlook-slice')).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId('outlook-slice')).toBeNull())
     expect(outlookCalls.at(-1)!.query.get('bucket')).toBeNull()
     expect(calls.filter((c) => c.path === '/api/v1/outlook').length).toBeGreaterThan(1)
   })
