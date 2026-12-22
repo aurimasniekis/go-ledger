@@ -9,7 +9,8 @@ import { A11Y_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, deferralDates, journe
 // axe finds roughly a third of the WCAG problems: docs/accessibility.md records the manual keyboard and screen-reader
 // checks and what no tool covers. A violation fails the test; there is no allow-list, so a new one cannot hide.
 test.use({ baseURL: `http://127.0.0.1:${A11Y_LEDGER_PORT}`, timezoneId: 'UTC' })
-// One worker runs the file in order (the setup test first); a failure does not skip the rest, so one run lists every violation.
+// The setup test runs first, as the a11y-setup project (playwright.config.ts), and every check depends on it: no check runs
+// before the data is seeded. A failure does not skip the rest, so one run lists every violation.
 test.describe.configure({ mode: 'default' })
 
 const d = journeyDates()
