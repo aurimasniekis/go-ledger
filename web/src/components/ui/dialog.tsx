@@ -7,11 +7,14 @@ import { focusFirstUsable } from '@/lib/focus'
 // dialog from its title and description. Radix returns focus only to a <DialogTrigger>; a dialog opened by a
 // controlled flag (the usual case here) would drop focus on BODY, so both contents remember what had focus when
 // they opened and give it back on close, falling back to the main region when that element is gone.
-const overlay = 'fixed inset-0 z-40 bg-foreground/50'
+// On the level of the Sheet: a dialog that opens over one comes later in the document, so its backdrop dims the Sheet too.
+const overlay = 'fixed inset-0 z-50 bg-foreground/50'
 // The margin to the screen edge and the padding grow with the text size but stay within 10 % and 5 % of the screen
 // width, so on a 320 px phone at 200 % text the words keep the room (they would otherwise wrap a word or two per line).
 const content =
   'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100vw-min(2rem,10vw))] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-surface-raised p-[min(1.25rem,5vw)] shadow-md focus:outline-none'
+// A long word ("Categorisation?") at 200 % text on a 320 px phone is wider than the dialog: the title stays within the screen.
+const titleClass = 'text-[length:min(1.125rem,9vw)] leading-[min(1.75rem,14vw)] font-semibold break-words'
 
 /**
  * Remembers the element focused when the dialog content mounted (it is still the opener at that moment).
@@ -53,7 +56,7 @@ export function DialogContent({
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={overlay} />
       <ReturningContent className={cn(content, className)} focusInstead={focusInstead} {...props}>
-        <DialogPrimitive.Title className="text-lg font-semibold">{title}</DialogPrimitive.Title>
+        <DialogPrimitive.Title className={titleClass}>{title}</DialogPrimitive.Title>
         {description ? (
           <DialogPrimitive.Description className="text-sm text-muted-foreground">{description}</DialogPrimitive.Description>
         ) : (
@@ -82,7 +85,7 @@ export function AlertDialogContent({
     <AlertPrimitive.Portal>
       <AlertPrimitive.Overlay className={overlay} />
       <ReturningAlertContent className={content} onCloseAutoFocus={onCloseAutoFocus}>
-        <AlertPrimitive.Title className="text-lg font-semibold">{title}</AlertPrimitive.Title>
+        <AlertPrimitive.Title className={titleClass}>{title}</AlertPrimitive.Title>
         <AlertPrimitive.Description className="text-sm text-muted-foreground">{description}</AlertPrimitive.Description>
         {children}
       </ReturningAlertContent>

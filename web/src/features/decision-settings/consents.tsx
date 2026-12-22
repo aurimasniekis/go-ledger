@@ -1,19 +1,19 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { useId, useRef, useState, type RefObject } from 'react'
 import { Ban, ShieldCheck } from 'lucide-react'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
-import { CheckRow, FieldGroup, FieldPair, focusFirstInvalid } from '@/components/form-parts'
+import { CheckRow, FieldGroup, FieldPair } from '@/components/form-parts'
 import { InstantText } from '@/components/formatted'
 import { Pairs, RecordHead, Records, Settled, Sub } from '@/components/records'
 import { Sheet, SheetContent } from '@/components/sheet'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
-import { useAnnounce } from '@/components/announcer'
 import { ApiError, splitErrors } from '@/lib/api'
+import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
 import { useGrantConsent, useRevokeConsent } from './api'
 import { NameCell } from './name-cell'
-import { ATTESTATIONS, explained, fieldNames, NEVER_SENT, PROVIDER_NAME, providerName, SENDABLE_FIELDS, TASK_NAME, taskName } from './shared'
+import { ATTESTATIONS, explained, fieldNames, NEVER_SENT, PROVIDER_NAME, providerName, sameSet, SENDABLE_FIELDS, TASK_NAME, taskName } from './shared'
 import { PROVIDERS, TASKS, type Actor, type Attestation, type DecisionConsent, type ProviderName, type TaskName } from './types'
 
 /**
@@ -53,42 +53,46 @@ export function consentStatement(provider: ProviderName, purpose: TaskName, fiel
   )
 }
 
+interface Draft {
+  provider: ProviderName
+  purpose: TaskName
+  fields: string[]
+  att: Attestation[]
+  agree: boolean
+}
+const EMPTY: Draft = { provider: 'openrouter', purpose: 'categorisation', fields: [], att: [], agree: false }
+const MEMBERS: FormMembers<object, Draft> = {
+  provider: { label: 'Provider' },
+  purpose: { label: 'Purpose' },
+  fields: { label: 'Fields', same: sameSet },
+  att: { label: 'Your statements', same: sameSet },
+  agree: { label: 'Consent' },
+}
+
 /** Records one consent. It enables nothing by itself: a task still has to be turned on. */
 export function ConsentSheet({ onClose }: { onClose: () => void }) {
   const grant = useGrantConsent()
-  const announce = useAnnounce()
-  const [provider, setProvider] = useState<ProviderName>('openrouter')
-  const [purpose, setPurpose] = useState<TaskName>('categorisation')
-  const [fields, setFields] = useState<string[]>([])
-  const [att, setAtt] = useState<Attestation[]>([])
-  const [agree, setAgree] = useState(false)
+  const f = useSheetForm<object, Draft>({ latest: undefined, draftOf: () => EMPTY, members: MEMBERS, error: grant.error, pending: grant.isPending, onClose })
+  const { provider, purpose, fields, att, agree } = f.v
   const statementId = useId()
-  const formRef = useRef<HTMLFormElement>(null)
-  useEffect(() => {
-    if (grant.error) focusFirstInvalid(formRef.current)
-  }, [grant.error])
   const attestations = provider === 'openrouter' ? att : []
   const known = grant.error instanceof ApiError ? GRANT_ERRORS[grant.error.code] : undefined
   const errs = known ? { fields: {}, form: known } : splitErrors(grant.error, ['provider', 'purpose', 'fields', 'attestations'])
   const fieldErrors: Record<string, string> = errs.fields
   return (
-    <Sheet open onOpenChange={(o) => !o && !grant.isPending && onClose()}>
+    <Sheet open onOpenChange={f.onOpenChange}>
+      {f.closeQuestion}
       <SheetContent
         title="Record a consent"
-        description="One provider, one purpose, exactly the fields you tick. It can be revoked, never edited, and it turns no task on. This asks for a recent sign-in."
+        description="One provider, one purpose, exactly the fields you tick. It can be revoked, never edited, and it turns no task on. Recording asks you to confirm it is you, unless you signed in recently."
         form={{
-          ref: formRef,
+          ...f.form,
           onSubmit: (e) => {
             e.preventDefault()
             if (grant.isPending || fields.length === 0 || !agree) return
             grant.mutate(
               { provider, purpose, terms: CONSENT_TERMS, fields, ...(attestations.length ? { attestations } : {}) },
-              {
-                onSuccess: () => {
-                  announce('Consent recorded.')
-                  onClose()
-                },
-              },
+              { onSuccess: () => f.saved('Consent recorded.') },
             )
           },
         }}
@@ -104,7 +108,7 @@ export function ConsentSheet({ onClose }: { onClose: () => void }) {
           <FieldPair>
             <Field label="Provider" name="provider" error={fieldErrors.provider}>
               {(p) => (
-                <Select {...p} data-autofocus value={provider} onChange={(e) => setProvider(e.target.value as ProviderName)}>
+                <Select {...p} data-autofocus value={provider} onChange={(e) => f.set({ provider: e.target.value as ProviderName })}>
                   {PROVIDERS.map((n) => (
                     <option key={n} value={n}>{PROVIDER_NAME[n]}</option>
                   ))}
@@ -113,7 +117,7 @@ export function ConsentSheet({ onClose }: { onClose: () => void }) {
             </Field>
             <Field label="Purpose" name="purpose" error={fieldErrors.purpose}>
               {(p) => (
-                <Select {...p} value={purpose} onChange={(e) => setPurpose(e.target.value as TaskName)}>
+                <Select {...p} value={purpose} onChange={(e) => f.set({ purpose: e.target.value as TaskName })}>
                   {TASKS.map((n) => (
                     <option key={n} value={n}>{TASK_NAME[n]}</option>
                   ))}
@@ -123,8 +127,8 @@ export function ConsentSheet({ onClose }: { onClose: () => void }) {
           </FieldPair>
           <FieldGroup title="Fields that may be sent" error={fieldErrors.fields}>
             <div>
-              {SENDABLE_FIELDS.map((f) => (
-                <CheckRow key={f.name} label={f.label} hint={f.what} checked={fields.includes(f.name)} onChange={(on) => setFields(on ? [...fields, f.name] : fields.filter((x) => x !== f.name))} />
+              {SENDABLE_FIELDS.map((x) => (
+                <CheckRow key={x.name} label={x.label} hint={x.what} checked={fields.includes(x.name)} onChange={(on) => f.set({ fields: on ? [...fields, x.name] : fields.filter((y) => y !== x.name) })} />
               ))}
             </div>
             <p className="text-xs text-muted-foreground">Never available: {NEVER_SENT}.</p>
@@ -133,7 +137,7 @@ export function ConsentSheet({ onClose }: { onClose: () => void }) {
             <FieldGroup title="Your statements about OpenRouter (optional)" error={fieldErrors.attestations}>
               <div>
                 {OPENROUTER_ONLY.map((a) => (
-                  <CheckRow key={a} label={ATTESTATIONS[a]!.text} checked={att.includes(a)} onChange={(on) => setAtt(on ? [...att, a] : att.filter((x) => x !== a))} />
+                  <CheckRow key={a} label={ATTESTATIONS[a]!.text} checked={att.includes(a)} onChange={(on) => f.set({ att: on ? [...att, a] : att.filter((x) => x !== a) })} />
                 ))}
               </div>
               <p className="text-xs text-muted-foreground">Recorded as your own statements. Ledger cannot check them.</p>
@@ -145,7 +149,7 @@ export function ConsentSheet({ onClose }: { onClose: () => void }) {
               {consentStatement(provider, purpose, fields, attestations)}
             </p>
           </div>
-          <CheckRow label="I have read the statement above and consent." describedBy={statementId} checked={agree} onChange={setAgree} />
+          <CheckRow label="I have read the statement above and consent." describedBy={statementId} checked={agree} onChange={(on) => f.set({ agree: on })} />
           {grant.isPending && <p role="status" className="text-small text-muted-foreground">Not recorded yet</p>}
         </div>
       </SheetContent>
@@ -228,7 +232,7 @@ export function Consents({ rows, canWrite, revokedRef, onRevoked, onStart }: { r
           title={'Revoke the ' + title(revoking) + '?'}
           description={
             <>
-              From the next request, nothing is sent to {providerName(revoking.provider)} for {taskName(revoking.purpose)} (the run is refused). The record stays as history. A revoked consent cannot be reinstated: to allow it again you grant a new one. This asks for a recent sign-in.
+              From the next request, nothing is sent to {providerName(revoking.provider)} for {taskName(revoking.purpose)} (the run is refused). The record stays as history. A revoked consent cannot be reinstated: to allow it again you grant a new one. Revoking asks you to confirm it is you, unless you signed in recently.
             </>
           }
           confirmLabel="Revoke consent"

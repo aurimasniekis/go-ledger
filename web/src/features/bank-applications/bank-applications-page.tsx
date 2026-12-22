@@ -117,16 +117,9 @@ export function BankApplicationsPage() {
       ...(a.enabled ? [{ key: 'disable', label: 'Disable', onSelect: start({ what: 'disable', key }) }] : shadowed ? [] : [{ key: 'enable', label: 'Enable', disabled: enable.isPending, onSelect: () => enable.mutate(a) }]),
       {
         key: 'delete',
-        label: why ? (
-          <span className="py-1">
-            Delete
-            <Sub>{why}</Sub>
-          </span>
-        ) : (
-          'Delete'
-        ),
-        disabled: why !== undefined,
-        destructive: why === undefined,
+        label: 'Delete',
+        why,
+        destructive: true,
         onSelect: start({ what: 'delete', key }),
       },
     ]

@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 export function AboutThis({ summary = 'About this page', children, className }: { summary?: string; children: ReactNode; className?: string }) {
   return (
     <details className={cn('group rounded-xl border border-border bg-surface text-small', className)} data-about>
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2 font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:min-h-9 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2 font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring lg:min-h-9 [&::-webkit-details-marker]:hidden">
         <Info aria-hidden className="size-4 shrink-0" />
         <span className="min-w-0 flex-1">{summary}</span>
         <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />

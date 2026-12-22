@@ -295,6 +295,55 @@ describe('bank applications', () => {
     expect(sent(calls, 'PATCH').map((c) => c.headers['If-Match'])).toEqual(['"2"', '"5"'])
   })
 
+  it('tells of a key replaced meanwhile, and closing with a typed key asks first', async () => {
+    const user = userEvent.setup()
+    let current = stored()
+    installApi(
+      withApps([], {
+        'GET /api/v1/bank-applications': () => ok({ items: [current] }),
+        'PATCH /api/v1/bank-applications/personal': () => {
+          current = stored({ version: 3, private_key_set_at: '2026-11-21T10:00:00Z', environment: 'sandbox' })
+          return fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: 3 } })
+        },
+      }),
+    )
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Replace key')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
+    await user.click(dlg.getByLabelText('New private key (optional)'))
+    await user.paste(SENTINEL)
+    await user.click(dlg.getByRole('button', { name: 'Save changes' }))
+    const list = await dlg.findByRole('region', { name: 'Changed elsewhere' })
+    expect(list).toHaveTextContent('Environment. Now Sandbox (was Production).')
+    expect(list).toHaveTextContent('Private key. It was written again or cleared elsewhere. Saving replaces that with what you typed.')
+    expect(list).not.toHaveTextContent('sentinel')
+    expect(dlg.getByLabelText('New private key (optional)')).toHaveValue(SENTINEL)
+    await user.click(dlg.getByRole('button', { name: 'Close' }))
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Close without saving?' })).getByRole('button', { name: 'Close without saving' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  it('says nothing about connections in the form while they are still being counted', async () => {
+    const user = userEvent.setup()
+    let release: (r: ReturnType<typeof ok>) => void = () => undefined
+    installApi(
+      withApps([stored()], {
+        'GET /api/v1/bank-connections': (req: { query: URLSearchParams }) =>
+          req.query.get('cursor') === 'p2' ? new Promise((r) => (release = r)) : ok({ next_cursor: 'p2', items: [connection({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC01', application: 'personal' })] }),
+      }),
+    )
+    renderApp('/admin/bank-applications')
+    await choose(user, 'personal', 'Change')
+    const dlg = within(await screen.findByRole('dialog', { name: 'Change personal' }))
+    expect(dlg.queryByText(/this application, so its name/)).not.toBeInTheDocument()
+    await user.type(dlg.getByLabelText('Name'), '-2')
+    release(ok({ next_cursor: null, items: [connection({ id: '01JD3Y4C8V9M2Q7W5R6T0XZC02', application: 'personal' })] }))
+    expect(await dlg.findByText(/2 bank connections record this application/)).toBeInTheDocument()
+    // The name cannot change after all: what was typed is neither shown nor sent.
+    expect(dlg.queryByText('personal-2')).not.toBeInTheDocument()
+    expect(dlg.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  })
+
   it('confirms before disabling, enables at once, and shows the refusal of a stale write', async () => {
     const user = userEvent.setup()
     let items = [stored(), stored({ id: '01JD3Y4C8V9M2Q7W5R6T0XZAP2', name: 'old', enabled: false })]

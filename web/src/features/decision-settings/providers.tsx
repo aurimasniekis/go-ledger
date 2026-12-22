@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Facts, Flag, SourceChip } from '@/features/settings/shared'
 import { formatInstant } from '@/lib/format'
-import { useSheetForm } from '@/lib/sheet-form'
+import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
 import { usePatchDecisionObject, useResetDecisionObject, type Loaded } from './api'
 import { explained, isPinned, lines, LockedMember, memberErrors, Origins, PROVIDER_NAME, sameList, taskName } from './shared'
 import type { DecisionProviderSettings, ProviderName, TaskName } from './types'
@@ -52,7 +52,14 @@ function chosenBy(name: ProviderName, tasks: Tasks) {
   if (tasks.some((t) => t.query.isPending)) return <span className="text-muted-foreground">Checking…</span>
   if (tasks.some((t) => !t.query.data)) return <span className="text-muted-foreground">Not known: the tasks could not be loaded</span>
   const used = tasks.filter(({ query: { data: t } }) => t && (t.provider === name || t.fallback.some((r) => r.split(':')[0] === name)))
-  return used.length ? used.map((t) => taskName(t.name)).join(', ') : <span className="text-muted-foreground">No task</span>
+  const names = used.length ? used.map((t) => taskName(t.name)).join(', ') : <span className="text-muted-foreground">No task</span>
+  if (!tasks.some((t) => t.query.isError)) return names
+  return (
+    <>
+      {names}
+      <Sub>When last read: the tasks could not be refreshed</Sub>
+    </>
+  )
 }
 
 const Upstreams = ({ s }: { s: DecisionProviderSettings }) =>
@@ -131,7 +138,7 @@ function Confirmations({ row: { name, s }, what, onClose, onCloseAutoFocus }: { 
         onOpenChange={(o) => !o && onClose()}
         onCloseAutoFocus={onCloseAutoFocus}
         title={'Clear the ' + label + ' key?'}
-        description="The stored key is removed. Tasks that use this provider stop working until a key is written again, and the server refuses to clear it while an enabled task uses the provider. Consent records are not changed. This asks for a recent sign-in."
+        description="The stored key is removed. Tasks that use this provider stop working until a key is written again, and the server refuses to clear it while an enabled task uses the provider. Consent records are not changed. Clearing asks you to confirm it is you, unless you signed in recently."
         confirmLabel="Clear key"
         destructive
         onConfirm={async () => {
@@ -144,7 +151,7 @@ function Confirmations({ row: { name, s }, what, onClose, onCloseAutoFocus }: { 
         onOpenChange={(o) => !o && onClose()}
         onCloseAutoFocus={onCloseAutoFocus}
         title={'Reset ' + label + ' to its defaults?'}
-        description="Every value stored here is removed, the stored key included; values set by configuration stay. Tasks that use this provider stop working until a key is written again. This asks for a recent sign-in."
+        description="Every value stored here is removed, the stored key included; values set by configuration stay. Tasks that use this provider stop working until a key is written again. Resetting asks you to confirm it is you, unless you signed in recently."
         confirmLabel="Reset"
         onConfirm={async () => {
           await explained(reset.mutateAsync(s.version))
@@ -155,37 +162,53 @@ function Confirmations({ row: { name, s }, what, onClose, onCloseAutoFocus }: { 
   )
 }
 
+interface Draft {
+  api_key: string
+  allowed_upstreams: string
+}
+const MEMBERS: FormMembers<DecisionProviderSettings, Draft> = {
+  // A key is never compared or shown: only that it was written since.
+  api_key: { label: 'API key', written: (s) => [s.api_key_set, s.api_key_set_at, s.api_key_source, s.api_key_state].join() },
+  allowed_upstreams: { label: 'Allowed upstream providers', show: (x) => lines(x).join(', ') || 'none', same: (a, b) => sameList(lines(a), lines(b)) },
+}
+
 function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tasks; canWrite: boolean; onClose: () => void }) {
   const label = PROVIDER_NAME[row.name]
   const patch = usePatchDecisionObject('decision-providers', row.name)
-  const f = useSheetForm({ latest: row.s, error: patch.error })
+  const f = useSheetForm({
+    latest: row.s,
+    draftOf: (x): Draft => ({ api_key: '', allowed_upstreams: (x!.allowed_upstreams ?? []).join('\n') }),
+    members: MEMBERS,
+    locked: (m, x) => !canWrite || isPinned(x!, m) || (m === 'allowed_upstreams' && x!.allowed_upstreams === undefined),
+    error: patch.error,
+    pending: patch.isPending,
+    onClose,
+  })
+  const { v, dirty } = f
   const s = f.s!
-  const [key, setKey] = useState('')
-  const [typed, setTyped] = useState<string>()
   const router = s.allowed_upstreams !== undefined
-  const upstreams = typed ?? (s.allowed_upstreams ?? []).join('\n')
   const keyLocked = !canWrite || isPinned(s, 'api_key')
   const upLocked = !canWrite || isPinned(s, 'allowed_upstreams')
   const { fields, form } = memberErrors(patch.error, [...(keyLocked ? [] : ['api_key']), ...(router && !upLocked ? ['allowed_upstreams'] : [])])
   const body: Record<string, unknown> = {}
-  if (key !== '' && !keyLocked) body.api_key = key
-  if (router && !upLocked && !sameList(lines(upstreams), s.allowed_upstreams ?? [])) body.allowed_upstreams = lines(upstreams)
-  const dirty = Object.keys(body).length > 0
+  if (f.changed('api_key')) body.api_key = v.api_key
+  if (f.changed('allowed_upstreams')) body.allowed_upstreams = lines(v.allowed_upstreams)
   // What the sheet was opened for: a save makes the key exist before the sheet has closed.
   const [adds] = useState(!s.api_key_set && !router && !keyLocked)
   const editable = !keyLocked || (router && !upLocked)
   return (
-    <Sheet open onOpenChange={(o) => !o && !patch.isPending && onClose()}>
+    <Sheet open onOpenChange={f.onOpenChange}>
+      {f.closeQuestion}
       <SheetContent
         title={!canWrite ? label : adds ? 'Add a key for ' + label : 'Edit ' + label}
         description={editable ? 'Saving asks you to confirm it is you, unless you signed in recently.' : 'Decision provider'}
         form={
           editable
             ? {
-                ref: f.formRef,
+                ...f.form,
                 onSubmit: (e) => {
                   e.preventDefault()
-                  if (dirty && !patch.isPending) patch.mutate({ version: s.version, patch: body }, { onSuccess: () => f.saved(label + ' saved.', onClose) })
+                  if (dirty && !patch.isPending) patch.mutate({ version: s.version, patch: body, leaveTold: true }, { onSuccess: () => f.saved(label + ' saved.') })
                 },
               }
             : undefined
@@ -202,7 +225,8 @@ function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tas
         }
       >
         <div className="space-y-4">
-          <FormError message={form} />
+          <FormError message={f.conflict ?? form} />
+          {f.changedElsewhere}
           <Facts
             items={[
               ['Current key', <KeyState key="k" s={s} />],
@@ -214,7 +238,7 @@ function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tas
             canWrite && <p className="text-xs text-muted-foreground">The key is set by configuration and cannot be changed here.</p>
           ) : (
             <Field label={adds ? 'API key' : 'New API key'} name="api_key" error={fields.api_key} hint={'Sealed when you save and never shown again.' + (s.api_key_set ? ' Leave empty to keep the current key.' : '')}>
-              {(p) => <Input {...p} data-autofocus type="password" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} />}
+              {(p) => <Input {...p} data-autofocus type="password" autoComplete="off" spellCheck={false} value={v.api_key} onChange={(e) => f.set({ api_key: e.target.value })} />}
             </Field>
           )}
           {router &&
@@ -224,7 +248,7 @@ function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tas
               </LockedMember>
             ) : (
               <Field label="Allowed upstream providers" name="allowed_upstreams" error={fields.allowed_upstreams} hint="One per line. OpenRouter may forward only to these. Empty means no task may use OpenRouter.">
-                {(p) => <textarea {...p} rows={3} spellCheck={false} autoCapitalize="none" value={upstreams} onChange={(e) => setTyped(e.target.value)} className={areaClass} />}
+                {(p) => <textarea {...p} rows={3} spellCheck={false} autoCapitalize="none" value={v.allowed_upstreams} onChange={(e) => f.set({ allowed_upstreams: e.target.value })} className={areaClass} />}
               </Field>
             ))}
           <Origins s={s} members={[['api_key', 'API key'], ...(router ? [['allowed_upstreams', 'Allowed upstream providers'] as [string, string]] : [])]} />

@@ -23,7 +23,7 @@ The Settings screen was a flat list of groups that said "Applied" on every row a
 ## Consequences
 
 - The JavaScript Home needs (the entry and the chunks it preloads) goes from 1,345 kB to 1,205 kB (373 kB to 343 kB with gzip). The first visit to a settings page fetches one to a few small chunks. After an upgrade, a tab that was open before it may ask for a chunk that is gone; the page then says so and suggests a reload.
-- New: `features/settings/leave-guard.tsx`, `lib/lazy-page.tsx`; `SourceChip`, `SettingRow`, `ValueWell`, `UnsavedBar`, `Band` and `ReadOnlyBand` in `features/settings/shared.tsx`.
+- New: `components/leave-guard.tsx`, `lib/lazy-page.tsx`; `SourceChip`, `SettingRow`, `ValueWell`, `UnsavedBar`, `Band` and `ReadOnlyBand` in `features/settings/shared.tsx`.
 - Tests: `settings.test.tsx`, `signin-settings.test.tsx`, `lazy-page.test.tsx`, `nav-model.test.ts`; `e2e/settings.spec.ts` (the bar with Undo, Discard and Save, the chips, the read-only state, the leave guard and its one exception, a running save, a refused and a failed save, one current page, the sheet's footer, a chunk that cannot be fetched, axe and no sideways scrolling for every screen at 1440x900 and 390x844 in both themes, reflow at 320 px with 200 % text) and `e2e/signin-integrations.spec.ts`. `SETTINGS_SHOTS_DIR` receives captures.
 
 ## Limits

@@ -4,6 +4,7 @@ import { Banknote, Building2, CircleCheck, CircleOff, Clock, History, Layers, Re
 import { ApiError } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
+import { relativeTime } from '@/lib/relative-time'
 import { cn } from '@/lib/utils'
 import { AboutThis } from '@/components/about-this'
 import { Breadcrumb } from '@/components/breadcrumb'
@@ -13,7 +14,7 @@ import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
 import { Records, Settled, Sub } from '@/components/records'
-import { RelativeTime } from '@/components/relative-time'
+import { RelativeTime, useNow } from '@/components/relative-time'
 import { StatTile } from '@/components/stat-tile'
 import { EmptyState, LoadingState } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
@@ -193,6 +194,7 @@ const big = (value: ReactNode, fit = false) => (
 )
 
 function Tiles({ s }: { s: RatesStatus }) {
+  const now = useNow()
   const run = s.last_run
   const failed = s.enabled && run !== null && run.outcome !== 'succeeded'
   return (
@@ -206,7 +208,8 @@ function Tiles({ s }: { s: RatesStatus }) {
         sub={
           s.last_success_at ? (
             <>
-              <p>{formatInstant(s.last_success_at)}</p>
+              {/* After a week the figure is the date itself, so only the time is left to say. */}
+              <p>{/^\d{4}-/.test(relativeTime(s.last_success_at, now)) ? formatInstant(s.last_success_at).slice(11) : formatInstant(s.last_success_at)}</p>
               <p>{run?.outcome === 'succeeded' ? `${run.trigger === 'scheduled' ? 'Scheduled' : 'Manual'}, ${currencies(run.currencies_refreshed)}` : 'The last one that fully worked'}</p>
             </>
           ) : (
@@ -218,7 +221,7 @@ function Tiles({ s }: { s: RatesStatus }) {
         label="Reporting currency"
         icon={Banknote}
         value={big(s.reporting_currency ?? 'Not set')}
-        sub={<p>{s.reporting_currency ? 'Every rate converts to this' : 'No rate can be fetched without it'}</p>}
+        sub={<p>{s.reporting_currency ? 'New rates are fetched to this' : 'No rate can be fetched without it'}</p>}
       />
       <StatTile label="Stale after" icon={Layers} value={big(s.stale_after_days === 1 ? '1 day' : `${s.stale_after_days} days`)} sub={<p>A stale rate is never used in a converted total</p>} />
     </div>

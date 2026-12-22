@@ -35,8 +35,9 @@ export function usePatchDecisionObject(kind: ObjectKind, name: string) {
   return useMutation({
     // A key travels in the variables: they are dropped as soon as nothing shows the mutation.
     gcTime: 0,
-    mutationFn: (v: { version: number; patch: Record<string, unknown> }) =>
-      apiFetch<DecisionProviderSettings | DecisionTaskSettings>(path(kind, name), { method: 'PATCH', json: { ...v.patch, version: v.version } }),
+    // leaveTold: the save of an open form (lib/sheet-form), whose own edits need no second question on the way to the provider.
+    mutationFn: (v: { version: number; patch: Record<string, unknown>; leaveTold?: boolean }) =>
+      apiFetch<DecisionProviderSettings | DecisionTaskSettings>(path(kind, name), { method: 'PATCH', json: { ...v.patch, version: v.version }, leaveTold: v.leaveTold }),
     onSuccess: (saved) => qc.setQueryData(objectKey(kind, name), saved),
     // A refused write may mean the object changed elsewhere: reload either way.
     onSettled: () => void qc.invalidateQueries({ queryKey: decisionSettingsKey }),
@@ -62,7 +63,7 @@ export function useConsents() {
 export function useGrantConsent() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: GrantConsent) => apiFetch<DecisionConsent>('/api/v1/decision-consents', { method: 'POST', json: body }),
+    mutationFn: (body: GrantConsent) => apiFetch<DecisionConsent>('/api/v1/decision-consents', { method: 'POST', json: body, leaveTold: true }),
     onSettled: () => void qc.invalidateQueries({ queryKey: decisionSettingsKey }),
   })
 }

@@ -50,7 +50,7 @@ describe('rates page', () => {
     expect(usd.getByText('Current')).toBeInTheDocument()
     expect(usd.getByText('was 0.90500')).toBeInTheDocument()
     expect(tile('Provider')).toHaveTextContent('frankfurterSource: ECB')
-    expect(tile('Last refresh')).toHaveTextContent('2026-11-21 09:00 UTCScheduled, 2 currencies')
+    expect(tile('Last refresh')).toHaveTextContent('2026-11-21 09:00 UTC09:00 UTCScheduled, 2 currencies')
     expect(tile('Reporting currency')).toHaveTextContent('EUR')
     expect(tile('Stale after')).toHaveTextContent('5 daysA stale rate is never used in a converted total')
     expect(screen.getByText(/A rate is stale when it was not retrieved for 5 days/)).toBeInTheDocument()
@@ -65,7 +65,16 @@ describe('rates page', () => {
     renderApp('/rates')
     const band = (await screen.findByText('The last refresh failed: the rate provider did not answer (timeout)')).closest('[role="note"]')
     expect(band).toHaveTextContent('Tried 2026-11-21 10:00 UTC (manual), 0 currencies refreshed')
-    expect(tile('Last refresh')).toHaveTextContent('2026-11-20 09:00 UTCThe last one that fully worked')
+    expect(tile('Last refresh')).toHaveTextContent('2026-11-20 09:00 UTC09:00 UTCThe last one that fully worked')
+  })
+
+  it('keeps the full time under a relative one, and only the time under a date', async () => {
+    const recent = new Date(Date.now() - 3 * 3_600_000).toISOString()
+    installApi({ ...signedIn(), 'GET /api/v1/rates/status': ok(status({ last_success_at: recent })), 'GET /api/v1/rates': ok({ items: [rate()], next_cursor: null }) })
+    renderApp('/rates')
+    const sub = (await screen.findByText('The last one that fully worked')).previousElementSibling
+    expect(screen.getByText('3 h ago')).toBeInTheDocument()
+    expect(sub).toHaveTextContent(recent.slice(0, 16).replace('T', ' ') + ' UTC')
   })
 
   it('claims no refresh when none has worked or finished since Ledger started', async () => {

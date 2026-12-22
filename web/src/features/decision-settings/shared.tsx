@@ -124,33 +124,51 @@ export function Origins({ s, members, children }: { s: SettingsMeta; members: [s
   )
 }
 
+type Request = Pick<UseQueryResult<unknown>, 'data' | 'error' | 'isError' | 'isPending' | 'isFetching' | 'dataUpdatedAt' | 'refetch'>
+/** One kind of data a segment is built from: what it is called, and the request or requests that read it. */
+export interface Source {
+  label: string
+  items: { label: string; query: Request }[]
+}
+
 /**
- * The records of one tab once every request has been answered. One that failed says so above the rest and can be tried
- * again, and one whose reload failed says how old it is; the others stay usable.
+ * Every request behind the open segment that failed, above its records: one that has nothing to show, and one whose reload
+ * failed, with how old its data is. That includes data of another segment (a task row speaks about the consents) and what
+ * the band above the card is made from. When all requests of a kind failed it is one problem, and when everything did
+ * (no connection) that is one too.
  */
-export function LoadedRecords<S, N extends string>({ items, label, nameOf, children }: { items: { name: N; query: UseQueryResult<S> }[]; label: string; nameOf: (n: N) => string; children: (rows: { name: N; s: S }[]) => ReactNode }) {
+export function Problems({ sources }: { sources: Source[] }) {
+  const as = (label: string, items: Source['items']) => {
+    // The one with nothing to show, else the oldest.
+    const age = (i: Source['items'][number]) => (i.query.data === undefined ? 0 : i.query.dataUpdatedAt)
+    const query = [...items].sort((a, b) => age(a) - age(b))[0]!.query
+    return { label, query: { ...query, refetch: () => Promise.all(items.map((i) => i.query.refetch())).then((r) => r[0]!) } as Request }
+  }
+  const failed = (s: Source) => s.items.filter((i) => i.query.isError)
+  const all = sources.flatMap((s) => s.items)
+  const problems = all.every((i) => i.query.isError)
+    ? [as('decision settings', all)]
+    : sources.flatMap((s) => (failed(s).length === s.items.length ? [as(s.label, s.items)] : failed(s)))
+  if (problems.length === 0) return null
+  return (
+    <div className="space-y-3 border-t border-border px-4 py-3 sm:px-5">
+      {problems.map((p) => (
+        <QueryState key={p.label} query={p.query} label={p.label} stamp="none">
+          {() => null}
+        </QueryState>
+      ))}
+    </div>
+  )
+}
+
+/** The records of one segment once every request has been answered. Problems says which failed; the others stay usable. */
+export function LoadedRecords<S, N extends string>({ items, label, children }: { items: { name: N; query: UseQueryResult<S> }[]; label: string; children: (rows: { name: N; s: S }[]) => ReactNode }) {
   if (items.some((i) => i.query.isPending))
     return (
       <div className="border-t border-border px-4 py-4 sm:px-5">
         <LoadingState label={label} />
       </div>
     )
-  const failed = items.filter((i) => i.query.isError)
-  // When every request failed it is one problem (no connection, no grant), said once.
-  const problems = failed.length === items.length ? [{ label, query: { ...failed[0]!.query, refetch: () => Promise.all(items.map((i) => i.query.refetch())).then((r) => r[0]!) } }] : failed.map((i) => ({ label: nameOf(i.name) + ' settings', query: i.query }))
   const rows = items.flatMap((i) => (i.query.data !== undefined ? [{ name: i.name, s: i.query.data }] : []))
-  return (
-    <>
-      {problems.length > 0 && (
-        <div className="space-y-3 border-t border-border px-4 py-3 sm:px-5">
-          {problems.map((p) => (
-            <QueryState key={p.label} query={p.query} label={p.label} stamp="none">
-              {() => null}
-            </QueryState>
-          ))}
-        </div>
-      )}
-      {rows.length > 0 && children(rows)}
-    </>
-  )
+  return rows.length > 0 && children(rows)
 }

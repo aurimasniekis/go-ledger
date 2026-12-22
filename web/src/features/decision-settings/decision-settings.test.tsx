@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { findRail, ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler } from '@/test/fake-api'
 import { consent, provider, task } from './fixtures'
+import { makeQueryClient } from '@/lib/query'
 import { consentStatement, CONSENT_TERMS, termsLabel } from './consents'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -421,6 +422,254 @@ describe('decision tasks', () => {
     expect(alerts.getByRole('button', { name: 'Save changes' })).toBeEnabled()
     await user.click(alerts.getByRole('checkbox', { name: 'Amount' }))
     expect(alerts.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  })
+})
+
+/** A task that another person changes: `theirs` is what each GET answers from the first refusal on. */
+function contested(first: Parameters<typeof task>[0], ...theirs: Parameters<typeof task>[0][]) {
+  let version = 1
+  let current = task({ version, ...first })
+  const client = makeQueryClient()
+  const change = (over: Parameters<typeof task>[0]) => {
+    version++
+    current = task({ ...current, ...over, version })
+  }
+  const calls = installApi(
+    routes({
+      'GET /api/v1/decision-tasks/categorisation': () => ok(current),
+      'PATCH /api/v1/decision-tasks/categorisation': (r) => {
+        const next = theirs.shift()
+        if (next) change(next)
+        return (r.body as { version: number }).version === version ? ok(task({ ...current, version: version + 1 })) : fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: version } })
+      },
+    }),
+  )
+  renderApp('/settings/decisions?tab=tasks', client)
+  const patches = () => calls.filter((c) => c.method === 'PATCH').map((c) => c.body)
+  return { patches, change, reload: () => client.invalidateQueries({ queryKey: ['decision-settings'] }) }
+}
+
+describe('two people change one task', () => {
+  const save = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  it('does not put back a field the other person stopped sending', async () => {
+    const { patches } = contested({ fields: ['description', 'amount'] }, { fields: ['amount'], timeout: '45s' })
+    const user = userEvent.setup()
+    const cat = await editTask(user, 'Categorisation')
+    await user.click(cat.getByRole('checkbox', { name: 'Currency' }))
+    await save(user)
+    expect(await cat.findByText(/The latest values have been loaded; review them/)).toBeInTheDocument()
+    const list = cat.getByRole('region', { name: 'Changed elsewhere' })
+    expect(list.querySelector('[data-changed="fields"]')).toHaveTextContent('Fields. Now Amount (was Description, Amount). With your changes: Amount, Currency.')
+    // One that this person left alone is told too, and the form has it.
+    expect(list.querySelector('[data-changed="timeout"]')).toHaveTextContent('Time limit per run. Now 45s (was 30s).')
+    expect(cat.getByLabelText('Time limit per run')).toHaveValue('45s')
+    expect(cat.getByRole('checkbox', { name: 'Description' })).not.toBeChecked()
+    expect(cat.getByRole('checkbox', { name: 'Currency' })).toBeChecked()
+    await save(user)
+    await waitFor(() => expect(patches()).toHaveLength(2))
+    expect(patches()).toEqual([
+      { fields: ['description', 'amount', 'currency'], version: 1 },
+      { fields: ['amount', 'currency'], version: 2 },
+    ])
+  })
+
+  it('takes the other person’s value where both changed one, and keeps yours beside it to choose', async () => {
+    const { patches } = contested({ model: 'm-1' }, { model: 'm-theirs' })
+    const user = userEvent.setup()
+    const cat = await editTask(user, 'Categorisation')
+    const model = cat.getByLabelText('Model')
+    await user.clear(model)
+    await user.type(model, 'm-mine')
+    await save(user)
+    await waitFor(() => expect(model).toHaveValue('m-theirs'))
+    const row = cat.getByRole('region', { name: 'Changed elsewhere' })
+    expect(row).toHaveTextContent('Model. Now m-theirs (was m-1). You had: m-mine.')
+    // Nothing is left to save until the person decides.
+    expect(cat.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    await user.click(cat.getByRole('button', { name: 'Use mine for Model' }))
+    expect(model).toHaveValue('m-mine')
+    expect(row).toHaveTextContent('Saving replaces that with yours: m-mine.')
+    await user.click(cat.getByRole('button', { name: 'Use the newer value for Model' }))
+    expect(model).toHaveValue('m-theirs')
+    await user.click(cat.getByRole('button', { name: 'Use mine for Model' }))
+    await save(user)
+    await waitFor(() => expect(patches().at(-1)).toEqual({ model: 'm-mine', version: 2 }))
+  })
+
+  it('stays on the version it was opened with, and takes a newer one over once for each refusal', async () => {
+    const { patches, change, reload } = contested({})
+    const user = userEvent.setup()
+    const cat = await editTask(user, 'Categorisation')
+    await user.type(cat.getByLabelText('Model'), 'm-1')
+    change({ timeout: '40s' })
+    await reload()
+    // A reload behind the form is not taken over: the save is refused instead of winning.
+    expect(cat.getByLabelText('Time limit per run')).toHaveValue('30s')
+    await save(user)
+    await waitFor(() => expect(cat.getByLabelText('Time limit per run')).toHaveValue('40s'))
+    change({ timeout: '50s' })
+    await reload()
+    expect(cat.getByLabelText('Time limit per run')).toHaveValue('40s')
+    await save(user)
+    await waitFor(() => expect(cat.getByLabelText('Time limit per run')).toHaveValue('50s'))
+    await save(user)
+    await waitFor(() => expect(patches()).toEqual([1, 2, 3].map((version) => ({ model: 'm-1', version }))))
+  })
+
+  it('says so while the latest values could not be loaded', async () => {
+    let gone = false
+    installApi(
+      routes({
+        'GET /api/v1/decision-tasks/alerts': () => (gone ? fail(400, 'broken', 'no') : ok(task())),
+        'PATCH /api/v1/decision-tasks/alerts': () => {
+          gone = true
+          return fail(409, 'version_conflict', 'stale')
+        },
+      }),
+    )
+    at('tasks')
+    const user = userEvent.setup()
+    const alerts = await editTask(user, 'Alert wording')
+    await user.type(alerts.getByLabelText('Model'), 'm-1')
+    await save(user)
+    expect(await alerts.findByText(/The latest values have not loaded yet; what you typed is kept/)).toBeInTheDocument()
+    expect(alerts.getByLabelText('Model')).toHaveValue('m-1')
+  })
+
+  it('drops an edit of a member that configuration has set meanwhile', async () => {
+    let pinned: string[] = []
+    const calls = installApi(
+      routes({
+        'GET /api/v1/decision-tasks/alerts': () => ok(task({ model: pinned.length ? 'm-config' : '', pinned })),
+        'PATCH /api/v1/decision-tasks/alerts': (r) => {
+          if ('model' in (r.body as object)) {
+            pinned = ['decisions.tasks.alerts.model']
+            return fail(409, 'setting_pinned', 'pinned')
+          }
+          return ok(task({ version: 2 }))
+        },
+      }),
+    )
+    at('tasks')
+    const user = userEvent.setup()
+    const alerts = await editTask(user, 'Alert wording')
+    await user.type(alerts.getByLabelText('Model'), 'm-1')
+    await user.clear(alerts.getByLabelText('Retries'))
+    await user.type(alerts.getByLabelText('Retries'), '2')
+    await save(user)
+    expect(await alerts.findByText(/a member you changed is set by configuration/)).toBeInTheDocument()
+    await waitFor(() => expect(alerts.queryByLabelText('Model')).toBeNull())
+    expect(alerts.getByText('m-config')).toBeInTheDocument()
+    await save(user)
+    await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH').at(-1)!.body).toEqual({ retries: 2, version: 1 }))
+  })
+})
+
+describe('data of another segment', () => {
+  it('does not say that a consent covers a task when the consents could not be refreshed', async () => {
+    let down = false
+    const client = makeQueryClient()
+    installApi(
+      routes({
+        'GET /api/v1/decision-tasks/categorisation': ok(task({ enabled: true, provider: 'openrouter', model: 'm', effective_fields_by_route: [{ route: 'openrouter:m', fields: ['amount'] }] })),
+        'GET /api/v1/decision-consents': () => (down ? fail(400, 'broken', 'no') : ok({ items: [consent()], next_cursor: null })),
+      }),
+    )
+    renderApp('/settings/decisions?tab=tasks', client)
+    const cat = await row('Categorisation')
+    expect(await cat.findByText('Consent covers this')).toBeInTheDocument()
+    down = true
+    await client.invalidateQueries({ queryKey: ['decision-settings'] })
+    expect(await cat.findByText('Consent not checked: the consents could not be refreshed')).toBeInTheDocument()
+    expect(cat.queryByText('Consent covers this')).toBeNull()
+    expect(screen.getByText(/Could not refresh consents; showing data from/)).toBeInTheDocument()
+    down = false
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await cat.findByText('Consent covers this')).toBeInTheDocument()
+  })
+
+  it('says on every segment that the tasks could not be refreshed, and that Chosen by is older', async () => {
+    let down = false
+    const client = makeQueryClient()
+    installApi(routes({ 'GET /api/v1/decision-tasks/alerts': () => (down ? fail(400, 'broken', 'no') : ok(task({ provider: 'openai', model: 'm' }))) }))
+    renderApp('/settings/decisions', client)
+    expect(await (await row('OpenAI')).findByText('Alert wording')).toBeInTheDocument()
+    down = true
+    await client.invalidateQueries({ queryKey: ['decision-settings'] })
+    expect(await (await row('OpenAI')).findByText('When last read: the tasks could not be refreshed')).toBeInTheDocument()
+    for (const tab of ['Providers', 'Tasks', 'Consents']) {
+      await userEvent.click(screen.getByRole('button', { name: tab }))
+      expect(await screen.findByText(/Could not refresh Alert wording settings/)).toBeInTheDocument()
+    }
+  })
+
+  it('gives a fallback without a consent its own line, also when it sends the same fields', async () => {
+    installApi(
+      routes({
+        'GET /api/v1/decision-tasks/categorisation': ok(
+          task({ enabled: true, provider: 'openrouter', model: 'm', fallback: ['openai:x'], effective_fields_by_route: [{ route: 'openrouter:m', fields: ['amount'] }, { route: 'openai:x', fields: ['amount'] }] }),
+        ),
+        'GET /api/v1/decision-consents': ok({ items: [consent()], next_cursor: null }),
+      }),
+    )
+    at('tasks')
+    const cat = await row('Categorisation')
+    expect(await cat.findByText('Consent covers this')).toBeInTheDocument()
+    expect(cat.getByText('No active consent: nothing is sent')).toBeInTheDocument()
+  })
+})
+
+describe('closing a form with unsaved changes', () => {
+  const question = () => screen.findByRole('alertdialog', { name: 'Close without saving?' })
+
+  it('asks on Escape and on the close button, and Keep editing goes back to the field', async () => {
+    installApi(routes())
+    at('tasks')
+    const user = userEvent.setup()
+    const alerts = await editTask(user, 'Alert wording')
+    await user.type(alerts.getByLabelText('Model'), 'm-1')
+    await user.keyboard('{Escape}')
+    const dlg = within(await question())
+    expect(dlg.getByRole('button', { name: 'Keep editing' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(alerts.getByLabelText('Model')).toHaveFocus())
+    expect(alerts.getByLabelText('Model')).toHaveValue('m-1')
+    await user.click(alerts.getByRole('button', { name: 'Close' }))
+    await user.click(within(await question()).getByRole('button', { name: 'Keep editing' }))
+    await waitFor(() => expect(alerts.getByLabelText('Model')).toHaveFocus())
+    await user.keyboard('{Escape}')
+    await user.click(within(await question()).getByRole('button', { name: 'Close without saving' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit Alert wording' })).toHaveFocus())
+    expect((await editTask(user, 'Alert wording')).getByLabelText('Model')).toHaveValue('')
+  })
+
+  it('closes at once without changes, after one is taken back, and on Cancel', async () => {
+    installApi(routes())
+    at('tasks')
+    const user = userEvent.setup()
+    let alerts = await editTask(user, 'Alert wording')
+    await user.type(alerts.getByLabelText('Model'), 'm')
+    await user.clear(alerts.getByLabelText('Model'))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    alerts = await editTask(user, 'Alert wording')
+    await user.type(alerts.getByLabelText('Model'), 'm')
+    await user.click(alerts.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('asks for the consent form too', async () => {
+    installApi(routes())
+    at('consents')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Record a consent' }))
+    await user.click(await screen.findByRole('checkbox', { name: 'Amount' }))
+    await user.keyboard('{Escape}')
+    await user.click(within(await question()).getByRole('button', { name: 'Keep editing' }))
+    expect(screen.getByRole('checkbox', { name: 'Amount' })).toBeChecked()
   })
 })
 

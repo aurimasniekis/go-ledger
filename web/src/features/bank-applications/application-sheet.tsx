@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { splitErrors, ApiError } from '@/lib/api'
 import { isVersionConflict } from '@/lib/optimistic-save'
-import { useSheetForm } from '@/lib/sheet-form'
+import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
 import { Button } from '@/components/ui/button'
 import { Input, Select } from '@/components/ui/input'
 import { Field } from '@/components/field'
@@ -26,6 +26,19 @@ const draftOf = (a?: ManagedApplication): ApplicationDraft => ({
   enabled: a?.enabled ?? true,
   private_key: '',
 })
+
+const MEMBERS: FormMembers<ManagedApplication, ApplicationDraft> = {
+  name: { label: 'Name' },
+  mode: { label: 'Mode', show: (m) => MODE[m] },
+  environment: { label: 'Environment', show: (e) => ENVIRONMENT[e] },
+  app_id: { label: 'Application id' },
+  base_url: { label: 'API address', show: (u) => u.trim() || 'the shared address' },
+  enabled: { label: 'Enabled' },
+  // The key is never compared or shown: only that it was written since.
+  private_key: { label: 'Private key', written: (a) => [a.private_key_set_at, a.public_key_sha256].join() },
+}
+/** Connections record these, so they cannot change while any uses the application. */
+const RECORDED: (keyof ApplicationDraft)[] = ['name', 'mode', 'environment', 'app_id']
 
 /** The merge patch of what changed. The private key is included only when one was typed; base_url empty returns to the shared address. */
 export function buildPatch(a: ManagedApplication, d: ApplicationDraft): Record<string, unknown> {
@@ -75,8 +88,6 @@ export function ApplicationSheet({
   onDone: (saved: ManagedApplication, adopted: number, renamed: boolean) => void
 }) {
   const qc = useQueryClient()
-  // Only what the person changed is kept, so a value taken over after a conflict is not written back to what it was.
-  const [edits, setEdits] = useState<Partial<ApplicationDraft>>({})
   const [local, setLocal] = useState<Record<string, string>>({})
   const mut = useMutation({
     gcTime: 0,
@@ -86,7 +97,7 @@ export function ApplicationSheet({
         if (d.base_url.trim() !== '') body.base_url = d.base_url.trim()
         return createApplication(body)
       }
-      return updateApplication(app.name, app.version!, patch)
+      return updateApplication(app.name, app.version!, patch, { leaveTold: true })
     },
     onSuccess: (saved) => {
       void qc.invalidateQueries({ queryKey: ['bank-applications'] })
@@ -101,11 +112,19 @@ export function ApplicationSheet({
       if (isVersionConflict(e)) void qc.invalidateQueries({ queryKey: managedKey })
     },
   })
-  const f = useSheetForm({ latest, error: mut.error })
+  const f = useSheetForm<ManagedApplication, ApplicationDraft>({
+    latest,
+    draftOf,
+    members: MEMBERS,
+    locked: (m, a) => a !== undefined && RECORDED.includes(m) && countOf(a.name) > 0,
+    error: mut.error,
+    pending: mut.isPending,
+    onClose,
+  })
   const app = f.s
-  const d: ApplicationDraft = { ...draftOf(app), ...edits }
+  const d = f.v
   const set = (e: Partial<ApplicationDraft>) => {
-    setEdits((x) => ({ ...x, ...e }))
+    f.set(e)
     setLocal((l) => Object.fromEntries(Object.entries(l).filter(([n]) => !(n in e))))
   }
   const connections = app ? countOf(app.name) : 0
@@ -114,11 +133,7 @@ export function ApplicationSheet({
   const { fields, form } = splitErrors(mut.error, FIELDS)
   const err = mut.error
   const inUse = err instanceof ApiError && err.code === 'bank_application_name_in_use'
-  const message = isVersionConflict(err)
-    ? 'This application was changed elsewhere. The latest values have been loaded; review your edits and save again.'
-    : inUse && !pinned
-      ? undefined
-      : form
+  const message = f.conflict ?? (inUse && !pinned ? undefined : form)
   const nameError = local.name ?? (inUse ? NAME_IN_USE : fields.name)
 
   const submit = () => {
@@ -134,13 +149,14 @@ export function ApplicationSheet({
   }
   const plain = { autoCapitalize: 'none', autoComplete: 'off', spellCheck: false } as const
   return (
-    <Sheet open onOpenChange={(o) => !o && !mut.isPending && onClose()}>
+    <Sheet open onOpenChange={f.onOpenChange}>
+      {f.closeQuestion}
       <SheetContent
         title={app ? `Change ${app.name}` : 'Add a bank application'}
         description="Your own Enable Banking application. This is never a bank login. Saving asks you to confirm it is you, unless you signed in recently."
         focusInstead={focusInstead}
         form={{
-          ref: f.formRef,
+          ...f.form,
           onSubmit: (e) => {
             e.preventDefault()
             submit()
@@ -159,6 +175,7 @@ export function ApplicationSheet({
       >
         <div className="space-y-4">
           <FormError message={message} />
+          {f.changedElsewhere}
           {pinned && (
             <p role="note" className="text-small text-muted-foreground">
               {connections === 1 ? '1 bank connection records' : `${connections} bank connections record`} this application, so its name, mode, environment and application id cannot change. Disable it instead if you need to stop using it.

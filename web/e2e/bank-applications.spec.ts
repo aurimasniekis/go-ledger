@@ -67,6 +67,24 @@ const SCREENS: Screen[] = [
   { name: 'sheet-application-configured', sheet: true, open: open(NORMAL, ADMIN, detail('developer')) },
   { name: 'sheet-application-change', sheet: true, open: open(NORMAL, ADMIN, change) },
   { name: 'sheet-application-add', sheet: true, open: open(NORMAL, ADMIN, add) },
+  { name: 'menu-application', over: 'menu', open: open(NORMAL, ADMIN, async (p) => {
+    await p.getByRole('button', { name: /personal, stored here/ }).click()
+    // By keyboard to the action that is off: the menu scrolls to it, and its whole reason is on the screen.
+    await p.keyboard.press('End')
+    const off = p.getByRole('menuitem', { name: /Delete/ })
+    await expect(off).toBeFocused()
+    await expect(off).toHaveAttribute('aria-disabled', 'true')
+    await expect(off.getByText('Connections use it. Disable it instead.')).toBeInViewport({ ratio: 1 })
+    await p.keyboard.press('Enter')
+    await expect(p.getByRole('menu')).toBeVisible()
+    await expect(p.getByRole('alertdialog')).toHaveCount(0)
+  }) },
+  { name: 'close-application-add', over: 'alertdialog', open: open(NORMAL, ADMIN, async (p) => {
+    await add(p)
+    await p.getByLabel('Name').fill('second')
+    await p.keyboard.press('Escape')
+    await expect(p.getByRole('alertdialog', { name: 'Close without saving?' })).toBeVisible()
+  }) },
 ]
 checkScreens(SCREENS, 'APPLICATION_SHOTS_DIR')
 

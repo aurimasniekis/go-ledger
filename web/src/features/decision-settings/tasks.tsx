@@ -14,7 +14,7 @@ import { Input, Select } from '@/components/ui/input'
 import { Flag } from '@/features/settings/shared'
 import { formatCount } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useSheetForm } from '@/lib/sheet-form'
+import { useSheetForm, type FormMembers } from '@/lib/sheet-form'
 import { usePatchDecisionObject, useResetDecisionObject } from './api'
 import { NameCell } from './name-cell'
 import { explained, fieldNames, isPinned, lines, LockedMember, memberErrors, NEVER_SENT, Origins, PROVIDER_NAME, providerName, sameList, sameSet, SENDABLE_FIELDS, TASK_NAME, TASK_TEXT } from './shared'
@@ -35,7 +35,9 @@ const floorOf = (s: DecisionTaskSettings) => s.auto_apply_min_confidence || DEFA
 function Coverage({ route, fields, task, on, consents }: { route: string; fields: string[]; task: TaskName; on: boolean; consents: ConsentList }) {
   const provider = route.split(':')[0]!
   const active = consents.items.find((c) => c.state === 'active' && c.provider === provider && c.purpose === task)
-  if (!active && !consents.complete) return <Sub>{consents.failed ? 'Consent not checked: the consents could not be loaded' : 'Checking the consent…'}</Sub>
+  // An older list can miss a consent that was revoked since, so it proves nothing either way.
+  if (consents.failed) return <Sub>Consent not checked: the consents could not be {consents.complete ? 'refreshed' : 'loaded'}</Sub>
+  if (!active && !consents.complete) return <Sub>Checking the consent…</Sub>
   const missing = active ? fields.filter((f) => !active.fields.includes(f)) : []
   if (active && missing.length === 0) return <Settled icon={ShieldCheck}>Consent covers this</Settled>
   const problem = active ? 'Consent lacks ' + fieldNames(missing) + ': refused' : 'No active consent: nothing is sent'
@@ -62,7 +64,7 @@ export function Sends({ task, s, consents }: { task: TaskName; s: DecisionTaskSe
     )
   // Fallbacks that send the same fields under a consent of their own need no line each: one tick speaks for them all.
   const covered = (r: { route: string; fields: string[] }) => consents.items.some((c) => c.state === 'active' && c.provider === r.route.split(':')[0] && c.purpose === task && r.fields.every((f) => c.fields.includes(f)))
-  const alike = routes.every((r) => sameSet(r.fields, main.fields) && covered(r))
+  const alike = routes.every((r) => sameSet(r.fields, main.fields) && (consents.failed || covered(r)))
   return (
     <div data-testid="send-summary" className="space-y-1.5">
       {(alike ? [main] : routes).map((r, i) => (
@@ -181,7 +183,7 @@ function ResetDialog({ row: { name, s }, open, onClose, onCloseAutoFocus }: { ro
       onOpenChange={(o) => !o && onClose()}
       onCloseAutoFocus={onCloseAutoFocus}
       title={'Reset ' + TASK_NAME[name] + ' to its defaults?'}
-      description="Every value stored here is removed, so the task is off again unless configuration turns it on. Values set by configuration stay. Consent records are not changed. This asks for a recent sign-in."
+      description="Every value stored here is removed, so the task is off again unless configuration turns it on. Values set by configuration stay. Consent records are not changed. Resetting asks you to confirm it is you, unless you signed in recently."
       confirmLabel="Reset"
       onConfirm={async () => {
         await explained(reset.mutateAsync(s.version))
@@ -190,22 +192,6 @@ function ResetDialog({ row: { name, s }, open, onClose, onCloseAutoFocus }: { ro
     />
   )
 }
-
-/** The members a sheet can change, with the name each has there. */
-const MEMBERS: [string, string][] = [
-  ['enabled', 'Ask for suggestions'],
-  ['provider', 'Provider'],
-  ['model', 'Model'],
-  ['fallback', 'Fallback routes'],
-  ['fields', 'Fields'],
-  ['monthly_requests', 'Requests a month'],
-  ['timeout', 'Time limit per run'],
-  ['retries', 'Retries'],
-]
-const AUTO: [string, string][] = [
-  ['auto_apply', 'Apply suggestions automatically'],
-  ['auto_apply_min_confidence', 'Lowest confidence'],
-]
 
 interface Draft {
   enabled: boolean
@@ -218,6 +204,19 @@ interface Draft {
   auto_apply_min_confidence: string
   fields: string[]
   fallback: string
+}
+/** The members a sheet can change, with the name each has there. */
+const MEMBERS: FormMembers<DecisionTaskSettings, Draft> = {
+  enabled: { label: 'Ask for suggestions' },
+  provider: { label: 'Provider', show: (p) => (p ? providerName(p) : 'none') },
+  model: { label: 'Model' },
+  fallback: { label: 'Fallback routes', show: (x) => lines(x).join(', ') || 'none', same: (a, b) => sameList(lines(a), lines(b)) },
+  fields: { label: 'Fields', show: (x) => fieldNames(x) || 'none ticked', same: sameSet, set: true },
+  monthly_requests: { label: 'Requests a month' },
+  timeout: { label: 'Time limit per run' },
+  retries: { label: 'Retries' },
+  auto_apply: { label: 'Apply suggestions automatically' },
+  auto_apply_min_confidence: { label: 'Lowest confidence' },
 }
 const draftOf = (s: DecisionTaskSettings): Draft => ({
   enabled: s.enabled,
@@ -236,38 +235,39 @@ function TaskSheet({ task, latest, canWrite, onClose }: { task: TaskName; latest
   const label = TASK_NAME[task]
   const uid = useId()
   const patch = usePatchDecisionObject('decision-tasks', task)
-  const f = useSheetForm({ latest, error: patch.error })
+  const auto = task === 'categorisation'
+  const shown = (Object.keys(MEMBERS) as (keyof Draft)[]).filter((m) => auto || !m.startsWith('auto_apply'))
+  const f = useSheetForm({
+    latest,
+    draftOf: (x) => draftOf(x!),
+    members: MEMBERS,
+    locked: (m, x) => !canWrite || !shown.includes(m) || isPinned(x!, m),
+    error: patch.error,
+    pending: patch.isPending,
+    onClose,
+  })
+  const { v, dirty } = f
   const s = f.s!
-  // Only what the person changed is kept, so values taken over after a conflict show wherever they changed nothing.
-  const [edits, setEdits] = useState<Partial<Draft>>({})
   const [local, setLocal] = useState<Record<string, string>>({})
-  const v: Draft = { ...draftOf(s), ...edits }
   const set = (e: Partial<Draft>) => {
-    setEdits((x) => ({ ...x, ...e }))
+    f.set(e)
     setLocal((l) => Object.fromEntries(Object.entries(l).filter(([k]) => !(k in e))))
   }
-  const auto = task === 'categorisation'
-  const members = [...MEMBERS, ...(auto ? AUTO : [])]
   const locked = (m: string) => !canWrite || isPinned(s, m)
-  const editable = members.some(([m]) => !locked(m))
-  const refused = memberErrors(patch.error, members.map(([m]) => m).filter((m) => !locked(m)))
+  const editable = shown.some((m) => !locked(m))
+  const refused = memberErrors(patch.error, shown.filter((m) => !locked(m)))
   const errs = { ...refused.fields, ...local }
 
-  const body: Record<string, unknown> = {}
-  const put = (m: string, changed: boolean, value: unknown) => {
-    if (changed && !locked(m)) body[m] = value
+  const values: Record<keyof Draft, unknown> = {
+    ...v,
+    provider: v.provider === '' ? null : v.provider,
+    model: v.model === '' ? null : v.model,
+    fallback: lines(v.fallback),
+    monthly_requests: Number(v.monthly_requests),
+    retries: Number(v.retries),
+    auto_apply_min_confidence: v.auto_apply_min_confidence.trim(),
   }
-  put('enabled', v.enabled !== s.enabled, v.enabled)
-  put('provider', v.provider !== s.provider, v.provider === '' ? null : v.provider)
-  put('model', v.model !== s.model, v.model === '' ? null : v.model)
-  put('timeout', v.timeout !== s.timeout, v.timeout)
-  put('monthly_requests', v.monthly_requests.trim() !== String(s.monthly_requests), Number(v.monthly_requests))
-  put('retries', v.retries.trim() !== String(s.retries), Number(v.retries))
-  put('auto_apply', v.auto_apply !== s.auto_apply, v.auto_apply)
-  put('auto_apply_min_confidence', v.auto_apply_min_confidence.trim() !== floorOf(s), v.auto_apply_min_confidence.trim())
-  put('fields', !sameSet(v.fields, s.fields), v.fields)
-  put('fallback', !sameList(lines(v.fallback), s.fallback), lines(v.fallback))
-  const dirty = Object.keys(body).length > 0
+  const body: Record<string, unknown> = Object.fromEntries(shown.filter(f.changed).map((m) => [m, values[m]]))
 
   const save = () => {
     if (!dirty || patch.isPending) return
@@ -276,18 +276,19 @@ function TaskSheet({ task, latest, canWrite, onClose }: { task: TaskName; latest
     for (const m of ['monthly_requests', 'retries'] as const) if (m in body && !/^\d+$/.test(v[m].trim())) bad[m] = 'Enter a whole number.'
     setLocal(bad)
     if (Object.keys(bad).length > 0) return f.refused()
-    patch.mutate({ version: s.version, patch: body }, { onSuccess: () => f.saved(label + ' saved.', onClose) })
+    patch.mutate({ version: s.version, patch: body, leaveTold: true }, { onSuccess: () => f.saved(label + ' saved.') })
   }
 
   return (
-    <Sheet open onOpenChange={(o) => !o && !patch.isPending && onClose()}>
+    <Sheet open onOpenChange={f.onOpenChange}>
+      {f.closeQuestion}
       <SheetContent
         title={canWrite ? 'Edit ' + label : label}
         description={TASK_TEXT[task] + '.'}
         form={
           editable
             ? {
-                ref: f.formRef,
+                ...f.form,
                 onSubmit: (e) => {
                   e.preventDefault()
                   save()
@@ -307,7 +308,8 @@ function TaskSheet({ task, latest, canWrite, onClose }: { task: TaskName; latest
         }
       >
         <div className="space-y-5">
-          <FormError message={refused.form} />
+          <FormError message={f.conflict ?? refused.form} />
+          {f.changedElsewhere}
           {locked('enabled') ? (
             <LockedMember label="Ask for suggestions" name="enabled" s={s}>{s.enabled ? 'On' : 'Off'}</LockedMember>
           ) : (
@@ -408,7 +410,7 @@ function TaskSheet({ task, latest, canWrite, onClose }: { task: TaskName; latest
               )}
             </FieldGroup>
           )}
-          <Origins s={s} members={members}>
+          <Origins s={s} members={shown.map((m) => [m, MEMBERS[m].label])}>
             {s.capability && <p>Capability: {s.capability}. It is the task’s own and cannot be changed.</p>}
           </Origins>
           {patch.isPending && <p role="status" className="text-small text-muted-foreground">Not saved yet</p>}

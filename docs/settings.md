@@ -325,6 +325,7 @@ exists for the API (version 1 until first written), follows the rules above (mer
 `/settings/decisions` (Settings in the navigation, then "Decision settings" on the Settings screen; `integrations:read`, writes need `integrations:write`) is the web
 front end of the objects above and of `/api/v1/decision-consents`; it adds no API of its own. It is one card with three segments
 (Providers, Tasks, Consents; the address keeps the open one as `?tab=`), and every change is made in a sheet ([ADR-0109](decisions/0109-settings-integrations-bento.md)).
+When someone else changed the same object meanwhile, the save is refused and the sheet lists what changed there; where both changed one value, theirs is in the form and yours is offered beside it. A sheet with unsaved changes asks before it closes.
 
 - **Providers.** Per provider: whether a key exists, where it comes from and when it was written (never the key; the field is
   write-only and gone after a save), which tasks choose it, `allowed_upstreams` for OpenRouter, and the apply state. A failed apply (for example

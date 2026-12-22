@@ -5,7 +5,6 @@ import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
 import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
-import { QueryState } from '@/components/query-state'
 import { SegmentedControl } from '@/components/segmented-control'
 import { LoadingState } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
@@ -16,7 +15,7 @@ import { useConsents, useDecisionObjects } from './api'
 import { ApplyBand } from './apply-band'
 import { ConsentSheet, Consents } from './consents'
 import { Providers } from './providers'
-import { LoadedRecords, PROVIDER_NAME, TASK_NAME } from './shared'
+import { LoadedRecords, Problems, PROVIDER_NAME, TASK_NAME, type Source } from './shared'
 import { Tasks } from './tasks'
 import { PROVIDERS, TASKS } from './types'
 
@@ -71,6 +70,13 @@ function Content({ tab, canWrite }: { tab: DecisionTab; canWrite: boolean }) {
   const shown = TABS.find((t) => t.key === tab)!
   const loadedProviders = providers.flatMap((p) => (p.query.data ? [{ name: p.name, s: p.query.data }] : []))
   const loadedTasks = tasks.flatMap((t) => (t.query.data ? [t.query.data] : []))
+  const sources: Record<DecisionTab, Source> = {
+    providers: { label: 'provider settings', items: providers.map((p) => ({ label: PROVIDER_NAME[p.name] + ' settings', query: p.query })) },
+    tasks: { label: 'task settings', items: tasks.map((t) => ({ label: TASK_NAME[t.name] + ' settings', query: t.query })) },
+    consents: { label: 'consents', items: [{ label: 'consents', query: consents }] },
+  }
+  // Providers says which tasks chose one, and the band above every segment is made from the providers and the tasks.
+  const behind = { providers: [sources.providers, sources.tasks], tasks: [sources.tasks, sources.consents, sources.providers], consents: [sources.consents, sources.providers, sources.tasks] }[tab]
   return (
     <>
       {!canWrite && <ReadOnlyBand grant="integrations:write" />}
@@ -106,13 +112,14 @@ function Content({ tab, canWrite }: { tab: DecisionTab; canWrite: boolean }) {
             {revoked && 'Consent revoked. It is kept in the list as revoked. Revoking stops future sends only; data already sent cannot be recalled.'}
           </p>
         )}
+        <Problems sources={behind} />
         {tab === 'providers' && (
-          <LoadedRecords items={providers} label="provider settings" nameOf={(n) => PROVIDER_NAME[n]}>
+          <LoadedRecords items={providers} label="provider settings">
             {(rows) => <Providers rows={rows} tasks={tasks} canWrite={canWrite} />}
           </LoadedRecords>
         )}
         {tab === 'tasks' && (
-          <LoadedRecords items={tasks} label="task settings" nameOf={(n) => TASK_NAME[n]}>
+          <LoadedRecords items={tasks} label="task settings">
             {(rows) => (
               <Tasks rows={rows} canWrite={canWrite} consents={{ items: consents.data ?? [], complete: consents.data !== undefined && !consents.hasNextPage, failed: consents.isError }} />
             )}
@@ -133,14 +140,11 @@ type ConsentsQuery = ReturnType<typeof useConsents>
 
 function ConsentRecords({ query, children }: { query: ConsentsQuery; children: (rows: NonNullable<ConsentsQuery['data']>) => ReactNode }) {
   const rows = query.data
-  const problem = rows === undefined || query.isError
   return (
     <>
-      {problem && (
+      {query.isPending && (
         <div className="border-t border-border px-4 py-4 sm:px-5">
-          <QueryState query={query} label="consents" stamp="none">
-            {() => null}
-          </QueryState>
+          <LoadingState label="consents" />
         </div>
       )}
       {rows?.length === 0 && (

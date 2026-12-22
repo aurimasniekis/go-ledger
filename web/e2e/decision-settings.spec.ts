@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectTextScales } from './reflow'
+import { expectTextScales, reflowSetUp } from './reflow'
 import { checkScreens, type Screen } from './settings-screens'
 
 // The decision settings screen (L7b, S10b, ADR-0109) in a real browser against the embedded UI, with the API stubbed in
@@ -34,6 +34,8 @@ interface State {
   writes: { method: string; url: string; body: G }[]
   /** Answers the next write instead of storing it. */
   refuse?: ReturnType<typeof body>
+  /** The consents cannot be read any more. */
+  consentsDown?: boolean
 }
 const initial = (): State => ({
   providers: {
@@ -98,7 +100,7 @@ async function stub(page: Page, s: State = initial(), grants = ADMIN): Promise<S
     return r.fulfill(body(set[name]))
   })
   await page.route('**/api/v1/decision-consents', async (r) => {
-    if (r.request().method() === 'GET') return r.fulfill(body({ items: s.consents, next_cursor: null }))
+    if (r.request().method() === 'GET') return r.fulfill(s.consentsDown ? refused(400, 'broken') : body({ items: s.consents, next_cursor: null }))
     const sent = r.request().postDataJSON() as G
     s.writes.push({ method: 'POST', url: 'decision-consents', body: sent })
     if (s.refuse) {
@@ -228,12 +230,141 @@ test('a consent is recorded with the exact statement, then revoked after a confi
   await expect(page.getByRole('row', { name: /^OpenAI/ })).toContainText('Revoked')
 })
 
-const open = (tab: string, s: () => State = initial, grants?: string[], act?: (p: Page) => Promise<unknown>) => async (page: Page) => {
-  await stub(page, s(), grants)
+const typed = async (page: Page) => {
+  await page.getByRole('button', { name: 'Edit Alert wording' }).click()
+  await page.getByRole('dialog').getByLabel('Model').fill('m-typed')
+}
+const question = (page: Page) => page.getByRole('alertdialog', { name: 'Close without saving?' })
+
+test('a sheet with unsaved changes asks before it closes: outside, Escape, the close button, Back and reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await stub(page)
+  await page.goto(PATH)
+  await page.getByRole('button', { name: 'Tasks' }).click()
+  await typed(page)
+  const model = page.getByRole('dialog', { name: 'Edit Alert wording' }).getByLabel('Model')
+  const kept = async () => {
+    await expect(model).toHaveValue('m-typed')
+    await expect(model).toBeFocused()
+    await expect(page).toHaveURL(/\?tab=tasks$/)
+  }
+  for (const close of [() => page.mouse.click(300, 700), () => page.keyboard.press('Escape'), () => page.getByRole('button', { name: 'Close', exact: true }).click(), () => page.evaluate(() => history.back())]) {
+    await close()
+    await expect(question(page).getByRole('button', { name: 'Keep editing' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(question(page)).toBeHidden()
+    await kept()
+  }
+  const asked: string[] = []
+  page.once('dialog', (d) => {
+    asked.push(d.type())
+    void d.dismiss()
+  })
+  await page.reload({ timeout: 2000 }).catch(() => undefined)
+  expect(asked).toEqual(['beforeunload'])
+  await kept()
+  await page.evaluate(() => history.back())
+  await question(page).getByRole('button', { name: 'Close without saving' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/settings\/decisions$/)
+  await expect(page.getByRole('table', { name: 'Decision providers' })).toBeVisible()
+})
+
+test('a sheet closes at once without changes, on Cancel and after a save, and gives the focus back', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await stub(page)
+  await page.goto(PATH + '?tab=tasks')
+  const button = page.getByRole('button', { name: 'Edit Alert wording' })
+  const closed = async () => {
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(question(page)).toHaveCount(0)
+    await expect(button).toBeFocused()
+  }
+  await button.click()
+  await page.mouse.click(300, 700)
+  await closed()
+  await typed(page)
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await closed()
+  await typed(page)
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await closed()
+  await typed(page)
+  await page.getByRole('dialog').getByLabel('Model').fill('m-other')
+  await page.keyboard.press('Escape')
+  await question(page).getByRole('button', { name: 'Close without saving' }).click()
+  await closed()
+})
+
+test('with password sign-in off, saving a sheet goes to the provider without a second question', async ({ page }) => {
+  const s = await stub(page)
+  await page.route('**/api/v1/auth/methods', (r) => r.fulfill(body({ password: { enabled: false }, oidc: { enabled: true, name: 'Example', authorize_url: '/x' } })))
+  await page.route('**/api/v1/auth/oidc/reauthenticate', (r) => r.fulfill(body({ authorization_url: '/idp-stub' })))
+  await page.route('**/idp-stub', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Provider</h1>' }))
+  await page.goto(PATH + '?tab=tasks')
+  await typed(page)
+  s.refuse = refused(403, 'reauthentication_required')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  const asked: string[] = []
+  page.on('dialog', (d) => {
+    asked.push(d.type())
+    void d.accept()
+  })
+  await page.getByRole('button', { name: 'Continue to your provider' }).click()
+  await expect(page.getByRole('heading', { name: 'Provider' })).toBeVisible()
+  expect(asked).toEqual([])
+})
+
+test('the chosen segment is in view with 200 % text', async ({ page }) => {
+  await reflowSetUp(page, 'light')
+  await stub(page)
+  for (const width of [320, 390])
+    for (const tab of ['providers', 'tasks', 'consents']) {
+      await page.setViewportSize({ width, height: 640 })
+      await page.goto(PATH + '?tab=' + tab)
+      const on = page.locator('[data-segmented] [aria-pressed="true"]')
+      await expect(on).toHaveAttribute('data-segment', tab)
+      await expect
+        .poll(() => on.evaluate((el) => {
+          const [a, b] = [el.getBoundingClientRect(), el.closest('[data-segmented]')!.parentElement!.getBoundingClientRect()]
+          return a.left >= b.left && a.right <= b.right
+        }), tab + ' at ' + width)
+        .toBe(true)
+    }
+})
+
+/** Someone else stops sending the description, changes the model and the time limit while this person adds a field and types another model. */
+const conflict = async (page: Page, s: State) => {
+  await page.getByRole('button', { name: 'Edit Categorisation' }).click()
+  const dlg = page.getByRole('dialog', { name: 'Edit Categorisation' })
+  await dlg.getByRole('checkbox', { name: 'Booking date' }).check()
+  await dlg.getByLabel('Model').fill('mistral-large')
+  s.refuse = refused(409, 'version_conflict')
+  Object.assign(s.tasks.categorisation!, { version: 8, timeout: '45s', model: 'mistral-medium', fields: ['amount', 'currency', 'candidate_names'] })
+  await dlg.getByRole('button', { name: 'Save changes' }).click()
+  const list = dlg.getByRole('region', { name: 'Changed elsewhere' })
+  await expect(list).toBeVisible()
+  await list.evaluate((el) => el.scrollIntoView({ block: el.getBoundingClientRect().height > 400 ? 'start' : 'nearest' }))
+  return dlg
+}
+
+test('a conflict lists what changed elsewhere, and a second save undoes none of it unasked', async ({ page }) => {
+  const s = await stub(page)
+  await page.goto(PATH + '?tab=tasks')
+  const dlg = await conflict(page, s)
+  await expect(dlg.locator('[data-changed="fields"]')).toContainText('With your changes: Amount, Currency, Names to choose from, Booking date.')
+  await expect(dlg.locator('[data-changed="model"]')).toContainText('Now mistral-medium (was mistral-small). You had: mistral-large.')
+  await dlg.getByRole('button', { name: 'Save changes' }).click()
+  await expect(dlg).toBeHidden()
+  expect(s.writes.at(-1)!.body).toEqual({ fields: ['amount', 'currency', 'candidate_names', 'booking_date'], version: 8 })
+})
+
+const open = (tab: string, s: () => State = initial, grants?: string[], act?: (p: Page, s: State) => Promise<unknown>) => async (page: Page) => {
+  const state = await stub(page, s(), grants)
   await page.goto(PATH + (tab === 'providers' ? '' : '?tab=' + tab))
   await expect(heading(page)).toBeVisible()
   await expect(page.locator('[data-record]').first()).toBeVisible()
-  await act?.(page)
+  await act?.(page, state)
 }
 const sheet = (button: string, title: string, more?: (p: Page) => Promise<unknown>) => async (page: Page) => {
   await page.getByRole('button', { name: button }).click()
@@ -258,6 +389,27 @@ const SCREENS: Screen[] = [
       for (const f of ['Description', 'Merchant name', 'Names to choose from']) await p.getByRole('checkbox', { name: f }).check()
     })),
   },
+  { name: 'sheet-task-conflict', sheet: true, open: open('tasks', initial, ADMIN, conflict) },
+  { name: 'close-task', over: 'alertdialog', open: open('tasks', initial, ADMIN, async (p) => {
+    await typed(p)
+    await p.keyboard.press('Escape')
+    await expect(question(p)).toBeVisible()
+  }) },
+  { name: 'confirm-revoke', over: 'alertdialog', open: open('consents', initial, ADMIN, async (p) => {
+    await p.getByRole('button', { name: 'Revoke the OpenRouter consent for Categorisation' }).click()
+    await expect(p.getByRole('alertdialog')).toBeVisible()
+  }) },
+  { name: 'decisions-tasks-consents-stale', open: open('tasks', initial, ADMIN, async (p, s) => {
+    // A refused save reloads everything these screens read; the consents do not come back.
+    s.consentsDown = true
+    s.refuse = refused(400, 'broken')
+    await typed(p)
+    await p.getByRole('button', { name: 'Save changes' }).click()
+    await expect(p.getByRole('alert')).toBeVisible()
+    await p.getByRole('button', { name: 'Cancel' }).click()
+    await expect(p.getByText(/Could not refresh consents/)).toBeVisible()
+    await expect(p.getByText('Consent covers this')).toHaveCount(0)
+  }) },
 ]
 checkScreens(SCREENS, 'DECISION_SHOTS_DIR')
 

@@ -5,8 +5,9 @@ import { expectChipOutlines, expectControlsApart, expectNoSideways, reflowSetUp,
 
 // The checks every settings screen passes, shared by the specs of the settings and integrations pages (S10a, S10b).
 
-export async function axe(page: Page, label: string) {
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+export async function axe(page: Page, label: string, root?: string) {
+  const builder = new AxeBuilder({ page })
+  const results = await (root ? builder.include(root) : builder).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
   expect(results.violations.map((v) => v.id + ': ' + v.nodes.map((n) => n.target.join(' ')).slice(0, 4).join(' | ')), label + ': axe violations').toEqual([])
 }
 /** At 320 px with 200 % text a word may move to the next line, but never breaks inside it. Keys, addresses and values may (they have no spaces). */
@@ -69,6 +70,24 @@ export interface Screen {
   name: string
   open: (page: Page) => Promise<unknown>
   sheet?: boolean
+  /** What lies over the page there instead: an open menu, or a question (also over a sheet). */
+  over?: 'menu' | 'alertdialog'
+}
+
+/** An open menu or a question lies within the screen, and so does every word in it: no part of it is cut at the edge. */
+async function expectOnScreen(page: Page, label: string, root: string) {
+  const outside = await page.locator(root).evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const out = box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight ? [`the box: ${Math.round(box.left)}-${Math.round(box.right)} of ${innerWidth}`] : []
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const range = document.createRange()
+      range.selectNodeContents(n)
+      for (const r of range.getClientRects()) if (r.left < box.left || r.right > box.right) out.push(`${n.textContent}: ${Math.round(r.left)}-${Math.round(r.right)} in ${Math.round(box.left)}-${Math.round(box.right)}`)
+    }
+    return out
+  })
+  expect(outside, label + ': outside the screen').toEqual([])
 }
 
 /**
@@ -79,6 +98,7 @@ export function checkScreens(screens: Screen[], shots: string) {
   const save = async (page: Page, x: Screen, name: string) => {
     const dir = process.env[shots]
     if (!dir) return
+    if (x.over) return void (await page.screenshot({ path: dir + '/' + name + '.png' }))
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await page.screenshot({ path: dir + '/' + name + '.png' })
     if (!x.sheet) return void (await page.screenshot({ path: dir + '/' + name + '-full.png', fullPage: true }))
@@ -95,8 +115,10 @@ export function checkScreens(screens: Screen[], shots: string) {
           await x.open(page)
           const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
           expect(scroll, 'no horizontal scrolling').toBeLessThanOrEqual(client)
-          if (!x.sheet) await expectChipOutlines(page, x.name)
-          await axe(page, x.name)
+          if (x.over) await expectOnScreen(page, x.name, `[role="${x.over}"]`)
+          else if (!x.sheet) await expectChipOutlines(page, x.name)
+          // An open menu hides the page behind it from assistive technology, so the page's own rules do not apply then.
+          await axe(page, x.name, x.over === 'menu' ? '[role="menu"]' : undefined)
           await save(page, x, [x.name, width, theme].join('-'))
         })
     for (const x of screens)
@@ -104,11 +126,12 @@ export function checkScreens(screens: Screen[], shots: string) {
         await reflowSetUp(page, theme)
         await x.open(page)
         await expectNoSideways(page, x.name)
-        const root = x.sheet ? '[role="dialog"]' : 'main'
+        const root = x.over ? `[role="${x.over}"]` : x.sheet ? '[role="dialog"]' : 'main'
+        if (x.over) await expectOnScreen(page, x.name, root)
         if (x.sheet) expect(await page.locator(root).evaluate((el) => el.scrollWidth - el.clientWidth), 'the sheet does not scroll sideways').toBeLessThanOrEqual(0)
         await expectWholeWords(page, x.name, root)
         await expectWordsInside(page, x.name, root)
-        if (!x.sheet) {
+        if (!x.sheet && !x.over) {
           await expectChipOutlines(page, x.name)
           await expectControlsApart(page, x.name)
         }
