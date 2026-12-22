@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { Ban, ShieldCheck } from 'lucide-react'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Field } from '@/components/field'
@@ -64,6 +64,9 @@ export function ConsentSheet({ onClose }: { onClose: () => void }) {
   const [agree, setAgree] = useState(false)
   const statementId = useId()
   const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (grant.error) focusFirstInvalid(formRef.current)
+  }, [grant.error])
   const attestations = provider === 'openrouter' ? att : []
   const known = grant.error instanceof ApiError ? GRANT_ERRORS[grant.error.code] : undefined
   const errs = known ? { fields: {}, form: known } : splitErrors(grant.error, ['provider', 'purpose', 'fields', 'attestations'])
@@ -85,8 +88,6 @@ export function ConsentSheet({ onClose }: { onClose: () => void }) {
                   announce('Consent recorded.')
                   onClose()
                 },
-                // Once the refusal is on the page.
-                onError: () => void requestAnimationFrame(() => focusFirstInvalid(formRef.current)),
               },
             )
           },

@@ -5,7 +5,7 @@ import { useAnnounce } from '@/components/announcer'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
-import { areaClass, CheckRow, FieldGroup, FieldPair, focusFirstInvalid } from '@/components/form-parts'
+import { areaClass, CheckRow, FieldGroup, FieldPair } from '@/components/form-parts'
 import { Pairs, RecordHead, Records, Settled, Sub } from '@/components/records'
 import { Sheet, SheetContent } from '@/components/sheet'
 import { Switch } from '@/components/switch'
@@ -14,10 +14,10 @@ import { Input, Select } from '@/components/ui/input'
 import { Flag } from '@/features/settings/shared'
 import { formatCount } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { useSheetForm } from '@/lib/sheet-form'
 import { usePatchDecisionObject, useResetDecisionObject } from './api'
 import { NameCell } from './name-cell'
 import { explained, fieldNames, isPinned, lines, LockedMember, memberErrors, NEVER_SENT, Origins, PROVIDER_NAME, providerName, sameList, sameSet, SENDABLE_FIELDS, TASK_NAME, TASK_TEXT } from './shared'
-import { useSheetForm } from './sheet-form'
 import { PROVIDERS, type DecisionConsent, type DecisionTaskSettings, type TaskName } from './types'
 
 type Row = { name: TaskName; s: DecisionTaskSettings }
@@ -237,7 +237,7 @@ function TaskSheet({ task, latest, canWrite, onClose }: { task: TaskName; latest
   const uid = useId()
   const patch = usePatchDecisionObject('decision-tasks', task)
   const f = useSheetForm({ latest, error: patch.error })
-  const { s } = f
+  const s = f.s!
   // Only what the person changed is kept, so values taken over after a conflict show wherever they changed nothing.
   const [edits, setEdits] = useState<Partial<Draft>>({})
   const [local, setLocal] = useState<Record<string, string>>({})
@@ -275,11 +275,7 @@ function TaskSheet({ task, latest, canWrite, onClose }: { task: TaskName; latest
     const bad: Record<string, string> = {}
     for (const m of ['monthly_requests', 'retries'] as const) if (m in body && !/^\d+$/.test(v[m].trim())) bad[m] = 'Enter a whole number.'
     setLocal(bad)
-    if (Object.keys(bad).length > 0) {
-      // Once the errors are on the page.
-      requestAnimationFrame(() => focusFirstInvalid(f.formRef.current))
-      return
-    }
+    if (Object.keys(bad).length > 0) return f.refused()
     patch.mutate({ version: s.version, patch: body }, { onSuccess: () => f.saved(label + ' saved.', onClose) })
   }
 

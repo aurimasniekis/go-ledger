@@ -39,7 +39,7 @@ export function ActionsMenu({ id, name, actions, className, label }: { id: strin
         {label}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 max-w-[calc(100vw-1rem)] min-w-52 rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
+        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] min-w-52 overflow-y-auto rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
           {actions.map((a) =>
             a.link ? (
               <DropdownMenu.Item key={a.key} className={MENU_ITEM} disabled={a.disabled} asChild>

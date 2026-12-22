@@ -12,9 +12,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Facts, Flag, SourceChip } from '@/features/settings/shared'
 import { formatInstant } from '@/lib/format'
+import { useSheetForm } from '@/lib/sheet-form'
 import { usePatchDecisionObject, useResetDecisionObject, type Loaded } from './api'
 import { explained, isPinned, lines, LockedMember, memberErrors, Origins, PROVIDER_NAME, sameList, taskName } from './shared'
-import { useSheetForm } from './sheet-form'
 import type { DecisionProviderSettings, ProviderName, TaskName } from './types'
 import { NameCell } from './name-cell'
 
@@ -159,7 +159,7 @@ function ProviderSheet({ row, tasks, canWrite, onClose }: { row: Row; tasks: Tas
   const label = PROVIDER_NAME[row.name]
   const patch = usePatchDecisionObject('decision-providers', row.name)
   const f = useSheetForm({ latest: row.s, error: patch.error })
-  const { s } = f
+  const s = f.s!
   const [key, setKey] = useState('')
   const [typed, setTyped] = useState<string>()
   const router = s.allowed_upstreams !== undefined

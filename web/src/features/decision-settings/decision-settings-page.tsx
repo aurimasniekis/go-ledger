@@ -76,7 +76,7 @@ function Content({ tab, canWrite }: { tab: DecisionTab; canWrite: boolean }) {
       {!canWrite && <ReadOnlyBand grant="integrations:write" />}
       <ApplyBand providers={loadedProviders} all={[...loadedProviders.map((p) => p.s), ...loadedTasks]} />
       <Card role="region" aria-label={shown.label}>
-        <div className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center gap-3 px-[min(1rem,5vw)] py-3 sm:px-5">
           <SegmentedControl
             label="Show"
             value={tab}
@@ -95,7 +95,7 @@ function Content({ tab, canWrite }: { tab: DecisionTab; canWrite: boolean }) {
                 setGranting(true)
               }}
             >
-              <Plus aria-hidden className="size-4" />
+              <Plus aria-hidden className="size-4 shrink-0" />
               Record a consent
             </Button>
           )}
