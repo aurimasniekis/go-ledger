@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 /**
  * "Merchants ›" above a record's title (spec v2 6.2): the link back to the list it belongs to, then where in it the
@@ -15,7 +16,8 @@ export function Breadcrumb({ children, current }: { children: ReactNode; current
       <ol>
         <li className="inline [&_a]:rounded-sm [&_a]:text-link [&_a:hover]:underline [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-offset-2 [&_a:focus-visible]:outline-ring">{children}</li>
         <li aria-hidden className="inline">
-          <ChevronRight className="mx-1 inline size-3.5 align-middle text-muted-foreground" />
+          {/* No margin after the last thing on the line: at 200 % text it would push the chevron onto a line of its own. */}
+          <ChevronRight className={cn('ml-1 inline size-3.5 align-middle text-muted-foreground', current && 'mr-1')} />
         </li>
         {current && <li className="inline text-muted-foreground">{current}</li>}
       </ol>

@@ -105,13 +105,14 @@ function SignedOutHeader() {
 /**
  * The top bar (spec v2 3.1, C-UI-S2B-2), the same on every page and never a row of its own: it floats at the top right
  * of the content column, so the page's h1 and description sit on its left. On desktop it holds the search field, the
- * FreshnessPill, the theme toggle and the avatar; on a phone only the avatar, to the right of the h1 (3.2).
+ * FreshnessPill, the theme toggle and the avatar; on a phone only the avatar, to the right of the h1 (3.2). It is never
+ * wider than the column (long pill at 200 % text): the search field gives up its width first, then the pill wraps.
  */
 function TopBar({ navigable }: { navigable: boolean }) {
   return (
-    <header data-shell-topbar className="float-right mb-2 ml-3 flex items-center gap-2 lg:ml-6">
-      {navigable && <SearchPlaceholder className="max-lg:hidden" />}
-      {navigable && <FreshnessPill className="max-w-96 max-lg:hidden" />}
+    <header data-shell-topbar className="float-right mb-2 ml-3 flex max-w-full items-center gap-2 lg:ml-6">
+      {navigable && <SearchPlaceholder className="min-w-11 shrink-[100000] max-lg:hidden" />}
+      {navigable && <FreshnessPill className="max-w-96 min-w-0 max-lg:hidden" />}
       <ThemeToggle className="max-lg:hidden" />
       <AccountMenu />
     </header>
