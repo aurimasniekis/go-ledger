@@ -412,6 +412,8 @@ describe('decision settings page', () => {
     await user.click(await screen.findByRole('button', { name: 'Account menu' }))
     expect(screen.queryByRole('link', { name: 'Decision settings' })).toBeNull() // one place for it: under Settings
     await user.click(await within(await findRail()).findByRole('link', { name: 'Settings' }))
+    // The Settings page is loaded on demand. Until it is shown, the pages row still sits under the old page's title and is about to be replaced.
+    await screen.findByRole('heading', { level: 1, name: 'Settings' })
     await user.click(await screen.findByRole('link', { name: 'Decision settings' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Decision settings' })).toBeInTheDocument()
   })

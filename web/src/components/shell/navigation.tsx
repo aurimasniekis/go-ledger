@@ -10,13 +10,12 @@ import { ACCOUNT_PAGES, activeArea, moreAreas, phoneTabs, visibleAreas, type Are
 
 const clean = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p)
 
-/** Whether a page of an area is the one shown: its own path or one under it (the decision settings belong to Settings). */
+/** Whether a page of an area is the one shown: its own path or one under it. At most one page of an area is current. */
 export function pageCurrent(to: string, pathname: string): boolean {
   const p = clean(pathname)
   // Settings › Purposes is its own page of the area, not a runtime settings group.
   if (to === '/admin/settings' && p === '/admin/settings/purposes') return false
-  if (p === to || (to !== '/' && p.startsWith(to + '/'))) return true
-  return to === '/admin/settings' && p === '/settings/decisions'
+  return p === to || (to !== '/' && p.startsWith(to + '/'))
 }
 
 function usePathname() {
@@ -199,6 +198,7 @@ function SheetLink({ page, current: on, icon: Icon, badge, onPick }: { page: Are
       <Link
         to={page.to}
         onClick={() => onPick(page.to)}
+        activeOptions={{ exact: true }}
         aria-current={on ? 'page' : undefined}
         aria-label={badge && badge.count > 0 ? page.label + waiting(badge.count) : undefined}
         className={cn(SHEET_ROW, on ? 'bg-secondary font-semibold text-secondary-foreground' : 'hover:bg-muted')}
@@ -366,6 +366,8 @@ export function AreaNav() {
               <Link
                 to={p.to}
                 search={(p.search ?? {}) as never}
+                // The router marks a link current on a path prefix too, so Purposes would have two current pages: ours decides.
+                activeOptions={{ exact: true }}
                 aria-current={on ? 'page' : undefined}
                 className={cn(
                   // Tighter below sm, so a three-page row (Review) fits a 390 px phone without scrolling.

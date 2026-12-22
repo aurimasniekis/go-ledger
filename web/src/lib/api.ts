@@ -66,7 +66,8 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 // When the server asks for a recent password check (403 reauthentication_required) the
 // handler prompts the user; true means the check passed and the request is retried once.
-type ReauthHandler = () => Promise<boolean>
+// leaveTold says that the request's own page accounts for leaving to the identity provider with its edits unsaved.
+type ReauthHandler = (leaveTold: boolean) => Promise<boolean>
 let reauthHandler: ReauthHandler | null = null
 export function setReauthHandler(h: ReauthHandler | null) {
   reauthHandler = h
@@ -77,12 +78,17 @@ export interface ApiInit extends Omit<RequestInit, 'body'> {
   json?: unknown
   /** Never prompt for re-authentication (used by the re-authentication request itself). */
   noReauth?: boolean
+  /**
+   * This request is the page's own save of what is typed on it, so the re-authentication prompt it opens may send the
+   * browser to the identity provider without its leave prompt. Leave it out for every other request.
+   */
+  leaveTold?: boolean
 }
 
 /** Fetches `path` (which must start with /api/) and returns the parsed JSON body. */
 export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> {
   if (!path.startsWith('/api/')) throw new Error(`API paths start with /api/: ${path}`)
-  const { json, noReauth, ...rest } = init
+  const { json, noReauth, leaveTold, ...rest } = init
   const method = (rest.method ?? 'GET').toUpperCase()
   const headers: Record<string, string> = { Accept: 'application/json', ...(rest.headers as Record<string, string>) }
   if (!SAFE_METHODS.has(method) && csrfToken) headers['X-CSRF-Token'] = csrfToken
@@ -108,7 +114,7 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
     }
     const ra = Number(res.headers.get('Retry-After'))
     const err = new ApiError(res.status, errBody, Number.isFinite(ra) && ra > 0 ? ra : undefined)
-    if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && (await reauthHandler())) {
+    if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && (await reauthHandler(leaveTold === true))) {
       return apiFetch<T>(path, { ...init, noReauth: true })
     }
     throw err

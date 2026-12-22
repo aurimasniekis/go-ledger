@@ -41,8 +41,8 @@ const screens: [string, string, (page: Page) => Locator, string?][] = [
   ['commitments, all', '/commitments?show=all', (p) => p.getByRole('main').getByRole('link', { name: 'Rent', exact: true })],
   ['new commitment', '/commitments/new', (p) => p.getByLabel('Name', { exact: true }), 'New commitment'],
   ['bank connections', '/connections', (p) => p.getByRole('article', { name: 'Example Bank' })],
-  ['settings', '/admin/settings', (p) => p.getByRole('list', { name: 'Settings groups' }).getByRole('link').first(), 'Settings'],
-  ['deployment settings', '/admin/settings/deployment', (p) => p.getByRole('region', { name: 'Deployment settings table' }), 'Deployment settings'],
+  ['settings', '/admin/settings', (p) => p.getByRole('region', { name: 'Money and banks' }).getByRole('link').first(), 'Settings'],
+  ['deployment settings', '/admin/settings/deployment', (p) => p.getByText('database.path').filter({ visible: true }), 'Deployment'],
   ['rules', '/admin/rules', (p) => p.getByRole('heading', { name: 'No rules yet' })],
 ]
 

@@ -471,6 +471,6 @@ describe('Settings › Purposes', () => {
     start('/admin/settings/purposes', {}, ALL_GRANTS.filter((g) => g !== 'settings:write'))
     expect(await screen.findByTestId('counting-day_to_day')).toHaveTextContent('Counts')
     expect(screen.queryByRole('switch')).toBeNull()
-    expect(screen.getByText(/needs the settings:write grant/)).toBeInTheDocument()
+    expect(screen.getByRole('note')).toHaveTextContent('Changing needs the settings:write grant.')
   })
 })

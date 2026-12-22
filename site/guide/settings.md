@@ -4,9 +4,10 @@
 
 **Settings** (administrators) groups the runtime settings: banking, rates, sign-in, OIDC, decision providers, events and more. Each shows its effective value and where it comes from.
 
-<Shot name="settings" alt="The settings screen listing the settings groups" />
+<Shot name="settings" alt="The settings screen with the settings pages in three cards" />
 
-- **Pinned values.** A value set by a flag, the environment or the YAML file is pinned: shown with its layer and disabled. Change it where it is set.
+- **Pinned values.** A value set by a flag, the environment or the YAML file is pinned: shown as text with its layer. Change it where it is set.
+- **Unsaved changes** are marked and counted in a bar with Discard and Save changes. Leaving the page with unsaved changes asks first.
 - **Secrets are write-only.** A secret can be set, replaced or cleared, and is never shown again.
 - **Sensitive changes** ask for confirmation and a recent sign-in, and a change that cannot be applied reports a stable failure code instead of pretending.
 - **Concurrent edits** are refused with the current version, never overwritten.

@@ -125,7 +125,7 @@ for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 })
     await stub(page)
     await page.goto('/admin/settings')
-    await expect(page.getByRole('list', { name: 'More settings screens' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'People and access' })).toBeVisible()
     await noSidewaysScroll(page)
     await shot(page, `index-${width}`)
     for (const [path, label] of [['auth', 'Password sign-in'], ['oidc', 'Client ID'], ['alerts', 'Also send new alerts to']] as const) {
@@ -149,7 +149,7 @@ test('turning password sign-in off: Escape keeps it, the guard refusal explains 
   const s = await stub(page)
   s.refuseLockOut = true
   await page.goto('/admin/settings/auth')
-  const box = page.getByRole('checkbox', { name: 'Password sign-in' })
+  const box = page.getByRole('switch', { name: 'Password sign-in' })
   await box.focus()
   await page.keyboard.press('Space')
   await page.getByRole('button', { name: 'Save changes' }).focus()
@@ -172,7 +172,7 @@ test('turning password sign-in off: Escape keeps it, the guard refusal explains 
   await page.keyboard.press('Enter')
   await dlg.getByRole('button', { name: 'Turn off password sign-in' }).focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible()
+  await expect(page.getByText('Sign-in and sessions settings saved').first()).toBeVisible()
   expect(s.writes.map((w) => w.ifMatch)).toEqual(['"1"', '"1"'])
   // And the way to the identity provider is offered from the refusal.
   s.refuseLockOut = true
@@ -188,13 +188,15 @@ test('turning password sign-in off: Escape keeps it, the guard refusal explains 
 test('the rotation steps are on the single sign-on page and the client secret never appears', async ({ page }) => {
   const s = await stub(page)
   await page.goto('/admin/settings/oidc')
-  const steps = page.getByRole('region', { name: 'Changing the client credentials, in four steps' })
+  const steps = page.locator('[data-rotation]')
+  await expect(steps.getByRole('listitem')).toHaveCount(0) // a closed disclosure
+  await steps.getByText('Changing the client credentials, in four steps').click()
   await expect(steps.getByRole('listitem')).toHaveCount(4)
   const row = page.getByRole('group', { name: 'Client secret' })
   await row.getByRole('button', { name: 'Replace Client secret' }).focus()
   await page.keyboard.press('Enter')
-  const dlg = page.getByRole('dialog', { name: 'Replace Client secret' })
-  await expect(dlg.getByLabel('Client secret')).toBeFocused()
+  const dlg = page.getByRole('dialog', { name: 'Replace client secret' })
+  await expect(dlg.getByLabel('New client secret')).toBeFocused()
   await page.keyboard.type(SENTINEL)
   await page.keyboard.press('Enter')
   await expect(dlg).toBeHidden()
@@ -255,7 +257,8 @@ test('the Settings screen is the one way in to decision settings and bank applic
   // One link on the Settings screen itself and one in the row of Settings pages.
   await expect(page.getByRole('main').getByRole('link', { name: 'Bank applications' })).toHaveCount(2)
   await expect(page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Bank applications' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Decision settings' })).toHaveAttribute('href', '/settings/decisions')
+  await expect(page.getByRole('main').getByRole('link', { name: 'Decision settings' })).toHaveCount(2)
+  for (const l of await page.getByRole('main').getByRole('link', { name: 'Decision settings' }).all()) await expect(l).toHaveAttribute('href', '/settings/decisions')
 })
 
 test('a stored application shadowed by a configured one is disabled and deleted by its id', async ({ page }) => {

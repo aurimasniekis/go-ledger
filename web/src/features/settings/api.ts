@@ -32,8 +32,9 @@ export interface PatchVars {
   reclassify?: boolean
 }
 
-export const patchGroup = (group: string, v: PatchVars) =>
+export const patchGroup = (group: string, v: PatchVars, o?: { leaveTold: boolean }) =>
   apiFetch<SettingsGroup>(api('/settings/' + group), {
+    ...o,
     method: 'PATCH',
     headers: { 'If-Match': `"${v.version}"` },
     json: v.reclassify ? { ...v.patch, reclassify: true } : v.patch,

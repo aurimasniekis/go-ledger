@@ -25,6 +25,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Changed
 
+- **Settings in the new design** ([ADR-0108](docs/decisions/0108-settings-screens-bento.md)): the Settings screen shows every settings page in three cards and flags only exceptions. On a group's page every value carries a source chip, a pinned value is readable text that names what sets it, and changed values are marked and counted in a bar with Discard and Save changes. Leaving with unsaved changes asks first. Secrets are written in a side sheet whose actions stay in view. Purposes and Deployment follow, and Decision settings joins the Settings pages row. The settings and administration pages load on demand, so Home loads about 140 kB less JavaScript (30 kB with gzip).
 - The Go client's `ListUsers`, `AllUsers` and `GetUser` now return `ListedUser` (the user with its sign-in security) instead of `User`. The user fields are promoted from the embedded `User`; code that assigns a whole result to a `User` must use `item.User`.
 - The Go client's `ListCommitments` and `AllCommitments` now return `ListedCommitment` (the commitment with its `next_due`) instead of `Commitment` (as in 0.1.2). The commitment fields are promoted from the embedded `Commitment`, so reads such as `item.Name` still compile; code that assigns a whole result to a `Commitment` must use `item.Commitment`.
 

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, ok, renderApp, signedIn } from '@/test/fake-api'
 import { setCsrfToken } from '@/lib/api'
-import { navigation } from '@/lib/oidc'
+import { leavingAsTold, navigation } from '@/lib/oidc'
 import type { SettingsGroup } from './types'
 
 afterEach(() => {
@@ -62,13 +62,12 @@ describe('sign-in settings', () => {
       }),
     })
     renderApp('/admin/settings')
-    const list = await screen.findByRole('list', { name: 'Settings groups' })
-    expect(within(list).getByRole('link', { name: 'Sign-in and sessions' })).toHaveAttribute('href', '/admin/settings/auth')
-    expect(within(list).getByRole('link', { name: 'Single sign-on (OIDC)' })).toHaveAttribute('href', '/admin/settings/oidc')
-    expect(within(list).getByRole('link', { name: 'Alerts' })).toHaveAttribute('href', '/admin/settings/alerts')
-    const more = screen.getByRole('list', { name: 'More settings screens' })
-    expect(within(more).getByRole('link', { name: 'Bank applications' })).toHaveAttribute('href', '/admin/bank-applications')
-    expect(within(more).getByRole('link', { name: 'Decision settings' })).toHaveAttribute('href', '/settings/decisions')
+    const people = await screen.findByRole('region', { name: 'People and access' })
+    expect(within(people).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/admin/users', '/admin/roles', '/admin/settings/auth', '/admin/settings/oidc', '/admin/tokens'])
+    const automation = screen.getByRole('region', { name: 'Automation and integrations' })
+    expect(within(automation).getByRole('link', { name: /^Alerts/ })).toHaveAttribute('href', '/admin/settings/alerts')
+    expect(within(automation).getByRole('link', { name: /^Decision settings/ })).toHaveAttribute('href', '/settings/decisions')
+    expect(within(screen.getByRole('region', { name: 'Money and banks' })).getByRole('link', { name: /^Bank applications/ })).toHaveAttribute('href', '/admin/bank-applications')
   })
 
   it('asks before turning password sign-in off, sends nothing until confirmed, and then sends only that change', async () => {
@@ -79,8 +78,8 @@ describe('sign-in settings', () => {
       'PATCH /api/v1/settings/auth': ok(auth({ version: 2, 'password.enabled': false })),
     })
     renderApp('/admin/settings/auth')
-    expect(await screen.findByText(/needs single sign-on to be usable by you/)).toBeInTheDocument()
-    await user.click(await screen.findByRole('checkbox', { name: 'Password sign-in' }))
+    expect(await screen.findByText(/can be turned off only while single sign-on works for you/)).toBeInTheDocument()
+    await user.click(await screen.findByRole('switch', { name: 'Password sign-in' }))
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     const dlg = await screen.findByRole('alertdialog', { name: 'Turn off password sign-in?' })
     expect(dlg).toHaveTextContent('LEDGER_AUTH_PASSWORD_ENABLED=true')
@@ -103,8 +102,10 @@ describe('sign-in settings', () => {
       'PATCH /api/v1/settings/auth': ok(auth({ version: 2 })),
     })
     renderApp('/admin/settings/auth')
-    expect(await screen.findByLabelText('Sign out after idle for')).toBeDisabled() // pinned by YAML
-    await user.click(screen.getByRole('checkbox', { name: 'Password sign-in' }))
+    const idle = await screen.findByRole('group', { name: 'Sign out after idle for' }) // pinned by YAML
+    expect(within(idle).getByText('Pinned · YAML file')).toBeInTheDocument()
+    expect(within(idle).queryByRole('textbox')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('switch', { name: 'Password sign-in' }))
     const min = screen.getByLabelText('Shortest password')
     await user.clear(min)
     await user.type(min, '14')
@@ -116,7 +117,8 @@ describe('sign-in settings', () => {
 
   it('explains a lock-out refusal and offers the single-sign-on re-authentication that the guard asks for', async () => {
     const user = userEvent.setup()
-    const goTo = vi.spyOn(navigation, 'goTo').mockImplementation(() => {})
+    const told: boolean[] = []
+    const goTo = vi.spyOn(navigation, 'goTo').mockImplementation(() => void told.push(leavingAsTold()))
     const calls = installApi({
       ...signedIn(),
       'GET /api/v1/settings/auth': ok(auth()),
@@ -132,7 +134,7 @@ describe('sign-in settings', () => {
       'POST /api/v1/auth/oidc/reauthenticate': ok({ authorization_url: 'https://id.example/authorize?x=1' }),
     })
     renderApp('/admin/settings/auth')
-    await user.click(await screen.findByRole('checkbox', { name: 'Password sign-in' }))
+    await user.click(await screen.findByRole('switch', { name: 'Password sign-in' }))
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Turn off password sign-in' }))
     const help = await screen.findByText(/this write could lock everyone out\./)
@@ -141,9 +143,10 @@ describe('sign-in settings', () => {
     expect(screen.getAllByText(/must be a single sign-on/).length).toBeGreaterThan(0) // the server's own text stays visible
     await user.click(screen.getByRole('button', { name: 'Re-authenticate with single sign-on' }))
     await waitFor(() => expect(goTo).toHaveBeenCalledWith('https://id.example/authorize?x=1'))
+    expect(told).toEqual([true]) // the text beside it says the form will be empty: the browser does not ask again
     const post = calls.find((c) => c.path === '/api/v1/auth/oidc/reauthenticate')!
     expect(post.body).toEqual({ return_to: '/admin/settings/auth' })
-    expect(screen.getByRole('checkbox', { name: 'Password sign-in' })).not.toBeChecked() // the edit stays for another try
+    expect(screen.getByRole('switch', { name: 'Password sign-in' })).not.toBeChecked() // the edit stays for another try
   })
 
   it('shows the four rotation steps on the single sign-on page and keeps the credentials editable while passwords are on', async () => {
@@ -155,10 +158,11 @@ describe('sign-in settings', () => {
       'PATCH /api/v1/settings/oidc': ok(oidc({ version: 2, scopes: ['openid', 'email', 'profile'] })),
     })
     renderApp('/admin/settings/oidc')
-    const steps = await screen.findByRole('region', { name: 'Changing the client credentials, in four steps' })
+    const steps = await screen.findByRole('list', { name: 'Changing the client credentials, in four steps' })
     expect(within(steps).getAllByRole('listitem')).toHaveLength(4)
-    await waitFor(() => expect(steps).toHaveTextContent('it is on now'))
-    expect(steps).toHaveTextContent('LEDGER_AUTH_PASSWORD_ENABLED=true')
+    await waitFor(() => expect(steps).toHaveTextContent('It is on now'))
+    expect(steps.closest('details')).toHaveTextContent('LEDGER_AUTH_PASSWORD_ENABLED=true')
+    expect(steps.closest('details')).not.toHaveAttribute('open') // a disclosure; open while password sign-in is off
     expect(within(steps).getByRole('button', { name: 'Re-authenticate with single sign-on' })).toBeInTheDocument()
     const scopes = screen.getByLabelText('Scopes')
     expect(scopes).toHaveValue('openid, email')
@@ -170,18 +174,28 @@ describe('sign-in settings', () => {
     expect(patches(calls)[0]!.body).toEqual({ scopes: ['openid', 'email', 'profile'] })
   })
 
+  it('opens the other sign-in page without the edits made on this one, though both have a setting of the same name', async () => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), 'GET /api/v1/settings/oidc': ok(oidc()), 'GET /api/v1/settings/auth': ok(auth()) })
+    renderApp('/admin/settings/oidc')
+    await user.click(await screen.findByRole('switch', { name: 'Require two-factor authentication after single sign-on' }))
+    const steps = screen.getByRole('list', { name: 'Changing the client credentials, in four steps' })
+    await user.click(within(steps).getByRole('link', { name: 'Sign-in and sessions' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Leave without saving' }))
+    expect(await screen.findByRole('switch', { name: 'Require two-factor authentication' })).not.toBeChecked()
+    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument()
+  })
+
   it('locks the client credentials while password sign-in is off, but not the other single sign-on settings', async () => {
     installApi({ ...signedIn(), 'GET /api/v1/settings/oidc': ok(oidc()), 'GET /api/v1/settings/auth': ok(auth({ 'password.enabled': false })) })
     renderApp('/admin/settings/oidc')
     expect((await screen.findByText(/Password sign-in is off, so the client ID/)).closest('[role=alert]')).not.toBeNull()
-    expect(screen.getByLabelText('Client ID')).toBeDisabled()
-    expect(screen.getByLabelText('Redirect URL')).toBeDisabled()
-    expect(screen.getByLabelText('Scopes')).toBeDisabled()
+    for (const name of ['Client ID', 'Redirect URL', 'Scopes']) expect(within(screen.getByRole('group', { name })).queryByRole('textbox')).not.toBeInTheDocument()
     const secret = screen.getByRole('group', { name: 'Client secret' })
     expect(within(secret).queryByRole('button')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Provider name shown on the sign-in page')).toBeEnabled()
     expect(screen.getByLabelText('Allowed clock difference')).toBeEnabled()
-    expect(screen.getByText(/it is off now: do this first/)).toBeInTheDocument()
+    expect(screen.getByText(/It is off now: do this first/)).toBeInTheDocument()
   })
 
   it('names the credential refusal and the way forward when the server still refuses', async () => {
@@ -216,13 +230,13 @@ describe('sign-in settings', () => {
     })
     renderApp('/admin/settings/oidc')
     const row = await screen.findByRole('group', { name: 'Client secret' })
-    expect(row).toHaveTextContent('The value is never shown')
+    expect(row).toHaveTextContent('Never shown.')
     await user.click(within(row).getByRole('button', { name: 'Replace Client secret' }))
-    const dlg = await screen.findByRole('dialog', { name: 'Replace Client secret' })
-    const input = within(dlg).getByLabelText('Client secret')
+    const dlg = await screen.findByRole('dialog', { name: 'Replace client secret' })
+    const input = within(dlg).getByLabelText('New client secret')
     expect(input).toHaveAttribute('type', 'password')
     await user.type(input, SENTINEL)
-    await user.click(within(dlg).getByRole('button', { name: 'Save secret' }))
+    await user.click(within(dlg).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(patches(calls)[0]!.body).toEqual({ client_secret: SENTINEL })
     expect(document.body.textContent).not.toContain(SENTINEL)
@@ -275,7 +289,7 @@ describe('sign-in settings', () => {
   it('offers no editing and no re-authentication button to a reader', async () => {
     installApi({ ...signedIn(undefined, ['settings:read']), 'GET /api/v1/settings/oidc': ok(oidc()), 'GET /api/v1/settings/auth': ok(auth()) })
     renderApp('/admin/settings/oidc')
-    const steps = await screen.findByRole('region', { name: 'Changing the client credentials, in four steps' })
+    const steps = await screen.findByRole('list', { name: 'Changing the client credentials, in four steps' })
     expect(within(steps).queryByRole('button')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
   })

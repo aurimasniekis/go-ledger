@@ -88,6 +88,7 @@ export const AREAS: Area[] = [
       { to: '/admin/settings/purposes', label: 'Purposes', visible: can('connections:read') },
       { to: '/admin/bank-applications', label: 'Bank applications', visible: can('connections:read') },
       { to: '/rates', label: 'Exchange rates', visible: can('rates:read') },
+      { to: '/settings/decisions', label: 'Decision settings', visible: can('integrations:read') },
       { to: '/admin/users', label: 'Users', visible: can('users:read') },
       { to: '/admin/roles', label: 'Roles', visible: can('users:read') },
       { to: '/admin/tokens', label: 'All API tokens', visible: can('tokens:read') },

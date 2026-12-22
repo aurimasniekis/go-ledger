@@ -21,22 +21,11 @@ import { EditCommitmentPage, NewCommitmentPage } from '@/features/commitments/co
 import { OrganisationPage } from '@/features/organisation/organisation-page'
 import { MerchantsPage } from '@/features/merchants/merchants-page'
 import { MerchantDetailPage } from '@/features/merchants/merchant-detail'
-import { RatesPage } from '@/features/rates/rates-page'
-import { RulesPage } from '@/features/rules/rules-page'
-import { EditRulePage, NewRulePage } from '@/features/rules/rule-pages'
-import { DecisionSettingsPage } from '@/features/decision-settings/decision-settings-page'
 import { RequireSession, useBankReturn } from '@/features/auth/require-session'
 import { SignInPage } from '@/features/auth/sign-in'
 import { SecurityPage } from '@/features/account/security'
 import { SessionsPage } from '@/features/account/sessions'
 import { MyTokensPage } from '@/features/tokens/my-tokens'
-import { AdminTokensPage } from '@/features/tokens/admin-tokens'
-import { UsersPage } from '@/features/admin/users'
-import { RolesPage } from '@/features/admin/roles'
-import { SettingsIndexPage, DeploymentSettingsPage } from '@/features/settings/settings-pages'
-import { SettingsGroupPage } from '@/features/settings/group-page'
-import { PurposesSettingsPage } from '@/features/settings/purposes-page'
-import { BankApplicationsPage } from '@/features/bank-applications/bank-applications-page'
 import { ConnectionsPage } from '@/features/banking/connections-page'
 import { ConsentCallbackPage } from '@/features/banking/callback-page'
 import { AccountsPage } from '@/features/bank-data/accounts-page'
@@ -44,6 +33,7 @@ import { AccountDetailPage } from '@/features/bank-data/account-detail'
 import { TransactionsPage } from '@/features/bank-data/transactions-page'
 import { isIsoDate } from '@/lib/format'
 import { isULID } from '@/lib/ulid'
+import { lazyPage } from '@/lib/lazy-page'
 import type { TxSearch } from '@/features/bank-data/types'
 import { AfterTitle } from '@/components/shell/header-slots'
 
@@ -99,6 +89,23 @@ const designRoute = createRoute({
     )
   },
 })
+
+// The settings and administration screens, each loaded when it is opened or its link is pointed at (ADR-0108), so they
+// stay out of what Home needs. The router waits for the page before it shows the route.
+const RatesPage = lazyPage(() => import('@/features/rates/rates-page').then((m) => m.RatesPage))
+const DecisionSettingsPage = lazyPage(() => import('@/features/decision-settings/decision-settings-page').then((m) => m.DecisionSettingsPage))
+const UsersPage = lazyPage(() => import('@/features/admin/users').then((m) => m.UsersPage))
+const RolesPage = lazyPage(() => import('@/features/admin/roles').then((m) => m.RolesPage))
+const AdminTokensPage = lazyPage(() => import('@/features/tokens/admin-tokens').then((m) => m.AdminTokensPage))
+const SettingsIndexPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.SettingsIndexPage))
+const DeploymentSettingsPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.DeploymentSettingsPage))
+const PurposesSettingsPage = lazyPage(() => import('@/features/settings/purposes-page').then((m) => m.PurposesSettingsPage))
+const SettingsGroupPage = lazyPage(() => import('@/features/settings/group-page').then((m) => m.SettingsGroupRoutePage))
+const BankApplicationsPage = lazyPage(() => import('@/features/bank-applications/bank-applications-page').then((m) => m.BankApplicationsPage))
+const RulesPage = lazyPage(() => import('@/features/rules/rules-page').then((m) => m.RulesPage))
+const NewRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.NewRulePage))
+const EditRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.EditRuleRoutePage))
+
 const child = <P extends string>(path: P, component: () => React.JSX.Element) =>
   createRoute({ getParentRoute: () => appRoute, path, component })
 
@@ -253,22 +260,14 @@ const commitmentEditRoute = createRoute({
 })
 
 // Runtime settings (S11): /admin/settings lists the groups, /admin/settings/deployment is the read-only configuration view ("deployment" is a static segment, so it wins over $group).
-const settingsGroupRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/admin/settings/$group',
-  component: function SettingsGroupRoute() {
-    return <SettingsGroupPage name={settingsGroupRoute.useParams().group} />
-  },
-})
+const settingsGroupRoute = createRoute({ getParentRoute: () => appRoute, path: '/admin/settings/$group', component: SettingsGroupPage })
 
 // Matching rules (X2c): /admin/rules lists them, /admin/rules/new creates one, /admin/rules/$id edits, archives or deletes it ("new" is static, so it wins over $id).
 const ruleEditRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/admin/rules/$id',
   validateSearch: (s: Record<string, unknown>): { created?: boolean } => (s.created === true || s.created === 'true' ? { created: true } : {}),
-  component: function RuleEditRoute() {
-    return <EditRulePage id={ruleEditRoute.useParams().id} created={ruleEditRoute.useSearch().created} />
-  },
+  component: EditRulePage,
 })
 
 const routeTree = rootRoute.addChildren([

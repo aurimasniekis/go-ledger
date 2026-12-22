@@ -9,6 +9,25 @@ export const navigation = {
   },
 }
 
+let told = false
+/** The browser is leaving for a place the person was just told about, so nothing asks again (useLeaveGuard). */
+export const leavingAsTold = () => told
+/**
+ * Goes to the identity provider after words on screen said that the person is sent there and what happens to what they
+ * typed. It holds for that one departure: when the browser stays after all (the provider answers with nothing to show),
+ * unsaved changes are asked about again.
+ */
+export function goToAsTold(url: string) {
+  const over = () => {
+    told = false
+  }
+  told = true
+  // Every beforeunload listener has run by the time the timer does. The second timer is for a departure that never starts.
+  window.addEventListener('beforeunload', () => setTimeout(over), { once: true })
+  setTimeout(over, 1000)
+  navigation.goTo(url)
+}
+
 /** What the sign-in page offers. When the answer cannot be read, passwords are assumed (the safe default). */
 export const FALLBACK_METHODS: SignInMethods = { password: { enabled: true }, oidc: { enabled: false, name: null, authorize_url: null } }
 export const methodsQuery = {
