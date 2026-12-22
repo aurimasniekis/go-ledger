@@ -1,21 +1,29 @@
-import { Button } from '@/components/ui/button'
-import { StatusBadge } from '@/components/status-badge'
-import { EmptyState } from '@/components/state-panels'
-import { QueryState } from '@/components/query-state'
-import { DateText } from '@/components/formatted'
-import { utcStamp } from '@/features/month/month'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
+import { Banknote, Building2, CircleCheck, CircleOff, Clock, History, Layers, RefreshCw } from 'lucide-react'
 import { ApiError } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
-import { LoadingState } from '@/components/state-panels'
+import { formatInstant } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { AboutThis } from '@/components/about-this'
+import { Breadcrumb } from '@/components/breadcrumb'
+import { Section } from '@/components/card'
+import { DateText, InstantText } from '@/components/formatted'
 import { Notice } from '@/components/notice'
+import { PageHeader } from '@/components/page-header'
+import { QueryState } from '@/components/query-state'
+import { Records, Settled, Sub } from '@/components/records'
+import { RelativeTime } from '@/components/relative-time'
+import { StatTile } from '@/components/stat-tile'
+import { EmptyState, LoadingState } from '@/components/state-panels'
+import { Button } from '@/components/ui/button'
+import { Band, Flag } from '@/features/settings/shared'
 import { useRates, useRatesStatus, useRefreshRates } from './api'
 import type { CachedRate, RatesRun, RatesStatus } from './types'
-import { AfterTitle } from '@/components/shell/header-slots'
 
 const STALE_REASON: Record<NonNullable<CachedRate['stale_reason']>, string> = {
-  not_retrieved_recently: 'not retrieved recently',
-  rate_date_too_old: 'rate date too old',
+  not_retrieved_recently: 'Not retrieved recently',
+  rate_date_too_old: 'Rate date too old',
 }
 
 const RUN_OUTCOME: Record<RatesRun['outcome'], string> = {
@@ -31,53 +39,11 @@ const ERROR_KIND: Record<string, string> = {
   internal: 'Ledger could not run the refresh',
 }
 
-function lastRunText(run: RatesRun): string {
-  const what = RUN_OUTCOME[run.outcome]
-  const why = run.error ? ': ' + (ERROR_KIND[run.error.kind] ?? run.error.kind) + ' (' + run.error.code + ')' : ''
-  return run.trigger + ' refresh ' + what + why + ', ' + run.currencies_refreshed + ' ' + (run.currencies_refreshed === 1 ? 'currency' : 'currencies') + ' refreshed'
-}
-
-function StatusPanel({ s }: { s: RatesStatus }) {
-  return (
-    <section aria-label="Rate provider" className="space-y-1 rounded-md border border-border bg-surface p-3 text-sm">
-      <p className="flex flex-wrap items-center gap-2">
-        {s.enabled ? (
-          <span className="font-medium">
-            Rates come from {s.provider} ({s.source})
-            {s.reporting_currency ? ', fetched to ' + s.reporting_currency : ''}.
-          </span>
-        ) : (
-          <>
-            <StatusBadge status="disconnected" label="Provider off" />
-            <span>
-              No exchange-rate provider is configured (rates.enabled). The rates below were cached while it was on; nothing refreshes them.
-            </span>
-          </>
-        )}
-      </p>
-      <p>
-        A rate is stale when it was not retrieved for {s.stale_after_days} days, or is dated more than {s.stale_after_days} days ago. A stale rate is never used in a converted total.
-      </p>
-      {s.enabled &&
-        (s.last_run ? (
-          <p data-testid="rates-last-run">
-            Last refresh since Ledger started: {lastRunText(s.last_run)} (<time dateTime={s.last_run.finished_at}>{utcStamp(s.last_run.finished_at)}</time>).
-            {s.last_success_at && s.last_run.outcome !== 'succeeded' && (
-              <>
-                {' '}
-                Last fully successful refresh: <time dateTime={s.last_success_at}>{utcStamp(s.last_success_at)}</time>.
-              </>
-            )}
-          </p>
-        ) : (
-          <p data-testid="rates-last-run">No refresh has finished since Ledger started.</p>
-        ))}
-    </section>
-  )
-}
+const currencies = (n: number) => `${n} ${n === 1 ? 'currency' : 'currencies'}`
+const reasonOf = (run: RatesRun) => (run.error ? ': ' + (ERROR_KIND[run.error.kind] ?? run.error.kind) : '')
 
 /** The Refresh now control (administrators): one request at a time, at most one a minute, and every outcome is said in words. */
-function RefreshControl({ status }: { status?: RatesStatus }) {
+function useRefreshControl(status: RatesStatus | undefined) {
   const refresh = useRefreshRates()
   // The wall-clock time a refused refresh may be retried: kept so the button stays off until then.
   const [retryAt, setRetryAt] = useState<number | null>(null)
@@ -85,9 +51,7 @@ function RefreshControl({ status }: { status?: RatesStatus }) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // Do not set state on an unmounted page when the wait ends.
   useEffect(() => () => clearTimeout(timer.current), [])
-  const err = refresh.error instanceof ApiError ? refresh.error : undefined
   const notRunnable = status !== undefined && !status.refresh_available
-  // The button stays focusable while it cannot act (aria-disabled, as the matches UI does), so keyboard focus is not lost.
   const blocked = refresh.isPending || waiting || notRunnable
   const run = () => {
     if (blocked) return
@@ -107,165 +71,284 @@ function RefreshControl({ status }: { status?: RatesStatus }) {
       },
     })
   }
+  // The button stays focusable while it cannot act (aria-disabled, as the matches UI does), so keyboard focus is not lost.
+  const button = (
+    <>
+      <Button variant="outline" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-disabled={blocked || undefined} aria-describedby="rates-refresh-help" onClick={run}>
+        <RefreshCw aria-hidden className="size-4 shrink-0" />
+        {refresh.isPending ? 'Refreshing…' : 'Refresh now'}
+      </Button>
+      <span id="rates-refresh-help" hidden>
+        {notRunnable ? 'No refresh can run: the rate provider is off or no reporting currency is set.' : 'Asks the provider for fresh rates. Allowed once a minute.'}
+      </span>
+    </>
+  )
+  return { button, result: <RefreshResult refresh={refresh} retryAt={retryAt} />, done: refresh.data }
+}
+
+/** What the last press of Refresh now did, in a band where the other bands of the page are. */
+function RefreshResult({ refresh, retryAt }: { refresh: ReturnType<typeof useRefreshRates>; retryAt: number | null }) {
+  const run = refresh.data
+  const err = refresh.error
+  const refused = (title: ReactNode, text: ReactNode) => (
+    <div role="alert">
+      <Band tone="stale" icon={History} title={title}>
+        {text}
+      </Band>
+    </div>
+  )
   return (
-    <section aria-label="Refresh exchange rates" className="space-y-2 rounded-md border border-border bg-surface p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          variant="outline"
-          size="sm"
-          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-          aria-disabled={blocked || undefined}
-          aria-describedby="rates-refresh-help"
-          onClick={run}
-        >
-          {refresh.isPending ? 'Refreshing…' : 'Refresh now'}
-        </Button>
-        <span id="rates-refresh-help" className="text-muted-foreground">
-          {notRunnable
-            ? 'No refresh can run: the rate provider is off or no reporting currency is set.'
-            : 'Asks the provider for fresh rates. Allowed once a minute. It only adds or revises cached rates; nothing is deleted, and a rate it revises keeps the value it replaced.'}
-        </span>
-      </div>
-      <div role="status" aria-live="polite" data-testid="rates-refresh-result" className="empty:hidden">
-        {refresh.isPending && <p>Asking the rate provider for fresh rates…</p>}
-        {refresh.isSuccess && refresh.data.outcome === 'succeeded' && (
-          <p>
-            Refreshed {refresh.data.currencies_refreshed} {refresh.data.currencies_refreshed === 1 ? 'currency' : 'currencies'} at{' '}
-            <time dateTime={refresh.data.finished_at}>{utcStamp(refresh.data.finished_at)}</time>. The list below is up to date; earlier values of revised rates are kept.
-          </p>
+    <>
+      <div role="status" data-testid="rates-refresh-result">
+        {refresh.isPending && <span className="sr-only">Asking the rate provider for fresh rates…</span>}
+        {run?.outcome === 'succeeded' && (
+          <Band
+            tone="neutral"
+            icon={CircleCheck}
+            title={
+              <>
+                Refreshed {currencies(run.currencies_refreshed)} at <time dateTime={run.finished_at}>{formatInstant(run.finished_at)}</time>
+              </>
+            }
+          >
+            The list below is up to date; earlier values of revised rates are kept.
+          </Band>
         )}
-        {refresh.isSuccess && refresh.data.outcome !== 'succeeded' && (
-          <p>
-            The refresh {RUN_OUTCOME[refresh.data.outcome]}
-            {refresh.data.error ? ': ' + (ERROR_KIND[refresh.data.error.kind] ?? refresh.data.error.kind) : ''}; {refresh.data.currencies_refreshed}{' '}
-            {refresh.data.currencies_refreshed === 1 ? 'currency was' : 'currencies were'} refreshed. Rates it could not fetch keep their cached values and age, and may be stale. You can try again in a minute.
-          </p>
+        {run && run.outcome !== 'succeeded' && (
+          <Band tone="stale" icon={History} title={`The refresh ${RUN_OUTCOME[run.outcome]}${reasonOf(run)}`}>
+            {currencies(run.currencies_refreshed)} {run.currencies_refreshed === 1 ? 'was' : 'were'} refreshed. Rates it could not fetch keep their cached values and age, and may be stale. You can try again in a minute.
+          </Band>
         )}
       </div>
-      {err && !refresh.isPending && (
-        <Notice role="alert">
-          {err.status === 429 ? (
-            <>
-              Refreshed a moment ago, so this one was not run. Nothing changed.
-              {retryAt !== null && (
+      {!err || refresh.isPending
+        ? null
+        : !(err instanceof ApiError)
+          ? refused('The refresh could not reach Ledger', `${err.message}. Nothing changed; try again.`)
+          : err.status === 429
+            ? refused(
+                'Refreshed a moment ago, so this one was not run',
                 <>
-                  {' '}
-                  You can try again at <time dateTime={new Date(retryAt).toISOString()}>{utcStamp(new Date(retryAt).toISOString())}</time>
-                  .
-                </>
-              )}
-            </>
-          ) : err.code === 'refresh_in_progress' ? (
-            'A refresh is already running. Nothing changed; wait a moment and check the list.'
-          ) : err.code === 'rates_refresh_unavailable' || err.status === 503 ? (
-            'Exchange rates cannot be refreshed right now: the provider is off, not set up or unavailable. Nothing changed and the cached rates are still shown. You can try again later.'
-          ) : (
-            'The refresh could not be started: ' + err.message.replace(/[.\s]+$/, '') + '. Nothing changed.'
-          )}
-        </Notice>
-      )}
-      {refresh.isError && !err && (
-        <Notice role="alert">The refresh could not reach Ledger: {refresh.error.message}. Nothing changed; try again.</Notice>
-      )}
-    </section>
+                  Nothing changed.
+                  {retryAt !== null && (
+                    <>
+                      {' '}
+                      You can try again at <InstantText value={new Date(retryAt).toISOString()} wrap />.
+                    </>
+                  )}
+                </>,
+              )
+            : err.code === 'refresh_in_progress'
+              ? refused('A refresh is already running', 'Nothing changed; wait a moment and check the list.')
+              : err.code === 'rates_refresh_unavailable' || err.status === 503
+                ? refused('Exchange rates cannot be refreshed right now', 'The provider is off, not set up or unavailable. Nothing changed and the cached rates are still shown. You can try again later.')
+                : refused('The refresh could not be started', err.message.replace(/[.\s]+$/, '') + '. Nothing changed.')}
+    </>
   )
 }
 
-/** The /rates screen, for administrators: the cached exchange rates with provenance, rate date, retrieval time and freshness (ADR-0048, D-FX-R). */
+/** Why the rates may be old: the provider is off, no refresh can run, or the last one did not (fully) work. */
+function StatusBand({ s, canSettings, told }: { s: RatesStatus; canSettings: boolean; /** The run whose result is on the page already. */ told: RatesRun | undefined }) {
+  if (!s.enabled)
+    return (
+      <Band
+        tone="neutral"
+        icon={CircleOff}
+        title="The rate provider is off"
+        action={
+          canSettings && (
+            <Link to="/admin/settings/$group" params={{ group: 'rates' }} className="text-sm font-medium text-link underline">
+              Exchange-rate provider
+            </Link>
+          )
+        }
+      >
+        The rates below were cached while it was on. Nothing refreshes them.
+      </Band>
+    )
+  const run = s.last_run
+  return (
+    <>
+      {!s.refresh_available && (
+        <Band tone="neutral" icon={CircleOff} title="No refresh can run">
+          No reporting currency is set.
+        </Band>
+      )}
+      {run && run.outcome !== 'succeeded' && run.finished_at !== told?.finished_at && (
+        <Band tone="stale" icon={History} title={`The last refresh ${RUN_OUTCOME[run.outcome]}${reasonOf(run)}${run.error ? ` (${run.error.code})` : ''}`}>
+          Tried {formatInstant(run.finished_at)} ({run.trigger}), {currencies(run.currencies_refreshed)} refreshed. The cached rates below are kept. A stale rate is never used in a converted total, so those totals leave amounts out and say why.
+        </Band>
+      )}
+    </>
+  )
+}
+
+/**
+ * A tile's value in words, at the size of a tile's figure. `fit` is for a name in one word ("frankfurter"): where it would
+ * not fit its tile (320 px at 200 % text) it gets smaller instead of breaking, as a page title does.
+ */
+const big = (value: ReactNode, fit = false) => (
+  <p data-title-fit={fit || undefined} className={cn('text-stat font-semibold tabular-nums [overflow-wrap:anywhere]', fit && 'text-[length:min(var(--text-stat),17cqi)]')}>
+    {value}
+  </p>
+)
+
+function Tiles({ s }: { s: RatesStatus }) {
+  const run = s.last_run
+  const failed = s.enabled && run !== null && run.outcome !== 'succeeded'
+  return (
+    <div className="mb-4 grid gap-3 min-[22rem]:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+      <StatTile label="Provider" icon={Building2} value={big(s.enabled ? s.provider : 'Off', true)} sub={s.source && <p>Source: {s.source}</p>} />
+      <StatTile
+        label="Last refresh"
+        icon={failed ? undefined : Clock}
+        tone={failed ? 'stale' : 'primary'}
+        value={big(s.last_success_at ? <RelativeTime value={s.last_success_at} className="!whitespace-normal" /> : 'None yet')}
+        sub={
+          s.last_success_at ? (
+            <>
+              <p>{formatInstant(s.last_success_at)}</p>
+              <p>{run?.outcome === 'succeeded' ? `${run.trigger === 'scheduled' ? 'Scheduled' : 'Manual'}, ${currencies(run.currencies_refreshed)}` : 'The last one that fully worked'}</p>
+            </>
+          ) : (
+            <p>{failed ? 'None has fully worked since Ledger started' : 'No refresh has finished since Ledger started'}</p>
+          )
+        }
+      />
+      <StatTile
+        label="Reporting currency"
+        icon={Banknote}
+        value={big(s.reporting_currency ?? 'Not set')}
+        sub={<p>{s.reporting_currency ? 'Every rate converts to this' : 'No rate can be fetched without it'}</p>}
+      />
+      <StatTile label="Stale after" icon={Layers} value={big(s.stale_after_days === 1 ? '1 day' : `${s.stale_after_days} days`)} sub={<p>A stale rate is never used in a converted total</p>} />
+    </div>
+  )
+}
+
+const pair = (r: CachedRate) => `${r.base}/${r.quote}`
+const source = (r: CachedRate) => `${r.provider} / ${r.source}`
+const value = (r: CachedRate) => (
+  <>
+    <span className="font-medium tabular-nums">{r.value}</span>
+    {r.previous && <Sub>was {r.previous.value}</Sub>}
+  </>
+)
+const freshness = (r: CachedRate) =>
+  r.stale ? (
+    <>
+      <Flag tone="stale" icon={History}>Stale</Flag>
+      {r.stale_reason && <Sub className="mt-0.5">{STALE_REASON[r.stale_reason]}</Sub>}
+    </>
+  ) : (
+    <Settled>Current</Settled>
+  )
+
+/** The /rates screen, for administrators: the cached exchange rates with provenance, rate date, retrieval time and freshness (ADR-0048, ADR-0109, D-FX-R). */
 export function RatesPage() {
   const me = useMe()
   if (me.isPending) return <LoadingState label="your permissions" />
   if (!holds(me.data?.grants, 'rates:read')) {
     return (
-      <section className="space-y-3" aria-labelledby="rates-title">
-        <h1 id="rates-title" className="text-xl font-semibold">
-          Exchange rates
-        </h1>
-        <AfterTitle />
+      <section aria-labelledby="rates-title">
+        <PageHeader title="Exchange rates" titleId="rates-title" />
         <Notice role="alert">
           You are not permitted to see this page: the cached exchange rates are for administrators. Converted totals in the outlook and month views are not affected and still show the rate each one used.
         </Notice>
       </section>
     )
   }
-  return <RatesContent canRefresh={holds(me.data?.grants, 'rates:write')} />
+  return <RatesContent canRefresh={holds(me.data?.grants, 'rates:write')} canSettings={holds(me.data?.grants, 'settings:read')} />
 }
 
-function RatesContent({ canRefresh }: { canRefresh: boolean }) {
+function RatesContent({ canRefresh, canSettings }: { canRefresh: boolean; canSettings: boolean }) {
   const status = useRatesStatus()
   const list = useRates()
+  const refresh = useRefreshControl(status.data)
   return (
-    <section className="space-y-4" aria-labelledby="rates-title">
-      <h1 id="rates-title" className="text-xl font-semibold">
-        Exchange rates
-      </h1>
-      <AfterTitle />
-      <p className="rounded-md border border-border bg-surface p-3 text-sm">
-        These are the published reference rates Ledger converts with in the outlook's secondary totals. They are not what a bank or card would charge, and each shows the day it is for and when Ledger last retrieved it.
-      </p>
-      {canRefresh && <RefreshControl status={status.data} />}
-      <QueryState query={status} label="the rate provider status">
-        {(s) => <StatusPanel s={s} />}
+    <section aria-labelledby="rates-title">
+      {canSettings && (
+        <Breadcrumb>
+          <Link to="/admin/settings">Settings</Link>
+        </Breadcrumb>
+      )}
+      <PageHeader
+        title="Exchange rates"
+        titleId="rates-title"
+        description="Published reference rates for converted totals. They are not what a bank or card would charge."
+        actions={canRefresh && refresh.button}
+      />
+      {canRefresh && refresh.result}
+      <QueryState query={status} label="the rate provider status" stamp="none">
+        {(s) => (
+          <div>
+            <StatusBand s={s} canSettings={canSettings} told={refresh.done} />
+            <Tiles s={s} />
+          </div>
+        )}
       </QueryState>
-      <QueryState query={list} label="exchange rates">
-        {(rates) =>
-          rates.length === 0 ? (
-            <EmptyState id="rates-empty" level={2} title="No exchange rates cached yet">
-              {status.data && !status.data.enabled
-                ? 'The rate provider is off, so nothing has been fetched. Amounts in other currencies are left out of converted totals and say why.'
-                : 'Rates are fetched when a converted total needs one and by the daily refresh. None has been retrieved yet.'}
-            </EmptyState>
-          ) : (
-            <>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <caption className="sr-only">Cached exchange rates, newest rate date first within each pair</caption>
-                  <thead>
-                    <tr className="border-b border-border">
-                      <th scope="col" className="py-2 pr-3">Pair</th>
-                      <th scope="col" className="py-2 pr-3 sm:text-right">Rate</th>
-                      <th scope="col" className="py-2 pr-3">Rate date</th>
-                      <th scope="col" className="py-2 pr-3">Retrieved</th>
-                      <th scope="col" className="py-2 pr-3">Source</th>
-                      <th scope="col" className="py-2">Freshness</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rates.map((r) => (
-                      <tr key={[r.provider, r.source, r.base, r.quote, r.date].join('|')} className="border-b border-border align-top">
-                        <th scope="row" className="py-2 pr-3 font-medium">
-                          {r.base}/{r.quote}
-                        </th>
-                        <td className="py-2 pr-3 font-mono sm:text-right">
-                          {r.value}
-                          {r.previous && <span className="block text-xs text-muted-foreground">revised from {r.previous.value}</span>}
-                        </td>
-                        <td className="py-2 pr-3">
-                          <DateText value={r.date} />
-                        </td>
-                        <td className="py-2 pr-3">
-                          <time dateTime={r.retrieved_at}>{utcStamp(r.retrieved_at)}</time>
-                        </td>
-                        <td className="py-2 pr-3">
-                          {r.provider} / {r.source}
-                        </td>
-                        <td className="py-2">
-                          {r.stale ? <StatusBadge status="stale" label={'Stale: ' + (r.stale_reason ? STALE_REASON[r.stale_reason] : 'old')} /> : <span>Current</span>}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+      <Section title="Cached rates" flush>
+        <QueryState query={list} label="exchange rates" stamp="none">
+          {(rates) =>
+            rates.length === 0 ? (
+              <div className="px-4 pb-4 sm:px-5">
+                <EmptyState id="rates-empty" level={3} title="No exchange rates cached yet">
+                  {status.data && !status.data.enabled
+                    ? 'The rate provider is off, so nothing has been fetched. Amounts in other currencies are left out of converted totals and say why.'
+                    : 'Rates are fetched when a converted total needs one and by the daily refresh. None has been retrieved yet.'}
+                </EmptyState>
               </div>
-              {list.hasNextPage && (
-                <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                  {list.isFetchingNextPage ? 'Loading…' : 'Load more rates'}
-                </Button>
-              )}
-            </>
-          )
-        }
-      </QueryState>
+            ) : (
+              <div>
+                <Records
+                  caption="Cached exchange rates, newest rate date first within each pair"
+                  rows={rates}
+                  keyOf={(r) => [r.provider, r.source, r.base, r.quote, r.date].join('|')}
+                  columns={[
+                    { head: 'Pair', width: 'w-[14%]', cell: (r) => <span className="font-medium">{pair(r)}</span> },
+                    { head: 'Rate', width: 'w-[13%]', right: true, cell: value },
+                    { head: 'Rate date', width: 'w-[15%]', cell: (r) => <DateText value={r.date} /> },
+                    { head: 'Retrieved', width: 'w-[21%]', cell: (r) => <InstantText value={r.retrieved_at} wrap /> },
+                    { head: 'Source', cell: source },
+                    { head: 'Freshness', width: 'w-[18%]', cell: freshness },
+                  ]}
+                  block={(r) => (
+                    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                      <div className="min-w-[min(9rem,100%)] flex-1">
+                        <span className="font-semibold">{pair(r)}</span>
+                        <Sub>
+                          For <DateText value={r.date} />
+                        </Sub>
+                      </div>
+                      <div className="space-y-1 text-right">
+                        {value(r)}
+                        <div>{freshness(r)}</div>
+                      </div>
+                      <Sub className="basis-full">
+                        Retrieved <InstantText value={r.retrieved_at} wrap /> · {source(r)}
+                      </Sub>
+                    </div>
+                  )}
+                />
+                {list.hasNextPage && (
+                  <div className="border-t border-border px-4 py-3 sm:px-5">
+                    <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                      {list.isFetchingNextPage ? 'Loading…' : 'Load more rates'}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )
+          }
+        </QueryState>
+      </Section>
+      <AboutThis className="mt-4" summary="When a rate is stale, and what a refresh does">
+        {status.data && (
+          <p>
+            A rate is stale when it was not retrieved for {status.data.stale_after_days} days, or is dated more than {status.data.stale_after_days} days ago.
+          </p>
+        )}
+        <p>A refresh asks the provider for fresh rates, at most once a minute. It only adds or revises cached rates; nothing is deleted, and a rate it revises keeps the value it replaced.</p>
+      </AboutThis>
     </section>
   )
 }
