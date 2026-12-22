@@ -379,6 +379,43 @@ func TestSessionExpiryUnderTheTimeoutInForce(t *testing.T) {
 	}
 }
 
+// live ends a session at either timeout in force, and exactly at each limit:
+// the idle limit (used again within IdleTimeout) and the absolute limit
+// (CreatedAt plus AbsoluteTimeout, or earlier than the issued expiry when the
+// absolute timeout was shortened). A session used just now still ends at the
+// absolute limit.
+func TestLiveEndsASessionAtEitherTimeout(t *testing.T) {
+	created := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
+	cfg := &Config{IdleTimeout: 30 * time.Minute, AbsoluteTimeout: 12 * time.Hour}
+	issued := created.Add(cfg.AbsoluteTimeout) // sign-in sets ExpiresAt = CreatedAt + absolute
+	// A session whose issued expiry is far off: only the shortened absolute
+	// timeout in force can end it.
+	farOff := created.Add(30 * 24 * time.Hour)
+	short := &Config{IdleTimeout: 30 * time.Minute, AbsoluteTimeout: time.Hour}
+	ns := time.Nanosecond
+
+	for _, tc := range []struct {
+		name string
+		cfg  *Config
+		s    Session
+		now  time.Time
+		want bool
+	}{
+		{"fresh", cfg, Session{CreatedAt: created, LastSeenAt: created, ExpiresAt: issued}, created.Add(time.Minute), true},
+		{"idle one nanosecond before the limit", cfg, Session{CreatedAt: created, LastSeenAt: created, ExpiresAt: issued}, created.Add(cfg.IdleTimeout - ns), true},
+		{"idle at the limit", cfg, Session{CreatedAt: created, LastSeenAt: created, ExpiresAt: issued}, created.Add(cfg.IdleTimeout), false},
+		{"absolute one nanosecond before the limit, used just now", cfg, Session{CreatedAt: created, LastSeenAt: issued.Add(-ns), ExpiresAt: issued}, issued.Add(-ns), true},
+		{"absolute at the limit, used just now", cfg, Session{CreatedAt: created, LastSeenAt: issued, ExpiresAt: issued}, issued, false},
+		{"past the absolute limit, used just now", cfg, Session{CreatedAt: created, LastSeenAt: issued.Add(time.Minute), ExpiresAt: issued}, issued.Add(time.Minute), false},
+		{"shortened absolute timeout, one nanosecond before", short, Session{CreatedAt: created, LastSeenAt: created.Add(time.Hour - ns), ExpiresAt: farOff}, created.Add(time.Hour - ns), true},
+		{"shortened absolute timeout at the limit, used just now", short, Session{CreatedAt: created, LastSeenAt: created.Add(time.Hour), ExpiresAt: farOff}, created.Add(time.Hour), false},
+	} {
+		if got := live(tc.s, tc.cfg, tc.now); got != tc.want {
+			t.Errorf("%s: live = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestApplyRefusesAnInvalidPolicyAndKeepsTheOneInForce(t *testing.T) {
 	s := &Service{accounts: NewLimiter(DefaultAccountLimit, 0, nil), addresses: NewLimiter(DefaultAddressLimit, 0, nil)}
 	cfg := DefaultConfig()
