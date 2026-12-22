@@ -257,7 +257,8 @@ export function PurposeControl({
       <div className="space-y-3">
         <fieldset aria-describedby={!online ? hintId : undefined} data-testid="purpose-control">
           <legend className="sr-only">Purpose of {account.name || account.product || 'this account'}</legend>
-          <div className="space-y-1">
+          {/* Narrower than 16rem (only above 100 % text), what a row counts toward goes under its words. */}
+          <div className="@container space-y-1">
             {PURPOSE_ORDER.map((p) => {
               const Icon = PURPOSE_ICON[p]
               const selected = p === shown
@@ -285,21 +286,23 @@ export function PurposeControl({
                     className="size-4 shrink-0 accent-primary"
                   />
                   <Icon aria-hidden className={cn('size-4 shrink-0', correction ? 'text-manual' : 'text-muted-foreground')} />
-                  <span className="min-w-0 flex-1">
-                    <span className={cn('block text-small font-semibold', correction && 'text-manual')}>
-                      {PURPOSES[p].label}
-                      {p === bankDefault && <span className="font-normal text-muted-foreground"> · bank default</span>}
+                  <span className="flex min-w-0 flex-1 items-center gap-3 @max-[16rem]:flex-col @max-[16rem]:items-start @max-[16rem]:gap-1">
+                    <span className="min-w-0 flex-1">
+                      <span className={cn('block text-small font-semibold', correction && 'text-manual')}>
+                        {PURPOSES[p].label}
+                        {p === bankDefault && <span className="font-normal text-muted-foreground"> · bank default</span>}
+                      </span>
+                      <span className="block text-label text-muted-foreground">{PURPOSES[p].hint}</span>
                     </span>
-                    <span className="block text-label text-muted-foreground">{PURPOSES[p].hint}</span>
+                    {saving ? (
+                      <span role="status" className="flex shrink-0 items-center gap-1 text-label font-semibold text-muted-foreground">
+                        <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" />
+                        Saving…
+                      </span>
+                    ) : (
+                      counts(p) && <span className="shrink-0 text-label font-semibold text-status-paid @max-[16rem]:shrink">Counts in Balance</span>
+                    )}
                   </span>
-                  {saving ? (
-                    <span role="status" className="flex shrink-0 items-center gap-1 text-label font-semibold text-muted-foreground">
-                      <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" />
-                      Saving…
-                    </span>
-                  ) : (
-                    counts(p) && <span className="shrink-0 text-label font-semibold text-status-paid">Counts in Balance</span>
-                  )}
                 </label>
               )
             })}
