@@ -3,7 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { vi } from 'vitest'
 import { App } from '@/App'
-import type { ApiToken, CurrentSession, GrantVocabulary, Principal, Session, User } from '@/lib/types'
+import type { ApiToken, CurrentSession, GrantVocabulary, ListedUser, Principal, Session } from '@/lib/types'
 
 export interface Req {
   method: string
@@ -92,6 +92,7 @@ export const admin = (grants = ALL_GRANTS): Principal => ({
   grants,
   username: 'alice',
   display_name: null,
+  password_changed_at: now,
   reporting: { timezone: 'UTC', currency: null, today: '2026-11-30' },
 })
 export const vocab: GrantVocabulary = {
@@ -121,7 +122,7 @@ export const token = (over: Partial<ApiToken> = {}): ApiToken => ({
   revoked_at: null,
   ...over,
 })
-export const user = (over: Partial<User> = {}): User => ({
+export const user = (over: Partial<ListedUser> = {}): ListedUser => ({
   id: '01JD3Y4C8V9M2Q7W5R6T0XZBNA',
   username: 'alice',
   display_name: null,
@@ -131,6 +132,10 @@ export const user = (over: Partial<User> = {}): User => ({
   version: 1,
   created_at: now,
   updated_at: now,
+  two_factor_enabled: false,
+  sso_linked: false,
+  last_sign_in_at: null,
+  password_changed_at: null,
   ...over,
 })
 /** The routes every signed-in page needs. */

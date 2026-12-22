@@ -27,7 +27,7 @@ describe('required-2FA gate', () => {
     expect(screen.queryByRole('navigation', { name: 'Account' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Sessions' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Change password' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Password' })).not.toBeInTheDocument()
   })
 
   it('tells a confined session that the bank connection was not completed, without keeping the code', async () => {
@@ -73,7 +73,7 @@ describe('re-authentication prompt', () => {
         needs ? fail(403, 'reauthentication_required', 'Confirm your password.') : ok({ recovery_codes: ['AAAA-BBBB-CCCC-DDDD'] }),
     })
     renderApp('/account/security')
-    await user.click(await screen.findByRole('button', { name: 'Regenerate recovery codes' }))
+    await user.click(await screen.findByRole('button', { name: 'New recovery codes' }))
     await user.type(await screen.findByLabelText('Current code from your authenticator'), '123456')
     await user.click(await screen.findByRole('button', { name: 'Replace codes' }))
     const dlg = await screen.findByRole('dialog', { name: 'Confirm your password' })
@@ -95,7 +95,7 @@ describe('re-authentication prompt', () => {
       'POST /api/v1/auth/two-factor/recovery-codes': fail(403, 'reauthentication_required', 'Confirm your password.'),
     })
     renderApp('/account/security')
-    await user.click(await screen.findByRole('button', { name: 'Regenerate recovery codes' }))
+    await user.click(await screen.findByRole('button', { name: 'New recovery codes' }))
     await user.type(await screen.findByLabelText('Current code from your authenticator'), '123456')
     await user.click(await screen.findByRole('button', { name: 'Replace codes' }))
     await user.click(await screen.findByRole('button', { name: 'Cancel' }))

@@ -23,10 +23,11 @@ export function Notice({
       id={id}
       role={role}
       data-notice="warning"
-      className={cn('flex items-start gap-2 rounded-md border-2 border-warning bg-warning-bg p-3 text-sm text-warning', className)}
+      className={cn('flex flex-wrap items-start gap-x-2 gap-y-1 rounded-md border-2 border-warning bg-warning-bg p-3 text-sm text-warning', className)}
     >
       <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+      {/* On a narrow screen with large text the words go under the icon instead of breaking inside. */}
+      <span className="min-w-[min(9rem,100%)] flex-1 [overflow-wrap:anywhere]">{children}</span>
     </p>
   )
 }

@@ -445,7 +445,7 @@ test.describe('the page title and the top bar', () => {
 
 // The breadcrumb and the floated top bar at 200 % text: beside each other only while there is room.
 test.describe('the breadcrumb and the top bar at 200% text', () => {
-  const pages = ['/admin/settings/deployment', '/admin/settings/purposes', '/admin/settings/banking', '/commitments/new', '/merchants/m1', '/admin/rules/new', '/admin/bank-applications', '/settings/decisions']
+  const pages = ['/admin/settings/deployment', '/admin/settings/purposes', '/admin/settings/banking', '/commitments/new', '/merchants/m1', '/admin/rules/new', '/admin/bank-applications', '/settings/decisions', '/admin/users', '/admin/tokens']
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 640 }]) {
     test(viewport.width + ' px: no breadcrumb runs under the top bar', async ({ page }) => {
       await page.setViewportSize(viewport)

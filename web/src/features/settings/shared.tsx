@@ -1,5 +1,5 @@
 import { useId, type ComponentType, type ReactNode } from 'react'
-import { Eye, Loader2, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
+import { CircleCheck, Eye, Loader2, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { formatInstant } from '@/lib/format'
@@ -77,6 +77,16 @@ export function SourceChip({ source, plain = false, label, className }: { source
   )
 }
 
+/** A neutral chip for a plain fact in a table (what a role or a token may do). Never a status colour. */
+export function Tag({ icon: Icon, children, className }: { icon?: IconType; children: ReactNode; className?: string }) {
+  return (
+    <span data-chip className={cn(CHIP, 'bg-muted text-muted-foreground', className)}>
+      {Icon && <Icon aria-hidden className="size-3 shrink-0" />}
+      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+    </span>
+  )
+}
+
 const TONE = { error: 'bg-status-error-bg text-status-error', stale: 'bg-status-stale-bg text-status-stale', neutral: 'bg-secondary text-secondary-foreground' }
 /** An exception on a settings row or in Status: shown only when something needs the person (a healthy row says nothing). */
 export function Flag({ tone, icon: Icon = OctagonX, children }: { tone: keyof typeof TONE; icon?: IconType; children: ReactNode }) {
@@ -109,10 +119,37 @@ export function Band({ tone = 'error', icon: Icon = OctagonX, title, children, a
   )
 }
 
-/** Shown in place of every control when the caller may read a page but not change it. */
-export function ReadOnlyBand({ grant }: { grant: string }) {
+/** What the last action did, above the table it changed, until it is dismissed. The region around it stays, so it is announced. */
+export function Outcome({ text, undo, onDismiss }: { text: string | undefined; undo?: { run: () => void; disabled?: boolean }; onDismiss: () => void }) {
   return (
-    <Band tone="neutral" icon={Eye} title="You can read these settings but not change them.">
+    <div role="status">
+      {text && (
+        <Band
+          tone="neutral"
+          icon={CircleCheck}
+          title={text}
+          action={
+            <div className="flex flex-wrap gap-2">
+              {undo && (
+                <Button variant="outline" size="sm" disabled={undo.disabled} onClick={undo.run}>
+                  Undo
+                </Button>
+              )}
+              <Button variant="ghost" size="sm" onClick={onDismiss}>
+                Dismiss
+              </Button>
+            </div>
+          }
+        />
+      )}
+    </div>
+  )
+}
+
+/** Shown in place of every control when the caller may read a page but not change it. */
+export function ReadOnlyBand({ grant, what = 'these settings' }: { grant: string; what?: string }) {
+  return (
+    <Band tone="neutral" icon={Eye} title={'You can read ' + what + ' but not change them.'}>
       Changing needs the <span className="font-mono text-xs">{grant}</span> grant.
     </Band>
   )
