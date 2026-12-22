@@ -98,6 +98,14 @@ func userText(w io.Writer, u *ledgerclient.User) {
 		"disabled", fmt.Sprint(u.Disabled), "version", fmt.Sprint(u.Version), "created", u.CreatedAt, "updated", u.UpdatedAt)
 }
 
+// listedUserText is userText plus the user's sign-in security; an empty
+// time means none is recorded (no sign-in, no password).
+func listedUserText(w io.Writer, u *ledgerclient.ListedUser) {
+	userText(w, &u.User)
+	kv(w, "two-factor", fmt.Sprint(u.TwoFactorEnabled), "sso linked", fmt.Sprint(u.SSOLinked),
+		"last sign-in", deref(u.LastSignInAt), "password changed", deref(u.PasswordChangedAt))
+}
+
 func commitmentText(w io.Writer, c *ledgerclient.Commitment) {
 	kv(w, "id", c.ID, "name", c.Name, "kind", c.Kind, "amount", money(c.Amount), "schedule", scheduleText(c.Schedule),
 		"start date", c.StartDate, "end date", deref(c.EndDate), "priority", deref(c.Priority), "notes", deref(c.Notes),

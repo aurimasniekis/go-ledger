@@ -78,6 +78,9 @@ type Principal struct {
 	// none is set).
 	Username    string  `json:"username"`
 	DisplayName *string `json:"display_name"`
+	// PasswordChangedAt is when the user's current password was set (UTC);
+	// nil when the user has no password.
+	PasswordChangedAt *string `json:"password_changed_at"`
 	// Reporting is the reporting context: the effective zone, the reporting
 	// currency (nil when none is set) and today's date in that zone.
 	Reporting Reporting `json:"reporting"`
@@ -121,6 +124,22 @@ type User struct {
 	Version     int64   `json:"version"`
 	CreatedAt   string  `json:"created_at"`
 	UpdatedAt   string  `json:"updated_at"`
+}
+
+// ListedUser is a user as ListUsers and GetUser return it, with its sign-in
+// security. Every member is derived from recorded data, never guessed.
+type ListedUser struct {
+	User
+	// TwoFactorEnabled: the user has an active TOTP authenticator.
+	TwoFactorEnabled bool `json:"two_factor_enabled"`
+	// SSOLinked: the account is linked to an OpenID Connect identity.
+	SSOLinked bool `json:"sso_linked"`
+	// LastSignInAt is the latest successful sign-in (UTC); nil when none is
+	// recorded.
+	LastSignInAt *string `json:"last_sign_in_at"`
+	// PasswordChangedAt is when the current password was set (UTC); nil
+	// when the user has no password.
+	PasswordChangedAt *string `json:"password_changed_at"`
 }
 
 // NewUser is the body of CreateUser.

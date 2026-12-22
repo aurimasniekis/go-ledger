@@ -311,6 +311,10 @@ func (m meUsers) Get(_ context.Context, id string) (users.User, error) {
 	return m.u, nil
 }
 
+func (m meUsers) PasswordChangedAt(context.Context, string) (*time.Time, error) {
+	return nil, nil
+}
+
 func TestMeAndGrants(t *testing.T) {
 	tok := authz.TokenPrincipal("01JD3Y4C8V9M2Q7W5R6T0XZBNB", "01JD3Y4C8V9M2Q7W5R6T0XZBNA", authz.RoleAdministrator,
 		authz.Grants{authz.G(authz.ResourceUsers, authz.ActionRead)})
