@@ -78,7 +78,7 @@ const banking = {
 }
 
 async function signBackIn(user: ReturnType<typeof userEvent.setup>, name = 'alice') {
-  await user.type(screen.getByLabelText('Username'), name)
+  await user.type(await screen.findByLabelText('Username'), name)
   await user.type(screen.getByLabelText('Password'), 'a long password')
   await user.click(screen.getByRole('button', { name: 'Sign in' }))
 }
@@ -91,7 +91,7 @@ describe('a session that ends under an open page, with nothing typed', () => {
     api.end()
     await act(() => client.invalidateQueries({ queryKey: ['my-tokens'] }))
     expect(await signInPage()).toBeInTheDocument()
-    expect(screen.getByText(/Your session ended\. Sign in again/)).toBeInTheDocument()
+    expect(await screen.findByText(/Your session ended\. Sign in again/)).toBeInTheDocument()
     expect(new URLSearchParams(history.location.search).get('redirect')).toBe('/account/tokens')
     expect(client.getQueryData(['my-tokens'])).toBeUndefined()
     // No loop.

@@ -18,6 +18,9 @@ export function useSession() {
       return s
     },
     staleTime: 30_000,
+    // Asked for also when the browser reports no network: Ledger often runs on the same machine.
+    networkMode: 'always',
+    refetchOnReconnect: true,
   })
 }
 

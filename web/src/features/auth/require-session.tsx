@@ -5,9 +5,11 @@ import { ApiError, setCsrfToken, setSessionLostHandler } from '@/lib/api'
 import { useSession } from '@/lib/auth'
 import { freezePage } from '@/lib/freeze'
 import { clearSecretFields, hasUnsaved, holdPage, markSessionOver, resetSessionEnd, sessionEnd, useSessionEnd } from '@/lib/session-end'
+import { isSignInPath } from '@/lib/way-back'
 import { SessionEndedNotice } from '@/components/session-ended-notice'
 import { Button } from '@/components/ui/button'
-import { FormError } from '@/components/form-error'
+import { Message, SignedOutPage, SignedOutWait } from '@/components/signed-out'
+import { problem } from '@/features/auth/problem'
 import { ReauthProvider } from '@/features/auth/reauth'
 
 /** Where a session confined to two-factor enrolment may go (ADR-0030 §8). */
@@ -69,7 +71,7 @@ export function RequireSession() {
   const heldValue = useMemo(() => (held ? { redirect: held, release } : null), [held, release])
   const loc = useLocation()
   // The router's own navigate is stable; the hook's changes with every location, which would restart a pending navigation.
-  const { navigate } = useRouter()
+  const { navigate, history } = useRouter()
   const qc = useQueryClient()
   const unauthorized = s.error instanceof ApiError && s.error.status === 401
   const signedOut = !s.data && unauthorized
@@ -82,8 +84,9 @@ export function RequireSession() {
   const href = bankReturn ? '/connections' : loc.pathname + loc.searchStr
   const toSignIn = useCallback(
     (notice?: 'session_ended') => {
-      // The layout stays mounted for a moment after navigating away: never redirect from the sign-in page itself.
-      if (href.startsWith('/sign-in')) return
+      // The layout stays mounted for a moment after navigating away (signing out, say): never redirect from the sign-in
+      // page itself. The history knows the new address before this layout does.
+      if (isSignInPath(history.location.pathname)) return
       const { redirect, oidcError } = splitOutcome(href)
       void navigate({
         to: '/sign-in',
@@ -91,7 +94,7 @@ export function RequireSession() {
         replace: true,
       })
     },
-    [href, bankReturn, navigate],
+    [href, history, bankReturn, navigate],
   )
   // Once per place the user was going, not on every render.
   useEffect(() => {
@@ -199,20 +202,17 @@ export function RequireSession() {
       </ReauthProvider>
     )
   }
-  if (s.isPending) {
-    return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Checking your session…
-      </p>
-    )
-  }
+  if (s.isPending) return <SignedOutWait>Checking your session…</SignedOutWait>
   if (signedOut) return null
   return (
-    <div className="space-y-2">
-      <FormError message={`Could not check your session: ${s.error?.message ?? 'unknown error'}`} />
-      <Button variant="outline" size="sm" onClick={() => void s.refetch()}>
-        Try again
+    <SignedOutPage title="Could not check your session">
+      <Message key={s.errorUpdateCount} tone="error" takeFocus>
+        {problem(s.error) ?? 'Something went wrong on this Ledger. Try again.'}
+      </Message>
+      <p className="text-sm text-muted-foreground">The page you asked for opens when Ledger answers.</p>
+      <Button type="button" className="min-h-11 w-full aria-disabled:opacity-50" aria-disabled={s.isFetching || undefined} onClick={() => !s.isFetching && void s.refetch()}>
+        {s.isFetching ? 'Trying again…' : 'Try again'}
       </Button>
-    </div>
+    </SignedOutPage>
   )
 }

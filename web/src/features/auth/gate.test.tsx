@@ -74,14 +74,14 @@ describe('required-2FA gate', () => {
     },
   )
 
-  // Lookalikes that match no page get "Page not found": no protected page is shown and nothing is asked for.
+  // Lookalikes that match no page are behind the gate like every address: they lead to enrolment and ask for nothing else.
   it.each(['/account/security/x', '/account/security.', '/account/securityx', '/account%2Fsecurity', '/account/security%2F', '/account/security%2F..%2Ftokens', '/account/security%3F', '/account/security/../tokens'])(
     'keeps %s closed',
     async (path) => {
-      const { calls } = open(path)
-      expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
-      await waitFor(() => expect(calls.map((c) => c.path)).toContain('/api/v1/me'))
-      expect(screen.queryByRole('button', { name: 'Set up an authenticator' })).not.toBeInTheDocument()
+      const { calls, history } = open(path)
+      expect(await screen.findByRole('button', { name: 'Set up an authenticator' })).toBeInTheDocument()
+      await waitFor(() => expect(history.location.pathname).toBe('/account/security'))
+      expect(screen.queryByRole('heading', { name: 'Page not found' })).not.toBeInTheDocument()
       onlyEnrolmentAsked(calls)
     },
   )

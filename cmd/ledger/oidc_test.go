@@ -517,6 +517,10 @@ func TestPasswordSignInDisabledRedirectsToOIDC(t *testing.T) {
 	if w := e.req("GET", "/sign-in?return_to=%2Fcommitments", "", nil, nil); location(w) != httpapi.OIDCAuthorizePath+"?return_to=%2Fcommitments" {
 		t.Fatalf("sign-in page with return_to: %q", location(w))
 	}
+	// The UI writes the way back as redirect, so a reload of the page it shows must keep that too.
+	if w := e.req("GET", "/sign-in?redirect=%2Fcommitments%3Fmonth%3D2026-11", "", nil, nil); location(w) != httpapi.OIDCAuthorizePath+"?return_to=%2Fcommitments%3Fmonth%3D2026-11" {
+		t.Fatalf("sign-in page with redirect: %q", location(w))
+	}
 	// Showing the outcome of an attempt does not loop back to the provider.
 	if w := e.req("GET", "/sign-in?oidc_error=not_linked", "", nil, nil); w.Code == 303 {
 		t.Fatalf("error page redirected: %q", location(w))
@@ -548,6 +552,41 @@ func TestPasswordSignInDisabledRedirectsToOIDC(t *testing.T) {
 	// With passwords off, alice's password does not count as a remaining method.
 	if w := e.req("DELETE", "/api/v1/auth/oidc/link", "", b, nil); w.Code != 409 {
 		t.Fatalf("unlink with passwords disabled: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// The way back never leaves Ledger, whichever parameter carries it: neither on the way to the provider nor in the
+// answer that follows a completed sign-in.
+func TestSignInWayBackStaysInside(t *testing.T) {
+	e := newOIDCEnv(t, func(c *config.Auth) { c.Password.Enabled = false })
+	if err := authstore.New(e.db, e.al).CreateOIDCLink(context.Background(), auth.OIDCLink{ID: "01JD3Y4C8V9M2Q7W5R6T0XZBN2", UserID: e.ids["alice"],
+		Issuer: e.op.Issuer, Subject: "subject-0001", CreatedAt: e.clock.now()}); err != nil {
+		t.Fatal(err)
+	}
+	inside := func(where, raw, loc string) {
+		t.Helper()
+		// Browsers read a backslash as a slash and drop tabs and newlines.
+		u, err := url.Parse(strings.NewReplacer("\\", "/", "\t", "", "\n", "", "\r", "").Replace(loc))
+		if err != nil || u.Scheme != "" || u.Host != "" || !strings.HasPrefix(loc, "/") {
+			t.Errorf("%s %q leaves Ledger: %q", where, raw, loc)
+		}
+	}
+	for _, raw := range []string{"//evil.example", "///evil.example", "/\\evil.example", "\\\\evil.example", "/\t/evil.example", "/\n/evil.example",
+		"https://evil.example/", "https:evil.example", "javascript:alert(1)", "evil.example", "/.//evil.example", "/..//evil.example",
+		"/%2Fevil.example", "/%2F%2Fevil.example", "/%5Cevil.example", "%2F%2Fevil.example", "/%09/evil.example"} {
+		for _, param := range []string{"redirect", "return_to"} {
+			e.clock.advance(time.Minute) // stay under the limit of sign-in starts per minute
+			page := location(e.req("GET", "/sign-in?"+param+"="+url.QueryEscape(raw), "", nil, nil))
+			if page != httpapi.OIDCAuthorizePath && !strings.HasPrefix(page, httpapi.OIDCAuthorizePath+"?return_to=") {
+				t.Errorf("%s %q: sign-in page answered %q", param, raw, page)
+				continue
+			}
+			w, _ := e.callback(e.authorize(strings.TrimPrefix(page, httpapi.OIDCAuthorizePath)))
+			if cookieValue(w, httpapi.SessionCookie) == "" {
+				t.Fatalf("%s %q: not signed in: %q", param, raw, location(w))
+			}
+			inside(param, raw, location(w))
+		}
 	}
 }
 
