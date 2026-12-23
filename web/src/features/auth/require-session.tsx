@@ -170,7 +170,8 @@ export function RequireSession() {
   useEffect(() => {
     if (needsStrip) void navigate({ to: BANK_CALLBACK_PATH, search: {}, replace: true })
   }, [needsStrip, navigate])
-  const confinedAway = confined && loc.pathname !== ENROLMENT_PATH
+  // As for the bank's return: the router matches the page with a trailing slash too, and does not navigate to drop it.
+  const confinedAway = confined && loc.pathname.replace(/\/+$/, '') !== ENROLMENT_PATH
   // The address changes before the router swaps the page under <Outlet>: right after the redirect the old page is
   // still the one it would render.
   const shownPage = useRouterState({ select: (r) => r.matches[r.matches.length - 1]?.fullPath })
