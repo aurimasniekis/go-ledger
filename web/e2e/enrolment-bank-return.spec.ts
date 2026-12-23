@@ -43,11 +43,13 @@ async function captures(page: Page, name: string) {
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
       await page.evaluate(() => window.scrollTo(0, 0))
+      // Let the colour transitions of the theme change finish.
+      await page.waitForTimeout(400)
       if (text === 200) {
         await expectNoSideways(page, name)
         await page.getByRole('note').last().evaluate((n) => n.scrollIntoView({ block: 'center' }))
       }
-      await page.screenshot({ path: `${dir}/${name}-${width}-${colorScheme}.png` })
+      await page.screenshot({ path: `${dir}/${name}-${width}-${colorScheme}.png`, animations: 'disabled' })
     }
   }
   await page.setViewportSize({ width: 1280, height: 720 })
@@ -60,7 +62,9 @@ test('a bank return before two-factor is set up: the code is dropped, and afterw
   await page.getByLabel('Username').fill(JOURNEY_USER)
   await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  // With a trailing slash too, a confined session gets the enrolment page.
+  await expect(page.getByRole('button', { name: 'Set up an authenticator' })).toBeVisible()
+  // A fresh load with a trailing slash shows a confined session the enrolment page too.
+  await page.goto(base + '/account/security/')
   await expect(page.getByRole('button', { name: 'Set up an authenticator' })).toBeVisible()
 
   // Every request the app makes, apart from the bank's own navigation back to Ledger.
