@@ -2,6 +2,7 @@ import { Fragment, useId, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { DropdownMenu, Popover } from 'radix-ui'
 import { ChevronRight, Ellipsis, Info, Sparkles } from 'lucide-react'
+import { MENU_CONTENT } from '@/components/actions-menu'
 import { MenuRoot, PopoverRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -722,7 +723,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
             <Ellipsis aria-hidden className="size-4" />
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 min-w-52 rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
+            <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={MENU_CONTENT}>
               {canRecord && (
                 <DropdownMenu.Item className={MENU_ITEM} disabled={p.offline} onSelect={() => p.onAction('record', i, trigger())}>
                   Record payment

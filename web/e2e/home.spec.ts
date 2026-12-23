@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
-import { expectAmountsInside, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
+import { expectAmountsInside, expectChipOutlines, expectCommitmentNamesShown, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectOutlookTable, expectRowsInside, expectScrollBoxes, expectFittedInside, expectMoneyOrder, expectMoreSheetClear, expectNoSideways, expectRowMenuInReach, expectTextScales, reflowSetUp, reflowThemes } from './reflow'
 import { HOME_LEDGER_PORT, JOURNEY_PASSWORD, JOURNEY_USER, journeyDates } from './journey-data.mjs'
 
 // Home at "/" (spec v2 5, slices S1a and S1b) against the real binary, seeded with the documentation's demo data (the
@@ -363,6 +363,17 @@ for (const theme of reflowThemes) {
     }
   })
 }
+
+test.describe('row menu', () => {
+  test.use({ hasTouch: true })
+  test('every entry can be reached on a small screen with large text', async ({ page }) => {
+    await reflowSetUp(page, 'light')
+    await signIn(page)
+    // An upcoming row: the seed has one on every day of the month, and it offers every entry.
+    const trigger = page.getByTestId('next-due-list').getByRole('button', { name: /^Actions for / }).first()
+    await expectRowMenuInReach(page, trigger, ['Record payment', 'Plan a later date', 'Open in Monthly view'], 'Home')
+  })
+})
 
 // Last: it changes the seed. An account's purpose moves its balance out of Balance and into Savings once the server
 // confirms, and back when the person's choice is removed.

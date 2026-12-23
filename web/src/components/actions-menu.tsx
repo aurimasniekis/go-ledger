@@ -7,6 +7,10 @@ import { cn } from '@/lib/utils'
 export const MENU_ITEM =
   'flex min-h-[44px] cursor-default items-center rounded-lg px-3 outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted lg:min-h-9'
 
+/** The panel of every row ⋯ menu: never taller than the room beside its button (it scrolls) nor wider than the screen. */
+export const MENU_CONTENT =
+  'z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] min-w-[min(13rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card'
+
 export interface MenuAction {
   key: string
   label: ReactNode
@@ -42,7 +46,7 @@ export function ActionsMenu({ id, name, actions, className, label }: { id: strin
         {label}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] min-w-[min(13rem,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
+        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={MENU_CONTENT}>
           {actions.map((a) =>
             a.link ? (
               <DropdownMenu.Item key={a.key} className={MENU_ITEM} disabled={a.disabled} asChild>
