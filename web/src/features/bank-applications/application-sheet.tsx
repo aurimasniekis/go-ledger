@@ -240,7 +240,7 @@ export function ApplicationSheet({
           </Field>
           <CheckRow
             label="Enabled"
-            hint="A disabled application stays listed but cannot start a connection. Its existing connections keep their data and show as disconnected until it is enabled again."
+            hint="A disabled application stays listed but cannot start a connection. Its existing connections keep their data and show as Application off until it is turned on again. Their last balances still count."
             error={fields.enabled}
             checked={d.enabled}
             onChange={(enabled) => set({ enabled })}

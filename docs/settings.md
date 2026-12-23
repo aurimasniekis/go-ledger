@@ -92,7 +92,7 @@ records. The ULID `id` is a read-only member. CLI: `ledger bank applications`, `
 - **Listing.** `source` is `config` or `api`. The configured applications are read-only (a write is 409 `setting_pinned`, naming the
   key and the layer; they show no id, version or application id), and an API application may not take their names (409 `conflict`).
   **Disabled applications are listed** with `enabled: false`; starting a connection, reconnecting and listing institutions with
-  one are refused as for an unknown application. Existing connections keep their data and show as disconnected until it is enabled again.
+  one are refused as for an unknown application. Existing connections keep their data; the API reads them as `disconnected` and the web UI as **Application off** until it is enabled again. Their last balances still count.
 - **Connections.** Renaming an application, or changing its mode, environment or application id, and deleting it, are 409 `conflict`
   while any bank connection records its name; disable it instead. Replacing the key, changing the address and enabling or
   disabling are always allowed.

@@ -20,9 +20,11 @@ describe('required-2FA gate', () => {
       'GET /api/v1/auth/two-factor': ok({ enabled: false, method: null, enabled_at: null, recovery_codes_remaining: 0, required: true, pending_enrollment_until: null }),
     })
     renderApp('/account/tokens')
-    expect(await screen.findByRole('heading', { name: 'Account security' })).toBeInTheDocument()
+    const heading = await screen.findByRole('heading', { name: 'Account security' })
     expect(screen.getByRole('note')).toHaveTextContent('requires two-factor');
     expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument()
+    // The shell focuses the heading a frame after the navigation; a menu opened before that closes again.
+    await waitFor(() => expect(heading).toHaveFocus())
     await userEvent.click(screen.getByRole('button', { name: 'Account menu' }))
     expect(screen.queryByRole('navigation', { name: 'Account' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Sessions' })).not.toBeInTheDocument()

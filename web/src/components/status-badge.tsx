@@ -15,7 +15,10 @@ import {
   KeyRound,
   Link2Off,
   CircleSlash,
+  FileQuestion,
+  CircleEllipsis,
   OctagonX,
+  PowerOff,
   SaveOff,
   TriangleAlert,
   Unplug,
@@ -79,6 +82,11 @@ export const DATA_STATES = {
   pending: { label: 'Not saved yet', Icon: LoaderCircle, tier: 'default', color: 'stale' },
   // The server or a provider cannot be reached: what is shown is the last data that loaded.
   disconnected: { label: 'Disconnected', Icon: Unplug, tier: 'default', color: 'stale' },
+  // A bank whose application is switched off: nothing new is fetched, and nothing is wrong with the bank.
+  application_off: { label: 'Application off', Icon: PowerOff, tier: 'default', color: 'stale' },
+  // Nothing new is fetched and why is not known: still loading (neutral, nothing is wrong yet) or not read.
+  bank_loading: { label: 'Bank state loading', Icon: CircleEllipsis, tier: 'quiet', color: 'none' },
+  bank_unknown: { label: 'Bank state not read', Icon: FileQuestion, tier: 'default', color: 'stale' },
   // A change the server did not accept: it was not saved and the earlier value stands.
   save_failed: { label: 'Not saved', Icon: SaveOff, tier: 'strong', color: 'error' },
   // Bank connections (B4). reconnect and temporary are the two failures people confuse: reconnect needs the

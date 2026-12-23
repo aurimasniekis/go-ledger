@@ -218,7 +218,7 @@ function AllowedPill({ compact, className }: { compact: boolean; className?: str
   if (!list.data) {
     if (online && list.isPending) return null
     const reading: PillReading = online
-      ? { state: 'unknown', tone: 'neutral', short: 'Bank data unknown', spoken: 'Bank data state could not be loaded' }
+      ? { state: 'unknown', tone: 'neutral', short: 'Bank state not read', spoken: 'Bank data state could not be loaded' }
       : { state: 'offline', tone: 'neutral', short: 'Offline', spoken: 'Offline' }
     return <FreshnessPillView reading={reading} compact={compact} className={className} />
   }

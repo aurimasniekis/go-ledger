@@ -8,7 +8,18 @@
 // Both inputs come from the server and are checked here: an instant that does not parse, or a bank date that is not a
 // real YYYY-MM-DD calendar date, never throws and never counts as fresh (fail closed).
 
-export type FetchState = 'fresh' | 'stale' | 'failed' | 'reconnect' | 'disconnected' | 'application_off' | 'never'
+/**
+ * The words while the bank state is not known (features/banking/application-off): never a guessed reason. The accounts_
+ * ones are for a transaction whose account is not there yet, so its bank cannot be named either.
+ */
+export const UNKNOWN_REASON = {
+  loading: { label: 'Bank state loading', note: 'Nothing new is fetched. The reason is still loading.' },
+  unreadable: { label: 'Bank state not read', note: 'Nothing new is fetched. The bank connections could not be read, so the reason is not known.' },
+  accounts_loading: { label: 'Bank state loading', note: 'Nothing new is fetched. The reason is still loading.' },
+  accounts_unreadable: { label: 'Bank state not read', note: 'Nothing new is fetched. The accounts could not be read, so the reason is not known.' },
+} as const
+
+export type FetchState = 'fresh' | 'stale' | 'failed' | 'reconnect' | 'disconnected' | 'application_off' | 'bank_loading' | 'bank_unreadable' | 'never'
 
 import { calendarDateIn } from '@/lib/zone'
 
@@ -61,6 +72,15 @@ export function readFreshness(fetchedAt: string | undefined, bankDate: string | 
   const lag = bankDateLagDays(fetchedAt, bankDate, timeZone)
   if (lag === undefined) return 'bad-bank-date'
   return lag <= BANK_DATE_LAG_DAYS ? 'fresh' : 'old-bank-date'
+}
+
+/**
+ * The state words are chosen by. bank_loading and bank_unreadable replace only "Fresh": a fetch that would not read as
+ * fresh anyway (an old bank date, say) is a known fact and keeps its own words.
+ */
+export function shownState(state: FetchState, fetchedAt: string | undefined, bankDate: string | undefined, timeZone?: string): FetchState {
+  const unknown = state === 'bank_loading' || state === 'bank_unreadable'
+  return unknown && readFreshness(fetchedAt, bankDate, timeZone) !== 'fresh' ? 'fresh' : state
 }
 
 /** True only when the fetch is fresh, its time is valid and the bank date (if any) is valid and within the allowed lag. */

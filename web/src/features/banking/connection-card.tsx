@@ -50,9 +50,12 @@ function useDay() {
 }
 
 function BankPill({ b }: { b: Bank }) {
-  if (b.need === 'application' || (b.need === 'off' && b.appOff)) return <StatusPill status="stale" icon={PowerOff} label="Application off" />
+  if (b.need === 'off' && b.onlyAppOff) return <StatusPill status="stale" icon={PowerOff} label="Application off" />
   switch (b.need) {
+    // Access that has ended reads as reconnect needed everywhere, also while the application is off; the band says
+    // that the application comes first.
     case 'reconnect':
+    case 'application':
       return <StatusPill status="reconnect" />
     case 'running':
       return <Chip icon={RefreshCw}>Refreshing</Chip>
@@ -98,8 +101,8 @@ function Problem({ b, action, canWrite }: { b: Bank; action?: ReactNode; canWrit
       return box('error', Link2Off, 'Access to this bank has ended', <>{canWrite ? 'Approve it again at your bank. Trying again will not help.' : 'Nothing new is fetched until access is approved again at the bank.'}{d.kind === 'reconnect' && <Code e={d.error} />}</>)
     case 'application':
       return box(
-        'stale',
-        PowerOff,
+        'error',
+        Link2Off,
         'Access has ended, and the bank application is off',
         canWrite ? (
           <>Turn on <Mono>{c.application}</Mono> first. After that you can approve access again at your bank.</>
@@ -569,7 +572,7 @@ function OffRow({ b, canWrite }: { b: Bank; canWrite: boolean }) {
         <div className="min-w-[min(12rem,100%)] flex-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <h3 className="text-sm font-semibold [overflow-wrap:anywhere]">{c.institution.name}</h3>
-            {(!never || b.appOff) && (
+            {!never && (
               <span className={WRAPS}>
                 <BankPill b={b} />
               </span>
@@ -586,9 +589,9 @@ function OffRow({ b, canWrite }: { b: Bank; canWrite: boolean }) {
                 </>
               ) : (
                 <>
-                  Its bank application <Mono>{c.application}</Mono> is turned off, so this bank cannot be reconnected{canWrite ? '. Turn it on first.' : ' until it is turned on again.'}
                   {/* Disconnected by the person, so left out of the totals like every disconnected bank (ADR-0112). */}
-                  {c.accounts.length > 0 && ` ${plural(c.accounts.length, 'account')} kept, not counted.`}
+                  {c.accounts.length > 0 && `${plural(c.accounts.length, 'account')} kept, not counted. `}
+                  Its bank application <Mono>{c.application}</Mono> is turned off, so this bank cannot be reconnected{canWrite ? '. Turn it on first.' : ' until it is turned on again.'}
                 </>
               )
             ) : (

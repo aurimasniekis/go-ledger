@@ -168,6 +168,10 @@ describe('answer', () => {
     expect(say([appOff(), appOff()]).lines).toEqual(['2 banks are off: their applications are turned off.'])
     expect(say([read({ status: 'disconnected' })]).lines).toEqual(['1 bank no longer connected: stored data stays, nothing new comes in.'])
   })
+  it('names the bank that is turned off before the disconnected one', () => {
+    const appOff = read({ status: 'disconnected', schedule: { ...later, state: 'no_provider', next_attempt_at: null } })
+    expect(say([read({ status: 'disconnected' }), appOff]).lines).toEqual(['1 bank is off: its application is turned off.', '1 bank no longer connected: stored data stays, nothing new comes in.'])
+  })
   it('puts a bank that needs the person before everything else', () => {
     expect(say([read({ freshness: 'stale' }), readBank(reconnectRequired(), { zone: 'UTC' })])).toMatchObject({ kind: 'needs-you', title: '2 banks need you' })
   })

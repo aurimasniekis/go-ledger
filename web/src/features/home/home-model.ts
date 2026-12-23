@@ -1,6 +1,7 @@
 // Pure helpers of the Home screen (spec v2 5): which figure comes from which server field, what the attention strip
 // says, and the calendar text. Money is never parsed or combined here; counts and calendar dates are.
 import type { FetchState } from '@/lib/freshness'
+import { OFF_FETCH, type BankOff } from '@/features/banking/application-off'
 import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthTotals, Money } from '@/features/month/types'
 import type { AccountPurpose, FreshnessState, Outlook, OutlookCurrency } from '@/features/outlook/types'
@@ -65,11 +66,29 @@ const FETCH: Record<FreshnessState, FetchState> = {
   never_refreshed: 'never',
 }
 // Worst first: one account in a bad state makes the whole line say so.
-const SEVERITY: FetchState[] = ['disconnected', 'reconnect', 'failed', 'stale', 'never', 'fresh']
+const SEVERITY: FetchState[] = ['disconnected', 'reconnect', 'failed', 'application_off', 'stale', 'never', 'bank_loading', 'bank_unreadable', 'fresh']
+
+const worstOf = (states: FetchState[]): FetchState => SEVERITY.find((s) => states.includes(s)) ?? 'never'
 
 export function worstFetch(states: FreshnessState[]): FetchState {
-  const mapped = states.map((s) => FETCH[s])
-  return SEVERITY.find((s) => mapped.includes(s)) ?? 'never'
+  return worstOf(states.map((s) => FETCH[s]))
+}
+
+const NONE: BankOff = { behind: new Set() }
+
+/**
+ * The fetch clock of several of the outlook's accounts. The outlook reads the stored facts, so an account behind a
+ * switched-off application (`bank.behind`, by connection) still looks fresh or stale there; it reads as application off.
+ * While the connections are not known (`bank.unknown`), no account reads as fresh.
+ */
+export function accountsFetch(accounts: Outlook['accounts'], bank: BankOff = NONE): FetchState {
+  return worstOf(
+    accounts.map((a) => {
+      if (bank.behind.has(a.connection_id)) return 'application_off'
+      const state = FETCH[a.freshness.state]
+      return state === 'fresh' && bank.unknown ? OFF_FETCH[bank.unknown] : state
+    }),
+  )
 }
 
 /** One currency of the Balance tile: the outlook's own figure and the two clocks behind it. */
@@ -78,6 +97,8 @@ export interface BalanceLine {
   balance: Money
   accountCount: number
   fetch: FetchState
+  /** The fetched data itself is not fresh, whatever `fetch` names. */
+  behindData: boolean
   /** The oldest counted balance's fetch instant (our clock). */
   fetchedAt?: string
   /** The oldest counted balance's bank date (the bank's clock). */
@@ -90,7 +111,7 @@ export interface BalanceLine {
  * The balances Home shows, one per currency, each exactly the outlook's `currencies[].balance` (never a client sum).
  * The reporting currency comes first when it has a balance, then the server's order.
  */
-export function balanceLines(o: Outlook, reporting: string | null | undefined): BalanceLine[] {
+export function balanceLines(o: Outlook, reporting: string | null | undefined, bank: BankOff = NONE): BalanceLine[] {
   const lines = o.currencies
     .filter((c): c is OutlookCurrency & { balance: Money } => c.balance !== null)
     .map((c) => {
@@ -102,7 +123,8 @@ export function balanceLines(o: Outlook, reporting: string | null | undefined): 
         currency: c.currency,
         balance: c.balance,
         accountCount: c.account_count,
-        fetch: accounts.length ? worstFetch(accounts.map((a) => a.freshness.state)) : 'never',
+        fetch: accountsFetch(accounts, bank),
+        behindData: accountsFetch(accounts) !== 'fresh',
         fetchedAt: c.oldest_balance_obtained_at ?? undefined,
         bankDate: c.balance_as_of ?? undefined,
         oldest: c.account_count > 1 && new Set(dates).size > 1,
@@ -121,7 +143,7 @@ export function convertedNote(o: Outlook, lines: BalanceLine[]): { amount: Money
     `${lines.length === 2 ? 'both currencies' : `all ${lines.length} currencies`}, converted for reference at ${dates[0] ? dates[0] + ' rates' : 'the cached rates'}`,
   ]
   if (!c.complete && c.excluded.length) parts.push(`leaves out ${c.excluded.map((e) => e.currency).join(', ')} (no usable rate)`)
-  const stale = lines.filter((l) => l.fetch !== 'fresh' && c.included.some((i) => i.currency === l.currency)).map((l) => l.currency)
+  const stale = lines.filter((l) => l.behindData && c.included.some((i) => i.currency === l.currency)).map((l) => l.currency)
   if (stale.length) parts.push(`includes the stale ${stale.join(' and ')} balance`)
   return { amount: c.balance, text: parts.join(' · ') }
 }
@@ -463,7 +485,7 @@ const oldestOf = (xs: (string | null | undefined)[]) => xs.filter((x): x is stri
  * The purposes that have balances, in display order, from the outlook's `currencies[].by_purpose` (ADR-0093). The
  * totals are the server's own, per currency; purposes without a group (no account, or no usable balance) are left out.
  */
-export function purposeRows(o: Outlook | undefined, reporting?: string | null): PurposeRow[] {
+export function purposeRows(o: Outlook | undefined, reporting?: string | null, bank: BankOff = NONE): PurposeRow[] {
   if (!o) return []
   const currencies = [...o.currencies].sort((a, b) => (a.currency === reporting ? -1 : b.currency === reporting ? 1 : 0))
   const rows = new Map<AccountPurpose, PurposeRow & { dates: string[]; instants: string[] }>()
@@ -492,7 +514,7 @@ export function purposeRows(o: Outlook | undefined, reporting?: string | null): 
         // The groups' counts add up only while each account has one currency; an account reporting several is in several
         // groups, so never more than the distinct accounts of the purpose (when the outlook lists them).
         accountCount: accounts.length > 0 ? Math.min(r.accountCount, accounts.length) : r.accountCount,
-        fetch: accounts.length ? worstFetch(accounts.map((a) => a.freshness.state)) : 'never',
+        fetch: accountsFetch(accounts, bank),
         bankDate: oldestOf(dates),
         fetchedAt: oldestOf(instants),
         noType: grouped.filter((a) => a.purpose_source === 'provider' && a.provider_account_type === null).length,
@@ -704,7 +726,7 @@ export function flowTileProps(cf: CashFlow, kind: 'in' | 'out', reporting?: stri
   const history = perCurrency((c) => c.coverage.history_starts_after_month_start)
   if (history) notes.push({ key: 'history', text: `${history.text} ${history.one ? 'has' : 'have'} no history before ${shortDay(cf.period.from).replace(' ', String.fromCharCode(0xa0))}: ${history.one ? 'its' : 'their'} part may be missing` })
   const stale = perCurrency((c) => c.coverage.stale_accounts)
-  if (stale) notes.push({ key: 'stale', text: `Includes ${stale.text} with stale bank data` })
+  if (stale) notes.push({ key: 'stale', text: `Includes ${stale.text} whose bank data is not current` })
   return {
     kind,
     // No-break spaces keep "Nov so far" on one line in a narrow tile.

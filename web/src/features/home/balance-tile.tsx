@@ -9,6 +9,7 @@ import { FreshnessChip, FreshnessLine } from '@/components/chips'
 import { cardLinkClass } from '@/components/card'
 import { EmptyState, FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
+import { useApplicationOff } from '@/features/banking/application-off'
 import { Button } from '@/components/ui/button'
 import { SEP } from '@/lib/format'
 import type { Outlook } from '@/features/outlook/types'
@@ -30,6 +31,7 @@ const accountsLink = (
  */
 export function BalanceTile({ query, reporting, canConnect, className }: { query: UseQueryResult<Outlook>; reporting?: string | null; canConnect: boolean; className?: string }) {
   const caption = balanceCaption(query.data)
+  const bank = useApplicationOff()
   const frame = (value: ReactNode, rest?: ReactNode) => (
     <StatTile variant="hero" icon={Wallet} label="Balance" caption={caption} action={accountsLink} value={value} className={className}>
       {rest}
@@ -53,7 +55,7 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
     )
   }
   const o = query.data
-  const lines = balanceLines(o, reporting)
+  const lines = balanceLines(o, reporting, bank)
   const disconnected = disconnectedNote(o, NOT_IN_BALANCE, countsInBalance(o))
   if (lines.length === 0) {
     const none = o.accounts.length === 0

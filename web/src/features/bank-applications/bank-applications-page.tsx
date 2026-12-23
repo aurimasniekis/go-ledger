@@ -256,7 +256,7 @@ export function BankApplicationsPage() {
         open={open?.what === 'disable'}
         onOpenChange={(o) => !o && close()}
         title={`Disable ${shown?.name ?? 'the application'}?`}
-        description="It stays listed, but cannot start a connection or list banks. Its existing connections keep their data and show as disconnected until it is enabled again."
+        description="It stays listed, but cannot start a connection or list banks. Its existing connections keep their data and show as Application off until it is turned on again. Their last balances still count."
         confirmLabel="Disable application"
         onCloseAutoFocus={(e) => back() && e.preventDefault()}
         onConfirm={async () => {
