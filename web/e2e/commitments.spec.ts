@@ -11,7 +11,8 @@ test.use({ baseURL: `http://127.0.0.1:${COMMITMENTS_LEDGER_PORT}`, timezoneId: '
 // One worker runs the file in order: the last test adds commitments of its own, which the first one's counts must not see.
 test.describe.configure({ mode: 'default' })
 
-const d = deferralDates()
+// Read here, not from the run's start: these dates must lie after the server's current month, and no bank data shares them.
+const d = deferralDates(new Date())
 
 test('create a commitment in the UI, see its occurrence, edit, end with undo and delete it', async ({ page }) => {
   test.setTimeout(120_000)
