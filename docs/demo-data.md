@@ -63,6 +63,27 @@ Two things must stay as they are:
 - The name of the Docker volume mounted at `/data` in your Ledger.
 - Time for one quiet window: what is entered in Ledger after the backup is not in the new database.
 
+Check these before you change anything. All of them only read:
+
+```sh
+c=$(docker compose ps -q ledger)
+docker inspect -f 'user={{.Config.User}}{{range .Mounts}} | {{.Type}} {{.Name}} {{.Source}} -> {{.Destination}}{{end}}' "$c"
+docker inspect -f '{{json .Config.Entrypoint}} {{json .Config.Cmd}} {{.Config.WorkingDir}}' "$c"
+docker inspect -f '{{json .NetworkSettings.Networks}} {{json .HostConfig.PortBindings}} {{json .Config.Labels}}' "$c"
+docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | cut -d= -f1 | grep '^LEDGER_KEK' || echo 'no key variable'
+docker ps --format '{{.Names}} {{.Image}}'
+if [ -f .env ]; then grep -nvE '^(#.*|[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:@,+=-]*)?$' .env | cut -d: -f1; fi
+```
+
+- **User and data volume.** The commands below assume user `65532:65532` and a volume mounted at `/data`. If your
+  Ledger runs as another user, use that one everywhere. For a bind mount, `DATA_VOLUME` is the folder's absolute path.
+- **How your proxy reaches Ledger** (service name, container name, label, networks). Step 6 changes none of it.
+- **Whether something updates images automatically.** Exclude `ledger` from it before the swap.
+- **Whether the key is a variable or a file** (`LEDGER_KEK_VALUE` or `LEDGER_KEK_FILE`). For a file, see step 3.
+- **Whether `.env` holds plain `NAME=value` lines.** The last command prints the numbers of other lines. Going back
+  from a new shell loads that file into the shell, which only works when it prints nothing.
+- **The image's own entrypoint and command** (`ledger`, `serve`, in `/home/nonroot`). Note any flags you added.
+
 Run everything from the folder that holds your Compose file, in one shell. Set these once:
 
 ```sh
@@ -75,8 +96,10 @@ export WORK_VOLUME=ledger-demo-work     # new: where the database is built
 export TOOLS=/srv/ledger-demo           # new: the scripts and the ledger binary
 ```
 
-The image user of Ledger is `65532:65532`. If your Ledger runs as another user, use that one in every command
-below and in the Compose file.
+Put `DATA_VOLUME`, `BANK_VOLUME` and `TOOLS` in the `.env` file beside your Compose file too: `docker compose` reads
+it there. It does not set them for the `docker run` commands, so **in a new shell export all of these again**, and the
+key, before you run anything. Do not type the key on a command line, where it stays in the shell history:
+`read -rs LEDGER_KEK_VALUE; export LEDGER_KEK_VALUE`.
 
 ## 1. Disconnect the old banks (optional)
 
@@ -92,12 +115,13 @@ data only, skipping it puts no real account at risk.
 ## 2. Back up
 
 ```sh
-docker compose exec -T ledger ledger backup --output /data/before-demo.db
+docker compose exec -T ledger ledger backup --output /data/before-demo.db &&
 docker compose cp ledger:/data/before-demo.db ./ledger-before-demo.db
 ```
 
 The first command checks its own copy. The second takes a copy out of the volume: store it off the server, with the
 same care as the database, and keep the key apart from it. From here until the swap, do not enter anything in Ledger.
+`ledger backup` never overwrites: if `/data/before-demo.db` exists, the first command fails and nothing is copied.
 
 ## 3. Prepare the work area
 
@@ -126,8 +150,9 @@ demo_run() {
 }
 ```
 
-With the key in a file instead, replace `-e LEDGER_KEK_VALUE` here and in step 6 with
-`-v /path/to/kek:/run/kek:ro -e LEDGER_KEK_FILE=/run/kek`. The file must be readable by user 65532.
+With the key in a file instead, replace `-e LEDGER_KEK_VALUE` here, in step 6 and under [Going back](#going-back)
+with `-v /path/to/kek:/run/kek:ro -e LEDGER_KEK_FILE=/run/kek`, and drop `"${LEDGER_KEK_VALUE:?}"` from the check
+lines there. The file must be readable by user 65532. Your Compose file keeps the way it already passes the key.
 
 Prove that the backup restores, into a file that is then left alone:
 
@@ -163,8 +188,9 @@ Go on only when the seed ended with `check passed; the seed token is revoked` an
 `check passed` (exit status 0 for both). The check compares the kept tables with the backup column by column and
 looks for any old row in the others.
 
-**If any step fails, throw the new files away and build again.** Nothing is repaired, and the live database has not
-been touched:
+**If any step up to here fails, throw the new files away and build again.** Nothing is repaired, and the live database
+has not been touched. **Never run these two commands once the demo is live:** they delete what the running demo bank
+uses.
 
 ```sh
 docker volume rm "$WORK_VOLUME" "$BANK_VOLUME"
@@ -177,80 +203,89 @@ after 30 minutes and is only in the database you are throwing away.
 ## 6. Swap
 
 The demo bank must keep running beside Ledger, or balances turn stale and refreshes fail. Ledger accepts plain HTTP
-only on the loopback address, so the two must share one network. **Do not attach the helper to Ledger's own
-container** (`network_mode: service:ledger`): when Ledger restarts, the helper is left with no network. Give both a
-third, tiny container that only owns the network.
+only on the loopback address, so **the demo bank runs inside the `ledger` container**. Ports, networks, aliases,
+labels and your proxy stay as they are.
 
-Change your Compose file to this shape. Keep your own environment, ports and proxy settings; ports and network
-aliases move from `ledger` to `ledger-net`.
+Keep a copy of your Compose file first; going back needs it. If yours is not `compose.yaml`, use its name here and
+under [Going back](#going-back).
+
+```sh
+test -e compose.before-demo.yaml || cp compose.yaml compose.before-demo.yaml
+```
+
+In the `ledger` service, set what is shown here and keep the rest:
 
 ```yaml
 services:
-  ledger-net:                              # owns the network and does nothing else
-    image: node:24-alpine
-    command: ["sleep", "infinity"]
+  ledger:
+    image: node:24-alpine                  # was aurimasniekis/ledger:0.1.3; the same binary is mounted below
     init: true
     user: "65532:65532"
+    working_dir: /home/nonroot             # as in the Ledger image
     read_only: true
-    ports: ["127.0.0.1:8080:8080"]
-    networks: { default: { aliases: [ledger] } }
-    restart: unless-stopped
-  ledger:
-    image: aurimasniekis/ledger:0.1.3
-    network_mode: service:ledger-net
-    depends_on: [ledger-net]
-    environment:
-      LEDGER_KEK_VALUE: ${LEDGER_KEK_VALUE:?}
-      LEDGER_REPORTING_TIMEZONE: Europe/Vilnius      # keep the value you have
-    volumes: ["data:/data"]
-    restart: unless-stopped
-  demo-bank:
-    image: node:24-alpine
-    network_mode: service:ledger-net
-    depends_on: [ledger-net]
-    user: "65532:65532"
-    read_only: true
+    tmpfs: ["/tmp"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    environment:
+    command: ["sh", "-c", "while :; do env -u LEDGER_KEK_VALUE node /demo/bank.mjs; sleep 2; done & exec ledger serve"]
+    restart: unless-stopped
+    environment:                           # add these four to the ones you have
+      LEDGER_DATABASE_PATH: /data/ledger.db
+      LEDGER_HTTP_LISTEN: ":8080"
       DEMO_BANK_DIR: /bank                 # the volume the seed wrote
       DEMO_BANK_PORT: "8787"               # the port the seed was given
-    volumes: ["${TOOLS:?}/demo:/demo:ro", "bank:/bank"]
-    command: ["node", "/demo/bank.mjs"]
-    restart: unless-stopped
-volumes:
-  data: { external: true, name: "${DATA_VOLUME:?}" }
+    volumes:                               # add the last three to the ones you have
+      - data:/data
+      - bank:/bank
+      - ${TOOLS:?}/demo:/demo:ro
+      - ${TOOLS:?}/ledger:/usr/local/bin/ledger:ro
+volumes:                                   # add bank to the ones you have
   bank: { external: true, name: "${BANK_VOLUME:?}" }
 ```
 
-The helper listens on `127.0.0.1` only, so nothing outside that shared network can reach it. It refuses ports 8080
-and 9090, which Ledger uses. It writes only to its state folder. Keep `TOOLS`, `DATA_VOLUME` and `BANK_VOLUME`
-set for later `docker compose` commands, for example in a `.env` file beside the Compose file.
+Flags you had added to Ledger's command go after `exec ledger serve`, and an `entrypoint:` line goes away.
+
+What this costs while the demo runs:
+
+- **A new Ledger image tag does not upgrade Ledger.** The binary comes from `$TOOLS/ledger`. To upgrade, copy the
+  binary out of the new image as in step 3.
+- **Node.js and a shell are in the same container as Ledger**, and the demo bank runs as Ledger's user, so it could
+  read the database and the key. Taking the key variable out of its environment does not isolate it.
+
+The demo bank listens on `127.0.0.1` only, so nothing outside the container can reach it. It refuses ports 8080 and
+9090, which Ledger uses, and writes only to its state folder.
 
 Then stop Ledger, restore and start:
 
 ```sh
-docker compose stop ledger
+: "${DATA_VOLUME:?}" "${WORK_VOLUME:?}" "${LEDGER_KEK_VALUE:?}" &&
+docker compose stop ledger &&
 docker run --rm --network none --read-only --tmpfs /tmp --user 65532:65532 -e LEDGER_KEK_VALUE \
-  -v "$DATA_VOLUME":/data -v "$WORK_VOLUME":/work:ro "$LEDGER_IMAGE" restore --force /work/demo-ready.db
+  -v "$DATA_VOLUME":/data -v "$WORK_VOLUME":/work:ro "$LEDGER_IMAGE" restore --force /work/demo-ready.db &&
 docker compose up -d
 ```
 
 The restore moves the old database aside as `/data/ledger.db.pre-restore-<time>` and does not delete it.
 
-Restarting, stopping or recreating `ledger` or `demo-bank` needs nothing else. If `ledger-net` restarts **on its own**,
-the other two keep its old network and Ledger cannot be reached: run `docker compose restart ledger demo-bank`. A
-reboot of the whole host was not tried; check that Ledger answers and a refresh works after the first one.
+A restart, a crash of Ledger or of the demo bank, a recreate, `docker compose restart` and stop and start need nothing
+else, and neither did a reboot of the Docker host (tried on a Docker host running in a container, not on a machine).
+After any of them, check that Ledger answers and that a refresh of *Demo Bank* works.
 
 ## 7. After the swap
 
 - Sign in again, with the same password and authenticator, or single sign-on.
 - **Bank connections** shows *Demo Bank* and *Demo Bank UK* connected and *Demo Old Bank* disconnected: seven
-  accounts, six in EUR and one in GBP. Refresh *Demo Bank*: it must succeed.
-- **Four bills are overdue on the first day. This is intended.** *Demo water* is simply unpaid. *Demo phone* and *Demo
-  gym* have payments waiting for your review (three of them: one late, two identical), and a bill waiting for review
-  still counts as overdue. *Demo furniture instalment* is past its due date and has a delay plan. Early in a month, some
-  of the four fall in the month before.
+  accounts, six in EUR and one in GBP. Refresh *Demo Bank*: it must succeed. Within five
+  minutes of the build or of another refresh, Ledger answers that it was refreshed a moment ago: wait and try again.
+- **Every page shows "Reconnect needed · 1 of 3 banks", and the EUR balance says "Disconnected". This is intended:**
+  *Demo Old Bank* is disconnected on purpose and cannot be reconnected. It is not a failed swap.
+- **The screens show five overdue bills on the first day. This is intended.** *Demo water* is simply unpaid. *Demo
+  phone* and *Demo gym* have payments waiting for your review (three of them: one late, two identical), and a bill
+  waiting for review still counts as overdue. *Demo furniture instalment* is past its due date and has a delay plan.
+  *Demo dentist* is partly paid. The build's check says `overdue: … 4` because it counts the dentist bill as partly
+  paid.
+- The number depends on the build day. Built on the 11th to 14th there are six, because that month's phone bill is not
+  paid until the 15th; built on the 10th, that bill also shows as due that day. Early in a month, some of the overdue
+  bills fall in the month before. The banks, accounts, 18 commitments and three payments to review do not depend on it.
 - Suggestions stay empty unless you switch an AI provider on.
 - Bank applications you had before are still listed under settings, next to `demo-bank`. Delete them if you no
   longer want them.
@@ -261,11 +296,23 @@ Then remove the work area, which holds copies of sign-in data:
 docker volume rm "$WORK_VOLUME"
 ```
 
-Keep `$BANK_VOLUME` and `$TOOLS`: the running helper needs them. If the state file is lost, the demo connections
+Keep `$BANK_VOLUME` and `$TOOLS`: the running demo needs them. If the state file is lost, the demo connections
 ask to be reconnected, which cannot be done from the browser; build again.
 
+### Scheduled backups
+
+A scheduled `ledger backup` keeps working while the demo runs (not during the swap). **From the first run on it saves
+the demo.** Keep the copy of `before-demo.db` off the server and outside any rotation, or the rotation deletes the
+last real backup.
+
+### Building again
+
 As time passes, the demo bank adds payments every month. The late phone bill adds one item to review each month, and
-the single unpaid bills of the coming months run out after three. Building again with the same steps starts fresh.
+the single unpaid bills of the coming months run out after three. To start fresh, do not reuse anything: in step 2 take
+the backup under a **new name** (`before-demo-2.db`, also in step 3), and set a **new** `BANK_VOLUME`, `WORK_VOLUME`
+and `TOOLS`, in the shell and in `.env`. Then run steps 2 to 6 with them; the Compose file needs no change. Keep
+`compose.before-demo.yaml` and `before-demo.db` as they are: going back uses them. Afterwards remove the previous
+bank volume and tools folder.
 
 ## Going back
 
@@ -273,14 +320,35 @@ The old database is kept in two places until someone deletes them: `/data/before
 `/data/ledger.db.pre-restore-<time>` in the data volume, besides your copy off the server. Ledger never deletes
 them. Keep them for as long as you may want to return.
 
+In a new shell, export the variables of [Before you start](#before-you-start) and the key again first: `.env` serves
+`docker compose`, not `docker run`, which would fail on an empty volume name after Ledger has been stopped. With a
+`.env` of plain `NAME=value` lines, `set -a; . ./.env; set +a` loads what is in it.
+
 ```sh
-docker compose stop ledger demo-bank
+: "${DATA_VOLUME:?}" "${BANK_VOLUME:?}" "${TOOLS:?}" "${LEDGER_KEK_VALUE:?}" &&
+docker compose stop ledger &&
 docker run --rm --network none --read-only --tmpfs /tmp --user 65532:65532 -e LEDGER_KEK_VALUE \
-  -v "$DATA_VOLUME":/data "$LEDGER_IMAGE" restore --force /data/before-demo.db
-docker compose up -d ledger
+  -v "$DATA_VOLUME":/data aurimasniekis/ledger:0.1.3 restore --force /data/before-demo.db &&
+cp compose.before-demo.yaml compose.yaml &&
+docker compose up -d --remove-orphans
 ```
 
 This is the database as it was at step 2. Everything entered in the demo is gone from the live database (it is in the
-new `.pre-restore-<time>` file). A bank you disconnected in step 1 has to be connected again. To remove the demo
-helper for good, put your old Compose file back, run `docker compose up -d --remove-orphans`, then
-`docker volume rm "$BANK_VOLUME"` and `rm -rf "$TOOLS"`.
+new `.pre-restore-<time>` file). A bank you disconnected in step 1 has to be connected again.
+
+When Ledger answers, remove the demo bank's state and tools:
+
+```sh
+docker volume rm "$BANK_VOLUME" && rm -rf "$TOOLS"
+```
+
+The copies of the old database hold sign-in data and old financial data. Delete them only when you will never want to
+go back to them; **this cannot be undone**:
+
+```sh
+docker run --rm --network none --read-only --user 65532:65532 -v "$DATA_VOLUME":/data node:24-alpine \
+  sh -c 'rm -f /data/before-demo*.db /data/ledger.db.pre-restore-*' &&
+rm -f ledger-before-demo*.db
+```
+
+Delete your other copies of `ledger-before-demo.db` then too.

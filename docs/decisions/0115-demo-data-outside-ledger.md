@@ -18,8 +18,8 @@ today shows as "not recorded", not "overdue".
    Management API of a Ledger it starts itself.
 3. The new database is built beside the live one, checked, and swapped in with `ledger restore`. Going back is another
    restore. The procedure is [docs/demo-data.md](../demo-data.md).
-4. The demo bank stays running beside Ledger, in the same network namespace, as an ordinary bank application stored in
-   that one database.
+4. The demo bank stays running in Ledger's own container, as an ordinary bank application stored in that one database.
+   The container then runs a Node.js image with the unchanged Ledger binary mounted into it.
 
 ## Why
 
@@ -36,6 +36,9 @@ today shows as "not recorded", not "overdue".
   date of the demo commitments back, only in the database being built. Both depend on the schema. A test fails when a
   new table is not listed in `demo/tables.json`, and the build refuses a database version other than its source's.
 - Running it needs Node.js 24 next to the Ledger binary, which the Ledger image does not have.
-- The person running it must run a second process, and a shared network for it.
+- The person running it must change how Ledger's container is run: a second process, Node.js and a shell are in it, and
+  the demo bank can read what Ledger can. A new Ledger image tag does not upgrade Ledger while the demo runs.
+- A separate container that shares Ledger's network was tried and rejected: it was left without a network, or stopped
+  Ledger from starting again, after ordinary restarts.
 - The demo goes stale in places: one payment to review is added each month, and the unpaid bills of the coming months
   run out after three. Building again starts fresh.
