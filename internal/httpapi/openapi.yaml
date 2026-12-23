@@ -3487,6 +3487,106 @@ paths:
                 $ref: "#/components/schemas/BankConnection"
         default:
           $ref: "#/components/responses/Error"
+  /bank-connections/{id}/purge-preview:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    get:
+      operationId: previewBankConnectionPurge
+      x-ledger-access: connections:read
+      summary: Preview deleting a disconnected bank and its stored data
+      description: |
+        What purgeBankConnection would delete, remove, keep and change, as
+        counts (ADR-0111). Nothing is written. Paid history stays paid: a
+        payment match a person decided or that counts as evidence is kept with
+        a snapshot (amount, currency, booking date, provider), and commitments,
+        occurrences and manual payments are not touched. can_purge is false,
+        with the reasons in refusals and confirmation null, while the
+        connection is not disconnected (connection_not_disconnected) or a
+        refresh of it runs (refresh_in_progress). confirmation identifies
+        exactly this preview: any change to what would be deleted or kept makes
+        it invalid.
+      tags: [bank-connections]
+      responses:
+        "200":
+          description: The preview, with the connection's version as ETag.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankConnectionPurgePreview"
+        default:
+          $ref: "#/components/responses/Error"
+  /bank-connections/{id}/purge:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: purgeBankConnection
+      x-ledger-access: connections:write
+      x-ledger-recent-auth: true
+      x-ledger-root-token: true
+      summary: Delete a disconnected bank and its stored data
+      description: |
+        Deletes the connection with its accounts, balances, transactions and
+        refresh history, for good (ADR-0111, ADR-0082). It needs the
+        confirmation of a preview (previewBankConnectionPurge) and the
+        connection's version in If-Match or the body, and does exactly what
+        that preview showed: 409 purge_preview_changed when it no longer holds,
+        409 connection_not_disconnected unless the bank was disconnected first,
+        409 refresh_in_progress while a refresh runs. A verified backup is
+        written next to the database first (503 purge_backup_failed when it
+        cannot be); it still holds the deleted data, so delete the file once
+        you no longer need the way back. Everything then happens in one
+        transaction. When the time a request has is not enough, 503
+        dependency_unavailable: nothing was deleted, use the host command.
+        A sensitive write (ADR-0066 point 19): a session needs a recent
+        sign-in, a token must be the root token of the root account, and MCP
+        cannot make it. There is no DELETE on a connection. Audited as
+        bank_connection.purged with counts only.
+      tags: [bank-connections]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirmation]
+              properties:
+                confirmation:
+                  type: string
+                  maxLength: 128
+                  description: The confirmation of the preview the person confirmed.
+                version:
+                  $ref: "#/components/schemas/Version"
+      responses:
+        "200":
+          description: The connection is gone; what was deleted, removed, kept and changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankConnectionPurge"
+        "503":
+          description: |
+            purge_backup_failed or dependency_unavailable (out of time). Nothing
+            was deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          $ref: "#/components/responses/Error"
   /mcp:
     post:
       operationId: postMCP
@@ -11964,6 +12064,189 @@ components:
         accounts_failed: {type: integer}
         transactions_inserted: {type: integer}
         transactions_rejected: {type: integer}
+    BankPurgeDeleted:
+      type: object
+      description: Bank facts and derived rows deleted for good.
+      required: [accounts, balances, transactions, refresh_runs, merchant_enrichments, derived_assignments, derived_matches]
+      properties:
+        accounts:
+          type: integer
+          minimum: 0
+          description: Imported accounts.
+        balances:
+          type: integer
+          minimum: 0
+          description: Balance snapshots.
+        transactions:
+          type: integer
+          minimum: 0
+          description: Bank transactions.
+        refresh_runs:
+          type: integer
+          minimum: 0
+          description: Refresh history entries.
+        merchant_enrichments:
+          type: integer
+          minimum: 0
+          description: Merchant lookups of the transactions.
+        derived_assignments:
+          type: integer
+          minimum: 0
+          description: Categories and labels a rule or model set.
+        derived_matches:
+          type: integer
+          minimum: 0
+          description: Payment-match suggestions only automation touched.
+    BankPurgeRemovedDecisions:
+      type: object
+      description: The person's own decisions on the deleted data, removed with it.
+      required: [merchant_decisions, assignments, bucket_members, transfer_marks, account_purposes]
+      properties:
+        merchant_decisions:
+          type: integer
+          minimum: 0
+          description: Merchant confirmations, corrections and rejections.
+        assignments:
+          type: integer
+          minimum: 0
+          description: Categories and labels a person set or removed.
+        bucket_members:
+          type: integer
+          minimum: 0
+          description: Accounts in buckets.
+        transfer_marks:
+          type: integer
+          minimum: 0
+          description: Own-transfer marks.
+        account_purposes:
+          type: integer
+          minimum: 0
+          description: Account purposes a person chose.
+    BankPurgeKeptMatches:
+      type: object
+      description: Payment matches kept as history with an evidence snapshot. They can no longer be changed.
+      required: [paid_evidence, within_tolerance, replacing_manual_payments, other_history, closed_suggestions, occurrences]
+      properties:
+        paid_evidence:
+          type: integer
+          minimum: 0
+          description: Confirmed matches that count as paid; their occurrences stay paid.
+        within_tolerance:
+          type: integer
+          minimum: 0
+          description: Of paid_evidence, those confirmed within a tolerance.
+        replacing_manual_payments:
+          type: integer
+          minimum: 0
+          description: Of paid_evidence, those replacing a manual payment.
+        other_history:
+          type: integer
+          minimum: 0
+          description: Reversed and rejected matches, and confirmed ones that did not count.
+        closed_suggestions:
+          type: integer
+          minimum: 0
+          description: Suggestions a person had made or acted on, closed as rejected.
+        occurrences:
+          type: integer
+          minimum: 0
+          description: Occurrences these matches belong to; their payment state does not change.
+    BankPurgeChanged:
+      type: object
+      description: Other rows that change and stay as history.
+      required: [suggestions_superseded, alerts_resolved]
+      properties:
+        suggestions_superseded:
+          type: integer
+          minimum: 0
+          description: Pending model suggestions about the deleted data, superseded.
+        alerts_resolved:
+          type: integer
+          minimum: 0
+          description: Open alerts about the connection, resolved.
+    BankConnectionPurgePreview:
+      type: object
+      description: What deleting a bank connection would do, as counts (ADR-0111).
+      required: [connection_id, provider, application, institution, status, can_purge, refusals, confirmation, deleted, removed_decisions, kept_matches, changed, as_of, version]
+      properties:
+        connection_id:
+          $ref: "#/components/schemas/ID"
+        provider:
+          type: string
+        application:
+          type: string
+        institution:
+          type: object
+          required: [id, name, country]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            country:
+              type: string
+        status:
+          type: string
+          enum: [pending, active, reconnect_required, disconnected, failed]
+        can_purge:
+          type: boolean
+        refusals:
+          type: array
+          description: Why the deletion would be refused now, as the error codes it would answer with; empty when can_purge.
+          items:
+            type: string
+            enum: [connection_not_disconnected, refresh_in_progress]
+        confirmation:
+          type: [string, "null"]
+          description: Identifies exactly this preview; purgeBankConnection needs it. Null while can_purge is false.
+        deleted:
+          $ref: "#/components/schemas/BankPurgeDeleted"
+        removed_decisions:
+          $ref: "#/components/schemas/BankPurgeRemovedDecisions"
+        kept_matches:
+          $ref: "#/components/schemas/BankPurgeKeptMatches"
+        changed:
+          $ref: "#/components/schemas/BankPurgeChanged"
+        as_of:
+          type: string
+          format: date-time
+        version:
+          $ref: "#/components/schemas/Version"
+    BankConnectionPurge:
+      type: object
+      description: A bank connection that was deleted, and what went with it (ADR-0111).
+      required: [connection_id, provider, application, institution, purged_at, backup_file, deleted, removed_decisions, kept_matches, changed]
+      properties:
+        connection_id:
+          $ref: "#/components/schemas/ID"
+        provider:
+          type: string
+        application:
+          type: string
+        institution:
+          type: object
+          required: [id, name, country]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            country:
+              type: string
+        purged_at:
+          type: string
+          format: date-time
+        backup_file:
+          type: string
+          description: Name of the backup written before the deletion, in the database's directory. It still holds the deleted data.
+        deleted:
+          $ref: "#/components/schemas/BankPurgeDeleted"
+        removed_decisions:
+          $ref: "#/components/schemas/BankPurgeRemovedDecisions"
+        kept_matches:
+          $ref: "#/components/schemas/BankPurgeKeptMatches"
+        changed:
+          $ref: "#/components/schemas/BankPurgeChanged"
     BankConsentStart:
       type: object
       required: [connection, authorization_url]
@@ -12018,6 +12301,9 @@ components:
             - refresh_cooldown
             - consent_not_found
             - bank_connect_unavailable
+            - connection_not_disconnected
+            - purge_preview_changed
+            - purge_backup_failed
             - occurrence_overpaid
             - duplicate_match
             - invalid_match_state

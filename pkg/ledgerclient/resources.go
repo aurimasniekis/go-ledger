@@ -816,6 +816,33 @@ func (c *Client) DisconnectBankConnection(ctx context.Context, id string, versio
 	return &b, nil
 }
 
+// PreviewBankConnectionPurge reads what PurgeBankConnection would delete,
+// remove and keep, as counts. Nothing changes. Needs connections:read.
+func (c *Client) PreviewBankConnectionPurge(ctx context.Context, id string) (*BankConnectionPurgePreview, error) {
+	var p BankConnectionPurgePreview
+	if err := c.do(ctx, request{op: opPreviewBankConnPurge, pathID: id}, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// PurgeBankConnection deletes a disconnected connection with its accounts,
+// balances and transactions, for good. version and confirmation are those of
+// the preview the person confirmed; the server refuses when anything the
+// preview showed has changed (409 purge_preview_changed). Never confirm a
+// preview nobody has read. Needs the root token of the root account (or a
+// browser session with a recent sign-in). Paid history stays paid.
+func (c *Client) PurgeBankConnection(ctx context.Context, id string, version int64, confirmation string) (*BankConnectionPurge, error) {
+	var p BankConnectionPurge
+	body := struct {
+		Confirmation string `json:"confirmation"`
+	}{confirmation}
+	if err := c.do(ctx, request{op: opPurgeBankConn, pathID: id, version: version, body: body}, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
 // DeferralPlanFilter filters ListDeferralPlans; each list matches any of its
 // values. PlannedMonth (YYYY-MM) keeps plans planned in that month.
 type DeferralPlanFilter struct {

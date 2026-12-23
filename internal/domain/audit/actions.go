@@ -187,10 +187,11 @@ const (
 	// is. Details: provider, application, kind (the failure's), status (the
 	// status it would have set).
 	BankStatusUpdateSkipped Action = "bank_connection.status_update_skipped"
-	// The host purged a disconnected connection's bank facts (decision D8,
-	// ADR-0082, "ledger purge connection"). The target is the connection,
+	// A disconnected connection's bank facts were purged, by the host (decision
+	// D8, ADR-0082, "ledger purge connection") or by an administrator through
+	// the Management API (ADR-0111). The target is the connection,
 	// which no longer exists afterwards; this entry is the lasting record.
-	// Details: provider, application, by (host) and the counts the purge
+	// Details: provider, application, by (host or api) and the counts the purge
 	// removed, snapshotted or changed (payment matches kept with an evidence
 	// snapshot, person decisions removed): never an account, a description or
 	// an amount.
@@ -434,7 +435,7 @@ var Definitions = map[Action][]Field{
 	BankRefreshRequested:           {f("provider"), f("application"), f("outcome", refreshOutcomes...)},
 	BankSessionEndFailed:           {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled")},
 	BankStatusUpdateSkipped:        {f("provider"), f("application"), f("kind", "reconnect_required", "rate_limited", "retryable", "permanent", "canceled"), f("status", "reconnect_required", "failed")},
-	BankConnectionPurged: {f("provider"), f("application"), f("by", "host"), f("accounts"), f("balances"), f("transactions"), f("refresh_runs"),
+	BankConnectionPurged: {f("provider"), f("application"), f("by", "host", "api"), f("accounts"), f("balances"), f("transactions"), f("refresh_runs"),
 		f("enrichments"), f("derived_assignments"), f("derived_matches"), f("suggestions_superseded"), f("alerts_resolved"),
 		f("snapshots_paid"), f("snapshots_tolerance"), f("snapshots_replacing"), f("snapshots_history"), f("suggestions_closed"), f("occurrences"),
 		f("merchant_decisions_removed"), f("assignments_removed"), f("bucket_members_removed"), f("transfer_marks_removed"), f("account_purposes_removed")},

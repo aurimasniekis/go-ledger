@@ -719,6 +719,86 @@ type BankConsentStart struct {
 	AuthorizationURL string         `json:"authorization_url"`
 }
 
+// BankPurgeInstitution is the bank of a purged connection.
+type BankPurgeInstitution struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Country string `json:"country"`
+}
+
+// BankPurgeDeleted counts the bank facts and derived rows a purge deletes.
+type BankPurgeDeleted struct {
+	Accounts            int `json:"accounts"`
+	Balances            int `json:"balances"`
+	Transactions        int `json:"transactions"`
+	RefreshRuns         int `json:"refresh_runs"`
+	MerchantEnrichments int `json:"merchant_enrichments"`
+	DerivedAssignments  int `json:"derived_assignments"`
+	DerivedMatches      int `json:"derived_matches"`
+}
+
+// BankPurgeRemovedDecisions counts the person's decisions removed with them.
+type BankPurgeRemovedDecisions struct {
+	MerchantDecisions int `json:"merchant_decisions"`
+	Assignments       int `json:"assignments"`
+	BucketMembers     int `json:"bucket_members"`
+	TransferMarks     int `json:"transfer_marks"`
+	AccountPurposes   int `json:"account_purposes"`
+}
+
+// BankPurgeKeptMatches counts the payment matches kept with an evidence
+// snapshot. WithinTolerance and ReplacingManualPayments are part of
+// PaidEvidence.
+type BankPurgeKeptMatches struct {
+	PaidEvidence            int `json:"paid_evidence"`
+	WithinTolerance         int `json:"within_tolerance"`
+	ReplacingManualPayments int `json:"replacing_manual_payments"`
+	OtherHistory            int `json:"other_history"`
+	ClosedSuggestions       int `json:"closed_suggestions"`
+	Occurrences             int `json:"occurrences"`
+}
+
+// BankPurgeChanged counts the other rows a purge changes and keeps.
+type BankPurgeChanged struct {
+	SuggestionsSuperseded int `json:"suggestions_superseded"`
+	AlertsResolved        int `json:"alerts_resolved"`
+}
+
+// BankConnectionPurgePreview is what deleting a connection would do. While
+// CanPurge is false, Refusals says why and Confirmation is nil.
+type BankConnectionPurgePreview struct {
+	ConnectionID     string                    `json:"connection_id"`
+	Provider         string                    `json:"provider"`
+	Application      string                    `json:"application"`
+	Institution      BankPurgeInstitution      `json:"institution"`
+	Status           string                    `json:"status"`
+	CanPurge         bool                      `json:"can_purge"`
+	Refusals         []string                  `json:"refusals"`
+	Confirmation     *string                   `json:"confirmation"`
+	Deleted          BankPurgeDeleted          `json:"deleted"`
+	RemovedDecisions BankPurgeRemovedDecisions `json:"removed_decisions"`
+	KeptMatches      BankPurgeKeptMatches      `json:"kept_matches"`
+	Changed          BankPurgeChanged          `json:"changed"`
+	AsOf             string                    `json:"as_of"`
+	Version          int64                     `json:"version"`
+}
+
+// BankConnectionPurge is a connection that was deleted. BackupFile names the
+// backup written before, in the database's directory on the server; it still
+// holds the deleted data.
+type BankConnectionPurge struct {
+	ConnectionID     string                    `json:"connection_id"`
+	Provider         string                    `json:"provider"`
+	Application      string                    `json:"application"`
+	Institution      BankPurgeInstitution      `json:"institution"`
+	PurgedAt         string                    `json:"purged_at"`
+	BackupFile       string                    `json:"backup_file"`
+	Deleted          BankPurgeDeleted          `json:"deleted"`
+	RemovedDecisions BankPurgeRemovedDecisions `json:"removed_decisions"`
+	KeptMatches      BankPurgeKeptMatches      `json:"kept_matches"`
+	Changed          BankPurgeChanged          `json:"changed"`
+}
+
 // NewBankConnection starts a connection (needs connections:write).
 type NewBankConnection struct {
 	Application   string `json:"application"`
