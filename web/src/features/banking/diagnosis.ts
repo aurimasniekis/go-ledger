@@ -131,12 +131,14 @@ export interface Bank {
   /** The bank application this bank was connected with is not in force, so it can be neither fetched nor reconnected. */
   appOff: boolean
   /**
-   * The bank reads as disconnected only because its application is off: its stored status is still active. The scheduler
-   * gives no_provider for exactly these connections, and for a bank a person disconnected it gives not_active.
+   * The bank reads as disconnected only because its application is off: its stored status is still active. The server
+   * reports no_provider for exactly these connections, at once and also with background refresh off.
    */
   onlyAppOff: boolean
   /** Ledger has a next fetch planned, so it goes on by itself. */
   planned: boolean
+  /** Access ends soon or has ended while the last refresh is what the bank's card is about: the renewal is offered beside it. */
+  renewDue: boolean
 }
 
 const oldest = (v: (string | null | undefined)[]) => v.filter((x): x is string => !!x).sort()[0]
@@ -195,9 +197,11 @@ export function readBank(c: BankConnection, { appsOn, zone, refreshing = false }
     appOff,
     onlyAppOff,
     planned,
+    renewDue: c.consent_expires_soon && (need === 'waiting' || need === 'refresh' || need === 'refused'),
   }
 }
 
 const ORDER: Need[] = ['reconnect', 'application', 'renew', 'refresh-after-renewal', 'first-fetch', 'refresh', 'unfinished', 'refused', 'waiting', 'running', 'old-bank-date', 'bank-date-unknown', 'no-accounts', 'none', 'off']
 /** Banks that need the person first, then by name: what to do is always at the top. */
-export const byNeed = (a: Bank, b: Bank) => ORDER.indexOf(a.need) - ORDER.indexOf(b.need) || a.c.institution.name.localeCompare(b.c.institution.name)
+const place = (b: Bank) => ORDER.indexOf(b.renewDue ? 'renew' : b.need)
+export const byNeed = (a: Bank, b: Bank) => place(a) - place(b) || a.c.institution.name.localeCompare(b.c.institution.name)

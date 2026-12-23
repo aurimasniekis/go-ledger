@@ -23,6 +23,24 @@ function renderPill(reading: PillReading, compact = false) {
 const part = (text: string) => screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent?.trim() === text)
 
 describe('FreshnessPill', () => {
+  // C-UI-CONN-2: the balance of a switched-off bank still counts but no longer updates.
+  const switchedOff = () => fresh({ status: 'disconnected', freshness: 'disconnected', schedule: { state: 'no_provider', next_attempt_at: null, consecutive_failures: 0 } })
+
+  it('a bank application off: never fresh, in the stale tone, with how many banks', async () => {
+    const r = pillReading([fresh(), switchedOff(), fresh({ freshness: 'stale' })], opts)
+    expect(r).toMatchObject({ state: 'app-off', tone: 'stale', short: 'Application off', detail: '1 of 3 banks' })
+    renderPill(r)
+    expect(await screen.findByRole('link', { name: /Application off\s*· 1 of 3 banks/ })).toBeInTheDocument()
+    expect(pillReading([switchedOff()], opts)).toMatchObject({ state: 'app-off', short: 'Application off', detail: undefined })
+  })
+
+  it('a bank that needs reconnecting or failed comes before one whose application is off', () => {
+    const reconnect = fresh({ status: 'reconnect_required', freshness: 'reconnect_required', needs_reconnect: true })
+    expect(pillReading([switchedOff(), reconnect], opts)).toMatchObject({ state: 'reconnect', detail: '1 of 2 banks' })
+    const failed = fresh({ freshness: 'failed', last_error: { kind: 'retryable', code: 'X' } })
+    expect(pillReading([switchedOff(), failed], opts)).toMatchObject({ state: 'failed', detail: '1 of 2 banks' })
+  })
+
   it('fresh: every fetch fresh and every bank date within 3 days', async () => {
     const r = pillReading([fresh()], opts)
     expect(r).toMatchObject({ state: 'fresh', tone: 'fresh', short: 'Bank data fetched 2 h ago' })

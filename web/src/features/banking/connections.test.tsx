@@ -8,6 +8,7 @@ import { makeQueryClient } from '@/lib/query'
 import { bankDataKey } from '@/features/bank-data/api'
 import { outlookKey } from '@/features/outlook/api'
 import { account, application, connection, outage, reconnectRequired, run } from './fixtures'
+import { REFRESH_POLL_MS } from './api'
 import { cooldownMinutes } from './connection-card'
 import { goToBank } from './redirect'
 
@@ -178,6 +179,8 @@ describe('bank connections page', () => {
     renderApp('/connections')
     const off = within(await screen.findByRole('region', { name: /Not connected/ }))
     expect(off.getByText('Application off')).toBeInTheDocument()
+    expect(off.getByText('Application off').querySelector('svg')).toHaveClass('lucide-power-off')
+    expect(off.getByText(/is turned off/)).toHaveTextContent('nothing new is fetched until it is turned on again.')
     expect(off.getByText(/Its last balances still count/)).toBeInTheDocument()
     expect(off.getByRole('link', { name: 'Bank applications' })).toHaveAttribute('href', '/admin/bank-applications')
     expect(off.queryByRole('button', { name: /Reconnect/ })).toBeNull()
@@ -452,6 +455,61 @@ describe('bank connections page', () => {
     expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['Connection details'])
   })
 
+  it('says what is so, and asks for nothing, under every band for a role that can only read', async () => {
+    const named = (id: string, over: Parameters<typeof connection>[0]) => connection({ id, institution: { id, name: id, country: 'FI' }, ...over })
+    const soon = { consent_expires_soon: true, consent_valid_until: '2099-01-01T08:00:00Z' }
+    const none = { accounts: [], last_refresh_run: null, freshness: 'never_refreshed' as const }
+    installApi({
+      ...signedIn(undefined, ['connections:read']),
+      ...list([
+        reconnectRequired({ id: 'Ended', institution: { id: 'Ended', name: 'Ended', country: 'FI' } }),
+        reconnectRequired({ id: 'Off', institution: { id: 'Off', name: 'Off', country: 'FI' }, application: 'gone-app' }),
+        named('Soon', soon),
+        named('Past', { ...soon, consent_valid_until: '2000-01-01T08:00:00Z' }),
+        named('Renewed', { ...reconnectRequired(), id: 'Renewed', institution: { id: 'Renewed', name: 'Renewed', country: 'FI' }, status: 'active', needs_reconnect: false, consent_granted_at: '2026-11-21T10:00:00Z' }),
+        named('Planned', { ...none, schedule: { state: 'due', next_attempt_at: '2026-11-21T11:00:00Z', consecutive_failures: 0 } }),
+        named('Unplanned', none),
+        named('Linked', { accounts: [], account_access: 'linked_only' }),
+        named('Bare', { accounts: [] }),
+        named('Refused', { status: 'failed', ...none, last_error: { kind: 'permanent', code: 'consent_refused' } }),
+        named('Waiting', { status: 'pending', ...none }),
+        named('Gone', { status: 'disconnected', freshness: 'disconnected', application: 'gone-app' }),
+      ]),
+      'GET /api/v1/bank-applications': ok({ items: [application()] }),
+    })
+    renderApp('/connections')
+    const band = async (bank: string) => (await screen.findByRole('article', { name: bank })).querySelector('[role="note"], [role="alert"]')!
+    expect(await band('Ended')).toHaveTextContent('Nothing new is fetched until access is approved again at the bank.')
+    await waitFor(async () => expect(await band('Off')).toHaveTextContent('Nothing new is fetched until gone-app is turned on and access is approved again at the bank.'))
+    expect(await band('Soon')).toHaveTextContent('Nothing new is fetched after that unless access is renewed at the bank.')
+    expect(await band('Past')).toHaveTextContent('Nothing new is fetched until access is renewed at the bank.')
+    expect(await band('Renewed')).toHaveTextContent(/The figures are from before the renewal\.$/)
+    expect(await band('Planned')).toHaveTextContent('They come with the next background refresh.')
+    expect(await band('Unplanned')).toHaveTextContent('Nothing is fetched until this bank is refreshed.')
+    expect(await band('Linked')).toHaveTextContent(/linked to it at the provider\.$/)
+    expect(await band('Bare')).toHaveTextContent(/^The bank reported no accounts$/)
+    expect(await band('Refused')).toHaveTextContent(/Nothing was connected\.\s*consent_refused$/)
+    expect(await band('Waiting')).toHaveTextContent('Nothing is connected until access is approved at the bank.')
+    expect(screen.getByRole('region', { name: /Not connected/ })).not.toHaveTextContent('Turn it on first')
+  })
+
+  it.each([
+    ['ends soon', '2099-01-01T08:00:00Z', 'Access ends 2099-01-01: renew it at your bank before then.', /renew access within \d+ days, before it ends/],
+    ['has ended', '2000-01-01T08:00:00Z', 'Access ran out 2000-01-01: renew it at your bank.', /renew access: it has run out/],
+  ])('during an outage, when access %s, offers the renewal and never says the access is fine', async (_, until, said, line) => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), ...list([outage({ consent_expires_soon: true, consent_valid_until: until })]), [`POST ${ONE}/reconnect`]: ok({ connection: connection(), authorization_url: 'https://bank.example/a' }) })
+    renderApp('/connections')
+    const c = await card('Fake Bank')
+    expect(c.getByRole('note')).toHaveTextContent(said)
+    expect(c.getByRole('note')).toHaveTextContent('Nothing was lost.')
+    expect(screen.queryByText(/access is fine/)).toBeNull()
+    expect(screen.getByText(line)).toBeInTheDocument()
+    expect(c.getByRole('button', { name: /^Refresh/ })).toBeEnabled()
+    await user.click(c.getByRole('button', { name: 'Renew access' }))
+    await waitFor(() => expect(goToBank).toHaveBeenCalledWith('https://bank.example/a'))
+  })
+
   it('asks for nothing when the role cannot read connections', async () => {
     const calls = installApi({ ...signedIn(undefined, ALL_GRANTS.filter((g) => !g.startsWith('connections:'))) })
     renderApp('/connections')
@@ -688,6 +746,46 @@ describe('consent callback', () => {
     await user.click(await screen.findByRole('button', { name: 'Fetch accounts' }))
     expect(await screen.findByText(/goes on if you leave this page/)).toBeInTheDocument()
     expect(await screen.findByText('1 account fetched', {}, { timeout: 8000 })).toBeInTheDocument()
+  })
+
+  it('announces the success in the live region that said it was finishing', async () => {
+    let finish!: () => void
+    installApi({ ...signedIn(), 'POST /api/v1/bank-connections/complete': () => new Promise((r) => (finish = () => r(ok(done)))) })
+    renderApp('/connections/callback?state=s1&code=c1')
+    const region = (await screen.findByRole('heading', { name: 'Finishing with your bank…' })).closest('[role="status"]')!
+    await waitFor(() => expect(finish).toBeDefined())
+    finish()
+    await waitFor(() => expect(region).toHaveTextContent('Fake Bank is connected'))
+    expect(region).toBeInTheDocument()
+  })
+
+  it('keeps the focus on the result when Try again succeeds', async () => {
+    const user = userEvent.setup()
+    let n = 0
+    installApi({ ...signedIn(), 'POST /api/v1/bank-connections/complete': () => (++n === 1 ? fail(503, 'bank_unavailable', 'not available') : ok(done)) })
+    renderApp('/connections/callback?state=s1&code=c1')
+    await user.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { name: 'Fake Bank is connected' })).toHaveFocus()
+  })
+
+  it('says that the result of a fetch is not known when it cannot be followed, and stops asking', async () => {
+    const user = userEvent.setup()
+    const calls = installApi({
+      ...signedIn(),
+      ...list([done]),
+      'POST /api/v1/bank-connections/complete': ok(done),
+      [`POST ${ONE}/refresh`]: ok({ ...done, refresh_running: true }),
+      [`GET ${ONE}`]: fail(404, 'not_found', 'no such connection'),
+    })
+    renderApp('/connections/callback?state=s1&code=c1')
+    await user.click(await screen.findByRole('button', { name: 'Fetch accounts' }))
+    expect(await screen.findByRole('heading', { name: 'Fake Bank is connected, fetch result not known' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Check bank connections' })).toHaveAttribute('href', '/connections')
+    expect(screen.queryByText(/Fetching/)).toBeNull()
+    const asked = () => calls.filter((x) => x.method === 'GET' && x.path === ONE).length
+    const before = asked()
+    await new Promise((r) => setTimeout(r, REFRESH_POLL_MS + 500))
+    expect(asked()).toBe(before)
   })
 
   it('never shows text from the address that is not a code', async () => {

@@ -17,7 +17,8 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Fixed
 
-- **Disconnected banks in the top bar and on Accounts:** a bank you disconnected, one whose application is off, or an entry that never finished connecting no longer makes the top bar say "Reconnect needed". A disconnected bank no longer shows when its access ends, because Ledger does not use that access any more.
+- **A bank whose application is off** is named as such in the top bar ("Application off · n of m banks"), which no longer reads as fresh beside it: its last balances still count but no longer update. The API reports `schedule.state: no_provider` for such a connection at once, also with background refresh off.
+- **Disconnected banks in the top bar and on Accounts:** a bank you disconnected or an entry that never finished connecting no longer makes the top bar say "Reconnect needed". A disconnected bank no longer shows when its access ends, because Ledger does not use that access any more.
 - **After disconnecting a bank:** Home, Accounts and Outlook load their balances and totals again instead of showing the ones from before the disconnect as fresh until the new ones arrive.
 
 ## [0.1.3] - 2026-12-23

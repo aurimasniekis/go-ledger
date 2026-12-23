@@ -223,6 +223,32 @@ test('on a phone a reconnect that failed says so between the button and the fact
   expect(message.y + message.height).toBeLessThan((await card.getByRole('term').filter({ hasText: /^Bank date$/ }).first().boundingBox())!.y)
 })
 
+test('on a phone the error of a reconnect opens above the tab bar, with an icon that stops growing with the text', async ({ page }) => {
+  const bank = new FakeBank()
+  bank.conn = bank.view({ status: 'reconnect_required', needs_reconnect: true, freshness: 'reconnect_required', last_error: { kind: 'reconnect_required', code: 'EXPIRED_SESSION' }, accounts: [bank.account('reconnect_required')] })
+  await fakeApi(page, bank)
+  await page.route(`**/api/v1/bank-connections/${ID}/reconnect`, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 'bank_unavailable', message: 'the provider is not available right now (ASPSP_ERROR); try again later', request_id: 'r' }) }))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/connections')
+  const button = page.getByRole('article', { name: 'Fake Bank' }).getByRole('button', { name: 'Reconnect bank' })
+  // A screen that ends just under the button, so the message opens where the tab bar is.
+  const at = (await button.boundingBox())!
+  await page.setViewportSize({ width: 390, height: Math.round(at.y + at.height) + 90 })
+  await button.click()
+  const alert = page.getByRole('alert').filter({ hasText: 'Your bank could not be opened' })
+  await expect(alert).toBeFocused()
+  // Whole and on top: its last line is the alert itself, not the fixed tab bar over it.
+  const clear = () => alert.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 2))
+  })
+  expect(await clear()).toBe(true)
+
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  const icon = (await alert.locator('svg').boundingBox())!
+  expect(icon.width).toBeLessThanOrEqual(0.06 * 390 + 0.5)
+})
+
 test('long bank and account names stay inside their card at 320 px with 200 % text, however long the word', async ({ page }) => {
   const bank = new FakeBank()
   const name = 'Genossenschaftsbank Musterstadt'

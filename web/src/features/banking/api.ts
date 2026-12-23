@@ -20,7 +20,7 @@ export function useConnection(id: string, enabled: boolean) {
     queryKey: [...connectionsKey, 'one', id],
     enabled,
     queryFn: () => apiFetch<BankConnection>(`${base}/${encodeURIComponent(id)}`),
-    refetchInterval: (q) => (q.state.data && !q.state.data.refresh_running ? false : REFRESH_POLL_MS),
+    refetchInterval: (q) => (q.state.status === 'error' || (q.state.data && !q.state.data.refresh_running) ? false : REFRESH_POLL_MS),
   })
 }
 

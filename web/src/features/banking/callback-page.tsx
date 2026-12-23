@@ -110,8 +110,9 @@ function Result({ o, children }: { o: Outcome; children?: ReactNode }) {
         </div>
       </div>
       {o.steps && <Steps steps={o.steps} last={o.last ?? 'Accounts fetched'} />}
+      {/* Keyed: a button of the next result is never the one that was pressed, so the focus goes to its title. */}
       {o.actions && (
-        <div onClickCapture={() => (pressed.current = true)} className="mt-5 flex flex-wrap gap-2 max-sm:*:flex-1 max-sm:*:basis-40">
+        <div key={o.id} onClickCapture={() => (pressed.current = true)} className="mt-5 flex flex-wrap gap-2 max-sm:*:flex-1 max-sm:*:basis-40">
           {o.actions}
         </div>
       )}
@@ -151,19 +152,22 @@ export function ConsentCallbackPage({ redirect }: { redirect: Redirect }) {
     complete.mutate()
   }, [usable, navigate, complete])
 
+  const c = complete.data
+  const done = useDone(c)
+
   return (
     <div>
       <Breadcrumb>
         <Link to="/connections">Bank connections</Link>
       </Breadcrumb>
       <PageHeader title="Connecting a bank" description="You are back from your bank. This is what happened." />
-      {complete.isSuccess ? (
-        <Done c={complete.data} />
-      ) : (
-        <div className="lg:max-w-3xl">
+      {/* One result for the whole visit: its live region announces the success, and the focus stays with a press. */}
+      <div className={c ? 'grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]' : 'lg:max-w-3xl'}>
+        <div className="space-y-4">
           <Result
             o={
-              !usable
+              done ??
+              (!usable
                 ? {
                     id: 'none',
                     tone: 'wait',
@@ -181,11 +185,17 @@ export function ConsentCallbackPage({ redirect }: { redirect: Redirect }) {
                       title: 'Finishing with your bank…',
                       text: 'Nothing is connected until this ends. Keep this page open.',
                       steps: [params.error ? 'todo' : 'done', 'now', 'todo'],
-                    }
+                    })
             }
           />
+          {c?.previous_session_end_failed && (
+            <Band tone="stale" icon={History} title="The earlier access may still be open at the bank" className="mb-0">
+              Ledger could not end it. Ledger no longer uses it. If your bank lists approved services, you can end it there.
+            </Band>
+          )}
         </div>
-      )}
+        {c && <ThisAccess c={c} />}
+      </div>
     </div>
   )
 }
@@ -303,24 +313,27 @@ function failure(e: Error, { redirectError, lost, retry }: { redirectError?: str
   }
 }
 
-function Done({ c }: { c: BankConnection }) {
+/** What a recorded approval came to, and the first fetch after it; undefined until there is one. */
+function useDone(c: BankConnection | undefined): Outcome | undefined {
   const qc = useQueryClient()
   const zone = useReportingZone()
-  const now = useNow()
   const fetchNow = useMutation({
-    mutationFn: () => refresh(c.id),
+    mutationFn: () => refresh(c!.id),
     onSettled: () => void qc.invalidateQueries({ queryKey: connectionsKey }),
   })
   const refused = fetchNow.error instanceof ApiError ? fetchNow.error : undefined
   // The refresh can outlive the request (or be running already): it goes on at the bank, so this page follows it.
   const follow = !!fetchNow.data?.refresh_running || refused?.code === 'refresh_in_progress'
-  const followed = useConnection(c.id, follow)
+  const followed = useConnection(c?.id ?? '', follow)
+  // Without an answer about it, the fetch is not called running: the page stops asking and says that it does not know.
+  const unfollowed = follow && followed.isError
   const latest = follow ? followed.data : fetchNow.data
-  const running = fetchNow.isPending || (follow && (!latest || latest.refresh_running))
+  const running = !unfollowed && (fetchNow.isPending || (follow && (!latest || latest.refresh_running)))
   useEffect(() => {
     if (follow && !running) void qc.invalidateQueries({ queryKey: connectionsKey, refetchType: 'none' })
   }, [follow, running, qc])
 
+  if (!c) return undefined
   const name = c.institution.name
   // It had data before this approval: a renewal, not a first connection.
   const renewed = c.accounts.length > 0 || c.last_refresh_run !== null
@@ -328,7 +341,18 @@ function Done({ c }: { c: BankConnection }) {
   const done = { tone: 'ok', icon: CircleCheck, title: connected, last: renewed ? 'New data fetched' : 'Accounts fetched' } as const
   const run = latest?.last_refresh_run
 
-  const o = ((): Outcome => {
+  return ((): Outcome => {
+    if (unfollowed)
+      return {
+        ...done,
+        id: 'fetchunknown',
+        tone: 'stale',
+        icon: History,
+        title: connected + ', fetch result not known',
+        text: 'The access is recorded, but Ledger cannot tell whether the fetch finished. Bank connections shows what was fetched.',
+        steps: ['done', 'done', 'unknown'],
+        actions: <Back primary>Check bank connections</Back>,
+      }
     if (running)
       return {
         ...done,
@@ -446,55 +470,49 @@ function Done({ c }: { c: BankConnection }) {
       actions: <Back primary />,
     }
   })()
+}
 
+function ThisAccess({ c }: { c: BankConnection }) {
+  const zone = useReportingZone()
+  const now = useNow()
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
-      <div className="space-y-4">
-        <Result o={o} />
-        {c.previous_session_end_failed && (
-          <Band tone="stale" icon={History} title="The earlier access may still be open at the bank" className="mb-0">
-            Ledger could not end it. Ledger no longer uses it. If your bank lists approved services, you can end it there.
-          </Band>
-        )}
-      </div>
-      <Section title="This access">
-        <Facts
-          items={[
-            [
-              'Bank',
-              <>
-                {name}
-                <Sub>{countryName(c.institution.country)}</Sub>
-              </>,
-            ],
-            [
-              'Bank application',
-              <>
-                {c.application}
-                <Sub>
-                  {MODE[c.mode]}
-                  {c.environment === 'sandbox' && SEP + 'sandbox'}
-                  {SEP}
-                  {c.account_access === 'all' ? 'every account you approved' : 'only accounts linked at the provider'}
-                </Sub>
-              </>,
-            ],
-            ...(c.consent_valid_until
-              ? [
-                  [
-                    'Until',
-                    <>
-                      <DateText value={calendarDateIn(Date.parse(c.consent_valid_until), zone)} />
-                      <Sub>{accessLeft(c, now)}, then your bank asks you again</Sub>
-                    </>,
-                  ] as [string, ReactNode],
-                ]
-              : []),
-            ['Ledger reads', 'The accounts, their balances and their transactions'],
-            ['To end it', 'Disconnect the bank on Bank connections, at any time.'],
-          ]}
-        />
-      </Section>
-    </div>
+    <Section title="This access">
+      <Facts
+        items={[
+          [
+            'Bank',
+            <>
+              {c.institution.name}
+              <Sub>{countryName(c.institution.country)}</Sub>
+            </>,
+          ],
+          [
+            'Bank application',
+            <>
+              {c.application}
+              <Sub>
+                {MODE[c.mode]}
+                {c.environment === 'sandbox' && SEP + 'sandbox'}
+                {SEP}
+                {c.account_access === 'all' ? 'every account you approved' : 'only accounts linked at the provider'}
+              </Sub>
+            </>,
+          ],
+          ...(c.consent_valid_until
+            ? [
+                [
+                  'Until',
+                  <>
+                    <DateText value={calendarDateIn(Date.parse(c.consent_valid_until), zone)} />
+                    <Sub>{accessLeft(c, now)}, then your bank asks you again</Sub>
+                  </>,
+                ] as [string, ReactNode],
+              ]
+            : []),
+          ['Ledger reads', 'The accounts, their balances and their transactions'],
+          ['To end it', 'Disconnect the bank on Bank connections, at any time.'],
+        ]}
+      />
+    </Section>
   )
 }

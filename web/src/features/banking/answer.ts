@@ -53,13 +53,15 @@ function linesOf(b: Bank, now: number, canWrite: boolean): string[] {
   if (b.need === 'reconnect') return of(canWrite ? 'approve access again at your bank.' : 'access has ended.')
   if (b.need === 'application') return of('access ended, and its bank application is turned off.')
   if (b.need === 'unfinished') return of('never finished connecting.')
-  if (b.need === 'renew') {
-    const left = accessLeft(b.c, now)
-    if (!canWrite) return of(left === 'ran out' ? 'access has run out.' : 'access ends ' + left + '.', dataLine(b, canWrite))
-    const words = left === 'ran out' ? 'renew access: it has run out.' : left === 'today' ? 'renew access today, before it ends.' : 'renew access within ' + left?.replace('in ', '') + ', before it ends.'
-    return of(words, dataLine(b, canWrite))
-  }
+  if (b.need === 'renew' || b.renewDue) return of(renewWords(b.c, now, canWrite), dataLine(b, canWrite))
   return of(dataLine(b, canWrite))
+}
+
+/** The line about access that ends soon or has ended. */
+function renewWords(c: BankConnection, now: number, canWrite: boolean): string {
+  const left = accessLeft(c, now)
+  if (!canWrite) return left === 'ran out' ? 'access has run out.' : 'access ends ' + left + '.'
+  return left === 'ran out' ? 'renew access: it has run out.' : left === 'today' ? 'renew access today, before it ends.' : 'renew access within ' + left?.replace('in ', '') + ', before it ends.'
 }
 
 const ACT: Need[] = ['reconnect', 'application', 'renew', 'refresh-after-renewal', 'refresh', 'first-fetch', 'unfinished']

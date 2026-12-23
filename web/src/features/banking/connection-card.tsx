@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CalendarClock, ChevronRight, CircleHelp, CloudOff, History, Hourglass, KeyRound, Landmark, Link2Off, OctagonX, RefreshCw, Unplug, type LucideIcon } from 'lucide-react'
+import { CalendarClock, ChevronRight, CircleHelp, CloudOff, History, Hourglass, KeyRound, Landmark, Link2Off, OctagonX, PowerOff, RefreshCw, Unplug, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
@@ -36,6 +36,8 @@ import type { BankAccount, BankConnection } from './types'
 
 /** The side padding of the cards: it stops growing with the text at 5 % of the screen. */
 export const LEAD = 'px-[min(1rem,5vw)] sm:px-5'
+/** Keeps a message brought into view by the focus above the phone's fixed tab bar. */
+const CLEAR_OF_TABS = 'scroll-mb-24 lg:scroll-mb-4'
 /** Pills whose words may wrap: at 200 % text one is wider than a phone's column. */
 const WRAPS = '[&_[data-chip]]:h-auto [&_[data-chip]]:min-h-6 [&_[data-chip]]:whitespace-normal'
 
@@ -48,7 +50,7 @@ function useDay() {
 }
 
 function BankPill({ b }: { b: Bank }) {
-  if (b.need === 'application' || (b.need === 'off' && b.appOff)) return <StatusPill status="stale" label="Application off" />
+  if (b.need === 'application' || (b.need === 'off' && b.appOff)) return <StatusPill status="stale" icon={PowerOff} label="Application off" />
   switch (b.need) {
     case 'reconnect':
       return <StatusPill status="reconnect" />
@@ -82,7 +84,7 @@ function BankPill({ b }: { b: Bank }) {
 }
 
 /** The problem and the one thing that fixes it, together, right under the bank's name. */
-function Problem({ b, action }: { b: Bank; action?: ReactNode }) {
+function Problem({ b, action, canWrite }: { b: Bank; action?: ReactNode; canWrite: boolean }) {
   const { c, d } = b
   const day = useDay()
   const now = useNow()
@@ -93,21 +95,30 @@ function Problem({ b, action }: { b: Bank; action?: ReactNode }) {
   )
   switch (b.need) {
     case 'reconnect':
-      return box('error', Link2Off, 'Access to this bank has ended', <>Approve it again at your bank. Trying again will not help.{d.kind === 'reconnect' && <Code e={d.error} />}</>)
+      return box('error', Link2Off, 'Access to this bank has ended', <>{canWrite ? 'Approve it again at your bank. Trying again will not help.' : 'Nothing new is fetched until access is approved again at the bank.'}{d.kind === 'reconnect' && <Code e={d.error} />}</>)
     case 'application':
-      return box('stale', KeyRound, 'Access has ended, and the bank application is off', <>Turn on <Mono>{c.application}</Mono> first. After that you can approve access again at your bank.</>)
+      return box(
+        'stale',
+        PowerOff,
+        'Access has ended, and the bank application is off',
+        canWrite ? (
+          <>Turn on <Mono>{c.application}</Mono> first. After that you can approve access again at your bank.</>
+        ) : (
+          <>Nothing new is fetched until <Mono>{c.application}</Mono> is turned on and access is approved again at the bank.</>
+        ),
+      )
     case 'refresh-after-renewal':
-      return box('stale', History, 'Access is renewed, but nothing was fetched since', 'The figures are from before the renewal. Refresh to fetch new ones.')
+      return box('stale', History, 'Access is renewed, but nothing was fetched since', 'The figures are from before the renewal.' + (canWrite ? ' Refresh to fetch new ones.' : ''))
     case 'unfinished':
       return d.kind === 'consent_failed'
-        ? box('error', OctagonX, d.error?.code === 'consent_expired' ? 'The approval was not finished in time' : 'The bank did not give access', <>Nothing was connected. Remove this entry and connect again.<Code e={d.error} /></>)
-        : box('stale', KeyRound, 'Access was asked for, but not approved here yet', 'Finish at your bank if that page is still open. Otherwise remove this entry and connect again.')
+        ? box('error', OctagonX, d.error?.code === 'consent_expired' ? 'The approval was not finished in time' : 'The bank did not give access', <>Nothing was connected.{canWrite && ' Remove this entry and connect again.'}<Code e={d.error} /></>)
+        : box('stale', KeyRound, 'Access was asked for, but not approved here yet', canWrite ? 'Finish at your bank if that page is still open. Otherwise remove this entry and connect again.' : 'Nothing is connected until access is approved at the bank.')
     case 'renew': {
       const left = accessLeft(c, now)
       const date = c.consent_valid_until && <DateText value={day(c.consent_valid_until)} />
       return left === 'ran out'
-        ? box('stale', CalendarClock, <>Access ran out {date}</>, 'Renew it at your bank to fetch new data.')
-        : box('stale', CalendarClock, <>Access ends <span className="whitespace-nowrap">{date},</span> {left}</>, 'Renew it at your bank before then, so there is no gap in new data.')
+        ? box('stale', CalendarClock, <>Access ran out {date}</>, canWrite ? 'Renew it at your bank to fetch new data.' : 'Nothing new is fetched until access is renewed at the bank.')
+        : box('stale', CalendarClock, <>Access ends <span className="whitespace-nowrap">{date},</span> {left}</>, canWrite ? 'Renew it at your bank before then, so there is no gap in new data.' : 'Nothing new is fetched after that unless access is renewed at the bank.')
     }
     case 'running':
     case 'none':
@@ -122,30 +133,45 @@ function Problem({ b, action }: { b: Bank; action?: ReactNode }) {
         : box('neutral', CircleHelp, 'The bank gave no date for a balance', 'Ledger shows the figure, but cannot tell how old it is. There is nothing to approve or repair.')
     }
     case 'no-accounts':
-      return box('neutral', Landmark, 'The bank reported no accounts', c.account_access === 'linked_only' ? 'This application only sees accounts linked to it at the provider. Link one there, then refresh.' : 'Refresh to ask again.')
+      return box('neutral', Landmark, 'The bank reported no accounts', c.account_access === 'linked_only' ? 'This application only sees accounts linked to it at the provider.' + (canWrite ? ' Link one there, then refresh.' : '') : canWrite && 'Refresh to ask again.')
     case 'first-fetch':
-      return box('neutral', Landmark, 'Connected, but no accounts fetched yet', b.planned ? 'Fetch them now, or leave it to the next background refresh.' : 'Fetch them now.')
+      return box(
+        'neutral',
+        Landmark,
+        'Connected, but no accounts fetched yet',
+        canWrite ? (b.planned ? 'Fetch them now, or leave it to the next background refresh.' : 'Fetch them now.') : b.planned ? 'They come with the next background refresh.' : 'Nothing is fetched until this bank is refreshed.',
+      )
   }
   // refused, waiting and refresh: what the last refresh came to.
-  if (d.kind === 'rejected') return box('error', OctagonX, 'The provider refused the request', <>Trying again unchanged will not help, and neither will reconnecting by itself. Earlier data is kept.<Code e={d.error} /></>)
+  // Access that ends soon, or has ended, is said here too: never "your access is fine" beside it.
+  const ran = accessLeft(c, now) === 'ran out'
+  const renewal = b.renewDue && c.consent_valid_until && (
+    <>
+      {' '}
+      Access {ran ? 'ran out' : 'ends'} <DateText value={day(c.consent_valid_until)} />
+      {canWrite ? (ran ? ': renew it at your bank.' : ': renew it at your bank before then.') : '.'}
+    </>
+  )
+  if (d.kind === 'rejected') return box('error', OctagonX, 'The provider refused the request', <>Trying again unchanged will not help, and neither will reconnecting by itself. Earlier data is kept.{renewal}<Code e={d.error} /></>)
   if (d.kind === 'temporary')
     return box(
       'stale',
       d.rateLimited ? Hourglass : CloudOff,
       d.rateLimited ? 'The bank asked Ledger to pause' : 'The bank could not be reached',
       <>
-        Your access is fine and nothing was lost.{' '}
+        {b.renewDue ? 'Nothing was lost.' : 'Your access is fine and nothing was lost.'}{' '}
         {!d.nextAttemptAt ? 'Trying again later can work.' : Date.parse(d.nextAttemptAt) > now ? <>Ledger tries again by itself <TimeLeft value={d.nextAttemptAt} />.</> : 'Ledger tries again by itself soon.'}
+        {renewal}
         <Code e={d.error} />
       </>,
     )
   if (d.kind === 'ok' && d.partial) {
     const n = c.last_refresh_run?.accounts_failed ?? 0
-    return box('stale', History, n > 0 ? `${plural(n, 'account')} could not be fetched` : 'Some accounts could not be fetched', (n === 1 ? 'It keeps its' : 'They keep their') + ' earlier data. The others were fetched.')
+    return box('stale', History, n > 0 ? `${plural(n, 'account')} could not be fetched` : 'Some accounts could not be fetched', <>{(n === 1 ? 'It keeps its' : 'They keep their') + ' earlier data. The others were fetched.'}{renewal}</>)
   }
   return c.freshness === 'stale' && b.fetchedAt
-    ? box('stale', History, <>Last fetched <RelativeTime value={b.fetchedAt} /></>, 'That is longer ago than Ledger counts as fresh, so the figures may be out of date.')
-    : box('stale', History, 'The last refresh did not finish', 'Some figures may be out of date. Earlier data is kept.')
+    ? box('stale', History, <>Last fetched <RelativeTime value={b.fetchedAt} /></>, <>That is longer ago than Ledger counts as fresh, so the figures may be out of date.{renewal}</>)
+    : box('stale', History, 'The last refresh did not finish', <>Some figures may be out of date. Earlier data is kept.{renewal}</>)
 }
 
 const STATE: Partial<Record<AccountState, ReactNode>> = {
@@ -402,6 +428,7 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
   const action = (() => {
     if (need === 'application') return <ApplicationsLink className="bg-surface text-foreground" />
     if (!canWrite) return undefined
+    if (b.renewDue) return approve('Renew access')
     switch (need) {
       case 'reconnect':
         return approve('Reconnect bank')
@@ -425,7 +452,7 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
     return undefined
   })()
   // The header's Refresh stays whenever the band does not already offer one.
-  const headerRefresh = canWrite && c.status === 'active' && d.kind !== 'reconnect' && (!action || need === 'renew')
+  const headerRefresh = canWrite && c.status === 'active' && d.kind !== 'reconnect' && (!action || need === 'renew' || b.renewDue)
   const menu: MenuAction[] = [
     { key: 'details', label: 'Connection details', onSelect: (trigger) => setOpened({ o: { what: 'bank' }, trigger }) },
     ...(canWrite && need !== 'unfinished'
@@ -501,8 +528,8 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
           </div>
           {(message || (need !== 'running' && need !== 'none')) && (
             <div className="order-1 flex w-full flex-col gap-2">
-              {need !== 'running' && need !== 'none' && <Problem b={b} action={action} />}
-              <FormError message={message} />
+              {need !== 'running' && need !== 'none' && <Problem b={b} action={action} canWrite={canWrite} />}
+              <FormError message={message} className={CLEAR_OF_TABS} />
             </div>
           )}
         </div>
@@ -552,10 +579,16 @@ function OffRow({ b, canWrite }: { b: Bank; canWrite: boolean }) {
             {never ? (
               'Removed before it ever connected. No accounts, nothing stored.'
             ) : b.appOff ? (
-              <>
-                Its bank application <Mono>{c.application}</Mono> is turned off, so this bank cannot be fetched or reconnected. Turn it on first.
-                {b.onlyAppOff && c.accounts.length > 0 && ' Its last balances still count.'}
-              </>
+              b.onlyAppOff ? (
+                <>
+                  Its bank application <Mono>{c.application}</Mono> is turned off: nothing new is fetched until it is turned on again.
+                  {c.accounts.length > 0 && ' Its last balances still count.'}
+                </>
+              ) : (
+                <>
+                  Its bank application <Mono>{c.application}</Mono> is turned off, so this bank cannot be reconnected{canWrite ? '. Turn it on first.' : ' until it is turned on again.'}
+                </>
+              )
             ) : (
               <>
                 {c.accounts.length > 0 ? plural(c.accounts.length, 'account') + ' kept' : 'No accounts were fetched'}
@@ -586,7 +619,7 @@ function OffRow({ b, canWrite }: { b: Bank; canWrite: boolean }) {
           <ActionsMenu id={'bank-' + c.id} name={c.institution.name} className="ml-auto lg:size-9" actions={[{ key: 'details', label: 'Connection details', onSelect: (t) => setTrigger(t) }]} />
         </div>
       </div>
-      <FormError message={reconnectError(doReconnect.error)} />
+      <FormError message={reconnectError(doReconnect.error)} className={CLEAR_OF_TABS} />
       {trigger !== undefined && <BankDetails b={b} focusInstead={backTo(trigger)} onClose={() => setTrigger(undefined)} />}
     </li>
   )
