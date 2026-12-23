@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -144,6 +146,8 @@ func TestPurgeThroughTheAPI(t *testing.T) {
 	if !p.CanPurge || p.KeptMatches.PaidEvidence != 1 || p.KeptMatches.Occurrences != 1 || p.Deleted.Transactions != g.countRows(t, "SELECT count(*) FROM bank_transactions") {
 		t.Fatalf("preview: %+v", p)
 	}
+	var logged bytes.Buffer
+	g.connections.Log = slog.New(slog.NewJSONHandler(&logged, nil))
 	code, _, body := g.purge(*p.Confirmation, p.Version, g.admin())
 	if code != 200 {
 		t.Fatalf("purge: %d %s\n%s", code, body, g.log.String())
@@ -158,6 +162,9 @@ func TestPurgeThroughTheAPI(t *testing.T) {
 	files := g.backups()
 	if len(files) != 1 || filepath.Base(files[0]) != done.BackupFile {
 		t.Fatalf("backups %v, answered %q", files, done.BackupFile)
+	}
+	if line := logged.String(); !strings.Contains(line, `"connection_id":"`+g.id+`"`) || !strings.Contains(line, `"backup":"`+done.BackupFile+`"`) {
+		t.Errorf("the log does not name the backup: %s", line)
 	}
 	if _, err := store.VerifyBackup(context.Background(), files[0]); err != nil {
 		t.Error(err)

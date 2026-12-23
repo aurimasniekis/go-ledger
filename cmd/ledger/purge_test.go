@@ -260,6 +260,13 @@ func TestPurgeCommandKeepsPaidHistory(t *testing.T) {
 	if got := f.getOccurrence(t, oct).Payment.Status; got != "paid" {
 		t.Fatalf("before: %s", got)
 	}
+	var account struct{ ID string }
+	if err := json.Unmarshal(f.walkBank(t, "/api/v1/bank-accounts", admin)[0], &account); err != nil {
+		t.Fatal(err)
+	}
+	if rec := f.do("PUT", "/api/v1/bank-accounts/"+account.ID+"/purpose", `{"purpose":"savings"}`, admin); rec.Code != 200 {
+		t.Fatalf("purpose: %d %s", rec.Code, rec.Body.String())
+	}
 	monthBefore := monthFigures(t, f, "2026-10", admin)
 	outlookBefore, _ := f.outlook(t, "?currency=EUR", admin)
 	disconnectFake(t, b)
@@ -267,7 +274,8 @@ func TestPurgeCommandKeepsPaidHistory(t *testing.T) {
 
 	code, out, errOut := purgeRun(t, f, "connection", id)
 	if code != 0 || errOut != "" || !regexp.MustCompile(`paid evidence \(confirmed, counting now\)\s+1\n`).MatchString(out) ||
-		!regexp.MustCompile(`occurrences of these matches \(payment state unchanged\)\s+1\n`).MatchString(out) {
+		!regexp.MustCompile(`occurrences of these matches \(payment state unchanged\)\s+1\n`).MatchString(out) ||
+		!regexp.MustCompile(`account purposes you chose\s+1\n`).MatchString(out) {
 		t.Fatalf("dry run: %d\n%s\n%s", code, out, errOut)
 	}
 	if f.countRows(t, "SELECT count(*) FROM payment_matches WHERE transaction_id IS NOT NULL") != 1 || f.countRows(t, "SELECT count(*) FROM bank_connections") != 1 {

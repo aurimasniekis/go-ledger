@@ -93,6 +93,8 @@ func (s *Service) Purge(ctx context.Context, actor audit.Actor, id banking.Conne
 			return err
 		}
 		out = Purged{Plan: done, Backup: backup.Name, At: at}
+		// The answer may be lost on its way: the log names the backup too.
+		s.log().Info("a disconnected bank connection was purged", "connection_id", string(id), "backup", backup.Name)
 		return nil
 	})
 	return out, err

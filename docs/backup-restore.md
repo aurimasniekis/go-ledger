@@ -136,7 +136,11 @@ is the same purge with the same results:
    new preview. It needs a recent sign-in, or the root token of the root account.
 
 The server always writes the backup first and names it in `backup_file`. It is next to the database, on the host. **It
-still holds the bank data you just deleted: delete the file yourself once you no longer need the way back.** On 503
+still holds the bank data you just deleted: delete the file yourself once you no longer need the way back.** The server
+log names the file too, in case the answer is lost. If the server is killed during a purge, the backup can be left next to
+the database, possibly partial and with a `-journal` file. Those files can hold bank data: look for
+`<database>.pre-purge-*`, check whether the connection is still there (a complete backup is the only way back if it is
+not), and delete what you no longer need. On 503
 `purge_backup_failed` or `dependency_unavailable` nothing was deleted. The second means the backup and the purge did not
 fit in the time a request has (`http.write_timeout`): use the host command.
 
