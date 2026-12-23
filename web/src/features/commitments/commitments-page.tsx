@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
 import { useMonthSummary } from '@/features/month/api'
 import type { MonthItem } from '@/features/month/types'
 import { useLoadAll } from '@/features/organisation/api'
-import { OrganisePanel } from '@/features/organisation/organise-panel'
+import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { useOrgFilters } from '@/features/organisation/org-filters'
 import { describeSchedule } from './form-model'
 import { kindIcon } from './kind-icon'
@@ -187,7 +187,7 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
           }}
         </QueryState>
       </div>
-      <GuardedSheet open={organise !== null} onClose={() => setOrganise(null)}>
+      <GuardedSheet open={organise !== null} onClose={() => setOrganise(null)} losing={ORGANISE_LOSES}>
         {organise && (
           <SheetContent
             title={'Organise ' + organise.name}

@@ -101,7 +101,8 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
     await Promise.all([...PAYMENT_KEYS, manualPaymentsKey(payment.occurrence_id)].map((queryKey) => qc.invalidateQueries({ queryKey })))
   }
   const saved = (payment: ManualPayment, item: MonthItem) => {
-    setSheet(null)
+    // It can be answered after its Sheet was closed (ADR-0116): it then leaves the one that is open now alone.
+    setSheet((now) => (now === sheet ? null : now))
     toast({
       title: `Payment recorded for ${item.commitment_name || 'the commitment'}`,
       description: (

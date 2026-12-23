@@ -358,6 +358,10 @@ describe('The plan Sheets ask before they drop what was entered (C-S10-UI-8)', (
     await closesAtOnce(user, dialog)
 
     dialog = await manage()
+    await user.selectOptions(within(await fee(dialog)).getByLabelText('Kind'), 'interest')
+    await discards(user, dialog)
+
+    dialog = await manage()
     let amount = within(await fee(dialog)).getByLabelText(/Amount/)
     await user.type(amount, '5.00')
     await asksAndKeeps(user, dialog, amount)
@@ -385,5 +389,43 @@ describe('The plan Sheets ask before they drop what was entered (C-S10-UI-8)', (
     await user.type(reason, 'paid after all')
     await asksAndKeeps(user, dialog, reason)
     await discards(user, dialog)
+  })
+})
+
+describe('Closing Manage the plan while a save runs (C-S10-UI-10)', () => {
+  const manage = async () => {
+    await choose('Rent a', 'Manage plan')
+    return screen.findByRole('dialog', { name: 'Manage the plan' })
+  }
+  const closesOver = async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, button: string) => {
+    await user.click(within(dialog).getByRole('button', { name: button }))
+    const asked = await screen.findByRole('alertdialog', { name: 'Close this form?' })
+    expect(asked).toHaveTextContent('was sent and may be saved')
+    await user.click(within(asked).getByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  }
+
+  it('a fee, a changed plan and an undo that are out: their Cancel asks, and the result is said', async () => {
+    const user = userEvent.setup()
+    withPlan(plan({ version: 3 }))
+    let answer: (r: Reply) => void = () => {}
+    const later = () => new Promise<Reply>((r) => (answer = r))
+    routes['addFee'] = later
+    routes['undo'] = later
+    open()
+    let dialog = await manage()
+    await user.click(within(dialog).getByRole('button', { name: 'Record a fee or interest' }))
+    await user.type(within(dialog).getByLabelText(/Amount/), '5.00')
+    await user.click(within(dialog).getByRole('button', { name: 'Save fee' }))
+    await closesOver(user, dialog, 'Cancel')
+    answer(json(201, plan({ version: 4 })))
+    expect(await toast(/fee.*: saved$/i)).toBeInTheDocument()
+
+    dialog = await manage()
+    await user.click(within(dialog).getByRole('button', { name: 'Undo plan' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Undo plan' }))
+    await closesOver(user, dialog, 'Keep the plan')
+    answer(json(409, { code: 'version_conflict', message: 'stale' }))
+    expect(await toast('Undoing the plan was not saved')).toBeInTheDocument()
   })
 })

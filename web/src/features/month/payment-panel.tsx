@@ -1,8 +1,9 @@
 import { useId, useRef, useState, useEffect } from 'react'
 import { Money } from '@/components/money'
 import type { QueryKey } from '@tanstack/react-query'
-import { useSheetUnsaved } from '@/components/sheet-guard'
+import { SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { useOptimisticSave } from '@/lib/optimistic-save'
+import { mayBeSaved, NotSent } from '@/lib/saves'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { ApiError } from '@/lib/api'
@@ -69,15 +70,16 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const save = useOptimisticSave<{ amount: string; paid_on: string }, ManualPayment>({
     queryKey: monthKey(p.month),
     alsoInvalidate: p.invalidate,
+    what: 'The payment',
     mutationFn: (v) =>
-      gone ? Promise.reject(new Error('This occurrence is no longer unpaid.')) : recordPayment(item.id, { amount: v.amount, currency: item.amount.currency, paid_on: v.paid_on }),
+      gone ? Promise.reject(new NotSent('This occurrence is no longer unpaid.')) : recordPayment(item.id, { amount: v.amount, currency: item.amount.currency, paid_on: v.paid_on }),
     onSaved: (saved) => p.onSaved(saved, item),
     messages: { saved: (s) => `Payment recorded: ${formatAmount(s.amount.amount)} ${s.amount.currency}. Undo is in the notification.`, failed: () => '' },
   })
   const [dateError, setDateError] = useState<string | null>(null)
   const pending = save.phase === 'pending'
   const err = save.error instanceof ApiError ? save.error : null
-  useSheetUnsaved(save.phase !== 'saved' && (id !== p.initialId || amount.trim() !== suggested || paidOn.trim() !== openedOn), pending)
+  useSheetUnsaved(save.phase !== 'saved' && (id !== p.initialId || amount.trim() !== suggested || paidOn.trim() !== openedOn), save.tracked)
   const fieldError = (f: string) => (err?.field === f || err?.field === `${f}.amount` ? err.message : undefined)
 
   return (
@@ -204,9 +206,9 @@ export function PaymentPanel(p: PaymentPanelProps) {
         <Button type="submit" disabled={pending || gone}>
           {pending ? 'Saving…' : 'Save payment'}
         </Button>
-        <Button type="button" variant="ghost" onClick={p.onClose} disabled={pending}>
+        <SheetCancel variant="ghost" onCancel={p.onClose} busy={pending}>
           Cancel
-        </Button>
+        </SheetCancel>
         {pending && (
           <span role="status">
             <StatusBadge status="pending" label="Not saved yet" />
@@ -224,9 +226,13 @@ export function PaymentPanel(p: PaymentPanelProps) {
       )}
       {save.phase === 'failed' && (
         <div role="alert" className="space-y-1">
-          <StatusBadge status="error" label="Payment not saved" />
+          <StatusBadge status="error" label={mayBeSaved(save.error) ? 'Payment not confirmed' : 'Payment not saved'} />
           <p>{save.error?.message}</p>
-          <p className="text-sm text-muted-foreground">Nothing was recorded. What you typed is still here; fix it or try again.</p>
+          <p className="text-sm text-muted-foreground">
+            {mayBeSaved(save.error)
+              ? 'The payment was sent, so it may be recorded. Check its payments before you save it again. What you typed is still here.'
+              : 'Nothing was recorded. What you typed is still here; fix it or try again.'}
+          </p>
         </div>
       )}
     </form>

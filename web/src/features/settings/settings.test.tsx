@@ -1,9 +1,12 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { asksAndKeeps, closedUnasked, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
+import { onlineManager } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, none, ok, renderApp, session, signedIn, type Handler, type Reply } from '@/test/fake-api'
 import { setCsrfToken } from '@/lib/api'
+import { leavingAsTold, navigation } from '@/lib/oidc'
+import { makeQueryClient } from '@/lib/query'
 import { GROUPS } from './registry'
 import { INDEX_CARDS } from './settings-pages'
 import type { SettingsGroup } from './types'
@@ -911,5 +914,78 @@ describe('the secret Sheet asks before it drops what was typed (C-S10-UI-8)', ()
     await user.type(within(sheet).getByLabelText('New API key'), 'typed-key')
     await user.click(within(sheet).getByRole('button', { name: 'Save' }))
     await closedUnasked(sheet)
+  })
+})
+
+describe('closing the secret Sheet while its save waits or runs (C-S10-UI-10)', () => {
+  afterEach(() => act(() => onlineManager.setOnline(true)))
+  const PATCH = 'PATCH /api/v1/settings/merchant_enrichment'
+  const replace = async (user: ReturnType<typeof userEvent.setup>, routes: Record<string, Handler>) => {
+    const calls = installApi({ ...signedIn(), 'GET /api/v1/settings/merchant_enrichment': ok(merchants()), ...routes })
+    const client = makeQueryClient()
+    renderApp('/admin/settings/merchant_enrichment', client)
+    return { calls, client, open: async () => {
+      await user.click(await screen.findByRole('button', { name: 'Replace API key' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Replace API key' })
+      await user.type(within(sheet).getByLabelText('New API key'), 'typed-key')
+      return sheet
+    } }
+  }
+
+  it('a secret dropped while it waited is never sent and is kept nowhere', async () => {
+    const user = userEvent.setup()
+    const { calls, client, open } = await replace(user, { [PATCH]: ok(merchants({ version: 2 })) })
+    const sheet = await open()
+    act(() => onlineManager.setOnline(false))
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await within(sheet).findByText('Not saved yet')
+    await user.keyboard('{Escape}')
+    expect(await screen.findByRole('alertdialog', { name: 'Close without saving?' })).toHaveTextContent('it is dropped and never sent')
+    await user.click(screen.getByRole('button', { name: 'Close without saving' }))
+    await waitFor(() => expect(sheet).not.toBeInTheDocument())
+    expect(client.getMutationCache().getAll()).toEqual([])
+    await act(async () => onlineManager.setOnline(true))
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(patches(calls)).toEqual([])
+  })
+
+  it('a secret that is out is said once it is answered, and is kept nowhere after that', async () => {
+    const user = userEvent.setup()
+    let answer: (r: Reply) => void = () => {}
+    const { client, open } = await replace(user, { [PATCH]: () => new Promise<Reply>((r) => (answer = r)) })
+    const sheet = await open()
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await user.click(await within(sheet).findByRole('button', { name: 'Cancel' }))
+    const asked = await screen.findByRole('alertdialog', { name: 'Close this form?' })
+    expect(asked).not.toHaveTextContent(/lost|without saving/i)
+    await user.click(within(asked).getByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(sheet).not.toBeInTheDocument())
+    // Opened again before the answer: that answer does not close it.
+    const next = await open()
+    await act(async () => answer(ok(merchants({ version: 2 }))))
+    expect((await screen.findAllByText('API key was saved'))[0]).toBeInTheDocument()
+    expect(next).toBeInTheDocument()
+    await waitFor(() => expect(client.getMutationCache().getAll().filter((m) => m.state.variables === 'typed-key')).toEqual([]))
+  })
+
+  // The page with changes comes first: the going that was announced counts for one second (lib/oidc).
+  it.each([
+    ['keeps the browser’s own question while the page has unsaved changes', true],
+    ['lets the browser go to the identity provider', false],
+  ])('the confirmation it asks for %s', async (_what, edited) => {
+    const user = userEvent.setup()
+    const { open } = await replace(user, {
+      [PATCH]: fail(403, 'reauthentication_required', 'confirm it is you'),
+      'GET /api/v1/auth/methods': ok({ password: { enabled: false }, oidc: { enabled: true, name: 'Example ID', authorize_url: '/x' } }),
+      'POST /api/v1/auth/oidc/reauthenticate': ok({ authorization_url: '/idp' }),
+    })
+    const told: boolean[] = []
+    const goTo = vi.spyOn(navigation, 'goTo').mockImplementation(() => void told.push(leavingAsTold()))
+    if (edited) await user.type(await screen.findByLabelText('Attribution text'), 'x')
+    const sheet = await open()
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue to your provider' }))
+    await waitFor(() => expect(told).toEqual([!edited]))
+    goTo.mockRestore()
   })
 })

@@ -24,7 +24,7 @@ import { plainReason } from '@/features/matches/explain'
 import { REJECT_UNDO_ELSEWHERE, canUndo, takeBack, undoEnds, undoneToast } from '@/features/matches/undo'
 import { MerchantPanel } from '@/features/merchants/transaction-merchant'
 import { useObjectOrganisation } from '@/features/organisation/api'
-import { OrganisePanel } from '@/features/organisation/organise-panel'
+import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { bankDataKey, deleteTransferMark, putTransferMark, transferMarkKey, useTransaction, useTransferMark } from './api'
 import { accountTitle } from './accounts-page'
 import { useApplicationOff } from '@/features/banking/application-off'
@@ -643,7 +643,7 @@ function OrganiseButton({ t, name, canWrite }: { t: BankTransaction; name: strin
   // A category change shows in the list's Category column, the category filter and the counts: read them again.
   const changed = () => Promise.all([[...bankDataKey, 'transactions'], [...bankDataKey, 'transaction', t.id]].map((queryKey) => qc.invalidateQueries({ queryKey })))
   return (
-    <GuardedSheet open={open} onClose={() => setOpen(false)}>
+    <GuardedSheet open={open} onClose={() => setOpen(false)} losing={ORGANISE_LOSES}>
       <button
         type="button"
         aria-haspopup="dialog"

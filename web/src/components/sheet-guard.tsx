@@ -1,44 +1,60 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import { useCloseGuard } from '@/components/leave-guard'
 import { Sheet } from '@/components/sheet'
+import { Button } from '@/components/ui/button'
+import type { TrackedSave } from '@/lib/saves'
 
 interface Held {
   unsaved: boolean
-  pending: boolean
+  save?: TrackedSave
+}
+/** What the guard inside the Sheet offers to the buttons in it. */
+interface Doors {
+  request: () => void
+  cancel: (then: () => void) => void
 }
 interface Api {
   report: (id: string, held: Held | null) => void
-  close: () => void
+  doors: Doors
 }
 const Guarded = createContext<Api | null>(null)
 
 /**
- * For a form inside a GuardedSheet: says that closing would lose what was entered (`unsaved`), or that a save runs and
- * the Sheet stays (`pending`). Outside a GuardedSheet it does nothing.
+ * For a form inside a GuardedSheet: says that closing would lose what was entered (`unsaved`), and names the form's
+ * `save` (useSave), so that the question can say what becomes of it. Outside a GuardedSheet it does nothing.
  */
-export function useSheetUnsaved(unsaved: boolean, pending = false) {
+export function useSheetUnsaved(unsaved: boolean, save?: TrackedSave) {
   const report = useContext(Guarded)?.report
   const id = useId()
   useEffect(() => {
-    if (!report || !(unsaved || pending)) return
-    report(id, { unsaved, pending })
+    if (!report || !(unsaved || save)) return
+    report(id, { unsaved, save })
     return () => report(id, null)
-  }, [report, id, unsaved, pending])
+  }, [report, id, unsaved, save])
 }
 
 /** For a button inside a Sheet that closes it without being Cancel: it asks as ✕ does. */
 export function useSheetClose(onClose: () => void) {
-  return useContext(Guarded)?.close ?? onClose
+  return useContext(Guarded)?.doors.request ?? onClose
+}
+
+/**
+ * Cancel of a form in a GuardedSheet. It is the explicit choice, so it asks nothing about what was typed; while a save is
+ * under way it asks what ✕ asks, about the whole Sheet. Outside a Sheet it waits for the save (`busy`).
+ */
+export function SheetCancel({ onCancel, busy, ...props }: Omit<ComponentProps<typeof Button>, 'onClick' | 'disabled'> & { onCancel: () => void; busy: boolean }) {
+  const doors = useContext(Guarded)?.doors
+  return <Button type="button" {...props} disabled={!doors && busy} onClick={() => (doors ? doors.cancel(onCancel) : onCancel())} />
 }
 
 /**
  * A Sheet whose form keeps its own state (not useSheetForm), with the same question before unsaved input is dropped
- * (useCloseGuard, ADR-0109). The form says so with `unsaved` and `pending`, or from inside with useSheetUnsaved. Cancel
- * and a finished save close it from the page, so they ask nothing.
+ * (useCloseGuard, ADR-0109). The form says so with `unsaved` and `save`, or from inside with useSheetUnsaved. A finished
+ * save closes it from the page, so it asks nothing. `losing` says what is lost where that is not what was changed.
  */
-export function GuardedSheet({ open = true, onClose, unsaved = false, pending = false, children }: { open?: boolean; onClose: () => void; unsaved?: boolean; pending?: boolean; children: ReactNode }) {
+export function GuardedSheet({ open = true, onClose, unsaved = false, save, losing, children }: { open?: boolean; onClose: () => void; unsaved?: boolean; save?: TrackedSave; losing?: string; children: ReactNode }) {
   const [held, setHeld] = useState<ReadonlyMap<string, Held>>(new Map())
-  const requestRef = useRef(onClose)
+  const doorsRef = useRef<Doors>({ request: onClose, cancel: (then) => then() })
   const report = useCallback((id: string, h: Held | null) => {
     setHeld((was) => {
       const next = new Map(was)
@@ -47,14 +63,14 @@ export function GuardedSheet({ open = true, onClose, unsaved = false, pending = 
       return next
     })
   }, [])
-  const close = useCallback(() => requestRef.current(), [])
-  const [api] = useState<Api>(() => ({ report, close }))
-  const all = [...held.values()]
+  const [doors] = useState<Doors>(() => ({ request: () => doorsRef.current.request(), cancel: (then) => doorsRef.current.cancel(then) }))
+  const [api] = useState<Api>(() => ({ report, doors }))
+  const saves = useMemo(() => [save, ...[...held.values()].map((h) => h.save)].filter((s) => s !== undefined), [save, held])
   return (
-    <Sheet open={open} onOpenChange={(o) => !o && close()}>
+    <Sheet open={open} onOpenChange={(o) => !o && doors.request()}>
       <Guarded value={api}>
         {/* Only while open, so a question and a navigation it holds back end with the Sheet. */}
-        {open && <Guard requestRef={requestRef} unsaved={unsaved || all.some((h) => h.unsaved)} pending={pending || all.some((h) => h.pending)} onClose={onClose} />}
+        {open && <Guard doorsRef={doorsRef} unsaved={unsaved || [...held.values()].some((h) => h.unsaved)} saves={saves} losing={losing} onClose={onClose} />}
         {children}
       </Guarded>
     </Sheet>
@@ -63,7 +79,7 @@ export function GuardedSheet({ open = true, onClose, unsaved = false, pending = 
 
 const FIELDS = ':is(input, select, textarea):not(:disabled)'
 
-function Guard({ requestRef, unsaved, pending, onClose }: { requestRef: RefObject<() => void>; unsaved: boolean; pending: boolean; onClose: () => void }) {
+function Guard({ doorsRef, unsaved, saves, losing, onClose }: { doorsRef: RefObject<Doors>; unsaved: boolean; saves: readonly TrackedSave[]; losing?: string; onClose: () => void }) {
   const lastField = useRef<HTMLElement | null>(null)
   useEffect(() => {
     const note = (e: FocusEvent) => {
@@ -74,13 +90,16 @@ function Guard({ requestRef, unsaved, pending, onClose }: { requestRef: RefObjec
   }, [])
   const guard = useCloseGuard({
     unsaved,
-    pending,
+    saves,
+    losing,
     onClose,
-    // Keep editing goes back to the field, not to the close button that was pressed.
-    onKeep: () => (lastField.current?.matches(FIELDS) && lastField.current.isConnected ? lastField.current : document.querySelector<HTMLElement>('[data-sheet-body] ' + FIELDS))?.focus(),
+    // Keep editing goes back to the field, not to the close button that was pressed. While a save runs the fields can be
+    // off: then the Sheet itself has the focus.
+    onKeep: () =>
+      (lastField.current?.matches(FIELDS) && lastField.current.isConnected ? lastField.current : (document.querySelector<HTMLElement>('[data-sheet-body] ' + FIELDS) ?? document.querySelector<HTMLElement>('[data-sheet]')))?.focus(),
   })
   useEffect(() => {
-    requestRef.current = guard.request
+    doorsRef.current = guard
   })
   return guard.question
 }

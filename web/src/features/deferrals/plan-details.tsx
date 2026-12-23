@@ -1,12 +1,12 @@
 import { CircleCheck, Clock, History as HistoryIcon, Trash2 } from 'lucide-react'
 import { useId, useRef, useState, useEffect } from 'react'
-import { useMutation } from '@tanstack/react-query'
 import { useAnnounce } from '@/components/announcer'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
 import { formatInstantUtc } from '@/lib/format'
-import { useSheetClose, useSheetUnsaved } from '@/components/sheet-guard'
+import { SheetCancel, useSheetClose, useSheetUnsaved } from '@/components/sheet-guard'
+import { mayBeSaved, useSave } from '@/lib/saves'
 import { useReportUnsaved } from '@/lib/session-end'
 import { monthLabel } from '@/features/month/month'
 import type { MonthItem } from '@/features/month/types'
@@ -51,13 +51,15 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
   const announce = useAnnounce()
   const refresh = useRefreshAfterPlanChange()
   // One write at a time, for the fee actions: each says what it is doing while it waits.
-  const act = useMutation({
-    mutationFn: ({ run }: { label: string; run: () => Promise<DeferralPlan>; onDone?: () => void; onFailed?: () => void }) => run(),
+  const act = useSave({
+    what: 'The change to the plan',
+    late: (_p, v) => ({ title: `${v.label}: saved` }),
+    mutationFn: ({ run }: { label: string; run: () => Promise<DeferralPlan> }) => run(),
     onSettled: () => refresh(plan.id),
     onSuccess: (_p, v) => announce(`${v.label}: saved.`),
   })
   const busy = act.isPending
-  useSheetUnsaved(false, busy)
+  useSheetUnsaved(false, act.tracked)
   const planned = hasPlannedFee(plan)
   const name = item.commitment_name || item.commitment_id
 
@@ -88,9 +90,9 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
       )}
       {act.isError && (
         <div role="alert" className="space-y-1">
-          <StatusBadge status="save_failed" label="Not saved" />
+          <StatusBadge status="save_failed" label={mayBeSaved(act.error) ? 'Not confirmed' : 'Not saved'} />
           <p>{planFailure(act.error)}</p>
-          <p className="text-sm text-muted-foreground">Nothing was changed.</p>
+          <p className="text-sm text-muted-foreground">{mayBeSaved(act.error) ? 'It was sent, so it may be saved. Check the plan before you try again.' : 'Nothing was changed.'}</p>
         </div>
       )}
 
@@ -116,7 +118,7 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
           >
             Undo plan
           </Button>
-          <Button variant="ghost" size="sm" onClick={close} disabled={busy}>
+          <Button variant="ghost" size="sm" onClick={close}>
             Close
           </Button>
         </div>
@@ -291,9 +293,9 @@ function FeeForm({ idPrefix, currency, busy, failures, onAdd, onCancel }: { idPr
         >
           Save fee
         </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel}>
+        <SheetCancel size="sm" variant="ghost" onCancel={onCancel} busy={busy}>
           Cancel
-        </Button>
+        </SheetCancel>
       </div>
     </div>
   )
@@ -303,9 +305,11 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
   const [reason, setReason] = useState('')
   // Not a <form>, as in FeeForm.
   useReportUnsaved(reason.trim() !== '')
-  useSheetUnsaved(reason.trim() !== '')
   const refresh = useRefreshAfterPlanChange()
-  const m = useMutation({
+  const m = useSave({
+    what: 'Undoing the plan',
+    // onUndone says it, in the page's notification.
+    late: 'itself',
     mutationFn: () => undoPlan(plan, reason.trim() || null),
     onSuccess: async (saved) => {
       await refresh(saved.id)
@@ -313,7 +317,7 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
     },
     onError: () => void refresh(plan.id),
   })
-  useSheetUnsaved(false, m.isPending)
+  useSheetUnsaved(reason.trim() !== '', m.tracked)
   return (
     <div className="space-y-2 rounded-md border border-border p-2" role="group" aria-label="Undo this plan">
       <p className="text-sm">
@@ -335,9 +339,9 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
         <Button size="sm" onClick={() => m.mutate()} disabled={m.isPending || offline}>
           {m.isPending ? 'Undoing…' : 'Undo plan'}
         </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel} disabled={m.isPending}>
+        <SheetCancel size="sm" variant="ghost" onCancel={onCancel} busy={m.isPending}>
           Keep the plan
-        </Button>
+        </SheetCancel>
         {m.isPending && (
           <span role="status">
             <StatusBadge status="pending" label="Undo not confirmed yet" />
@@ -346,9 +350,9 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
       </div>
       {m.isError && (
         <div role="alert" className="space-y-1">
-          <StatusBadge status="save_failed" label="Undo failed" />
+          <StatusBadge status="save_failed" label={mayBeSaved(m.error) ? 'Undo not confirmed' : 'Undo failed'} />
           <p>{planFailure(m.error)}</p>
-          <p className="text-sm text-muted-foreground">The plan is still in place.</p>
+          <p className="text-sm text-muted-foreground">{mayBeSaved(m.error) ? 'It was sent, so the plan may be undone. Check it before you try again.' : 'The plan is still in place.'}</p>
         </div>
       )}
     </div>

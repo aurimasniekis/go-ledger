@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { useSheetUnsaved } from '@/components/sheet-guard'
+import { SheetCancel, useSheetUnsaved } from '@/components/sheet-guard'
 import { useOptimisticSave } from '@/lib/optimistic-save'
+import { mayBeSaved } from '@/lib/saves'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
@@ -43,6 +44,7 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
 
   const save = useOptimisticSave<PlanFields, DeferralPlan>({
     queryKey: ['occurrences', 'summary'],
+    what: plan ? 'The change to the plan' : 'The plan',
     mutationFn: (f) => (plan ? revisePlan(plan, f) : createPlan(item.id, f)),
     onSaved: async (saved) => {
       await refresh(saved.id)
@@ -53,7 +55,7 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
   const pending = save.phase === 'pending'
   const err = save.error instanceof ApiError ? save.error : null
   const fieldError = (f: string) => (err?.field === f ? err.message : undefined)
-  useSheetUnsaved(save.phase !== 'saved' && (type !== opened.type || date.trim() !== opened.date || reason.trim() !== opened.reason.trim()), pending)
+  useSheetUnsaved(save.phase !== 'saved' && (type !== opened.type || date.trim() !== opened.date || reason.trim() !== opened.reason.trim()), save.tracked)
   const gone = !plan && item.payment.status === 'paid'
   const trimmedDate = date.trim()
   const preview = isIsoDate(trimmedDate) && trimmedDate > item.due_date ? effectText(item.month, trimmedDate) : null
@@ -148,9 +150,9 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
         <Button type="submit" disabled={pending || gone || offline}>
           {pending ? 'Saving…' : plan ? 'Save changes' : 'Save plan'}
         </Button>
-        <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
+        <SheetCancel variant="ghost" onCancel={onClose} busy={pending}>
           Cancel
-        </Button>
+        </SheetCancel>
         {pending && (
           <span role="status">
             <StatusBadge status="pending" label="Not saved yet" />
@@ -165,9 +167,11 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
       )}
       {save.phase === 'failed' && (
         <div role="alert" className="space-y-1">
-          <StatusBadge status="save_failed" label="Plan not saved" />
+          <StatusBadge status="save_failed" label={mayBeSaved(save.error) ? 'Plan not confirmed' : 'Plan not saved'} />
           <p>{planFailure(save.error)}</p>
-          <p className="text-sm text-muted-foreground">Nothing was changed. What you typed is still here; fix it or try again.</p>
+          <p className="text-sm text-muted-foreground">
+            {mayBeSaved(save.error) ? 'The plan was sent, so it may be saved. Check it before you save again. What you typed is still here.' : 'Nothing was changed. What you typed is still here; fix it or try again.'}
+          </p>
         </div>
       )}
     </form>

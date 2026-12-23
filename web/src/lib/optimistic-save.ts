@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useAnnounce } from '@/components/announcer'
 import { ApiError } from '@/lib/api'
+import { useSave } from '@/lib/saves'
 
 /**
  * Where a save stands. "pending" means sent and not confirmed: the UI must call it "Not saved yet"
@@ -17,6 +18,8 @@ export interface OptimisticSaveOptions<TVars, TServer, TCache> {
   /** Other cached queries the save changes (another screen's figures); refetched with queryKey, and the save stays pending until they are. */
   alsoInvalidate?: QueryKey[]
   mutationFn: (vars: TVars) => Promise<TServer>
+  /** For a form in a Sheet: what is saved ("The payment"), in the notice about a save whose Sheet was closed. onSaved says a success itself, also then. */
+  what?: string
   /**
    * Optional: show the change in the cache at once. Leave it out for money-facing changes (a recorded
    * payment): the hook then only reports "pending" and nothing is shown as changed before the server confirms.
@@ -66,7 +69,12 @@ export function useOptimisticSave<TVars, TServer = unknown, TCache = unknown>(o:
     opts.current = o
   })
 
-  const m = useMutation<TServer, Error, TVars, { previous: TCache | undefined; applied: boolean }>({
+  const m = useSave<TServer, TVars, { previous: TCache | undefined; applied: boolean }>({
+    what: o.what ?? 'The change',
+    late: 'itself',
+    onDrop: () => {
+      inFlight.current = false
+    },
     mutationFn: (vars) => opts.current.mutationFn(vars),
     onMutate: async (vars) => {
       const { queryKey, apply } = opts.current
@@ -133,5 +141,7 @@ export function useOptimisticSave<TVars, TServer = unknown, TCache = unknown>(o:
     save,
     retry,
     discard: m.reset,
+    /** For the close guard of a Sheet (lib/saves). */
+    tracked: m.tracked,
   }
 }

@@ -16,7 +16,7 @@ import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { PAYMENT_KEYS } from '@/features/home/api'
 import { useSuggestionsByOccurrence } from '@/features/matches/api'
-import { OrganisePanel } from '@/features/organisation/organise-panel'
+import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { useBucketFilter } from '@/features/organisation/bucket-filter'
 import { useOrgFilters } from '@/features/organisation/org-filters'
 import { PlanDetails, type PlanChange } from '@/features/deferrals/plan-details'
@@ -123,8 +123,11 @@ export function MonthPage({ month }: { month: string }) {
   const latest = (i: MonthItem) => all.find((x) => x.id === i.id) ?? i
   const refetchChanged = () => Promise.all(CHANGED_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })))
 
+  // A save can be answered after its Sheet was closed (ADR-0116): it then leaves the one that is open now alone.
+  const closeThis = () => setSheet((now) => (now === sheet ? null : now))
+
   const paymentSaved = (payment: ManualPayment, item: MonthItem) => {
-    setSheet(null)
+    closeThis()
     toast({
       title: 'Payment recorded for ' + (item.commitment_name || 'the commitment'),
       // Short, so the toast stays small on a phone: the month and the due date are on the screen behind it.
@@ -144,7 +147,7 @@ export function MonthPage({ month }: { month: string }) {
   }
 
   const planChanged = (c: PlanChange) => {
-    setSheet(null)
+    closeThis()
     const name = c.item.commitment_name || c.item.commitment_id
     if (c.kind === 'undone') {
       toast({
@@ -178,7 +181,7 @@ export function MonthPage({ month }: { month: string }) {
   // The Sheet stays (its button says Saving…) until the month has been read again with the override in it.
   const overrideSaved = async (item: MonthItem, version: number) => {
     await refetchChanged()
-    setSheet(null)
+    closeThis()
     const name = item.commitment_name || item.commitment_id
     toast({
       title: 'Marked ' + name + ' as paid',
@@ -321,7 +324,7 @@ export function MonthPage({ month }: { month: string }) {
           onFilter={setFilter}
         />
       </div>
-      <GuardedSheet open={sheet !== null} onClose={() => setSheet(null)}>
+      <GuardedSheet open={sheet !== null} onClose={() => setSheet(null)} losing={sheet?.kind === 'organise' ? ORGANISE_LOSES : undefined}>
         {sheet && item && (
           <SheetContent
             title={sheetTitle[sheet.kind]}

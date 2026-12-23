@@ -14,7 +14,7 @@ import { Sheet, SheetContent } from '@/components/sheet'
 import { GuardedSheet } from '@/components/sheet-guard'
 import { Button } from '@/components/ui/button'
 import { AccountName } from '@/features/bank-data/accounts-page'
-import { OrganisePanel } from '@/features/organisation/organise-panel'
+import { ORGANISE_LOSES, OrganisePanel } from '@/features/organisation/organise-panel'
 import { BALANCE_LABEL, type Bank } from './diagnosis'
 import { countryName } from './countries'
 import { Code, MODE, providerCode, WHY, When } from './words'
@@ -166,7 +166,7 @@ export function OrganiseSheet({ a, focusInstead, onClose }: { a: BankAccount } &
   const me = useMe()
   const name = a.name || 'this account'
   return (
-    <GuardedSheet onClose={onClose}>
+    <GuardedSheet onClose={onClose} losing={ORGANISE_LOSES}>
       <SheetContent title={'Organise ' + name} description="Category, labels and buckets of this account" focusInstead={focusInstead}>
         <OrganisePanel objectType="account" objectId={a.id} subject={name} canWrite={holds(me.data?.grants, 'organisation:write')} />
       </SheetContent>

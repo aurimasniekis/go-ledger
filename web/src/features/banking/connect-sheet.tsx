@@ -1,6 +1,7 @@
-import { useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ExternalLink, KeyRound, Search } from 'lucide-react'
+import { useSave } from '@/lib/saves'
 import { cn } from '@/lib/utils'
 import { Band } from '@/components/band'
 import { Field } from '@/components/field'
@@ -8,7 +9,7 @@ import { FormError } from '@/components/form-error'
 import { Mono } from '@/components/mono'
 import { Sub } from '@/components/records'
 import { SheetContent } from '@/components/sheet'
-import { GuardedSheet } from '@/components/sheet-guard'
+import { GuardedSheet, SheetCancel } from '@/components/sheet-guard'
 import { Skeleton } from '@/components/skeleton'
 import { FailedState } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
@@ -80,9 +81,29 @@ export function ConnectSheet({ onClose }: { onClose: () => void }) {
   const [country, setCountry] = useState('')
   const [banks, setBanks] = useState<BankInstitution[]>()
   const [bankId, setBankId] = useState('')
-  const [pending, setPending] = useState<'finding' | 'opening'>()
+  const [finding, setFinding] = useState<'finding'>()
   const [error, setError] = useState<string>()
   const [local, setLocal] = useState<{ application?: string; country?: string; bank?: string }>({})
+
+  const start = useSave({
+    what: 'The new connection',
+    networkMode: 'always',
+    mutationFn: (v: { application: string; institution_id: string; country: string }) => startConnection(v),
+    asks: {
+      sent: 'Ledger has asked for this connection and may list it as not finished. If you close, you are not sent to your bank.',
+      unanswered: 'Ledger asked for this connection, but no answer came back, so it may be listed as not finished. Nothing is connected before you approve it at your bank.',
+    },
+    late: () => ({ title: 'You were not sent to your bank', description: 'You closed the form first. The connection is listed as not finished.' }),
+  })
+  // Until the browser has left. Back from the bank can show this page as it was: then the form is usable again.
+  const opening = start.isPending || start.isSuccess
+  const pending = finding ?? (opening ? 'opening' : undefined)
+  const { reset } = start
+  useEffect(() => {
+    const again = (e: PageTransitionEvent) => e.persisted && reset()
+    window.addEventListener('pageshow', again)
+    return () => window.removeEventListener('pageshow', again)
+  }, [reset])
 
   const search = useRef<HTMLInputElement>(null)
   const only = apps.data?.length === 1 ? apps.data[0] : undefined
@@ -99,7 +120,7 @@ export function ConnectSheet({ onClose }: { onClose: () => void }) {
     const l = { application: app ? undefined : 'Choose a bank application.', country: country ? undefined : 'Choose the country of the bank.' }
     setLocal(l)
     if (!app || !country) return
-    setPending('finding')
+    setFinding('finding')
     setError(undefined)
     try {
       const found = await listInstitutions(app.name, country)
@@ -108,22 +129,31 @@ export function ConnectSheet({ onClose }: { onClose: () => void }) {
     } catch (e) {
       setError(bankProblem(e, 'The banks could not be listed'))
     } finally {
-      setPending(undefined)
+      setFinding(undefined)
     }
   }
 
-  async function open() {
+  function open() {
     if (!app) return
     setLocal(bankId ? {} : { bank: 'Choose a bank.' })
     if (!bankId) return search.current?.focus()
-    setPending('opening')
     setError(undefined)
-    try {
-      goToBank((await startConnection({ application: app.name, institution_id: bankId, country })).authorization_url)
-    } catch (e) {
-      setError(bankProblem(e, 'Your bank could not be opened'))
-      setPending(undefined)
-    }
+    const failed = (e: unknown) => setError(bankProblem(e, 'Your bank could not be opened'))
+    // Not while the Sheet is gone: a callback of mutate, unlike one of the save, runs only for a form that is still there.
+    start.mutate(
+      { application: app.name, institution_id: bankId, country },
+      {
+        onError: failed,
+        onSuccess: (r) => {
+          try {
+            goToBank(r.authorization_url)
+          } catch (e) {
+            reset()
+            failed(e)
+          }
+        },
+      },
+    )
   }
 
   let body: ReactNode
@@ -214,22 +244,24 @@ export function ConnectSheet({ onClose }: { onClose: () => void }) {
     )
   }
   return (
-    // While the bank is being opened nothing is asked: the browser is leaving for where the person asked to go.
-    <GuardedSheet onClose={onClose} unsaved={pending !== 'opening' && (appName !== '' || country !== '' || bankId !== '')} pending={pending === 'opening'}>
+    // Once the bank is being opened nothing is asked: the browser is leaving for where the person asked to go.
+    <GuardedSheet onClose={onClose} unsaved={!opening && (appName !== '' || country !== '' || bankId !== '')} save={start.tracked}>
       <SheetContent
         title="Connect a bank"
         description="You approve access at your bank. Ledger never asks for or sees your bank login, and only reads accounts, balances and transactions."
         form={{
           onSubmit: (e) => {
             e.preventDefault()
-            if (!pending && apps.data?.length) void (banks ? open() : find())
+            if (pending || !apps.data?.length) return
+            if (banks) open()
+            else void find()
           },
         }}
         footer={
           <>
-            <Button type="button" variant="outline" disabled={pending === 'opening'} onClick={onClose}>
+            <SheetCancel variant="outline" onCancel={onClose} busy={opening}>
               {apps.data?.length ? 'Cancel' : 'Close'}
-            </Button>
+            </SheetCancel>
             {main}
           </>
         }
