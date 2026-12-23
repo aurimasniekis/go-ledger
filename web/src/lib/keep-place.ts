@@ -53,10 +53,15 @@ export function useKeepPlace(list: RefObject<HTMLElement | null>, scope: string)
         }
         place = now(card) - missing
       }
-      if (root.scrollHeight > window.innerHeight) body.style.minHeight = root.scrollHeight + 'px'
+      const height = root.scrollHeight + 'px'
+      if (root.scrollHeight > window.innerHeight && body.style.minHeight !== height) body.style.minHeight = height
     }
+    // At once when the page changes itself: a busy browser can take several frames to report a size, and a press in between
+    // would meet the moved cards. The sizes are for the rest (a font, text that wraps).
+    const changes = new MutationObserver(settle)
     const letGo = () => {
       card = null
+      changes.disconnect()
       delete root.dataset.keepsPlace
     }
     const observer = new ResizeObserver(settle)
@@ -69,6 +74,7 @@ export function useKeepPlace(list: RefObject<HTMLElement | null>, scope: string)
       card = el && e.target instanceof Element && el.contains(e.target) ? e.target.closest('[data-place]') : null
       if (!card) return letGo()
       root.dataset.keepsPlace = ''
+      changes.observe(body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] })
       place = now(card)
       if (el !== box) {
         box = el

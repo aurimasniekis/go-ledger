@@ -851,6 +851,27 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       })
     }
 
+    // A busy browser can take several frames to report a size: the card is back in place before anything else can run.
+    test('a notice is made up for at once, not a frame later', async ({ page }) => {
+      await open(page)
+      const card = queue(page).locator(':scope > [role="listitem"]').first()
+      await card.dispatchEvent('pointerdown')
+      const moved = await card.evaluate(async (e) => {
+        const top = () => e.getBoundingClientRect().top
+        const before = top()
+        const block = document.createElement('div')
+        block.style.height = '80px'
+        const out: number[] = []
+        for (const change of [() => e.parentElement!.before(block), () => (block.style.height = '30px'), () => block.remove()]) {
+          change()
+          await Promise.resolve()
+          out.push(Math.abs(Math.round(top() - before)))
+        }
+        return out
+      })
+      expect(moved).toEqual([0, 0, 0])
+    })
+
     // Below lg the page goes to the notice instead, which does not stick to the top there.
     if (size.width >= 1024) test('the session ending makes up for its notice once', async ({ page }) => {
       await open(page)
