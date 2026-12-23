@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
+import { useSheetUnsaved } from '@/components/sheet-guard'
 import { Amount, DateText } from '@/components/formatted'
 import { ApiError } from '@/lib/api'
 import { setStatusOverride } from './api'
@@ -18,6 +19,7 @@ export function OverrideForm({ item, offline, onClose, onSaved }: { item: MonthI
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const p = item.payment
+  useSheetUnsaved(reason.trim() !== '', pending)
   const submit = async () => {
     if (!reason.trim()) {
       setMissing(true)

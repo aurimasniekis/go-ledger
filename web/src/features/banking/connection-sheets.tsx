@@ -11,6 +11,7 @@ import { DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { Sub } from '@/components/records'
 import { Sheet, SheetContent } from '@/components/sheet'
+import { GuardedSheet } from '@/components/sheet-guard'
 import { Button } from '@/components/ui/button'
 import { AccountName } from '@/features/bank-data/accounts-page'
 import { OrganisePanel } from '@/features/organisation/organise-panel'
@@ -165,11 +166,11 @@ export function OrganiseSheet({ a, focusInstead, onClose }: { a: BankAccount } &
   const me = useMe()
   const name = a.name || 'this account'
   return (
-    <Sheet open onOpenChange={(o) => !o && onClose()}>
+    <GuardedSheet onClose={onClose}>
       <SheetContent title={'Organise ' + name} description="Category, labels and buckets of this account" focusInstead={focusInstead}>
         <OrganisePanel objectType="account" objectId={a.id} subject={name} canWrite={holds(me.data?.grants, 'organisation:write')} />
       </SheetContent>
-    </Sheet>
+    </GuardedSheet>
   )
 }
 

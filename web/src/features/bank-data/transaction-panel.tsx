@@ -8,7 +8,8 @@ import { DateText, InstantText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { Mono } from '@/components/mono'
 import { RelativeTime } from '@/components/relative-time'
-import { Sheet, SheetContent } from '@/components/sheet'
+import { SheetContent } from '@/components/sheet'
+import { GuardedSheet } from '@/components/sheet-guard'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { useToast } from '@/components/toast'
@@ -632,7 +633,7 @@ function OrganiseButton({ t, name, canWrite }: { t: BankTransaction; name: strin
   // A category change shows in the list's Category column, the category filter and the counts: read them again.
   const changed = () => Promise.all([[...bankDataKey, 'transactions'], [...bankDataKey, 'transaction', t.id]].map((queryKey) => qc.invalidateQueries({ queryKey })))
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <GuardedSheet open={open} onClose={() => setOpen(false)}>
       <button
         type="button"
         aria-haspopup="dialog"
@@ -645,7 +646,7 @@ function OrganiseButton({ t, name, canWrite }: { t: BankTransaction; name: strin
       <SheetContent title="Organise" description={'Category and labels of ' + name + '. The bank’s record is never changed.'}>
         <OrganisePanel objectType="transaction" objectId={t.id} subject={name} canWrite={canWrite} onChanged={changed} />
       </SheetContent>
-    </Sheet>
+    </GuardedSheet>
   )
 }
 

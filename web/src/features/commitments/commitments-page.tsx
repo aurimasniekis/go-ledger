@@ -10,7 +10,8 @@ import { DateText } from '@/components/formatted'
 import { Money } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
-import { Sheet, SheetContent } from '@/components/sheet'
+import { SheetContent } from '@/components/sheet'
+import { GuardedSheet } from '@/components/sheet-guard'
 import { EmptyState, LoadingState } from '@/components/state-panels'
 import { holds, useMe } from '@/lib/auth'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
@@ -186,7 +187,7 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
           }}
         </QueryState>
       </div>
-      <Sheet open={organise !== null} onOpenChange={(o) => !o && setOrganise(null)}>
+      <GuardedSheet open={organise !== null} onClose={() => setOrganise(null)}>
         {organise && (
           <SheetContent
             title={'Organise ' + organise.name}
@@ -202,7 +203,7 @@ export function CommitmentsPage({ show = 'active' }: { show?: Show }) {
             <OrganisePanel objectType="commitment" objectId={organise.id} subject={organise.name} canWrite={holds(grants, 'organisation:write')} />
           </SheetContent>
         )}
-      </Sheet>
+      </GuardedSheet>
     </section>
   )
 }

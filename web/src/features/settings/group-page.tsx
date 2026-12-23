@@ -21,7 +21,8 @@ import { useLeaveGuard } from '@/components/leave-guard'
 import { Notice } from '@/components/notice'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
-import { Sheet, SheetContent } from '@/components/sheet'
+import { SheetContent } from '@/components/sheet'
+import { GuardedSheet } from '@/components/sheet-guard'
 import { Switch } from '@/components/switch'
 import { useToast } from '@/components/toast'
 import { Mono } from '@/components/mono'
@@ -850,7 +851,7 @@ function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupD
   // What the sheet was opened for: a save makes the secret set before the sheet has closed.
   const [had] = useState(s.set)
   return (
-    <Sheet open onOpenChange={(o) => !o && !mut.isPending && onClose()}>
+    <GuardedSheet onClose={onClose} unsaved={value !== ''} pending={mut.isPending}>
       <SheetContent
         title={`${had ? 'Replace' : 'Add'} ${lower(m.label)}`}
         description="The value is sealed when you save and is never shown again."
@@ -894,6 +895,6 @@ function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupD
           {mut.isPending && <p role="status" className="text-small text-muted-foreground">Not saved yet</p>}
         </div>
       </SheetContent>
-    </Sheet>
+    </GuardedSheet>
   )
 }

@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
+import { asksAndKeeps, closedUnasked, closesAtOnce, discards } from '@/test/close-question'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -409,5 +410,82 @@ describe('Month page review round 2 (PR 293)', () => {
     open()
     expect(await screen.findByRole('button', { name: 'Record a payment' })).toBeEnabled()
     expect(screen.getByRole('button', { name: /^Record payment for Rent a/ })).toBeEnabled()
+  })
+})
+
+describe('Month page: the question before a Sheet drops what was entered (C-S10-UI-8)', () => {
+  const record = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
+    return sheet()
+  }
+  const rows = () => json(200, summary([item('a'), item('b')]))
+
+  it('Record a payment: asks for a typed amount or date and another occurrence, not for an untouched form', async () => {
+    const user = userEvent.setup()
+    responder = rows
+    open()
+    await closesAtOnce(user, await record())
+
+    let dialog = await record()
+    const amount = within(dialog).getByLabelText(/Amount paid/)
+    await user.clear(amount)
+    await user.type(amount, '4.00')
+    await asksAndKeeps(user, dialog, amount)
+    expect(amount).toHaveValue('4.00')
+    await discards(user, dialog)
+
+    dialog = await record()
+    await user.type(within(dialog).getByLabelText('Paid on (YYYY-MM-DD)'), '{Backspace}0')
+    await discards(user, dialog)
+
+    dialog = await record()
+    const choice = within(dialog).getByLabelText('Occurrence')
+    await user.selectOptions(choice, 'b')
+    await asksAndKeeps(user, dialog, choice)
+    // Back to what the form opened with: nothing to lose.
+    await user.selectOptions(choice, 'a')
+    await closesAtOnce(user, dialog)
+  })
+
+  it('Record a payment: Cancel and a confirmed save close without asking', async () => {
+    const user = userEvent.setup()
+    responder = (c) => (c.method === 'POST' ? saved() : rows())
+    open(makeQueryClient())
+    let dialog = await record()
+    await user.type(within(dialog).getByLabelText(/Amount paid/), '1')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await closedUnasked(dialog)
+
+    dialog = await record()
+    const amount = within(dialog).getByLabelText(/Amount paid/)
+    await user.clear(amount)
+    await user.type(amount, '10.00{Backspace}1')
+    await user.click(within(dialog).getByRole('button', { name: 'Save payment' }))
+    await closedUnasked(dialog)
+  })
+
+  it('Mark paid: asks for a typed reason, and not after the save', async () => {
+    const user = userEvent.setup()
+    const evidenced = summary([item('a', { version: 4, payment: payment({ status: 'partially_paid', manual_evidence_count: 1, evidence_count: 1 }) })])
+    responder = (c) => (c.method === 'PUT' ? json(200, { id: 'a', version: 5 }) : json(200, evidenced))
+    open()
+    const openSheet = async () => {
+      await user.click(await screen.findByRole('button', { name: /^Actions for Rent a/ }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Mark paid…' }))
+      return sheet('Mark Rent a paid')
+    }
+    await closesAtOnce(user, await openSheet())
+
+    let dialog = await openSheet()
+    const reason = within(dialog).getByLabelText(/Reason/)
+    await user.type(reason, 'cash')
+    await asksAndKeeps(user, dialog, reason)
+    await discards(user, dialog)
+
+    dialog = await openSheet()
+    expect(within(dialog).getByLabelText(/Reason/)).toHaveValue('')
+    await user.type(within(dialog).getByLabelText(/Reason/), 'cash')
+    await user.click(within(dialog).getByRole('button', { name: 'Mark paid' }))
+    await closedUnasked(dialog)
   })
 })

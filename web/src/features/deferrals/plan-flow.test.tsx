@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
+import { asksAndKeeps, closedUnasked, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -289,5 +290,100 @@ describe('Changing and undoing a plan', () => {
     expect(patch.headers['If-Match']).toBe('"2"')
     expect(patch.body).toEqual({ plan_type: 'personal', planned_date: '2026-12-20', reason: null })
     expect(await within(form).findByRole('alert')).toHaveTextContent('This plan changed elsewhere')
+  })
+})
+
+describe('The plan Sheets ask before they drop what was entered (C-S10-UI-8)', () => {
+  const plain = async () => {
+    await choose('Rent a', 'Plan a later date')
+    return screen.findByRole('dialog', { name: 'Plan a later date' })
+  }
+  const manage = async () => {
+    await choose('Rent a', 'Manage plan')
+    return screen.findByRole('dialog', { name: 'Manage the plan' })
+  }
+
+  it('a new plan: asks with a typed date or another kind, not when untouched or after the save', async () => {
+    const user = userEvent.setup()
+    routes['POST ' + PLANS] = () => json(201, plan({ planned_date: '2026-12-05' }))
+    open()
+    await closesAtOnce(user, await plain())
+
+    let dialog = await plain()
+    const date = within(dialog).getByLabelText(/Planned date/)
+    await user.type(date, '2026-12-05')
+    await asksAndKeeps(user, dialog, date)
+    await discards(user, dialog)
+
+    dialog = await plain()
+    await user.click(within(dialog).getAllByRole('radio').find((r) => !(r as HTMLInputElement).checked)!)
+    await discards(user, dialog)
+
+    dialog = await plain()
+    await user.type(within(dialog).getByLabelText(/Planned date/), '2026-12-05')
+    await user.click(within(dialog).getByRole('button', { name: 'Save plan' }))
+    await closedUnasked(dialog)
+  })
+
+  it('changing a plan: the form as the plan has it closes at once, a changed reason asks', async () => {
+    const user = userEvent.setup()
+    withPlan(plan({ version: 3, reason: 'salary' }))
+    open()
+    let dialog = await manage()
+    await user.click(within(dialog).getByRole('button', { name: 'Change plan' }))
+    await closesAtOnce(user, dialog)
+
+    dialog = await manage()
+    await user.click(within(dialog).getByRole('button', { name: 'Change plan' }))
+    const reason = within(dialog).getByLabelText(/Reason/)
+    await user.type(reason, ' is late')
+    await asksAndKeeps(user, dialog, reason)
+    // Cancel is the person's own choice: back to the plan, and then nothing is left to lose.
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await closesAtOnce(user, dialog)
+  })
+
+  it('a fee: asks for Escape and for the Close button while typed, and not once the server saved it', async () => {
+    const user = userEvent.setup()
+    withPlan(plan({ version: 3 }))
+    routes['addFee'] = () => json(201, plan({ version: 4 }))
+    open()
+    const fee = async (dialog: HTMLElement) => {
+      await user.click(within(dialog).getByRole('button', { name: 'Record a fee or interest' }))
+      return within(dialog).getByRole('group', { name: 'Record a fee or interest' })
+    }
+    let dialog = await manage()
+    await fee(dialog)
+    await closesAtOnce(user, dialog)
+
+    dialog = await manage()
+    let amount = within(await fee(dialog)).getByLabelText(/Amount/)
+    await user.type(amount, '5.00')
+    await asksAndKeeps(user, dialog, amount)
+    // The text button "Close" under the plan is not Cancel: it asks as ✕ does.
+    await user.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]!)
+    await user.click(within(await screen.findByRole('alertdialog', { name: 'Close without saving?' })).getByRole('button', { name: 'Close without saving' }))
+    await closedUnasked(dialog)
+
+    dialog = await manage()
+    const form = await fee(dialog)
+    amount = within(form).getByLabelText(/Amount/)
+    await user.type(amount, '5.00')
+    await user.click(within(form).getByRole('button', { name: 'Save fee' }))
+    await waitFor(() => expect(within(dialog).queryByRole('group', { name: 'Record a fee or interest' })).toBeNull())
+    await closesAtOnce(user, dialog)
+  })
+
+  it('undoing a plan: a typed reason asks', async () => {
+    const user = userEvent.setup()
+    withPlan(plan({ version: 3 }))
+    open()
+    const dialog = await manage()
+    await user.click(within(dialog).getByRole('button', { name: 'Undo plan' }))
+    const reason = within(dialog).getByLabelText(/Reason/)
+    await user.type(reason, 'paid after all')
+    await asksAndKeeps(user, dialog, reason)
+    await discards(user, dialog)
   })
 })

@@ -4,7 +4,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Plus, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/page-header'
-import { Sheet, SheetContent } from '@/components/sheet'
+import { SheetContent } from '@/components/sheet'
+import { GuardedSheet } from '@/components/sheet-guard'
 import { useToast } from '@/components/toast'
 import { useAnnounce } from '@/components/announcer'
 import { RelativeTime } from '@/components/relative-time'
@@ -320,7 +321,7 @@ export function MonthPage({ month }: { month: string }) {
           onFilter={setFilter}
         />
       </div>
-      <Sheet open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
+      <GuardedSheet open={sheet !== null} onClose={() => setSheet(null)}>
         {sheet && item && (
           <SheetContent
             title={sheetTitle[sheet.kind]}
@@ -374,7 +375,7 @@ export function MonthPage({ month }: { month: string }) {
             )}
           </SheetContent>
         )}
-      </Sheet>
+      </GuardedSheet>
     </section>
   )
 }

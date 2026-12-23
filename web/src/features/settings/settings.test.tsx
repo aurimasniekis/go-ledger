@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
+import { asksAndKeeps, closedUnasked, closesAtOnce, discards } from '@/test/close-question'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, none, ok, renderApp, session, signedIn, type Handler, type Reply } from '@/test/fake-api'
@@ -875,5 +876,40 @@ describe('unsaved changes', () => {
     await user.click(await screen.findByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('the secret Sheet asks before it drops what was typed (C-S10-UI-8)', () => {
+  it('asks with a typed secret, and not when empty, on Cancel or after the save', async () => {
+    const user = userEvent.setup()
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/settings/merchant_enrichment': ok(merchants()),
+      'PATCH /api/v1/settings/merchant_enrichment': ok(merchants({ version: 2 })),
+    })
+    renderApp('/admin/settings/merchant_enrichment')
+    const replace = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Replace API key' }))
+      return screen.findByRole('dialog', { name: 'Replace API key' })
+    }
+    await closesAtOnce(user, await replace())
+
+    let sheet = await replace()
+    const key = within(sheet).getByLabelText('New API key')
+    await user.type(key, 'typed-key')
+    await asksAndKeeps(user, sheet, key)
+    expect(key).toHaveValue('typed-key')
+    await discards(user, sheet)
+
+    sheet = await replace()
+    expect(within(sheet).getByLabelText('New API key')).toHaveValue('')
+    await user.type(within(sheet).getByLabelText('New API key'), 'typed-key')
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+    await closedUnasked(sheet)
+
+    sheet = await replace()
+    await user.type(within(sheet).getByLabelText('New API key'), 'typed-key')
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await closedUnasked(sheet)
   })
 })

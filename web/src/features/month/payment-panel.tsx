@@ -1,6 +1,7 @@
 import { useId, useRef, useState, useEffect } from 'react'
 import { Money } from '@/components/money'
 import type { QueryKey } from '@tanstack/react-query'
+import { useSheetUnsaved } from '@/components/sheet-guard'
 import { useOptimisticSave } from '@/lib/optimistic-save'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
@@ -52,7 +53,10 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const gone = !current
   // The suggested amount is the outstanding amount as the server computed it.
   const [amount, setAmount] = useState(item.payment.outstanding_amount.amount)
-  const [paidOn, setPaidOn] = useState(p.asOf)
+  const [suggested, setSuggested] = useState(amount)
+  // The day the form opened with: a later reload of the page does not count as something the person entered.
+  const [openedOn] = useState(p.asOf)
+  const [paidOn, setPaidOn] = useState(openedOn)
   const heading = useRef<HTMLHeadingElement>(null)
   const amountInput = useRef<HTMLInputElement>(null)
   const sheet = p.variant === 'sheet'
@@ -73,6 +77,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const [dateError, setDateError] = useState<string | null>(null)
   const pending = save.phase === 'pending'
   const err = save.error instanceof ApiError ? save.error : null
+  useSheetUnsaved(save.phase !== 'saved' && (id !== p.initialId || amount.trim() !== suggested || paidOn.trim() !== openedOn), pending)
   const fieldError = (f: string) => (err?.field === f || err?.field === `${f}.amount` ? err.message : undefined)
 
   return (
@@ -136,7 +141,10 @@ export function PaymentPanel(p: PaymentPanelProps) {
             onChange={(e) => {
               setId(e.target.value)
               const next = p.items.find((i) => i.id === e.target.value)
-              if (next) setAmount(next.payment.outstanding_amount.amount)
+              if (next) {
+                setAmount(next.payment.outstanding_amount.amount)
+                setSuggested(next.payment.outstanding_amount.amount)
+              }
             }}
           >
             {gone && (

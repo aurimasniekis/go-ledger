@@ -5,6 +5,7 @@ import { Select } from '@/components/ui/input'
 import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { QueryState } from '@/components/query-state'
+import { useSheetUnsaved } from '@/components/sheet-guard'
 import { holds, useMe } from '@/lib/auth'
 import { DateText } from '@/components/formatted'
 import {
@@ -129,6 +130,8 @@ function Assignments({ a, objectType, objectId, subject, canWrite, onChanged }: 
   })
   const run = (done: string, fn: () => Promise<ObjectAssignments | void>, control: string) => change.mutate({ run: fn, done, control })
   const busy = change.isPending
+  // A change waiting for the connection does not keep the Sheet open: it can wait as long as the person is offline.
+  useSheetUnsaved(false, busy && !change.isPaused)
   const pending = busy ? change.variables?.control : undefined
   const bucketable = objectType === 'commitment' || objectType === 'account'
 
@@ -193,6 +196,9 @@ function CategoryPart({ a, canWrite, busy, pending, subject, run, objectType, ob
     return p ? `${p.name} › ${d.name}` : d.name
   }
   const currentValue = cur ? (cur.category ? cur.category.id : NONE) : ''
+  // A choice that "Set category" would save and nobody has pressed it for.
+  const unapplied = canWrite && choice !== '' && !(choice === currentValue && cur?.origin === 'user')
+  useSheetUnsaved(unapplied)
   return (
     <Part title="Category">
       {cur === null ? (
@@ -229,7 +235,7 @@ function CategoryPart({ a, canWrite, busy, pending, subject, run, objectType, ob
           </Field>
           <Button
             size="sm"
-            disabled={busy || choice === '' || choice === currentValue && cur?.origin === 'user'}
+            disabled={busy || !unapplied}
             onClick={() => {
               const target = choice === NONE ? null : choice
               const label = target ? (categoryOptions(cats.items).find((o) => o.id === target)?.label ?? 'the category') : 'no category'
@@ -255,6 +261,7 @@ function LabelsPart({ a, canWrite, busy, pending, subject, run, objectType, obje
   const labels = useAllDefinitions('label', 'false', canWrite)
   const [pick, setPick] = useState('')
   const free = labels.items.filter((l) => !a.labels.some((x) => x.label.id === l.id))
+  useSheetUnsaved(pick !== '')
   return (
     <Part title="Labels">
       {a.labels.length === 0 ? (
@@ -327,6 +334,7 @@ function BucketsPart({ a, canWrite, busy, pending, subject, run, objectType, obj
   const [pick, setPick] = useState('')
   const type = objectType as 'commitment' | 'account'
   const free = buckets.items.filter((b) => !a.buckets.some((x) => x.id === b.id))
+  useSheetUnsaved(pick !== '')
   return (
     <Part title="Buckets">
       {a.buckets.length === 0 ? (

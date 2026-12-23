@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
 import { formatInstantUtc } from '@/lib/format'
+import { useSheetClose, useSheetUnsaved } from '@/components/sheet-guard'
 import { useReportUnsaved } from '@/lib/session-end'
 import { monthLabel } from '@/features/month/month'
 import type { MonthItem } from '@/features/month/types'
@@ -46,6 +47,7 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
   useEffect(() => {
     if (view === 'details') heading.current?.focus()
   }, [view])
+  const close = useSheetClose(onClose)
   const announce = useAnnounce()
   const refresh = useRefreshAfterPlanChange()
   // One write at a time, for the fee actions: each says what it is doing while it waits.
@@ -55,6 +57,7 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
     onSuccess: (_p, v) => announce(`${v.label}: saved.`),
   })
   const busy = act.isPending
+  useSheetUnsaved(false, busy)
   const planned = hasPlannedFee(plan)
   const name = item.commitment_name || item.commitment_id
 
@@ -113,7 +116,7 @@ export function PlanDetails({ item, plan, offline, onClose, onChanged }: PlanDet
           >
             Undo plan
           </Button>
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
+          <Button variant="ghost" size="sm" onClick={close} disabled={busy}>
             Close
           </Button>
         </div>
@@ -234,7 +237,9 @@ function FeeForm({ idPrefix, currency, busy, failures, onAdd, onCancel }: { idPr
   const [error, setError] = useState<string | null>(null)
   const amountInput = useRef<HTMLInputElement>(null)
   // Not a <form>, so it says itself what a session that ends must not take (lib/session-end).
-  useReportUnsaved(amount.trim() !== '' || note.trim() !== '')
+  const unsaved = amount.trim() !== '' || note.trim() !== ''
+  useReportUnsaved(unsaved)
+  useSheetUnsaved(unsaved || kind !== 'fee')
   useEffect(() => {
     if (failures > 0) amountInput.current?.focus()
   }, [failures])
@@ -298,6 +303,7 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
   const [reason, setReason] = useState('')
   // Not a <form>, as in FeeForm.
   useReportUnsaved(reason.trim() !== '')
+  useSheetUnsaved(reason.trim() !== '')
   const refresh = useRefreshAfterPlanChange()
   const m = useMutation({
     mutationFn: () => undoPlan(plan, reason.trim() || null),
@@ -307,6 +313,7 @@ function UndoForm({ plan, item, offline, onCancel, onUndone }: { plan: DeferralP
     },
     onError: () => void refresh(plan.id),
   })
+  useSheetUnsaved(false, m.isPending)
   return (
     <div className="space-y-2 rounded-md border border-border p-2" role="group" aria-label="Undo this plan">
       <p className="text-sm">

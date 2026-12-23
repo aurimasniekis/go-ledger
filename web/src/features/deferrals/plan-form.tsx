@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { useSheetUnsaved } from '@/components/sheet-guard'
 import { useOptimisticSave } from '@/lib/optimistic-save'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
@@ -32,6 +33,8 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
   const [type, setType] = useState<PlanType>(plan?.plan_type ?? 'personal')
   const [date, setDate] = useState(plan?.planned_date ?? '')
   const [reason, setReason] = useState(plan?.reason ?? '')
+  // What the fields held when the form opened: a reload of the plan behind it is not something the person entered.
+  const [opened] = useState({ type, date, reason })
   const [dateError, setDateError] = useState<string | null>(null)
   const refresh = useRefreshAfterPlanChange()
   const heading = useRef<HTMLHeadingElement>(null)
@@ -50,6 +53,7 @@ export function PlanForm({ item, plan, offline, onClose, onSaved }: PlanFormProp
   const pending = save.phase === 'pending'
   const err = save.error instanceof ApiError ? save.error : null
   const fieldError = (f: string) => (err?.field === f ? err.message : undefined)
+  useSheetUnsaved(save.phase !== 'saved' && (type !== opened.type || date.trim() !== opened.date || reason.trim() !== opened.reason.trim()), pending)
   const gone = !plan && item.payment.status === 'paid'
   const trimmedDate = date.trim()
   const preview = isIsoDate(trimmedDate) && trimmedDate > item.due_date ? effectText(item.month, trimmedDate) : null

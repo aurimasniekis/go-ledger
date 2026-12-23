@@ -20,6 +20,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ### Fixed
 
+- **A side sheet no longer drops what you entered without asking:** recording a payment, planning a later date, marking as paid, the Organise panels, connecting a bank and writing a secret setting now ask "Close without saving?" on the close button, Escape, a click outside, Back and in-app navigation. Without changes, after a save and on Cancel they close at once.
 - **A bank whose application is off** is named as such in the top bar ("Application off · n of m banks"), which no longer reads as fresh beside it: its last balances still count but no longer update. The API reports `schedule.state: no_provider` for such a connection at once, also with background refresh off.
 - **Disconnected banks in the top bar and on Accounts:** a bank you disconnected or an entry that never finished connecting no longer makes the top bar say "Reconnect needed". A disconnected bank no longer shows when its access ends, because Ledger does not use that access any more.
 - **After disconnecting a bank:** Home, Accounts and Outlook load their balances and totals again instead of showing the ones from before the disconnect as fresh until the new ones arrive.

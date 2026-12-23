@@ -7,7 +7,8 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { Mono } from '@/components/mono'
 import { Sub } from '@/components/records'
-import { Sheet, SheetContent } from '@/components/sheet'
+import { SheetContent } from '@/components/sheet'
+import { GuardedSheet } from '@/components/sheet-guard'
 import { Skeleton } from '@/components/skeleton'
 import { FailedState } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
@@ -213,7 +214,8 @@ export function ConnectSheet({ onClose }: { onClose: () => void }) {
     )
   }
   return (
-    <Sheet open onOpenChange={(o) => !o && onClose()}>
+    // While the bank is being opened nothing is asked: the browser is leaving for where the person asked to go.
+    <GuardedSheet onClose={onClose} unsaved={pending !== 'opening' && (appName !== '' || country !== '' || bankId !== '')} pending={pending === 'opening'}>
       <SheetContent
         title="Connect a bank"
         description="You approve access at your bank. Ledger never asks for or sees your bank login, and only reads accounts, balances and transactions."
@@ -234,6 +236,6 @@ export function ConnectSheet({ onClose }: { onClose: () => void }) {
       >
         {body}
       </SheetContent>
-    </Sheet>
+    </GuardedSheet>
   )
 }
