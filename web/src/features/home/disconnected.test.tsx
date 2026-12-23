@@ -1,7 +1,9 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import type { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { installApi, ok, renderApp, signedIn } from '@/test/fake-api'
 import { makeQueryClient } from '@/lib/query'
+import { outlookKey } from '@/features/outlook/api'
 import type { Outlook } from '@/features/outlook/types'
 import { account, purposeSettings } from '@/features/bank-data/fixtures'
 import { connection } from '@/features/banking/fixtures'
@@ -16,6 +18,10 @@ beforeAll(() => {
   Element.prototype.releasePointerCapture ??= () => {}
 })
 afterEach(() => vi.unstubAllGlobals())
+
+/** The outlook is answered and in the cache: a check after this cannot pass just because it has not arrived yet. */
+const outlookAnswered = (client: QueryClient) =>
+  waitFor(() => expect(client.getQueryState(outlookKey(undefined, undefined))?.status).toBe('success'))
 
 /** The Home outlook with these accounts' bank disconnected: out of every total, as the server answers. */
 function disconnected(...ids: string[]): Outlook {
@@ -135,7 +141,8 @@ describe('accounts of a disconnected bank', () => {
       'GET /api/v1/bank-accounts': ok({ items: [a], next_cursor: null }),
       'GET /api/v1/bank-connections': ok({ items: [c], next_cursor: null }),
     })
-    renderApp('/accounts', makeQueryClient())
+    const client = makeQueryClient()
+    return { client, view: renderApp('/accounts', client) }
   }
   const detail = (o: Outlook, c = bank, a = everyday) => {
     installApi({
@@ -146,7 +153,8 @@ describe('accounts of a disconnected bank', () => {
       'GET /api/v1/transactions': ok({ items: [], next_cursor: null }),
       'GET /api/v1/audit': ok({ items: [], next_cursor: null }),
     })
-    renderApp('/accounts/a1', makeQueryClient())
+    const client = makeQueryClient()
+    return { client, view: renderApp('/accounts/a1', client) }
   }
 
   it('say on the account row and the bank that a switched-off application still counts', async () => {
@@ -227,8 +235,16 @@ describe('accounts of a disconnected bank', () => {
   it('claim no balance counts for a switched-off account that has none', async () => {
     const o = homeOutlook()
     o.accounts = o.accounts.map((a) => (a.id === 'a1' ? { ...a, counted: false, not_counted_reason: 'no_balance' as const, balances: [] } : a))
-    detail(o)
+    // "Application off" comes from the connection, so it can show before the outlook does: the outlook is awaited first.
+    const page = detail(o)
+    await outlookAnswered(page.client)
     await vi.waitFor(() => expect(screen.getByTestId('account-tiles')).toHaveTextContent('Application off'))
+    expect(screen.queryByText(/last balance (still counts|is still)/)).toBeNull()
+    // The account row says the same, once its outlook has been answered too.
+    page.view.unmount()
+    const list = accountsPage(o)
+    await outlookAnswered(list.client)
+    await vi.waitFor(() => expect(screen.getByTestId('account-row')).toHaveTextContent('Application off'))
     expect(screen.queryByText(/last balance (still counts|is still)/)).toBeNull()
   })
 })
