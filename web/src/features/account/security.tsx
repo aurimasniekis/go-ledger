@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleOff, KeyRound, Link2, ShieldCheck } from 'lucide-react'
 import { apiFetch } from '@/lib/api'
@@ -68,7 +68,19 @@ export function SecurityPage() {
         <div className="mb-4 space-y-3">
           {confined && <Notice className="rounded-xl border">This Ledger requires two-factor authentication. Set up an authenticator below to continue; nothing else is available until you do.</Notice>}
           {bankIncomplete && (
-            <Notice className="rounded-xl border">The bank connection was not completed because two-factor setup is required first. Set up an authenticator, then start connecting the bank again from Connections.</Notice>
+            <Notice className="rounded-xl border">
+              {confined ? (
+                'The bank connection was not completed because two-factor setup is required first. Set up an authenticator, then start connecting the bank again from Connections.'
+              ) : (
+                <>
+                  The bank connection was not finished and has to be started again from{' '}
+                  <Link to="/connections" className="font-semibold underline underline-offset-4">
+                    Connections
+                  </Link>
+                  .
+                </>
+              )}
+            </Notice>
           )}
         </div>
       )}
