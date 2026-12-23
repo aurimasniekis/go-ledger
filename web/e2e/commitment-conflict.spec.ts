@@ -9,7 +9,7 @@ const now = '2026-11-21T10:00:00Z'
 const rent = {
   id: 'c-rent', name: 'Rent', kind: 'service', amount: { amount: '800.00', currency: 'EUR' },
   schedule: { version: 1, frequency: 'monthly', interval: 1, day: 2 }, start_date: '2026-01-01', end_date: null as string | null, priority: 'essential',
-  notes: null as string | null, match_tolerance: null, leeway: null, version: 1, created_at: now, updated_at: now,
+  notes: null as string | null, match_tolerance: null as { amount: string; currency: string } | null, leeway: null, version: 1, created_at: now, updated_at: now,
 }
 
 async function stub(page: Page, over: object = {}) {
@@ -117,6 +117,43 @@ test('the edit page lists a change made elsewhere and saves only what the person
   expect(s.writes).toEqual([{ amount: { amount: '810.50', currency: 'EUR' }, version: 1 }, { amount: { amount: '810.50', currency: 'EUR' }, version: 2 }])
 })
 
+/** A tolerance waits beside the newer one, and a half-typed currency is in the field when the next save is refused. */
+async function halfCode(page: Page) {
+  const s = await stub(page)
+  await page.getByLabel('Match tolerance (optional)').fill('0.50')
+  s.change({ match_tolerance: { amount: '5.00', currency: 'EUR' } })
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(note(page)).toBeVisible()
+  await page.getByLabel('Name').fill('Flat')
+  s.change({ notes: 'New lease from January' })
+  // The save is held back until the code is half typed.
+  let release!: () => void
+  const held = new Promise<void>((r) => (release = r))
+  await page.route('**/api/v1/commitments/c-rent', async (r) => {
+    if (r.request().method() === 'PATCH') await held
+    await r.fallback()
+  })
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await page.getByLabel('Currency').fill('SE')
+  release()
+  await expect(page.getByText('The currency went back to EUR: “SE” was not a complete code.')).toBeVisible()
+  return s
+}
+
+test('a waiting value can be given up, and a half-typed currency that was put back is named', async ({ page }) => {
+  const s = await halfCode(page)
+  await expect(page.getByLabel('Currency')).toHaveValue('EUR')
+  await expect(note(page)).toContainText('You had: 0.50 EUR.')
+  await note(page).getByRole('button', { name: 'Keep the newer value for Match tolerance' }).click()
+  await expect(note(page)).not.toContainText('You had')
+  await expect(page.getByLabel('Match tolerance (optional)')).toBeFocused()
+  await expect(page.getByLabel('Match tolerance (optional)')).toBeInViewport()
+  await expect(page.getByLabel('Match tolerance (optional)')).toHaveValue('5.00')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(note(page)).toBeHidden()
+  expect(s.held).toMatchObject({ name: 'Flat', match_tolerance: { amount: '5.00', currency: 'EUR' } })
+})
+
 test('End does not overwrite an end date set elsewhere, and Delete asks again', async ({ page }) => {
   const s = await endConflict(page)
   await expect(note(page)).toContainText('End date. Now 2099-06-30 (was empty). You had: 2099-01-31.')
@@ -145,6 +182,7 @@ checkScreens(
   [
     { name: 'commitment-conflict', open: editConflict },
     { name: 'commitment-tolerance-removed', open: currencyChange },
+    { name: 'commitment-half-code', open: halfCode },
     { name: 'commitment-end-conflict', open: endConflict, over: 'dialog' },
     { name: 'commitment-undo-conflict', open: undoConflict },
     { name: 'commitment-delete-conflict', open: deleteConflict, over: 'alertdialog' },

@@ -31,3 +31,7 @@ Decision settings was one page with every provider, task and consent open as a f
 - Only the four forms of these screens ask before closing. The other forms in Sheets still drop their edits, and follow in a task of their own.
 - The time of the last refresh is lost when Ledger restarts, because the server keeps it in memory. The tile says "None yet" and "since Ledger started".
 - What the Enable Banking Control Panel shows to compare the key's fingerprint with is not known, so the screen does not claim that it can be compared.
+
+## Amendment: the commitment edit form after a refused save
+
+To the first point under Limits. Where the person has a value beside the form, **Keep the newer value** stands beside "Use mine" and gives theirs up; it is not offered while the form holds a third value. The End, Undo and Delete dialogs are unchanged. When a refused save puts a whole currency code in place of a half-typed one, the form's message says so, because the list of changes does not name it. A match tolerance the person typed that waits beside the form stays with a newer amount of theirs in the same currency, so a later change of currency elsewhere does not drop it; a tolerance typed after it replaces it.

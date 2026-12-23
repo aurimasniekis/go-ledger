@@ -12,7 +12,9 @@ import type { Commitment } from './types'
 //
 // The rule: a tolerance that is stored, listed, or in the field beside a whole currency code stands under a currency it was
 // entered for, by the person or on the server. One typed while the code is half typed counts for the code before and the
-// next whole one. A tolerance the person typed for another currency than the commitment's is not lost in a conflict.
+// next whole one. A tolerance the person typed for another currency than the commitment's is not lost in a conflict: the
+// same number with the same currency stays in the field, or is offered after "You had:". What a save stores is what the
+// fields showed when Save was pressed.
 
 afterEach(cleanup)
 
@@ -33,6 +35,8 @@ function random(seed: number) {
 }
 
 interface Save {
+  /** What the fields showed when Save was pressed. */
+  shown: { amount: string; currency: string; tolerance: string }
   v: FormValues
   on: Commitment
   resolve: (c: Commitment) => void
@@ -42,18 +46,20 @@ interface Save {
 /** How often the sequences reached each thing: a test that reaches no conflict would pass for any form. */
 const reached = { refused: 0, chose: 0, saved: 0 }
 
-async function run(seed: number) {
+/** `repeats`: typed tolerances mostly reuse the commitment's number, else every one is new. */
+async function run(seed: number, repeats: boolean) {
   const pick = random(seed)
   const log: string[] = []
   const allowed = new Set<string>()
   const allow = (amount: string, currency: string) => allowed.add(amount + ' ' + currency)
   const whole = (s: string) => /^[A-Z]{3}$/.test(s)
-  // Mostly a new number each time, so it tells which currency it is for; sometimes one already used, as people do.
-  const used = ['1.00']
+  // A new number tells which currency it is for. The commitment's own number again is what people type, and what only its
+  // currency tells apart from the one already there.
+  let numbers = 1
+  const fresh = () => ++numbers + '.00'
   const number = () => {
-    if (pick([true, false, false, false])) return pick(used)
-    used.push(used.length + 1 + '.00')
-    return used.at(-1)!
+    const theirs = server.match_tolerance?.amount
+    return repeats && theirs && pick([true, true, false]) ? theirs : fresh()
   }
 
   const first = pick(['1.00', '1.00', null])
@@ -63,11 +69,13 @@ async function run(seed: number) {
   let pending: Save | undefined
   let show!: (c: Commitment) => void
 
+  const fields = () => ({ amount: amount.value, currency: currency.value, tolerance: tolerance.value })
   function Host() {
     const [c, setC] = useState(server)
     show = setC
-    return <CommitmentForm mode="edit" commitment={c} onSave={(v, on) => new Promise<Commitment>((resolve, reject) => (pending = { v, on: on!, resolve, reject }))} onCancel={() => {}} />
+    return <CommitmentForm mode="edit" commitment={c} onSave={(v, on) => new Promise<Commitment>((resolve, reject) => (pending = { shown: atSave, v, on: on!, resolve, reject }))} onCancel={() => {}} />
   }
+  let atSave: Save['shown']
   render(<Host />)
   const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement
   const amount = input('Amount per due date')
@@ -124,11 +132,12 @@ async function run(seed: number) {
   }
   const save = () => {
     log.push('save')
+    atSave = fields()
     fireEvent.submit(form)
   }
   const elsewhere = () => {
     const to = pick(CURRENCIES)
-    const t = pick([true, true, false]) ? number() : null
+    const t = pick([true, true, false]) ? fresh() : null
     const change = pick(['money', 'money', 'tolerance', 'notes'] as const)
     const over: Partial<Commitment> =
       change === 'notes'
@@ -168,13 +177,18 @@ async function run(seed: number) {
       log.push('refused' + (lag ? ', latest not loaded yet' : ''))
       reached.refused++
       // What the person typed for a currency of their own, to be found again afterwards.
-      const mine = typed && whole(currency.value) && currency.value !== s.on.amount.currency ? tolerance.value : ''
+      const own = typed && whole(currency.value) && currency.value !== s.on.amount.currency
+      const mine = own ? { amount: tolerance.value, currency: currency.value } : undefined
       await act(async () => s.reject(new ApiError(409, { code: 'version_conflict', message: 'changed', reconciliation: { current_version: server.version } })))
       if (!lag) {
         await reload()
         const listed = screen.queryByRole('region', { name: 'Changed elsewhere' })?.textContent ?? ''
-        if (mine) expect(tolerance.value === mine || listed.includes('tolerance ' + mine), `seed ${seed}: typed tolerance ${mine} is gone, field "${tolerance.value}", list: ${listed}\n${log.join('\n')}`).toBe(true)
-        typed = typed && tolerance.value === mine
+        const inField = mine !== undefined && tolerance.value === mine.amount && currency.value === mine.currency
+        if (mine) {
+          const offered = new RegExp(`You had: [\\d.]+ ${mine.currency}, match tolerance ${mine.amount.replace('.', '\\.')} ${mine.currency}\\b`)
+          expect(inField || offered.test(listed), `seed ${seed}: typed tolerance ${mine.amount} ${mine.currency} is gone, field "${tolerance.value} ${currency.value}", list: ${listed}\n${log.join('\n')}`).toBe(true)
+        }
+        typed = typed && inField
       }
       return
     }
@@ -183,6 +197,8 @@ async function run(seed: number) {
     server = { ...server, ...p, version: server.version + 1 }
     log.push('saved ' + JSON.stringify(p))
     const t = server.match_tolerance
+    const stored = { amount: server.amount.amount, currency: server.amount.currency, tolerance: t?.amount ?? '' }
+    expect(stored, `seed ${seed}: stored other than the fields showed at Save\n${log.join('\n')}`).toEqual(s.shown)
     if (t) {
       expect(t.currency, `seed ${seed}: stored\n${log.join('\n')}`).toBe(server.amount.currency)
       expect(allowed.has(t.amount + ' ' + t.currency), `seed ${seed}: stored ${t.amount} ${t.currency}\n${log.join('\n')}`).toBe(true)
@@ -211,8 +227,12 @@ async function run(seed: number) {
 }
 
 describe('the edit form under random sequences', () => {
-  it('never puts a tolerance under a currency it was not entered for', async () => {
-    for (let seed = 1; seed <= SEEDS; seed++) await run(seed)
+  it.each([
+    ['typing the commitment’s number again', true],
+    ['typing a new number each time', false],
+  ])('never puts a tolerance under a currency it was not entered for, %s', async (_, repeats) => {
+    Object.assign(reached, { refused: 0, chose: 0, saved: 0 })
+    for (let seed = 1; seed <= SEEDS; seed++) await run(seed, repeats)
     expect(Math.min(reached.refused, reached.chose, reached.saved)).toBeGreaterThan(20)
-  }, 120_000)
+  }, 240_000)
 })

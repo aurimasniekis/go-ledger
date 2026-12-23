@@ -449,6 +449,148 @@ describe('the edit form, currency changed by hand', () => {
     await press(s.user, 'Save changes')
     await waitFor(() => expect(s.writes()[1]).toEqual(sameNumberSaved))
   })
+
+  it('says that the currency went back to the last whole code, also when the list does not name it', async () => {
+    const s = await open()
+    await type(s.user, field('Amount per due date'), '9100.00')
+    s.change({ notes: 'theirs' })
+    await saveAndType(s, 'SE', () => type(s.user, field('Match tolerance (optional)'), '10.00'))
+    expect(field('Currency')).toHaveValue('EUR')
+    expect(await list()).not.toHaveTextContent('Amount')
+    expect(screen.getByText(/review them and save again\. The currency went back to EUR: “SE” was not a complete code\./)).toBeInTheDocument()
+    // The next save settles it.
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(screen.queryByText(/was not a complete code/)).toBeNull())
+  })
+
+  it('says so for an emptied field, and names the newer currency when that one takes it', async () => {
+    const s = await open()
+    await type(s.user, field('Name'), 'Flat')
+    s.change({ notes: 'theirs' })
+    await saveAndType(s, '')
+    expect(screen.getByText(/The currency went back to EUR: the field was left empty\./)).toBeInTheDocument()
+    s.change(sek)
+    await saveAndType(s, 'US')
+    expect(field('Currency')).toHaveValue('SEK')
+    expect(screen.getByText(/The currency became SEK: “US” was not a complete code\./)).toBeInTheDocument()
+    expect(screen.queryByText(/went back to/)).toBeNull()
+  })
+
+  it('says nothing about the currency when the field held a whole code', async () => {
+    const s = await open()
+    await type(s.user, field('Currency'), 'SEK')
+    s.change({ notes: 'theirs' })
+    await press(s.user, 'Save changes')
+    await list()
+    expect(screen.queryByText(/The currency (went back|became)/)).toBeNull()
+  })
+
+  it('keeps a tolerance typed beside a half-typed code when a new whole code follows', async () => {
+    const s = await open(oneEuro)
+    await type(s.user, field('Currency'), 'SE')
+    await type(s.user, field('Match tolerance (optional)'), '5.00')
+    await s.user.type(field('Currency'), 'K')
+    expect(field('Match tolerance (optional)')).toHaveValue('5.00')
+    expect(removedNote()).toBeNull()
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes()).toEqual([{ amount: { amount: '800.00', currency: 'SEK' }, match_tolerance: { amount: '5.00', currency: 'SEK' }, version: 3 }]))
+  })
+
+  /** A typed tolerance of 0.50 EUR waiting beside the newer 5.00 EUR. */
+  async function waitingTolerance() {
+    const s = await open()
+    await type(s.user, field('Match tolerance (optional)'), '0.50')
+    s.change({ match_tolerance: { amount: '5.00', currency: 'EUR' } })
+    await press(s.user, 'Save changes')
+    await list()
+    return s
+  }
+
+  it('keeps a waiting tolerance with a new amount when the currency then changes elsewhere', async () => {
+    const s = await waitingTolerance()
+    await type(s.user, field('Amount per due date'), '810.00')
+    s.change({ amount: { amount: '9000.00', currency: 'SEK' }, match_tolerance: { amount: '50.00', currency: 'SEK' } })
+    await press(s.user, 'Save changes')
+    await waitFor(async () => expect(await list()).toHaveTextContent('You had: 810.00 EUR, match tolerance 0.50 EUR.'))
+    // It stays through one more refusal, with another amount typed meanwhile.
+    await type(s.user, field('Amount per due date'), '820.00')
+    await type(s.user, field('Currency'), 'EUR')
+    s.change({ amount: { amount: '9500.00', currency: 'SEK' } })
+    await press(s.user, 'Save changes')
+    await waitFor(async () => expect(await list()).toHaveTextContent('Now 9500.00 SEK'))
+    expect(await list()).toHaveTextContent('You had: 820.00 EUR, match tolerance 0.50 EUR.')
+    await press(s.user, 'Use mine for Amount', await list())
+    await press(s.user, 'Save changes')
+    await waitFor(() => expect(s.writes().at(-1)).toEqual({ amount: { amount: '820.00', currency: 'EUR' }, match_tolerance: { amount: '0.50', currency: 'EUR' }, version: 6 }))
+  })
+
+  it('takes a tolerance typed after the waiting one instead of it', async () => {
+    const s = await waitingTolerance()
+    await type(s.user, field('Amount per due date'), '810.00')
+    await type(s.user, field('Match tolerance (optional)'), '0.70')
+    s.change({ amount: { amount: '9000.00', currency: 'SEK' }, match_tolerance: null })
+    await press(s.user, 'Save changes')
+    await waitFor(async () => expect(await list()).toHaveTextContent('You had: 810.00 EUR, match tolerance 0.70 EUR.'))
+    expect(await list()).not.toHaveTextContent('0.50')
+    // And that one stays in turn.
+    await type(s.user, field('Amount per due date'), '820.00')
+    await type(s.user, field('Currency'), 'EUR')
+    s.change({ amount: { amount: '9500.00', currency: 'SEK' } })
+    await press(s.user, 'Save changes')
+    await waitFor(async () => expect(await list()).toHaveTextContent('You had: 820.00 EUR, match tolerance 0.70 EUR.'))
+  })
+
+  const keepButton = (name: string) => screen.queryByRole('button', { name: 'Keep the newer value for ' + name })
+
+  it('keeps the newer value: the waiting one is dropped, the field focused, and the form follows the server again', async () => {
+    const s = await waitingTolerance()
+    await press(s.user, 'Keep the newer value for Match tolerance', await list())
+    expect(field('Match tolerance (optional)')).toHaveFocus()
+    expect(field('Match tolerance (optional)')).toHaveValue('5.00')
+    expect(await list()).toHaveTextContent('Match tolerance. Now 5.00 EUR (was none).')
+    expect(await list()).not.toHaveTextContent('You had')
+    expect(screen.queryByRole('button', { name: /for Match tolerance/ })).toBeNull()
+    s.change({ name: 'Theirs' })
+    await s.reload()
+    await waitFor(() => expect(field('Name')).toHaveValue('Theirs'))
+    expect(screen.queryByRole('region', { name: 'Changed elsewhere' })).toBeNull()
+  })
+
+  it('does not bring a given-up value back with a later refusal', async () => {
+    const s = await waitingTolerance()
+    await press(s.user, 'Keep the newer value for Match tolerance', await list())
+    await type(s.user, field('Amount per due date'), '810.00')
+    s.change({ amount: { amount: '9000.00', currency: 'SEK' }, match_tolerance: null })
+    await press(s.user, 'Save changes')
+    await waitFor(async () => expect(await list()).toHaveTextContent('You had: 810.00 EUR'))
+    expect(await list()).not.toHaveTextContent('0.50')
+  })
+
+  it('gives up an amount with its currency and tolerance together', async () => {
+    const s = await open(oneEuro)
+    await type(s.user, field('Amount per due date'), '810.00')
+    s.change(sek)
+    await press(s.user, 'Save changes')
+    await press(s.user, 'Use mine for Amount', await list())
+    // Using theirs: there is nothing newer to keep until the form holds the newer value again.
+    expect(keepButton('Amount')).toBeNull()
+    await press(s.user, 'Use the newer value for Amount', await list())
+    await press(s.user, 'Keep the newer value for Amount', await list())
+    expect(field('Amount per due date')).toHaveFocus()
+    expect(field('Amount per due date')).toHaveValue('9000.00')
+    expect(field('Currency')).toHaveValue('SEK')
+    expect(field('Match tolerance (optional)')).toHaveValue('10.00')
+    expect(await list()).not.toHaveTextContent('You had')
+  })
+
+  it('offers no "Keep the newer value" while the field holds a third value', async () => {
+    const s = await waitingTolerance()
+    await type(s.user, field('Match tolerance (optional)'), '9.00')
+    expect(keepButton('Match tolerance')).toBeNull()
+    expect(await list()).toHaveTextContent('You had: 0.50 EUR.')
+    await type(s.user, field('Match tolerance (optional)'), '5.00')
+    expect(keepButton('Match tolerance')).not.toBeNull()
+  })
 })
 
 const stopCard = () => screen.getByRole('region', { name: 'Stop this commitment' })
