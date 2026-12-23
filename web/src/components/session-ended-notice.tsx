@@ -32,7 +32,8 @@ export function SessionEndedNotice({ className }: { className?: string }) {
     const root = document.documentElement
     root.style.overflowAnchor = 'none'
     const next = el.nextElementSibling
-    if (window.scrollY > 0 && next) {
+    // A list that keeps the pressed card in place (lib/keep-place.ts) makes up for the notice itself.
+    if (window.scrollY > 0 && next && !('keepsPlace' in root.dataset)) {
       // Measured with and without it: it also goes below the top bar, so it pushes by more than its own height.
       const top = () => next.getBoundingClientRect().top
       const withIt = top()

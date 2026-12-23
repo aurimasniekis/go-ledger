@@ -1,5 +1,6 @@
 import { accountBankDate } from '@/components/shell/freshness-pill'
 import { BANK_DATE_LAG_DAYS, bankDateLagDays } from '@/lib/freshness'
+import { onlyApplicationOff } from './application-off'
 import type { BankAccount, BankConnection, BankError } from './types'
 
 /**
@@ -154,7 +155,7 @@ export function readBank(c: BankConnection, { appsOn, zone, refreshing = false }
   const d = diagnose(c)
   const live = reported(c)
   const lags = live.map((a) => bankDateLagDays(a.freshness.last_success_at ?? undefined, accountBankDate(a), zone))
-  const onlyAppOff = c.status === 'disconnected' && c.schedule?.state === 'no_provider'
+  const onlyAppOff = onlyApplicationOff(c)
   const appOff = onlyAppOff || (!!appsOn && !appsOn.includes(c.application))
   const planned = !!c.schedule?.next_attempt_at
   const running = c.status === 'active' && (c.refresh_running || refreshing)

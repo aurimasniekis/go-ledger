@@ -9,7 +9,7 @@ import { makeQueryClient } from '@/lib/query'
 import { resetSessionEnd } from '@/lib/session-end'
 import { fail, installApi, ok, session, signedIn, token, type Handler } from '@/test/fake-api'
 
-// The browser's "no network" report stops no request (ADR-0115): Ledger often runs on the same machine.
+// The browser's "no network" report stops no request (ADR-0116): Ledger often runs on the same machine.
 
 const SESSION = 'GET /api/v1/auth/session'
 const SIGN_OUT = 'POST /api/v1/auth/sign-out'

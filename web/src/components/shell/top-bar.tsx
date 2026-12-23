@@ -134,7 +134,7 @@ export function AccountMenu({ className }: { className?: string }) {
   const waiting = useWaitingSaves()
   const [asking, setAsking] = useState(false)
   const out = useMutation({
-    // Sent also when the browser reports no network, so that signing out does not wait for one (ADR-0115).
+    // Sent also when the browser reports no network, so that signing out does not wait for one (ADR-0116).
     networkMode: 'always',
     mutationFn: () => apiFetch(api('/auth/sign-out'), { method: 'POST' }),
     onSuccess: async () => {

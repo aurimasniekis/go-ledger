@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import type { Page, Route } from '@playwright/test'
 import { expect, test } from './fixtures'
 
-// The browser's "no network" report (ADR-0115), against the embedded UI with the API stubbed in the browser: the question
+// The browser's "no network" report (ADR-0116), against the embedded UI with the API stubbed in the browser: the question
 // before a sign-out discards a waiting save, a sign-out that fails, a page with nothing to show and a session check being
 // tried again. OFFLINE_SHOTS_DIR, when set, receives the captures.
 const now = '2026-11-21T10:00:00Z'

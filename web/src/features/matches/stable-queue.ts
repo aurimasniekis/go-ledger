@@ -28,8 +28,6 @@ export interface Slot {
   matches: PaymentMatch[]
   /** 'gone': no longer waiting, and not because of a decision made on this view. */
   status: 'open' | 'decided' | 'gone'
-  /** The card changed under the person, so it must not get any shorter. */
-  hold: boolean
 }
 
 /**
@@ -60,8 +58,7 @@ export function arrange(prev: readonly Slot[], lost: readonly PaymentMatch[], op
       const shown = slot.matches.filter((m) => m.id === confirmed)
       matches = shown.length > 0 ? shown : [decisions[confirmed]!.saved!]
     }
-    const hold = slot.hold || status !== 'open' || matches.length < slot.matches.length || ids.some((id) => !!decisions[id])
-    return { ...slot, ids, matches, status, hold }
+    return { ...slot, ids, matches, status }
   })
   lists.forEach((live, i) => {
     const groups = new Map<string, PaymentMatch[]>()
@@ -73,7 +70,7 @@ export function arrange(prev: readonly Slot[], lost: readonly PaymentMatch[], op
     for (const [by, matches] of groups) {
       let key = (i === 0 ? 'lost-' : 'occ-') + by
       while (out.some((s) => s.key === key)) key += '+'
-      out.push({ key, lost: i === 0, ids: matches.map((m) => m.id), matches, status: 'open', hold: false })
+      out.push({ key, lost: i === 0, ids: matches.map((m) => m.id), matches, status: 'open' })
     }
   })
   return out
@@ -85,7 +82,30 @@ export function sameSlots(a: readonly Slot[], b: readonly Slot[]): boolean {
     a.length === b.length &&
     a.every((s, i) => {
       const t = b[i]!
-      return s.key === t.key && s.status === t.status && s.hold === t.hold && s.ids.join() === t.ids.join() && s.matches.length === t.matches.length && s.matches.every((m, j) => m === t.matches[j])
+      return s.key === t.key && s.status === t.status && s.ids.join() === t.ids.join() && s.matches.length === t.matches.length && s.matches.every((m, j) => m === t.matches[j])
     })
   )
+}
+
+/** A card of a list whose entries are decided one by one (model suggestions): the same rule, one entry per card. */
+export interface Place<T> {
+  id: string
+  item: T
+  /** No longer in the list, and not because of a decision made on this view. */
+  gone: boolean
+}
+
+/** As `arrange`: a card never moves or leaves, and whatever no card holds yet gets one at the end. */
+export function keepPlaces<T extends { id: string; version: number }>(prev: readonly Place<T>[], list: readonly T[], saved: Readonly<Record<string, T>>): Place<T>[] {
+  const live = new Map(list.map((x) => [x.id, x]))
+  const out = prev.map(({ id, item }): Place<T> => {
+    const listed = live.get(id)
+    live.delete(id)
+    const answer = saved[id]
+    // The server's answer to the decision stands until the list has caught up with it.
+    if (answer && (!listed || listed.version < answer.version)) return { id, item: answer, gone: false }
+    return { id, item: listed ?? item, gone: !listed }
+  })
+  for (const item of live.values()) out.push({ id: item.id, item: saved[item.id] ?? item, gone: false })
+  return out
 }

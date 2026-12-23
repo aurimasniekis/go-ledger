@@ -587,11 +587,13 @@ function OffRow({ b, canWrite }: { b: Bank; canWrite: boolean }) {
               ) : (
                 <>
                   Its bank application <Mono>{c.application}</Mono> is turned off, so this bank cannot be reconnected{canWrite ? '. Turn it on first.' : ' until it is turned on again.'}
+                  {/* Disconnected by the person, so left out of the totals like every disconnected bank (ADR-0112). */}
+                  {c.accounts.length > 0 && ` ${plural(c.accounts.length, 'account')} kept, not counted.`}
                 </>
               )
             ) : (
               <>
-                {c.accounts.length > 0 ? plural(c.accounts.length, 'account') + ' kept' : 'No accounts were fetched'}
+                {c.accounts.length > 0 ? plural(c.accounts.length, 'account') + ' kept, not counted' : 'No accounts were fetched'}
                 {b.fetchedAt && (
                   <>
                     {SEP}fetched <DateText value={day(b.fetchedAt)} />

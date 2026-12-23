@@ -9,6 +9,7 @@ import { relativeTime, relativeTimeSpoken } from '@/lib/relative-time'
 import { useReportingZone } from '@/lib/reporting-zone'
 import { useNow } from '@/components/relative-time'
 import { useConnections } from '@/features/banking/api'
+import { onlyApplicationOff } from '@/features/banking/application-off'
 import type { BankAccount, BankConnection } from '@/features/banking/types'
 
 // The FreshnessPill (spec v2 3.3, C-UI-AUDIT-ANSWERS 1): the state of the bank data in the shell, worst first, with the
@@ -60,7 +61,7 @@ const ofBanks = (n: number, total: number) => (total > 1 ? `${n} of ${total} ban
  */
 export function pillReading(all: BankConnection[], { online, now, timeZone }: { online: boolean; now: number; timeZone: string }): PillReading {
   const connections = all.filter((c) => c.status === 'active' || c.status === 'reconnect_required')
-  const appOff = all.filter((c) => c.status === 'disconnected' && c.schedule?.state === 'no_provider')
+  const appOff = all.filter(onlyApplicationOff)
   const fetches = [...connections, ...appOff].flatMap((c) => counted(c).map((a) => a.freshness.last_success_at)).filter((t): t is string => parseFetchedAt(t ?? undefined) !== undefined)
   if (!online) {
     const newest = fetches.length ? [...fetches].sort().at(-1)! : undefined

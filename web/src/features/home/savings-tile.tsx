@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { SEP } from '@/lib/format'
 import type { Outlook } from '@/features/outlook/types'
 import { PURPOSE_ICON } from './purpose-icons'
-import { plural, purposeRows, rowsFreshness, savingsParts, type PurposeRow } from './home-model'
+import { disconnectedNote, isOwedPurpose, isSavings, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, type PurposeRow } from './home-model'
 
 const accountsLink = (
   <Link to="/accounts" className={cardLinkClass}>
@@ -55,6 +55,8 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
   if (!query.data) return frame(<FailedState bare title="Savings not loaded" error={query.error} onRetry={() => void query.refetch()} />)
   const { saved, owed } = savingsParts(purposeRows(query.data, reporting))
   const fresh = rowsFreshness(saved)
+  const savedGone = disconnectedNote(query.data, 'Not in the savings totals', isSavings)
+  const owedGone = disconnectedNote(query.data, NOT_IN_OWED, isOwedPurpose)
   const counted = saved.filter((r) => r.counts)
   // Said once (design review of S1b, item 7): with nothing counted, the meta line speaks for the whole tile, owed included.
   const inBalance =
@@ -68,7 +70,7 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
   const owedNote = saved.length > 0 && counted.length === 0 ? 'As your bank reports it' : 'As your bank reports it · never counted in Balance'
   return frame(
     <>
-      {saved.length === 0 ? (
+      {saved.length === 0 && savedGone ? null : saved.length === 0 ? (
         <p data-testid="savings-empty" className="text-small text-muted-foreground">
           No account has the Savings or Emergency fund purpose.{' '}
           <Link to="/accounts" className="text-link underline underline-offset-4">
@@ -92,6 +94,16 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
         </ul>
       )}
       <div className="mt-auto space-y-2 pt-4 text-xs text-muted-foreground">
+        {savedGone && (
+          <p data-testid="savings-disconnected" className="text-foreground">
+            {savedGone}
+          </p>
+        )}
+        {owedGone && (
+          <p data-testid="owed-disconnected" className="text-foreground">
+            {owedGone}
+          </p>
+        )}
         {owed.length > 0 && (
           <div className="space-y-1.5 border-t border-border pt-3" data-testid="savings-owed">
             {owed.map((r) => {

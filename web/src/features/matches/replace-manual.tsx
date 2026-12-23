@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Undo2 } from 'lucide-react'
+import { SAVE_PENDING } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
@@ -167,9 +168,9 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
               {pending ? 'Confirming…' : 'Confirm and replace my record'}
             </Button>
             <Button type="button" size="sm" variant="ghost" className="h-auto min-h-8 py-1" aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
-            {pending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
           </div>
-          {pending && <p className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: the match is still a suggestion and your record still counts.</p>}
+          {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: the match is still a suggestion and your record still counts.</p>}
           {failed && (
             <div role="alert" className="space-y-2">
               <StatusBadge status="save_failed" label="Not saved" />
@@ -245,7 +246,7 @@ export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: Paym
               {undo.isPending ? 'Undoing…' : 'Undo: bring my record back'}
             </Button>
             <Button variant="ghost" size="sm" aria-disabled={undo.isPending || undefined} onClick={() => { if (!undo.isPending) onDone() }}>Dismiss</Button>
-            {undo.isPending && <StatusBadge status="pending" label="Not confirmed yet" />}
+            {undo.isPending && <span {...SAVE_PENDING}><StatusBadge status="pending" label="Not confirmed yet" /></span>}
           </div>
         </>
       )}

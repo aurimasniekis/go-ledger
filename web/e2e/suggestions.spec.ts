@@ -16,8 +16,8 @@ const sug = (id: string, over: Record<string, unknown> = {}) => ({
   created_at: now, decided_at: null, version: 1, ...over,
 })
 
-async function stub(page: Page) {
-  const sugs = [sug('s1'), sug('s2', { object_id: 'c2', decision: { choice: 'cat2', choices: [], confidence: '0.85' }, auto_apply_floor: '0.90', auto_apply_blocked: true })]
+async function stub(page: Page, n = 2) {
+  const sugs = [sug('s1'), sug('s2', { object_id: 'c2', decision: { choice: 'cat2', choices: [], confidence: '0.85' }, auto_apply_floor: '0.90', auto_apply_blocked: true }), sug('s3', { object_id: 'c3' }), sug('s4', { object_id: 'c4' })].slice(0, n)
   const alerts = [{ id: 'a1', kind: 'consent_expiring', object_type: 'bank_connection', object_id: 'bc1', facts: { days_left: '5' }, message: 'The consent for this bank connection ends in 5 days.', model_text: null, state: 'open', created_at: now, closed_at: null, version: 1 }]
   const posts: string[] = []
   const conflict = new Set<string>()
@@ -45,6 +45,7 @@ async function stub(page: Page) {
       return r.fulfill(json({ code: 'suggestion_not_pending', message: 'already decided', request_id: 'req_e2e' }, 409))
     }
     s.state = action === 'accept' ? 'accepted' : 'rejected'
+    s.version = 2
     return r.fulfill(json(s))
   })
   await page.route('**/api/v1/alerts?*', (r) => {
@@ -80,10 +81,12 @@ test('review: provenance is visible, accept and reject by keyboard-reachable but
   await expect(page.getByRole('article').nth(1).getByTestId('floor-note')).toContainText('below the auto-apply floor 0.90')
   await first.getByRole('button', { name: 'Accept' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Accepted: category Groceries' })).toBeVisible()
-  await expect(page.getByRole('article')).toHaveCount(1)
-  await page.getByRole('article').getByRole('button', { name: 'Reject' }).click()
+  // The decided card keeps its place (ADR-0101, point 12).
+  await expect(page.getByRole('article')).toHaveCount(2)
+  await expect(first.getByRole('button')).toHaveCount(0)
+  await page.getByRole('article').nth(1).getByRole('button', { name: 'Reject' }).click()
   await expect(page.getByText(/Rejected: nothing was assigned/)).toBeVisible()
-  await expect(page.getByText(/No suggestions are waiting/)).toBeVisible()
+  await expect(page.getByText(/Nothing left to review/)).toBeVisible()
   await page.getByRole('button', { name: 'Decided' }).click()
   await expect(page.getByRole('article')).toHaveCount(2)
   // Alerts are the third Review segment, a tab of the same route (spec v2 6.5, 6.8).
@@ -97,14 +100,15 @@ test('review: provenance is visible, accept and reject by keyboard-reachable but
   expect(posts).toEqual(['s1:accept', 's2:reject', 'a1:dismiss'])
 })
 
-test('a refused accept is explained on the page and keeps focus after the card leaves', async ({ page }) => {
+test('a refused accept is explained on its card, which keeps its place and the focus', async ({ page }) => {
   const { conflict } = await stub(page)
   conflict.add('s1')
   await page.goto('/suggestions')
   await page.getByRole('article').first().getByRole('button', { name: 'Accept' }).click()
   const note = page.getByRole('alert').filter({ hasText: 'already decided' })
   await expect(note).toBeVisible()
-  await expect(page.getByRole('article')).toHaveCount(1)
+  await expect(page.getByRole('article').first()).toContainText('No longer waiting')
+  await expect(page.getByRole('article')).toHaveCount(2)
   await expect(note).toBeFocused()
 })
 
@@ -187,5 +191,127 @@ for (const v of [
         await noOverflow(page)
       })
     }
+  })
+}
+
+// A decided suggestion keeps its place, as a payment match does (ADR-0101, point 12): the second press of a double press,
+// by mouse, touch or key, never decides or opens anything on another card. Accept, Reject and an own answer are final.
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test.describe('a double press on suggestions at ' + size.width + 'x' + size.height, () => {
+    test.use({ viewport: size, hasTouch: true })
+    const card = (page: Page, i: number) => page.getByRole('list', { name: 'Suggestions to review' }).getByRole('listitem').nth(i).getByRole('article')
+    const tops = (page: Page) => page.getByRole('list', { name: 'Suggestions to review' }).getByRole('listitem').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top + window.scrollY)))
+    const spot = async (button: ReturnType<Page['locator']>) => {
+      await button.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+      const b = (await button.boundingBox())!
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+    }
+    /** The pressed card and the one above stay; what follows may only move down, by what the answer takes. */
+    const stayed = (after: number[], before: number[]) => {
+      expect(after.slice(0, 2)).toEqual(before.slice(0, 2))
+      after.forEach((t, i) => expect(t).toBeGreaterThanOrEqual(before[i]!))
+    }
+    // The second suggestion, by what it says (the first has been decided by then).
+    const second = (page: Page) => page.getByRole('article').filter({ hasText: 'confidence: 0.85' })
+    async function open(page: Page) {
+      const fake = await stub(page, 4)
+      await page.goto('/suggestions')
+      await expect(page.getByRole('article')).toHaveCount(4)
+      await expect(card(page, 3).getByRole('button', { name: 'Give my own…' })).toBeEnabled()
+      // The first decision of a visit, so that whatever it adds to the page is already there.
+      await card(page, 0).getByRole('button', { name: 'Accept' }).click()
+      await expect(page.getByText(/Accepted: category/)).toBeVisible()
+      return fake
+    }
+    for (const name of ['Accept', 'Reject']) {
+      for (const how of ['double click', 'slow second click', 'double tap'] as const) {
+        test(how + ' on "' + name + '" decides one suggestion', async ({ page }) => {
+          const { posts } = await open(page)
+          const at = await spot(second(page).getByRole('button', { name }))
+          const before = await tops(page)
+          if (how === 'double tap') {
+            await page.touchscreen.tap(at.x, at.y)
+            await page.waitForTimeout(400)
+            await page.touchscreen.tap(at.x, at.y)
+          } else {
+            await page.mouse.click(at.x, at.y)
+            await page.waitForTimeout(how === 'double click' ? 80 : 1500)
+            await page.mouse.click(at.x, at.y, { clickCount: how === 'double click' ? 2 : 1 })
+          }
+          await page.waitForTimeout(500)
+          expect(posts).toEqual(['s1:accept', 's2:' + name.toLowerCase()])
+          stayed(await tops(page), before)
+          await expect(second(page)).toContainText(name + 'ed:')
+          await expect(second(page).getByRole('button')).toHaveCount(0)
+          // What was decided has the focus and is a live region, so it is read out.
+          await expect(second(page).getByRole('status').filter({ hasText: name + 'ed:' })).toBeVisible()
+          expect(await second(page).evaluate((e) => e.contains(document.activeElement)), 'focus stays in the card').toBe(true)
+        })
+      }
+      test('Enter twice on "' + name + '" decides one suggestion', async ({ page }) => {
+        const { posts } = await open(page)
+        await second(page).getByRole('button', { name }).focus()
+        await page.keyboard.press('Enter')
+        await expect(second(page).getByRole('status').filter({ hasText: name + 'ed:' })).toBeFocused()
+        await page.waitForTimeout(700)
+        await page.keyboard.press('Enter')
+        await page.waitForTimeout(300)
+        expect(posts).toEqual(['s1:accept', 's2:' + name.toLowerCase()])
+      })
+    }
+    test('a second press on "Cancel" or "Save my answer" opens and decides nothing on the next card', async ({ page }) => {
+      const { posts } = await open(page)
+      for (const name of ['Cancel', 'Save my answer']) {
+        await second(page).getByRole('button', { name: 'Give my own…' }).click()
+        const at = await spot(second(page).getByRole('button', { name }))
+        const before = await tops(page)
+        await page.mouse.click(at.x, at.y)
+        await page.waitForTimeout(700)
+        await page.mouse.click(at.x, at.y)
+        await page.waitForTimeout(300)
+        await expect(page.getByRole('list', { name: 'Suggestions to review' }).locator('form')).toHaveCount(0)
+        stayed(await tops(page), before)
+      }
+      expect(posts).toEqual(['s1:accept', 's2:correct'])
+    })
+    // Every decision reads the names again, so the note above the list changes as the result takes the focus.
+    test('suggestions decided while the names cannot be read stay in place', async ({ page }) => {
+      // The page tries a failed list again for some seconds before it says so.
+      test.slow()
+      const { posts } = await stub(page, 4)
+      for (const names of ['categories', 'labels']) await page.route('**/api/v1/' + names + '*', (r) => r.fulfill(json({ error: { code: 'internal', message: 'It failed.' } }, 500)))
+      await page.goto('/suggestions')
+      const note = page.getByText('Category and label names could not be read')
+      for (const [i, name] of ['Accept', 'Reject', 'Accept', 'Reject'].entries()) {
+        await expect(note).toBeVisible({ timeout: 15_000 })
+        const at = await spot(card(page, i).getByRole('button', { name }))
+        const place = () => card(page, i).evaluate((e) => Math.round(e.getBoundingClientRect().top))
+        const before = await place()
+        await page.mouse.click(at.x, at.y)
+        await expect(card(page, i)).toContainText(name + 'ed:')
+        await page.waitForTimeout(100)
+        expect(Math.abs((await place()) - before), 'while they are read again').toBeLessThanOrEqual(1)
+        await expect(note).toBeVisible({ timeout: 15_000 })
+        await page.waitForTimeout(100)
+        expect(Math.abs((await place()) - before), 'afterwards').toBeLessThanOrEqual(1)
+        await page.mouse.click(at.x, at.y)
+      }
+      expect(posts).toEqual(['s1:accept', 's2:reject', 's3:accept', 's4:reject'])
+    })
+    test('a refused accept keeps its place too, and says why on the card', async ({ page }) => {
+      const { posts, conflict } = await open(page)
+      conflict.add('s2')
+      const at = await spot(second(page).getByRole('button', { name: 'Accept' }))
+      const before = await tops(page)
+      await page.mouse.click(at.x, at.y)
+      const note = second(page).getByRole('alert').filter({ hasText: 'already decided' })
+      await expect(note).toBeFocused()
+      await page.waitForTimeout(700)
+      await page.mouse.click(at.x, at.y)
+      await page.waitForTimeout(300)
+      expect(posts).toEqual(['s1:accept', 's2:accept'])
+      stayed(await tops(page), before)
+      await expect(second(page).getByRole('button')).toHaveCount(0)
+    })
   })
 }

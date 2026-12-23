@@ -9,7 +9,8 @@
 // this package only adds the months up. Balances come from stored bank facts
 // with each account's freshness ([banking.AccountFreshness]); only accounts
 // whose purpose counts toward the balance are in it, and every usable balance
-// is also grouped by purpose (ADR-0093). Every figure is
+// is also grouped by purpose (ADR-0093). The accounts of a disconnected bank
+// are listed with their last balance and are in no total (ADR-0112). Every figure is
 // exact decimal arithmetic in Go; amounts in different currencies are never
 // combined except through a conversion whose rate is reported with it.
 package outlook
@@ -279,8 +280,8 @@ type CurrencyLine struct {
 
 // PurposeGroup is the balances of one currency held in accounts of one
 // purpose (ADR-0093). Only accounts whose balance is usable are in it (not
-// an account that the bank no longer reports, that has no balance, or only a
-// balance type of unknown meaning).
+// an account that the bank no longer reports, that has no balance, only a
+// balance type of unknown meaning, or whose bank is disconnected).
 //
 // Total is the sum of the balances as each bank reported them, sign
 // included: for an owed purpose (a credit card or a loan) Ledger does not
@@ -384,6 +385,13 @@ const (
 	// balance (its counting setting, ADR-0093). Its balance is in its
 	// purpose group ([CurrencyLine.ByPurpose]).
 	NotCountedPurpose NotCounted = "purpose_not_counted"
+	// NotCountedDisconnected: the person disconnected the account's bank. Its
+	// last balance stays stored and in [Account.Balances], and is in no total:
+	// not Balance, a purpose group or the converted aggregate (ADR-0112). Only
+	// the stored status counts: a connection merely displayed as disconnected
+	// because its application is switched off (ADR-0066) is still counted, as
+	// are failed, stale and reconnect-required ones.
+	NotCountedDisconnected NotCounted = "disconnected"
 	// NotCountedOwed: a credit card or a loan, never counted toward the
 	// balance; its balance is in its purpose group as owed.
 	NotCountedOwed NotCounted = "owed"
@@ -876,6 +884,8 @@ func (s Service) accounts(ctx context.Context, only map[banking.AccountID]struct
 				a.NotCounted = NotCountedNoBalance
 			case len(a.Balances) == 0:
 				a.NotCounted = NotCountedOtherType
+			case c.Status == banking.ConnectionDisconnected:
+				a.NotCounted = NotCountedDisconnected
 			}
 			out = append(out, a)
 		}

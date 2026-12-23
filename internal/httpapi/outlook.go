@@ -218,7 +218,8 @@ type outlookJSON struct {
 
 const (
 	outlookBalancesShownNote = "Balances are the latest each bank reported; check each account's freshness before relying on them. " +
-		"A balance counts only the accounts whose purpose counts toward it; the others are grouped by purpose beside it, and credit cards and loans are never in it."
+		"A balance counts only the accounts whose purpose counts toward it; the others are grouped by purpose beside it, and credit cards and loans are never in it. " +
+		"The accounts of a disconnected bank are listed with their last balance and are in no total."
 	outlookBalancesGrantNote  = "Bank balances are not shown: they need the connections:read grant."
 	outlookBalancesSourceNote = "Bank balances are not available on this server."
 	outlookPlannedNote        = "Planned outflows follow deferral plans: each outstanding amount is planned in the month of its plan's date, deferred amounts are shown apart as deferred in, and recorded fees still planned are added. A plan is not payment: what is still due is unchanged."

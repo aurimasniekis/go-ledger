@@ -234,7 +234,7 @@ function OfflineBanner() {
 
 /**
  * A page opened while offline that has nothing to show (spec v2 8, S2b): the browser reports no network and a request of
- * the page really failed to reach the server (ADR-0115). It loads by itself when the connection is back.
+ * the page really failed to reach the server (ADR-0116). It loads by itself when the connection is back.
  */
 function OfflineUnavailable() {
   const online = useOnline()

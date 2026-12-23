@@ -1,4 +1,4 @@
-# ADR-0115: The browser's "no network" report, and signing out with a change waiting
+# ADR-0116: The browser's "no network" report, and signing out with a change waiting
 
 Status: accepted. Extends point 4 of [ADR-0114](0114-sign-in-and-unknown-addresses.md) from sign-in to sign-out and reading data, and says when the "Not available offline" panel of [ADR-0091](0091-bento-app-shell.md), point 9, appears. Decisions C-UI-OFFLINE-1 and C-UI-OFFLINE-2.
 
