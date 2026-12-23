@@ -425,6 +425,7 @@ function GroupForm({ def, latest }: { def: GroupDef; latest: SettingsGroup }) {
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
         <form
           id={formId}
+          data-own-unsaved
           className="min-w-0 space-y-4"
           noValidate
           aria-label={`${def.title} settings`}
@@ -874,7 +875,7 @@ function SecretSheet({ def, m, g, onWritten, onRefused, onClose }: { def: GroupD
           <Field label={had ? `New ${lower(m.label)}` : m.label} name={m.name} hint={def.name === 'oidc' ? 'Copy it from your identity provider. It is sent only to that provider.' : 'It is sent only to the service this setting configures.'} error={local ?? fields[m.name] ?? fields[def.prefix + m.name]}>
             {(p) =>
               m.kind === 'secret-multiline' ? (
-                <textarea {...p} data-autofocus className={area + ' [-webkit-text-security:disc]'} autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} />
+                <textarea {...p} data-secret data-autofocus className={area + ' [-webkit-text-security:disc]'} autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} />
               ) : (
                 <Input {...p} data-autofocus type="password" autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} />
               )

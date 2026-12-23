@@ -18,6 +18,7 @@ function Host({ warning, returnFocusId }: { warning?: string | null; returnFocus
           title="Token created"
           description="Copy it now."
           lines={[secret]}
+          kind="token"
           listLabel="API token"
           warning={warning}
           returnFocusId={returnFocusId}

@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { DropdownMenu } from 'radix-ui'
 import { CalendarClock, ChevronRight, Ellipsis, TriangleAlert } from 'lucide-react'
+import { MenuRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 import { Section, cardLinkClass } from '@/components/card'
 import { Money } from '@/components/money'
@@ -400,7 +401,7 @@ function Row({
           )}
         />
       </div>
-      <DropdownMenu.Root>
+      <MenuRoot>
         <DropdownMenu.Trigger
           id={menuId}
           aria-label={`Actions for ${name}, due ${item.due_date}`}
@@ -432,7 +433,7 @@ function Row({
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      </MenuRoot>
     </li>
   )
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useRouterState } from '@tanstack/react-router'
 import { Dialog } from 'radix-ui'
 import { CalendarCheck, ChevronRight, Menu, X } from 'lucide-react'
+import { useSessionEnd } from '@/lib/session-end'
 import { cn } from '@/lib/utils'
 import { useMe } from '@/lib/auth'
 import { reviewCount, useAttention, type Attention } from '@/lib/attention'
@@ -234,7 +235,10 @@ export function MoreSheet({ areas, review, current, held = false }: { areas: Vis
   const pathname = usePathname()
   // Open for one place only: navigating elsewhere closes it without an effect.
   const [openAt, setOpenAt] = useState<string | null>(null)
-  const open = openAt === pathname
+  // A session that ends closes the sheet: it has no place for the notice and would lie over it (lib/session-end).
+  const { over } = useSessionEnd()
+  if (over && openAt !== null) setOpenAt(null)
+  const open = !over && openAt === pathname
   const navigating = useRef(false)
   const pick = (to: string) => {
     // Only a real navigation hands focus to the new page's h1; the same page would leave it on <body> (S2b code review).

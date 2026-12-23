@@ -89,6 +89,7 @@ export function SecurityPage() {
           title="Your recovery codes"
           description="Each code signs you in once if you lose your authenticator. Earlier codes no longer work."
           lines={codes}
+          kind="recovery-codes"
           listLabel="Recovery codes"
           filename="ledger-recovery-codes.txt"
           returnFocusId={TITLE}

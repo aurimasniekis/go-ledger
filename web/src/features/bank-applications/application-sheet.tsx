@@ -232,7 +232,7 @@ export function ApplicationSheet({
             hint={'PEM, RSA, 2048 bits or more. Sealed when you save and never shown again.' + (app ? ' Leave empty to keep the stored key.' : '')}
           >
             {(p) => (
-              <textarea {...p} {...plain} data-autofocus={atKey || pinned ? '' : undefined} className={areaClass + ' [-webkit-text-security:disc]'} value={d.private_key} onChange={(e) => set({ private_key: e.target.value })} />
+              <textarea {...p} {...plain} data-secret data-autofocus={atKey || pinned ? '' : undefined} className={areaClass + ' [-webkit-text-security:disc]'} value={d.private_key} onChange={(e) => set({ private_key: e.target.value })} />
             )}
           </Field>
           <Field label="API address (optional)" name="base_url" error={fields.base_url} hint="Leave empty to use the shared Enable Banking address from the banking settings. https only, except on this machine.">

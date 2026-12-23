@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Toast as T } from 'radix-ui'
 import { CircleCheck, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { onSessionLeft } from '@/lib/session-end'
 
 export interface ToastInput {
   /** What happened, in a few words ("Marked Rent as paid"); text, or text with a nowrap date. */
@@ -107,6 +108,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       pending.clear()
     }
   }, [])
+  // A toast names what was done: none outlives a session that ended.
+  useEffect(() => onSessionLeft(() => setItems([])), [])
   const [wishes, setWishes] = useState<[number, ToastPlace][]>([])
   const places = useMemo<Places>(
     () => ({

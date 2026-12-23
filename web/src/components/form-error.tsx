@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { OctagonX } from 'lucide-react'
+import { useSessionEnd } from '@/lib/session-end'
 
 /**
  * A form-level error. It takes focus when it appears so keyboard and screen-reader users land on it;
@@ -10,7 +11,10 @@ export function FormError({ message, id }: { message?: string; id?: string }) {
   useEffect(() => {
     if (message) ref.current?.focus()
   }, [message])
-  if (!message) return null
+  // On a kept page the notice already says that the session ended; the server's words for it would read as a second,
+  // different problem.
+  const { over, refusal } = useSessionEnd()
+  if (!message || (over && refusal && message.includes(refusal))) return null
   return (
     <div
       ref={ref}

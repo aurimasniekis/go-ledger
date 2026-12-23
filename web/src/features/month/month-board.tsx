@@ -2,6 +2,7 @@ import { Fragment, useId, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { DropdownMenu, Popover } from 'radix-ui'
 import { ChevronRight, Ellipsis, Info, Sparkles } from 'lucide-react'
+import { MenuRoot, PopoverRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
@@ -371,7 +372,7 @@ function PlannedHelp({ t }: { t: MonthTotals }) {
     ['Fees and charges still planned', t.adjustments],
   ]
   return (
-    <Popover.Root>
+    <PopoverRoot>
       <Popover.Trigger
         aria-label={'How Planned this month is worked out, ' + t.currency}
         className="-my-1 grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:size-6"
@@ -402,7 +403,7 @@ function PlannedHelp({ t }: { t: MonthTotals }) {
           <p className="text-label text-muted-foreground">Each currency is totalled on its own; amounts in different currencies are never added together or converted. {CAVEAT}</p>
         </Popover.Content>
       </Popover.Portal>
-    </Popover.Root>
+    </PopoverRoot>
   )
 }
 
@@ -712,7 +713,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
             </Button>
           )}
         </div>
-        <DropdownMenu.Root>
+        <MenuRoot>
           <DropdownMenu.Trigger
             id={menuId}
             aria-label={'Actions for ' + due}
@@ -758,7 +759,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
               </DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+        </MenuRoot>
       </div>
       {suggestions && suggestions.length > 0 && <SuggestionPointer item={i} suggestions={suggestions} />}
     </li>

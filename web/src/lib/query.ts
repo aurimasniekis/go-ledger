@@ -2,13 +2,12 @@ import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api'
 import { attentionKey } from '@/lib/attention'
 
-// A response that says the session is gone, or confined to enrolment, means the cached
-// session is out of date: refetch it so the gate in RequireSession reacts. The session
-// query itself is excluded, or a 401 there would refetch forever.
+// A response that says the session is confined to enrolment means the cached session is out of date: refetch it so the
+// gate in RequireSession reacts. (A session that is gone is noticed by apiFetch, for every request.)
 function sessionChanged(client: () => QueryClient) {
   return (err: unknown, key: readonly unknown[] | undefined) => {
     if (!(err instanceof ApiError) || key?.[0] === 'session') return
-    if (err.code === 'two_factor_enrollment_required' || err.code === 'unauthenticated') {
+    if (err.code === 'two_factor_enrollment_required') {
       void client().invalidateQueries({ queryKey: ['session'] })
     }
   }
