@@ -11,16 +11,26 @@
 // It needs the deployment's key-encryption key (LEDGER_KEK_VALUE or
 // LEDGER_KEK_FILE) to prove that the copied secrets can be read with it. It
 // writes only <new database> and a working folder <new database>.partial
-// beside it, and opens no network port. "check" prints row counts per table
-// and fails when the database holds old data. Neither prints a value from a
-// database. Exit status: 0 done, 1 the check found something, 2 refused.
+// beside it, and opens no network port.
+//
+// A build ignores Ctrl-C, SIGTERM and SIGHUP until it has finished or failed
+// and removed its working folder; it takes seconds. A hard kill can leave the
+// folder behind: the next build of the same <new database> removes it and says
+// so, and names any other such folder beside it.
+//
+// "check" prints row counts per table. It fails when the database holds old
+// data, or when the kept tables differ from the backup in any column. The only
+// differences it accepts are new API tokens that are revoked and, for each
+// --added-app <name>, a new bank application of that name with its key.
+// Neither command prints a value from a database. Exit status: 0 done, 1 the
+// check found something, 2 refused.
 
 import { spawnSync } from 'node:child_process'
 import { createDecipheriv, hkdfSync } from 'node:crypto'
 import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmdirSync, statSync, unlinkSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
 export const tables = JSON.parse(readFileSync(new URL('tables.json', import.meta.url), 'utf8'))
@@ -45,6 +55,14 @@ const columns = (db, table) => all(db, 'SELECT name, pk FROM pragma_table_info(?
 const rows = (db, table) => all(db, 'SELECT * FROM ' + quote(table))
 const count = (db, table) => Number(all(db, 'SELECT count(*) AS n FROM ' + quote(table))[0].n)
 
+// openReadOnly leaves no -wal or -shm file beside a database that Ledger has
+// served and closed cleanly. With a -wal file present, its content counts.
+function openReadOnly(path) {
+  const url = pathToFileURL(resolve(path))
+  if (!existsSync(path + '-wal')) url.search = '?immutable=1'
+  return new DatabaseSync(url, { readOnly: true })
+}
+
 // openSource opens a backup read-only. A live Ledger database is in
 // write-ahead-log mode and a backup is not, which tells them apart even when
 // the server is stopped.
@@ -67,7 +85,7 @@ function openSource(path) {
   if (header[18] !== 1 || header[19] !== 1 || SIDE_FILES.some((s) => existsSync(path + s))) {
     throw new Refusal('the source looks like a live database; give a file written by "ledger backup"')
   }
-  const db = new DatabaseSync(path, { readOnly: true })
+  const db = openReadOnly(path)
   if (all(db, 'PRAGMA quick_check')[0].quick_check !== 'ok') throw new Refusal('the source fails the database integrity check')
   return db
 }
@@ -144,16 +162,34 @@ function checkKey(source, key) {
     test('ledger integration secret v1 ' + r.owner_type, [r.owner_type, r.owner_key, r.secret_name].join('|'), r.sealed)
   }
   if (unreadable) throw new Refusal(unreadable + ' of ' + total + ' stored secrets do not open with this key-encryption key')
+  return total
 }
 
-// removeWork removes the working folder of a build, also one an interrupted
-// run left behind. It holds sign-in data.
+// removeWork removes the working folder of a build. It holds sign-in data.
 function removeWork(dir) {
   if (!existsSync(dir)) return
   const ours = ['', '.lock', ...SIDE_FILES].map((s) => WORK_DB + s)
   if (readdirSync(dir).some((f) => !ours.includes(f))) throw new Refusal('the working folder ' + dir + ' holds files this script did not write')
   for (const f of readdirSync(dir)) unlinkSync(join(dir, f))
   rmdirSync(dir)
+}
+
+// clearLeftovers removes the working folder a killed build of this target left,
+// and names those of other targets in the same folder.
+function clearLeftovers(target, warn) {
+  const work = target + '.partial'
+  if (existsSync(work)) {
+    removeWork(work)
+    warn('removed the working folder an interrupted build left: ' + work)
+  }
+  const dir = dirname(target)
+  if (!existsSync(dir)) return
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const other = join(dir, entry.name)
+    if (entry.isDirectory() && entry.name.endsWith('.partial') && existsSync(join(other, WORK_DB))) {
+      warn('an interrupted build left a working folder that holds sign-in data; remove it: ' + other)
+    }
+  }
 }
 
 // emptyDatabase has the ledger binary create the schema: a host command
@@ -165,6 +201,7 @@ function emptyDatabase(ledger, dir, keyEnv, env) {
     cwd: dir,
     env: { PATH: env.PATH ?? '', HOME: dir, TMPDIR: dir, SQLITE_TMPDIR: dir, LEDGER_DATABASE_PATH: path, ...keyEnv },
     encoding: 'utf8',
+    timeout: 60_000, // the build ignores signals, so it must not hang
   })
   if (run.error) throw new Refusal('cannot run the ledger binary: ' + run.error.code)
   if (run.status !== 0) throw new Refusal('the ledger binary could not make an empty database:\n' + run.stderr.trim())
@@ -188,24 +225,26 @@ function copyKept(source, target, kept) {
   return copied
 }
 
-// build writes the new database and returns the number of rows copied per
-// kept table.
-export function build({ ledger, source, out, env = process.env }) {
-  const { key, childEnv } = readKey(env)
+// build writes the new database. It returns the number of rows copied per kept
+// table and the number of sealed values the key was tested on.
+export function build({ ledger, source, out, env = process.env, warn = (message) => console.error('demo/build: ' + message) }) {
   const target = resolve(out)
+  // First, so that no refusal below leaves such a folder unmentioned.
+  clearLeftovers(target, warn)
+  const { key, childEnv } = readKey(env)
   if (SIDE_FILES.concat('').some((s) => existsSync(target + s))) throw new Refusal('the target already exists: ' + target)
   const from = openSource(source)
   const work = target + '.partial'
   try {
-    removeWork(work)
     mkdirSync(work, { mode: 0o700 })
     try {
       const path = emptyDatabase(ledger, work, childEnv, env)
       const to = new DatabaseSync(path)
       let copied
+      let secretsTested
       try {
         const { kept } = sameSchema(from, to)
-        checkKey(from, key)
+        secretsTested = checkKey(from, key)
         copied = copyKept(from, to, kept)
         // One self-contained file, like a backup.
         to.exec('PRAGMA journal_mode = DELETE')
@@ -217,7 +256,7 @@ export function build({ ledger, source, out, env = process.env }) {
       } catch (err) {
         throw new Refusal('cannot create the target: ' + err.code)
       }
-      return copied
+      return { copied, secretsTested }
     } finally {
       removeWork(work)
     }
@@ -236,36 +275,59 @@ function identity(db, table) {
   return (row) => JSON.stringify(by ? row.id : row, replacer)
 }
 
-const primaryKey = (db, table) => {
-  const pk = columns(db, table).filter((c) => c.pk > 0).map((c) => c.name)
-  return (row) => JSON.stringify(pk.map((n) => row[n]), replacer)
+// compare counts the backup's rows of a kept table that the database does not
+// hold with every column equal, and the database's rows that the backup does
+// not hold and that `allowed` does not accept.
+function compare(from, db, table, allowed = () => false) {
+  const key = (row) => JSON.stringify(row, replacer)
+  const before = rows(from, table)
+  const after = rows(db, table)
+  const had = new Set(before.map(key))
+  const have = new Set(after.map(key))
+  const missing = before.filter((r) => !have.has(key(r))).length
+  const unexpected = after.filter((r) => !had.has(key(r)) && !allowed(r)).length
+  return { table, rows: after.length, missing, unexpected }
+}
+
+// additions says which new rows of the kept tables are expected after demo data
+// was added: a revoked API token, and the named new bank applications with
+// their keys.
+function additions(from, db, apps) {
+  const ids = (database, table) => new Set(all(database, 'SELECT id FROM ' + quote(table)).map((r) => r.id))
+  const knownTokens = ids(from, 'api_tokens')
+  const knownApps = ids(from, 'bank_applications')
+  const added = new Set(
+    all(db, 'SELECT id, name FROM bank_applications')
+      .filter((r) => apps.includes(r.name) && !knownApps.has(r.id))
+      .map((r) => r.id),
+  )
+  return {
+    api_tokens: (r) => !knownTokens.has(r.id) && r.revoked_at !== null,
+    bank_applications: (r) => added.has(r.id),
+    integration_secrets: (r) => r.owner_type === 'bank_application' && added.has(r.owner_key),
+  }
 }
 
 // check compares a database with the backup it was built from. It returns row
-// counts only: per kept table how many of the backup's rows are missing, per
-// left out table how many rows of the backup are present.
-export function check({ source, database }) {
+// counts only: per kept table how many of the backup's rows are missing or
+// changed and how many rows are unexpected, per left out table how many rows of
+// the backup are present.
+export function check({ source, database, addedApps = [] }) {
   const from = openSource(source)
   let db
   try {
     if (!existsSync(database)) throw new Refusal('there is no database at ' + database)
-    db = new DatabaseSync(database, { readOnly: true })
+    db = openReadOnly(database)
     const present = sameSchema(from, db)
-    const kept = present.kept.map((table) => {
-      const have = new Set(rows(db, table).map(primaryKey(db, table)))
-      const missing = rows(from, table).map(primaryKey(from, table)).filter((k) => !have.has(k)).length
-      return { table, rows: have.size, missing }
-    })
+    const allowed = additions(from, db, addedApps)
+    const kept = present.kept.map((table) => compare(from, db, table, allowed[table]))
     const leftOut = present.leftOut.filter((t) => !BOOKKEEPING.includes(t)).map((table) => {
       const before = new Set(rows(from, table).map(identity(from, table)))
       const old = rows(db, table).map(identity(db, table)).filter((k) => before.has(k)).length
       return { table, rows: count(db, table), old }
     })
-    // A token made while building (to add demo data) must be revoked again.
-    const known = new Set(all(from, 'SELECT id FROM api_tokens').map((r) => r.id))
-    const newTokens = all(db, 'SELECT id FROM api_tokens WHERE revoked_at IS NULL').filter((r) => !known.has(r.id)).length
-    const ok = newTokens === 0 && kept.every((t) => t.missing === 0) && leftOut.every((t) => t.old === 0)
-    return { ok, kept, leftOut, newTokens }
+    const ok = kept.every((t) => t.missing === 0 && t.unexpected === 0) && leftOut.every((t) => t.old === 0)
+    return { ok, kept, leftOut }
   } finally {
     db?.close()
     from.close()
@@ -273,22 +335,25 @@ export function check({ source, database }) {
 }
 
 const USAGE = `usage: node demo/build.mjs build --ledger <ledger binary> --source <backup> --out <new database>
-       node demo/build.mjs check --source <backup> <database>`
+       node demo/build.mjs check --source <backup> [--added-app <name>]... <database>`
 
 function main(argv) {
-  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { ledger: { type: 'string' }, source: { type: 'string' }, out: { type: 'string' } } })
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { ledger: { type: 'string' }, source: { type: 'string' }, out: { type: 'string' }, 'added-app': { type: 'string', multiple: true } } })
   const [command, ...rest] = positionals
-  if (command === 'build' && values.ledger && values.source && values.out && rest.length === 0) {
-    const copied = build(values)
+  if (command === 'build' && values.ledger && values.source && values.out && !values['added-app'] && rest.length === 0) {
+    // With a listener, a signal waits for the synchronous build, and so for the
+    // removal of the working folder, instead of ending the process.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {})
+    const { copied, secretsTested } = build(values)
     for (const [table, n] of Object.entries(copied)) console.log('kept ' + table + ': ' + n)
+    if (secretsTested === 0) console.log('the backup holds no sealed value, so the key-encryption key was NOT tested')
     console.log('built the new database')
     return 0
   }
   if (command === 'check' && values.source && !values.ledger && !values.out && rest.length === 1) {
-    const result = check({ source: values.source, database: rest[0] })
-    for (const t of result.kept) console.log('kept ' + t.table + ': ' + t.rows + ' rows, ' + t.missing + ' missing')
+    const result = check({ source: values.source, database: rest[0], addedApps: values['added-app'] })
+    for (const t of result.kept) console.log('kept ' + t.table + ': ' + t.rows + ' rows, ' + t.missing + ' missing or changed, ' + t.unexpected + ' unexpected')
     for (const t of result.leftOut) console.log('left out ' + t.table + ': ' + t.rows + ' rows, ' + t.old + ' old')
-    console.log('API tokens that are new and not revoked: ' + result.newTokens)
     console.log(result.ok ? 'check passed' : 'check FAILED')
     return result.ok ? 0 : 1
   }

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHmac, generateKeyPairSync } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,6 +19,12 @@ const SCRIPT = fileURLToPath(new URL('build.mjs', import.meta.url))
 const KEK = 'throwaway-test-key-not-a-secret-0123456789'
 const PASSWORD = 'throwaway-password-1'
 const PROVIDER_KEY = 'throwaway-provider-key'
+const KEPT = [
+  'account_purpose_settings', 'api_tokens', 'bank_applications', 'decision_consents', 'decision_usage', 'integration_secrets',
+  'oidc_links', 'setting_groups', 'settings', 'user_passwords', 'user_recovery_codes', 'user_totp', 'users',
+]
+const NOW = '2026-01-01T00:00:00.000000000Z'
+const LATER = '2036-01-01T00:00:00.000000000Z'
 const keyEnv = { PATH: process.env.PATH, LEDGER_KEK_VALUE: KEK }
 
 const dir = mkdtempSync(join(tmpdir(), 'demo-build-'))
@@ -133,10 +139,33 @@ function refuses(options, message) {
   if (!options.out) assert.equal(existsSync(out), false)
 }
 
+// standIn writes a program that runs as the ledger binary: it runs the real
+// one and then the given JavaScript, while the working folder exists.
+function standIn(name, then) {
+  const path = at(name)
+  const lines = [
+    '#!' + process.execPath,
+    "const fs = require('node:fs')",
+    'const env = process.env',
+    "const run = require('node:child_process').spawnSync(" + JSON.stringify(BIN) + ", process.argv.slice(2), { stdio: 'inherit' })",
+    then,
+    'process.exitCode = run.status',
+  ]
+  writeFileSync(path, lines.join('\n') + '\n')
+  chmodSync(path, 0o755)
+  return path
+}
+
+const count = (path, table) => sql(path, 'SELECT count(*) AS n FROM ' + table)[0].n
+
+// otherKey seals a value as Ledger does, under a key that is not KEK.
+const otherKey = 'v1.' + Buffer.alloc(48, 7).toString('base64url')
+
 const cli = (args, env = keyEnv) => spawnSync(process.execPath, [SCRIPT, ...args], { env, encoding: 'utf8' })
 
 describe('demo database', () => {
   before(async () => {
+    process.umask(0o022) // so that a wider file mode would show
     assert.ok(existsSync(BIN), 'no ledger binary: run "make build" or set LEDGER_BIN')
     mkdirSync(at('old'))
     await host(OLD, ['auth', 'set-password', '--create', 'administrator', 'owner'], PASSWORD + '\n')
@@ -151,6 +180,17 @@ describe('demo database', () => {
     made.codes = ok(await s.call(h, 'POST', '/auth/two-factor/totp/confirm', { code: totp(made.secret, -1) })).recovery_codes
     await s.stop()
     sql(OLD, "INSERT INTO oidc_links (id, user_id, issuer, subject, created_at) SELECT '01ARZ3NDEKTSV4RRFFQ69G5FAV', id, 'https://sso.example.com', 'subject-1', '2026-01-01T00:00:00.000000000Z' FROM users")
+    // A row in each kept table that the steps above leave empty, and in the
+    // left-out tables that hold a way into Ledger or a bank.
+    const user = sql(OLD, 'SELECT id FROM users')[0].id
+    const id = (n) => '01ARZ3NDEKTSV4RRFFQ69G5F' + n
+    sql(OLD, "INSERT OR REPLACE INTO account_purpose_settings (purpose, counts_toward_balance, set_by_kind, set_by_via, set_at) VALUES ('savings', 1, 'system', 'system', ?)", NOW)
+    sql(OLD, "INSERT INTO decision_consents (id, provider, purpose, terms, fields, granted_by_kind, granted_at) VALUES (?, 'openai', 'alerts', 'v1', '[\"amount\"]', 'system', ?)", id('B1'), NOW)
+    sql(OLD, "INSERT INTO decision_usage (task, period, attempts, updated_at) VALUES ('alerts', '2026-01', 3, ?)", NOW)
+    sql(OLD, "INSERT OR IGNORE INTO setting_groups (id, name, created_at, updated_at) VALUES (?, 'mcp', ?, ?)", id('B2'), NOW, NOW)
+    sql(OLD, "INSERT INTO settings (key, value, updated_at) VALUES ('throwaway.kept', 'throwaway-setting', ?)", NOW)
+    sql(OLD, 'INSERT INTO device_cookies (id, user_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)', id('B3'), user, 'd'.repeat(64), NOW, LATER)
+    sql(OLD, "INSERT INTO bank_connections (id, provider, application, mode, environment, account_access, institution_id, institution_name, institution_country, status, created_at, updated_at) VALUES (?, 'enablebanking', 'kept-bank', 'developer', 'sandbox', 'all', 'i', 'OLD BANK', 'LT', 'disconnected', ?, ?)", id('B4'), NOW, NOW)
     await host(OLD, ['backup', '--output', BACKUP])
     made.output = cli(['build', '--ledger', BIN, '--source', BACKUP, '--out', DEMO])
   })
@@ -162,6 +202,7 @@ describe('demo database', () => {
 
   it('is built as one owner-only file, leaving the backup untouched', () => {
     assert.equal(made.output.status, 0, made.output.stderr)
+    assert.equal(statSync(DEMO).mode & 0o777, 0o600)
     for (const s of ['.partial', '-wal', '-shm', '-journal']) assert.equal(existsSync(DEMO + s), false, s)
     assert.equal(readFileSync(DEMO).includes('OLD THING'), false)
     assert.equal(readFileSync(BACKUP).includes('OLD THING'), true)
@@ -170,12 +211,32 @@ describe('demo database', () => {
   it('passes the check, which prints counts and no values', () => {
     const run = cli(['check', '--source', BACKUP, DEMO])
     assert.equal(run.status, 0, run.stdout + run.stderr)
-    assert.match(run.stdout, /^kept users: 1 rows, 0 missing$/m)
-    assert.match(run.stdout, /^kept user_recovery_codes: \d+ rows, 0 missing$/m)
+    assert.match(run.stdout, /^kept users: 1 rows, 0 missing or changed, 0 unexpected$/m)
+    assert.match(run.stdout, /^kept user_recovery_codes: \d+ rows, 0 missing or changed, 0 unexpected$/m)
     assert.match(run.stdout, /^left out commitments: 0 rows, 0 old$/m)
     const output = [made.output.stdout, made.output.stderr, run.stdout, run.stderr].join('')
     for (const value of [KEK, PASSWORD, PROVIDER_KEY, made.token, made.secret, ...made.codes, 'owner@', 'OLD THING', 'sso.example.com', 'kept-bank', 'subject-1']) {
       assert.equal(output.includes(value), false)
+    }
+  })
+
+  it('copies exactly the kept tables, and nothing from any other', () => {
+    assert.deepEqual([...tables.kept].sort(), KEPT)
+    for (const table of KEPT) {
+      const list = sql(BACKUP, 'SELECT * FROM ' + table + ' ORDER BY rowid')
+      assert.ok(list.length > 0, table + ' is empty in the backup')
+      assert.deepEqual(sql(DEMO, 'SELECT * FROM ' + table + ' ORDER BY rowid'), list, table)
+    }
+    for (const table of ['sessions', 'device_cookies', 'bank_connections', 'commitments', 'audit_log']) {
+      assert.ok(count(BACKUP, table) > 0, table + ' is empty in the backup')
+    }
+    for (const table of tables.leftOut.filter((t) => !['schema_migrations', 'sqlite_sequence'].includes(t))) {
+      const found = sql(DEMO, "SELECT name FROM sqlite_schema WHERE name = ?", table)
+      if (!found.length) continue
+      // The new database may have rows of its own, such as the audit entry of
+      // its creation.
+      const old = new Set(sql(BACKUP, 'SELECT * FROM ' + table).map((r) => JSON.stringify(r)))
+      assert.equal(sql(DEMO, 'SELECT * FROM ' + table).some((r) => old.has(JSON.stringify(r))), false, table)
     }
   })
 
@@ -220,16 +281,96 @@ describe('demo database', () => {
     build({ ledger: BIN, source: BACKUP, out: at('from-file.db'), env: { PATH: process.env.PATH, LEDGER_KEK_FILE: at('kek') } })
   })
 
-  it('starts over after an interrupted run, and leaves other files alone', () => {
+  it('keeps the working folder and database private while building', () => {
+    const seen = at('modes')
+    const ledger = standIn('modes.cjs', "fs.writeFileSync(" + JSON.stringify(seen) + ", [fs.statSync('.').mode & 0o777, fs.statSync(env.LEDGER_DATABASE_PATH).mode & 0o777].join(' '))")
+    build({ ledger, source: BACKUP, out: at('modes.db'), env: keyEnv })
+    assert.equal(readFileSync(seen, 'utf8'), [0o700, 0o600].join(' '))
+  })
+
+  it('refuses a secret of either kind that the key does not open', () => {
+    for (const [name, statement] of [
+      ['totp.db', 'UPDATE user_totp SET secret = ?'],
+      ['integration.db', 'UPDATE integration_secrets SET sealed = ?'],
+    ]) {
+      const source = copyOfBackup(name)
+      sql(source, statement, otherKey)
+      refuses({ source }, /do not open/)
+    }
+  })
+
+  it('says so when the backup has no sealed value to test the key on', () => {
+    const source = copyOfBackup('unsealed.db')
+    sql(source, 'DELETE FROM user_totp')
+    sql(source, 'DELETE FROM integration_secrets')
+    const run = cli(['build', '--ledger', BIN, '--source', source, '--out', at('unsealed-demo.db')])
+    assert.equal(run.status, 0, run.stderr)
+    assert.match(run.stdout, /key was NOT tested/)
+    assert.doesNotMatch(made.output.stdout, /NOT tested/)
+  })
+
+  it('never replaces a file that appears at the target during the build', () => {
+    const out = at('raced.db')
+    const ledger = standIn('race.cjs', 'fs.writeFileSync(' + JSON.stringify(out) + ", 'someone else')")
+    refuses({ ledger, out }, /cannot create the target/)
+    assert.equal(readFileSync(out, 'utf8'), 'someone else')
+  })
+
+  it('finishes and removes the working folder when interrupted', () => {
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+      const out = at(signal + '.db')
+      const sent = at(signal + '.sent')
+      const ledger = standIn(signal + '.cjs', "process.kill(process.ppid, '" + signal + "'); fs.writeFileSync(" + JSON.stringify(sent) + ", '')")
+      const run = cli(['build', '--ledger', ledger, '--source', BACKUP, '--out', out])
+      assert.equal(existsSync(sent), true)
+      assert.equal(run.signal, null, signal)
+      assert.equal(run.status, 0, run.stderr)
+      assert.equal(existsSync(out + '.partial'), false)
+      assert.equal(check({ source: BACKUP, database: out }).ok, true)
+    }
+  })
+
+  it('leaves no target when the ledger binary is interrupted with it', () => {
+    const out = at('both.db')
+    const ledger = standIn('both.cjs', "process.kill(process.ppid, 'SIGINT'); process.kill(process.pid, 'SIGINT'); setInterval(() => {}, 1000)")
+    const run = cli(['build', '--ledger', ledger, '--source', BACKUP, '--out', out])
+    assert.equal(run.status, 2, run.stderr)
+    assert.equal(existsSync(out), false)
+    assert.equal(existsSync(out + '.partial'), false)
+  })
+
+  it('removes and reports what a killed build left, also beside a finished target', () => {
+    const out = at('killed.db')
+    const ledger = standIn('kill.cjs', "process.kill(process.ppid, 'SIGKILL')")
+    const killed = cli(['build', '--ledger', ledger, '--source', BACKUP, '--out', out])
+    assert.equal(killed.signal, 'SIGKILL')
+    assert.ok(readdirSync(out + '.partial').length > 0)
+    assert.equal(existsSync(out), false)
+
+    const elsewhere = cli(['build', '--ledger', BIN, '--source', BACKUP, '--out', at('unrelated.db')])
+    assert.equal(elsewhere.status, 0, elsewhere.stderr)
+    assert.ok(elsewhere.stderr.includes('remove it: ' + out + '.partial'), elsewhere.stderr)
+
+    const next = cli(['build', '--ledger', BIN, '--source', BACKUP, '--out', out])
+    assert.equal(next.status, 0, next.stderr)
+    assert.ok(next.stderr.includes('removed the working folder an interrupted build left: ' + out + '.partial'), next.stderr)
+    assert.equal(existsSync(out + '.partial'), false)
+
+    // Killed between creating the target and removing the folder.
+    mkdirSync(out + '.partial')
+    copyFileSync(out, out + '.partial/ledger.db')
+    const again = cli(['build', '--ledger', BIN, '--source', BACKUP, '--out', out])
+    assert.equal(again.status, 2)
+    assert.match(again.stderr, /removed the working folder[\s\S]*already exists/)
+    assert.equal(existsSync(out + '.partial'), false)
+  })
+
+  it('leaves files it did not write in the working folder', () => {
     const out = at('again.db')
     mkdirSync(out + '.partial')
-    writeFileSync(out + '.partial/ledger.db', 'half written')
     writeFileSync(out + '.partial/notes.txt', 'not ours')
     assert.throws(() => build({ ledger: BIN, source: BACKUP, out, env: keyEnv }), /did not write/)
     assert.equal(existsSync(out + '.partial/notes.txt'), true)
-    rmSync(out + '.partial/notes.txt')
-    build({ ledger: BIN, source: BACKUP, out, env: keyEnv })
-    assert.equal(existsSync(out + '.partial'), false)
   })
 
   it('refuses a different database version and an unlisted table', () => {
@@ -244,23 +385,66 @@ describe('demo database', () => {
     refuses({ source: fewer }, /do not hold the same tables/)
   })
 
-  it('fails the check on old data, a missing kept row and a new live token', async () => {
+  it('fails the check on old data', () => {
     const old = check({ source: BACKUP, database: OLD })
     assert.equal(old.ok, false)
     assert.equal(old.leftOut.find((t) => t.table === 'commitments').old, 1)
     assert.ok(old.leftOut.find((t) => t.table === 'audit_log').old > 0)
     assert.equal(cli(['check', '--source', BACKUP, OLD]).status, 1)
+    for (const table of ['sessions', 'device_cookies', 'bank_connections']) {
+      assert.ok(old.leftOut.find((t) => t.table === table).old > 0, table)
+    }
+  })
 
-    const path = at('changed.db')
+  it('fails the check on any change to a kept table, without printing values', () => {
+    const hash = '$argon2id$' + 'x'.repeat(60)
+    const changes = {
+      'a changed password': ["UPDATE user_passwords SET hash = ?", hash],
+      'a changed two-factor secret': ['UPDATE user_totp SET secret = ?', otherKey],
+      'a changed token': ['UPDATE api_tokens SET token_hash = ?', 'e'.repeat(64)],
+      'an extra user': ["INSERT INTO users (id, username, role, created_at, updated_at) VALUES ('01ARZ3NDEKTSV4RRFFQ69G5FC1', 'intruder', 'administrator', ?, ?)", NOW, NOW],
+      'a lost recovery code': ['DELETE FROM user_recovery_codes'],
+      'another single sign-on subject': ["UPDATE oidc_links SET subject = 'subject-2'"],
+      'a changed setting': ["UPDATE settings SET value = 'changed-value' WHERE key = 'throwaway.kept'"],
+    }
+    for (const [what, [statement, ...args]] of Object.entries(changes)) {
+      const path = at('changed.db')
+      copyFileSync(DEMO, path)
+      sql(path, statement, ...args)
+      const run = cli(['check', '--source', BACKUP, path])
+      assert.equal(run.status, 1, what)
+      assert.match(run.stdout, /check FAILED/, what)
+      for (const value of [hash, otherKey, 'e'.repeat(64), 'intruder', 'subject-2', 'changed-value']) {
+        assert.equal((run.stdout + run.stderr).includes(value), false, what)
+      }
+    }
+  })
+
+  // What adding demo data does: a token of its own, used and then revoked, and
+  // a bank application of its own.
+  it('accepts a revoked new token and a named new bank application, after Ledger served the database', async () => {
+    const path = at('seeded.db')
     copyFileSync(DEMO, path)
-    sql(path, 'DELETE FROM user_recovery_codes')
+    const token = await host(path, ['token', 'create', '--name', 'seed', '--root', 'owner'])
+    const live = check({ source: BACKUP, database: path })
+    assert.equal(live.ok, false)
+    assert.equal(live.kept.find((t) => t.table === 'api_tokens').unexpected, 1)
+
+    const s = await serve(path)
+    const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' })
+    ok(await s.call({ Authorization: 'Bearer ' + token }, 'POST', '/bank-applications', { name: 'demo-bank', mode: 'developer', app_id: 'bbbbbbbb-1b2a-4c3d-9e8f-123456789abc', private_key: pem }), 201)
+    await s.stop()
+    sql(path, "UPDATE api_tokens SET revoked_at = ? WHERE name = 'seed'", NOW)
+
     assert.equal(check({ source: BACKUP, database: path }).ok, false)
+    assert.equal(check({ source: BACKUP, database: path, addedApps: ['kept-bank'] }).ok, false)
+    const run = cli(['check', '--source', BACKUP, '--added-app', 'demo-bank', path])
+    assert.equal(run.status, 0, run.stdout + run.stderr)
+    for (const suffix of ['-wal', '-shm']) assert.equal(existsSync(path + suffix), false, suffix)
 
-    copyFileSync(DEMO, path)
-    await host(path, ['token', 'create', '--name', 'seed', '--root', 'owner'])
-    assert.equal(check({ source: BACKUP, database: path }).newTokens, 1)
-    sql(path, "UPDATE api_tokens SET revoked_at = '2026-01-01T00:00:00.000000000Z' WHERE name = 'seed'")
-    assert.equal(check({ source: BACKUP, database: path }).ok, true)
+    // The name does not excuse a change to the application that was there.
+    sql(path, "UPDATE bank_applications SET enabled = 0 WHERE name = 'kept-bank'")
+    assert.equal(check({ source: BACKUP, database: path, addedApps: ['demo-bank', 'kept-bank'] }).ok, false)
   })
 
   it('lists no table twice', () => {
