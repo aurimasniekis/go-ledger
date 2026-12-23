@@ -16,7 +16,7 @@ import { Amount, DateText } from '@/components/formatted'
 import { formatAmount } from '@/lib/format'
 import { isNetworkError } from '@/lib/connection'
 import { ProvenanceChips, PurgedEvidenceNote, isManual, provenanceOf } from './provenance'
-import { ageLabel, isZeroAmount, monthLabel } from './month'
+import { ageLabel, canPlanLater, isZeroAmount, monthLabel } from './month'
 import { carriedText, dateBlock, filterCounts, FILTERS, groupedRows, groupOf, monthNameOf, monthRows, paidOf, tileCurrency, type Filter, type MonthRow } from './month-model'
 import type { Money as MoneyT, MonthItem, MonthSummary, MonthTotals } from './types'
 import type { PaymentMatch } from '@/features/matches/types'
@@ -630,7 +630,7 @@ function OccurrenceRow({ row, ...p }: MonthBoardProps & { row: MonthRow }) {
   // Saving actions need commitments:write (payments.go); a read-only session is not offered them at all.
   const canWrite = p.canWriteCommitments ?? true
   const canRecord = canWrite && !settled
-  const canPlan = canWrite && (!!i.deferral || (!settled && !isZeroAmount(pay.outstanding_amount.amount)))
+  const canPlan = canWrite && canPlanLater(i)
   const canMarkPaid = canWrite && !settled && pay.evidence_count > 0 && !pay.override?.applied
   const canUndoOverride = canWrite && !!pay.override
   const saving = canRecord || canPlan || canMarkPaid || canUndoOverride

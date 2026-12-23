@@ -315,6 +315,23 @@ describe('Home', () => {
     })
   }
 
+  // "Plan a later date" needs commitments:write, as Record payment does (the Monthly view's rule).
+  for (const [who, grants] of [
+    ['without', READ_ONLY],
+    ['with', undefined],
+  ] as const) {
+    it(`offers Plan a later date in a row menu ${who} commitments:write`, async () => {
+      calls = installApi(routes({}, grants ? [...grants] : undefined))
+      renderApp('/')
+      const card = await screen.findByRole('region', { name: 'November commitments' })
+      const user = userEvent.setup()
+      await user.click(await within(card).findByRole('button', { name: /Actions for Electricity/ }))
+      expect(await screen.findByRole('menuitem', { name: 'Open in Monthly view' })).toBeInTheDocument()
+      if (grants) expect(screen.queryByRole('menuitem', { name: 'Plan a later date' })).toBeNull()
+      else expect(screen.getByRole('menuitem', { name: 'Plan a later date' })).toBeInTheDocument()
+    })
+  }
+
   it('keeps the match chip of the latest transactions on every width (V5)', async () => {
     calls = installApi(routes({
       'GET /api/v1/transactions': ok({ items: [tx('t1', { counterparty: 'Corner Grocer', amount: { amount: '-23.40', currency: 'EUR' }, account_id: 'a1', match_state: 'unmatched' })], next_cursor: null }),

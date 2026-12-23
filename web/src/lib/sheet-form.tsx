@@ -122,6 +122,8 @@ export function ChangedElsewhere<D>({
   using,
   pending,
   onChoose,
+  onKeep,
+  canKeep,
 }: {
   /** The level under the page's or the Sheet's title. */
   heading?: 'h2' | 'h3'
@@ -132,6 +134,10 @@ export function ChangedElsewhere<D>({
   using: (c: Change<D>) => boolean
   pending: boolean
   onChoose: (c: Change<D>, mine: boolean) => void
+  /** Settles a change for the newer value: the person's waiting one is dropped. Without it there is no such button. */
+  onKeep?: (c: Change<D>) => void
+  /** False while the form holds a third value of this member: there is then no "newer value" to keep. */
+  canKeep?: (c: Change<D>) => boolean
 }) {
   const announce = useAnnounce()
   return (
@@ -148,21 +154,40 @@ export function ChangedElsewhere<D>({
                   {' '}
                   {using(c) ? 'Saving replaces that with yours: ' : 'You had: '}
                   {c.mine.text}.
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="mt-1.5 flex bg-surface"
-                    disabled={pending}
-                    aria-label={(using(c) ? 'Use the newer value for ' : 'Use mine for ') + name}
-                    onClick={() => {
-                      const mine = !using(c)
-                      onChoose(c, mine)
-                      announce(name + (mine ? ': your value is in the form.' : ': the newer value is in the form.'))
-                    }}
-                  >
-                    {using(c) ? 'Use the newer value' : 'Use mine'}
-                  </Button>
+                  {/* Two choices share a phone's row equally, as a dialog's buttons do (ui/dialog). */}
+                  <span className={'mt-1.5 flex flex-wrap gap-2' + (onKeep ? ' max-sm:[&>button]:min-w-fit max-sm:[&>button]:flex-[1_1_calc(50%-0.25rem)]' : '')}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="bg-surface"
+                      disabled={pending}
+                      aria-label={(using(c) ? 'Use the newer value for ' : 'Use mine for ') + name}
+                      onClick={() => {
+                        const mine = !using(c)
+                        onChoose(c, mine)
+                        announce(name + (mine ? ': your value is in the form.' : ': the newer value is in the form.'))
+                      }}
+                    >
+                      {using(c) ? 'Use the newer value' : 'Use mine'}
+                    </Button>
+                    {onKeep && !using(c) && (canKeep?.(c) ?? true) && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="bg-surface"
+                        disabled={pending}
+                        aria-label={'Keep the newer value for ' + name}
+                        onClick={() => {
+                          onKeep(c)
+                          announce(name + ': the newer value is in the form.')
+                        }}
+                      >
+                        Keep the newer value
+                      </Button>
+                    )}
+                  </span>
                 </>
               )}
             </li>

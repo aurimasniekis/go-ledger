@@ -17,7 +17,9 @@ test.use({ baseURL: `http://127.0.0.1:${HOME_LEDGER_PORT}`, timezoneId: 'UTC' })
 // One worker runs the file in order: the seed first.
 test.describe.configure({ mode: 'default' })
 
-const d = journeyDates()
+// Read here, not from the run's start: the simulated bank dates this scenario when the seed first asks it, and Ledger's
+// months are the real ones then.
+const d = journeyDates(new Date())
 const NNBSP = String.fromCharCode(0x202f)
 const MINUS = String.fromCharCode(0x2212)
 /** The amount as Money shows it: U+2212 for a negative, the integer part grouped with narrow no-break spaces, then the code. */
