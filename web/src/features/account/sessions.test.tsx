@@ -110,6 +110,7 @@ describe('sessions', () => {
     await user.click(await screen.findByRole('button', { name: 'Sign out of this session' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+    expect(await screen.findByText('You signed out.')).toBeInTheDocument()
   })
 
   it('takes a session that had already ended off the list', async () => {

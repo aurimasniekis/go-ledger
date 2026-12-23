@@ -14,12 +14,15 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 ### Changed
 
 - **Bank connections in the new design** ([ADR-0113](docs/decisions/0113-bank-connections-bento.md)): the page first says whether your bank data is current and what you have to do, then shows one card per bank with its one action, the banks that need you first. The last fetch and the bank's own date are shown apart, so freshly fetched data with an old bank date is no longer called up to date. Banks you disconnected are in a quiet list at the end. Connecting a bank is in a side sheet with a list of countries and a searchable list of banks. The page after the return from your bank says which steps are done, and says so when Ledger cannot tell whether the connection finished.
+- **Sign-in and "Page not found" in the new design** ([ADR-0114](docs/decisions/0114-sign-in-and-unknown-addresses.md)): one card for the password, the authenticator or recovery code and single sign-on. A wrong password or code can be typed again at once, a rate limit is given in minutes, a server that cannot be reached is told with what to check, and signing in also works when the browser reports no network. Signing out says so. The recovery-link page has the same look.
+- **An address that does not exist** asks for the sign-in first, like every other, and only then says "Page not found". Before, it told somebody who was not signed in which addresses exist. The page leads to Home instead of the Monthly view, and back.
 
 ### Fixed
 
 - **A bank whose application is off** is named as such in the top bar ("Application off · n of m banks"), which no longer reads as fresh beside it: its last balances still count but no longer update. The API reports `schedule.state: no_provider` for such a connection at once, also with background refresh off.
 - **Disconnected banks in the top bar and on Accounts:** a bank you disconnected or an entry that never finished connecting no longer makes the top bar say "Reconnect needed". A disconnected bank no longer shows when its access ends, because Ledger does not use that access any more.
 - **After disconnecting a bank:** Home, Accounts and Outlook load their balances and totals again instead of showing the ones from before the disconnect as fresh until the new ones arrive.
+- **Reloading the sign-in page with passwords off** keeps the page you were heading for. Before, single sign-on then ended on Home.
 
 ## [0.1.3] - 2026-12-23
 

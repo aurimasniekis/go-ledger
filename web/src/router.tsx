@@ -2,12 +2,10 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
-  Link,
   useParams,
 } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
 import { lazy, Suspense } from 'react'
-import { Button } from '@/components/ui/button'
 import { AppShell } from '@/components/app-shell'
 import { MonthPage } from '@/features/month/month-page'
 import { HomePage } from '@/features/home/home-page'
@@ -22,7 +20,8 @@ import { OrganisationPage } from '@/features/organisation/organisation-page'
 import { MerchantsPage } from '@/features/merchants/merchants-page'
 import { MerchantDetailPage } from '@/features/merchants/merchant-detail'
 import { RequireSession, useBankReturn } from '@/features/auth/require-session'
-import { SignInPage } from '@/features/auth/sign-in'
+import { isNotice, SignInPage, type Notice } from '@/features/auth/sign-in'
+import { NotFoundPage } from '@/features/not-found'
 import { SecurityPage } from '@/features/account/security'
 import { SessionsPage } from '@/features/account/sessions'
 import { MyTokensPage } from '@/features/tokens/my-tokens'
@@ -35,36 +34,22 @@ import { isIsoDate } from '@/lib/format'
 import { isULID } from '@/lib/ulid'
 import { lazyPage } from '@/lib/lazy-page'
 import type { TxSearch } from '@/features/bank-data/types'
-import { AfterTitle } from '@/components/shell/header-slots'
 
 export interface RouterContext {
   queryClient: QueryClient
 }
 
-function NotFound() {
-  return (
-    <section className="space-y-3">
-      <h1 className="text-2xl font-semibold">Page not found</h1>
-      <p className="text-muted-foreground">This address does not match any page in Ledger.</p>
-      <AfterTitle />
-      <Button asChild>
-        <Link to="/month">Go to the monthly view</Link>
-      </Button>
-    </section>
-  )
-}
-
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: AppShell,
-  notFoundComponent: NotFound,
+  notFoundComponent: NotFoundPage,
 })
 
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sign-in',
-  validateSearch: (s: Record<string, unknown>): { redirect?: string; oidc_error?: string; recovery_error?: string; notice?: string } => ({
+  validateSearch: (s: Record<string, unknown>): { redirect?: string; oidc_error?: string; recovery_error?: string; notice?: Notice } => ({
     redirect: typeof s.redirect === 'string' ? s.redirect : undefined,
-    notice: s.notice === 'bank_incomplete' || s.notice === 'session_ended' ? s.notice : undefined,
+    notice: isNotice(s.notice) ? s.notice : undefined,
     oidc_error: typeof s.oidc_error === 'string' ? s.oidc_error : undefined,
     recovery_error: typeof s.recovery_error === 'string' ? s.recovery_error : undefined,
   }),
@@ -315,6 +300,8 @@ const routeTree = rootRoute.addChildren([
     child('/admin/rules', RulesPage),
     child('/admin/rules/new', NewRulePage),
     ruleEditRoute,
+    // Any other address, behind the session gate like every page: signed out, nobody learns which addresses exist.
+    child('/$', NotFoundPage),
   ]),
 ])
 

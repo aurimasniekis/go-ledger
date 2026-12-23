@@ -5,7 +5,8 @@ test('the shell loads and deep links work', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
   await page.goto('/no/such/page')
-  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+  await expect(page).toHaveURL(/\/sign-in\?redirect=%2Fno%2Fsuch%2Fpage/)
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
 })
 
 test('the theme toggle works by keyboard, persists, and the page follows it', async ({ page }) => {

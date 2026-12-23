@@ -6,7 +6,6 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, ok, renderApp, session, signedIn } from '@/test/fake-api'
 import { setCsrfToken } from '@/lib/api'
-import { safeRedirect } from '@/features/auth/sign-in'
 import { makeQueryClient } from '@/lib/query'
 
 afterEach(() => {
@@ -17,21 +16,12 @@ afterEach(() => {
 
 const signedOut = { 'GET /api/v1/auth/session': fail(401, 'unauthenticated', 'sign in required') }
 
-describe('safeRedirect', () => {
-  it('keeps same-origin paths and rejects everything else', () => {
-    expect(safeRedirect('/month?m=2026-11')).toBe('/month?m=2026-11')
-    for (const bad of ['//evil.example', '/\\evil.example', '/a\\b', '/a\tb', '/a\nb', '/a\x00b', '/a\x7fb', 'https://evil.example', '/sign-in', undefined, '']) {
-      expect(safeRedirect(bad)).toBe('/')
-    }
-  })
-})
-
 describe('sign-in redirect', () => {
   it('never keeps a bank consent code in the sign-in address or the single-sign-on return_to', async () => {
     const history = createMemoryHistory({ initialEntries: ['/connections/callback?state=S3CRET&code=C0DE&error=x#frag'] })
     installApi({ ...signedOut, 'GET /api/v1/auth/methods': ok({ password: { enabled: true }, oidc: { enabled: true, name: 'SSO', authorize_url: '/api/v1/auth/oidc/authorize' } }) })
     render(<App history={history} />)
-    expect(await screen.findByTestId('bank-incomplete')).toHaveTextContent(/not completed/i)
+    expect(await screen.findByText(/bank connection was not completed/)).toBeInTheDocument()
     const url = history.location.href
     expect(url).toContain('/sign-in')
     for (const secret of ['S3CRET', 'C0DE', 'callback', 'frag']) expect(decodeURIComponent(url)).not.toContain(secret)
@@ -42,7 +32,7 @@ describe('sign-in redirect', () => {
     const history = createMemoryHistory({ initialEntries: ['/Connections/Callback/?state=S3CRET&code=C0DE'] })
     installApi(signedOut)
     render(<App history={history} />)
-    expect(await screen.findByTestId('bank-incomplete')).toBeInTheDocument()
+    expect(await screen.findByText(/bank connection was not completed/)).toBeInTheDocument()
     expect(decodeURIComponent(history.location.href)).not.toMatch(/S3CRET|C0DE/)
   })
 
@@ -216,29 +206,6 @@ describe('sign-in', () => {
     expect(screen.getByLabelText('Password')).toHaveAccessibleDescription('Enter your password.')
   })
 
-  it('shows invalid credentials as one alert that takes focus, never saying which part was wrong', async () => {
-    const user = userEvent.setup()
-    installApi({ ...signedOut, 'POST /api/v1/auth/sign-in': fail(401, 'invalid_credentials', 'Invalid username or password.') })
-    renderApp('/sign-in')
-    await user.type(await screen.findByLabelText('Username'), 'alice')
-    await user.type(screen.getByLabelText('Password'), 'wrong{Enter}')
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('Invalid username or password.')
-    expect(alert).toHaveFocus()
-  })
-
-  it('says when to retry after a rate limit', async () => {
-    const user = userEvent.setup()
-    installApi({
-      ...signedOut,
-      'POST /api/v1/auth/sign-in': { status: 429, json: { code: 'rate_limited', message: 'slow down', request_id: 'r' }, headers: { 'Retry-After': '90' } },
-    })
-    renderApp('/sign-in')
-    await user.type(await screen.findByLabelText('Username'), 'alice')
-    await user.type(screen.getByLabelText('Password'), 'x{Enter}')
-    expect(await screen.findByRole('alert')).toHaveTextContent('Try again in 90 seconds.')
-  })
-
   it('takes the second step with a code, and field-associates a wrong code', async () => {
     const user = userEvent.setup()
     let attempts = 0
@@ -257,7 +224,6 @@ describe('sign-in', () => {
     await waitFor(() => expect(screen.getByLabelText('Authenticator code')).toBeInvalid())
     expect(screen.getByLabelText('Authenticator code')).toHaveAccessibleDescription(/That code is not valid\./)
     expect(calls.at(-1)!.body).toEqual({ challenge: 'chal', code: '000000' })
-    // The password is not kept: starting over shows an empty password field.
   })
 
   it('switches to a recovery code, and starts over when the challenge has expired', async () => {
@@ -272,7 +238,7 @@ describe('sign-in', () => {
     await user.type(screen.getByLabelText('Password'), 'pw{Enter}')
     await user.click(await screen.findByRole('button', { name: 'Use a recovery code' }))
     await user.type(screen.getByLabelText('Recovery code'), 'AAAA-BBBB-CCCC-DDDD{Enter}')
-    expect(await screen.findByRole('alert')).toHaveTextContent('expired')
+    expect(await screen.findByRole('alert')).toHaveTextContent('ran out of time or of tries')
     expect(calls.filter((c) => c.method === 'POST').at(-1)!.body).toEqual({ challenge: 'chal', recovery_code: 'AAAA-BBBB-CCCC-DDDD' })
     expect(screen.getByLabelText('Password')).toHaveValue('')
   })

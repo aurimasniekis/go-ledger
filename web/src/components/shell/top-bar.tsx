@@ -125,7 +125,7 @@ export function AccountMenu({ className }: { className?: string }) {
     onSuccess: async () => {
       setCsrfToken(null)
       qc.clear()
-      await navigate({ to: '/sign-in' })
+      await navigate({ to: '/sign-in', search: { notice: 'signed_out' } })
     },
   })
   useEffect(() => {

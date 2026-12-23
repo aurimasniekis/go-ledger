@@ -259,6 +259,13 @@ A count badge sits beside its link, never inside it: the link's name starts with
 - **Not connected** is one card of rows after the others, never in the error colour.
 - **The return page** has one result card with three steps (done, in progress, not done, did not happen, not known: an icon and words) and the access it is about beside it.
 
+## Sign-in and "Page not found" ([ADR-0114](decisions/0114-sign-in-and-unknown-addresses.md))
+
+- **Without a session** every page is a `SignedOutPage` (`components/signed-out.tsx`): the brand, not a link, and one 400 px card. From lg the brand stands over the card, below lg in the top row beside the theme toggle. The heading does not move when a message appears. Fields and buttons are 44 px high at every width, and text in fields is 16 px so phones do not zoom in.
+- **`Message`** is the one message about the attempt: an error (alert, icon and words) or a quiet note (an ended session is no fault). The first answer on the page replaces the message the person arrived with.
+- **While waiting** a button is `aria-disabled`, says what it does and ignores a second press, so the focus stays.
+- **Page not found** is an `EmptyState` in the normal shell: Go to Home, and Go back when there is a page to go back to.
+
 ## Shared state components (U1, [ADR-0037](decisions/0037-app-shell-and-state-primitives.md))
 
 Reuse these before writing screen-specific markup.

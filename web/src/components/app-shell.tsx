@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, Outlet, useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
+import { Outlet, useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { CalendarCheck, WifiOff } from 'lucide-react'
+import { WifiOff } from 'lucide-react'
 import { AnnouncerProvider, useAnnounce } from '@/components/announcer'
 import { ToastProvider } from '@/components/toast'
 import { DisconnectedState } from '@/components/state-panels'
@@ -16,8 +16,10 @@ import { AreaNav, Rail, TabBar } from '@/components/shell/navigation'
 import { AccountMenu, SearchPlaceholder, ThemeToggle } from '@/components/shell/top-bar'
 import { FreshnessPill } from '@/components/shell/freshness-pill'
 import { ShellSlotsContext, type ShellSlots } from '@/components/shell/header-slots'
+import { SignedOutHeader } from '@/components/signed-out'
 import { MoneyScope } from '@/components/money'
 import { documentTitle } from '@/components/shell/nav-model'
+import { isSignInPath } from '@/lib/way-back'
 
 /**
  * The app shell (spec v2 3, ADR-0091): the icon rail on desktop, the tab bar and More sheet on phones, and the top bar
@@ -43,7 +45,7 @@ export function AppShell() {
     }),
     [],
   )
-  usePageTitleAndFocus()
+  usePageTitleAndFocus(signedIn)
   return (
     <AnnouncerProvider>
       <ReportingZoneContext.Provider value={zone}>
@@ -58,10 +60,11 @@ export function AppShell() {
               </a>
               {navigable && <Rail />}
               <div className={navigable ? 'lg:pr-3 lg:pl-[6.75rem]' : undefined}>
-                <div className={navigable ? 'mx-auto max-w-[1320px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-5xl px-4 pt-4 pb-8'}>
+                <div className={navigable ? 'mx-auto max-w-[1320px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-[1320px] px-4 pt-4 pb-8 lg:pt-5'}>
                   {signedIn ? <TopBar navigable={navigable} /> : <SignedOutHeader />}
-                  <OfflineBanner />
-                  <OidcOutcome />
+                  {/* Signed out, the sign-in card says these itself. */}
+                  {signedIn && <OfflineBanner />}
+                  {signedIn && <OidcOutcome />}
                   <main id="main" tabIndex={-1} className="focus:outline-none">
                     {navigable && <OfflineUnavailable />}
                     {navigable && !slot && (
@@ -85,20 +88,6 @@ export function AppShell() {
         </ShellSlotsContext.Provider>
       </ReportingZoneContext.Provider>
     </AnnouncerProvider>
-  )
-}
-
-function SignedOutHeader() {
-  return (
-    <header className="mb-6 flex flex-wrap items-center gap-3">
-      <Link to="/" className="flex min-h-11 items-center gap-2 rounded-xl font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-        <span aria-hidden className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground">
-          <CalendarCheck className="size-5" />
-        </span>
-        Ledger
-      </Link>
-      <ThemeToggle className="ml-auto" />
-    </header>
   )
 }
 
@@ -133,13 +122,13 @@ function UnderTitle() {
  * Every route sets a unique "<Page> - Ledger" title, and after a navigation focus moves to the new page's h1 (spec v2 8,
  * S2b), so a screen reader starts at the new page. A first load keeps the browser's focus. A page that has already put
  * focus inside itself, or an open dialog, keeps it. A query-only change (filters, the month) is not a navigation.
+ * Until there is a session the title is only "Ledger", so it does not tell a known address from an unknown one.
  */
-function usePageTitleAndFocus() {
+function usePageTitleAndFocus(signedIn: boolean) {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
-  const notFound = useRouterState({ select: (s) => s.matches.some((m) => m.status === 'notFound') || s.matches.at(-1)?.routeId === '__root__' })
   useEffect(() => {
-    document.title = documentTitle(pathname, notFound)
-  }, [pathname, notFound])
+    document.title = signedIn || isSignInPath(pathname) ? documentTitle(pathname) : 'Ledger'
+  }, [pathname, signedIn])
   // Focus waits for the new page to be rendered (the resolved location), not just for the address to change.
   // The first resolved page (after any redirect, such as "/" to the month) is the initial load: focus stays put.
   const shown = useRouterState({ select: (s) => s.resolvedLocation?.pathname })
@@ -197,7 +186,7 @@ function OidcOutcome() {
   const search = useSearch({ strict: false }) as { oidc?: unknown; oidc_error?: unknown }
   const path = useRouterState({ select: (s) => s.location.pathname })
   const navigate = useNavigate()
-  const own = path === '/sign-in' || path === '/account/security'
+  const own = isSignInPath(path) || path === '/account/security'
   const error = typeof search.oidc_error === 'string' && !own ? oidcErrorMessage(search.oidc_error) : null
   const reauthed = search.oidc === 'reauthenticated'
   if (!error && !reauthed) return null
