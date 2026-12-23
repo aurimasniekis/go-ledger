@@ -25,8 +25,10 @@ interface FormProps {
   onClose: () => void
   /** Runs before the request, as a form's own preparation does. */
   onMutate?: () => Promise<void>
+  /** A form's own words for the question. */
+  asks?: { sent: string; unanswered: string }
 }
-const useValueSave = ({ request, onDone, onMutate }: FormProps) => useSave({ what: 'The payment', gcTime: 0, mutationFn: request, onMutate, onSuccess: () => onDone() })
+const useValueSave = ({ request, onDone, onMutate, asks }: FormProps) => useSave({ what: 'The payment', gcTime: 0, asks, mutationFn: request, onMutate, onSuccess: () => onDone() })
 
 function Inside(p: FormProps) {
   const [value, setValue] = useState('')
@@ -71,7 +73,7 @@ function answered() {
   return { request, resolve: () => act(async () => waiting.shift()!.resolve({})), reject: (e: unknown) => act(async () => waiting.shift()!.reject(e)) }
 }
 
-async function start(Form: (p: FormProps) => React.JSX.Element, request: FormProps['request'], onMutate?: FormProps['onMutate']) {
+async function start(Form: (p: FormProps) => React.JSX.Element, request: FormProps['request'], onMutate?: FormProps['onMutate'], asks?: FormProps['asks']) {
   const client = new QueryClient()
   const done = vi.fn()
   function Page() {
@@ -80,7 +82,7 @@ async function start(Form: (p: FormProps) => React.JSX.Element, request: FormPro
       <>
         <h1>The page</h1>
         <button type="button" onClick={() => setOpen(true)}>Open</button>
-        {open && <Form request={request} onMutate={onMutate} onDone={() => { done(); setOpen(false) }} onClose={() => setOpen(false)} />}
+        {open && <Form request={request} asks={asks} onMutate={onMutate} onDone={() => { done(); setOpen(false) }} onClose={() => setOpen(false)} />}
       </>
     )
   }
@@ -207,7 +209,7 @@ describe.each([
     await api.reject(error)
     await screen.findByText(error.message)
     await press(user, 'Cancel')
-    expect(await question()).toHaveTextContent('Close this form?No answer came back, so your change may be saved. Check before you send it again.')
+    expect(await question()).toHaveTextContent('Close this form?Ledger did not confirm your change, so it may be saved. Check before you send it again.')
     await press(user, 'Keep open')
     await noQuestion()
     await press(user, 'Save')
@@ -219,6 +221,34 @@ describe.each([
     await press(user, 'Close anyway')
     await closed()
     expect((await screen.findAllByText('The payment is not confirmed as saved'))[0]).toBeInTheDocument()
+  })
+
+  it.each([
+    ['the usual words', undefined, 'The first one may be saved: check it.'],
+    ['the form’s own words', { sent: 'The token is out.', unanswered: 'The token may be created.' }, 'The token may be created.'],
+  ])('with a second try waiting behind a first one that was not confirmed, closing drops only the second: %s', async (_what, asks, first) => {
+    const api = answered()
+    const { user, client } = await start(Form, api.request, undefined, asks)
+    await press(user, 'Save')
+    await api.reject(new ApiError(503, { message: 'unavailable' }))
+    await screen.findByText('unavailable')
+    offline()
+    await press(user, 'Save')
+    await user.keyboard('{Escape}')
+    const asked = await question()
+    expect(asked).toHaveTextContent('Close this form?Your new try is not sent: closing drops it. ' + first)
+    await press(user, 'Keep waiting')
+    await noQuestion()
+    await user.keyboard('{Escape}')
+    await question()
+    await press(user, 'Close anyway')
+    await closed()
+    expect((await screen.findAllByText('The payment is not confirmed as saved'))[0]).toBeInTheDocument()
+    expect(screen.getAllByText('It was sent, so it may be saved. Check before you send it again.')[0]).toBeInTheDocument()
+    await online()
+    await settle()
+    expect(api.request).toHaveBeenCalledOnce()
+    expect(client.getMutationCache().getAll().filter((m) => m.state.status === 'pending')).toEqual([])
   })
 
   it('a refused save is known not to be saved: it asks about what was typed, and Cancel closes at once', async () => {

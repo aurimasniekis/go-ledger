@@ -35,6 +35,7 @@ beforeEach(() => {
     ...signedIn(),
     ['GET ' + MONTH]: () => json(200, month),
     ['POST ' + PLANS]: (r) => routes['POST ' + PLANS]!(r),
+    ['PATCH ' + PLANS + '/p1']: (r) => routes['PATCH']!(r),
     ['POST ' + PLANS + '/p1/undo']: (r) => routes['undo']!(r),
     ['POST ' + PLANS + '/p1/adjustments']: (r) => routes['addFee']!(r),
     ['POST ' + PLANS + '/p1/adjustments/f1/paid']: (r) => routes['paid']!(r),
@@ -405,7 +406,26 @@ describe('Closing Manage the plan while a save runs (C-S10-UI-10)', () => {
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
   }
 
-  it('a fee, a changed plan and an undo that are out: their Cancel asks, and the result is said', async () => {
+  it.each([
+    ['a new plan', 'Plan a later date', 'Plan a later date', /Planned date/, '2026-12-05', 'Save plan', 'POST ' + PLANS, 201],
+    ['a changed plan', 'Manage plan', 'Manage the plan', /Reason/, ' is late', 'Save changes', 'PATCH', 200],
+  ])('%s that is out asks as sent, and a refusal is said after closing', async (what, menu, title, field, typed, save, route, _ok) => {
+    const user = userEvent.setup()
+    if (what === 'a changed plan') withPlan(plan({ version: 3, reason: 'salary' }))
+    let answer: (r: Reply) => void = () => {}
+    routes[route] = () => new Promise<Reply>((r) => (answer = r))
+    open()
+    await choose('Rent a', menu)
+    const dialog = await screen.findByRole('dialog', { name: title })
+    if (what === 'a changed plan') await user.click(within(dialog).getByRole('button', { name: 'Change plan' }))
+    await user.type(within(dialog).getByLabelText(field), typed)
+    await user.click(within(dialog).getByRole('button', { name: save }))
+    await closesOver(user, dialog, 'Cancel')
+    answer(json(409, { code: 'version_conflict', message: 'stale' }))
+    expect(await toast(/plan.*was not saved$/i)).toBeInTheDocument()
+  })
+
+  it('a fee and an undo that are out: their Cancel asks, and the result is said', async () => {
     const user = userEvent.setup()
     withPlan(plan({ version: 3 }))
     let answer: (r: Reply) => void = () => {}

@@ -968,6 +968,36 @@ describe('closing the secret Sheet while its save waits or runs (C-S10-UI-10)', 
     await waitFor(() => expect(client.getMutationCache().getAll().filter((m) => m.state.variables === 'typed-key')).toEqual([]))
   })
 
+  it('after a secret is saved with its Sheet closed, the page’s next save is accepted', async () => {
+    const user = userEvent.setup()
+    let answer: (r: Reply) => void = () => {}
+    let current = merchants()
+    let secretSent = false
+    const { calls, open } = await replace(user, {
+      'GET /api/v1/settings/merchant_enrichment': () => ok(current),
+      [PATCH]: (r) => {
+        if (!secretSent) {
+          secretSent = true
+          return new Promise<Reply>((res) => (answer = res))
+        }
+        return r.headers['If-Match'] === `"${current.version}"` ? ok((current = merchants({ version: 3 }))) : fail(409, 'version_conflict', 'stale', { reconciliation: { current_version: current.version } })
+      },
+    })
+    const sheet = await open()
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }))
+    await user.click(await within(sheet).findByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
+    await waitFor(() => expect(sheet).not.toBeInTheDocument())
+    // An edit made while the answer is out holds the page on the version it was made on.
+    await user.type(screen.getByLabelText('Country'), 'LT')
+    await act(async () => answer(ok((current = merchants({ version: 2 })))))
+    await screen.findAllByText('API key was saved')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(patches(calls)).toHaveLength(2))
+    expect(patches(calls)[1]!.headers['If-Match']).toBe('"2"')
+    expect(screen.queryByText(/changed elsewhere/)).toBeNull()
+  })
+
   // The page with changes comes first: the going that was announced counts for one second (lib/oidc).
   it.each([
     ['keeps the browser’s own question while the page has unsaved changes', true],

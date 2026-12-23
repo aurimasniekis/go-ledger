@@ -831,9 +831,15 @@ function SecretSheet({ def, m, g, behind, onWritten, onRefused, onClose }: { def
     gcTime: 0,
     // The confirmation says that the secret is entered again after the provider. It says nothing about the page's own
     // changes, so with some of those the browser still asks.
-    mutationFn: (v: string) => patchGroup(def.name, { version: g.version, patch: { [m.name]: v } }, { leaveTold: !behind }),
-    onSuccess: async (s) => {
-      onWritten(s)
+    mutationFn: async (v: string) => {
+      const s = await patchGroup(def.name, { version: g.version, patch: { [m.name]: v } }, { leaveTold: !behind })
+      // Here and not in onSuccess, which does not run once the Sheet was closed over the save (ADR-0116): the page's next
+      // save has to name this version. Not over a newer one, nor into a cache that signing out has emptied.
+      const cached = qc.getQueryData<SettingsGroup>(groupKey(def.name))
+      if (cached && cached.version <= s.version) onWritten(s)
+      return s
+    },
+    onSuccess: async () => {
       void qc.invalidateQueries({ queryKey: settingsKey })
       announce(`${m.label} saved.`)
       onClose()

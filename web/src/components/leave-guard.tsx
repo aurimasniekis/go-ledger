@@ -66,6 +66,8 @@ const samePlace = (a: Place, b: Place) => a.pathname === b.pathname && JSON.stri
 
 /** What closing the Sheet would do now: 'unsaved' loses what was typed, the others are about a save under way (lib/saves). */
 type Closing = 'unsaved' | Exclude<SaveState, 'idle'>
+/** A new try behind a first one that may be saved: closing drops only the new one. A form's own words about the first one follow RETRY. */
+const RETRY = 'Your new try is not sent: closing drops it. '
 const TEXT: Record<Closing, { title: string; text: string; keep: string; close: string }> = {
   unsaved: { title: 'Close without saving?', text: 'What you changed in this form will be lost.', keep: 'Keep editing', close: 'Close without saving' },
   waiting: {
@@ -82,8 +84,14 @@ const TEXT: Record<Closing, { title: string; text: string; keep: string; close: 
   },
   unanswered: {
     title: 'Close this form?',
-    text: 'No answer came back, so your change may be saved. Check before you send it again.',
+    text: 'Ledger did not confirm your change, so it may be saved. Check before you send it again.',
     keep: 'Keep open',
+    close: 'Close anyway',
+  },
+  retrying: {
+    title: 'Close this form?',
+    text: RETRY + 'The first one may be saved: check it.',
+    keep: 'Keep waiting',
     close: 'Close anyway',
   },
 }
@@ -128,7 +136,7 @@ export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { uns
     setAsking(false)
     reset?.()
   }
-  useReportUnsaved(unsaved || closing === 'waiting')
+  useReportUnsaved(unsaved || closing === 'waiting' || closing === 'retrying')
   const { over } = useSessionEnd()
   // Nothing left to ask: the session is over, or the save finished in a Sheet that stays open.
   const settled = over || closing === null
@@ -138,7 +146,9 @@ export function useCloseGuard({ unsaved, saves, losing, onClose, onKeep }: { uns
   }, [settled, status, reset])
   const asks = closing ?? 'unsaved'
   const words = TEXT[asks]
-  const own = asks === 'sent' || asks === 'unanswered' ? saves.find((s) => s.now() === asks)?.asks?.[asks] : asks === 'unsaved' ? losing : undefined
+  const about = saves.find((s) => s.now() === asks)?.asks
+  const first = asks === 'retrying' && about ? RETRY + about.unanswered : undefined
+  const own = asks === 'sent' || asks === 'unanswered' ? about?.[asks] : asks === 'unsaved' ? losing : first
   return {
     request: () => {
       // A kept page stays as it is (lib/session-end).

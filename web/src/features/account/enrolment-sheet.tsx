@@ -62,7 +62,7 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
     what: 'The setup key',
     asks: {
       sent: 'A setup key was asked for. If you close, it is not shown, and nothing changes: two-factor needs a code from it first.',
-      unanswered: 'A setup key was asked for, but no answer came back. Nothing has changed: two-factor needs a code from it first.',
+      unanswered: 'A setup key was asked for, but it did not arrive. Nothing has changed: two-factor needs a code from it first.',
     },
     late: () => ({ title: 'The setup was not finished', description: 'You closed the form, so nothing changed. Start again for a new key.' }),
     gcTime: 0,
@@ -76,7 +76,7 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
     what: 'The authenticator',
     asks: {
       sent: 'Your code was sent, so the authenticator may be in use already. If you close, its recovery codes are not shown. Ledger will tell you the result.',
-      unanswered: 'Your code was sent, but no answer came back, so the authenticator may be in use already. Keep it, and check Two-factor on this page.',
+      unanswered: 'Your code was sent but not confirmed, so the authenticator may be in use already. Keep it, and check Two-factor on this page.',
     },
     late: () => ({
       title: 'The authenticator is in use',

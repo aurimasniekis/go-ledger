@@ -584,7 +584,7 @@ describe('Month page: closing the payment Sheet while the save waits or runs (C-
     expect(within(dialog).getByRole('alert')).not.toHaveTextContent('Nothing was recorded')
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await user.click(await screen.findByRole('button', { name: 'Close anyway' }))
-    expect(await toast('The payment is not confirmed as saved')).toBeInTheDocument()
+    expect(await toast('The payment for Rent a due 2026-11-25 is not confirmed as saved')).toBeInTheDocument()
   })
 
   it('a status set by hand that is refused after closing is said', async () => {

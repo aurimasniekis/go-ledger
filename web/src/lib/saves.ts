@@ -8,9 +8,10 @@ import { ApiError } from '@/lib/api'
 
 /**
  * 'waiting': not sent, it waits for the network. 'sent': out, no answer yet. 'unanswered': an earlier one was sent and
- * its answer was lost, so it may be saved. Anything that cannot be told apart counts as sent.
+ * its answer was lost, so it may be saved. 'retrying': the same, and a new try waits
+ * for the network, the only one that closing drops. Anything that cannot be told apart counts as sent.
  */
-export type SaveState = 'idle' | 'waiting' | 'sent' | 'unanswered'
+export type SaveState = 'idle' | 'waiting' | 'sent' | 'unanswered' | 'retrying'
 
 /** Thrown by a save that finds out, before it asks the server, that it cannot be made. */
 export class NotSent extends Error {}
@@ -68,7 +69,7 @@ export class TrackedSave {
   }
   now = (): SaveState => {
     const all = this.running()
-    return all.some((r) => sent.has(r)) ? 'sent' : this.lost ? 'unanswered' : all.length > 0 ? 'waiting' : 'idle'
+    return all.some((r) => sent.has(r)) ? 'sent' : this.lost ? (all.length > 0 ? 'retrying' : 'unanswered') : all.length > 0 ? 'waiting' : 'idle'
   }
   /** Whether the form is still there for the answer. */
   heard = () => !this.closed || this.words.late === 'itself'
@@ -137,14 +138,14 @@ const UNTIL_READ = 2 ** 31 - 1
 const notConfirmed = (what: string): ToastInput => ({
   tone: 'error',
   title: what + ' is not confirmed as saved',
-  description: 'It was sent, but no answer came back, so it may be saved. Check before you send it again.',
+  description: 'It was sent, so it may be saved. Check before you send it again.',
   duration: UNTIL_READ,
 })
 
 /** The state of all of a Sheet's saves: what was sent comes first, since it cannot be taken back. */
 export function saveStateOf(saves: readonly TrackedSave[]): SaveState {
   const all = saves.map((s) => s.now())
-  return (['sent', 'unanswered', 'waiting'] as const).find((s) => all.includes(s)) ?? 'idle'
+  return (['sent', 'retrying', 'unanswered', 'waiting'] as const).find((s) => all.includes(s)) ?? 'idle'
 }
 
 export type SaveOptions<T, V, C> = Omit<UseMutationOptions<T, Error, V, C>, 'mutationFn' | 'mutationKey'> & Words<T, V> & { mutationFn: (vars: V) => Promise<T> }

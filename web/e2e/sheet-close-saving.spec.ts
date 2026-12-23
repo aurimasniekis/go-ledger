@@ -71,8 +71,8 @@ const forms = {
     submit: 'Save payment',
     saved: { status: 201, body: { id: 'p1', occurrence_id: 'elec', amount: eur('4.00'), paid_on: '2026-11-18', version: 2 } },
     said: 'Payment recorded for Electricity',
-    refused: 'The payment was not saved',
-    unconfirmed: 'The payment is not confirmed as saved',
+    refused: 'The payment for Electricity due 2026-11-22 was not saved',
+    unconfirmed: 'The payment for Electricity due 2026-11-22 is not confirmed as saved',
   },
   secret: {
     path: '/admin/settings/merchant_enrichment',
@@ -215,7 +215,7 @@ for (const [name, form] of Object.entries(forms) as [string, Form][]) {
   })
 }
 
-// The question for a waiting, a sent and an unanswered save, on the payment form.
+// The question for a waiting, a sent and an unconfirmed save, and for a new try behind that one, on the payment form.
 async function questions(page: Page, each: (name: string) => Promise<void>) {
   const saves = await stub(page)
   let release = () => {}
@@ -236,8 +236,15 @@ async function questions(page: Page, each: (name: string) => Promise<void>) {
   await expect(sent(page)).toContainText('Ledger will tell you the result')
   await each('sent')
   release()
-  await expect(sent(page)).toContainText('No answer came back, so your change may be saved.')
+  await expect(sent(page)).toContainText('Ledger did not confirm your change, so it may be saved.')
   await each('unanswered')
+  await sent(page).getByRole('button', { name: 'Keep open' }).click()
+  await page.context().setOffline(true)
+  // By keyboard: a press where the question's button was is ignored for a moment after its words changed (lib/press-guard).
+  await forms.payment.sheet(page).getByRole('button', { name: forms.payment.submit }).press('Enter')
+  await page.keyboard.press('Escape')
+  await expect(sent(page)).toContainText('Your new try is not sent: closing drops it. The first one may be saved: check it.')
+  await each('retrying')
 }
 async function capture(page: Page, name: string) {
   await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === 1).map((a) => a.finished.catch(() => {}))))
@@ -269,7 +276,7 @@ for (const theme of reflowThemes) {
         return { inside: b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight && q.scrollWidth <= q.clientWidth, whole: q.scrollHeight <= q.clientHeight }
       })
       expect(inside, name + ': the question is inside the screen').toBe(true)
-      if (name !== 'waiting') expect(whole, name + ': both buttons show without scrolling').toBe(true)
+      if (name !== 'waiting' && name !== 'retrying') expect(whole, name + ': both buttons show without scrolling').toBe(true)
       await capture(page, name + '-320-200pct-' + theme)
       // By keyboard the second button comes into view, and the focus goes back to the safe one.
       const [keep, close] = [question.getByRole('button').first(), question.getByRole('button').last()]

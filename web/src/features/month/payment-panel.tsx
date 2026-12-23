@@ -70,7 +70,8 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const save = useOptimisticSave<{ amount: string; paid_on: string }, ManualPayment>({
     queryKey: monthKey(p.month),
     alsoInvalidate: p.invalidate,
-    what: 'The payment',
+    // Named, so that a notice after the Sheet has closed says which one.
+    what: `The payment for ${item.commitment_name || item.commitment_id} due ${item.due_date}`,
     mutationFn: (v) =>
       gone ? Promise.reject(new NotSent('This occurrence is no longer unpaid.')) : recordPayment(item.id, { amount: v.amount, currency: item.amount.currency, paid_on: v.paid_on }),
     onSaved: (saved) => p.onSaved(saved, item),

@@ -91,7 +91,7 @@ export function ConnectSheet({ onClose }: { onClose: () => void }) {
     mutationFn: (v: { application: string; institution_id: string; country: string }) => startConnection(v),
     asks: {
       sent: 'Ledger has asked for this connection and may list it as not finished. If you close, you are not sent to your bank.',
-      unanswered: 'Ledger asked for this connection, but no answer came back, so it may be listed as not finished. Nothing is connected before you approve it at your bank.',
+      unanswered: 'The connection may be listed as not finished. Nothing is connected before you approve it at your bank.',
     },
     late: () => ({ title: 'You were not sent to your bank', description: 'You closed the form first. The connection is listed as not finished.' }),
   })

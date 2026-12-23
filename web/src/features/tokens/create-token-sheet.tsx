@@ -57,7 +57,7 @@ export function CreateTokenSheet({ onClose, onCreated }: { onClose: () => void; 
     },
     asks: {
       sent: 'The token was asked for and may be created. If you close, its secret is not shown. Ledger will tell you the result.',
-      unanswered: 'The token was asked for, but no answer came back, so it may be created. Its secret cannot be shown any more: if the token is listed, revoke it.',
+      unanswered: 'The token may be created, but its secret cannot be shown any more. If it is listed, revoke it.',
     },
     late: () => {
       made.current = null
