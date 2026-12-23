@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHmac, generateKeyPairSync } from 'node:crypto'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -371,6 +371,57 @@ describe('demo database', () => {
     writeFileSync(out + '.partial/notes.txt', 'not ours')
     assert.throws(() => build({ ledger: BIN, source: BACKUP, out, env: keyEnv }), /did not write/)
     assert.equal(existsSync(out + '.partial/notes.txt'), true)
+  })
+
+  it('never clears a working folder through a symbolic link', () => {
+    const folder = at('data-folder')
+    mkdirSync(folder)
+    const names = ['ledger.db', 'ledger.db.lock', 'ledger.db-wal']
+    for (const name of names) writeFileSync(join(folder, name), 'another database')
+    for (const [name, to] of [['linked.db', folder], ['dangling.db', at('nowhere')]]) {
+      const out = at(name)
+      symlinkSync(to, out + '.partial')
+      assert.throws(() => build({ ledger: BIN, source: BACKUP, out, env: keyEnv }), (err) => err instanceof Refusal && /is not a folder/.test(err.message))
+      assert.equal(existsSync(out), false)
+      rmSync(out + '.partial')
+    }
+    assert.deepEqual(readdirSync(folder).sort(), [...names].sort())
+  })
+
+  it('counts a link that leads nowhere as an existing target', () => {
+    for (const suffix of ['', '-wal', '-shm', '-journal']) {
+      const out = at('link' + suffix + '.db')
+      symlinkSync(at('nowhere'), out + suffix)
+      assert.throws(() => build({ ledger: BIN, source: BACKUP, out, env: keyEnv }), (err) => err instanceof Refusal && /already exists/.test(err.message), suffix)
+      assert.equal(existsSync(at('nowhere')), false)
+      rmSync(out + suffix)
+    }
+  })
+
+  it('counts unmerged changes when given a symbolic link', () => {
+    const path = at('unmerged.db')
+    copyFileSync(DEMO, path)
+    symlinkSync(path, at('unmerged-link.db'))
+    symlinkSync(BACKUP, at('backup-link.db'))
+    // An open connection keeps the change in the -wal file.
+    const db = new DatabaseSync(path)
+    try {
+      db.exec('PRAGMA journal_mode = WAL')
+      db.exec("UPDATE user_passwords SET hash = '$argon2id$" + 'x'.repeat(60) + "'")
+      assert.ok(statSync(path + '-wal').size > 0)
+      assert.equal(check({ source: BACKUP, database: at('unmerged-link.db') }).ok, false)
+      // A source with a side file is refused through a link too.
+      assert.throws(() => check({ source: at('unmerged-link.db'), database: DEMO }), /live database/)
+    } finally {
+      db.close()
+    }
+    assert.equal(check({ source: at('backup-link.db'), database: DEMO }).ok, true)
+    writeFileSync(BACKUP + '-journal', '')
+    try {
+      refuses({ source: at('backup-link.db') }, /live database/)
+    } finally {
+      rmSync(BACKUP + '-journal')
+    }
   })
 
   it('refuses a different database version and an unlisted table', () => {

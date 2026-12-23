@@ -27,7 +27,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { createDecipheriv, hkdfSync } from 'node:crypto'
-import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmdirSync, statSync, unlinkSync } from 'node:fs'
+import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -55,11 +55,17 @@ const columns = (db, table) => all(db, 'SELECT name, pk FROM pragma_table_info(?
 const rows = (db, table) => all(db, 'SELECT * FROM ' + quote(table))
 const count = (db, table) => Number(all(db, 'SELECT count(*) AS n FROM ' + quote(table))[0].n)
 
+// entry is what is at a path itself: unlike existsSync, it does not follow a
+// symbolic link, so a link counts even when it leads nowhere.
+const entry = (path) => lstatSync(path, { throwIfNoEntry: false })
+
 // openReadOnly leaves no -wal or -shm file beside a database that Ledger has
 // served and closed cleanly. With a -wal file present, its content counts.
+// SQLite keeps that file beside the database itself, not beside a link to it.
 function openReadOnly(path) {
-  const url = pathToFileURL(resolve(path))
-  if (!existsSync(path + '-wal')) url.search = '?immutable=1'
+  const real = realpathSync(path)
+  const url = pathToFileURL(real)
+  if (!existsSync(real + '-wal')) url.search = '?immutable=1'
   return new DatabaseSync(url, { readOnly: true })
 }
 
@@ -69,6 +75,7 @@ function openReadOnly(path) {
 function openSource(path) {
   let header
   try {
+    path = realpathSync(path) // the side files are beside the database itself
     if (!statSync(path).isFile()) throw new Refusal('the source is not a file')
     header = Buffer.alloc(20)
     const fd = openSync(path, 'r')
@@ -166,8 +173,12 @@ function checkKey(source, key) {
 }
 
 // removeWork removes the working folder of a build. It holds sign-in data.
+// Never through a symbolic link: a Ledger data folder holds files of the same
+// names.
 function removeWork(dir) {
-  if (!existsSync(dir)) return
+  const found = entry(dir)
+  if (!found) return
+  if (!found.isDirectory()) throw new Refusal('the working folder ' + dir + ' is not a folder')
   const ours = ['', '.lock', ...SIDE_FILES].map((s) => WORK_DB + s)
   if (readdirSync(dir).some((f) => !ours.includes(f))) throw new Refusal('the working folder ' + dir + ' holds files this script did not write')
   for (const f of readdirSync(dir)) unlinkSync(join(dir, f))
@@ -178,15 +189,15 @@ function removeWork(dir) {
 // and names those of other targets in the same folder.
 function clearLeftovers(target, warn) {
   const work = target + '.partial'
-  if (existsSync(work)) {
+  if (entry(work)) {
     removeWork(work)
     warn('removed the working folder an interrupted build left: ' + work)
   }
   const dir = dirname(target)
   if (!existsSync(dir)) return
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const other = join(dir, entry.name)
-    if (entry.isDirectory() && entry.name.endsWith('.partial') && existsSync(join(other, WORK_DB))) {
+  for (const item of readdirSync(dir, { withFileTypes: true })) {
+    const other = join(dir, item.name)
+    if (item.isDirectory() && item.name.endsWith('.partial') && existsSync(join(other, WORK_DB))) {
       warn('an interrupted build left a working folder that holds sign-in data; remove it: ' + other)
     }
   }
@@ -232,7 +243,7 @@ export function build({ ledger, source, out, env = process.env, warn = (message)
   // First, so that no refusal below leaves such a folder unmentioned.
   clearLeftovers(target, warn)
   const { key, childEnv } = readKey(env)
-  if (SIDE_FILES.concat('').some((s) => existsSync(target + s))) throw new Refusal('the target already exists: ' + target)
+  if (SIDE_FILES.concat('').some((s) => entry(target + s))) throw new Refusal('the target already exists: ' + target)
   const from = openSource(source)
   const work = target + '.partial'
   try {
