@@ -500,6 +500,21 @@ async function spot(button: ReturnType<Page['locator']>) {
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
 }
 const tops = (page: Page) => queue(page).locator(':scope > [role="listitem"]').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top + window.scrollY)))
+const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))))
+const addNotice = (page: Page, id: string) => page.evaluate((id) => {
+  const block = document.createElement('div')
+  block.id = id
+  block.style.height = '80px'
+  document.querySelector('[role="list"][aria-label="To review"]')!.before(block)
+}, id)
+// Presses the first card (its last line, no control) as the card to keep, without scroll anchoring from the browser, and
+// says where it is on screen.
+async function pressedCard(page: Page) {
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important }' })
+  const card = queue(page).locator(':scope > [role="listitem"]').first()
+  await card.dispatchEvent('pointerdown')
+  return () => card.evaluate((e) => Math.round(e.getBoundingClientRect().top))
+}
 async function open(page: Page, delay?: number) {
   const fake = await stub(page, { delay })
   fake.state.matches = independent()
@@ -727,6 +742,61 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
         expect(fake.posts).toEqual(['confirm:' + 'pq'[i]])
       })
     }
+
+    // The page's own scroll is reported a frame after it is made: a second notice in between must not move the card
+    // either. The two blocks stand for notices, so that the frame each one arrives in is certain.
+    for (const change of ['appear', 'disappear'] as const) {
+      test('two notices that ' + change + ' in consecutive frames do not move the pressed card', async ({ page }) => {
+        await open(page)
+        const place = await pressedCard(page)
+        if (change === 'disappear') {
+          for (const id of ['n1', 'n2']) await addNotice(page, id)
+          await frames(page)
+        }
+        const before = await place()
+        await page.evaluate((change) => new Promise<void>((done) => {
+          const step = (id: string) => {
+            if (change === 'disappear') return document.getElementById(id)!.remove()
+            const block = document.createElement('div')
+            block.style.height = '80px'
+            document.querySelector('[role="list"][aria-label="To review"]')!.before(block)
+          }
+          step('n1')
+          // Made after the page's own observer, so it is told of the first notice after the page has scrolled for it. The
+          // message then arrives before the next frame reports that scroll.
+          const after = new ResizeObserver(() => {
+            after.disconnect()
+            const channel = new MessageChannel()
+            channel.port1.onmessage = () => {
+              step('n2')
+              done()
+            }
+            channel.port2.postMessage(null)
+          })
+          after.observe(document.body)
+        }), change)
+        await frames(page)
+        expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1)
+      })
+    }
+
+    test('a person who scrolls away and back after a notice is followed, not pulled back', async ({ page }) => {
+      await open(page)
+      const place = await pressedCard(page)
+      await addNotice(page, 'n1')
+      await frames(page)
+      // Where the page scrolled itself to for the first notice.
+      const kept = await page.evaluate(() => window.scrollY)
+      for (const y of [kept + 120, kept]) {
+        await page.evaluate((y) => window.scrollTo(0, y), y)
+        await frames(page)
+      }
+      expect(await page.evaluate(() => window.scrollY)).toBe(kept)
+      const before = await place()
+      await addNotice(page, 'n2')
+      await frames(page)
+      expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1)
+    })
 
     test('what changes in the background moves no card: new suggestions go to the end', async ({ page }) => {
       const { state } = await open(page)

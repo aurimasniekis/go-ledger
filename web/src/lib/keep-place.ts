@@ -11,17 +11,29 @@ export function useKeepPlace(list: RefObject<HTMLElement | null>, scope: string)
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return
     let anchor: Element | null = null
+    // `top` is where the card was with the page scrolled to `at`.
     let top = 0
+    let at = 0
     let pad = 0
     let page: HTMLElement | null = null
     let box: HTMLElement | null = null
     const record = () => {
-      if (anchor?.isConnected) top = anchor.getBoundingClientRect().top
+      if (!anchor?.isConnected) return
+      top = anchor.getBoundingClientRect().top
+      at = window.scrollY
+    }
+    // A scroll made here (or by the browser, and already answered) is reported a frame later. By then something else may
+    // have moved the card, so only a scroll away from `at` says where the card now belongs.
+    const scrolled = () => {
+      if (window.scrollY !== at) record()
     }
     const restore = () => {
       if (!anchor?.isConnected || !box || !page) return
       let off = anchor.getBoundingClientRect().top - top
-      if (Math.abs(off) < 1) return
+      if (Math.abs(off) < 1) {
+        at = window.scrollY
+        return
+      }
       if (off > 0 && pad > 0) {
         const less = Math.min(pad, off)
         pad -= less
@@ -61,12 +73,12 @@ export function useKeepPlace(list: RefObject<HTMLElement | null>, scope: string)
     }
     const presses = ['pointerdown', 'keydown', 'focusin'] as const
     for (const type of presses) document.addEventListener(type, press, true)
-    window.addEventListener('scroll', record, { capture: true, passive: true })
+    window.addEventListener('scroll', scrolled, { capture: true, passive: true })
     window.addEventListener('resize', record)
     return () => {
       observer.disconnect()
       for (const type of presses) document.removeEventListener(type, press, true)
-      window.removeEventListener('scroll', record, { capture: true })
+      window.removeEventListener('scroll', scrolled, { capture: true })
       window.removeEventListener('resize', record)
       if (box) box.style.paddingTop = ''
       if (page) page.style.minHeight = ''
