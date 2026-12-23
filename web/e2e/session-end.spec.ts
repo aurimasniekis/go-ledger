@@ -64,12 +64,12 @@ const apiRequests = (page: Page) => {
   page.on('request', (r) => r.url().includes('/api/') && seen.push(r.method() + ' ' + new URL(r.url()).pathname))
   return seen
 }
-async function fillCommitment(page: Page) {
+async function fillCommitment(page: Page, start = '2026-11-01', day = '5') {
   await page.getByLabel('Name', { exact: true }).fill('Gym membership')
   await page.getByLabel('Amount per due date').fill('12.50')
   await page.getByLabel('Currency').fill('EUR')
-  await page.getByLabel('Day of the month').fill('5')
-  await page.getByLabel('Start date').fill('2026-11-01')
+  await page.getByLabel('Day of the month').fill(day)
+  await page.getByLabel('Start date').fill(start)
 }
 const notice = (page: Page) => page.locator('[data-session-ended]')
 async function shots(page: Page, name: string) {
@@ -182,18 +182,21 @@ test('Escape on a held page closes no dialog or sheet, so what was typed in it s
   await escapes(rename, name, 'The corner bakery')
   await expect(page).toHaveURL(url(ports.elsewhere) + '/merchants/' + id)
 
+  // Next month's first day: its occurrence is upcoming on any day this runs. A fixed earlier start date would make this
+  // month's occurrence fall before the commitment was created, which is "not recorded" and offers no later plan.
+  const next = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)).toISOString().slice(0, 7)
   await page.goto(url(ports.elsewhere) + '/commitments/new')
-  await fillCommitment(page)
+  await fillCommitment(page, next + '-01', '1')
   await page.getByRole('button', { name: 'Create commitment' }).click()
   await expect(page.getByText('Commitment created.').first()).toBeVisible()
-  await page.goto(url(ports.elsewhere) + '/month')
+  await page.goto(url(ports.elsewhere) + '/month?month=' + next)
   await page.getByRole('button', { name: /^Actions for Gym membership/ }).first().click()
   await page.getByRole('menuitem', { name: 'Plan a later date' }).click()
   const plan = page.getByRole('dialog', { name: 'Plan a later date' })
   const reason = plan.getByLabel(/Reason/)
   await reason.fill('salary arrives late')
   await escapes(plan, reason, 'salary arrives late')
-  await expect(page).toHaveURL(url(ports.elsewhere) + '/month')
+  await expect(page).toHaveURL(url(ports.elsewhere) + '/month?month=' + next)
 })
 
 /** The app asks for the session again when the window is come back to and what it holds is stale (30 s). */

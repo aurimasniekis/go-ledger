@@ -1,5 +1,5 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Link, useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleOff, KeyRound, Link2, ShieldCheck } from 'lucide-react'
 import { apiFetch } from '@/lib/api'
@@ -55,7 +55,16 @@ export function SecurityPage() {
   const session = useSession()
   const confined = session.data?.two_factor.enrollment_required === true
   // Set by the session gate when a bank's return reached a session that is confined to enrolment (the code itself is never kept).
-  const bankIncomplete = useRouterState({ select: (r) => (r.location.state as { bankIncomplete?: boolean }).bankIncomplete === true })
+  const returned = useRouterState({ select: (r) => (r.location.state as { bankIncomplete?: boolean }).bankIncomplete === true })
+  // Once two-factor setup is out of the way the notice is for this visit only: the mark leaves the history entry, so going back
+  // to it later (perhaps with the bank connected by then) does not say it again.
+  const [told, setTold] = useState(false)
+  if (returned && !confined && !told) setTold(true)
+  const bankIncomplete = returned || told
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (returned && !confined) void navigate({ to: '.', search: true, replace: true, state: {} })
+  }, [returned, confined, navigate])
   // Recovery codes live only in this state while their dialog is open.
   const [codes, setCodes] = useState<string[] | null>(null)
   const [notice, setNotice] = useState<string>()
@@ -68,7 +77,19 @@ export function SecurityPage() {
         <div className="mb-4 space-y-3">
           {confined && <Notice className="rounded-xl border">This Ledger requires two-factor authentication. Set up an authenticator below to continue; nothing else is available until you do.</Notice>}
           {bankIncomplete && (
-            <Notice className="rounded-xl border">The bank connection was not completed because two-factor setup is required first. Set up an authenticator, then start connecting the bank again from Connections.</Notice>
+            <Notice className="rounded-xl border">
+              {confined ? (
+                'The bank connection was not completed because two-factor setup is required first. Set up an authenticator, then start connecting the bank again from Connections.'
+              ) : (
+                <>
+                  The bank connection was not finished and has to be started again from{' '}
+                  <Link to="/connections" className="font-semibold underline underline-offset-4">
+                    Connections
+                  </Link>
+                  .
+                </>
+              )}
+            </Notice>
           )}
         </div>
       )}
