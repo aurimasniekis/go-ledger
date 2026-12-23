@@ -94,6 +94,26 @@ test.describe('against the real server', () => {
     await expect(page.getByLabel('Username')).toBeFocused()
   })
 
+  test('signing out while the browser reports no network: said to have failed until Ledger answers', async ({ page, context }) => {
+    await page.goto(base + '/account/sessions')
+    await signIn(page)
+    await signedIn(page)
+    await context.setOffline(true) // no request gets through
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await expect(page.getByText('Sign-out failed: Cannot reach the server.')).toBeVisible()
+    await expect(page.getByText('You signed out.')).toHaveCount(0)
+    await context.setOffline(false)
+    // The report alone, with Ledger reachable as on the same machine.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+      dispatchEvent(new Event('offline'))
+    })
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await expect(page.getByText('You signed out.')).toBeVisible()
+    expect((await page.request.get(base + '/api/v1/auth/session')).status()).toBe(401)
+  })
+
   test('two-factor: a wrong code, then the right one, and on to the page asked for', async ({ page }) => {
     await page.goto(base + '/account/sessions')
     await signIn(page, 'totp')
@@ -315,11 +335,41 @@ for (const [name, s] of Object.entries(STATES)) {
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme })
         await page.evaluate(() => window.scrollTo(0, 0))
-        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === 1).map((a) => a.finished))) // the theme's colour transitions
+        await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === 1)// A cancelled one is over too: the button that says "Opening" comes back after 10 s, in the middle of its transition.
+        .map((a) => a.finished.catch(() => {})))) // the theme's colour transitions
         if (width === 390) await audit(page, name + ', ' + colorScheme)
         if (text === 200) await expectNoSideways(page, name)
         await shot(page, name + '-' + width + (text === 200 ? '-200' : '') + '-' + colorScheme)
       }
+    }
+  })
+}
+
+// With large text on a small screen the refused field is already focused, so the focus scrolls nothing into view.
+for (const [name, label, second, text, message] of [
+  ['an empty code', 'Authenticator code', wrongCode, '', 'Enter the 6-digit code.'],
+  ['a wrong code', 'Authenticator code', wrongCode, '123456', 'That code is not valid. Check it, or wait for the next one.'],
+  ['a wrong recovery code', 'Recovery code', wrongCode, '7K3M-Q9TX-2B6H-RW4D', 'That recovery code is not valid.'],
+] as const) {
+  test('320 px with 200 % text: after ' + name + ' the field and its reason are on the screen', async ({ page }) => {
+    await page.route('**/api/v1/auth/sign-in', (r) => void step2(r))
+    await page.route('**/api/v1/auth/sign-in/second-factor', (r) => void second(r))
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(base + '/sign-in')
+    await expect(page.getByLabel('Username')).toBeVisible()
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'))
+    await signIn(page, 'alice', 'demo-password')
+    if (label === 'Recovery code') await page.getByRole('button', { name: 'Use a recovery code' }).click()
+    const field = page.getByLabel(label)
+    await expect(field).toBeFocused()
+    if (text) await page.keyboard.type(text)
+    await page.keyboard.press('Enter')
+    // Not 1: a box on a part of a pixel reports just under it.
+    await expect(page.getByText(message)).toBeInViewport({ ratio: 0.99 })
+    await expect(field).toBeInViewport({ ratio: 0.99 })
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await shot(page, 'refused-' + name.replaceAll(' ', '-') + '-320-200-' + colorScheme)
     }
   })
 }

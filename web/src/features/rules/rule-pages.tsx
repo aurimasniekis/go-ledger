@@ -192,6 +192,7 @@ function RuleForm({ rule, created, canWrite = true, stamp }: { rule: MatchingRul
   }
 
   const check = useMutation({
+    meta: { readOnly: true },
     mutationFn: () => evaluateRule({ expression: draft.expression, transaction: { amount: '', currency: '', date: '', status: 'booked', description: '', counterparty: '' }, occurrence: { commitment: '', amount: '', currency: '', due_date: '', planned_date: '' } }),
     onMutate: () => {
       setExprProblem(undefined)

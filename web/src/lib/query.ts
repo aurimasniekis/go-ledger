@@ -25,6 +25,11 @@ export function makeQueryClient() {
     }),
     defaultOptions: {
       queries: {
+        // Read also when the browser reports no network: Ledger often runs on the same machine (ADR-0115). A request
+        // that really fails is shown as failed. Mutations keep the default: a save made offline waits for the network.
+        networkMode: 'always',
+        // Off by default with 'always'; a page that failed while offline loads by itself when the network returns.
+        refetchOnReconnect: true,
         // A 4xx will not change on retry; transient failures get two more tries.
         retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
         refetchOnWindowFocus: true,

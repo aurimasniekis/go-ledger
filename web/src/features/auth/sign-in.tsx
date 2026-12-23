@@ -44,7 +44,7 @@ const NOTICES = {
 export type Notice = keyof typeof NOTICES
 export const isNotice = (v: unknown): v is Notice => typeof v === 'string' && Object.hasOwn(NOTICES, v)
 
-// Ledger often runs on the same machine, so requests are sent also when the browser reports no network. The mutation, which
+// Ledger often runs on the same machine, so sign-in is sent also when the browser reports no network. The mutation, which
 // holds what was typed, is dropped as soon as its form is gone.
 const SEND = { networkMode: 'always', gcTime: 0 } as const
 const FIELD = 'h-11 text-base'
@@ -72,7 +72,7 @@ function retype(root: HTMLElement | null, name: string) {
 export function SignInPage({ redirect, oidcError, recoveryError, notice }: { redirect?: string; oidcError?: string; recoveryError?: string; notice?: Notice }) {
   const session = useSession()
   const start = useStartSession()
-  const methods = useQuery({ ...methodsQuery, networkMode: 'always' })
+  const methods = useQuery(methodsQuery)
   const online = useOnline()
   const [challenge, setChallenge] = useState<SecondFactorChallenge | null>(takeFragmentChallenge)
   const [username, setUsername] = useState('')
@@ -307,6 +307,11 @@ function SecondFactorStep({
   const refused = recovery ? 'That recovery code is not valid.' : 'That code is not valid. Check it, or wait for the next one.'
   const fieldMsg = local.text ?? (wrong ? refused : fields[name])
   const text = fieldMsg ? undefined : problem(m.error, form)
+  // A refusal brings the whole field into view, label to message: with large text on a small screen the focus, which is
+  // already on the field, leaves the message below the screen. After the focus effects above.
+  useEffect(() => {
+    ref.current?.querySelector('[aria-invalid="true"]')?.parentElement?.scrollIntoView?.({ block: 'nearest' })
+  }, [local, m.error])
   const until = challenge.expires_at ? `, by ${new Date(challenge.expires_at).toISOString().slice(11, 16)} UTC` : ''
   return (
     <SignedOutPage title={recovery ? 'Enter a recovery code' : 'Enter your code'} lead={`The first step is done. Finish within five minutes${until}.`}>

@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LogOut, Monitor, Moon, Search, Sun } from 'lucide-react'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useSessionEnd } from '@/lib/session-end'
 import { apiFetch, setCsrfToken } from '@/lib/api'
 import { api, useMe, useSession } from '@/lib/auth'
@@ -99,6 +100,16 @@ const initialsOf = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join('') || '·'
 
+/**
+ * How many changes wait to be sent: saves made while the browser reported no network. A mutation that only reads (a dry
+ * run, confirming who you are) says so with meta.readOnly and is not counted.
+ */
+function useWaitingSaves() {
+  const cache = useQueryClient().getMutationCache()
+  const subscribe = useCallback((fn: () => void) => cache.subscribe(fn), [cache])
+  return useSyncExternalStore(subscribe, () => cache.getAll().filter((m) => m.state.status === 'pending' && m.state.isPaused && !m.meta?.readOnly).length)
+}
+
 const MENU_LINK = cn('flex min-h-11 items-center rounded-lg px-2 text-sm hover:bg-muted lg:min-h-9', FOCUS)
 
 /**
@@ -120,7 +131,11 @@ export function AccountMenu({ className }: { className?: string }) {
   const wrap = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const panelId = useId()
+  const waiting = useWaitingSaves()
+  const [asking, setAsking] = useState(false)
   const out = useMutation({
+    // Sent also when the browser reports no network, so that signing out does not wait for one (ADR-0115).
+    networkMode: 'always',
     mutationFn: () => apiFetch(api('/auth/sign-out'), { method: 'POST' }),
     onSuccess: async () => {
       setCsrfToken(null)
@@ -136,6 +151,8 @@ export function AccountMenu({ className }: { className?: string }) {
     document.addEventListener('pointerdown', away)
     return () => document.removeEventListener('pointerdown', away)
   }, [open])
+  // The question goes as soon as nothing waits any more; while its sign-out is out it stays, to show a failure.
+  if (asking && (over || (waiting === 0 && !out.isPending))) setAsking(false)
   if (!session.data) return null
   const confined = session.data.two_factor.enrollment_required
   const who = me.data?.display_name || me.data?.username || ''
@@ -200,7 +217,13 @@ export function AccountMenu({ className }: { className?: string }) {
         )}
         <ThemeChoice />
         <div className="space-y-1 border-t border-border pt-2">
-          <button type="button" className={cn(MENU_LINK, 'w-full gap-2 font-medium')} disabled={out.isPending} onClick={() => out.mutate()}>
+          <button type="button" className={cn(MENU_LINK, 'w-full gap-2 font-medium')} disabled={out.isPending}
+            onClick={() => {
+              if (waiting === 0) return out.mutate()
+              setOpenAt(null)
+              setAsking(true)
+            }}
+          >
             <LogOut aria-hidden className="size-4" />
             {out.isPending ? 'Signing out…' : 'Sign out'}
           </button>
@@ -211,6 +234,20 @@ export function AccountMenu({ className }: { className?: string }) {
           )}
         </div>
       </div>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Sign out and discard what is not saved?"
+        description={`${waiting === 1 ? '1 change is' : `${waiting} changes are`} not saved yet, waiting for the network. Signing out now discards ${waiting === 1 ? 'it' : 'them'}.`}
+        confirmLabel="Sign out and discard"
+        destructive
+        onConfirm={() => out.mutateAsync()}
+        onCloseAutoFocus={(e) => {
+          // The menu closed when the question opened.
+          e.preventDefault()
+          button.current?.focus()
+        }}
+      />
     </div>
   )
 }

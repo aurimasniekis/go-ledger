@@ -23,6 +23,9 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 - **Disconnected banks in the top bar and on Accounts:** a bank you disconnected or an entry that never finished connecting no longer makes the top bar say "Reconnect needed". A disconnected bank no longer shows when its access ends, because Ledger does not use that access any more.
 - **After disconnecting a bank:** Home, Accounts and Outlook load their balances and totals again instead of showing the ones from before the disconnect as fresh until the new ones arrive.
 - **Reloading the sign-in page with passwords off** keeps the page you were heading for. Before, single sign-on then ended on Home.
+- **When the browser reports no network** but Ledger can be reached, pages load and signing out goes through instead of waiting ([ADR-0115](docs/decisions/0115-offline-reports-and-signing-out.md)). If a change you made is still waiting to be sent, "Sign out" first says that it will be lost and asks again.
+- **A failed session check** keeps its message and the focus while "Try again" is at work.
+- **A refused authenticator or recovery code** on a small screen with large text is scrolled into view with its message.
 
 ## [0.1.3] - 2026-12-23
 

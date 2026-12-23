@@ -6,7 +6,7 @@ import { WifiOff } from 'lucide-react'
 import { AnnouncerProvider, useAnnounce } from '@/components/announcer'
 import { ToastProvider } from '@/components/toast'
 import { DisconnectedState } from '@/components/state-panels'
-import { useOnline } from '@/lib/connection'
+import { isNetworkError, useOnline } from '@/lib/connection'
 import { oidcErrorMessage } from '@/lib/oidc'
 import { useMe, useSession } from '@/lib/auth'
 import { ReportingZoneContext } from '@/lib/reporting-zone'
@@ -233,19 +233,22 @@ function OfflineBanner() {
 }
 
 /**
- * A page opened while offline that has nothing cached yet (spec v2 8, S2b): its queries are paused until the network
- * returns, so instead of an endless "Loading" the page says it is not available offline. It loads by itself when the
- * connection is back.
+ * A page opened while offline that has nothing to show (spec v2 8, S2b): the browser reports no network and a request of
+ * the page really failed to reach the server (ADR-0115). It loads by itself when the connection is back.
  */
 function OfflineUnavailable() {
   const online = useOnline()
   const qc = useQueryClient()
   const cache = qc.getQueryCache()
   const subscribe = useCallback((fn: () => void) => cache.subscribe(fn), [cache])
-  const waiting = useSyncExternalStore(subscribe, () =>
-    cache.getAll().some((q) => q.getObserversCount() > 0 && q.state.fetchStatus === 'paused' && q.state.data === undefined),
+  const failed = useSyncExternalStore(subscribe, () =>
+    cache.getAll().some((q) => q.getObserversCount() > 0 && q.state.data === undefined && isNetworkError(q.state.error)),
   )
-  if (online || !waiting) return null
+  // The query library only notices a return of a network it saw go: a page opened without one is loaded again here.
+  useEffect(() => {
+    if (online) void qc.refetchQueries({ type: 'active', predicate: (q) => q.state.data === undefined && isNetworkError(q.state.error) }, { cancelRefetch: false })
+  }, [online, qc])
+  if (online || !failed) return null
   return (
     <section aria-labelledby="offline-unavailable" role="status" className="clear-both mb-4 flex items-start gap-3 rounded-card border border-border bg-surface p-4 shadow-card">
       <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
@@ -256,7 +259,7 @@ function OfflineUnavailable() {
           Not available offline
         </h2>
         <p className="mt-0.5 text-small text-muted-foreground">
-          This page has not been loaded while you were online, so there is nothing to show yet. It loads by itself when the connection is back.
+          Ledger could not be reached and nothing of this page was loaded before, so there is nothing to show yet. It loads by itself when the connection is back.
         </p>
       </div>
     </section>

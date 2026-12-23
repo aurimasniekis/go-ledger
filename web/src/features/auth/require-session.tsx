@@ -81,6 +81,11 @@ export function RequireSession() {
   // Routes match case-insensitively and ignore a trailing slash, so the check does too.
   const bankReturn = loc.pathname.replace(/\/+$/, '').toLowerCase() === BANK_CALLBACK_PATH
   const failed = !s.data && !s.isPending && !signedOut
+  // A retry without session data puts the query back to pending with no error. The last failure is kept, so the card,
+  // its message and the focus stay while Ledger is asked again.
+  const [lastFailure, setLastFailure] = useState<Error | null>(null)
+  if (failed && s.error && s.error !== lastFailure) setLastFailure(s.error)
+  if (s.data && lastFailure) setLastFailure(null)
   const href = bankReturn ? '/connections' : loc.pathname + loc.searchStr
   const toSignIn = useCallback(
     (notice?: 'session_ended') => {
@@ -202,12 +207,12 @@ export function RequireSession() {
       </ReauthProvider>
     )
   }
-  if (s.isPending) return <SignedOutWait>Checking your session…</SignedOutWait>
+  if (s.isPending && !lastFailure) return <SignedOutWait>Checking your session…</SignedOutWait>
   if (signedOut) return null
   return (
     <SignedOutPage title="Could not check your session">
       <Message key={s.errorUpdateCount} tone="error" takeFocus>
-        {problem(s.error) ?? 'Something went wrong on this Ledger. Try again.'}
+        {problem(s.error ?? lastFailure) ?? 'Something went wrong on this Ledger. Try again.'}
       </Message>
       <p className="text-sm text-muted-foreground">The page you asked for opens when Ledger answers.</p>
       <Button type="button" className="min-h-11 w-full aria-disabled:opacity-50" aria-disabled={s.isFetching || undefined} onClick={() => !s.isFetching && void s.refetch()}>
