@@ -298,6 +298,9 @@ func getTx(ctx context.Context, tx *sql.Tx, id string) (matches.Match, error) {
 	if err := historyTx(ctx, tx, ms); err != nil {
 		return matches.Match{}, err
 	}
+	if err := attachUndo(ctx, tx, ms); err != nil {
+		return matches.Match{}, err
+	}
 	return ms[0], nil
 }
 
@@ -419,7 +422,10 @@ func (s *Store) List(ctx context.Context, f matches.ListFilter) ([]matches.Match
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		return historyTx(ctx, tx, out)
+		if err := historyTx(ctx, tx, out); err != nil {
+			return err
+		}
+		return attachUndo(ctx, tx, out)
 	})
 	return out, err
 }
@@ -586,34 +592,57 @@ func storedVia(actor audit.Actor) audit.Via {
 	return actor.Channel()
 }
 
-// finish bumps the occurrence's version, appends the history entry e (with
-// that new version), records the audit event and reads the result.
+// change is one match's part of a decision: the match, its state before and
+// the history entry to record.
+type change struct {
+	id   string
+	from matches.State
+	e    entry
+}
+
+// finish completes a change of one match; see finishAll.
 func (s *Store) finish(ctx context.Context, tx *sql.Tx, e entry, actor audit.Actor, id, occurrenceID string, from matches.State, at time.Time) (matches.Change, error) {
-	o, err := occstore.GetTx(ctx, tx, occurrenceID)
+	ms, res, err := s.finishAll(ctx, tx, []change{{id, from, e}}, actor, occurrenceID, at)
 	if err != nil {
 		return matches.Change{}, err
+	}
+	return matches.Change{Match: ms[0], Result: res}, nil
+}
+
+// finishAll completes one decision about matches of one occurrence: it bumps
+// the occurrence's version once, appends each match's history entry (with that
+// new version), records the audit events and reads the results.
+func (s *Store) finishAll(ctx context.Context, tx *sql.Tx, changes []change, actor audit.Actor, occurrenceID string, at time.Time) ([]matches.Match, payments.Change, error) {
+	o, err := occstore.GetTx(ctx, tx, occurrenceID)
+	if err != nil {
+		return nil, payments.Change{}, err
 	}
 	v, err := store.UpdateVersioned(ctx, tx, "commitment_occurrences", "updated_at = ?", o.ID, o.Version, store.Timestamp{Time: at})
 	if err != nil {
-		return matches.Change{}, err
+		return nil, payments.Change{}, err
 	}
-	if err := s.event(ctx, tx, id, e, actor, v, at); err != nil {
-		return matches.Change{}, err
+	// All entries first: the undo a match reports depends on its group's.
+	for _, c := range changes {
+		if err := s.event(ctx, tx, c.id, c.e, actor, v, at); err != nil {
+			return nil, payments.Change{}, err
+		}
 	}
-	m, err := getTx(ctx, tx, id)
-	if err != nil {
-		return matches.Change{}, err
-	}
-	ev := matches.AuditEvent(e.action, actor, m, from, at)
-	ev.Details["via"] = string(storedVia(actor)) // the same provenance the history entry stores
-	if err := s.audit.WriteAudit(ctx, tx, ev); err != nil {
-		return matches.Change{}, err
+	out := make([]matches.Match, len(changes))
+	for i, c := range changes {
+		if out[i], err = getTx(ctx, tx, c.id); err != nil {
+			return nil, payments.Change{}, err
+		}
+		ev := matches.AuditEvent(c.e.action, actor, out[i], c.from, at)
+		ev.Details["via"] = string(storedVia(actor)) // the same provenance the history entry stores
+		if err := s.audit.WriteAudit(ctx, tx, ev); err != nil {
+			return nil, payments.Change{}, err
+		}
 	}
 	ch, err := paymentstore.ChangeTx(ctx, tx, s.zone.In(ctx), o.ID)
 	if err != nil {
-		return matches.Change{}, err
+		return nil, payments.Change{}, err
 	}
-	return matches.Change{Match: m, Result: ch}, nil
+	return out, ch, nil
 }
 
 // Create stores a new match after checking it against the transaction, the
@@ -792,14 +821,21 @@ func (s *Store) decide(ctx context.Context, actor audit.Actor, id string, expect
 				return err
 			}
 		}
-		if _, err := store.UpdateVersioned(ctx, tx, "payment_matches", "state = ?, decided_by_kind = ?, decided_by_user = ?, decided_by_via = ?, decided_at = ?, reason = ?, updated_at = ?",
-			m.ID, expected, string(to), string(storedKind(actor.Kind)), nullable(actor.UserID), string(storedVia(actor)), store.Timestamp{Time: now}, reason, store.Timestamp{Time: now}); err != nil {
+		if err := writeDecision(ctx, tx, actor, m, to, reason, now); err != nil {
 			return err
 		}
 		ch, err = s.finish(ctx, tx, entry{a, to, m.Amount, reason, eventID}, actor, m.ID, m.OccurrenceID, m.State, now)
 		return err
 	})
 	return ch, err
+}
+
+// writeDecision records the actor's decision on the match: its new state, who
+// decided, when and why.
+func writeDecision(ctx context.Context, tx *sql.Tx, actor audit.Actor, m matches.Match, to matches.State, reason *string, now time.Time) error {
+	_, err := store.UpdateVersioned(ctx, tx, "payment_matches", "state = ?, decided_by_kind = ?, decided_by_user = ?, decided_by_via = ?, decided_at = ?, reason = ?, updated_at = ?",
+		m.ID, m.Version, string(to), string(storedKind(actor.Kind)), nullable(actor.UserID), string(storedVia(actor)), store.Timestamp{Time: now}, reason, store.Timestamp{Time: now})
+	return err
 }
 
 // refuseAutomation applies decision D33 to a decision by automation. Unmatch
@@ -1049,7 +1085,7 @@ func (s *Store) Reverse(ctx context.Context, actor audit.Actor, id string, expec
 //
 // Only the person who confirmed it may (a token acts as its owner, D42 3a);
 // automation never may (D33). And only inside the undo window, which the
-// store checks inside the write transaction, all three at once:
+// store checks inside the write transaction (undoChecksTx), all three at once:
 //
 //  1. the confirmation is the match's latest change (no correction since);
 //  2. it is the person's latest match decision (no match event by them on any
@@ -1080,59 +1116,12 @@ func (s *Store) Unconfirm(ctx context.Context, actor audit.Actor, id string, exp
 		if m.State != matches.StateConfirmed {
 			return matches.ErrTransition
 		}
-		// The latest entry, in the order entries were written.
-		var lastRow int64
-		var lastAt string
-		var lastAction string
-		var lastOccurrenceVersion sql.Null[int64]
-		if err := tx.QueryRowContext(ctx, "SELECT rowid, at, action, occurrence_version FROM payment_match_events WHERE match_id = ? ORDER BY rowid DESC LIMIT 1", m.ID).
-			Scan(&lastRow, &lastAt, &lastAction, &lastOccurrenceVersion); err != nil {
-			return err
-		}
-		// The entry before it: the suggestion as it was (nil when the match
-		// was created confirmed).
-		var before *entryState
-		var beforeState string
-		switch err := tx.QueryRowContext(ctx, "SELECT state FROM payment_match_events WHERE match_id = ? AND rowid < ? ORDER BY rowid DESC LIMIT 1", m.ID, lastRow).
-			Scan(&beforeState); {
-		case errors.Is(err, sql.ErrNoRows):
-		case err != nil:
-			return err
-		default:
-			before = &entryState{state: matches.State(beforeState)}
-			if before.reason, err = suggestionReason(ctx, tx, m.ID, lastRow); err != nil {
-				return err
-			}
-		}
-		if m.Origin == matches.OriginUser || (matches.Action(lastAction) == matches.ActionConfirmed && (before == nil || before.state != matches.StateSuggested)) {
-			return matches.ErrNotUnconfirmable
-		}
-		// The decider: the same person, whether they came by session, token
-		// or MCP; never a confirmation automation made.
-		d := m.DecidedBy
-		if d == nil || (d.Kind != audit.ActorUser && d.Kind != audit.ActorToken) || d.UserID == "" || d.UserID != actor.UserID {
-			return matches.ErrUndoNotDecider
-		}
-		// 1. The confirmation is the match's latest change.
-		if matches.Action(lastAction) != matches.ActionConfirmed {
-			return matches.ErrUndoWindow
-		}
-		// 2. It is the person's latest match decision.
-		var later int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM payment_match_events WHERE actor_user = ? AND (rowid > ? OR at > ?)", actor.UserID, lastRow, lastAt).Scan(&later); err != nil {
-			return err
-		}
-		if later > 0 {
-			return matches.ErrUndoWindow
-		}
-		// 3. Nothing else changed the occurrence since. A confirmation
-		// recorded before migration 0023 has no version: its window is closed.
-		o, err := occstore.GetTx(ctx, tx, m.OccurrenceID)
+		c, err := undoCheckTx(ctx, tx, m)
 		if err != nil {
 			return err
 		}
-		if !lastOccurrenceVersion.Valid || lastOccurrenceVersion.V != o.Version {
-			return matches.ErrUndoWindow
+		if err := c.allows(actor.UserID); err != nil {
+			return err
 		}
 		now := s.now().UTC()
 		// Manual payments the confirmation replaced count again (ADR-0049):
@@ -1142,21 +1131,13 @@ func (s *Store) Unconfirm(ctx context.Context, actor audit.Actor, id string, exp
 		if err := s.restore(ctx, tx, actor, m, eventID, matches.ActionUnconfirmed, now); err != nil {
 			return err
 		}
-		if _, err := store.UpdateVersioned(ctx, tx, "payment_matches", "state = ?, decided_by_kind = NULL, decided_by_user = NULL, decided_by_via = NULL, decided_at = NULL,"+
-			" reason = ?, tolerance_amount = NULL, tolerance_currency = NULL, updated_at = ?",
-			m.ID, expected, string(matches.StateSuggested), before.reason, store.Timestamp{Time: now}); err != nil {
+		if err := backToSuggested(ctx, tx, m, c.lastRow, now); err != nil {
 			return err
 		}
-		ch, err = s.finish(ctx, tx, entry{matches.ActionUnconfirmed, matches.StateSuggested, m.Amount, reason, eventID}, actor, m.ID, o.ID, m.State, now)
+		ch, err = s.finish(ctx, tx, entry{matches.ActionUnconfirmed, matches.StateSuggested, m.Amount, reason, eventID}, actor, m.ID, m.OccurrenceID, m.State, now)
 		return err
 	})
 	return ch, err
-}
-
-// entryState is the state and reason a history entry left.
-type entryState struct {
-	state  matches.State
-	reason *string
 }
 
 // Correct changes the allocated amount of a suggested or confirmed match. A

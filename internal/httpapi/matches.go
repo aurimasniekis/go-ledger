@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"io"
 	"maps"
@@ -48,6 +49,10 @@ const (
 	// closed, unmatch instead (ADR-0045); or that of a rejection, which is
 	// final then (decision D-REJECT-UNDO).
 	CodeUndoWindowClosed Code = "match_undo_window_closed"
+	// CodeMatchGroup (409): the matches named are not one group: they are of
+	// different occurrences, or not exactly the matches that were rejected
+	// together (ADR-0045 second amendment).
+	CodeMatchGroup Code = "match_group_mismatch"
 	// CodeManualPaymentOtherOccurrence (409): a manual payment to replace
 	// belongs to another occurrence than the match (ADR-0049).
 	CodeManualPaymentOtherOccurrence Code = "manual_payment_other_occurrence"
@@ -136,12 +141,32 @@ type paymentMatchJSON struct {
 	// then null. Null otherwise.
 	PurgedEvidence *purgedEvidenceJSON `json:"purged_evidence"`
 	History        []matchEventJSON    `json:"history"`
-	Version        int64               `json:"version"`
+	// Undo is the undo the server would accept from this caller now, by the
+	// check the action itself runs; UndoMatches are the matches rejected
+	// together, with their versions, for unreject_group (null otherwise). They
+	// can change while Version does not.
+	Undo        matches.UndoKind `json:"undo"`
+	UndoMatches []matchRefJSON   `json:"undo_matches"`
+	Version     int64            `json:"version"`
 	// OccurrenceVersion is the occurrence's new version, set on create and
 	// action responses so a client can send its next If-Match without a refetch.
 	OccurrenceVersion *int64    `json:"occurrence_version,omitempty"`
 	CreatedAt         time.Time `json:"created_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+// matchRefJSON names a match and its version.
+type matchRefJSON struct {
+	ID      string `json:"id"`
+	Version int64  `json:"version"`
+}
+
+// matchGroupJSON is the answer to a group decision: every match after it, in
+// the order they were named, and the occurrence's new version.
+type matchGroupJSON struct {
+	OccurrenceID      string             `json:"occurrence_id"`
+	OccurrenceVersion int64              `json:"occurrence_version"`
+	Matches           []paymentMatchJSON `json:"matches"`
 }
 
 // purgedEvidenceJSON is a purged transaction's evidence snapshot: the signed
@@ -162,9 +187,37 @@ func datePtr(d calendar.Date) *calendar.Date {
 	return &d
 }
 
-// toPaymentMatchJSON converts a match. Without bankText (the banking:read
-// grant) the bank's description and counterparty are null.
-func toPaymentMatchJSON(m matches.Match, bankText bool) paymentMatchJSON {
+// matchViewer is what a match's representation depends on besides the match:
+// whether the caller may read the bank's text (banking:read) and who may use
+// an undo (the actor, when they hold commitments:write).
+type matchViewer struct {
+	bankText bool
+	mayWrite bool
+	actor    audit.Actor
+}
+
+func viewerOf(r *http.Request) matchViewer {
+	p, _ := authz.FromContext(r.Context())
+	return matchViewer{bankText: p.Allows(grantBankingRead), mayWrite: p.Allows(grantCommitmentsWrite), actor: matchActor(r)}
+}
+
+// undo is the undo the server would accept from the caller for m now.
+func (v matchViewer) undo(m matches.Match) (matches.UndoKind, []matchRefJSON) {
+	if !v.mayWrite {
+		return matches.UndoNone, nil
+	}
+	u := m.UndoFor(v.actor)
+	var refs []matchRefJSON
+	for _, r := range u.Matches {
+		refs = append(refs, matchRefJSON(r))
+	}
+	return u.Kind, refs
+}
+
+// toPaymentMatchJSON converts a match for the caller. Without the
+// banking:read grant the bank's description and counterparty are null.
+func toPaymentMatchJSON(m matches.Match, by matchViewer) paymentMatchJSON {
+	bankText := by.bankText
 	out := paymentMatchJSON{BankTextRedacted: !bankText, ID: m.ID, OccurrenceID: m.OccurrenceID, Amount: m.Amount, Origin: m.Origin, State: m.State,
 		CountsAsEvidence: m.CountsAsEvidence(), NeedsReview: m.NeedsReview(),
 		CreatedBy: toDeciderJSON(m.CreatedBy), DecidedAt: m.DecidedAt, Reason: m.Reason,
@@ -175,6 +228,7 @@ func toPaymentMatchJSON(m matches.Match, bankText bool) paymentMatchJSON {
 		id := string(m.TransactionID)
 		out.TransactionID, out.Transaction = &id, toMatchedTransactionJSON(m.Transaction, bankText)
 	}
+	out.Undo, out.UndoMatches = by.undo(m)
 	if m.DecidedBy != nil {
 		d := toDeciderJSON(*m.DecidedBy)
 		out.DecidedBy = &d
@@ -240,6 +294,8 @@ func matchError(err error) error {
 		return &Error{Status: http.StatusForbidden, Code: CodeUndoNotDecider, Message: err.Error(), Cause: err}
 	case errors.Is(err, matches.ErrUndoWindow), errors.Is(err, matches.ErrUnrejectWindow):
 		return conflict(CodeUndoWindowClosed, "")
+	case errors.Is(err, matches.ErrUnrejectGroup), errors.Is(err, matches.ErrGroupIncomplete), errors.Is(err, matches.ErrGroupOccurrence):
+		return conflict(CodeMatchGroup, "")
 	case errors.Is(err, matches.ErrReplaceNotFound), errors.Is(err, matches.ErrReplaceCurrency):
 		return Validation("manual_payment_ids", err.Error())
 	case errors.Is(err, matches.ErrReplaceOtherOccurrence):
@@ -421,18 +477,13 @@ type paymentMatchCountsJSON struct {
 // (ADR-0031 point 9), so they need the commitments grants.
 func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 	item := PaymentMatchesPath + "/{id}"
-	// Bank text (descriptions, counterparty names) needs banking:read.
-	bankText := func(r *http.Request) bool {
-		p, _ := authz.FromContext(r.Context())
-		return p.Allows(grantBankingRead)
-	}
 	writeMatch := func(w http.ResponseWriter, r *http.Request, status int, m matches.Match) {
 		SetVersion(w, m.Version)
-		WriteJSON(w, status, toPaymentMatchJSON(m, bankText(r)))
+		WriteJSON(w, status, toPaymentMatchJSON(m, viewerOf(r)))
 	}
 	writeChange := func(w http.ResponseWriter, r *http.Request, status int, ch matches.Change) {
 		SetVersion(w, ch.Match.Version)
-		out := toPaymentMatchJSON(ch.Match, bankText(r))
+		out := toPaymentMatchJSON(ch.Match, viewerOf(r))
 		v := ch.Result.Occurrence.Version
 		out.OccurrenceVersion = &v
 		WriteJSON(w, status, out)
@@ -481,7 +532,7 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 		}
 		out := make([]paymentMatchJSON, len(items))
 		for i, m := range items {
-			out[i] = toPaymentMatchJSON(m, bankText(r))
+			out[i] = toPaymentMatchJSON(m, viewerOf(r))
 		}
 		WriteJSON(w, http.StatusOK, NewPage(out, q, func(m paymentMatchJSON) string { return matchCursorKey(f.Order, m) }))
 	}))
@@ -556,7 +607,7 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 				var vc *resource.VersionConflictError
 				if errors.As(err, &vc) {
 					if m, gerr := st.Get(r.Context(), id); gerr == nil {
-						WriteError(w, r, VersionConflict(m.Version, toPaymentMatchJSON(m, bankText(r))))
+						WriteError(w, r, VersionConflict(m.Version, toPaymentMatchJSON(m, viewerOf(r))))
 						return
 					}
 				}
@@ -588,10 +639,98 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 	action("unreject", nil, nil, func(r *http.Request, id string, v int64, b matchBody) (matches.Change, error) {
 		return st.Unreject(r.Context(), matchActor(r), id, v, b.reason)
 	})
+	// Several suggestions of one occurrence rejected as one decision, and that
+	// decision taken back (ADR-0045 second amendment).
+	group := func(name string, run func(ctx context.Context, a audit.Actor, refs []matches.Ref, reason *string) (matches.GroupChange, error)) {
+		s.HandleAPI("POST "+PaymentMatchesPath+"/"+name, Requires(grantCommitmentsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			refs, reason, err := decodeMatchGroup(r)
+			if err != nil {
+				WriteError(w, r, err)
+				return
+			}
+			ch, err := run(r.Context(), matchActor(r), refs, reason)
+			if err != nil {
+				WriteError(w, r, matchGroupError(r, st, err))
+				return
+			}
+			o := ch.Result.Occurrence
+			out := matchGroupJSON{OccurrenceID: o.ID, OccurrenceVersion: o.Version, Matches: make([]paymentMatchJSON, len(ch.Matches))}
+			for i, m := range ch.Matches {
+				out.Matches[i] = toPaymentMatchJSON(m, viewerOf(r))
+				out.Matches[i].OccurrenceVersion = &out.OccurrenceVersion
+			}
+			WriteJSON(w, http.StatusOK, out)
+		}))
+	}
+	group("reject-group", func(ctx context.Context, a audit.Actor, refs []matches.Ref, reason *string) (matches.GroupChange, error) {
+		return st.RejectGroup(ctx, a, refs, reason)
+	})
+	group("unreject-group", func(ctx context.Context, a audit.Actor, refs []matches.Ref, reason *string) (matches.GroupChange, error) {
+		return st.UnrejectGroup(ctx, a, refs, reason)
+	})
 	// Confirm "as the payment I recorded" (decision D45, ADR-0049).
 	action("confirm-replacing", []string{"manual_payment_ids", "allow_overpayment"}, []string{"manual_payment_ids"}, func(r *http.Request, id string, v int64, b matchBody) (matches.Change, error) {
 		return st.ConfirmReplacing(r.Context(), matchActor(r), id, v, matches.Replacement{ManualPaymentIDs: b.manualPaymentIDs, AllowOverpayment: b.allowOverpayment, Reason: b.reason})
 	})
+}
+
+// decodeMatchGroup decodes the body of a group decision: matches (each an id
+// and the version it is based on) and an optional reason. A match without a
+// version is a 428, as for a change of one match.
+func decodeMatchGroup(r *http.Request) ([]matches.Ref, *string, error) {
+	doc, err := decodeObject(r)
+	if err != nil {
+		return nil, nil, err
+	}
+	b, errs := decodeMatchBody(doc, []string{"matches", "reason"}, []string{"matches"})
+	if len(errs) > 0 {
+		return nil, nil, fieldErrors(errs)
+	}
+	var items []struct {
+		ID      string `json:"id"`
+		Version *int64 `json:"version"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(doc["matches"]))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&items); err != nil {
+		return nil, nil, Validation("matches", "matches must be an array of objects with an id and a version")
+	}
+	refs := make([]matches.Ref, len(items))
+	for i, it := range items {
+		if it.Version == nil {
+			return nil, nil, &Error{Status: http.StatusPreconditionRequired, Code: CodePrecondition, Field: fmt.Sprintf("matches[%d].version", i),
+				Message: "every match must name the version the change is based on"}
+		}
+		refs[i] = matches.Ref{ID: it.ID, Version: *it.Version}
+	}
+	return refs, b.reason, nil
+}
+
+// matchGroupError maps the error of a group decision. One about a single
+// match names it in field (matches[i]), and a stale version carries that
+// match's current representation.
+func matchGroupError(r *http.Request, st matches.Store, err error) error {
+	var ge *matches.GroupError
+	if !errors.As(err, &ge) {
+		return matchError(err)
+	}
+	field := fmt.Sprintf("matches[%d]", ge.Index)
+	if errors.Is(err, resource.ErrNotFound) {
+		return Validation(field+".id", "no payment match has this identifier")
+	}
+	var out *Error
+	var vc *resource.VersionConflictError
+	if errors.As(err, &vc) {
+		m, gerr := st.Get(r.Context(), ge.ID)
+		if gerr != nil {
+			return gerr
+		}
+		out = VersionConflict(m.Version, toPaymentMatchJSON(m, viewerOf(r)))
+	} else if !errors.As(matchError(err), &out) {
+		return err
+	}
+	out.Field = field
+	return out
 }
 
 // matchActor is the actor of a match change with how it came (decision D42

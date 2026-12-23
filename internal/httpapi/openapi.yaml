@@ -2496,6 +2496,79 @@ paths:
                 $ref: "#/components/schemas/PaymentMatchCounts"
         default:
           $ref: "#/components/responses/Error"
+  /payment-matches/reject-group:
+    post:
+      operationId: rejectPaymentMatchGroup
+      x-ledger-access: commitments:write
+      summary: Reject several suggestions of one occurrence together
+      description: |
+        Rejects 2 to 20 suggested matches of one occurrence as one decision
+        (decision D-REJECT-UNDO, ADR-0045 second amendment), in one write:
+        all of them or none. Each match is rejected as by reject, with its own
+        history entry and its own payment_match.rejected audit entry; the
+        occurrence's version increases once. The matches then report undo
+        unreject_group, and unreject-group takes them all back while the undo
+        window is open.
+
+        Every match needs the version the change is based on: a missing one is
+        428, a stale one 409 version_conflict with that match's current
+        representation. A match that is not suggested is 409
+        invalid_match_state, and one of another occurrence 409
+        match_group_mismatch. field names the refused match (matches[1]). A
+        repeated request is refused as version_conflict and changes nothing.
+      tags: [payment-matches]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentMatchGroupInput"
+      responses:
+        "200":
+          description: Every named match after the change, in the order given.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMatchGroup"
+        default:
+          $ref: "#/components/responses/Error"
+  /payment-matches/unreject-group:
+    post:
+      operationId: unrejectPaymentMatchGroup
+      x-ledger-access: commitments:write
+      summary: Take back a rejection of several matches (undo)
+      description: |
+        Undo of reject-group: every match becomes the suggestion it was, in
+        one write, all of them or none. The rules are those of unreject, held
+        once for the group as one decision: only the person who rejected them
+        (403 match_undo_not_decider), and only while it is still their latest
+        match decision and nothing else has changed the occurrence or any of
+        the matches since, the purge of a match's bank evidence included (409
+        match_undo_window_closed: the rejections are final).
+
+        The server knows from its own history which matches were rejected
+        together. The request must name exactly those, each with its version
+        (undo_matches of any of them is that list); otherwise 409
+        match_group_mismatch. Missing and stale versions are answered as by
+        reject-group. Each match gets its own history entry (unrejected) and
+        payment_match.unrejected audit entry; the occurrence's version
+        increases once.
+      tags: [payment-matches]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentMatchGroupInput"
+      responses:
+        "200":
+          description: Every named match after the change, in the order given.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMatchGroup"
+        default:
+          $ref: "#/components/responses/Error"
   /payment-matches/{id}:
     parameters:
       - name: id
@@ -2839,7 +2912,10 @@ paths:
         same pair, a manual payment, a status override, a terms change).
         Otherwise 409 match_undo_window_closed: the rejection is final. An
         unmatched confirmation is also rejected but stays final: 409
-        invalid_match_state, as for a match that is not rejected.
+        invalid_match_state, as for a match that is not rejected. A match
+        rejected together with others (reject-group) is 409
+        match_group_mismatch while the window is open: unreject-group takes
+        that decision back whole.
       tags: [payment-matches]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -10092,6 +10168,45 @@ components:
           format: int64
           minimum: 1
           description: Counts the decisions made about this transaction.
+    PaymentMatchRef:
+      type: object
+      description: A payment match and the version a change of it is based on.
+      additionalProperties: false
+      required: [id, version]
+      properties:
+        id:
+          $ref: "#/components/schemas/ID"
+        version:
+          $ref: "#/components/schemas/Version"
+    PaymentMatchGroupInput:
+      type: object
+      additionalProperties: false
+      required: [matches]
+      properties:
+        matches:
+          type: array
+          description: The matches, each once, all of one occurrence.
+          minItems: 2
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/PaymentMatchRef"
+        reason:
+          $ref: "#/components/schemas/MatchReason"
+    PaymentMatchGroup:
+      type: object
+      description: The matches of a group decision after it.
+      required: [occurrence_id, occurrence_version, matches]
+      properties:
+        occurrence_id:
+          $ref: "#/components/schemas/ID"
+        occurrence_version:
+          type: integer
+          format: int64
+          description: The occurrence's new version; it increased once for the whole group.
+        matches:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentMatch"
     PaymentMatch:
       type: object
       description: |
@@ -10103,8 +10218,34 @@ components:
         transaction was purged (ADR-0082), transaction_id and transaction are
         null and purged_evidence holds a minimal snapshot instead; such a
         match never changes again (every action answers 409 match_state).
-      required: [id, occurrence_id, transaction_id, amount, origin, state, counts_as_evidence, needs_review, bank_text_redacted, created_by, decided_by, decided_at, reason, transaction, purged_evidence, history, version, created_at, updated_at]
+      required: [id, occurrence_id, transaction_id, amount, origin, state, counts_as_evidence, needs_review, bank_text_redacted, created_by, decided_by, decided_at, reason, transaction, purged_evidence, history, undo, undo_matches, version, created_at, updated_at]
       properties:
+        undo:
+          type: string
+          readOnly: true
+          enum: [none, unconfirm, unreject, unreject_group]
+          description: |
+            The undo the server would accept from this caller now, computed by
+            the check the action runs: unconfirm, unreject or, for a match
+            rejected together with others, unreject_group (POST
+            /payment-matches/unreject-group with undo_matches). none when the
+            window has closed, when somebody else or automation made the
+            decision, when there is nothing to undo, or when the caller lacks
+            commitments:write. It depends on later decisions and on the
+            occurrence, so it can change while version does not: read the
+            match again rather than keep it, and expect the action to refuse
+            when something changed since the read.
+        undo_matches:
+          readOnly: true
+          description: |
+            For undo unreject_group, all the matches rejected together, this
+            one included, with their current versions: the matches member of
+            the unreject-group request. null otherwise.
+          oneOf:
+            - type: array
+              items:
+                $ref: "#/components/schemas/PaymentMatchRef"
+            - type: "null"
         id:
           $ref: "#/components/schemas/ID"
         occurrence_id:
@@ -10145,8 +10286,8 @@ components:
           format: int64
           description: |
             The occurrence's new version. Present on the responses of create
-            and of the confirm, reject, unmatch, correct, reverse, unconfirm, unreject and confirm-replacing actions;
-            absent on reads.
+            and of the confirm, reject, unmatch, correct, reverse, unconfirm, unreject and confirm-replacing actions,
+            and on the matches of a group action; absent on reads.
         created_by:
           $ref: "#/components/schemas/MatchActor"
         decided_by:
@@ -12023,6 +12164,7 @@ components:
             - invalid_match_state
             - match_undo_not_decider
             - match_undo_window_closed
+            - match_group_mismatch
             - manual_payment_other_occurrence
             - manual_payment_not_replaceable
             - nothing_to_confirm
