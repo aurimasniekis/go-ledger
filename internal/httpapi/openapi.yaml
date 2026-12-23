@@ -2357,6 +2357,8 @@ paths:
         break by ID in the same direction, and paging is by keyset, so a
         walk neither skips nor repeats a match that is not itself changed
         meanwhile. A cursor is valid only with the same order and filters.
+        The answer is Cache-Control: no-store (undo depends on who asks and
+        on later decisions).
       tags: [payment-matches]
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -2485,7 +2487,8 @@ paths:
         review is in to_review and in confirmed. closed counts the rejected
         and reversed matches. Gated like GET /payment-matches. Takes no
         parameters. The counts say what to look at; they are not amounts and
-        never a statement of money that is safe to spend.
+        never a statement of money that is safe to spend. The answer is
+        Cache-Control: no-store.
       tags: [payment-matches]
       responses:
         "200":
@@ -2580,6 +2583,9 @@ paths:
       operationId: getPaymentMatch
       x-ledger-access: commitments:read
       summary: Get a payment match
+      description: |
+        The answer is Cache-Control: no-store: undo depends on who asks and
+        can change while the version (ETag) does not.
       tags: [payment-matches]
       responses:
         "200":

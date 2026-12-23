@@ -186,7 +186,8 @@ the operator's decision, not a further operator decision.
    otherwise). It is what the server would accept from this caller now: the store computes it with the function the
    three undo actions call (`undoChecksTx`), and the API adds who asks and whether they hold `commitments:write`. It
    depends on later decisions and on the occurrence, so **it can change while the match's version does not**; the action
-   checks again.
+   checks again. For that reason the match reads (the list, the counts and one match) answer
+   `Cache-Control: no-store`.
 6. **Refusals.** An error about one match of a group names it in `field` (`matches[1]`): 409 `version_conflict` with
    that match's current representation, 409 `invalid_match_state`, 409 `match_group_mismatch` for another occurrence, 403
    `match_undo_not_decider`, 409 `match_undo_window_closed`, 400 for an unknown match, 428 for a missing version. The
@@ -200,9 +201,13 @@ every client); a client-made group identifier (the client's claim would decide w
 history (the occurrence's version already says it, and a column needs a migration); letting the single un-reject take
 back the whole group (its answer and its version check cover one match only).
 
-**Limitations:** a group is of one occurrence, at most 20 matches. The audit log has no group field: the entries of a group
-share their time and `occurrence_id`, and the match history has the rest. A list adds at most three queries per 500
-decided matches, whatever their number; one of them reads the whole match history once, only when an undo may be open.
+**Limitations:** a group is of one occurrence, at most 20 matches. The audit log has no group field: the
+`payment_match.rejected` and `payment_match.unrejected` entries of a group share their time, `occurrence_id` and
+`occurrence_version` (a detail that single decisions do not carry), and the match history has the rest. A list adds at
+most three queries per 500 decided matches, whatever their number; one of them reads the whole match history once, only
+when an undo may be open. A group write reads that history once per match, while it holds the write transaction: the
+review measured, for a group of 20 on a shared machine with one person's entries, 27 ms to reject and to undo at about
+5,000 history entries, and about 0.5 s (506 ms and 499 ms) at about 100,000.
 
 **Checks:** `internal/store/matches/group_test.go` (both back, single rejections as before, each window condition for the
 whole group, refusals that change nothing, concurrent undos, and random histories in which the reported undo and the

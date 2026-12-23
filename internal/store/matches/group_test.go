@@ -13,6 +13,9 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
+	"github.com/aurimasniekis/go-ledger/internal/domain/banking/bankingtest"
+	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/domain/money"
@@ -133,9 +136,65 @@ func TestRejectGroupIsUndoneTogether(t *testing.T) {
 	if got := f.rec.actions("payment_match.")[2:]; !slices.Equal(got, want) {
 		t.Errorf("audit: %v", got)
 	}
+	// The audit entries of each decision carry the occurrence version it left.
+	var versions []string
+	for _, e := range f.rec.events {
+		if v, ok := e.Details["occurrence_version"]; ok {
+			versions = append(versions, string(e.Action)+" "+v)
+		}
+	}
+	rejected, unrejected := fmt.Sprintf("payment_match.rejected %d", v+1), fmt.Sprintf("payment_match.unrejected %d", v+2)
+	if want := []string{rejected, rejected, unrejected, unrejected}; !slices.Equal(versions, want) {
+		t.Errorf("audited occurrence versions: %v, want %v", versions, want)
+	}
 	// The same request again is refused and changes nothing.
 	if _, err := f.ms.UnrejectGroup(f.ctx, aliceMCP, refsOf(rej.Matches...), nil); !errors.As(err, new(*resource.VersionConflictError)) {
 		t.Errorf("repeated undo: %v", err)
+	}
+}
+
+// TestMatchGroupLimit: a group is at most 20 matches, for reject and for
+// un-reject: 20 work, 21 are refused and change nothing.
+func TestMatchGroupLimit(t *testing.T) {
+	const limit = 20
+	name := func(i int) string { return fmt.Sprintf("SPLIT %02d", i) }
+	day := calendar.MustDate(2026, time.October, 20)
+	f := newFixtureWith(t, func(ds *bankingtest.Dataset) {
+		for i := range ds.Accounts {
+			if ds.Accounts[i].Account.ExternalID != bankingtest.AccountMulti {
+				continue
+			}
+			for n := range limit + 1 {
+				ds.Accounts[i].Transactions = append(ds.Accounts[i].Transactions,
+					banking.Transaction{EntryReference: fmt.Sprintf("fake-ref-split-%02d", n), Status: banking.StatusBooked, ProviderStatus: "BOOK",
+						Amount: money.MustParse("-1.00", "EUR"), BookingDate: day, ValueDate: day, Description: name(n), Counterparty: "Example Shop Inc"})
+			}
+		}
+	})
+	o := f.occurrence(f.commitment("800.00", "EUR", 2).ID, "2026-10")
+	ms := make([]matches.Match, limit+1)
+	for i := range ms {
+		ms[i] = f.suggestFor(o, name(i), "1.00")
+	}
+	tooMany := func(what string, err error) {
+		t.Helper()
+		var ve *commitments.ValidationError
+		if !errors.As(err, &ve) || len(ve.Errors) != 1 || ve.Errors[0].Message != "matches lists 2 to 20 matches" {
+			t.Errorf("%s of %d: %v", what, limit+1, err)
+		}
+	}
+	version := f.occurrenceVersion(o.ID)
+	_, err := f.ms.RejectGroup(f.ctx, alice, refsOf(ms...), nil)
+	tooMany("reject", err)
+	if got := f.occurrenceVersion(o.ID); got != version {
+		t.Errorf("a refused reject moved the occurrence: %d, was %d", got, version)
+	}
+	rej := f.rejectGroup(alice, ms[:limit]...)
+	_, err = f.ms.UnrejectGroup(f.ctx, alice, refsOf(append(slices.Clone(rej), ms[limit])...), nil)
+	tooMany("un-reject", err)
+	back, err := f.ms.UnrejectGroup(f.ctx, alice, refsOf(rej...), nil)
+	if err != nil || len(rej) != limit || len(back.Matches) != limit {
+		t.Fatalf("a group of %d: rejected %d, taken back %d: %v", limit, len(rej), len(back.Matches), err)
 	}
 }
 

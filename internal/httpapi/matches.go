@@ -294,7 +294,10 @@ func matchError(err error) error {
 		return &Error{Status: http.StatusForbidden, Code: CodeUndoNotDecider, Message: err.Error(), Cause: err}
 	case errors.Is(err, matches.ErrUndoWindow), errors.Is(err, matches.ErrUnrejectWindow):
 		return conflict(CodeUndoWindowClosed, "")
-	case errors.Is(err, matches.ErrUnrejectGroup), errors.Is(err, matches.ErrGroupIncomplete), errors.Is(err, matches.ErrGroupOccurrence):
+	case errors.Is(err, matches.ErrUnrejectGroup):
+		return &Error{Status: http.StatusConflict, Code: CodeMatchGroup, Cause: err,
+			Message: err.Error() + ": POST " + PaymentMatchesPath + "/unreject-group with this match's undo_matches as matches"}
+	case errors.Is(err, matches.ErrGroupIncomplete), errors.Is(err, matches.ErrGroupOccurrence):
 		return conflict(CodeMatchGroup, "")
 	case errors.Is(err, matches.ErrReplaceNotFound), errors.Is(err, matches.ErrReplaceCurrency):
 		return Validation("manual_payment_ids", err.Error())
@@ -520,6 +523,7 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 				ids = intersectIDs(f.TransactionIDs, ids)
 			}
 			if len(ids) == 0 {
+				w.Header().Set("Cache-Control", "no-store")
 				WriteJSON(w, http.StatusOK, NewPage([]paymentMatchJSON{}, q, func(m paymentMatchJSON) string { return matchCursorKey(f.Order, m) }))
 				return
 			}
@@ -534,6 +538,7 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 		for i, m := range items {
 			out[i] = toPaymentMatchJSON(m, viewerOf(r))
 		}
+		w.Header().Set("Cache-Control", "no-store") // undo depends on the caller and on now
 		WriteJSON(w, http.StatusOK, NewPage(out, q, func(m paymentMatchJSON) string { return matchCursorKey(f.Order, m) }))
 	}))
 
@@ -549,6 +554,7 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 			WriteError(w, r, err)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		WriteJSON(w, http.StatusOK, paymentMatchCountsJSON{ToReview: c.ToReview, Confirmed: c.Confirmed, Closed: c.Closed})
 	}))
 
@@ -579,6 +585,7 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 			WriteError(w, r, err)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		writeMatch(w, r, http.StatusOK, m)
 	}))
 

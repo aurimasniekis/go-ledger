@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -634,6 +635,9 @@ func (s *Store) finishAll(ctx context.Context, tx *sql.Tx, changes []change, act
 		}
 		ev := matches.AuditEvent(c.e.action, actor, out[i], c.from, at)
 		ev.Details["via"] = string(storedVia(actor)) // the same provenance the history entry stores
+		if len(changes) > 1 {                        // a group decision
+			ev.Details["occurrence_version"] = strconv.FormatInt(v, 10)
+		}
 		if err := s.audit.WriteAudit(ctx, tx, ev); err != nil {
 			return nil, payments.Change{}, err
 		}

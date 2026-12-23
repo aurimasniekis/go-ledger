@@ -123,7 +123,18 @@ func TestPaymentMatchGroupAPI(t *testing.T) {
 	undos("another administrator", other, "none")
 	undos("a reader", reader, "none")
 
-	refused("one of the group alone", ids[0]+"/unreject", `{"version":2}`, alice, 409, `"code":"match_group_mismatch"`)
+	refused("one of the group alone", ids[0]+"/unreject", `{"version":2}`, alice, 409, `"code":"match_group_mismatch"`,
+		"POST "+path+"/unreject-group with this match's undo_matches")
+	// A category no transaction carries answers the list from its early return.
+	var unused struct{ ID string }
+	if rec := f.do("POST", "/api/v1/categories", `{"name":"Unused"}`, alice); rec.Code != 201 || json.Unmarshal(rec.Body.Bytes(), &unused) != nil {
+		t.Fatalf("category: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, p := range []string{path, path + "/counts", path + "/" + ids[0], path + "?category_id=" + unused.ID} {
+		if rec := f.do("GET", p, "", alice); rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("GET %s: %d, Cache-Control %q", p, rec.Code, rec.Header().Get("Cache-Control"))
+		}
+	}
 	refused("another administrator", "unreject-group", body(2, 2), other, 403, `"code":"match_undo_not_decider"`)
 	refused("read-only undo", "unreject-group", body(2, 2), reader, 403, `"code":"forbidden"`)
 
