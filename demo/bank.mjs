@@ -1,6 +1,6 @@
 // Demo bank: a small helper for a demo installation of Ledger. It answers like the parts of the
 // Enable Banking API that Ledger calls, with the invented accounts of bank-data.json. It is not part of
-// the Ledger binary or image, and it must never be used with real data: it accepts any signed token.
+// the Ledger binary or image, and it must never be used with real data: it accepts any token: the signature is not checked.
 //
 // Everything it serves follows from the build day (the day of its first start, kept in the state file)
 // and today's UTC date, so the same day always gives the same data.
@@ -137,7 +137,7 @@ export function openState(dir, today) {
     state = { build: today, sessions: {} };
     save(state);
   }
-  if (!isDate(state.build) || typeof state.sessions !== 'object') throw new Error('the state file is not valid');
+  if (!isDate(state.build) || typeof state.sessions !== 'object' || state.sessions === null) throw new Error('the state file is not valid');
   return { state, save: () => save(state) };
 }
 
@@ -161,14 +161,15 @@ const accountResource = (session, a) => ({
   identification_hash: `demo-${a.id}`,
 });
 
-export function createBank({ dir, today = () => new Date().toISOString().slice(0, 10) }) {
+// today decides the data; now (in milliseconds) decides when a consent has ended.
+export function createBank({ dir, today = () => new Date().toISOString().slice(0, 10), now = Date.now }) {
   const { state, save } = openState(dir, today());
 
   function session(id) {
     const s = Object.hasOwn(state.sessions, id) ? state.sessions[id] : undefined;
     if (!s) throw new Refusal(404, 'SESSION_DOES_NOT_EXIST');
     if (s.closed) throw new Refusal(401, 'CLOSED_SESSION');
-    if (Date.parse(s.validUntil) <= Date.parse(today())) throw new Refusal(401, 'EXPIRED_SESSION');
+    if (Date.parse(s.validUntil) <= now()) throw new Refusal(401, 'EXPIRED_SESSION');
     return s;
   }
 
@@ -229,11 +230,11 @@ export function createBank({ dir, today = () => new Date().toISOString().slice(0
       const account = accounts.find((a) => a.id === m[2] && a.bank === s.bank);
       if (!account) throw new Refusal(404, 'ACCOUNT_DOES_NOT_EXIST');
       if (m[3] === 'details') return accountResource(m[1], account);
-      const now = today();
-      const list = payments(state.build, now);
+      const day = today();
+      const list = payments(state.build, day);
       if (m[3] === 'balances') {
         const amount = { currency: account.currency, amount: decimal(balance(account, list)) };
-        return { balances: [{ name: 'Booked', balance_type: 'CLBD', balance_amount: amount, reference_date: now }] };
+        return { balances: [{ name: 'Booked', balance_type: 'CLBD', balance_amount: amount, reference_date: day }] };
       }
       const from = url.searchParams.get('date_from');
       const to = url.searchParams.get('date_to');

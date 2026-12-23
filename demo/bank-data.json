@@ -2,7 +2,7 @@
   "historyDays": 120,
   "banks": [
     {"name": "Demo Bank", "accounts": [
-      {"id":"everyday","name":"Demo Everyday","type":"CACC","currency":"EUR","iban":"XX00DEMO0000000001","opening":"2450.00"},
+      {"id":"everyday","name":"Demo Everyday","type":"CACC","currency":"EUR","iban":"XX00DEMO0000000001","opening":"3000.00"},
       {"id":"bills","name":"Demo Bills","type":"CACC","currency":"EUR","iban":"XX00DEMO0000000002","opening":"380.00"},
       {"id":"savings","name":"Demo Savings","type":"SVGS","currency":"EUR","iban":"XX00DEMO0000000003","opening":"9200.00"},
       {"id":"emergency","name":"Demo Emergency Fund","type":"SVGS","currency":"EUR","iban":"XX00DEMO0000000004","opening":"5000.00"},

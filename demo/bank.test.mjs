@@ -18,28 +18,29 @@ function folder(t) {
   return dir;
 }
 
-async function start(t, dir, date) {
-  const server = createBank({ dir, today: () => date });
+async function start(t, dir, date, now) {
+  const server = createBank({ dir, today: () => date, now });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   const close = () => new Promise((done) => (server.listening ? server.close(done) : done()));
   t.after(close);
+  const url = `http://127.0.0.1:${server.address().port}`;
   const call = async (method, path, body) => {
-    const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+    const res = await fetch(`${url}${path}`, {
       method,
       headers: { Authorization: `Bearer ${TOKEN}`, Connection: 'close' },
       body: body && JSON.stringify(body),
     });
     return { status: res.status, body: await res.json() };
   };
-  return { call, close };
+  return { call, close, url };
 }
 
-async function connect(call, name) {
+async function connect(call, name, validUntil = '2036-01-01T00:00:00Z') {
   const auth = await call('POST', '/auth', {
     aspsp: { name, country: 'FI' },
     state: 'consent-1',
     redirect_url: 'https://ledger.example.com/connections/callback',
-    access: { valid_until: '2036-01-01T00:00:00Z' },
+    access: { valid_until: validUntil },
   });
   const back = new URL(auth.body.url);
   assert.equal(back.searchParams.get('state'), 'consent-1');
@@ -77,6 +78,22 @@ test('a card payment is pending for a few days, and there is one on every date',
     const today = addDays('2027-06-01', i);
     const pending = payments('2027-06-01', today).filter((p) => p.pending);
     assert.ok(pending.length >= 1 && pending.every((p) => p.account === 'card' && p.date > addDays(today, -4)), today);
+  }
+});
+
+test('everyday accounts are never overdrawn, whatever the build day', () => {
+  const everyday = accounts.filter((a) => a.type !== 'CARD'); // the card owes money on purpose
+  for (let i = 0; i < 400; i++) {
+    const build = addDays('2026-12-23', i);
+    const list = payments(build, dayOfMonth(build, 13, 1)).filter((p) => !p.pending);
+    for (const a of everyday) {
+      let sum = cents(a.opening);
+      // The balance at the end of each day: the order within a day is not shown.
+      list.forEach((p, n) => {
+        if (p.account === a.id) sum += p.amount;
+        if (list[n + 1]?.date !== p.date) assert.ok(sum >= 0, `${a.id} is ${decimal(sum)} on ${p.date}, built ${build}`);
+      });
+    }
   }
 });
 
@@ -168,6 +185,38 @@ test('the served accounts, balances and payments agree', async (t) => {
   }
 });
 
+test('a new session survives a restart with nothing in between', async (t) => {
+  const dir = folder(t);
+  const before = await start(t, dir, '2027-03-20');
+  const made = await connect(before.call, 'Demo Bank');
+  await before.close();
+
+  const after = await start(t, dir, '2027-03-20');
+  assert.equal((await after.call('GET', `/sessions/${made.session_id}`)).body.status, 'AUTHORIZED');
+});
+
+test('a consent ends at its actual time', async (t) => {
+  const end = Date.parse('2027-03-20T15:30:00Z');
+  let now = end - 1;
+  const bank = await start(t, folder(t), '2027-03-20', () => now);
+  const made = await connect(bank.call, 'Demo Bank', new Date(end).toISOString());
+  const paths = [`/sessions/${made.session_id}`, `/accounts/${made.accounts[0].uid}/balances`];
+  for (const path of paths) assert.equal((await bank.call('GET', path)).status, 200, path);
+  for (now of [end, end + 1]) {
+    for (const path of paths) assert.equal((await bank.call('GET', path)).body.error, 'EXPIRED_SESSION', path);
+  }
+});
+
+test('requests without a token, for another bank or too large are refused', async (t) => {
+  const bank = await start(t, folder(t), '2027-03-20');
+  const made = await connect(bank.call, 'Demo Old Bank');
+  const other = (await bank.call('GET', `/accounts/${made.session_id}.everyday/balances`)).body;
+  assert.equal(other.error, 'ACCOUNT_DOES_NOT_EXIST');
+  const bare = await fetch(`${bank.url}/application`, { headers: { Connection: 'close' } });
+  assert.equal(bare.status, 401);
+  await assert.rejects(bank.call('POST', '/auth', { state: 'x'.repeat(70_000) }));
+});
+
 test('a restart keeps the build day and the sessions', async (t) => {
   const dir = folder(t);
   const before = await start(t, dir, '2027-03-20');
@@ -190,8 +239,10 @@ test('a restart keeps the build day and the sessions', async (t) => {
 
 test('a damaged state file stops the start', (t) => {
   const dir = folder(t);
-  writeFileSync(join(dir, 'bank-state.json'), '{');
-  assert.throws(() => createBank({ dir }), /state file/);
+  for (const bad of ['{', '{"build":"2027-03-20","sessions":null}']) {
+    writeFileSync(join(dir, 'bank-state.json'), bad);
+    assert.throws(() => createBank({ dir }), /state file/, bad);
+  }
 });
 
 test('settings: a folder is required and Ledger ports are refused', () => {
