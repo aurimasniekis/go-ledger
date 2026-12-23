@@ -7,7 +7,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -X main.version=$(VERSION)
 GORELEASER_VERSION ?= v2.20.3
 
-.PHONY: help docs-install docs-build docs-screenshots web-install web-lint web-typecheck web-test web-build web-check build-full e2e fmt fmt-check vet lint test test-nocgo build config-examples workflow-policy licences licences-test release-check release-dry-run check clean
+.PHONY: help docs-install docs-build docs-screenshots web-install web-lint web-typecheck web-test web-build web-check build-full e2e fmt fmt-check vet lint test test-nocgo build config-examples workflow-policy licences licences-test demo-test release-check release-dry-run check clean
 
 help: ## list the targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -89,10 +89,13 @@ docs-build: ## build the VitePress documentation site into site/.vitepress/dist 
 docs-screenshots: build-full ## regenerate the site's screenshots from the offline harness (needs web-install, docs-install and: cd web && pnpm exec playwright install chromium)
 	cd site && pnpm screenshots ../$(BINARY)
 
+demo-test: build ## tests of the demo data scripts in demo/ against the built binary (needs Node.js 24)
+	LEDGER_BIN="$(abspath $(BINARY))" node --test demo/*.test.mjs
+
 e2e: build-full ## Playwright against the built binary (needs: pnpm exec playwright install chromium)
 	cd web && E2E_LEDGER_BIN=../$(BINARY) pnpm test:e2e
 
-check: fmt-check vet lint test test-nocgo licences-test web-check build workflow-policy ## everything the checks need, in order
+check: fmt-check vet lint test test-nocgo licences-test web-check build demo-test workflow-policy ## everything the checks need, in order
 
 clean: ## remove build output
 	rm -rf $(BIN_DIR)
