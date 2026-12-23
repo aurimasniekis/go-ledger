@@ -140,8 +140,9 @@ async function stub(page: Page, o: Opts = {}) {
     const [, id, action] = /payment-matches\/([a-z-]+)\/([a-z]+)$/.exec(r.request().url())!
     posts.push(action + ':' + id)
     if (o.delay) await new Promise((res) => setTimeout(res, o.delay))
-    const next = { confirm: 'confirmed', reject: 'rejected', unmatch: 'rejected', reverse: 'reversed', correct: 'confirmed', unconfirm: 'suggested' }[action!]!
     const m = state.matches.find((x) => x.id === id)!
+    // A correction changes the amount only: a suggestion stays one.
+    const next = { confirm: 'confirmed', reject: 'rejected', unmatch: 'rejected', reverse: 'reversed', correct: m.state, unconfirm: 'suggested' }[action!]!
     const event = { action: action === 'unconfirm' ? 'unconfirmed' : action + 'ed', state: next, amount: m.amount, by: me, reason: null, at: now }
     const saved = { ...m, state: next, version: m.version + 1, counts_as_evidence: next === 'confirmed', needs_review: next === 'rejected' ? false : m.needs_review, decided_by: next === 'suggested' ? null : me, decided_at: now, updated_at: now, history: [...m.history, event] }
     state.matches = state.matches.map((x) => (x.id === id ? saved : x))
@@ -585,6 +586,52 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await item(page, 0).getByRole('button', { name: 'Confirm', exact: true }).click()
       await expect(item(page, 0)).toContainText('Confirmed: Server hosting')
       expect(posts).toEqual(['confirm:p', 'unconfirm:p', 'confirm:p'])
+    })
+
+    // An undone card stays held while forms and failures open and close on it: it may grow, but never shrinks again.
+    async function undone(page: Page) {
+      const fake = await open(page)
+      await item(page, 0).getByRole('button', { name: 'Confirm', exact: true }).click()
+      await item(page, 0).getByRole('button', { name: 'Undo this confirmation' }).click()
+      await expect(item(page, 0).getByRole('button', { name: 'Confirm', exact: true })).toBeVisible()
+      return fake
+    }
+    /** Two separate presses on one spot; nothing more may be sent, and no card may be higher or lower afterwards. */
+    async function pressTwice(page: Page, button: ReturnType<Page['locator']>, done: () => Promise<unknown>, posts: string[], sent: string[]) {
+      const at = await spot(button)
+      const before = await tops(page)
+      await page.mouse.click(at.x, at.y)
+      await done()
+      await page.waitForTimeout(700)
+      await page.mouse.click(at.x, at.y)
+      await page.waitForTimeout(300)
+      expect(posts).toEqual(sent)
+      expect(await tops(page)).toEqual(before)
+    }
+
+    test('on an undone card, a second press on "Save correction" confirms nothing else', async ({ page }) => {
+      const { posts } = await undone(page)
+      await item(page, 0).getByRole('button', { name: 'Correct amount' }).click()
+      await item(page, 0).getByLabel('Allocated amount (EUR)').fill('19.00')
+      await pressTwice(page, item(page, 0).getByRole('button', { name: 'Save correction' }), () => expect(item(page, 0).getByRole('form')).toHaveCount(0), posts, ['confirm:p', 'unconfirm:p', 'correct:p'])
+    })
+
+    test('on an undone card, a second press on "Reject now" moves no card', async ({ page }) => {
+      const { posts } = await undone(page)
+      await item(page, 0).getByRole('button', { name: 'Reject…' }).click()
+      await pressTwice(page, item(page, 0).getByRole('button', { name: 'Reject now' }), () => expect(item(page, 0)).toContainText('Rejected: Server hosting'), posts, ['confirm:p', 'unconfirm:p', 'reject:p'])
+    })
+
+    test('on an undone card, a second press on "Try again" moves no card', async ({ page }) => {
+      const { posts } = await undone(page)
+      let failed = false
+      await page.route(/\/payment-matches\/p\/confirm$/, (r) => {
+        if (failed) return r.fallback()
+        failed = true
+        return r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'It failed.' } }) })
+      })
+      await item(page, 0).getByRole('button', { name: 'Confirm', exact: true }).click()
+      await pressTwice(page, item(page, 0).getByRole('button', { name: 'Try again' }), () => expect(item(page, 0)).toContainText('Confirmed: Server hosting'), posts, ['confirm:p', 'unconfirm:p', 'confirm:p'])
     })
 
     test('what changes in the background moves no card: new suggestions go to the end', async ({ page }) => {
