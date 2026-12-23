@@ -24,6 +24,7 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 - **Disconnected banks in the top bar and on Accounts:** a bank you disconnected or an entry that never finished connecting no longer makes the top bar say "Reconnect needed". A disconnected bank no longer shows when its access ends, because Ledger does not use that access any more.
 - **After disconnecting a bank:** Home, Accounts and Outlook load their balances and totals again instead of showing the ones from before the disconnect as fresh until the new ones arrive.
 - **Reloading the sign-in page with passwords off** keeps the page you were heading for. Before, single sign-on then ended on Home.
+- **A second press no longer lands on another suggestion or payment match** ([ADR-0101](docs/decisions/0101-review-matches-suggestions-alerts.md), points 12 and 13): under **Suggestions**, a second press after **Accept** or **Reject** decided the next suggestion, which cannot be undone. A decided suggestion now stays in place and says what was saved. Under **Payment matches**, pressing **Cancel** twice could open the next card's reject form, and after a replaced record was undone a second press on **Try again** could reach the next card; cards now keep their height, and the card you pressed on stays put when notices above the list appear or disappear.
 
 ## [0.1.3] - 2026-12-23
 

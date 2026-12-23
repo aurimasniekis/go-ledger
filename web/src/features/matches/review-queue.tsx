@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BadgeCheck, Globe, HandCoins, Landmark, OctagonX, Repeat, Server, Sparkles, TriangleAlert, Undo2, Unlink, Wrench, type LucideIcon } from 'lucide-react'
+import { SAVE_PENDING } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { IconBox, Section } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -299,7 +300,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending, 
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" size="sm" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-disabled={run.isPending || busy || undefined}>{run.isPending ? 'Saving…' : label + ' now'}</Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => { if (!run.isPending) close() }}>Cancel</Button>
-            {run.isPending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {run.isPending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
           </div>
           {failed && (
             <p role="alert" className="text-small">
@@ -418,8 +419,8 @@ export function LostMatchCard({ match: m, offline, current, onFocus, onDecided }
                 {keep.isPending ? 'Saving…' : 'Keep, it was paid'}
               </Button>
             )}
-            {keep.isPending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
-            {canKeep && keep.isSuccess && !settled && <span role="status" className="text-small text-muted-foreground">Recorded. Loading the occurrence again…</span>}
+            {keep.isPending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {canKeep && keep.isSuccess && !settled && <span role="status" {...SAVE_PENDING} className="text-small text-muted-foreground">Recorded. Loading the occurrence again…</span>}
           </div>
           {write && manual && !paid && !m.counts_as_evidence && occ.data && !occ.data.cancelled_at && (
             <p className="text-small text-muted-foreground" data-testid="keep-partial">

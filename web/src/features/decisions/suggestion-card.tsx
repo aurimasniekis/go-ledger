@@ -9,6 +9,8 @@ import { StatusBadge } from '@/components/status-badge'
 import { Mono } from '@/components/mono'
 import { ApiError } from '@/lib/api'
 import { formatInstantUtc } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { SAVE_PENDING } from '@/components/held-height'
 import { holds } from '@/lib/auth'
 import { useCommitmentName } from '@/features/matches/api'
 import { useMerchant } from '@/features/merchants/api'
@@ -104,17 +106,18 @@ export interface CardProps {
   names: Names
   grants: readonly string[] | undefined
   offline: boolean
-  /** The server answered: say what was saved. */
-  onSaved: (message: string) => void
-  /** The action was refused or failed: the page says why. It is the page, not this card, that says so, because the reload that follows may remove the card. */
-  onFailed: (message: string) => void
+  /** The server answered with the decided suggestion: the card keeps its place and shows it. */
+  onAnswered: (saved: Suggestion) => void
+  /** No longer in the list, and not because of a decision made on this card. */
+  gone?: boolean
 }
 
 /**
  * One model suggestion. It is a proposal, never an assignment: the provider and model that made it are shown with it
  * and stay after it is decided. Nothing is saved until the server answers; a refusal says why and changes nothing.
+ * What happened is said on the card itself, where the buttons were (ADR-0101, point 12).
  */
-export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved, onFailed }: CardProps) {
+export function SuggestionCard({ suggestion: s, names, grants, offline, onAnswered, gone }: CardProps) {
   const qc = useQueryClient()
   const titleId = useId()
   const [correcting, setCorrecting] = useState(false)
@@ -139,24 +142,32 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved,
   // Each proposed category or label as its own SuggestionChip ("Review: Groceries?"): a question, not an assignment.
   const chosen = isCategory ? (s.decision.choice ? [choiceName(s.decision.choice, names.categories, names, 'category')] : []) : s.decision.choices.map((c) => choiceName(c, names.labels, names, 'label'))
 
+  // What this card's last action came to. `closed`: nothing can be done from this card any more.
+  const [result, setResult] = useState<{ text: string; refused: boolean; closed: boolean } | null>(null)
+  const resultBox = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (result) resultBox.current?.focus({ preventScroll: true })
+  }, [result])
+
   const run = useMutation({
     mutationFn: (a: { kind: 'accept' | 'reject' | 'revert' } | { kind: 'correct'; answer: Parameters<typeof correctSuggestion>[1] }) =>
       a.kind === 'correct' ? correctSuggestion(s.id, a.answer) : suggestionAction(s.id, a.kind),
-    onSuccess: (_saved, a) => {
+    onMutate: () => setResult(null),
+    onSuccess: (saved, a) => {
       setCorrecting(false)
+      onAnswered(saved)
       const what = isCategory ? `category ${choiceText}` : `labels ${choiceText}`
-      onSaved(
+      const text =
         a.kind === 'accept'
           ? `Accepted: ${what} is assigned as your own decision. It stays recorded as ${s.provenance}.`
           : a.kind === 'reject'
             ? `Rejected: nothing was assigned. The suggestion (${s.provenance}) stays recorded as rejected.`
             : a.kind === 'revert'
               ? `Reverted: the automatic assignment was taken back (${s.provenance}).`
-              : `Corrected: your own answer was assigned instead. The suggestion (${s.provenance}) is recorded as rejected.`,
-      )
+              : `Corrected: your own answer was assigned instead. The suggestion (${s.provenance}) is recorded as rejected.`
+      setResult({ text, refused: false, closed: true })
     },
-    // The explanation goes to the page: a refusal usually means the suggestion moved elsewhere, and the reload below then removes this card.
-    onError: (e) => onFailed(e instanceof ApiError ? (ACTION_ERRORS[e.code] ?? e.message) : 'Could not reach the server. Nothing was saved.'),
+    onError: (e) => setResult({ text: e instanceof ApiError ? (ACTION_ERRORS[e.code] ?? e.message) : 'Could not reach the server. Nothing was saved.', refused: true, closed: e instanceof ApiError && e.code === 'suggestion_not_pending' }),
     // Whatever the outcome, the server's list is the truth: reload it.
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: decisionsKey })
@@ -167,17 +178,20 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved,
   const off = offline || busy
   const assign = canAssign(grants, s)
   const reject = holds(grants, 'decisions:write')
-  const revertible = s.state === 'accepted' && s.auto_apply
+  const closed = !!gone || !!result?.closed
+  const open = s.state === 'pending' && !closed
+  // Never where Accept or Reject just was: a second press would take the answer back at once.
+  const revertible = s.state === 'accepted' && s.auto_apply && !closed
 
   return (
-    <article aria-labelledby={titleId} className="flex min-w-0 items-start gap-3 rounded-card border border-border bg-surface p-4 text-sm shadow-card sm:p-5">
+    <article tabIndex={-1} aria-labelledby={titleId} className="flex min-w-0 items-start gap-3 grow rounded-card border border-border bg-surface p-4 text-sm shadow-card outline-none focus-visible:ring-2 focus-visible:ring-primary sm:p-5">
       <IconBox icon={isCategory ? FolderTree : Tags} size="md" className="max-sm:hidden" />
       <div className="min-w-0 flex-1 space-y-2.5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 id={titleId} className="min-w-0 text-heading font-semibold break-words">
           {TASK_LABEL[s.task]} for <ObjectRef type={s.object_type} id={s.object_id} />
         </h2>
-        <SuggestionStateChip state={s.state} />
+        {gone && s.state === 'pending' ? <StatusBadge status="stale" label="No longer waiting" /> : <SuggestionStateChip state={s.state} />}
       </div>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-muted-foreground">{isCategory ? 'Suggested category:' : 'Suggested labels:'}</span>
@@ -212,17 +226,16 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved,
         </p>
       )}
       {s.state === 'rejected' && <p className="text-xs text-muted-foreground">Rejected, or replaced by a person's own answer (a correction is recorded as a rejection of this suggestion).</p>}
-      {s.state === 'pending' && (
+      {open && (
         <p className="text-xs text-muted-foreground">Model output is a proposal. Accepting makes it your own assignment; nothing is assigned until you do. Accept, Give my own and Reject are final: they cannot be undone from here.</p>
       )}
-      {busy && <StatusBadge status="pending" label="Not saved yet" />}
-      {s.state === 'pending' && correcting && (
+      {open && correcting && (
         <CorrectForm s={s} names={names} busy={off} onCancel={() => { restoreFocus.current = true; setCorrecting(false) }} onSubmit={(answer) => run.mutate({ kind: 'correct', answer })} />
       )}
-      {s.state === 'pending' && !correcting && (
+      {open && !correcting && (
         <div className="flex flex-wrap gap-2">
           {assign && (
-            <Button size="sm" className="min-h-9" disabled={off || nothing} onClick={() => run.mutate({ kind: 'accept' })}>
+            <Button size="sm" className="min-h-9" disabled={off || nothing} onClick={(e) => { if (e.detail <= 1) run.mutate({ kind: 'accept' }) }}>
               Accept
             </Button>
           )}
@@ -232,7 +245,7 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved,
             </Button>
           )}
           {reject && (
-            <Button size="sm" variant="outline" className="min-h-9" disabled={off} onClick={() => run.mutate({ kind: 'reject' })}>
+            <Button size="sm" variant="outline" className="min-h-9" disabled={off} onClick={(e) => { if (e.detail <= 1) run.mutate({ kind: 'reject' }) }}>
               Reject
             </Button>
           )}
@@ -242,10 +255,23 @@ export function SuggestionCard({ suggestion: s, names, grants, offline, onSaved,
         </div>
       )}
       {revertible && assign && (
-        <Button size="sm" variant="outline" className="min-h-9" disabled={off} onClick={() => run.mutate({ kind: 'revert' })}>
+        <Button size="sm" variant="outline" className="min-h-9" disabled={off} onClick={(e) => { if (e.detail <= 1) run.mutate({ kind: 'revert' }) }}>
           <History aria-hidden className="size-4" />
           Revert automatic assignment
         </Button>
+      )}
+      {/* Below the buttons, so that they do not move while the save is out. */}
+      {busy && (
+        <div {...SAVE_PENDING}>
+          <StatusBadge status="pending" label="Not saved yet" />
+        </div>
+      )}
+      {result ? (
+        <div ref={resultBox} tabIndex={-1} role={result.refused ? 'alert' : 'status'} className={cn('rounded-xl border bg-surface p-3', result.refused ? 'border-status-error/50' : 'border-border')}>
+          {result.text}
+        </div>
+      ) : (
+        gone && s.state === 'pending' && <p role="status" className="text-small text-muted-foreground">It was decided or changed elsewhere. Nothing was done from this card.</p>
       )}
       </div>
     </article>
@@ -299,7 +325,7 @@ function CorrectForm({ s, names, busy, onCancel, onSubmit }: { s: Suggestion; na
       )}
       <p className="text-xs text-muted-foreground">Saving assigns your answer as your own decision, even if it is the same as the model's, and records this suggestion as rejected. This cannot be undone from here.</p>
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" className="min-h-9" disabled={busy || !submitOk}>Save my answer</Button>
+        <Button type="submit" size="sm" className="min-h-9" disabled={busy || !submitOk} onClick={(e) => { if (e.detail > 1) e.preventDefault() }}>Save my answer</Button>
         <Button type="button" size="sm" variant="ghost" className="min-h-9" onClick={onCancel}>Cancel</Button>
       </div>
     </form>
