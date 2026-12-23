@@ -538,7 +538,12 @@ func registerOIDC(s *Server, svc *auth.Service, src OIDCSource) {
 		q := r.URL.Query()
 		if o.configured && svc.Config().PasswordSignInDisabled && !q.Has("oidc_error") && !q.Has("recovery_error") && q.Get("step") != signInStepSecondFactor {
 			to := OIDCAuthorizePath
-			if ret := returnPath(q.Get("return_to")); ret != "/" {
+			// The UI writes the way back as redirect; links and scripts use return_to. Both must stay inside Ledger.
+			ret := returnPath(q.Get("return_to"))
+			if ret == "/" {
+				ret = returnPath(q.Get("redirect"))
+			}
+			if ret != "/" {
 				to = withQuery(to, "return_to", ret)
 			}
 			redirect(w, r, to)
