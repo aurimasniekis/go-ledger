@@ -12181,7 +12181,7 @@ components:
               format: date-time
             - type: "null"
         schedule:
-          description: The background scheduler's view; null when background refresh is off or has not seen the connection yet.
+          description: "The background scheduler's view; null when background refresh is off or has not seen the connection yet. One state does not come from the scheduler: no_provider is reported at once, also with background refresh off, exactly when the connection reads as disconnected only because its bank application is not in force (its stored status is still active; its balances still count)."
           oneOf:
             - type: object
               required: [state, next_attempt_at, consecutive_failures]

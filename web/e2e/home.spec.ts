@@ -82,13 +82,13 @@ test('seed: connect the simulated bank, record the demo commitments, a plan and 
   await page.goto('/connections')
   await page.getByRole('button', { name: 'Connect a bank' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Connect a bank' })
-  await dialog.getByLabel('Country of the bank').fill('FI')
-  await page.keyboard.press('Enter')
-  await dialog.getByLabel('Bank', { exact: true }).selectOption('Example Bank')
+  await dialog.getByLabel('Country of the bank').selectOption('FI')
+  await dialog.getByRole('button', { name: 'Find banks' }).click()
+  await dialog.getByRole('radio', { name: /^Example Bank/ }).check()
   await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Example Bank is connected' })).toBeVisible()
-  await page.getByRole('button', { name: 'Fetch accounts now' }).click()
-  await expect(page.getByText('Fetched 6 account(s).')).toBeVisible()
+  await page.getByRole('button', { name: 'Fetch accounts' }).click()
+  await expect(page.getByText('6 accounts were fetched.')).toBeVisible()
   const session = await (await page.request.get('/api/v1/auth/session')).json()
   const headers = { 'X-CSRF-Token': session.csrf_token }
   const make = async (data: object) => {

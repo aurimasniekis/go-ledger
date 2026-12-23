@@ -17,7 +17,8 @@ import { Input } from '@/components/ui/input'
 import { useRatesStatus } from '@/features/rates/api'
 import { useDeploymentSettings, useSettingsList } from './api'
 import { groupDef } from './registry'
-import { Band, Flag, SourceChip, wholeSignOn } from './shared'
+import { Band } from '@/components/band'
+import { Flag, SourceChip, wholeSignOn } from './shared'
 import type { DeploymentSetting, SettingsGroupSummary } from './types'
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>

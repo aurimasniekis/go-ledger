@@ -15,7 +15,8 @@ import { cn } from '@/lib/utils'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { PURPOSE_ICON } from '@/features/home/purpose-icons'
 import { PURPOSE_KEYS, PURPOSE_ORDER, PURPOSES, purposeSettingsKey, setPurposeCounting, usePurposeSettings, type AccountPurpose, type PurposeSetting } from '@/features/bank-data/purposes'
-import { ReadOnlyBand, SourceChip } from './shared'
+import { ReadOnlyBand } from '@/components/band'
+import { SourceChip } from './shared'
 
 type Vars = { purpose: AccountPurpose; counts: boolean; version: number | null; previous: boolean }
 

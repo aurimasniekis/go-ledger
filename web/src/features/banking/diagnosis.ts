@@ -1,3 +1,5 @@
+import { accountBankDate } from '@/components/shell/freshness-pill'
+import { BANK_DATE_LAG_DAYS, bankDateLagDays } from '@/lib/freshness'
 import type { BankAccount, BankConnection, BankError } from './types'
 
 /**
@@ -94,3 +96,112 @@ export function accountState(a: BankAccount, superseded = false): AccountState {
 }
 
 export const BALANCE_LABEL: Record<string, string> = { booked: 'Booked', available: 'Available', expected: 'Expected', other: 'Other' }
+
+/** What a bank needs, from the person or from nobody: the page's order, its band and its one action follow from it. */
+export type Need =
+  | 'reconnect' // approve access again at the bank
+  | 'application' // access ended, but its bank application is off: that comes first
+  | 'renew' // access ends within 14 days
+  | 'refresh-after-renewal'
+  | 'first-fetch'
+  | 'refresh'
+  | 'unfinished' // never connected: remove the entry
+  | 'refused' // the provider refused the request: nothing here repairs it
+  | 'waiting' // Ledger tries again by itself
+  | 'running'
+  | 'old-bank-date'
+  | 'bank-date-unknown'
+  | 'no-accounts'
+  | 'none'
+  | 'off' // disconnected, or its application is off
+
+/** How current the fetched data is, apart from what the bank needs: access can end soon while the data is behind too. */
+export type DataState = 'current' | 'behind' | 'refused' | 'running' | 'old-bank-date' | 'bank-date-unknown' | 'no-accounts'
+
+export interface Bank {
+  c: BankConnection
+  d: Diagnosis
+  need: Need
+  data: DataState
+  /** The oldest successful fetch and the oldest bank date over the accounts the bank still reports. */
+  fetchedAt?: string
+  bankDate?: string
+  /** The largest number of days a bank date is behind its own fetch. */
+  lagDays: number
+  /** The bank application this bank was connected with is not in force, so it can be neither fetched nor reconnected. */
+  appOff: boolean
+  /**
+   * The bank reads as disconnected only because its application is off: its stored status is still active. The server
+   * reports no_provider for exactly these connections, at once and also with background refresh off.
+   */
+  onlyAppOff: boolean
+  /** Ledger has a next fetch planned, so it goes on by itself. */
+  planned: boolean
+  /** Access ends soon or has ended while the last refresh is what the bank's card is about: the renewal is offered beside it. */
+  renewDue: boolean
+}
+
+const oldest = (v: (string | null | undefined)[]) => v.filter((x): x is string => !!x).sort()[0]
+
+/** The accounts the bank still reports. */
+export const reported = (c: BankConnection) => c.accounts.filter((a) => !a.no_longer_reported)
+
+/**
+ * Reads one bank. `appsOn` are the names of the bank applications in force, undefined while they are not known (then only
+ * the scheduler tells that one is off). `refreshing` is a refresh this page has asked for and not heard back from.
+ */
+export function readBank(c: BankConnection, { appsOn, zone, refreshing = false }: { appsOn?: string[]; zone: string; refreshing?: boolean }): Bank {
+  const d = diagnose(c)
+  const live = reported(c)
+  const lags = live.map((a) => bankDateLagDays(a.freshness.last_success_at ?? undefined, accountBankDate(a), zone))
+  const onlyAppOff = c.status === 'disconnected' && c.schedule?.state === 'no_provider'
+  const appOff = onlyAppOff || (!!appsOn && !appsOn.includes(c.application))
+  const planned = !!c.schedule?.next_attempt_at
+  const running = c.status === 'active' && (c.refresh_running || refreshing)
+
+  const data: DataState = (() => {
+    if (running) return 'running'
+    if (d.kind === 'rejected') return 'refused'
+    if (d.kind !== 'ok' || d.partial) return 'behind'
+    // No accounts is the bank's answer only when a refresh finished; otherwise nothing was fetched yet.
+    if (live.length === 0) return c.last_refresh_run?.outcome === 'succeeded' ? 'no-accounts' : 'behind'
+    if (c.freshness !== 'fresh') return 'behind'
+    if (lags.some((l) => l !== undefined && l > BANK_DATE_LAG_DAYS)) return 'old-bank-date'
+    // Fails closed, like the top-bar pill: a balance whose date is missing or unreadable is never called current.
+    if (lags.some((l) => l === undefined)) return 'bank-date-unknown'
+    return 'current'
+  })()
+
+  const need: Need = (() => {
+    if (d.kind === 'disconnected') return 'off'
+    if (d.kind === 'pending' || d.kind === 'consent_failed') return 'unfinished'
+    if (running) return 'running'
+    if (d.kind === 'reconnect') return appOff ? 'application' : 'reconnect'
+    if (d.kind === 'reconnected') return 'refresh-after-renewal'
+    if (d.kind === 'temporary') return d.nextAttemptAt ? 'waiting' : 'refresh'
+    if (d.kind === 'rejected') return 'refused'
+    if (c.consent_expires_soon) return 'renew'
+    if (d.partial) return planned ? 'waiting' : 'refresh'
+    if (data === 'behind') return live.length === 0 ? 'first-fetch' : 'refresh'
+    return data === 'current' ? 'none' : (data as 'old-bank-date' | 'bank-date-unknown' | 'no-accounts')
+  })()
+
+  return {
+    c,
+    d,
+    need,
+    data,
+    fetchedAt: oldest(live.map((a) => a.freshness.last_success_at)) ?? (c.last_refresh_run?.outcome === 'succeeded' ? (c.last_refresh_run.finished_at ?? undefined) : undefined),
+    bankDate: oldest(live.map(accountBankDate)),
+    lagDays: Math.max(0, ...lags.map((l) => l ?? 0)),
+    appOff,
+    onlyAppOff,
+    planned,
+    renewDue: c.consent_expires_soon && (need === 'waiting' || need === 'refresh' || need === 'refused'),
+  }
+}
+
+const ORDER: Need[] = ['reconnect', 'application', 'renew', 'refresh-after-renewal', 'first-fetch', 'refresh', 'unfinished', 'refused', 'waiting', 'running', 'old-bank-date', 'bank-date-unknown', 'no-accounts', 'none', 'off']
+/** Banks that need the person first, then by name: what to do is always at the top. */
+const place = (b: Bank) => ORDER.indexOf(b.renewDue ? 'renew' : b.need)
+export const byNeed = (a: Bank, b: Bank) => place(a) - place(b) || a.c.institution.name.localeCompare(b.c.institution.name)

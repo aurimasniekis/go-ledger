@@ -53,13 +53,13 @@ test('defer within a month, carry to the next, undo, re-import and match', async
     await page.goto('/connections')
     await page.getByRole('button', { name: 'Connect a bank' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Connect a bank' })
-    await dialog.getByLabel('Country of the bank').fill('FI')
-    await page.keyboard.press('Enter')
-    await dialog.getByLabel('Bank', { exact: true }).selectOption('Example Bank')
+    await dialog.getByLabel('Country of the bank').selectOption('FI')
+    await dialog.getByRole('button', { name: 'Find banks' }).click()
+    await dialog.getByRole('radio', { name: /^Example Bank/ }).check()
     await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Example Bank is connected' })).toBeVisible()
-    await page.getByRole('button', { name: 'Fetch accounts now' }).click()
-    await expect(page.getByText('Fetched 1 account(s).')).toBeVisible()
+    await page.getByRole('button', { name: 'Fetch accounts' }).click()
+    await expect(page.getByText('1 account was fetched.')).toBeVisible()
   })
 
   await test.step('record the commitment', async () => {
@@ -159,7 +159,7 @@ test('defer within a month, carry to the next, undo, re-import and match', async
     // Import again: the plan reads and writes no bank facts, and the import changes nothing about it.
     await page.goto('/connections')
     const refreshed = page.waitForResponse((r) => /\/bank-connections\/[^/]+\/refresh$/.test(r.url()) && r.request().method() === 'POST')
-    await page.getByRole('article', { name: 'Example Bank' }).getByRole('button', { name: 'Refresh now' }).click()
+    await page.getByRole('article', { name: 'Example Bank' }).getByRole('button', { name: 'Refresh Example Bank' }).click()
     expect((await refreshed).ok()).toBe(true)
     // The refresh imports the payment again (idempotently) and runs automatic matching. The payment is dated on the planned
     // date, far from the due date: the plan's date is what lets the engine confirm it.

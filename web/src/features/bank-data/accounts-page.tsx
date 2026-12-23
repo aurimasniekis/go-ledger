@@ -348,7 +348,8 @@ function BanksCard({ connections, canWrite }: { connections: ReturnType<typeof u
                 <p className="text-label text-muted-foreground [&_span.whitespace-nowrap]:whitespace-normal">
                   <FreshnessLine state={bankFetch(c)} fetchedAt={fetchedAt} bankDate={bankDate} oldest={c.accounts.length > 1} withState={false} />
                 </p>
-                {c.consent_valid_until && (
+                {/* A disconnected bank's access is no longer used: its old end date would read as access Ledger still has. */}
+                {c.consent_valid_until && c.status !== 'disconnected' && (
                   <p data-testid="bank-consent" data-soon={soon ? 'true' : 'false'} className={cn('text-label', soon ? 'font-semibold text-status-stale' : 'text-muted-foreground')}>
                     Consent until <ConsentDate c={c} />
                   </p>

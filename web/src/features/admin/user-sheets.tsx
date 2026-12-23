@@ -12,7 +12,7 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { Notice } from '@/components/notice'
 import { Sheet, SheetContent } from '@/components/sheet'
-import { Facts } from '@/features/settings/shared'
+import { Facts } from '@/components/facts'
 import { roleName } from './areas'
 import { CONFIRM, LastSignIn, SingleSignOn, TwoFactor } from './user-facts'
 

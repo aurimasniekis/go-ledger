@@ -37,9 +37,10 @@ const TINT: Record<string, string> = {
  * A commitment status or data state as B's tinted pill: the same icon and words as StatusBadge, on the status tint.
  * Use it in cards and feeds; StatusBadge (bordered tiers) stays for dense tables. Never colour alone.
  */
-export function StatusPill({ status, timing, label, size = 'sm', className }: StatusDisplayProps & { size?: 'xs' | 'sm' }) {
+export function StatusPill({ status, timing, label, icon, size = 'sm', className }: StatusDisplayProps & { icon?: IconType; size?: 'xs' | 'sm' }) {
   const view = paymentView(status, timing)
-  const { label: fallback, Icon, color } = STATUSES[view.status] as { label: string; Icon: IconType; color: string }
+  const { label: fallback, Icon: own, color } = STATUSES[view.status] as { label: string; Icon: IconType; color: string }
+  const Icon = icon ?? own
   return (
     <span data-chip data-status={status} className={cn(PILL, size === 'xs' && 'h-5 px-1.5', TINT[color], className)}>
       <Icon aria-hidden className="size-3.5 shrink-0" />
