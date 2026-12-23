@@ -69,7 +69,7 @@ Check these before you change anything. All of them only read:
 c=$(docker compose ps -q ledger)
 docker inspect -f 'user={{.Config.User}}{{range .Mounts}} | {{.Type}} {{.Name}} {{.Source}} -> {{.Destination}}{{end}}' "$c"
 docker inspect -f '{{json .Config.Entrypoint}} {{json .Config.Cmd}} {{.Config.WorkingDir}}' "$c"
-docker inspect -f '{{json .NetworkSettings.Networks}} {{json .HostConfig.PortBindings}} {{json .Config.Labels}}' "$c"
+docker inspect -f '{{json .NetworkSettings.Networks}} {{json .HostConfig.PortBindings}}{{range $k, $v := .Config.Labels}} {{$k}}{{end}}' "$c"
 docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$c" | cut -d= -f1 | grep '^LEDGER_KEK' || echo 'no key variable'
 docker ps --format '{{.Names}} {{.Image}}'
 if [ -f .env ]; then grep -nvE '^(#.*|[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:@,+=-]*)?$' .env | cut -d: -f1; fi
@@ -189,12 +189,11 @@ Go on only when the seed ended with `check passed; the seed token is revoked` an
 looks for any old row in the others.
 
 **If any step up to here fails, throw the new files away and build again.** Nothing is repaired, and the live database
-has not been touched. **Never run these two commands once the demo is live:** they delete what the running demo bank
+has not been touched. **Never run this command once the demo is live:** it deletes what the running demo bank
 uses.
 
 ```sh
-docker volume rm "$WORK_VOLUME" "$BANK_VOLUME"
-rm -rf "$TOOLS"
+docker volume rm -f "$WORK_VOLUME" "$BANK_VOLUME" && rm -rf "$TOOLS"
 ```
 
 (then start again at step 3). If the seed was killed with `SIGKILL`, it could not revoke its token. The token expires
@@ -220,6 +219,7 @@ services:
   ledger:
     image: node:24-alpine                  # was aurimasniekis/ledger:0.1.3; the same binary is mounted below
     init: true
+    expose: ["8080"]                       # missing in the Node image; label proxies need it
     user: "65532:65532"
     working_dir: /home/nonroot             # as in the Ledger image
     read_only: true
@@ -257,14 +257,15 @@ The demo bank listens on `127.0.0.1` only, so nothing outside the container can 
 Then stop Ledger, restore and start:
 
 ```sh
-: "${DATA_VOLUME:?}" "${WORK_VOLUME:?}" "${LEDGER_KEK_VALUE:?}" &&
+: "${DATA_VOLUME:?}" "${WORK_VOLUME:?}" "${LEDGER_IMAGE:?}" "${LEDGER_KEK_VALUE:?}" &&
 docker compose stop ledger &&
 docker run --rm --network none --read-only --tmpfs /tmp --user 65532:65532 -e LEDGER_KEK_VALUE \
   -v "$DATA_VOLUME":/data -v "$WORK_VOLUME":/work:ro "$LEDGER_IMAGE" restore --force /work/demo-ready.db &&
 docker compose up -d
 ```
 
-The restore moves the old database aside as `/data/ledger.db.pre-restore-<time>` and does not delete it.
+The restore moves the old database aside as `/data/ledger.db.pre-restore-<time>` and does not delete it. If the
+restore fails, Ledger stays stopped with its data unchanged: `docker compose start ledger` starts it as it was.
 
 A restart, a crash of Ledger or of the demo bank, a recreate, `docker compose restart` and stop and start need nothing
 else, and neither did a reboot of the Docker host (tried on a Docker host running in a container, not on a machine).
@@ -330,7 +331,7 @@ docker compose stop ledger &&
 docker run --rm --network none --read-only --tmpfs /tmp --user 65532:65532 -e LEDGER_KEK_VALUE \
   -v "$DATA_VOLUME":/data aurimasniekis/ledger:0.1.3 restore --force /data/before-demo.db &&
 cp compose.before-demo.yaml compose.yaml &&
-docker compose up -d --remove-orphans
+docker compose up -d
 ```
 
 This is the database as it was at step 2. Everything entered in the demo is gone from the live database (it is in the
