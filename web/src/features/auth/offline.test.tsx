@@ -1,12 +1,13 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryHistory } from '@tanstack/react-router'
-import { MutationObserver, onlineManager } from '@tanstack/react-query'
+import { MutationObserver, onlineManager, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/App'
-import { setCsrfToken } from '@/lib/api'
+import { ApiError, NetworkError, setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
 import { resetSessionEnd } from '@/lib/session-end'
+import { useSentSaves } from '@/lib/sign-out'
 import { waitClickable } from '@/test/clickable'
 import { fail, installApi, ok, session, signedIn, token, user, type Handler } from '@/test/fake-api'
 
@@ -235,6 +236,7 @@ const current = session().session
 const DISABLE_TEXT = 'You are signed out at once, here and everywhere else, and your API tokens stop working. Only another administrator can enable the account again.'
 const ONE = '1 change is not saved yet, waiting for the network. Signing out now discards it.'
 const SENT = 'What was waiting has been sent. Choose Cancel to check that it was saved.'
+const refused = new ApiError(409, { message: 'It was changed elsewhere' })
 const SESSION_TEXT = 'You will be signed out of this browser and taken to the sign-in page.'
 const LATE = 'You signed out. 1 change made while you were signing out was not confirmed as saved. Check it after you sign in.'
 const LATE_TWO = 'You signed out. 2 changes made while you were signing out were not confirmed as saved. Check them after you sign in.'
@@ -349,17 +351,25 @@ describe.each(PLACES)('signing out from $place while a change waits', (p) => {
     expect(screen.queryByText(/not confirmed as saved/)).toBeNull()
   })
 
-  it('names the refusal of a change sent meanwhile, and does not leave it at "sent"', async () => {
+  it.each([
+    ['a refused change as not saved', [refused], 'What was waiting has been sent. 1 change was not saved: It was changed elsewhere. Choose Cancel to check.'],
+    ['a lost answer as not confirmed', [new NetworkError()], '1 change was not confirmed as saved: Cannot reach the server. Choose Cancel to check.'],
+    ['a server error as not confirmed', [new ApiError(502, {})], '1 change was not confirmed as saved: The request failed. Choose Cancel to check.'],
+    [
+      'each kind with its own number',
+      [refused, new NetworkError(), new NetworkError()],
+      '1 change was not saved: It was changed elsewhere. 2 changes were not confirmed as saved: Cannot reach the server. Choose Cancel to check.',
+    ],
+  ])('names, of the changes sent meanwhile, %s', async (_, errors, text) => {
     const { user, client, press, answer } = await start()
     online(false)
-    save(client, undefined, new Error('It was changed elsewhere'))
+    for (const e of errors) save(client, undefined, e)
     await press()
     await user.click(within(await dialog(p.title)).getByRole('button', { name: p.confirm }))
     online(true)
     await answer.drop()
     const after = await dialog(p.plainTitle)
-    const said = ['What was waiting has been sent. 1 change was not saved: It was changed elsewhere. Choose Cancel to check.', p.plain].join(' ').trim()
-    await waitFor(() => expect(after).toHaveAccessibleDescription(said))
+    await waitFor(() => expect(after).toHaveAccessibleDescription([text, p.plain].join(' ').trim()))
   })
 
   it('closes and asks again after a failed try, without the old state', async () => {
@@ -441,6 +451,46 @@ describe('disabling your own account with nothing waiting', () => {
     await (await PLACES[2]!.ask(user))()
     const q = await screen.findByRole('alertdialog', { name: 'Disable your own account?' })
     expect(within(q).getByRole('button', { name: 'Disable my account' }).className).not.toContain('bg-primary')
+  })
+})
+
+describe('a change that goes out while a sign-out that asked nothing is on its way', () => {
+  it('is not said before the answer', async () => {
+    const p = PLACES[1]!
+    const answer = held()
+    const { user, client } = open(p.path, { 'GET /api/v1/auth/sessions': ok({ items: [current] }), [p.request]: answer.handler })
+    await (await p.ask(user))()
+    const q = await screen.findByRole('alertdialog', { name: p.plainTitle })
+    await user.click(within(q).getByRole('button', { name: p.plainConfirm }))
+    online(false)
+    const send = save(client)
+    online(true)
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(q).toHaveAccessibleDescription(p.plain)
+    await answer.drop()
+    await waitFor(() => expect(q).toHaveAccessibleDescription(`${SENT} ${p.plain}`))
+  })
+})
+
+describe('what was sent while a question was open', () => {
+  it('is forgotten once it closes, also for the first render of the next one', async () => {
+    const client = makeQueryClient()
+    const seen: boolean[] = []
+    const { rerender } = renderHook(({ isOpen }) => void seen.push(useSentSaves(isOpen).any), {
+      initialProps: { isOpen: true },
+      wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    })
+    // Without an app on the page, only the query library is told.
+    act(() => onlineManager.setOnline(false))
+    const send = save(client)
+    act(() => onlineManager.setOnline(true))
+    act(() => void client.getMutationCache().resumePausedMutations())
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(seen.at(-1)).toBe(true))
+    rerender({ isOpen: false })
+    seen.length = 0
+    rerender({ isOpen: true })
+    expect(seen).not.toContain(true)
   })
 })
 

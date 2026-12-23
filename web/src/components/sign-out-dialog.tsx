@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentProps } from 'react'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { ApiError } from '@/lib/api'
 import { useSentSaves, useWaitingSaves } from '@/lib/sign-out'
 
 const QUESTION = 'Sign out and discard what is not saved?'
@@ -11,11 +12,17 @@ const CHECK = 'Choose Cancel to check that it was saved.'
 const changes = (n: number) => (n === 1 ? '1 change' : `${n} changes`)
 const full = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`)
 
-/** What became of the changes that no longer wait. A refused one is named: "sent" alone would read as saved. */
-function sentText(refused: Error[]) {
-  if (refused.length === 0) return `${SENT} ${CHECK}`
-  const reasons = [...new Set(refused.map((e) => full(e.message)))].join(' ')
-  return `${SENT} ${changes(refused.length)} ${refused.length === 1 ? 'was' : 'were'} not saved: ${reasons} Choose Cancel to check.`
+/**
+ * What became of the changes that no longer wait. A failed one is named: "sent" alone would read as saved. Only a 4xx says
+ * the server refused it. After a lost answer or a 5xx it may have been saved, or never have arrived.
+ */
+function sentText(failed: Error[]) {
+  if (failed.length === 0) return `${SENT} ${CHECK}`
+  const refused = failed.filter((e) => e instanceof ApiError && e.status < 500)
+  const unclear = failed.filter((e) => !refused.includes(e))
+  const say = (errors: Error[], what: string) =>
+    errors.length > 0 && `${changes(errors.length)} ${errors.length === 1 ? 'was' : 'were'} ${what}: ${[...new Set(errors.map((e) => full(e.message)))].join(' ')}`
+  return [unclear.length === 0 && SENT, say(refused, 'not saved'), say(unclear, 'not confirmed as saved'), 'Choose Cancel to check.'].filter(Boolean).join(' ')
 }
 
 /**
