@@ -24,6 +24,8 @@ async function stub(page: Page) {
     state.archived++
     return answer(r, 500, { code: 'internal', message: 'not needed' })
   })
+  await page.route('**/api/v1/auth/sessions', (r) =>
+    answer(r, 200, { items: [{ id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' }] }))
   await page.route('**/api/v1/auth/sign-out', (r) => {
     state.signedOut = true
     return answer(r, 204)
@@ -69,6 +71,29 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
       await capture(page, 'sign-out-question')
       await question.getByRole('button', { name: 'Sign out and discard' }).click()
       await expect(page.getByText('You signed out.')).toBeVisible()
+      expect(state.archived).toBe(0)
+    })
+
+    test('the Sessions page asks the same question, and a failed sign-out is said in it', async ({ page }) => {
+      const state = await stub(page)
+      await page.route('**/api/v1/auth/sessions/s1', (r) => r.abort())
+      await page.goto('/organisation?kind=label')
+      await expect(page.getByRole('button', { name: 'Actions for Tax' })).toBeVisible()
+      await reportOffline(page)
+      await page.getByRole('button', { name: 'Actions for Tax' }).click()
+      await page.getByRole('menuitem', { name: 'Archive' }).click()
+      await page.getByRole('button', { name: 'Account menu' }).click()
+      await page.getByRole('link', { name: 'Sessions' }).click()
+      await page.getByRole('button', { name: 'Sign out of this session' }).click()
+      const question = page.getByRole('alertdialog', { name: 'Sign out and discard what is not saved?' })
+      await expect(question).toContainText('1 change is not saved yet')
+      await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+      await capture(page, 'sessions-sign-out-question')
+      await question.getByRole('button', { name: 'Sign out and discard' }).click()
+      await expect(question.getByRole('alert')).toContainText('Sign-out failed: Cannot reach the server.')
+      await expect(question).toContainText('1 change is not saved yet')
+      await capture(page, 'sign-out-failed-in-question')
+      expect(state.signedOut).toBe(false)
       expect(state.archived).toBe(0)
     })
 

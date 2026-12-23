@@ -11,11 +11,14 @@ Ledger often runs on the same machine as the browser, which may report no networ
 1. **The report stops no read and no sign-out.** Queries and the sign-out request are sent anyway. A request that fails is shown as failed, and nobody is told they are signed out unless the server said so.
 2. **"Not available offline"** appears when the browser reports no network and a request of the page that has nothing to show failed to reach the server. The page loads by itself when the network returns.
 3. **Saves do not change.** A save made while the browser reports no network waits and is sent when the network returns.
-4. **Signing out while a save waits asks first**, because signing out discards it. The question gives the number of waiting changes, has the focus on Cancel and needs a second press. It closes when nothing waits any more. A sign-out that fails keeps the changes. With nothing waiting, sign-out goes at once. A request that only reads (a dry run, confirming who you are) is marked `meta.readOnly` and is not counted.
+4. **Signing out while a save waits asks first**, because signing out discards it. "Sign out" in the account menu, "Sign out of this session" on the Sessions page and "Disable your own account" share one dialog: it gives the number of waiting changes, has the focus on Cancel and needs a second press. A request that only reads (a dry run, confirming who you are) is marked `meta.readOnly` and is not counted.
+5. **The dialog shows what became of the press.** While the request is out it stays open and keeps its number. A failure is said in it, and it then stays until dismissed, also when the saves have been sent meanwhile; it never says that 0 changes wait, and does not open with an earlier error. A failed sign-out keeps the changes that are still waiting. Before any press, the account menu's question closes when nothing waits any more, and nobody is signed out; with nothing waiting, "Sign out" there goes at once.
+6. **A save that starts waiting while a sign-out is out** was not asked about, and the request cannot be called back. If the server has not confirmed that save when the sign-out is accepted, the sign-in page says how many changes were not confirmed.
 
 ## Limits
 
 - The offline banner, the freshness pill and the actions that are off while offline still follow the browser's report.
 - A waiting save lives in the page: a reload or closing the tab loses it, as before.
 - A session that ends or expires discards a waiting save without saying which. The page is kept only if something typed on it is unsaved.
-- "Sign out of this session" on the Sessions page is an ordinary save and waits for a network.
+- The count on the sign-in page travels in the address (`?unsaved=`), so it shows again when that address is loaded again. It does not name the changes.
+- A save that was asked about and goes out while the sign-out is on its way may be saved or refused; the sign-in page does not say which.

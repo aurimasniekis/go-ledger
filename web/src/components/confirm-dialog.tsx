@@ -34,9 +34,10 @@ export function ConfirmDialog({
 }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
+  // However it was closed, by itself or by its parent, the next question does not open with this one's error.
+  if (!open && error !== undefined) setError(undefined)
   const close = (o: boolean) => {
     if (pending) return
-    if (!o) setError(undefined)
     onOpenChange(o)
   }
   return (

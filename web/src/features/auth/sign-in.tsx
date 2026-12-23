@@ -42,6 +42,9 @@ const NOTICES = {
   signed_out: 'You signed out.',
 }
 export type Notice = keyof typeof NOTICES
+/** Changes made while a sign-out was out, which its asking could not cover (lib/sign-out). */
+const unsavedText = (n: number) =>
+  `You signed out. ${n === 1 ? '1 change' : `${n} changes`} made while you were signing out ${n === 1 ? 'was' : 'were'} not confirmed as saved. Check after you sign in.`
 export const isNotice = (v: unknown): v is Notice => typeof v === 'string' && Object.hasOwn(NOTICES, v)
 
 // Ledger often runs on the same machine, so sign-in is sent also when the browser reports no network. The mutation, which
@@ -69,7 +72,7 @@ function retype(root: HTMLElement | null, name: string) {
   input?.select()
 }
 
-export function SignInPage({ redirect, oidcError, recoveryError, notice }: { redirect?: string; oidcError?: string; recoveryError?: string; notice?: Notice }) {
+export function SignInPage({ redirect, oidcError, recoveryError, notice, unsaved }: { redirect?: string; oidcError?: string; recoveryError?: string; notice?: Notice; unsaved?: number }) {
   const session = useSession()
   const start = useStartSession()
   const methods = useQuery(methodsQuery)
@@ -80,6 +83,7 @@ export function SignInPage({ redirect, oidcError, recoveryError, notice }: { red
   const [arrival, setArrival] = useState<{ tone: 'note' | 'error'; text: string } | null>(() => {
     if (oidcError) return { tone: 'error', text: oidcErrorMessage(oidcError) }
     if (recoveryError) return { tone: 'error', text: recoveryErrorMessage(recoveryError) }
+    if (notice === 'signed_out' && unsaved) return { tone: 'error', text: unsavedText(unsaved) }
     return notice ? { tone: 'note', text: NOTICES[notice] } : null
   })
   const target = safeRedirect(redirect)
