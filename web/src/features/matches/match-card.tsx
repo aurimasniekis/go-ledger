@@ -20,6 +20,7 @@ import { matchAction, matchesKey, useCommitmentName, useOccurrence, type ActionI
 import type { ManualPayment } from '@/features/month/types'
 import { ReplaceManual, replacedIds, useReplaceableRecords } from './replace-manual'
 import type { MatchAction, MatchState, PaymentMatch } from './types'
+import { REJECT_UNDO_RULE } from './undo'
 
 /** What Unmatch says about the manual records a match replaced (ADR-0049). A record deleted while replaced stays deleted, so it does not come back (X5j). */
 function unmatchRecordsCopy(live: number, deleted: number, held: boolean, check: 'checking' | 'failed' | null): string {
@@ -44,7 +45,7 @@ function reverseRecordsCopy(live: number, held: boolean, check: 'checking' | 'fa
   return ' Your manual record of this payment stays replaced (it was that payment); you can record a new payment in the monthly view.'
 }
 
-/** What a person may do with a match in each state (ADR-0035 point 5). rejected and reversed are final. */
+/** What a person may do with a match in each state (ADR-0035 point 5). A reject is undone from its toast (undo.ts), not from the card. */
 export function actionsFor(state: MatchState): MatchAction[] {
   if (state === 'suggested') return ['confirm', 'reject', 'correct']
   if (state === 'confirmed') return ['correct', 'unmatch', 'reverse']
@@ -53,19 +54,22 @@ export function actionsFor(state: MatchState): MatchAction[] {
 
 const VERB: Record<MatchAction, { button: string; submit: string; busy: string; done: string }> = {
   confirm: { button: 'Confirm', submit: 'Confirm', busy: 'Saving…', done: 'Match confirmed' },
-  reject: { button: 'Reject…', submit: 'Reject now', busy: 'Saving…', done: 'Suggestion rejected' },
+  reject: { button: 'Reject', submit: 'Reject now', busy: 'Saving…', done: 'Suggestion rejected' },
   unmatch: { button: 'Unmatch (final)', submit: 'Unmatch now', busy: 'Unmatching…', done: 'Match removed' },
   correct: { button: 'Correct amount', submit: 'Save correction', busy: 'Saving…', done: 'Amount corrected' },
   reverse: { button: 'Reverse (payment bounced)', submit: 'Reverse now', busy: 'Reversing…', done: 'Match reversed' },
   unconfirm: { button: 'Undo confirmation', submit: 'Undo confirmation', busy: 'Undoing…', done: 'Confirmation undone' },
+  unreject: { button: 'Undo rejection', submit: 'Undo rejection', busy: 'Undoing…', done: 'Rejection undone' },
 }
 
 const EXPLAIN: Partial<Record<MatchAction, string>> = {
-  reject: 'This is not the payment for that occurrence. The pair stays closed: automatic matching will not suggest it again.',
+  reject: 'This is not the payment for that occurrence. Automatic matching will not suggest it again. ' + REJECT_UNDO_RULE,
   unmatch: 'The match was wrong. The occurrence is no longer paid by this transaction. This is final for now: the pair stays closed, automatic matching will not suggest it again, and this screen cannot match it again. You can still record a payment by hand in the monthly view.',
   reverse: 'The match was right but the payment was reversed (bounced, refunded or returned). The occurrence reopens; the history of both decisions is kept.',
   correct: 'Change how much of this transaction pays this occurrence. The transaction and the occurrence stay the same.',
 }
+
+const REJECT_WITH_REASON = 'Reject with a reason'
 
 export function describeAction(action: MatchAction): string {
   return VERB[action].done
@@ -308,7 +312,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
   const decision = decisionLine(m, me)
   const marker = deciderMarker(m)
   const shortfall = m.state === 'confirmed' && occ.data?.payment?.status === 'paid' && occ.data.payment.shortfall_amount && !isZeroAmount(occ.data.payment.shortfall_amount.amount) ? occ.data.payment.shortfall_amount : null
-  // The reason typed in a form belongs to that form's action only: a one-step Confirm never carries it.
+  // The reason typed in a form belongs to that form's action only: a one-step Confirm or Reject never carries it.
   const run = (action: MatchAction, extra: Partial<ActionInput> = {}) => {
     if (locked) return
     setRefusal(null)
@@ -338,7 +342,8 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
       disabled={!!offline || formLive || (a === 'confirm' && !canConfirm)}
       onClick={() => {
         if (pending || locked) return
-        if (a === 'confirm') run('confirm')
+        // Confirm and Reject take one step: both can be undone from their toast. A reason for a reject is in ⋯.
+        if (a === 'confirm' || a === 'reject') run(a)
         else open(a)
       }}>
       {pending && save.vars?.action === a ? VERB[a].busy : a === 'confirm' && canReplace ? 'Confirm as a separate payment' : a === 'confirm' ? (confirmLabel ?? VERB.confirm.button) : VERB[a].button}
@@ -393,6 +398,8 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
     if (a === 'confirm' && extra) rowButtons.push(extra)
   }
   if (extra && !ordered.includes('confirm')) rowButtons.push(extra)
+  // A reject with a reason is the rarer path, so it sits under ⋯ (a card with several transactions has its reason in "Reject both").
+  const withReason = choice && !hideReject && actions.includes('reject')
   const actionRow = (ordered.length > 0 || !!extra) && (
     <div className="flex flex-wrap items-center gap-2">
       {replaceBtn}
@@ -405,7 +412,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           {choice && (
             <Button size="sm" variant="ghost" className={CTRL} aria-expanded={more} aria-controls={`${uid}-more`} onClick={() => setMore((o) => !o)}>
               <Ellipsis aria-hidden className="size-4" />
-              <span className="sr-only">More: history, merchant and organise</span>
+              <span className="sr-only">More: {withReason ? 'reject with a reason, ' : ''}history, merchant and organise</span>
             </Button>
           )}
         </span>
@@ -467,7 +474,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
         {form !== null && formLive && (
           <form
             noValidate
-            aria-label={VERB[form].button}
+            aria-label={form === 'reject' ? REJECT_WITH_REASON : VERB[form].button}
             className="space-y-2 rounded-md border border-border-control p-3"
             onKeyDown={(e) => {
               if (e.key === 'Escape' && !pending) {
@@ -555,6 +562,12 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
         )}
         {more && (
           <div id={`${uid}-more`} className="space-y-2 rounded-xl border border-border p-3">
+            {withReason && (
+              <Button size="sm" variant="outline" className={CTRL} aria-disabled={pending || locked || undefined} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined} disabled={!!offline || formLive}
+                onClick={() => { if (!pending && !locked) open('reject') }}>
+                {REJECT_WITH_REASON}…
+              </Button>
+            )}
             {m.history.length > 0 && (
               <details className="text-xs">
                 <summary className="cursor-pointer">History ({m.history.length})</summary>

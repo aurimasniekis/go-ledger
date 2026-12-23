@@ -4,7 +4,7 @@ import type { Money } from '@/features/month/types'
 
 export type MatchState = 'suggested' | 'confirmed' | 'rejected' | 'reversed'
 export type MatchOrigin = 'auto_rule' | 'model_suggestion' | 'user'
-export type MatchAction = 'confirm' | 'reject' | 'unmatch' | 'correct' | 'reverse' | 'unconfirm'
+export type MatchAction = 'confirm' | 'reject' | 'unmatch' | 'correct' | 'reverse' | 'unconfirm' | 'unreject'
 /** How a change came (ADR-0045): a signed-in browser, an API token, an API token through MCP, or the server itself. Null before provenance was recorded. */
 export type Via = 'session' | 'token' | 'mcp' | 'system'
 

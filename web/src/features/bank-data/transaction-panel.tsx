@@ -22,6 +22,7 @@ import { PAYMENT_KEYS } from '@/features/home/api'
 import { matchAction, matchesKey, useCommitmentName, useOccurrence } from '@/features/matches/api'
 import { plainReason } from '@/features/matches/explain'
 import type { PaymentMatch } from '@/features/matches/types'
+import { REJECT_UNDO_MS, REJECT_UNDO_RULE, undoRejection } from '@/features/matches/undo'
 import { MerchantPanel } from '@/features/merchants/transaction-merchant'
 import { useObjectOrganisation } from '@/features/organisation/api'
 import { OrganisePanel } from '@/features/organisation/organise-panel'
@@ -298,14 +299,22 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
       const name = subject.name ?? 'the commitment'
       toast({
         title: action === 'confirm' ? 'Payment confirmed for ' + name : 'Suggestion rejected',
-        description: action === 'confirm' ? 'This bank transaction now counts as the payment.' : 'It stays under Review › Closed with its history.',
+        description: action === 'confirm' ? 'This bank transaction now counts as the payment.' : 'It will not be suggested again.',
+        undoNote: action === 'reject' ? REJECT_UNDO_RULE : undefined,
+        duration: action === 'reject' ? REJECT_UNDO_MS : undefined,
         undo:
           action === 'confirm'
             ? async () => {
                 await matchAction(link.id, { action: 'unconfirm', version: saved.version })
                 await refresh()
               }
-            : undefined,
+            : async () => {
+                try {
+                  await undoRejection(saved)
+                } finally {
+                  await refresh()
+                }
+              },
       })
     } catch (e) {
       setError(e instanceof ApiError && e.code === 'version_conflict' ? 'This match changed elsewhere; showing the latest.' : (e as Error).message)

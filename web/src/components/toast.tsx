@@ -15,6 +15,8 @@ export interface ToastInput {
    * to the notifications). The reversal goes through the same audited path as any other change.
    */
   undo?: () => void | Promise<void>
+  /** Until when Undo works, in words. Shown after the description only while the toast offers its Undo, so a refused Undo never stands under a sentence that promises it. */
+  undoNote?: string
   /**
    * For a failed save: tries again. A toast with Retry stays until it is dismissed (spec v2 2.4), so the failure cannot
    * time out unseen. Keep the failure on the page as well where the user has to act.
@@ -276,7 +278,12 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
       )}
         </div>}
         </div>
-        {item.description && <T.Description className="mt-0.5 text-small text-muted-foreground">{item.description}</T.Description>}
+        {(item.description || (item.undo && item.undoNote)) && (
+          <T.Description className="mt-0.5 text-small text-muted-foreground">
+            {item.description}
+            {item.undo && item.undoNote && <> {item.undoNote}</>}
+          </T.Description>
+        )}
         {item.failed && (
           // A new alert inside the toast is announced; the toast's own title stays, so it is clear what failed.
           <p role="alert" className="mt-1 text-small text-status-error">

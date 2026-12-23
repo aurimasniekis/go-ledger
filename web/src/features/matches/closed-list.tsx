@@ -22,7 +22,8 @@ const ORIGINS: { value: MatchOrigin | ''; label: string }[] = [
 const noop = () => {}
 
 /**
- * The Closed list: rejected and reversed matches, read only (ADR-0035: both are final). It reuses the match card, which
+ * The Closed list: rejected and reversed matches, read only. A person's own reject can be taken back
+ * for a while (ADR-0045 amendment), but the list does not know which ones, so only the reject's toast offers it. It reuses the match card, which
  * offers no action in these states, so each entry shows the bank fact, who closed it and how it came (you, the engine,
  * an API token or MCP) and its history. Filters and paging are the server's (state, origin, order, cursor).
  */
@@ -41,7 +42,7 @@ export function ClosedList({ offline, occurrence }: { offline: boolean; occurren
   return (
     <div className="space-y-3" data-testid="closed-list">
       <p className="text-sm text-muted-foreground">
-        Closed matches are final and cannot be changed here. A rejected pair is never suggested again; a reversed match was right but its payment bounced, so its occurrence reopened. The most recently closed come first; Details shows who closed each and its history.
+        Closed matches are read only here. A rejected suggestion is not suggested again; right after you reject a single one, its notification offers Undo. An unmatched or reversed match is final. A reversed match was right but its payment bounced, so its occurrence reopened. The most recently closed come first; Details shows who closed each and its history.
       </p>
       <form role="search" aria-label="Filter closed matches" className="grid max-w-2xl gap-3 sm:grid-cols-2" onSubmit={(e) => e.preventDefault()}>
         <label htmlFor={uid + '-outcome'} className="grid gap-1 text-sm">

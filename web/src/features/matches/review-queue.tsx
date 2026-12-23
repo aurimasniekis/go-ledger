@@ -218,8 +218,9 @@ export function OccurrenceCard({ matches, kept, offline, onSaved, onHold, curren
 }
 
 /**
- * "Reject both": none of the competing transactions is the payment. A reject is final (ADR-0035: the pair is never
- * suggested again), so it opens a short form first, as a single Reject does; each reject is its own save, in order.
+ * "Reject both": none of the competing transactions is the payment. Each reject is its own save, in order, so a later one
+ * closes the undo window of those before it (ADR-0045 amendment) and the group cannot be taken back: it opens a short
+ * form first that says so, and its toast offers no Undo.
  */
 function RejectAll({ matches: all, kept, name, month, offline, busy, onPending }: { matches: PaymentMatch[]; kept: ReadonlySet<string>; name?: string; month?: string; offline?: boolean; busy?: boolean; onPending?: (pending: boolean) => void }) {
   // A match held on the page after a failed save may have changed elsewhere: it is settled on its own, never rejected here (C-UI-S6-2).
@@ -248,7 +249,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending }
     },
     onSuccess: (done) => {
       setOpen(false)
-      toast({ title: 'Rejected ' + done + ' suggestions for ' + where, description: 'Final: these pairs will not be suggested again.' })
+      toast({ title: 'Rejected ' + done + ' suggestions for ' + where, description: 'They will not be suggested again. Rejecting several together cannot be undone here yet.' })
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: matchesKey })
@@ -280,7 +281,7 @@ function RejectAll({ matches: all, kept, name, month, offline, busy, onPending }
         <form id={uid} noValidate aria-label={label} className="order-last basis-full space-y-2 rounded-xl border border-border-control p-3"
           onKeyDown={(e) => { if (e.key === 'Escape' && !run.isPending) { e.stopPropagation(); close() } }}
           onSubmit={(e) => { e.preventDefault(); if (!run.isPending && !offline && !busy && matches.length > 0) run.mutate() }}>
-          <p className="text-muted-foreground">None of these transactions is the payment for {where}. Each pair stays closed: automatic matching will not suggest it again. This is final.</p>
+          <p className="text-muted-foreground">None of these transactions is the payment for {where}. Automatic matching will not suggest them again. Rejecting them together cannot be undone here yet.</p>
           <label className="grid min-w-0 gap-1">
             Reason (optional)
             <input ref={field} maxLength={500} autoComplete="off" readOnly={run.isPending} value={reason} onChange={(e) => setReason(e.target.value)}
@@ -485,7 +486,8 @@ export function MatchName({ m, withMonth }: { m: PaymentMatch; withMonth?: boole
 
 /**
  * The last decisions on any match (spec v2 6.5, right column): who decided and when, newest first, with Undo on a
- * confirmation the signed-in person made here while the server allows it. Rejects are final and offer nothing. Opened
+ * confirmation the signed-in person made here while the server allows it. Rejects offer nothing here: the server
+ * does not say yet which ones it would take back (only the reject's own toast offers Undo). Opened
  * for one occurrence (from the Monthly view), it lists that occurrence's decisions only, as the rest of the page does.
  */
 export function RecentlyDecided({ offline, occurrence }: { offline: boolean; occurrence?: string }) {
@@ -543,7 +545,7 @@ export function HowMatchesWork() {
   const rules: [LucideIcon, ReactNode][] = [
     [Sparkles, 'A suggestion is never a payment until you confirm it. Only confirmed matches count as payment.'],
     [Landmark, 'A confirmed match makes the bank transaction the evidence of payment. The bank facts stay as the bank reported them.'],
-    [Undo2, 'Undo works while nothing later depends on it. Unmatch and Reject are final.'],
+    [Undo2, 'You can undo a confirmation or a single reject while nothing later depends on it. Unmatch and Reverse are final, and rejecting several together cannot be undone here yet.'],
   ]
   return (
     <Section title="How matches become payments" className="text-sm">

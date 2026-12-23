@@ -136,13 +136,13 @@ async function stub(page: Page, o: Opts = {}) {
       confirmed: state.matches.filter((m) => m.state === 'confirmed').length,
       closed: state.matches.filter((m) => m.state === 'rejected' || m.state === 'reversed').length,
     }))
-  await page.route(/\/api\/v1\/payment-matches\/[a-z-]+\/(confirm|reject|unmatch|correct|reverse|unconfirm)$/, async (r) => {
+  await page.route(/\/api\/v1\/payment-matches\/[a-z-]+\/(confirm|reject|unmatch|correct|reverse|unconfirm|unreject)$/, async (r) => {
     const [, id, action] = /payment-matches\/([a-z-]+)\/([a-z]+)$/.exec(r.request().url())!
     posts.push(action + ':' + id)
     if (o.delay) await new Promise((res) => setTimeout(res, o.delay))
-    const next = { confirm: 'confirmed', reject: 'rejected', unmatch: 'rejected', reverse: 'reversed', correct: 'confirmed', unconfirm: 'suggested' }[action!]!
+    const next = { confirm: 'confirmed', reject: 'rejected', unmatch: 'rejected', reverse: 'reversed', correct: 'confirmed', unconfirm: 'suggested', unreject: 'suggested' }[action!]!
     const m = state.matches.find((x) => x.id === id)!
-    const event = { action: action === 'unconfirm' ? 'unconfirmed' : action + 'ed', state: next, amount: m.amount, by: me, reason: null, at: now }
+    const event = { action: action === 'unconfirm' ? 'unconfirmed' : action === 'unreject' ? 'unrejected' : action + 'ed', state: next, amount: m.amount, by: me, reason: null, at: now }
     const saved = { ...m, state: next, version: m.version + 1, counts_as_evidence: next === 'confirmed', needs_review: next === 'rejected' ? false : m.needs_review, decided_by: next === 'suggested' ? null : me, decided_at: now, updated_at: now, history: [...m.history, event] }
     state.matches = state.matches.map((x) => (x.id === id ? saved : x))
     return json(r, saved)
@@ -209,13 +209,13 @@ test.describe('desktop', () => {
       const elec = card(page, 'Electricity')
       await expect(elec.getByRole('radio')).toHaveCount(0)
       await expect(elec.getByRole('button', { name: 'Confirm', exact: true })).toBeVisible()
-      await expect(elec.getByRole('button', { name: 'Reject…' })).toBeVisible()
+      await expect(elec.getByRole('button', { name: 'Reject', exact: true })).toBeVisible()
       // Density (design review R1): the third card's actions are above the fold at 1440x900, as in the render.
       expect((await elec.getByRole('button', { name: 'Confirm', exact: true }).boundingBox())!.y + 32).toBeLessThanOrEqual(900)
       // One action order on every card: Confirm, Reject, Correct amount, then ⋯.
       const order = async (c: ReturnType<typeof card>) => (await c.locator('[data-match-id] button:not(form button)').allInnerTexts()).map((t) => t.replace(/\s+[CX]$/, '').trim())
       expect((await order(hosting)).slice(0, 3)).toEqual(['Confirm selected', 'Reject both…', 'Correct amount'])
-      expect((await order(elec)).slice(0, 3)).toEqual(['Confirm', 'Reject…', 'Correct amount'])
+      expect((await order(elec)).slice(0, 3)).toEqual(['Confirm', 'Reject', 'Correct amount'])
       // Recently decided tells two Rent decisions apart by the occurrence's month.
       await expect(page.locator('[data-recent="rent-oct"]')).toContainText('Rent · Oct 2026')
       await expect(page.getByText('move').first()).toBeVisible()
@@ -227,7 +227,7 @@ test.describe('desktop', () => {
       const recent = page.getByRole('region', { name: 'Recently decided' })
       await expect(recent.locator('[data-recent="gym"]')).toContainText('Confirmed by you')
       await expect(recent.locator('[data-recent="gym"]').getByRole('button', { name: 'Undo this confirmation' })).toBeVisible()
-      // A reject is final on the server: no Undo beside it.
+      // The server does not say yet which rejects it would take back: no Undo beside one (its toast has it).
       await expect(recent.locator('[data-recent="stream"]').getByRole('button')).toHaveCount(0)
       await expect(page.getByRole('region', { name: 'How matches become payments' })).toContainText('Only confirmed matches count as payment.')
       await shot(page, 'matches-1440-' + theme)
@@ -303,32 +303,69 @@ test.describe('desktop', () => {
     expect(posts).toEqual(['confirm:a'])
   })
 
-  test('X opens the reject step on the focused card (a reject is final), Escape returns, and the saved reject says it is final', async ({ page }) => {
-    const { posts } = await stub(page)
-    await page.goto('/matches')
-    const elec = card(page, 'Electricity')
-    await expect(elec).toBeVisible()
-    await page.keyboard.press('j')
-    await page.keyboard.press('j')
-    await page.keyboard.press('j')
-    await expect(elec).toBeFocused()
-    await page.keyboard.press('x')
-    const reason = elec.getByLabel('Reason (optional)')
-    await expect(reason).toBeFocused()
-    // Keys do nothing inside a text field.
-    await page.keyboard.type('jkcx')
-    await expect(reason).toHaveValue('jkcx')
-    await page.keyboard.press('Escape')
-    expect(posts).toEqual([])
-    await page.keyboard.press('x')
-    await expect(reason).toBeFocused()
-    await elec.getByRole('button', { name: 'Reject now' }).click()
-    const done = toast(page, 'Rejected: Electricity, November 2026')
-    await expect(done).toContainText('Final: the pair will not be suggested again')
-    await expect(done.getByRole('button', { name: 'Undo' })).toHaveCount(0)
-    expect(posts).toEqual(['reject:e'])
-    await expect(elec).toHaveCount(0)
-  })
+  for (const theme of ['light', 'dark'] as const) {
+    test('X rejects the focused card in one step; Undo in the toast brings the suggestion back (' + theme + ')', async ({ page }) => {
+      const { posts } = await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/matches')
+      const elec = card(page, 'Electricity')
+      await expect(elec).toBeVisible()
+      for (let i = 0; i < 3; i++) await page.keyboard.press('j')
+      await expect(elec).toBeFocused()
+      await page.keyboard.press('x')
+      const done = toast(page, 'Rejected: Electricity, November 2026')
+      await expect(done).toContainText('You can undo this for as long as nothing later depends on it.')
+      await expect(elec).toHaveCount(0)
+      expect(posts).toEqual(['reject:e'])
+      await shot(page, 'matches-rejected-1440-' + theme)
+      await axe(page, 'matches after a reject, ' + theme)
+      await clickInToast(page, done, 'Undo')
+      await expect(toast(page, 'Undone: Electricity is a suggestion again')).toBeVisible()
+      await expect(elec.getByRole('button', { name: 'Confirm', exact: true })).toBeVisible()
+      expect(posts).toEqual(['reject:e', 'unreject:e'])
+      await shot(page, 'matches-reject-undone-1440-' + theme)
+    })
+
+    test('Undo of a reject the server refuses: the toast says why and drops its Undo, the suggestion stays rejected (' + theme + ')', async ({ page }) => {
+      await stub(page)
+      await page.route(/\/api\/v1\/payment-matches\/e\/unreject$/, (r) =>
+        r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'match_undo_window_closed', message: 'raw server text', request_id: 'r1' }) }))
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/matches')
+      const elec = card(page, 'Electricity')
+      await elec.getByRole('button', { name: 'Reject', exact: true }).click()
+      const done = toast(page, 'Rejected: Electricity, November 2026')
+      await clickInToast(page, done, 'Undo')
+      await expect(done).toContainText('Undo is no longer possible: you decided another match since, or something else changed this occurrence. The suggestion stays rejected.')
+      await expect(done).not.toContainText('raw server text')
+      await expect(done).not.toContainText('You can undo this')
+      await expect(done.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+      await expect(elec).toHaveCount(0)
+      await shot(page, 'matches-undo-refused-1440-' + theme)
+    })
+
+    test('⋯ offers Reject with a reason, whose field takes every key, with the same Undo (' + theme + ')', async ({ page }) => {
+      const { posts } = await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/matches')
+      const elec = card(page, 'Electricity')
+      await elec.getByRole('button', { name: 'More: reject with a reason' }).click()
+      await elec.getByRole('button', { name: 'Reject with a reason…' }).click()
+      const reason = elec.getByLabel('Reason (optional)')
+      await expect(reason).toBeFocused()
+      await page.keyboard.type('jkcx')
+      await expect(reason).toHaveValue('jkcx')
+      await shot(page, 'matches-reject-reason-1440-' + theme)
+      await page.keyboard.press('Escape')
+      await expect(elec.getByRole('button', { name: 'Reject with a reason…' })).toBeFocused()
+      expect(posts).toEqual([])
+      await page.keyboard.press('Enter')
+      await reason.fill('wrong month')
+      await elec.getByRole('button', { name: 'Reject now' }).click()
+      await expect(toast(page, 'Rejected: Electricity, November 2026').getByRole('button', { name: 'Undo' })).toBeVisible()
+      expect(posts).toEqual(['reject:e'])
+    })
+  }
 
   test('Reject both rejects every competing transaction after its own step', async ({ page }) => {
     const { posts } = await stub(page)
@@ -336,8 +373,22 @@ test.describe('desktop', () => {
     const hosting = card(page, 'Server hosting')
     await hosting.getByRole('button', { name: 'Reject both…' }).click()
     await expect(hosting.getByLabel('Reason (optional)')).toBeFocused()
+    // Each reject closes the undo window of the one before it, so the form and the toast say there is no Undo yet.
+    await expect(hosting.getByRole('form', { name: 'Reject both' })).toContainText('cannot be undone here yet')
+    if (process.env.MATCHES_SHOTS_DIR) {
+      for (const theme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: theme })
+        for (const size of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+          await page.setViewportSize(size)
+          await hosting.getByLabel('Reason (optional)').scrollIntoViewIfNeeded()
+          await shot(page, 'matches-reject-both-' + size.width + '-' + theme)
+        }
+      }
+    }
     await hosting.getByRole('button', { name: 'Reject both now' }).click()
-    await expect(toast(page, 'Rejected 2 suggestions for Server hosting')).toBeVisible()
+    const done = toast(page, 'Rejected 2 suggestions for Server hosting')
+    await expect(done).toContainText('cannot be undone here yet')
+    await expect(done.getByRole('button', { name: 'Undo' })).toHaveCount(0)
     expect(posts).toEqual(['reject:a', 'reject:b'])
     await expect(hosting).toHaveCount(0)
   })
@@ -405,6 +456,11 @@ test.describe('desktop', () => {
     await expect(details.getByRole('button', { name: /Confirm|Reject|Unmatch|Correct|Reverse/ })).toHaveCount(0)
     await closed.getByLabel('Outcome').selectOption('reversed')
     await expect(closed.getByText('No closed matches fit these filters.')).toBeVisible()
+    await closed.getByLabel('Outcome').selectOption('both')
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme })
+      await shot(page, 'matches-closed-1440-' + theme)
+    }
   })
 })
 
@@ -424,6 +480,42 @@ test.describe('phone', () => {
       await shot(page, 'matches-390-' + theme)
       await shot(page, 'matches-390-' + theme + '-full', true)
       await axe(page, 'matches phone, ' + theme)
+    })
+
+    test('phone: reject and Undo, a refused Undo and Reject with a reason (' + theme + ')', async ({ page }) => {
+      const { posts } = await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/matches')
+      const elec = card(page, 'Electricity')
+      await elec.getByRole('button', { name: 'More: reject with a reason' }).click()
+      await elec.getByRole('button', { name: 'Reject with a reason…' }).click()
+      await expect(elec.getByLabel('Reason (optional)')).toBeFocused()
+      await noOverflow(page)
+      await shot(page, 'matches-reject-reason-390-' + theme)
+      await elec.getByRole('button', { name: 'Cancel' }).click()
+      const reject = elec.getByRole('button', { name: 'Reject', exact: true })
+      expect((await reject.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      await reject.click()
+      const done = toast(page, 'Rejected: Electricity, November 2026')
+      const undo = done.getByRole('button', { name: 'Undo', exact: true })
+      await expect(undo).toBeVisible()
+      expect((await undo.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      await noOverflow(page)
+      await shot(page, 'matches-rejected-390-' + theme)
+      await clickInToast(page, done, 'Undo')
+      await expect(toast(page, 'Undone: Electricity is a suggestion again')).toBeVisible()
+      expect(posts).toEqual(['reject:e', 'unreject:e'])
+      await page.route(/\/api\/v1\/payment-matches\/e\/unreject$/, (r) =>
+        r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'match_undo_window_closed', message: 'closed', request_id: 'r1' }) }))
+      await reject.click()
+      await clickInToast(page, done, 'Undo')
+      await expect(done).toContainText('Undo is no longer possible')
+      await noOverflow(page)
+      await shot(page, 'matches-undo-refused-390-' + theme)
+      await page.getByRole('button', { name: /^Closed( \d+)?$/ }).click()
+      await expect(page.getByTestId('closed-list')).toBeVisible()
+      await page.getByRole('button', { name: 'Dismiss notification' }).first().click()
+      await shot(page, 'matches-closed-390-' + theme)
     })
   }
 })
@@ -450,7 +542,8 @@ for (const s of sizes) {
         const { scroll, client } = await b.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }))
         expect(scroll, 'label fits its pill').toBeLessThanOrEqual(client)
       }
-      await card(page, 'Electricity').getByRole('button', { name: 'Reject…' }).click()
+      await card(page, 'Electricity').getByRole('button', { name: 'More: reject with a reason' }).click()
+      await card(page, 'Electricity').getByRole('button', { name: 'Reject with a reason…' }).click()
       await expect(page.getByLabel('Reason (optional)')).toBeVisible()
       await noOverflow(page)
       await page.getByRole('button', { name: 'Cancel' }).click()

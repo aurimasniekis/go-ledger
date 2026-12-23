@@ -22,6 +22,7 @@ import { ClosedList } from './closed-list'
 import { MatchTable } from './match-table'
 import { HowMatchesWork, KeyHints, LostMatchCard, OccurrenceCard, RecentlyDecided, amountText, bankWords, undoConfirmation, useReviewKeys } from './review-queue'
 import { RulesIncompleteNote, RulesRunState } from './rules-run-state'
+import { REJECT_UNDO_MS, REJECT_UNDO_RULE, undoRejection } from './undo'
 import type { MatchAction, MatchingRunResult, PaymentMatch } from './types'
 
 type View = 'suggested' | 'confirmed' | 'closed'
@@ -36,8 +37,8 @@ export const HINT_LINE = 'A suggestion is a proposal: a similar description or a
 
 /**
  * The toast for a decision the server has saved (spec v2 6.5): what changed, in words, with Undo where the server has a
- * way back: a confirmation through unconfirm (ADR-0045), a correction by correcting back. Reject, Unmatch and Reverse
- * are final and say so. A refusal that can never succeed drops the Undo and says why (UndoRefused).
+ * way back: a confirmation through unconfirm and a reject through unreject (ADR-0045), a correction by correcting back.
+ * Unmatch and Reverse are final and say so. A refusal that can never succeed drops the Undo and says why (UndoRefused).
  */
 export function savedToast(saved: PaymentMatch, action: MatchAction, before: PaymentMatch, subject: Subject, qc: QueryClient, show: (t: ToastInput) => void): ToastInput {
   const where = subjectText(subject)
@@ -80,7 +81,21 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
         show({ title: 'Undone: the amount for ' + where + ' is back to ' + amountText(before.amount) })
       },
     }
-  if (action === 'reject') return { title: 'Rejected: ' + where, description: 'Final: the pair will not be suggested again.' }
+  if (action === 'reject')
+    return {
+      title: 'Rejected: ' + where,
+      description: 'It will not be suggested again.',
+      undoNote: REJECT_UNDO_RULE,
+      duration: REJECT_UNDO_MS,
+      undo: async () => {
+        try {
+          await undoRejection(saved)
+        } finally {
+          reload()
+        }
+        show({ title: 'Undone: ' + name + ' is a suggestion again', description: 'It waits under To review for your decision on ' + where + '.' })
+      },
+    }
   if (action === 'unmatch') return { title: 'Unmatched: ' + where, description: 'Final: the pair will not be suggested again, and the occurrence is no longer paid by it.' }
   if (action === 'reverse') return { title: 'Reversed: ' + where, description: 'Final: the payment was returned, so the occurrence reopens.' }
   return { title: 'Saved: ' + where }

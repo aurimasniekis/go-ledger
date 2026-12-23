@@ -113,9 +113,16 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     // The other transaction is left, in the server's state: the occurrence is paid now.
     await expect(card.getByRole('radio')).toHaveCount(0)
     await expect(card.getByTestId('already-paid')).toBeVisible()
-    await card.getByRole('button', { name: 'Reject…' }).click()
-    await card.getByRole('button', { name: 'Reject now' }).click()
-    await expect(page.locator('[data-toast]').filter({ hasText: 'Rejected: Server hosting' })).toContainText('Final: the pair will not be suggested again')
+    // A reject takes one step, and the real server takes it back (D-REJECT-UNDO); the second one stands.
+    const reject = card.getByRole('button', { name: 'Reject', exact: true })
+    await reject.click()
+    const rejected = page.locator('[data-toast]').filter({ hasText: 'Rejected: Server hosting' })
+    await rejected.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(page.locator('[data-toast]').filter({ hasText: 'Undone: Server hosting is a suggestion again' })).toBeVisible()
+    await expect(card.getByTestId('already-paid')).toBeVisible()
+    await expect(rejected).toHaveCount(0)
+    await reject.click()
+    await expect(rejected).toContainText('You can undo this for as long as nothing later depends on it')
     await expect(page.getByRole('article')).toHaveCount(0)
   })
 
