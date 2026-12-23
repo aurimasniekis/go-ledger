@@ -32,6 +32,7 @@ const wantsSso = (e: ApiError) => e.errors.some((x) => x.field === PASSWORD_KEY 
 export function SsoReauthButton({ label = 'Re-authenticate with single sign-on', told = false }: { label?: string; /** The text beside it says that the form will be empty afterwards, so leaving asks nothing more. */ told?: boolean }) {
   const here = useRouterState({ select: (s) => s.location.href })
   const m = useMutation({
+    meta: { readOnly: true },
     mutationFn: async () => {
       const r = await apiFetch<{ authorization_url: string }>(api('/auth/oidc/reauthenticate'), { method: 'POST', json: { return_to: here }, noReauth: true })
       if (told) goToAsTold(r.authorization_url)

@@ -11,7 +11,8 @@ import { cn } from '@/lib/utils'
 import { ActionsMenu, backTo, type MenuAction } from '@/components/actions-menu'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
-import { ConfirmDialog } from '@/components/confirm-dialog'
+import { SignOutDialog } from '@/components/sign-out-dialog'
+import { useSignOutRequest, keepLateSaves } from '@/lib/sign-out'
 import { FormError } from '@/components/form-error'
 import { InstantText } from '@/components/formatted'
 import { PageHeader } from '@/components/page-header'
@@ -31,6 +32,8 @@ type Open = { what: 'add' } | { what: 'edit' | 'password' | 'disable-own'; id: s
 const setDisabled = (u: User, disabled: boolean) =>
   apiFetch<User>(api('/users/' + u.id), { method: 'PATCH', headers: { 'If-Match': `"${u.version}"` }, json: { disabled } })
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+const DISABLE_OWN = 'You are signed out at once, here and everywhere else, and your API tokens stop working. Only another administrator can enable the account again.'
 
 function Person({ u, own }: { u: ListedUser; own: boolean }) {
   return (
@@ -112,6 +115,7 @@ export function UsersPage() {
     return () => clearTimeout(t)
   }, [notice])
 
+  const signOut = useSignOutRequest()
   const close = () => setOpen(null)
   const back = () => backTo(opener.current)()
   const start = (o: Open) => (trigger: HTMLElement | null) => {
@@ -245,24 +249,32 @@ export function UsersPage() {
           onDone={(n) => done(`Password set for ${shown.username}; ${n === 0 ? 'no session was open' : plural(n, 'session') + ' ended'}.`, shown)}
         />
       )}
-      <ConfirmDialog
+      <SignOutDialog
         open={open?.what === 'disable-own'}
         onOpenChange={(o) => !o && close()}
         title="Disable your own account?"
-        description="You are signed out at once, here and everywhere else, and your API tokens stop working. Only another administrator can enable the account again."
+        description={DISABLE_OWN}
         confirmLabel="Disable my account"
+        waitingTitle="Disable your account and discard what is not saved?"
+        waitingLabel="Disable and discard"
+        consequence={DISABLE_OWN}
+        discards="Disabling your account discards"
+        destructive
         onCloseAutoFocus={(e) => back() && e.preventDefault()}
         onConfirm={async () => {
           if (!shown) throw new Error('This user is no longer listed.')
+          let unsaved: () => number
           try {
-            await setDisabled(shown, true)
+            unsaved = await signOut(() => setDisabled(shown, true))
           } catch (e) {
             void refresh()
-            throw new Error(isVersionConflict(e) ? 'Your account was changed elsewhere. The list is refreshed; try again.' : refusal(e), { cause: e })
+            const why = isVersionConflict(e) ? 'Your account was changed elsewhere. The list is refreshed; try again.' : refusal(e)
+            throw new Error(`Disabling failed: ${why}`, { cause: e })
           }
           setCsrfToken(null)
+          keepLateSaves({ count: unsaved(), disabled: true })
           qc.clear()
-          await navigate({ to: '/sign-in' })
+          await navigate({ to: '/sign-in', search: {} })
         }}
       />
     </section>

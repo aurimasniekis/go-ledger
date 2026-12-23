@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { LogOut, Monitor, Moon, Search, Sun } from 'lucide-react'
+import { SignOutDialog } from '@/components/sign-out-dialog'
+import { keepLateSaves, useSignOutRequest, useWaitingSaves } from '@/lib/sign-out'
 import { useSessionEnd } from '@/lib/session-end'
 import { apiFetch, setCsrfToken } from '@/lib/api'
 import { api, useMe, useSession } from '@/lib/auth'
@@ -120,10 +122,16 @@ export function AccountMenu({ className }: { className?: string }) {
   const wrap = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const panelId = useId()
+  const waiting = useWaitingSaves()
+  const [asking, setAsking] = useState(false)
+  const signOut = useSignOutRequest()
   const out = useMutation({
-    mutationFn: () => apiFetch(api('/auth/sign-out'), { method: 'POST' }),
-    onSuccess: async () => {
+    // Sent also when the browser reports no network, so that signing out does not wait for one (ADR-0116).
+    networkMode: 'always',
+    mutationFn: () => signOut(() => apiFetch(api('/auth/sign-out'), { method: 'POST' })),
+    onSuccess: async (unsaved) => {
       setCsrfToken(null)
+      keepLateSaves({ count: unsaved() })
       qc.clear()
       await navigate({ to: '/sign-in', search: { notice: 'signed_out' } })
     },
@@ -136,6 +144,7 @@ export function AccountMenu({ className }: { className?: string }) {
     document.addEventListener('pointerdown', away)
     return () => document.removeEventListener('pointerdown', away)
   }, [open])
+  if (asking && over) setAsking(false)
   if (!session.data) return null
   const confined = session.data.two_factor.enrollment_required
   const who = me.data?.display_name || me.data?.username || ''
@@ -200,7 +209,14 @@ export function AccountMenu({ className }: { className?: string }) {
         )}
         <ThemeChoice />
         <div className="space-y-1 border-t border-border pt-2">
-          <button type="button" className={cn(MENU_LINK, 'w-full gap-2 font-medium')} disabled={out.isPending} onClick={() => out.mutate()}>
+          <button type="button" className={cn(MENU_LINK, 'w-full gap-2 font-medium')} disabled={out.isPending}
+            onClick={() => {
+              if (waiting === 0) return out.mutate()
+              setOpenAt(null)
+              out.reset()
+              setAsking(true)
+            }}
+          >
             <LogOut aria-hidden className="size-4" />
             {out.isPending ? 'Signing out…' : 'Sign out'}
           </button>
@@ -211,6 +227,23 @@ export function AccountMenu({ className }: { className?: string }) {
           )}
         </div>
       </div>
+      <SignOutDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Sign out?"
+        confirmLabel="Sign out"
+        closeWhenNothingWaits
+        onConfirm={() =>
+          out.mutateAsync().catch((e: Error) => {
+            throw new Error(`Sign-out failed: ${e.message}`, { cause: e })
+          })
+        }
+        onCloseAutoFocus={(e) => {
+          // The menu closed when the question opened.
+          e.preventDefault()
+          button.current?.focus()
+        }}
+      />
     </div>
   )
 }
