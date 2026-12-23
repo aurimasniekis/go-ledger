@@ -21,10 +21,11 @@ import { calendarDateIn } from '@/lib/zone'
 import { useReportingZone } from '@/lib/reporting-zone'
 import { useLoadAll } from '@/features/organisation/api'
 import { refresh, useConnections } from '@/features/banking/api'
+import { onlyApplicationOff } from '@/features/banking/application-off'
 import type { BankConnection } from '@/features/banking/types'
 import { accountBankDate } from '@/components/shell/freshness-pill'
 import { PURPOSE_ICON } from '@/features/home/purpose-icons'
-import { balanceCaption, balanceLines, convertedNote, plural, purposeRows, rowsFreshness, savingsParts, worstFetch, type BalanceLine, type PurposeRow } from '@/features/home/home-model'
+import { balanceCaption, balanceLines, convertedNote, countsInBalance, disconnectedAccounts, disconnectedCount, disconnectedNote, inATotal, isOwedPurpose, isSavings, NOT_IN_BALANCE, NOT_IN_OWED, plural, purposeRows, rowsFreshness, savingsParts, worstFetch, type BalanceLine, type PurposeRow } from '@/features/home/home-model'
 import { useOutlook } from '@/features/outlook/api'
 import type { Outlook } from '@/features/outlook/types'
 import { useBankAccounts } from './api'
@@ -96,7 +97,7 @@ function BalanceTileView({ line, caption, converted }: { line: BalanceLine; capt
   )
 }
 
-function PurposeTile({ label, rows, empty, note }: { label: string; rows: PurposeRow[]; empty: string; note?: string }) {
+function PurposeTile({ label, rows, empty, note, gone }: { label: string; rows: PurposeRow[]; empty: string; note?: string; gone: string | null }) {
   const fresh = rowsFreshness(rows)
   return (
     <StatTile
@@ -106,7 +107,7 @@ function PurposeTile({ label, rows, empty, note }: { label: string; rows: Purpos
       action={rows.length > 0 ? <FreshnessChip state={fresh.fetch} fetchedAt={fresh.fetch === 'fresh' ? fresh.fetchedAt : undefined} bankDate={fresh.bankDate} /> : undefined}
       value={
         rows.length === 0 ? (
-          <p className="text-small text-muted-foreground">{empty}</p>
+          <p className="text-small text-muted-foreground">{gone ?? empty}</p>
         ) : (
           <ul className="space-y-1">
             {rows.map((r, i) => (
@@ -135,6 +136,7 @@ function PurposeTile({ label, rows, empty, note }: { label: string; rows: Purpos
               <FreshnessLine state={fresh.fetch} fetchedAt={fresh.fetchedAt} bankDate={fresh.bankDate} oldest={rows.reduce((n, r) => n + r.accountCount, 0) > 1} withState={false} />
             </p>
             {note && <p>{note}</p>}
+            {gone && <p className="text-foreground">{gone}</p>}
           </>
         ) : undefined
       }
@@ -159,18 +161,24 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
   const converted = convertedNote(o, lines)
   const { saved, owed } = savingsParts(purposeRows(o, reporting))
   const caption = balanceCaption(o)
+  const gone = disconnectedNote(o, NOT_IN_BALANCE, countsInBalance(o))
   return (
     // Every tile figure in the row shares one size (MoneyFitRow): the balance tiles and the purpose tiles' figures, the
     // emergency fund under savings included, so the row reads even at 200 % text (decision C-UI-TS-2).
     <MoneyFitRow amounts={[...lines.map((l) => l.balance.amount), ...[...saved, ...owed].flatMap((r) => r.totals.map((m) => m.amount))]}>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="accounts-tiles">
       {lines.length === 0 ? (
-        <StatTile label="Balance" icon={Wallet} value={<p className="text-small text-muted-foreground">No counted account has reported a balance.</p>} />
+        <StatTile label="Balance" icon={Wallet} value={<p className="text-small text-muted-foreground">{gone ?? 'No counted account has reported a balance.'}</p>} />
       ) : (
         lines.map((l, i) => <BalanceTileView key={l.currency} line={l} caption={caption} converted={i === 0 ? converted : null} />)
       )}
-      <PurposeTile label="Savings and emergency fund" rows={saved} empty="No account has the Savings or Emergency fund purpose." />
-      <PurposeTile label="Owed" rows={owed} empty="No card or loan account." note="As your bank reports it · never in Balance" />
+      <PurposeTile label="Savings and emergency fund" rows={saved} empty="No account has the Savings or Emergency fund purpose." gone={disconnectedNote(o, 'Not in this total', isSavings)} />
+      <PurposeTile label="Owed" rows={owed} empty="No card or loan account." note="As your bank reports it · never in Balance" gone={disconnectedNote(o, NOT_IN_OWED, isOwedPurpose)} />
+      {gone && lines.length > 0 && (
+        <p data-testid="accounts-disconnected" className="text-small sm:col-span-2 xl:col-span-4">
+          {gone}
+        </p>
+      )}
     </div>
     </MoneyFitRow>
   )
@@ -178,9 +186,10 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
 
 // ---- purpose groups ----
 
-function AccountRow({ a }: { a: BankAccountEntry }) {
+/** off: the bank application is switched off; counts: and the balance is still in a total. */
+function AccountRow({ a, disconnected, off, counts }: { a: BankAccountEntry; disconnected: boolean; off: boolean; counts: boolean }) {
   const b = rowBalance(a)
-  const fetch = worstFetch([a.freshness.state])
+  const fetch = off ? 'application_off' : worstFetch([a.freshness.state])
   return (
     <li className="relative flex flex-wrap items-center gap-x-3 gap-y-1 py-3 hover:bg-muted/50 sm:flex-nowrap" data-testid="account-row" data-account-id={a.id} data-freshness={a.freshness.state}>
       <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
@@ -204,6 +213,8 @@ function AccountRow({ a }: { a: BankAccountEntry }) {
           </span>
           {userSet(a) && <CorrectionChip bankValue={a.provider_account_type ?? 'no type'}>Set by you</CorrectionChip>}
           {a.no_longer_reported && <Chip>No longer reported</Chip>}
+          {disconnected && <Chip className={WRAPS}>Bank disconnected · not counted</Chip>}
+          {off && counts && <span className="text-foreground">Its last balance is still in this total.</span>}
         </p>
       </div>
       <AccountSpark id={a.id} className="hidden w-28 md:block" />
@@ -241,8 +252,11 @@ function CountsChip({ g }: { g: AccountGroup }) {
 
 const GROUP_HINT: Partial<Record<AccountGroup['purpose'], string>> = { credit_card: 'Cards you pay off', loan: 'Loans you pay back' }
 
-function GroupCard({ g }: { g: AccountGroup }) {
+function GroupCard({ g, outlook, off }: { g: AccountGroup; outlook: Outlook | undefined; off: Set<string> }) {
   const id = useId()
+  const of = (p: AccountGroup['purpose']) => p === g.purpose
+  const ids = new Set(disconnectedAccounts(outlook, of).map((a) => a.id))
+  const gone = disconnectedCount(outlook, of, g.owed)
   return (
     <section aria-labelledby={id} className="rounded-card border border-border bg-surface p-4 shadow-card sm:p-5" data-testid={'group-' + g.purpose}>
       <header className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-border pb-3">
@@ -260,15 +274,20 @@ function GroupCard({ g }: { g: AccountGroup }) {
         {/* Row-size figures at 16 px: a stat-size figure does not fit a 320 px screen at 200 % text. */}
         <div className="ml-auto flex flex-col items-end gap-0.5 text-base" data-testid={'group-totals-' + g.purpose}>
           {g.totals === undefined ? null : g.totals.length === 0 ? (
-            <span className="text-small text-muted-foreground">No usable balance</span>
+            <span className="text-small text-muted-foreground">{gone ? 'Nothing counted' : 'No usable balance'}</span>
           ) : (
             g.totals.map((m) => <Money key={m.currency} amount={m.amount} currency={m.currency} size="row" />)
           )}
         </div>
       </header>
+      {gone && (
+        <p data-testid={'group-disconnected-' + g.purpose} className="pt-3 text-small">
+          {gone}
+        </p>
+      )}
       <ul className="divide-y divide-border" aria-label={`${PURPOSES[g.purpose].label} accounts`}>
         {g.accounts.map((a) => (
-          <AccountRow key={a.id} a={a} />
+          <AccountRow key={a.id} a={a} disconnected={ids.has(a.id)} off={off.has(a.connection_id)} counts={inATotal(outlook?.accounts.find((x) => x.id === a.id))} />
         ))}
       </ul>
     </section>
@@ -278,7 +297,7 @@ function GroupCard({ g }: { g: AccountGroup }) {
 // ---- right column: banks and what counts ----
 
 function bankFetch(c: BankConnection) {
-  return worstFetch([c.freshness])
+  return onlyApplicationOff(c) ? 'application_off' : worstFetch([c.freshness])
 }
 
 /**
@@ -439,6 +458,7 @@ export function AccountsPage() {
   const reporting = me.data?.reporting?.currency
   const items = list.data ?? []
   const gone = goneCount(items)
+  const off = new Set((connections.data ?? []).filter(onlyApplicationOff).map((c) => c.id))
   const groups = accountGroups(items, canOutlook ? outlook.data : undefined, settings.data, { showGone, reporting })
 
   let main: ReactNode
@@ -466,7 +486,7 @@ export function AccountsPage() {
     main = (
       <div className="space-y-4">
         {groups.map((g) => (
-          <GroupCard key={g.purpose} g={g} />
+          <GroupCard key={g.purpose} g={g} outlook={canOutlook ? outlook.data : undefined} off={off} />
         ))}
         {list.hasNextPage && !list.isFetchNextPageError && (
           <p role="status" className="text-sm text-muted-foreground">

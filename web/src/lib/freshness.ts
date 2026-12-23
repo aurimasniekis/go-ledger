@@ -8,7 +8,7 @@
 // Both inputs come from the server and are checked here: an instant that does not parse, or a bank date that is not a
 // real YYYY-MM-DD calendar date, never throws and never counts as fresh (fail closed).
 
-export type FetchState = 'fresh' | 'stale' | 'failed' | 'reconnect' | 'disconnected' | 'never'
+export type FetchState = 'fresh' | 'stale' | 'failed' | 'reconnect' | 'disconnected' | 'application_off' | 'never'
 
 import { calendarDateIn } from '@/lib/zone'
 

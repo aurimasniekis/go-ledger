@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/skeleton'
 import { Button } from '@/components/ui/button'
 import { SEP } from '@/lib/format'
 import type { Outlook } from '@/features/outlook/types'
-import { balanceCaption, balanceLines, convertedNote, countedLine, plural, uncountedLine } from './home-model'
+import { balanceCaption, balanceLines, convertedNote, countedLine, countsInBalance, disconnectedNote, NOT_IN_BALANCE, plural, uncountedLine } from './home-model'
 
 const accountsLink = (
   <Link to="/accounts" className={cardLinkClass}>
@@ -54,6 +54,7 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
   }
   const o = query.data
   const lines = balanceLines(o, reporting)
+  const disconnected = disconnectedNote(o, NOT_IN_BALANCE, countsInBalance(o))
   if (lines.length === 0) {
     const none = o.accounts.length === 0
     return frame(
@@ -61,7 +62,7 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
         bare
         id="balance-empty"
         icon={Landmark}
-        title={none ? 'No bank connected' : 'No balance reported yet'}
+        title={none ? 'No bank connected' : disconnected ? 'No balance counted' : 'No balance reported yet'}
         action={
           none && canConnect ? (
             <Button asChild>
@@ -70,7 +71,7 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
           ) : undefined
         }
       >
-        {none ? 'Connect a bank to see what it reports.' : 'The bank has not reported a balance for any account yet.'}
+        {none ? 'Connect a bank to see what it reports.' : (disconnected ?? 'The bank has not reported a balance for any account yet.')}
       </EmptyState>,
     )
   }
@@ -107,15 +108,24 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
         </>
       }
       footer={
-        uncounted ? (
-          <p data-testid="balance-uncounted">
-            {uncounted}{' '}
-            <Link to="/admin/settings/purposes" className="font-medium text-link underline-offset-4 hover:underline">
-              See what counts
-            </Link>
-          </p>
-        ) : counted ? (
-          <p data-testid="balance-counted">{counted}</p>
+        uncounted || counted || disconnected ? (
+          <>
+            {disconnected && (
+              <p data-testid="balance-disconnected" className="text-foreground">
+                {disconnected}
+              </p>
+            )}
+            {uncounted ? (
+              <p data-testid="balance-uncounted">
+                {uncounted}{' '}
+                <Link to="/admin/settings/purposes" className="font-medium text-link underline-offset-4 hover:underline">
+                  See what counts
+                </Link>
+              </p>
+            ) : counted ? (
+              <p data-testid="balance-counted">{counted}</p>
+            ) : null}
+          </>
         ) : undefined
       }
     >

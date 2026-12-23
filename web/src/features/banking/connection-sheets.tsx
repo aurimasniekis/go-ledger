@@ -239,8 +239,8 @@ export function DisconnectDialog({ b, open, onOpenChange, onConfirm, onCloseAuto
       description={
         <>
           <Effects
-            stops={[b.appOff ? 'Ledger’s use of its access at the bank' : 'Ledger’s access at the bank', 'Fetching of new balances and transactions']}
-            stays={['Accounts, balances and transactions stored so far', 'Payments matched to them']}
+            stops={[b.appOff ? 'Ledger’s use of its access at the bank' : 'Ledger’s access at the bank', 'Fetching of new balances and transactions', 'Counting its accounts in Balance, the outlook and the savings and owed totals, until you reconnect']}
+            stays={['Accounts, balances and transactions stored so far', 'Payments matched to them', 'Their last balances, marked as not counted']}
           />
           {b.appOff && (
             <span className="mt-4 block text-foreground">
