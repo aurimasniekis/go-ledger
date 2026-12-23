@@ -914,7 +914,15 @@ func TestBankApplicationsAreBuiltAtStart(t *testing.T) {
 // Disabling an application shows its connections as disconnected until it is
 // enabled again; nothing stored changes.
 func TestDisabledApplicationShowsItsConnectionsDisconnected(t *testing.T) {
-	r := newAppsRig(t, nil)
+	// The rig's scheduler never runs a pass, so what the answers say about the
+	// schedule is the API's own, with background refresh on and off.
+	for name, env := range map[string]map[string]string{"refresh on": nil, "refresh off": {"LEDGER_BANKING_REFRESH_ENABLED": "false"}} {
+		t.Run(name, func(t *testing.T) { testDisabledApplication(t, env) })
+	}
+}
+
+func testDisabledApplication(t *testing.T, env map[string]string) {
+	r := newAppsRig(t, env)
 	if code, _, raw := r.create(t, r.createBody("alpha", "app", appUUIDApp, 0), r.root()); code != 201 {
 		t.Fatalf("create: %d %s", code, raw)
 	}
@@ -940,15 +948,19 @@ VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0F', '01JD3Y4C8V9M2Q7W5R6T0XZC0E', 'booked', 'C
 		if code != 200 {
 			t.Fatalf("connection: %d %s", code, raw)
 		}
-		return c["status"].(string) + "/" + c["freshness"].(string)
+		s := c["status"].(string) + "/" + c["freshness"].(string)
+		if sched, ok := c["schedule"].(map[string]any); ok {
+			s += "/" + sched["state"].(string)
+		}
+		return s
 	}
-	if got := status(); !strings.HasPrefix(got, "active/") {
+	if got := status(); !strings.HasPrefix(got, "active/") || strings.Contains(got, "no_provider") {
 		t.Fatalf("with the application in force: %s", got)
 	}
 	if code, _, raw := r.settingsCall("PATCH", "/api/v1/bank-applications/alpha", `{"enabled":false}`, "1", r.root()); code != 200 {
 		t.Fatalf("disable: %d %s", code, raw)
 	}
-	if got := status(); got != "disconnected/disconnected" {
+	if got := status(); got != "disconnected/disconnected/no_provider" {
 		t.Errorf("with the application disabled: %s", got)
 	}
 	counted()
@@ -961,7 +973,15 @@ VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0F', '01JD3Y4C8V9M2Q7W5R6T0XZC0E', 'booked', 'C
 	if code, _, raw := r.settingsCall("PATCH", "/api/v1/bank-applications/alpha", `{"enabled":true}`, "2", r.root()); code != 200 {
 		t.Fatalf("enable: %d %s", code, raw)
 	}
-	if got := status(); !strings.HasPrefix(got, "active/") {
+	if got := status(); !strings.HasPrefix(got, "active/") || strings.Contains(got, "no_provider") {
 		t.Errorf("with the application enabled again: %s", got)
+	}
+	// Disconnected by the person while the application is off: not only off.
+	r.exec(t, "UPDATE bank_connections SET status = 'disconnected' WHERE id = ?", id)
+	if code, _, raw := r.settingsCall("PATCH", "/api/v1/bank-applications/alpha", `{"enabled":false}`, "3", r.root()); code != 200 {
+		t.Fatalf("disable again: %d %s", code, raw)
+	}
+	if got := status(); strings.Contains(got, "no_provider") {
+		t.Errorf("disconnected by the person, application off: %s", got)
 	}
 }

@@ -28,7 +28,9 @@ import { Mono } from '@/components/mono'
 import { groupKey, patchGroup, resetGroup, settingsKey, useSettingsGroup, type PatchVars } from './api'
 import { GuardHelp, PasswordGuardNote, RotationSteps } from './signin-guide'
 import { groupDef, type GroupDef, type MemberDef } from './registry'
-import { Band, Facts, Flag, isLayer, ReadOnlyBand, SettingRow, SOURCE_LABEL, SourceChip, UnsavedBar, ValueWell, wholeSignOn, type RowIds } from './shared'
+import { Band, ReadOnlyBand } from '@/components/band'
+import { Facts } from '@/components/facts'
+import { Flag, isLayer, SettingRow, SOURCE_LABEL, SourceChip, UnsavedBar, ValueWell, wholeSignOn, type RowIds } from './shared'
 import type { SettingsGroup, SettingsSource } from './types'
 
 type Draft = Record<string, string | boolean>

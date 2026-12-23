@@ -46,7 +46,7 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0042: "Not recorded" occurrences and tolerance-confirmed payments count as paid](0042-not-recorded-and-tolerance-paid.md)
 - [ADR-0043: Matching and correction UI, and the MCP match tools](0043-matching-ui-and-mcp-match-tools.md)
 - [ADR-0044: The outlook against recorded commitments](0044-outlook.md)
-- [ADR-0045: Unconfirm a payment match, and the provenance of match events](0045-unconfirm-and-match-provenance.md) (amended: un-reject, D-REJECT-UNDO)
+- [ADR-0045: Unconfirm a payment match, and the provenance of match events](0045-unconfirm-and-match-provenance.md) (amended: un-reject, and groups of matches rejected and taken back together, D-REJECT-UNDO)
 - [ADR-0046: Frankfurter rate adapter and daily refresh](0046-frankfurter-rate-adapter.md)
 - [ADR-0047: The offline end-to-end main journey](0047-offline-main-journey.md)
 - [ADR-0048: Exchange rates: list and refresh API, client, CLI, MCP, UI, metrics and readiness](0048-rates-api-ui-metrics-readiness.md)
@@ -112,6 +112,8 @@ Significant tradeoffs are recorded here as numbered ADRs. Start from [0000-templ
 - [ADR-0108: Settings screens on the Bento shell](0108-settings-screens-bento.md)
 - [ADR-0109: Decision settings, Bank applications and Exchange rates on the Bento shell](0109-settings-integrations-bento.md)
 - [ADR-0110: Users, Roles, API tokens, Security and Sessions on the Bento shell](0110-users-roles-tokens-security-sessions-bento.md)
+- [ADR-0111: Deleting a disconnected bank and its stored data through the Management API](0111-purge-through-the-management-api.md)
 - [ADR-0112: A disconnected bank is in no total](0112-disconnected-banks-are-in-no-total.md)
+- [ADR-0113: Bank connections and the bank's return page on the Bento shell](0113-bank-connections-bento.md)
 
 An accepted ADR is not rewritten. Supersede it with a new ADR and link the two.

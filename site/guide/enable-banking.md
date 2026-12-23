@@ -47,11 +47,11 @@ banking:
 
 ## Then connect
 
-Under **Bank connections** choose **Connect a bank**, pick the country and bank, and continue to your bank to authorise.
+Under **Bank connections** choose **Connect a bank**, pick the country, choose **Find banks**, pick your bank, and continue to your bank to authorise. Back in Ledger, the page says how far it got; choose **Fetch accounts** to import straight away.
 
 <Shot name="connections" alt="The bank connections screen with one connected bank, its mode, consent validity and freshness" caption="A connected bank (simulated, invented data)" />
 
-The screen shows the connection's freshness and its consent validity.
+The screen first says whether your bank data is current and whether a bank needs you. Each bank then shows when Ledger last fetched it, the bank's own date for the figures, and when your access ends.
 
 ## What to expect from banks
 

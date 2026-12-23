@@ -117,6 +117,11 @@ type Service struct {
 	// The background scheduler does not use the service and is never held
 	// back. Zero switches the cooldown off.
 	RefreshCooldown time.Duration
+	// PurgeBackup writes the verified backup that comes before every purge;
+	// without it Purge refuses. PurgeTimeout bounds a purge with its backup and
+	// must be below the HTTP write timeout; zero is unbounded.
+	PurgeBackup  func(ctx context.Context, at time.Time) (PurgeBackup, error)
+	PurgeTimeout time.Duration
 	// Log receives housekeeping failures that are not the caller's error; nil
 	// uses slog.Default.
 	Log *slog.Logger
@@ -818,7 +823,9 @@ func (s *Service) view(ctx context.Context, c banking.Connection, sched map[bank
 	// reconnected: show it, and its accounts, as disconnected until the
 	// application is back. The stored status and every stored fact stay as
 	// they are (ADR-0066 point 8).
-	if _, ok := s.providers()[c.Application]; !ok && c.Status == banking.ConnectionActive {
+	_, inForce := s.providers()[c.Application]
+	onlyAppOff := !inForce && c.Status == banking.ConnectionActive
+	if onlyAppOff {
 		c.Status = banking.ConnectionDisconnected
 	}
 	v := View{Connection: c, AsOf: s.now()}
@@ -847,11 +854,33 @@ func (s *Service) view(ctx context.Context, c banking.Connection, sched map[bank
 	if st, ok := sched[c.ID]; ok {
 		v.Schedule = &st
 	}
+	v.Schedule = scheduleFor(c, v.Schedule, onlyAppOff)
 	v.RefreshRunning = v.LastRun != nil && v.LastRun.Outcome == banking.RefreshRunning
 	if end := s.cooldownEnd(v.LastRun, c.ConsentGrantedAt); end.After(v.AsOf) {
 		v.RefreshAvailableAt = end
 	}
 	return v, nil
+}
+
+// scheduleFor makes the schedule of a view say now whether only the
+// application is off: no_provider exactly when the stored status is active and
+// the application is not in force. That tells such a connection from one the
+// user disconnected (both read as disconnected), also with background refresh
+// off, when the scheduler says nothing, and before its next pass, when what it
+// last said is out of date.
+func scheduleFor(c banking.Connection, last *bankimport.ConnectionStatus, onlyAppOff bool) *bankimport.ConnectionStatus {
+	switch {
+	case onlyAppOff:
+		return &bankimport.ConnectionStatus{ConnectionID: c.ID, Application: c.Application, Schedule: bankimport.ScheduleNoProvider}
+	case last == nil || last.Schedule != bankimport.ScheduleNoProvider:
+		return last
+	case c.Status == banking.ConnectionActive:
+		return nil // turned on again: the scheduler has not seen it since
+	default:
+		st := *last
+		st.Schedule = bankimport.ScheduleNotActive
+		return &st
+	}
 }
 
 func latestBalances(all []banking.StoredBalance) []Balance {

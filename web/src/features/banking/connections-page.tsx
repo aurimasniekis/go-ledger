@@ -1,69 +1,248 @@
 import { useState } from 'react'
+import { Link } from '@tanstack/react-router'
+import { useMutationState, useQueryClient } from '@tanstack/react-query'
+import { CalendarClock, CircleCheck, CircleHelp, History, Landmark, Link2Off, LoaderCircle, OctagonX, Plus, Unplug, type LucideIcon } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { holds, useMe } from '@/lib/auth'
+import { isNetworkError, useOnline } from '@/lib/connection'
+import { useReportingZone } from '@/lib/reporting-zone'
+import { calendarDateIn } from '@/lib/zone'
+import { AboutThis } from '@/components/about-this'
+import { backTo } from '@/components/actions-menu'
+import { useAnnounce } from '@/components/announcer'
+import { NoReadBand, ReadOnlyBand } from '@/components/band'
+import { Breadcrumb } from '@/components/breadcrumb'
+import { Fact } from '@/components/facts'
+import { DateText } from '@/components/formatted'
+import { PageHeader } from '@/components/page-header'
+import { UpdatedStamp } from '@/components/query-state'
+import { RelativeTime, useNow } from '@/components/relative-time'
+import { Skeleton } from '@/components/skeleton'
+import { EmptyState, FailedState, StaleNotice } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
-import { EmptyState } from '@/components/state-panels'
-import { QueryState } from '@/components/query-state'
-import { Notice } from '@/components/notice'
-import { useConnections } from './api'
-import { ConnectDialog } from './connect-dialog'
-import { ConnectionCard } from './connection-card'
-import { AfterTitle } from '@/components/shell/header-slots'
+import { bankDataKey } from '@/features/bank-data/api'
+import { accessLeft, answer, type AnswerKind } from './answer'
+import { connectionsKey, disconnect, refreshKey, useApplications, useConnections } from './api'
+import { ConnectSheet } from './connect-sheet'
+import { ConnectionCard, NOT_CONNECTED, NotConnected } from './connection-card'
+import { DisconnectDialog } from './connection-sheets'
+import { byNeed, readBank, type Bank } from './diagnosis'
 
-/** Bank connections (B4): what is connected, what needs the user, and how fresh each account's data is. */
-export function ConnectionsPage() {
-  const list = useConnections()
-  const me = useMe()
-  const [connecting, setConnecting] = useState(false)
-  const canWrite = holds(me.data?.grants, 'connections:write')
+const WELL = {
+  ok: 'bg-secondary text-secondary-foreground',
+  off: 'bg-muted text-muted-foreground',
+  stale: 'bg-status-stale-bg text-status-stale',
+  error: 'bg-status-error-bg text-status-error',
+}
+const LOOK: Record<AnswerKind, { icon: LucideIcon; tone: keyof typeof WELL }> = {
+  ok: { icon: CircleCheck, tone: 'ok' },
+  off: { icon: Unplug, tone: 'off' },
+  'needs-you': { icon: Link2Off, tone: 'error' },
+  refused: { icon: OctagonX, tone: 'error' },
+  behind: { icon: History, tone: 'stale' },
+  'old-bank-date': { icon: History, tone: 'stale' },
+  'bank-date-unknown': { icon: CircleHelp, tone: 'stale' },
+  running: { icon: LoaderCircle, tone: 'off' },
+  renew: { icon: CalendarClock, tone: 'stale' },
+  'no-accounts': { icon: Landmark, tone: 'off' },
+}
+
+/** The first card: is my bank data current, and if not, what do I have to do? Beside it, the three dates behind it. */
+function AnswerCard({ banks, more, canWrite }: { banks: Bank[]; more: boolean; canWrite: boolean }) {
+  const now = useNow()
+  const zone = useReportingZone()
+  const a = answer(banks, { now, more, canWrite })
+  const { icon: Icon, tone } = LOOK[a.kind]
+  // "Oldest" is over the banks Ledger still fetches. With one bank its own card says the same, so the facts are left out.
+  const on = banks.filter((b) => b.need !== 'off' && b.need !== 'unfinished')
+  const first = (value: (b: Bank) => string | null | undefined) =>
+    on
+      .map((b) => ({ b, v: value(b) }))
+      .filter((x): x is { b: Bank; v: string } => !!x.v)
+      .sort((x, y) => x.v.localeCompare(y.v))[0]
+  const fetched = first((b) => b.fetchedAt)
+  const dated = first((b) => b.bankDate)
+  const ends = first((b) => (b.c.status === 'active' ? b.c.consent_valid_until : undefined))
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Bank connections</h1>
-        {canWrite && (
-          <Button id="connect-bank-button" onClick={() => setConnecting(true)}>
-            Connect a bank
-          </Button>
+    <section aria-labelledby="bank-answer" data-answer={a.kind} className="@container rounded-card border border-border bg-surface px-[min(1rem,5vw)] py-4 shadow-card sm:p-5">
+      <div className="grid gap-x-8 gap-y-4 @min-[52rem]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @min-[52rem]:items-center">
+        <div className="flex flex-wrap items-start gap-x-3.5 gap-y-2">
+          <span aria-hidden className={cn('grid size-11 shrink-0 place-items-center rounded-xl', WELL[tone])}>
+            <Icon className={cn('size-5', a.kind === 'running' && 'motion-safe:animate-spin')} />
+          </span>
+          <div className="min-w-[min(11rem,100%)] flex-1">
+            <h2 id="bank-answer" className="text-[length:min(1.25rem,10.5vw)] leading-7 font-semibold">
+              {a.title}
+            </h2>
+            <ul className="mt-0.5 space-y-0.5 text-small text-muted-foreground [overflow-wrap:anywhere]">
+              {a.lines.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        {on.length > 1 && fetched && dated && (
+          <dl className="grid gap-x-6 gap-y-3 border-t border-border pt-4 @min-[17rem]:grid-cols-2 @min-[30rem]:grid-cols-3 @min-[52rem]:border-t-0 @min-[52rem]:border-l @min-[52rem]:pt-0 @min-[52rem]:pl-8">
+            <Fact label="Oldest fetch" sub={fetched.b.c.institution.name}>
+              <RelativeTime value={fetched.v} />
+            </Fact>
+            <Fact label="Oldest bank date" sub={dated.b.c.institution.name}>
+              <DateText value={dated.v} />
+            </Fact>
+            {ends && (
+              <Fact label="Access ends first" sub={ends.b.c.institution.name} soon={ends.b.c.consent_expires_soon}>
+                <DateText value={calendarDateIn(Date.parse(ends.v), zone)} /> <span className="font-normal whitespace-nowrap text-muted-foreground">{accessLeft(ends.b.c, now)}</span>
+              </Fact>
+            )}
+          </dl>
         )}
       </div>
-      <p className="text-sm text-muted-foreground">
-        Balances and transactions come from your bank as of the times shown on each account; Ledger cannot show anything newer, and a failed refresh never
-        replaces data with zeros. You approve access at your bank: Ledger never asks for your bank login.
-      </p>
-      <AfterTitle />
-      {!canWrite && me.data && <Notice>Your role can see connections but not change them.</Notice>}
-      <QueryState query={list} label="bank connections">
-        {(items) => (
-          <>
-            {items.length === 0 ? (
-              <EmptyState
-                id="no-connections"
-                title="No bank connected yet"
-                action={
-                  canWrite ? (
-                    <Button className="mt-2" onClick={() => setConnecting(true)}>
-                      Connect a bank
-                    </Button>
-                  ) : undefined
-                }
-              >
-                Connect a bank to see balances and to let Ledger find payments for your commitments. Until then, commitments are tracked from your own records.
-              </EmptyState>
-            ) : (
-              <div className="space-y-4">
-                {items.map((c) => (
-                  <ConnectionCard key={c.id} c={c} canWrite={canWrite} />
-                ))}
-              </div>
-            )}
-            {list.hasNextPage && (
-              <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
-                {list.isFetchingNextPage ? 'Loading…' : 'Load more connections'}
-              </Button>
-            )}
-          </>
-        )}
-      </QueryState>
-      <ConnectDialog open={connecting} onOpenChange={setConnecting} />
     </section>
   )
 }
+
+/**
+ * Bank connections: whether the bank data is current and what the person has to do for it, then one card per bank with
+ * its one action, the banks that need the person first (ADR-0113).
+ */
+export function ConnectionsPage() {
+  const me = useMe()
+  const qc = useQueryClient()
+  const announce = useAnnounce()
+  const online = useOnline()
+  const zone = useReportingZone()
+  const canRead = holds(me.data?.grants, 'connections:read')
+  const canWrite = holds(me.data?.grants, 'connections:write')
+  const list = useConnections(canRead)
+  const apps = useApplications(canRead)
+  const refreshing = useMutationState({ filters: { mutationKey: refreshKey, status: 'pending' }, select: (m) => m.state.variables as string })
+  const [connecting, setConnecting] = useState(false)
+  // The question is the page's, not the card's: once it is answered the bank leaves its card.
+  const [ask, setAsk] = useState<{ b: Bank; trigger: HTMLElement | null; open: boolean; done?: boolean }>()
+
+  const appsOn = apps.data?.map((a) => a.name)
+  const banks = list.data?.map((c) => readBank(c, { appsOn, zone, refreshing: refreshing.includes(c.id) })).sort(byNeed)
+  const connect = (primary: boolean, id?: string) => (
+    <Button id={id} variant={primary ? 'default' : 'outline'} disabled={!online} onClick={() => setConnecting(true)}>
+      <Plus aria-hidden className="size-4" />
+      Connect a bank
+    </Button>
+  )
+
+  let body
+  if (me.data && !canRead) body = <NoReadBand grant="connections:read" what="bank connections" />
+  else if (banks === undefined)
+    body =
+      me.data && !list.isPending ? (
+        <FailedState title="Bank connections not loaded" error={list.error} onRetry={() => void list.refetch()}>
+          Your banks may be fine: only this list could not be read.
+        </FailedState>
+      ) : (
+        <Loading />
+      )
+  else
+    body = (
+      <div className="space-y-4">
+        {list.isError && !list.isFetchNextPageError && <StaleNotice label="bank connections" updatedAt={list.dataUpdatedAt} offline={isNetworkError(list.error)} onRetry={() => void list.refetch()} />}
+        {banks.length === 0 ? (
+          <EmptyState id="no-connections" level={2} icon={Landmark} title="No bank connected yet" action={canWrite && connect(true)}>
+            Connect a bank to see its balances and to let Ledger find payments for your commitments. Until then, commitments are tracked from your own records.
+          </EmptyState>
+        ) : (
+          <>
+            <AnswerCard banks={banks} more={list.hasNextPage} canWrite={canWrite} />
+            {banks
+              .filter((b) => b.need !== 'off')
+              .map((b) => (
+                <ConnectionCard key={b.c.id} b={b} canWrite={canWrite} onAsk={(x, trigger) => setAsk({ b: x, trigger, open: true })} />
+              ))}
+            {list.hasNextPage && (
+              <div className="space-y-2">
+                {list.isFetchNextPageError && <FailedState title="More banks not loaded" error={list.error} />}
+                <Button variant="outline" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                  {list.isFetchingNextPage ? 'Loading…' : 'Load more banks'}
+                </Button>
+              </div>
+            )}
+            <NotConnected banks={banks.filter((b) => b.need === 'off')} canWrite={canWrite} />
+            <AboutThis>
+              <p>
+                Balances and transactions come from your bank as of the dates shown. Ledger cannot show anything newer, and a failed refresh never replaces data with zeros. You approve access at your bank: Ledger never asks for
+                your bank login.
+              </p>
+              <p>Fetched is when Ledger last asked the bank. The bank date is the bank’s own date for the figure. They are often different.</p>
+              <p>
+                Balances by purpose are under{' '}
+                <Link to="/accounts" className="text-link underline underline-offset-4">
+                  Accounts
+                </Link>
+                . The Enable Banking applications and keys that Ledger connects through are under{' '}
+                <Link to="/admin/bank-applications" className="text-link underline underline-offset-4">
+                  Settings, Bank applications
+                </Link>
+                .
+              </p>
+            </AboutThis>
+          </>
+        )}
+        <UpdatedStamp query={list} label="bank connections" className="block" />
+      </div>
+    )
+
+  return (
+    <div>
+      <Breadcrumb>
+        <Link to="/accounts">Accounts</Link>
+      </Breadcrumb>
+      <PageHeader
+        title="Bank connections"
+        description="Which banks Ledger may read, how current their data is, and what they need from you."
+        // It leads only while no bank needs anything, so it never competes with a repair.
+        actions={canWrite && banks && banks.length > 0 ? connect(banks.every((b) => b.need === 'off' || b.need === 'none'), 'connect-bank-button') : undefined}
+      />
+      {me.data && canRead && !canWrite && <ReadOnlyBand grant="connections:write" what="bank connections" />}
+      {body}
+      {connecting && <ConnectSheet onClose={() => setConnecting(false)} />}
+      {ask && (
+        <DisconnectDialog
+          b={ask.b}
+          open={ask.open}
+          onOpenChange={(open) => setAsk((x) => x && { ...x, open })}
+          onConfirm={async () => {
+            // The version on the page now: a refresh behind the dialog moves it on.
+            const latest = list.data?.find((c) => c.id === ask.b.c.id) ?? ask.b.c
+            try {
+              await disconnect(latest)
+              setAsk((x) => x && { ...x, done: true })
+              announce(`${ask.b.c.institution.name} ${ask.b.need === 'unfinished' ? 'removed' : 'disconnected'}. It is under Not connected.`)
+            } finally {
+              // Balances and totals read before may no longer count. Marked stale they would still be shown as fresh until the new
+              // answer is there, so they are dropped: Home, Accounts and Outlook show that they are loading.
+              void qc.resetQueries({ queryKey: ['outlook'] })
+              void qc.resetQueries({ queryKey: bankDataKey })
+              await qc.invalidateQueries({ queryKey: connectionsKey })
+            }
+          }}
+          onCloseAutoFocus={(e) => {
+            // Its card and the button that asked are gone: the focus follows the bank to the Not connected heading.
+            const target = ask.done && document.getElementById(NOT_CONNECTED)
+            if (target) {
+              e.preventDefault()
+              target.focus()
+              target.scrollIntoView?.({ block: 'nearest' })
+            } else if (backTo(ask.trigger)()) e.preventDefault()
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+const Loading = () => (
+  <div role="status" className="space-y-4">
+    <span className="sr-only">Loading bank connections…</span>
+    <Skeleton className="h-24 w-full rounded-card" />
+    <Skeleton className="h-48 w-full rounded-card" />
+    <Skeleton className="h-48 w-full rounded-card" />
+  </div>
+)

@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { App } from '@/App'
+import { connection } from '@/features/banking/fixtures'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, ok, renderApp, session, signedIn } from '@/test/fake-api'
@@ -48,7 +49,7 @@ describe('sign-in redirect', () => {
   it('removes the code from the address when the session check fails otherwise, and still completes after Try again', async () => {
     const user = userEvent.setup()
     let up = false
-    const done = { id: 'c1', institution: { id: 'B', name: 'Fake Bank', country: 'FI' } }
+    const done = connection({ accounts: [], last_refresh_run: null })
     const calls = installApi({
       ...signedIn(),
       'GET /api/v1/auth/session': () => (up ? ok(session()) : fail(429, 'rate_limited', 'try later')),

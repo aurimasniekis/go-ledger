@@ -52,6 +52,8 @@ ledger backup prune --keep 3          # keeps the 3 newest .pre-v*.bak files; to
    ledger restore --force /path/to/backup.db     # flags first, then the file
    ```
 
+   `ledger restore` needs the key-encryption key too: set `LEDGER_KEK_FILE` (or `LEDGER_KEK_VALUE`), or it exits 1 with `kek: required`.
+
    The backup is verified, copied to a private staging file next to the database and verified again. Only then is the current database moved aside to `<database>.pre-restore-<UTC time>` (with its `-wal`/`-shm` files, so stale WAL frames cannot be replayed into the restored data) and the copy renamed into place. Any `-wal`, `-shm` or `-journal` file next to the database path is moved aside too, even when there is no database file, so leftovers can never be replayed into the restored data or rolled back into it. When there was no database, those leftovers are reported separately as moved aside (no previous database is reported). If anything fails before that point the current database is untouched; if a move or the final rename fails afterwards, restore tries to put the previous files back and the error says what happened. If the restored database is in place but the sync of its directory fails, the error says the restore completed and the sync failed, and the moved-aside path is still printed. Without `--force` restore refuses to replace an existing database. The moved-aside database is never deleted by Ledger: delete it yourself once you are satisfied.
 3. Start `ledger serve`. If the backup is from an older version, the pending migrations are applied (with an automatic pre-migration backup). A backup from a **newer** binary than the one you run is refused (`schema is newer than this binary`): use the newer binary.
 
@@ -64,6 +66,10 @@ What a restore does not do: it does not merge, it replaces the whole database. A
 Upgrading means starting a newer binary on an existing database. Migrations only go forward (there are no down migrations), so recovery always means restoring a copy.
 
 **Before upgrading:** run `ledger backup` yourself (the automatic pre-migration backup is a second line of defence, not a replacement) and keep the old binary.
+
+**Key needed for restore.** `ledger restore` (and so every rollback below) needs the key-encryption key configured: set `LEDGER_KEK_FILE` (or `LEDGER_KEK_VALUE`) to the same key the server uses. Without it, the command exits 1 with `kek: required`.
+
+**Migration 0043 (v0.1.3) needs temporary space.** It rebuilds the match history table by copying its rows, and SQLite writes that copy to the temporary directory. In one measurement by someone who ran the container, with 400,000 added history rows, about 70 MB was used in `/tmp`, which does not fit a 64 MB tmpfs. Give the temporary directory enough room before you upgrade from an earlier version. A failed migration is rolled back and the database stays at the previous version (see below).
 
 **If startup fails with a migration error** (for example `migration 0005_...: ...`): each migration runs in its own transaction, so the failed one is rolled back and the database is still at the previous schema version and valid. The pre-migration backup is next to it. Options, in order:
 
@@ -87,7 +93,7 @@ Upgrading means starting a newer binary on an existing database. Migrations only
 
 Ledger keeps bank facts (accounts, balances, transactions) indefinitely; the only way to delete them is the explicit purge
 of one connection ([ADR-0082](decisions/0082-explicit-purge-of-bank-facts.md)). A purge cannot be undone except by
-restoring a backup, so:
+restoring a backup. The steps below are for the host command; "Through the Management API" follows them.
 
 1. **Take a backup** and keep it somewhere safe: `ledger backup --output /safe/place/ledger-before-purge.db`. The purge
    also writes its own verified backup next to the database (`<database>.pre-purge-<UTC time>.db`, mode `0600`)
@@ -104,7 +110,7 @@ restoring a backup, so:
      within a tolerance or replace a manual payment), other match history (reversed, rejected, confirmed but not
      counting), and suggestions you had acted on, which are closed as rejected; and how many occurrences they belong to;
    - which of **your decisions** on the purged facts would be **removed**: merchant decisions, categories and labels you
-     set, accounts in your buckets, own-transfer marks;
+     set, accounts in your buckets, own-transfer marks, account purposes you chose;
    - what would **change**: pending decision suggestions become superseded, open alerts about the connection are
      resolved.
 
@@ -119,9 +125,30 @@ provider, whether it counted as money moved, and "bank evidence purged on `<UTC 
 and provider identifiers are not kept. The occurrence keeps its payment status; the monthly view, the outlook and the
 match list show it as paid with the purged-evidence note. Such a match can no longer be unmatched, corrected or reversed.
 Your merchant decisions, categories, labels and bucket memberships on the purged transactions and accounts are removed
-with them. One account cannot be purged on its own, and there is no API endpoint or MCP tool for this. After a purge the
+with them. One account cannot be purged on its own, and there is no MCP tool or Terraform resource for this. After a purge the
 outlook no longer shows the purged accounts' balances; commitments, occurrences, their payment status and manual
 payments are unchanged, and the audit log keeps its entries. No Pulse event is published.
+
+### Through the Management API
+
+An administrator can purge while `ledger serve` runs ([ADR-0111](decisions/0111-purge-through-the-management-api.md)). It
+is the same purge with the same results:
+
+1. **Disconnect** the connection.
+2. **Preview**: `GET /api/v1/bank-connections/{id}/purge-preview` returns the counts of the dry run and a `confirmation`.
+   When the purge would be refused, `refusals` says why and `confirmation` is null.
+3. **Purge**: `POST /api/v1/bank-connections/{id}/purge` with that `confirmation` and the connection's version
+   (`If-Match` or `version`). If anything the preview covers has changed, it answers 409 `purge_preview_changed`: read a
+   new preview. It needs a recent sign-in, or the root token of the root account.
+
+The server always writes the backup first and names it in `backup_file`. It is next to the database, on the host. **It
+still holds the bank data you just deleted: delete the file yourself once you no longer need the way back.** The server
+log names the file too, in case the answer is lost. If the server is killed during a purge, the backup can be left next to
+the database, possibly partial and with a `-journal` file. Those files can hold bank data: look for
+`<database>.pre-purge-*`, check whether the connection is still there (a complete backup is the only way back if it is
+not), and delete what you no longer need. On 503
+`purge_backup_failed` or `dependency_unavailable` nothing was deleted. The second means the backup and the purge did not
+fit in the time a request has (`http.write_timeout`): use the host command.
 
 ## File permissions
 

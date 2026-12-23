@@ -346,11 +346,19 @@ func matchTools() []Tool {
 		return Tool{Name: name, Title: title, Method: "POST", Path: path, Grant: grantCommitmentsWrite, IfMatchArg: "version", Kind: kind, Description: desc,
 			Schema: object(props, append([]string{"id", "version"}, required...)...)}
 	}
+	group := func(name, title, path, desc string, kind Kind) Tool {
+		return Tool{Name: name, Title: title, Method: "POST", Path: path, Grant: grantCommitmentsWrite, Kind: kind, Description: desc,
+			Schema: object(map[string]any{
+				"matches": map[string]any{"type": "array", "minItems": matches.MinGroup, "maxItems": matches.MaxGroup, "description": "The matches, each once, all of one occurrence.",
+					"items": object(map[string]any{"id": idArg("payment match"), "version": versionArg("payment match")}, "id", "version")},
+				"reason": reason,
+			}, "matches")}
+	}
 	return []Tool{
 		{
 			Name: "list_payment_matches", Title: "List payment matches", Method: "GET", Path: "/payment-matches",
 			Grant: grantCommitmentsRead, Kind: KindRead,
-			Description: "List links between bank transactions and commitment occurrences, one page at a time. state=suggested is the review queue: proposals that do not count as payment until a person confirms them. Each match keeps apart the bank fact (transaction), who proposed it (origin), the decision (state, decided_by) and whether it counts as payment now (counts_as_evidence). A similarity score in a reason is a hint, never proof. The bank's description and counterparty are null (bank_text_redacted) unless the token holds banking:read.",
+			Description: "List links between bank transactions and commitment occurrences, one page at a time. state=suggested is the review queue: proposals that do not count as payment until a person confirms them. Each match keeps apart the bank fact (transaction), who proposed it (origin), the decision (state, decided_by) and whether it counts as payment now (counts_as_evidence). undo says which undo the server would accept from this token now (none, unconfirm, unreject or unreject_group). A similarity score in a reason is a hint, never proof. The bank's description and counterparty are null (bank_text_redacted) unless the token holds banking:read.",
 			Schema: object(organisedFilterArgs(pagingArgs(map[string]any{
 				"state":          map[string]any{"type": "array", "items": enum("", matches.States()), "description": "Only these states."},
 				"origin":         map[string]any{"type": "array", "items": enum("", matches.Origins()), "description": "Only these origins."},
@@ -400,8 +408,14 @@ func matchTools() []Tool {
 			"Take back a confirmation right after it was made, on the person's instruction: the match becomes a suggestion again, exactly as before, and stops counting as payment. Only the person who confirmed it may (this token counts as its owner); otherwise match_undo_not_decider. Only while the confirmation is still the match's latest change, the person's latest match decision, and nothing else changed the occurrence since; otherwise match_undo_window_closed, and unmatch_payment_match is the way to take it back. A match created confirmed cannot be unconfirmed (invalid_match_state).",
 			KindWrite, nil),
 		action("unreject_payment_match", "Undo a rejection", "/payment-matches/{id}/unreject",
-			"Take back a rejection right after it was made, on the person's instruction: the match becomes a suggestion again, exactly as before, and is to be reviewed again (it does not count as payment). Only the person who rejected it may (this token counts as its owner); otherwise match_undo_not_decider. Only while the rejection is still the match's latest change, the person's latest match decision, and nothing else changed the occurrence since (a new match of the same pair included); otherwise match_undo_window_closed, and the rejection is final. An unmatched confirmation is final too (invalid_match_state).",
+			"Take back a rejection right after it was made, on the person's instruction: the match becomes a suggestion again, exactly as before, and is to be reviewed again (it does not count as payment). Only the person who rejected it may (this token counts as its owner); otherwise match_undo_not_decider. Only while the rejection is still the match's latest change, the person's latest match decision, and nothing else changed the occurrence since (a new match of the same pair included); otherwise match_undo_window_closed, and the rejection is final. An unmatched confirmation is final too (invalid_match_state). A match rejected together with others is refused (match_group_mismatch): use unreject_payment_match_group.",
 			KindWrite, nil),
+		group("reject_payment_match_group", "Reject several suggestions of one occurrence", "/payment-matches/reject-group",
+			"Reject several suggested matches of one occurrence as one decision: none of them is the payment for it. All are rejected or none is. Each pair is closed and automatic matching will not suggest it again. Final once the undo window has passed (unreject_payment_match_group takes them all back until then). Destructive; confirm with the person first.",
+			KindDestructive),
+		group("unreject_payment_match_group", "Undo a rejection of several matches", "/payment-matches/unreject-group",
+			"Take back a reject_payment_match_group right after it was made, on the person's instruction: every match becomes the suggestion it was, all or none. Name exactly the matches that were rejected together (undo_matches of any of them, while its undo is unreject_group); otherwise match_group_mismatch. Who may and until when is as for unreject_payment_match, held once for the group: match_undo_not_decider, match_undo_window_closed.",
+			KindWrite),
 		action("confirm_payment_match_replacing", "Confirm a match as the payment already recorded", "/payment-matches/{id}/confirm-replacing",
 			"Confirm a suggestion as the payment the person already recorded by hand (\"this is the payment I recorded\"): the listed manual payments of the match's occurrence are marked replaced by the match and stop counting, so the payment is not counted twice; they stay listed with replaced_by_match_id. Only on the person's instruction, for the records they name; never infer it from similar amounts or dates. Each record must be of the match's occurrence (manual_payment_other_occurrence), in its currency, not deleted and not already replaced (manual_payment_not_replaceable). An overpayment by what remains is refused unless allow_overpayment is set. If the bank re-reported a payment that an earlier match of this occurrence already replaces (the record is then not replaceable here), unmatch that earlier match first: it restores the record. Then confirm the new transaction as replacing it. Do not use allow_overpayment for that: it counts the restored record and the new match together, shown as overpaid. unconfirm_payment_match inside the undo window makes the records count again.",
 			KindWrite, map[string]any{
