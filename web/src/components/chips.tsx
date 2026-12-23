@@ -213,7 +213,7 @@ export function FreshnessLine({
   } else {
     const f = FETCH[state]
     parts.push(
-      <span key="s" className={cn('text-nowrap', state === 'never' ? '' : state === 'stale' ? 'text-status-stale' : 'text-status-error')}>
+      <span key="s" className={cn('text-nowrap', state === 'never' ? '' : state === 'stale' || state === 'application_off' ? 'text-status-stale' : 'text-status-error')}>
         <f.Icon aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
         {f.label}
       </span>,
