@@ -78,7 +78,7 @@ interface Opts { delay?: number; grants?: string[] }
 async function stub(page: Page, o: Opts = {}) {
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
   // occVersion: every manual record and its deletion move the occurrence's version on, as the server does.
-  const state = { matches: renderData(), manual: [] as { id: string; occurrence_id: string; version: number }[], occVersion: 1 }
+  const state = { matches: renderData(), manual: [] as { id: string; occurrence_id: string; version: number; [k: string]: unknown }[], occVersion: 1 }
   const posts: string[] = []
   await page.clock.setFixedTime(new Date(now))
   await page.route('**/api/v1/auth/session', (r) =>
@@ -499,7 +499,7 @@ async function spot(button: ReturnType<Page['locator']>) {
   const b = (await button.boundingBox())!
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
 }
-const tops = (page: Page) => queue(page).getByRole('listitem').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top + window.scrollY)))
+const tops = (page: Page) => queue(page).locator(':scope > [role="listitem"]').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top + window.scrollY)))
 async function open(page: Page, delay?: number) {
   const fake = await stub(page, { delay })
   fake.state.matches = independent()
@@ -633,6 +633,100 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await item(page, 0).getByRole('button', { name: 'Confirm', exact: true }).click()
       await pressTwice(page, item(page, 0).getByRole('button', { name: 'Try again' }), () => expect(item(page, 0)).toContainText('Confirmed: Server hosting'), posts, ['confirm:p', 'unconfirm:p', 'confirm:p'])
     })
+
+// Cancel closes a form that made the card taller: the next card must not come up under the pointer.
+    for (const gap of [80, 700]) {
+      test('a second press ' + gap + ' ms after "Cancel" opens nothing on the next card', async ({ page }) => {
+        const { posts } = await open(page)
+        await item(page, 0).getByRole('button', { name: 'Reject…' }).click()
+        const at = await spot(item(page, 0).getByRole('button', { name: 'Cancel' }))
+        const before = await tops(page)
+        await page.mouse.click(at.x, at.y)
+        await page.waitForTimeout(gap)
+        await page.mouse.click(at.x, at.y, { clickCount: gap < 500 ? 2 : 1 })
+        await expect(queue(page).getByRole('form')).toHaveCount(0)
+        expect(await tops(page)).toEqual(before)
+        expect(await item(page, 0).evaluate((e) => e.contains(document.activeElement)), 'focus stays in the card').toBe(true)
+        expect(posts).toEqual([])
+      })
+    }
+
+    test('a replaced record, its Undo and a failed reject: a second press on "Try again" confirms nothing', async ({ page }) => {
+      const { posts, state } = await open(page)
+      state.manual.push({ id: 'mp1', occurrence_id: 'occ-host', version: 1, amount: eur('20.00'), paid_on: '2026-11-12', replaced_by_match_id: null, note: null, created_at: now })
+      await page.route(/\/payment-matches\/p\/confirm-replacing$/, (r) => {
+        posts.push('confirm-replacing:p')
+        const m = state.matches.find((x) => x.id === 'p')!
+        const saved = { ...m, state: 'confirmed', version: m.version + 1, counts_as_evidence: true, decided_by: me, decided_at: now,
+          history: [{ action: 'confirmed', state: 'confirmed', amount: m.amount, by: me, reason: null, at: now, replaced_manual_payment_ids: ['mp1'] }] }
+        state.matches = state.matches.map((x) => (x.id === 'p' ? saved : x))
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(saved) })
+      })
+      await page.reload()
+      await item(page, 0).getByRole('button', { name: 'This is the payment I recorded' }).click()
+      await item(page, 0).getByRole('button', { name: 'Confirm and replace my record' }).click()
+      await queue(page).getByRole('listitem').first().getByRole('button', { name: 'Undo: bring my record back' }).click()
+      await expect(item(page, 0).getByRole('button', { name: 'Reject…' })).toBeVisible()
+      let failed = false
+      await page.route(/\/payment-matches\/p\/reject$/, (r) => {
+        if (failed) return r.fallback()
+        failed = true
+        return r.abort('connectionfailed')
+      })
+      await item(page, 0).getByRole('button', { name: 'Reject…' }).click()
+      await item(page, 0).getByRole('button', { name: 'Reject now' }).click()
+      await pressTwice(page, item(page, 0).getByRole('button', { name: 'Try again' }), () => expect(item(page, 0)).toContainText('Rejected: Server hosting'), posts, ['confirm-replacing:p', 'unconfirm:p', 'reject:p'])
+    })
+
+    // Notices above the list, at the top of the page (where the browser does not hold the scroll position itself): the
+    // card the person pressed on stays where it was, whatever appears, shrinks or disappears above it.
+    const RUN = { candidates: 4, confirmed: 0, suggested: 3, dropped: 0, skipped: 0 }
+    const complete = { ran: true, failed: false, at: now, run: { ...RUN, rules_incomplete: false, rules_incomplete_reasons: [] } }
+    const unknown = { ran: false, failed: false, at: null, run: null }
+    const incomplete = { ran: true, failed: false, at: now, run: { ...RUN, rules_incomplete: true, rules_incomplete_reasons: ['evaluation_budget', 'time_limit', 'cancelled', 'evaluation_errors', 'rules_skipped'] } }
+    for (const n of [
+      { name: 'the lost-match list failing (appears)', before: complete, after: complete, lost: ['ok', 'fail'] },
+      { name: '"Rules incomplete" and the lost-match failure (two appear)', before: complete, after: incomplete, lost: ['ok', 'fail'] },
+      { name: '"Last run not known yet" (disappears)', before: unknown, after: complete, lost: ['ok', 'ok'] },
+      { name: '"Rules incomplete" (disappears)', before: incomplete, after: complete, lost: ['ok', 'ok'] },
+      { name: '"Rules incomplete" for "not known yet" (shrinks)', before: incomplete, after: unknown, lost: ['ok', 'ok'] },
+    ]) {
+      test('a second press with a notice above the list: ' + n.name, async ({ page }) => {
+        const fake = await stub(page)
+        fake.state.matches = independent()
+        let decided = 0
+        await page.route('**/api/v1/payment-matching/runs/latest', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(decided ? n.after : n.before) }))
+        await page.route(/\/api\/v1\/payment-matches\?.*needs_review/, (r) =>
+          n.lost[decided ? 1 : 0] === 'fail' ? r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'It failed.' } }) }) : r.fallback())
+        await page.route(/\/payment-matches\/[a-z]+\/confirm$/, (r) => {
+          decided++
+          return r.fallback()
+        })
+        await page.goto('/matches')
+        await expect(queue(page).getByRole('article')).toHaveCount(4)
+        await expect(queue(page)).toContainText('Gym membership')
+        // No scroll anchoring from the browser, as in Safari: a phone has to scroll a little to reach the button at all.
+        await page.addStyleTag({ content: '* { overflow-anchor: none !important }' })
+        // The second card where its Confirm is on screen without scrolling, else the first.
+        const second = (await item(page, 1).getByRole('button', { name: 'Confirm', exact: true }).boundingBox())!
+        const i = second.y + second.height < size.height - 90 ? 1 : 0
+        const confirm = item(page, i).getByRole('button', { name: 'Confirm', exact: true })
+        await confirm.evaluate((e, limit) => window.scrollBy(0, Math.max(0, e.getBoundingClientRect().bottom - limit)), size.height - 90)
+        const b = (await confirm.boundingBox())!
+        const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+        const place = () => item(page, i).evaluate((e) => Math.round(e.getBoundingClientRect().top))
+        const before = await place()
+        await page.mouse.click(at.x, at.y)
+        await expect(item(page, i)).toContainText('Confirmed:')
+        // The failed list is tried again before it says so.
+        if (n.lost[1] === 'fail') await expect(page.getByTestId('lost-state')).toContainText('Could not check', { timeout: 15_000 })
+        await page.waitForTimeout(700)
+        await page.mouse.click(at.x, at.y)
+        await page.waitForTimeout(300)
+        expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1)
+        expect(fake.posts).toEqual(['confirm:' + 'pq'[i]])
+      })
+    }
 
     test('what changes in the background moves no card: new suggestions go to the end', async ({ page }) => {
       const { state } = await open(page)

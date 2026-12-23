@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Bell, BellOff, Bot, Inbox, Landmark, Sparkles, X, type LucideIcon } from 'lucide-react'
 import { Section } from '@/components/card'
+import { HeldHeight } from '@/components/held-height'
+import { useKeepPlace } from '@/lib/keep-place'
+import { keepPlaces, type Place } from '@/features/matches/stable-queue'
 import { Button } from '@/components/ui/button'
 import { QueryState } from '@/components/query-state'
 import { EmptyState } from '@/components/state-panels'
@@ -34,6 +37,15 @@ const PARAMS: Record<View, { path: string; state: string[] }> = {
   'closed-alerts': { path: '/api/v1/alerts', state: ['dismissed', 'resolved'] },
 }
 
+interface Queue {
+  view: View
+  settled: boolean
+  places: Place<Suggestion>[]
+  saved: Record<string, Suggestion>
+}
+
+const samePlaces = (a: readonly Place<Suggestion>[], b: readonly Place<Suggestion>[]) => a.length === b.length && a.every((p, i) => p.id === b[i]!.id && p.item === b[i]!.item && p.gone === b[i]!.gone)
+
 /**
  * Model suggestions to review and in-app alerts (ADR-0067, spec v2 6.8): two tabs of one route, as the Review pages row
  * shows them (?tab=alerts). A suggestion is a proposal, never an assignment; the provider and model behind it are shown
@@ -46,7 +58,7 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
   const attention = useAttention(grants)
   const kind = tab === 'alerts' ? 'alerts' : 'suggestions'
   const [view, setView] = useState<View>(kind === 'alerts' ? 'alerts' : 'review')
-  // One notice for the whole page: a save, or a refusal. It lives here because the reload after an action can remove the card that raised it.
+  // One notice for the alerts: a save, or a refusal. It lives here because the reload after an action can remove the card that raised it.
   const [done, setDoneState] = useState<{ text: string; refused: boolean } | null>(null)
   const setDone = (text: string | null) => setDoneState(text ? { text, refused: false } : null)
   const setFailed = (text: string) => setDoneState({ text, refused: true })
@@ -66,6 +78,19 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
     complete: cats.complete && labs.complete,
     unavailable: !orgRead || cats.query.isError || labs.query.isError,
   }
+  // Suggestions keep their cards in place until the view is left (stable-queue.ts); what each came to is said on it.
+  const [queue, setQueue] = useState<Queue>({ view, settled: false, places: [], saved: {} })
+  if (queue.view !== view) setQueue({ view, settled: false, places: [], saved: {} })
+  else if (!isAlerts && q.data) {
+    // Until the first list has settled (it may be an earlier visit's cache) the order is still the server's.
+    const settled = queue.settled || !q.isFetching
+    const places = keepPlaces(settled && queue.settled ? queue.places : [], q.data as Suggestion[], queue.saved)
+    if (settled !== queue.settled || !samePlaces(places, queue.places)) setQueue({ ...queue, settled, places })
+  }
+  const places = queue.view === view ? queue.places : []
+  const onAnswered = useCallback((s: Suggestion) => setQueue((c) => ({ ...c, settled: true, saved: { ...c.saved, [s.id]: s } })), [])
+  const list = useRef<HTMLUListElement>(null)
+  useKeepPlace(list, view)
   const views = VIEWS[kind]
   const current = views.find((v) => v.view === view)!
   const offline = !online
@@ -145,23 +170,30 @@ export function SuggestionsPage({ tab }: { tab?: 'alerts' } = {}) {
         )}
         <QueryState query={q} label={isAlerts ? 'alerts' : 'suggestions'}>
           {(items) =>
-            items.length === 0 ? (
+            (isAlerts ? items : places).length === 0 ? (
               <EmptyState level={2} id="suggestions-empty" title={isAlerts ? 'Nothing to look at' : 'Nothing to review'} icon={isAlerts ? Bell : Inbox}>
                 {current.empty}
               </EmptyState>
             ) : (
               <>
-                <ul className="space-y-3" aria-label={isAlerts ? (view === 'alerts' ? 'Open alerts' : 'Closed alerts') : view === 'review' ? 'Suggestions to review' : 'Decided suggestions'}>
-                  {items.map((it) => (
-                    <li key={it.id}>
-                      {isAlerts ? (
-                        <AlertCard alert={it as Alert} grants={grants} offline={offline} onSaved={setDone} onFailed={setFailed} />
-                      ) : (
-                        <SuggestionCard suggestion={it as Suggestion} names={names} grants={grants} offline={offline} onSaved={setDone} onFailed={setFailed} />
-                      )}
-                    </li>
-                  ))}
+                <ul ref={list} className="space-y-3" aria-label={isAlerts ? (view === 'alerts' ? 'Open alerts' : 'Closed alerts') : view === 'review' ? 'Suggestions to review' : 'Decided suggestions'}>
+                  {isAlerts
+                    ? items.map((it) => (
+                        <li key={it.id}>
+                          <AlertCard alert={it as Alert} grants={grants} offline={offline} onSaved={setDone} onFailed={setFailed} />
+                        </li>
+                      ))
+                    : places.map((p) => (
+                        <li key={p.id} data-place="">
+                          <HeldHeight className="flex flex-col">
+                            <SuggestionCard suggestion={p.item} gone={p.gone} names={names} grants={grants} offline={offline} onAnswered={onAnswered} />
+                          </HeldHeight>
+                        </li>
+                      ))}
                 </ul>
+                {view === 'review' && !q.hasNextPage && places.every((p) => p.gone || p.item.state !== 'pending') && (
+                  <p className="text-small text-muted-foreground">Nothing left to review. The cards above stay until you leave this view.</p>
+                )}
                 {q.hasNextPage && (
                   <Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
                     {q.isFetchingNextPage ? 'Loading…' : 'Load more'}

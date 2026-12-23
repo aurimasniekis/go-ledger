@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Inbox, RefreshCw } from 'lucide-react'
+import { HeldHeight } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { QueryState } from '@/components/query-state'
 import { EmptyState } from '@/components/state-panels'
 import { UndoRefused, useToast, type ToastInput } from '@/components/toast'
 import { AfterTitle } from '@/components/shell/header-slots'
+import { useKeepPlace } from '@/lib/keep-place'
 import { ApiError } from '@/lib/api'
 import { useOnline } from '@/lib/connection'
 import { formatDate } from '@/lib/format'
@@ -21,7 +23,6 @@ import { OFFLINE_NOTE_ID, subjectText, type Subject } from './match-card'
 import { ClosedList } from './closed-list'
 import { MatchTable } from './match-table'
 import { DecidedCard, HowMatchesWork, KeyHints, LostMatchCard, OccurrenceCard, RecentlyDecided, amountText, bankWords, undoConfirmation, useReviewKeys, type GroupProps } from './review-queue'
-import { HeldHeight } from './held-height'
 import { arrange, sameSlots, type Decision, type Decisions, type Slot } from './stable-queue'
 import { RulesIncompleteNote, RulesRunState } from './rules-run-state'
 import type { MatchAction, MatchingRunResult, PaymentMatch } from './types'
@@ -245,6 +246,8 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
 
   // The queue keeps its cards in place until the view is left, reloaded or filtered differently (stable-queue.ts).
   const scope = [state, occurrence ?? '', JSON.stringify(orgFilters.params)].join('|')
+  // Notices above the queue come and go: the card the person pressed on stays put.
+  useKeepPlace(queue, scope)
   if (queueState.scope !== scope) setQueueState({ ...emptyQueue, scope })
   else if (reviewing && q.data) {
     // Until the first lists have settled (they may be an earlier visit's cache) the order is still the server's.
@@ -295,8 +298,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-3">
-          {/* The notices above the queue never give back height: a card must not move up under a resting pointer. */}
-          <HeldHeight key={scope} never className="space-y-3 empty:hidden">
+          <div className="space-y-3 empty:hidden">
             {runResult && (
               <p role="status" className="text-small" data-testid="run-result">
                 Looked at {runResult.candidates} candidate pairs: {runResult.confirmed} confirmed automatically, {runResult.suggested} new suggestions, {runResult.dropped} stale suggestions dropped, {runResult.skipped} skipped.
@@ -331,7 +333,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                 </Link>
               </p>
             )}
-          </HeldHeight>
+          </div>
           {state === 'closed' ? (
             <ClosedList offline={offline} occurrence={occurrence} />
           ) : (
@@ -371,7 +373,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
                     {lostState}
                     <div ref={queue} className="space-y-3" role="list" aria-label="To review">
                       {slots.map((s, i) => (
-                        <HeldHeight role="listitem" key={s.key} hold={s.hold} className="flex flex-col">
+                        <HeldHeight role="listitem" data-place="" key={s.key} className="flex flex-col">
                           {/* Above the card and never shorter: after its Undo the card's buttons come back lower than the Undo was. */}
                           {!s.lost && s.ids.map((id) => queueState.decisions[id]?.replaced && <ReplacedInCard key={id + queueState.decisions[id].version} decision={queueState.decisions[id]} />)}
                           <QueueCard slot={s} decisions={queueState.decisions} kept={kept} offline={offline} onSaved={onSaved} onAnswered={onAnswered} onHold={onHold} onRejected={onRejected} decide={decide}
@@ -432,7 +434,7 @@ function QueueCard({ slot, decisions, kept, offline, onSaved, onAnswered, onHold
 function ReplacedInCard({ decision }: { decision: Decision }) {
   const [open, setOpen] = useState(true)
   return (
-    <HeldHeight never className="mb-3 empty:hidden">
+    <HeldHeight evenPending className="mb-3">
       {open && <ReplacedNotice saved={decision.saved!} replaced={decision.replaced!} where={subjectText(decision.subject!)} onDone={() => setOpen(false)} />}
     </HeldHeight>
   )
