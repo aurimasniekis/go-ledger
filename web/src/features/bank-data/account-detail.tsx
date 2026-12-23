@@ -185,6 +185,7 @@ function BankFacts({ a, connection }: { a: BankAccountEntry; connection?: BankCo
         {row('Bank', `${a.institution.name} (${a.institution.country})`)}
         {row('Provider', providerName(a.provider))}
         {connection?.consent_valid_until &&
+          connection.status !== 'disconnected' &&
           row(
             'Consent until',
             // The same words and tone as the Banks card on /accounts: 14 days or fewer left is the stale tone.

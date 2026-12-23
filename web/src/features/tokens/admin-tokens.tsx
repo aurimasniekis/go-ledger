@@ -13,7 +13,7 @@ import { QueryState } from '@/components/query-state'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/input'
 import { useLoadAll } from '@/features/organisation/api'
-import { NoReadBand, ReadOnlyBand } from '@/features/settings/shared'
+import { NoReadBand, ReadOnlyBand } from '@/components/band'
 import { TokenTable } from '@/features/tokens/token-table'
 
 /** Every user's API tokens (tokens:read); revoking needs tokens:write. */

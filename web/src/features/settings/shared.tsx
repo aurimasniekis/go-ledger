@@ -1,6 +1,7 @@
 import { useId, type ComponentType, type ReactNode, type Ref } from 'react'
-import { CircleCheck, Eye, EyeOff, Loader2, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
+import { CircleCheck, Loader2, Lock, OctagonX, PenLine, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Band } from '@/components/band'
 import { StatusBadge } from '@/components/status-badge'
 import { formatInstant } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -98,27 +99,6 @@ export function Flag({ tone, icon: Icon = OctagonX, children }: { tone: keyof ty
   )
 }
 
-const BAND = {
-  neutral: 'border-border bg-surface text-foreground',
-  error: 'border-status-error bg-status-error-bg text-status-error',
-  stale: 'border-status-stale bg-status-stale-bg text-status-stale',
-}
-/** A band above the content it is about: a failed apply, a pending restart, or that the page is read-only. */
-export function Band({ tone = 'error', icon: Icon = OctagonX, title, children, action }: { tone?: keyof typeof BAND; icon?: IconType; title: ReactNode; children?: ReactNode; action?: ReactNode }) {
-  return (
-    <div role={tone === 'error' ? 'alert' : 'note'} className={cn('mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-[min(1rem,5vw)] py-3', BAND[tone])}>
-      <div className="flex min-w-[min(14rem,100%)] flex-1 items-start gap-2.5">
-        <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
-        <div className="min-w-0 [overflow-wrap:anywhere]">
-          <p className="text-sm font-semibold">{title}</p>
-          {children && <div className="mt-0.5 text-small text-foreground">{children}</div>}
-        </div>
-      </div>
-      {action}
-    </div>
-  )
-}
-
 /** What the last action did, above the table it changed, until it is dismissed. The region around it stays, so it is announced; `box` lets a page move focus to it. */
 export function Outcome({ text, undo, onDismiss, box }: { text: string | undefined; undo?: { run: () => void; disabled?: boolean }; onDismiss: () => void; box?: Ref<HTMLDivElement> }) {
   return (
@@ -143,24 +123,6 @@ export function Outcome({ text, undo, onDismiss, box }: { text: string | undefin
         />
       )}
     </div>
-  )
-}
-
-/** Shown in place of every control when the caller may read a page but not change it. */
-export function ReadOnlyBand({ grant, what = 'these settings' }: { grant: string; what?: string }) {
-  return (
-    <Band tone="neutral" icon={Eye} title={'You can read ' + what + ' but not change them.'}>
-      Changing needs the <span className="font-mono text-xs">{grant}</span> grant.
-    </Band>
-  )
-}
-
-/** Shown in place of the page's data when the caller may not read it. */
-export function NoReadBand({ grant, what }: { grant: string; what: string }) {
-  return (
-    <Band tone="neutral" icon={EyeOff} title={'You cannot read ' + what + '.'}>
-      Reading needs the <span className="font-mono text-xs">{grant}</span> grant.
-    </Band>
   )
 }
 
@@ -319,19 +281,5 @@ export function UnsavedBar({ count, invalid = 0, phase, form, onDiscard, classNa
         </div>
       </div>
     </div>
-  )
-}
-
-/** Facts of a record: the label over the value on a narrow sheet, beside it when there is room. */
-export function Facts({ items }: { items: [string, ReactNode][] }) {
-  return (
-    <dl className="@container divide-y divide-border">
-      {items.map(([k, v]) => (
-        <div key={k} className="grid gap-x-4 gap-y-0.5 py-2.5 @min-[22rem]:grid-cols-[9rem_minmax(0,1fr)]">
-          <dt className="text-small text-muted-foreground">{k}</dt>
-          <dd className="min-w-0 text-sm [overflow-wrap:anywhere]">{v}</dd>
-        </div>
-      ))}
-    </dl>
   )
 }

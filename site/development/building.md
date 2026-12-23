@@ -3,7 +3,7 @@
 ```sh
 make help         # list the targets
 make web-install  # once: install frontend dependencies from the lockfile
-make check        # fmt-check, vet, lint, test (race), test-nocgo, licences-test, frontend checks, build, workflow-policy
+make check        # fmt-check, vet, lint, test (race), test-nocgo, licences-test, frontend checks, build, demo-test, workflow-policy
 make build-full   # build the web UI into internal/web/dist, then bin/ledger with it embedded
 make build        # build bin/ledger
 make e2e          # Playwright against the built binary (needs: pnpm exec playwright install chromium)
