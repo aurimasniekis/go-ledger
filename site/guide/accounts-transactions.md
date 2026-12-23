@@ -14,7 +14,7 @@ To change it, open the account and choose a purpose in the **Purpose** card (on 
 
 ## What you see, and why you can trust it
 
-- **Totals come from the server.** Each group's total is the server's figure for that purpose, one per currency; currencies are never added together. Balance is a balance, not money that is safe to spend.
+- **Totals come from the server.** Each group's total is the server's figure for that purpose, one per currency; currencies are never added together. Balance is a balance, not money that is safe to spend. The accounts of a disconnected bank are in no total; they stay listed with their last balance, marked as not counted.
 - **Provenance.** Each account, balance and transaction names its bank and the provider's own identifier. These are bank-sourced facts: Ledger never edits them. Your corrections live beside them.
 - **Two clocks.** Every balance shows when Ledger fetched it and the bank's own date for it ("fetched 18 h ago · bank date 2026-11-17"). **Fresh** appears only when both are recent. A stale, failed or disconnected account is named, and its data stays visible with its age. The Banks card shows each bank's consent date, highlighted when it ends within 14 days.
 - **Balances are as of a date.** A balance the bank does not supply is shown as missing, never as zero. A balance dated before a payment does not include that payment.

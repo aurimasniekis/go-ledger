@@ -25,7 +25,7 @@ import { useAllDefinitions } from '@/features/organisation/api'
 import { STALE_AFTER_MS } from '@/features/month/month-board'
 import { ageLabel, isZeroAmount, monthLabel, shiftMonth, utcStamp } from '@/features/month/month'
 import type { Money as MoneyT } from '@/features/month/types'
-import { balanceCaption, balanceLines, plural, worstFetch, type BalanceLine } from '@/features/home/home-model'
+import { balanceCaption, balanceLines, countsInBalance, disconnectedNote, isOwedPurpose, NOT_IN_BALANCE, NOT_IN_OWED, plural, worstFetch, type BalanceLine } from '@/features/home/home-model'
 import { bankTypeText, purposeLabel } from '@/features/bank-data/purposes'
 import { sliceBucket, useOutlook } from './api'
 import type { ExchangeRate, FreshnessState, Outlook, OutlookAccount, OutlookConverted, OutlookCurrency } from './types'
@@ -82,6 +82,7 @@ const FETCH_STATE = { fresh: 'fresh', stale: 'stale', failed: 'failed', reconnec
 const NOT_COUNTED: Record<NonNullable<OutlookAccount['not_counted_reason']>, string> = {
   no_balance: 'Not counted: the bank has reported no balance for this account.',
   no_longer_reported: 'Not counted: the bank no longer reports this account.',
+  disconnected: 'Not counted: the bank is disconnected.',
   unsupported_balance_type: 'Not counted: the bank reports only a balance type Ledger cannot interpret.',
   purpose_not_counted: "Not counted: this account's purpose does not count toward the balance.",
   owed: 'Not counted: a credit card or loan is money owed and is never added to the balance.',
@@ -263,6 +264,7 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
                 </p>
               </section>
             )}
+            <Disconnected data={data} />
             {data.currencies.length === 0 ? (
               <EmptyState id="outlook-empty" level={2} title="Nothing to compare yet">
                 No commitment is still due in this window{data.balances.shown ? ' and no bank balance is counted' : ''}. Add commitments, or{' '}
@@ -292,6 +294,22 @@ export function OutlookPage({ through, currency, bucket: address }: { through?: 
         )}
       </div>
     </section>
+  )
+}
+
+/** The accounts the figures leave out because their bank is disconnected (ADR-0111), above them and when there are none. */
+function Disconnected({ data }: { data: Outlook }) {
+  const notes = [
+    disconnectedNote(data, NOT_IN_BALANCE, countsInBalance(data)),
+    disconnectedNote(data, NOT_IN_OWED, isOwedPurpose),
+  ].filter((n): n is string => !!n)
+  if (notes.length === 0) return null
+  return (
+    <div data-testid="outlook-disconnected" className="space-y-1 rounded-card border border-border-control bg-surface px-4 py-3 text-small">
+      {notes.map((n) => (
+        <p key={n}>{n}</p>
+      ))}
+    </div>
   )
 }
 

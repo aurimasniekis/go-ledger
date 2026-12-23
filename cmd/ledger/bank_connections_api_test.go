@@ -347,6 +347,83 @@ func TestRetryableConsentCompletionKeepsTheRedirectUsable(t *testing.T) {
 	}
 }
 
+// A disconnected bank's balances leave the outlook and reconnecting counts
+// them again (ADR-0111).
+func TestOutlookLeavesOutADisconnectedBankUntilReconnected(t *testing.T) {
+	f := newAPIFixture(t)
+	c := bankCall{t: t, f: f, hdr: f.signIn(t, "alice")}
+	_, body, _ := c.do("POST", "/api/v1/bank-connections", `{"application":"fake-app","institution_id":"Fake Bank","country":"FI"}`)
+	id := asMap(t, body["connection"])["id"].(string)
+	complete := func(body map[string]any) {
+		t.Helper()
+		state := stateOf(t, body["authorization_url"].(string))
+		if code, done, _ := c.do("POST", "/api/v1/bank-connections/complete", `{"state":"`+state+`","code":"`+bankingtest.AuthorizationCode(state).Reveal()+`"}`); code != 200 {
+			t.Fatalf("complete: %d %v", code, done)
+		}
+	}
+	complete(body)
+	if code, body, _ := c.do("POST", "/api/v1/bank-connections/"+id+"/refresh", ""); code != 200 {
+		t.Fatalf("refresh: %d %v", code, body)
+	}
+	// figures is every currency's balance, then every account's reason and
+	// whether its last balance is still reported.
+	figures := func() string {
+		t.Helper()
+		_, raw := f.outlook(t, "", c.hdr)
+		var o struct {
+			Currencies []struct {
+				Currency string        `json:"currency"`
+				Balance  *outlookMoney `json:"balance"`
+			} `json:"currencies"`
+			Accounts []struct {
+				Name     string            `json:"name"`
+				Reason   *string           `json:"not_counted_reason"`
+				Balances []json.RawMessage `json:"balances"`
+			} `json:"accounts"`
+		}
+		if err := json.Unmarshal([]byte(raw), &o); err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, l := range o.Currencies {
+			out = append(out, l.Currency+" "+l.Balance.String())
+		}
+		var accounts []string
+		for _, a := range o.Accounts {
+			reason := "counted"
+			if a.Reason != nil {
+				reason = *a.Reason
+			}
+			accounts = append(accounts, a.Name+" "+reason+" "+strconv.Itoa(len(a.Balances)))
+		}
+		slices.Sort(accounts)
+		return strings.Join(append(out, accounts...), "; ")
+	}
+	before := figures()
+	if !strings.Contains(before, "EUR ") || !strings.Contains(before, "Everyday counted 1") {
+		t.Fatalf("connected: %s", before)
+	}
+
+	_, body, _ = c.do("GET", "/api/v1/bank-connections/"+id, "")
+	version := strconv.FormatInt(int64(body["version"].(float64)), 10)
+	if code, body, _ := c.do("POST", "/api/v1/bank-connections/"+id+"/disconnect", `{"version":`+version+`}`); code != 200 {
+		t.Fatalf("disconnect: %d %v", code, body)
+	}
+	after := figures()
+	if strings.Contains(after, "EUR ") || !strings.Contains(after, "Everyday disconnected 1") {
+		t.Errorf("disconnected: %s", after)
+	}
+
+	code, body, _ := c.do("POST", "/api/v1/bank-connections/"+id+"/reconnect", "")
+	if code != 200 {
+		t.Fatalf("reconnect: %d %v", code, body)
+	}
+	complete(body)
+	if got := figures(); got != before {
+		t.Errorf("reconnected:\n got %s\nwant %s", got, before)
+	}
+}
+
 // R1: disconnect, reconnect, complete leaves the connection active again.
 func TestDisconnectedConnectionCanBeReconnectedThroughTheAPI(t *testing.T) {
 	f := newAPIFixture(t)

@@ -351,7 +351,7 @@ export function ConnectionCard({ c, canWrite }: { c: BankConnection; canWrite: b
         description={
           d.kind === 'pending' || d.kind === 'consent_failed'
             ? 'This entry never connected any accounts. It is marked disconnected and nothing else changes.'
-            : 'Ledger asks the provider to end the bank consent and stops fetching. Accounts, balances and transactions already stored stay as history, and payments matched to them stay matched. You can reconnect later.'
+            : 'Ledger asks the provider to end the bank consent and stops fetching. Accounts, balances and transactions already stored stay as history, and payments matched to them stay matched. Its accounts stop counting in Balance, the outlook and the savings and owed totals (what you owe there is no longer included) until you reconnect. Their last balances stay on the accounts, marked as not counted.'
         }
         confirmLabel={d.kind === 'pending' || d.kind === 'consent_failed' ? 'Remove entry' : 'Disconnect bank'}
         onConfirm={async () => {

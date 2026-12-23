@@ -381,6 +381,32 @@ export function uncountedLine(o: Outlook): string | null {
   return text.charAt(0).toUpperCase() + text.slice(1) + ` ${verb} not counted.`
 }
 
+// ---- disconnected banks (ADR-0111) ----
+
+/**
+ * The accounts the server left out of its totals because their bank is disconnected, of the purposes `of` accepts (all
+ * without it). The server's reason decides, never the connection status: a bank whose application is switched off reads
+ * as disconnected and still counts.
+ */
+export function disconnectedAccounts(o: Outlook | undefined, of?: (p: AccountPurpose) => boolean): Outlook['accounts'] {
+  return (o?.accounts ?? []).filter((a) => a.not_counted_reason === 'disconnected' && (!of || of(a.purpose ?? 'day_to_day')))
+}
+
+export const isSavings = (p: AccountPurpose) => p === 'savings' || p === 'emergency_fund'
+export const isOwedPurpose = (p: AccountPurpose) => p === 'credit_card' || p === 'loan'
+/** The purposes that count in Balance, as the server says. */
+export const countsInBalance = (o: Outlook | undefined) => (p: AccountPurpose) => !!o?.balances.counted_purposes?.includes(p)
+
+/** "Not in Balance, bank disconnected: Main (North Bank) and Card (South Bank)." Null when none is left out. */
+export function disconnectedNote(o: Outlook | undefined, lead: string, of?: (p: AccountPurpose) => boolean): string | null {
+  const names = disconnectedAccounts(o, of).map((a) => `${a.name || 'Unnamed account'} (${a.institution})`)
+  return names.length === 0 ? null : `${lead}, bank disconnected: ${joinNames(names)}.`
+}
+
+export const NOT_IN_BALANCE = 'Not in Balance'
+/** Said for owed amounts: leaving a debt out makes the picture look better than it is. */
+export const NOT_IN_OWED = 'You may owe more than shown. Left out of what is owed'
+
 // ---- account purposes (W2 Savings, W7 Accounts by purpose) ----
 
 const ROW_LABEL: Record<AccountPurpose, string> = {

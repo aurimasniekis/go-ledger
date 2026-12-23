@@ -1824,7 +1824,8 @@ paths:
         reduce it); upcoming the rest. balance is the sum of the counted
         balance of every account in that currency (the newest fetch, booked
         before expected before available; "other" balances, accounts without
-        balances and accounts no longer reported are not counted) and
+        balances, accounts no longer reported and the accounts of a disconnected
+        bank are not counted) and
         balance_less_still_due is balance minus still_due; both are null
         when no account has a balance in the currency.
 
@@ -9160,7 +9161,8 @@ components:
             The usable balances of this currency grouped by account purpose, one group per purpose that has one, in
             display order (ADR-0093). The groups with counts_toward_balance add up exactly to balance; the others
             (savings, emergency fund, investment, other when they do not count, and owed) are shown beside it, never
-            in it. An account with no usable balance (no_balance, no_longer_reported, unsupported_balance_type) is in
+            in it. An account with no usable balance (no_balance, no_longer_reported, unsupported_balance_type) or of a
+            disconnected bank (disconnected) is in
             no group. A currency line can exist for its groups alone: its balance is then null and nothing is due.
             Empty when balances are not shown.
           items:
@@ -9274,8 +9276,8 @@ components:
           description: True when the account's balances are in the currency's balance.
         not_counted_reason:
           type: [string, "null"]
-          description: Why counted is false. purpose_not_counted (the purpose's counting setting is off) and owed (credit_card or loan) still put the balance in its by_purpose group; the other reasons leave the account out of every total.
-          enum: [no_balance, no_longer_reported, unsupported_balance_type, purpose_not_counted, owed, null]
+          description: Why counted is false. purpose_not_counted (the purpose's counting setting is off) and owed (credit_card or loan) still put the balance in its by_purpose group; the other reasons leave the account out of every total. disconnected means the person disconnected the account's bank (the connection's stored status; a connection shown as disconnected only because its bank application is switched off still counts); balances keeps the last figures, and reconnecting counts them again (ADR-0111).
+          enum: [no_balance, no_longer_reported, unsupported_balance_type, disconnected, purpose_not_counted, owed, null]
         freshness:
           type: object
           additionalProperties: false

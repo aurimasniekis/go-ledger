@@ -8,7 +8,7 @@ import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import type { Outlook } from '@/features/outlook/types'
 import { PURPOSE_ICON } from './purpose-icons'
-import { plural, purposeRows, type PurposeRow } from './home-model'
+import { disconnectedNote, isOwedPurpose, NOT_IN_OWED, plural, purposeRows, type PurposeRow } from './home-model'
 
 // "bank gave no type" (C-UI-B8B-2) and "type not read yet" (C-UI-PURPOSE-REVIEW), for all or some of the row's accounts.
 const some = (n: number, all: number, words: string) => (n === all ? words : `${n} of them: ${words}`)
@@ -48,9 +48,13 @@ export function PurposesCard({ query, reporting, className }: { query: UseQueryR
     )
   }
   const rows = purposeRows(query.data, reporting)
+  const gone = [
+    disconnectedNote(query.data, 'Not in these totals', (p) => !isOwedPurpose(p)),
+    disconnectedNote(query.data, NOT_IN_OWED, isOwedPurpose),
+  ].filter((n): n is string => !!n)
   return (
     <Section title="Accounts by purpose" action={action} className={className}>
-      {rows.length === 0 ? (
+      {rows.length === 0 && gone.length > 0 ? null : rows.length === 0 ? (
         <p className="text-small text-muted-foreground">No account has reported a balance yet.</p>
       ) : (
         <ul className="-my-1 divide-y divide-border" data-testid="purpose-rows">
@@ -86,6 +90,11 @@ export function PurposesCard({ query, reporting, className }: { query: UseQueryR
           })}
         </ul>
       )}
+      {gone.map((n) => (
+        <p key={n} data-testid="purposes-disconnected" className="mt-3 text-xs">
+          {n}
+        </p>
+      ))}
     </Section>
   )
 }

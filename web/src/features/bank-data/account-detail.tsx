@@ -21,7 +21,8 @@ import type { BankConnection } from '@/features/banking/types'
 import type { Page } from '@/lib/types'
 import { useConnections } from '@/features/banking/api'
 import { BALANCE_LABEL } from '@/features/banking/diagnosis'
-import { worstFetch } from '@/features/home/home-model'
+import { disconnectedAccounts, worstFetch } from '@/features/home/home-model'
+import { useOutlook } from '@/features/outlook/api'
 import { useLoadAll } from '@/features/organisation/api'
 import { bankDataKey, useBankAccount } from './api'
 import { AccountName, ConsentDate, NOT_SPENDABLE } from './accounts-page'
@@ -213,6 +214,10 @@ export function AccountDetailPage({ id }: { id: string }) {
   const settings = usePurposeSettings()
   const connections = useConnections()
   useLoadAll(connections)
+  // The outlook says whether this account is left out of the totals; the connection status alone cannot, because a bank
+  // whose application is switched off reads as disconnected and still counts.
+  const canOutlook = holds(grants, 'commitments:read')
+  const outlook = useOutlook(undefined, undefined, undefined, canOutlook && !!me.data)
   const a = account.data
   const connection = a ? connections.data?.find((c) => c.id === a.connection_id) : undefined
 
@@ -237,6 +242,7 @@ export function AccountDetailPage({ id }: { id: string }) {
     )
   }
   const purpose = PURPOSES[purposeOf(a)].label
+  const notCounted = canOutlook && disconnectedAccounts(outlook.data).some((x) => x.id === a.id)
   return (
     <div>
       <Breadcrumb current={purpose}>
@@ -250,6 +256,11 @@ export function AccountDetailPage({ id }: { id: string }) {
           </>
         }
       />
+      {notCounted && (
+        <p data-testid="account-disconnected" className="mb-4 rounded-card border border-border-control bg-surface px-4 py-3 text-small">
+          Bank disconnected: not counted. This account is left out of Balance, the outlook and the savings and owed totals until you reconnect. Its last balance is shown here.
+        </p>
+      )}
       <PurposeSummary account={a} settings={settings.data} canWrite={canWrite} canAudit={canAudit} className="mb-4 lg:hidden" />
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 space-y-4">

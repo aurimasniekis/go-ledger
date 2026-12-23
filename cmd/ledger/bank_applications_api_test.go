@@ -921,6 +921,19 @@ func TestDisabledApplicationShowsItsConnectionsDisconnected(t *testing.T) {
 	const id = "01JD3Y4C8V9M2Q7W5R6T0XZC0D"
 	r.exec(t, `INSERT INTO bank_connections (id, provider, application, mode, environment, account_access, institution_id, institution_name, institution_country, status, session_reference, consent_expires_at, consent_granted_at, created_at, updated_at)
 VALUES (?, 'enablebanking', 'alpha', 'app', 'production', 'all', 'Example Bank', 'Example Bank', 'FI', 'active', 'synthetic-session', '2099-01-01T00:00:00.000000000Z', '2026-02-04T03:04:05.000000000Z', '2026-02-04T03:04:05.000000000Z', '2026-02-04T03:04:05.000000000Z')`, id)
+	r.exec(t, `INSERT INTO bank_accounts (id, connection_id, provider, external_id, name, currency, first_seen_at, last_seen_at)
+VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0E', ?, 'enablebanking', 'synthetic-account', 'Everyday', 'EUR', '2026-02-04T03:04:05.000000000Z', '2026-02-04T03:04:05.000000000Z')`, id)
+	r.exec(t, `INSERT INTO bank_balance_snapshots (id, account_id, balance_type, provider_type, amount, currency, obtained_at)
+VALUES ('01JD3Y4C8V9M2Q7W5R6T0XZC0F', '01JD3Y4C8V9M2Q7W5R6T0XZC0E', 'booked', 'CLBD', '12.34', 'EUR', '2026-02-04T03:04:05.000000000Z')`)
+	// counted is the account's outlook figures: a switched-off application
+	// does not take a balance out of them (ADR-0111).
+	counted := func() {
+		t.Helper()
+		code, o, raw := r.settingsCall("GET", "/api/v1/outlook", "", "", r.admin())
+		if code != 200 || !strings.Contains(raw, `"not_counted_reason":null`) || !strings.Contains(raw, `"balance":{"amount":"12.34","currency":"EUR"}`) {
+			t.Errorf("the outlook must count the account: %d %v %s", code, o, raw)
+		}
+	}
 	status := func() string {
 		t.Helper()
 		code, c, raw := r.settingsCall("GET", "/api/v1/bank-connections/"+id, "", "", r.admin())
@@ -938,6 +951,7 @@ VALUES (?, 'enablebanking', 'alpha', 'app', 'production', 'all', 'Example Bank',
 	if got := status(); got != "disconnected/disconnected" {
 		t.Errorf("with the application disabled: %s", got)
 	}
+	counted()
 	if stored := r.text(t, "SELECT status FROM bank_connections WHERE id = ?", id); stored != "active" {
 		t.Errorf("the stored status changed: %s", stored)
 	}

@@ -1,6 +1,6 @@
 # ADR-0093: The outlook's balance counts by account purpose
 
-Status: accepted. Task B8b of the UI redesign; decision C-UI-ACCOUNT-PURPOSE (the operator's answer to F9) and C-UI-PURPOSE-REVIEW. It supersedes point 5 of [ADR-0089](0089-account-purpose.md) (the counting setting was read by nothing) and changes what [ADR-0044](0044-outlook.md) counts as an outlook balance.
+Status: accepted. Task B8b of the UI redesign; decision C-UI-ACCOUNT-PURPOSE (the operator's answer to F9) and C-UI-PURPOSE-REVIEW. It supersedes point 5 of [ADR-0089](0089-account-purpose.md) (the counting setting was read by nothing) and changes what [ADR-0044](0044-outlook.md) counts as an outlook balance. Amended by [ADR-0111](0111-disconnected-banks-are-in-no-total.md): a disconnected bank is in no total.
 
 ## Context
 

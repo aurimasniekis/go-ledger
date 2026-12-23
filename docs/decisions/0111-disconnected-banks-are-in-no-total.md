@@ -1,0 +1,26 @@
+# ADR-0111: A disconnected bank is in no total
+
+Status: Accepted. Operator decision C-UI-CONN-1. It changes which accounts [ADR-0044](0044-outlook.md) point 4 and [ADR-0093](0093-outlook-balance-by-purpose.md) count.
+
+## Context
+
+Disconnecting a bank keeps its accounts, balances and transactions as history. The outlook kept adding the last balance of such a bank to the total Balance, although nothing updates it any more.
+
+## Decision
+
+1. An account whose connection has the stored status `disconnected` is in no total of the outlook: not `balance` or `balance_less_still_due`, not a `by_purpose` group (savings, emergency fund and the owed cards and loans included), not the converted aggregate, and not the counts and dates that go with them. The rule is applied once, where the outlook reads the accounts (`outlook.Service`), which Home, the Accounts and Outlook screens, the API and MCP all use.
+2. The account stays in `accounts[]` with its last balance, `counted: false` and `not_counted_reason: disconnected`. The data reasons take precedence (`no_longer_reported`, `no_balance`, `unsupported_balance_type`): such an account had nothing to count. The reason takes precedence over `owed` and `purpose_not_counted`.
+3. Only `disconnected` is meant. Failed, stale and reconnect-required banks count as before. A connection that is only **shown** as disconnected because its bank application is switched off or no longer configured ([ADR-0066](0066-runtime-settings-api.md) point 8) keeps its stored status and still counts.
+4. Reconnecting counts the accounts again, with the balances already stored until the next refresh replaces them. Nothing is migrated or deleted.
+5. A screen whose total leaves accounts out names them, owed amounts included. It goes by `not_counted_reason`, never by the connection status, so a switched-off application gets no "not counted" text.
+
+## Why
+
+A balance that can no longer change is not a current bank balance, and the comparison with what is still due read better than it was. Leaving the savings and owed totals as they were would have made them disagree with Balance. Leaving out a debt can make the picture look better than it is, which is why the screens name it.
+
+## Consequences
+
+- The meaning of `balance` changes again, and `not_counted_reason` gains `disconnected`: a client that lists the values exhaustively must accept it.
+- A currency whose only balances are of disconnected banks has no balance, and has no currency line unless something is still due in it.
+- The bank-data routes (`/bank-accounts`, `/bank-connections`) are unchanged: they report facts and sum nothing. So are transactions, matching and cash flow.
+- Open: whether a bank behind a switched-off application should also stop counting.
