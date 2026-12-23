@@ -274,6 +274,30 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       }
       expect(posts).toEqual(['s1:accept', 's2:correct'])
     })
+    // Every decision reads the names again, so the note above the list changes as the result takes the focus.
+    test('suggestions decided while the names cannot be read stay in place', async ({ page }) => {
+      // The page tries a failed list again for some seconds before it says so.
+      test.slow()
+      const { posts } = await stub(page, 4)
+      for (const names of ['categories', 'labels']) await page.route('**/api/v1/' + names + '*', (r) => r.fulfill(json({ error: { code: 'internal', message: 'It failed.' } }, 500)))
+      await page.goto('/suggestions')
+      const note = page.getByText('Category and label names could not be read')
+      for (const [i, name] of ['Accept', 'Reject', 'Accept', 'Reject'].entries()) {
+        await expect(note).toBeVisible({ timeout: 15_000 })
+        const at = await spot(card(page, i).getByRole('button', { name }))
+        const place = () => card(page, i).evaluate((e) => Math.round(e.getBoundingClientRect().top))
+        const before = await place()
+        await page.mouse.click(at.x, at.y)
+        await expect(card(page, i)).toContainText(name + 'ed:')
+        await page.waitForTimeout(100)
+        expect(Math.abs((await place()) - before), 'while they are read again').toBeLessThanOrEqual(1)
+        await expect(note).toBeVisible({ timeout: 15_000 })
+        await page.waitForTimeout(100)
+        expect(Math.abs((await place()) - before), 'afterwards').toBeLessThanOrEqual(1)
+        await page.mouse.click(at.x, at.y)
+      }
+      expect(posts).toEqual(['s1:accept', 's2:reject', 's3:accept', 's4:reject'])
+    })
     test('a refused accept keeps its place too, and says why on the card', async ({ page }) => {
       const { posts, conflict } = await open(page)
       conflict.add('s2')

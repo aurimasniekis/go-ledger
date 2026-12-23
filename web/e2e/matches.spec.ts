@@ -780,6 +780,94 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       })
     }
 
+    // Deciding starts the check again, so its notice changes in the moment the decided card takes the focus.
+    for (const then of ['fails again', 'works'] as const) {
+      test('matches decided while "Could not check" is showing stay in place; the check then ' + then, async ({ page }) => {
+        // The page tries a failed list again for some seconds before it says so.
+        test.slow()
+        const fake = await stub(page)
+        fake.state.matches = independent()
+        let broken = true
+        await page.route(/\/api\/v1\/payment-matches\?.*needs_review/, (r) =>
+          broken ? r.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'It failed.' } }) }) : r.fallback())
+        await page.goto('/matches')
+        await expect(queue(page)).toContainText('Gym membership')
+        const note = page.getByTestId('lost-state')
+        for (let i = 0; i < 3; i++) {
+          broken = true
+          // "works" takes the notice away for good, so it is brought back for the next card.
+          if (then === 'works' && i > 0) {
+            await page.reload()
+            await expect(queue(page).getByRole('article')).toHaveCount(4 - i)
+          }
+          await expect(note).toContainText('Could not check', { timeout: 15_000 })
+          const card = queue(page).locator(':scope > [role="listitem"]').nth(then === 'works' ? 0 : i)
+          const at = await spot(card.getByRole('button', { name: 'Confirm', exact: true }))
+          const place = () => card.evaluate((e) => Math.round(e.getBoundingClientRect().top))
+          const before = await place()
+          broken = then === 'fails again'
+          await page.mouse.click(at.x, at.y)
+          await expect(card).toContainText('Confirmed:')
+          await frames(page)
+          expect(Math.abs((await place()) - before), 'while it is checked again').toBeLessThanOrEqual(1)
+          if (broken) await expect(note).toContainText('Could not check', { timeout: 15_000 })
+          else await expect(note).toHaveCount(0)
+          await frames(page)
+          expect(Math.abs((await place()) - before), 'afterwards').toBeLessThanOrEqual(1)
+          await page.mouse.click(at.x, at.y)
+        }
+        expect(fake.posts).toEqual(['confirm:p', 'confirm:q', 'confirm:r'])
+      })
+    }
+
+    // The same moment without its race: the notice goes and the focus moves in one task, before the page is laid out.
+    // Without the style of pressedCard, so the browser's own scroll anchoring must not make up for it a second time.
+    for (const from of ['top', 'bottom'] as const) {
+      test('a notice that goes as the focus moves inside the pressed card does not move it, at the ' + from + ' of the page', async ({ page }) => {
+        await open(page)
+        const card = queue(page).locator(':scope > [role="listitem"]').nth(from === 'top' ? 0 : 3)
+        const place = () => card.evaluate((e) => Math.round(e.getBoundingClientRect().top))
+        for (const id of ['n1', 'n2', 'n3']) await addNotice(page, id)
+        await page.evaluate((y) => window.scrollTo(0, y), from === 'top' ? 0 : 1e6)
+        await frames(page)
+        await card.dispatchEvent('pointerdown')
+        const before = await place()
+        for (const id of ['n1', 'n2', 'n3']) {
+          await card.evaluate((e, id) => {
+            document.getElementById(id)!.remove()
+            const article = e.querySelector('article')!
+            if (article.contains(document.activeElement)) (document.activeElement as HTMLElement).blur()
+            article.focus({ preventScroll: true })
+          }, id)
+          await frames(page)
+          expect(Math.abs((await place()) - before), id).toBeLessThanOrEqual(1)
+        }
+        // And back again, now that the page has been scrolled.
+        for (const id of ['n4', 'n5']) {
+          await addNotice(page, id)
+          await frames(page)
+          expect(Math.abs((await place()) - before), id).toBeLessThanOrEqual(1)
+        }
+      })
+    }
+
+    // Below lg the page goes to the notice instead, which does not stick to the top there.
+    if (size.width >= 1024) test('the session ending makes up for its notice once', async ({ page }) => {
+      await open(page)
+      const card = queue(page).locator(':scope > [role="listitem"]').nth(1)
+      await page.evaluate(() => window.scrollTo(0, 200))
+      await frames(page)
+      // The page is only kept for something typed on it.
+      await item(page, 1).getByRole('button', { name: 'Reject…' }).click()
+      await item(page, 1).getByLabel('Reason (optional)').fill('Not this one')
+      const before = await card.evaluate((e) => Math.round(e.getBoundingClientRect().top))
+      await page.route('**/api/v1/**', (r) => r.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ code: 'unauthenticated', message: 'Sign in.', request_id: 'req_e2e' }) }))
+      await item(page, 1).getByRole('button', { name: 'Reject now' }).click()
+      await expect(page.locator('[data-session-ended]')).toBeVisible()
+      await frames(page)
+      expect(Math.abs((await card.evaluate((e) => Math.round(e.getBoundingClientRect().top))) - before)).toBeLessThanOrEqual(1)
+    })
+
     test('a person who scrolls away and back after a notice is followed, not pulled back', async ({ page }) => {
       await open(page)
       const place = await pressedCard(page)
