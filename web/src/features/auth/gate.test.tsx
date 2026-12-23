@@ -122,6 +122,14 @@ describe('required-2FA gate', () => {
     // The code went nowhere: not into a request's address or body, nor back into the address.
     expect(JSON.stringify(calls.map((c) => [c.path, String(c.query), c.body]))).not.toMatch(/S3CRET|C0DE/)
     expect(history.location.href).not.toMatch(/S3CRET|C0DE/)
+    // Told once: coming back to this entry later, perhaps after the bank was connected, must not say it again.
+    await waitFor(() => expect(history.location.state).not.toHaveProperty('bankIncomplete'))
+    expect(note).toBeInTheDocument()
+    await user.click(link)
+    await waitFor(() => expect(history.location.pathname).toBe('/connections'))
+    history.back()
+    await screen.findByRole('heading', { name: 'Account security' })
+    expect(screen.queryByText(/bank connection was not/i)).not.toBeInTheDocument()
   })
 
   it('moves to enrolment when a request answers two_factor_enrollment_required', async () => {
