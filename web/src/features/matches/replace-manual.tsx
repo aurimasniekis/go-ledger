@@ -11,7 +11,7 @@ import { useOptimisticSave } from '@/lib/optimistic-save'
 import { ProvenanceMarker, ReplacedMarker } from '@/features/month/provenance'
 import { useManualPayments } from '@/features/month/api'
 import type { ManualPayment } from '@/features/month/types'
-import { confirmReplacing, matchAction, matchesKey } from './api'
+import { confirmReplacing, matchAction, matchesKey, refreshMatches } from './api'
 import type { PaymentMatch } from './types'
 
 /** The manual records of the match's occurrence that this bank payment could be: not replaced already, same currency. Empty while unknown. */
@@ -98,7 +98,7 @@ export function ReplaceManual({ match: m, records, offline, offlineNoteId, prima
       }
     },
     onSaved: (saved, v) => {
-      void qc.invalidateQueries({ queryKey: ['occurrences'] })
+      void refreshMatches(qc)
       setOpen(false)
       onSaved(saved, records.filter((r) => v.ids.includes(r.id)))
     },
@@ -199,10 +199,7 @@ export function ReplacedNotice({ saved, replaced, where, onDone }: { saved: Paym
   const box = useRef<HTMLDivElement>(null)
   const undo = useMutation({
     mutationFn: () => matchAction(saved.id, { action: 'unconfirm', version: saved.version, reason: 'Undone right after confirming as the recorded payment' }),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: matchesKey })
-      void qc.invalidateQueries({ queryKey: ['occurrences'] })
-    },
+    onSettled: () => void refreshMatches(qc),
   })
   useEffect(() => box.current?.focus(), [undo.isSuccess])
   const undoFinal = undo.error instanceof ApiError && FINAL_UNDO_CODES.includes(undo.error.code ?? '')

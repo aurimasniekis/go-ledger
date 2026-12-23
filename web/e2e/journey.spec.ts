@@ -114,15 +114,60 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await expect(card).toHaveCount(1)
     await expect(card.getByRole('radio')).toHaveCount(2)
     await expect(card.getByTestId('competing')).toContainText('Two bank transactions could pay this')
+    // "Reject both" is one decision, and the real server takes it back whole from every place that offers Undo.
+    const toasts = page.locator('[data-toast]')
+    const recent = page.getByRole('region', { name: 'Recently decided' })
+    const view = (name: RegExp) => page.getByRole('group', { name: 'Show' }).getByRole('button', { name }).click()
+    const undoFrom = async (reject: () => Promise<void>, name: string, back: () => Promise<void>) => {
+      await reject()
+      await card.getByRole('button', { name }).click()
+      await back()
+      await reject()
+      await toasts.filter({ hasText: 'Rejected' }).getByRole('button', { name: /^Undo( both)?$/ }).click()
+      await back()
+      await reject()
+      await recent.getByRole('button', { name }).first().click()
+      await back()
+      await reject()
+      await view(/^Closed/)
+      await page.getByTestId('closed-list').getByRole('button', { name }).first().click()
+      await expect(page.getByTestId('closed-list').getByRole('button', { name })).toHaveCount(0)
+      await view(/^To review/)
+      await back()
+    }
+    await undoFrom(
+      async () => {
+        await card.getByRole('button', { name: 'Reject both…' }).click()
+        await card.getByRole('button', { name: 'Reject both now' }).click()
+        await expect(card).toContainText('Rejected: Server hosting')
+      },
+      'Undo both rejections',
+      () => expect(card.getByRole('radio')).toHaveCount(2),
+    )
     await card.getByRole('button', { name: 'Confirm selected' }).click()
     await expect(page.locator('[data-toast]').filter({ hasText: 'Server hosting paid by' })).toContainText('Server hosting, ' + d.prevMonthName)
     // The confirmed card stays; the other transaction gets a card of its own, in the server's state: paid now.
     const other = card.filter({ has: page.getByTestId('already-paid') })
     await expect(other.getByRole('radio')).toHaveCount(0)
-    await other.getByRole('button', { name: 'Reject…' }).click()
-    await other.getByRole('button', { name: 'Reject now' }).click()
-    await expect(page.locator('[data-toast]').filter({ hasText: 'Rejected: Server hosting' })).toContainText('Final: the pair will not be suggested again')
-    await expect(page.getByTestId('all-decided')).toBeVisible()
+    // The confirmation is the latest decision until the reject: then only the reject can be undone.
+    await expect(card.getByRole('button', { name: 'Undo this confirmation' })).toBeVisible()
+    await other.getByRole('button', { name: 'Reject', exact: true }).click()
+    const rejected = card.filter({ hasText: 'Rejected: Server hosting' })
+    await expect(rejected.getByRole('button', { name: 'Undo this rejection' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Undo this confirmation' })).toHaveCount(0)
+    await rejected.getByRole('button', { name: 'Undo this rejection' }).click()
+    await undoFrom(
+      async () => {
+        await other.getByRole('button', { name: 'Reject', exact: true }).click()
+        await expect(rejected).toBeVisible()
+      },
+      'Undo this rejection',
+      () => expect(other).toHaveCount(1),
+    )
+    await other.getByRole('button', { name: 'Reject', exact: true }).click()
+    await expect(toasts.filter({ hasText: 'Rejected: Server hosting' })).toContainText('You can undo this until you decide another match')
+    await expect(rejected).toBeVisible()
+    await expect(other).toHaveCount(0)
   })
 
   await test.step('correct the rent payment: only part of the transaction pays the occurrence', async () => {

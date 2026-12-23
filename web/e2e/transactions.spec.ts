@@ -799,3 +799,41 @@ test('captures: Transactions with refused ids in the address, 1440 and 390 px an
     }
   }
 })
+
+// A rejection made in the panel: its notification is the only Undo here, so it says where the other one is. On the phone
+// it is at the top of the page. With large text the page's header is tall there, so it may not start under the back
+// link: its Undo would be behind the tab bar.
+for (const size of [{ width: 1440, height: 900, text: 100 }, { width: 390, height: 844, text: 100 }, { width: 320, height: 640, text: 200 }]) {
+  for (const theme of ['light', 'dark'] as const) {
+    const at = size.width + (size.text > 100 ? '-t200-' : '-') + theme
+    test('a rejection on the transaction page: Undo and Dismiss are on the screen and the other place is named, ' + at, async ({ page }) => {
+      await page.setViewportSize(size)
+      await page.emulateMedia({ colorScheme: theme })
+      const { state } = await stub(page)
+      await page.route('**/api/v1/payment-matches/m1/reject', (r) => {
+        const row = state.txs.find((t) => t.id === 't02')!
+        row.matches = []
+        row.match_state = 'unmatched'
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...suggestion, state: 'rejected', version: 2, undo: 'unreject', undo_matches: null }) })
+      })
+      await page.goto('/transactions/t02')
+      if (size.text > 100) await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      await panel(page).getByTestId('match-block').getByRole('button', { name: 'Reject' }).click()
+      const toast = page.locator('[data-toast]').filter({ hasText: 'Rejected: Server hosting' })
+      await expect(toast).toContainText('in Review under Recently decided')
+      for (const name of ['Undo', 'Dismiss notification']) {
+        const button = toast.getByRole('button', { name, exact: true })
+        await expect(button, name).toBeInViewport({ ratio: 1 })
+        expect(await button.evaluate((e) => {
+          const b = e.getBoundingClientRect()
+          return [b.top + 2, b.bottom - 2].every((y) => e.contains(document.elementFromPoint(b.x + b.width / 2, y)))
+        }), name + ' is clear of the tab bar').toBe(true)
+      }
+      await noOverflow(page)
+      await shot(page, 'undo-panel-rejected-' + at)
+      await page.mouse.move(2, size.height / 2)
+      await expect(toast).toHaveCount(0, { timeout: 15_000 })
+      await shot(page, 'undo-panel-after-' + at)
+    })
+  }
+}

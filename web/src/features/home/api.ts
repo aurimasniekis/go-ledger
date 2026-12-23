@@ -6,6 +6,7 @@ import type { BankTransaction } from '@/features/bank-data/types'
 import type { MonthItem } from '@/features/month/types'
 import { attentionKey } from '@/lib/attention'
 import { cashFlowPrefix } from '@/features/cash-flow/api'
+import { matchesKey } from '@/features/matches/api'
 
 /** Occurrences due in a date range (B2a), for "Next due" across a month boundary. Under the occurrences prefix, so every payment change refetches it. */
 export const dueRangeKey = (from: string, to: string) => ['occurrences', 'range', from, to] as const
@@ -32,10 +33,10 @@ export function useLatestTransactions(enabled = true) {
 
 /**
  * Every query prefix Home reads (spec v2 5.4): the outlook, the month summary and the due range (occurrences), the
- * attention counts, the bank data and the cash flow. A recorded payment or its undo invalidates the first three;
- * Refresh all of them.
+ * attention counts, the payment matches, the bank data and the cash flow. A recorded payment, a status set by hand or the
+ * undo of either invalidates the first four (it also changes which match decisions can still be undone); Refresh all of them.
  */
-export const PAYMENT_KEYS: QueryKey[] = [['occurrences'], ['outlook'], attentionKey]
+export const PAYMENT_KEYS: QueryKey[] = [['occurrences'], ['outlook'], attentionKey, matchesKey]
 export const HOME_KEYS: QueryKey[] = [...PAYMENT_KEYS, [...bankDataKey, 'transactions'], [...cashFlowPrefix]]
 
 /** Refetches what Home shows and resolves when every refetch has settled. */

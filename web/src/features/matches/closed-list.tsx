@@ -22,9 +22,10 @@ const ORIGINS: { value: MatchOrigin | ''; label: string }[] = [
 const noop = () => {}
 
 /**
- * The Closed list: rejected and reversed matches, read only (ADR-0035: both are final). It reuses the match card, which
- * offers no action in these states, so each entry shows the bank fact, who closed it and how it came (you, the engine,
- * an API token or MCP) and its history. Filters and paging are the server's (state, origin, order, cursor).
+ * The Closed list: rejected and reversed matches. A row offers Undo while the server says it would take that rejection
+ * back (match-table.tsx); everything else here is read only. It reuses the match card, which offers no action in these
+ * states, so each entry shows the bank fact, who closed it and how it came (you, the engine, an API token or MCP) and its
+ * history. Filters and paging are the server's (state, origin, order, cursor).
  */
 export function ClosedList({ offline, occurrence }: { offline: boolean; occurrence?: string }) {
   const uid = useId()
@@ -41,7 +42,7 @@ export function ClosedList({ offline, occurrence }: { offline: boolean; occurren
   return (
     <div className="space-y-3" data-testid="closed-list">
       <p className="text-sm text-muted-foreground">
-        Closed matches are final and cannot be changed here. A rejected pair is never suggested again; a reversed match was right but its payment bounced, so its occurrence reopened. The most recently closed come first; Details shows who closed each and its history.
+        Rejected suggestions are not suggested again. You can undo your latest rejection until you decide another match or something else changes its occurrence. Unmatched and reversed matches are final. Details shows who closed each one and its history.
       </p>
       <form role="search" aria-label="Filter closed matches" className="grid max-w-2xl gap-3 sm:grid-cols-2" onSubmit={(e) => e.preventDefault()}>
         <label htmlFor={uid + '-outcome'} className="grid gap-1 text-sm">

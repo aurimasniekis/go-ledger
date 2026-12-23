@@ -84,12 +84,15 @@ export function useKeepPlace(list: RefObject<HTMLElement | null>, scope: string)
       }
       settle()
     }
-    // Everything is laid out again in a new width, and the height that was kept is not the right one any more.
+    // Everything is laid out again in a new width: neither the height that was kept nor the room left above the list is
+    // the right one any more.
     const resized = () => {
       if (window.innerWidth === width) return
       width = window.innerWidth
       letGo()
       body.style.minHeight = ''
+      pad = 0
+      if (box) box.style.paddingTop = ''
     }
     const presses = ['pointerdown', 'keydown', 'focusin'] as const
     for (const type of presses) document.addEventListener(type, press, true)
