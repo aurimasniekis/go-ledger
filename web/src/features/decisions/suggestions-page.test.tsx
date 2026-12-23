@@ -68,7 +68,13 @@ describe('suggestions review', () => {
     const note = await screen.findByText(/Accepted: category Groceries/)
     expect(note).toHaveTextContent('suggested by testprov/test-model')
     expect(posts()).toHaveLength(1)
-    await waitFor(() => expect(screen.getByText(/No suggestions are waiting/)).toBeInTheDocument())
+    // The card keeps its place, says what happened and has nothing left to press (ADR-0101, point 12).
+    const card = screen.getByRole('article')
+    expect(card).toContainElement(note)
+    await waitFor(() => expect(card).toHaveTextContent('Accepted'))
+    expect(within(card).queryByRole('button')).not.toBeInTheDocument()
+    expect(note).toHaveFocus()
+    expect(screen.getByText(/Nothing left to review/)).toBeInTheDocument()
   })
 
   it('rejects without assigning anything', async () => {
@@ -118,7 +124,7 @@ describe('suggestions review', () => {
     expect(screen.queryByText(/Accepted:/)).not.toBeInTheDocument()
   })
 
-  it('keeps the explanation and its focus when the reload removes the card (the server flipped to accepted)', async () => {
+  it('keeps the card, the explanation and its focus when the list drops the suggestion (decided elsewhere)', async () => {
     const user = userEvent.setup()
     extra['POST /api/v1/suggestions/sg-a/accept'] = () => {
       sugs = [suggestion('a', { state: 'accepted', decided_at: '2026-11-21T10:00:00Z' })]
@@ -128,9 +134,19 @@ describe('suggestions review', () => {
     await user.click(await screen.findByRole('button', { name: 'Accept' }))
     const note = await screen.findByRole('alert')
     expect(note).toHaveTextContent('already decided')
-    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole('article')).toHaveTextContent('No longer waiting'))
     expect(screen.getByRole('alert')).toHaveTextContent('already decided')
+    expect(within(screen.getByRole('article')).queryByRole('button')).not.toBeInTheDocument()
     expect(note).toHaveFocus()
+  })
+
+  it('keeps a card open after a failure that changed nothing, so the person can press again', async () => {
+    const user = userEvent.setup()
+    extra['POST /api/v1/suggestions/sg-a/accept'] = () => fail(500, 'internal', 'It failed.')
+    start()
+    await user.click(await screen.findByRole('button', { name: 'Accept' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('It failed.')
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeEnabled()
   })
 
   it('moves focus into the Give my own form and back to its button on Cancel', async () => {

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 're
 import { MerchantDisclosure } from '@/features/merchants/transaction-merchant'
 import { OrganiseDisclosure } from '@/features/organisation/organise-panel'
 import { useQueryClient } from '@tanstack/react-query'
+import { SAVE_PENDING } from '@/components/held-height'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { Amount, DateText } from '@/components/formatted'
@@ -417,7 +418,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
           )}
         </span>
       )}
-      {pending && form === null && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
+      {pending && form === null && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
     </div>
   )
   const reasons = (reasonLines.length > 0 || plain.hint || plain.verbatim || alreadyPaid) && (
@@ -533,11 +534,11 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
                 </Button>
               )}
               <Button type="button" size="sm" variant="ghost" className={CTRL} aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
-              {pending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
+              {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
             </div>
           </form>
         )}
-        {pending && <p className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: this match is still {STATE_WORD[m.state]}.</p>}
+        {pending && <p {...SAVE_PENDING} className="text-xs text-muted-foreground">Waiting for the server. Nothing has changed yet: this match is still {STATE_WORD[m.state]}.</p>}
 
         {failed && (
           <div ref={alertBox} tabIndex={-1} role="alert" className="space-y-2 focus:outline-none">
@@ -754,7 +755,7 @@ function LiveMatchCard({ match: listed, offline, competing = 1, onSaved, onHold,
               </Button>
             )}
             <Button type="button" size="sm" variant="ghost" className={CTRL} aria-disabled={pending || undefined} onClick={() => { if (!pending) close() }}>Cancel</Button>
-            {pending && <span role="status"><StatusBadge status="pending" label="Not saved yet" /></span>}
+            {pending && <span role="status" {...SAVE_PENDING}><StatusBadge status="pending" label="Not saved yet" /></span>}
           </div>
         </form>
       )}
