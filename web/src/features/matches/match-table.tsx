@@ -99,8 +99,9 @@ function MatchItem(p: RowProps) {
   const { uid, date, bank, origin, actions, card } = useRow(p)
   return (
     <li data-match-row={m.id} data-state={m.state} className="space-y-2 p-3">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
+      {/* The amount goes under the facts when there is no room beside them (large text). */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <div className="min-w-0 flex-1 basis-32">
           <p className="font-semibold break-words"><MatchName m={m} /></p>
           {m.needs_review && <LostMark />}
           <p className="text-small break-words text-muted-foreground">{date && <DateText value={date} />} · {bank}</p>

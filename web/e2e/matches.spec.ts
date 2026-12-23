@@ -1249,6 +1249,7 @@ for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { 
       if (size.width !== 320) return
       await page.getByRole('button', { name: /^Closed( \d+)?$/ }).click()
       const undo = page.locator('[data-match-row="a"]').getByRole('button', { name: 'Undo both rejections' })
+      expect((await page.locator('[data-match-row="a"] p').first().boundingBox())!.width, 'the facts have room').toBeGreaterThan(120)
       await undo.scrollIntoViewIfNeeded()
       await noOverflow(page)
       await shot(page, 'undo-closed-' + at)
