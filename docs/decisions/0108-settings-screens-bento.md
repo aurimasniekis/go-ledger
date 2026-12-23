@@ -31,3 +31,7 @@ The Settings screen was a flat list of groups that said "Applied" on every row a
 - The leave guard covers the group pages only. Other forms still drop an edit without asking.
 - A value open in the secret sheet is not an unsaved change: closing the sheet drops it, as closing the dialog did.
 - A boolean stored here still has no "clear": only Reset stored values removes it (ADR-0066).
+
+## Amendment: the two choices after a refused save
+
+To point 4, **Changed elsewhere**. Where both changed one value, **Keep the newer value** beside "Use mine" gives yours up; it is not offered while the field holds a third value. Without edits and without a value still on offer the page follows every reload, and such a reload removes the list and the refused save's message with it. A secret's sheet whose write is refused because the secret was written or cleared elsewhere says so.
