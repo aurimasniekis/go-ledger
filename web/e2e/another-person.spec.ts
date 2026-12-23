@@ -11,6 +11,9 @@ const OTHER = 'second'
 const TYPED = 'Private therapy label'
 let server: ChildProcess
 
+// One server on fixed ports: the tests of this file stay in one worker.
+test.describe.configure({ mode: 'default' })
+
 test.beforeAll(async () => {
   server = spawn('node', ['e2e/journey-server.mjs', process.env.E2E_LEDGER_BIN ?? '../bin/ledger'], {
     env: { ...process.env, JOURNEY_LEDGER_PORT: String(port), JOURNEY_BANK_PORT: String(port + 1), JOURNEY_SCENARIO: 'commitments', JOURNEY_SECOND_USER: OTHER },
