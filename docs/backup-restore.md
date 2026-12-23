@@ -52,6 +52,8 @@ ledger backup prune --keep 3          # keeps the 3 newest .pre-v*.bak files; to
    ledger restore --force /path/to/backup.db     # flags first, then the file
    ```
 
+   `ledger restore` needs the key-encryption key too: set `LEDGER_KEK_FILE` (or `LEDGER_KEK_VALUE`), or it exits 1 with `kek: required`.
+
    The backup is verified, copied to a private staging file next to the database and verified again. Only then is the current database moved aside to `<database>.pre-restore-<UTC time>` (with its `-wal`/`-shm` files, so stale WAL frames cannot be replayed into the restored data) and the copy renamed into place. Any `-wal`, `-shm` or `-journal` file next to the database path is moved aside too, even when there is no database file, so leftovers can never be replayed into the restored data or rolled back into it. When there was no database, those leftovers are reported separately as moved aside (no previous database is reported). If anything fails before that point the current database is untouched; if a move or the final rename fails afterwards, restore tries to put the previous files back and the error says what happened. If the restored database is in place but the sync of its directory fails, the error says the restore completed and the sync failed, and the moved-aside path is still printed. Without `--force` restore refuses to replace an existing database. The moved-aside database is never deleted by Ledger: delete it yourself once you are satisfied.
 3. Start `ledger serve`. If the backup is from an older version, the pending migrations are applied (with an automatic pre-migration backup). A backup from a **newer** binary than the one you run is refused (`schema is newer than this binary`): use the newer binary.
 
@@ -64,6 +66,10 @@ What a restore does not do: it does not merge, it replaces the whole database. A
 Upgrading means starting a newer binary on an existing database. Migrations only go forward (there are no down migrations), so recovery always means restoring a copy.
 
 **Before upgrading:** run `ledger backup` yourself (the automatic pre-migration backup is a second line of defence, not a replacement) and keep the old binary.
+
+**Key needed for restore.** `ledger restore` (and so every rollback below) needs the key-encryption key configured: set `LEDGER_KEK_FILE` (or `LEDGER_KEK_VALUE`) to the same key the server uses. Without it, the command exits 1 with `kek: required`.
+
+**Migration 0043 (v0.1.3) needs temporary space.** It rebuilds the match history table by copying its rows, and SQLite writes that copy to the temporary directory. In one measurement by someone who ran the container, with 400,000 added history rows, about 70 MB was used in `/tmp`, which does not fit a 64 MB tmpfs. Give the temporary directory enough room before you upgrade from an earlier version. A failed migration is rolled back and the database stays at the previous version (see below).
 
 **If startup fails with a migration error** (for example `migration 0005_...: ...`): each migration runs in its own transaction, so the failed one is rolled back and the database is still at the previous schema version and valid. The pre-migration backup is next to it. Options, in order:
 
