@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { DropdownMenu } from 'radix-ui'
 import { ArrowDown, ArrowUp, Ellipsis, ListChecks, Plus } from 'lucide-react'
+import { MENU_CONTENT } from '@/components/actions-menu'
 import { MenuRoot } from '@/components/menu-roots'
 import { Button } from '@/components/ui/button'
 import { Card, IconBox } from '@/components/card'
@@ -356,7 +357,7 @@ function RowMenu({ r, canOrganise, canWrite, onOrganise }: { r: Row } & Pick<Lis
         <Ellipsis aria-hidden className="size-4" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className="z-50 min-w-52 rounded-xl border border-border bg-surface-raised p-1 text-small shadow-card">
+        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={MENU_CONTENT}>
           <DropdownMenu.Item className={MENU_ITEM} asChild>
             <Link to="/commitments/$id" params={{ id: r.id }}>
               {canWrite ? 'Edit' : 'View'}

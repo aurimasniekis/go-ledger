@@ -16,6 +16,58 @@ export async function reflowSetUp(page: Page, theme: 'light' | 'dark') {
   })
 }
 
+// A row's ⋯ menu at 1440x900, and at 390 and 320 px with 200% text: its panel stays on the screen, and every entry can be
+// reached by keyboard and by a finger. The button is put in the middle of the screen first, where the menu has the least
+// room. Call with 200% text already set (reflowSetUp); the size at 1440 is checked with that text too.
+export async function expectRowMenuInReach(page: Page, trigger: Locator, entries: string[], label: string) {
+  const menu = page.getByRole('menu')
+  const items = menu.getByRole('menuitem')
+  // The entry is on the screen and not cut by the panel that scrolls.
+  const inView = (item: Locator) =>
+    item.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const m = el.closest('[role="menu"]')!.getBoundingClientRect()
+      return r.top >= Math.max(0, m.top) - 0.5 && r.bottom <= Math.min(window.innerHeight, m.bottom) + 0.5 && r.left >= 0 && r.right <= window.innerWidth + 0.5
+    })
+  for (const [width, height] of [[320, 640], [390, 844], [1440, 900]] as const) {
+    const at = label + ' at ' + width + ' px'
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(200)
+    await trigger.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(items, at).toHaveText(entries)
+    await expect
+      .poll(() => menu.evaluate((m) => { const r = m.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }), { message: at + ': the menu is on the screen' })
+      .toBe(true)
+    for (let i = 0; i < entries.length; i++) {
+      if (i > 0) await page.keyboard.press('ArrowDown')
+      await expect(items.nth(i), at).toBeFocused()
+      await expect.poll(() => inView(items.nth(i)), { message: at + ': ' + entries[i] + ' by keyboard' }).toBe(true)
+    }
+    // By finger: back at the top, swipes up on the panel bring the last entry into view. Real touch events (the spec
+    // turns hasTouch on): the browser scrolls only what it would scroll for a person.
+    await menu.evaluate((m) => m.scrollTo(0, 0))
+    const box = (await menu.boundingBox())!
+    const x = box.x + box.width / 2
+    const from = box.y + box.height - 8
+    const cdp = await page.context().newCDPSession(page)
+    for (let swipe = 0; swipe < 6 && !(await inView(items.last())); swipe++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: from }] })
+      for (let step = 1; step <= 10; step++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: from - (step * (box.height - 16)) / 10 }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await page.waitForTimeout(300)
+    }
+    await cdp.detach()
+    await expect.poll(() => inView(items.last()), { message: at + ': the last entry by touch' }).toBe(true)
+    // A swipe that started on an entry has chosen none.
+    await expect(items, at).toHaveText(entries)
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(trigger, at).toBeFocused()
+  }
+}
+
 // The two buttons of a question stack on a phone at 200% text, and are then equally wide.
 export async function expectStackedButtonsEqual(page: Page, label: string) {
   const [a, b] = await page.getByRole('alertdialog').getByRole('button').evaluateAll((bs) => bs.map((x) => x.getBoundingClientRect()))
