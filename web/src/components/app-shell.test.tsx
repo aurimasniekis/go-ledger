@@ -282,19 +282,26 @@ describe('shell while signed in', () => {
     await waitFor(() => expect(document.querySelector('[data-announcer="polite"]')).toHaveTextContent('Connection restored.'))
   })
 
-  it('a page opened offline with nothing cached says "Not available offline" instead of loading forever', async () => {
-    await open()
+  it('a page opened offline with nothing cached says "Not available offline" once its request has failed', async () => {
+    let up = false
+    await open(ADMIN, '/month?month=2026-11', {
+      'GET /api/v1/outlook': () => {
+        if (up) return ok({})
+        throw new TypeError('no connection')
+      },
+    })
     await screen.findByRole('heading', { level: 1, name: 'November 2026' })
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
     act(() => {
       window.dispatchEvent(new Event('offline'))
     })
     await userEvent.click(within(rail()).getByRole('link', { name: 'Outlook' }))
-    expect(await screen.findByRole('heading', { name: 'Not available offline' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Not available offline' }, { timeout: 6000 })).toBeInTheDocument()
+    up = true
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
     act(() => {
       window.dispatchEvent(new Event('online'))
     })
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Not available offline' })).toBeNull())
-  })
+  }, 15_000)
 })

@@ -17,14 +17,15 @@ import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { usePagedList } from '@/lib/paged'
 import { cn } from '@/lib/utils'
 import { useOrgFilters } from '@/features/organisation/org-filters'
-import { matchAction, matchesKey, runMatching, useLatestRun, useMatchCounts, type PaymentMatchCounts } from './api'
+import { matchAction, matchesKey, refreshMatches, runMatching, useLatestRun, useMatchCounts, type PaymentMatchCounts } from './api'
 import { ReplacedNotice } from './replace-manual'
 import { OFFLINE_NOTE_ID, subjectText, type Subject } from './match-card'
 import { ClosedList } from './closed-list'
 import { MatchTable } from './match-table'
-import { DecidedCard, HowMatchesWork, KeyHints, LostMatchCard, OccurrenceCard, RecentlyDecided, amountText, bankWords, undoConfirmation, useReviewKeys, type GroupProps } from './review-queue'
+import { DecidedCard, HowMatchesWork, KeyHints, LostMatchCard, OccurrenceCard, RecentlyDecided, amountText, bankWords, useReviewKeys, type GroupProps } from './review-queue'
 import { arrange, sameSlots, type Decision, type Decisions, type Slot } from './stable-queue'
 import { RulesIncompleteNote, RulesRunState } from './rules-run-state'
+import { REJECT_UNDO_RULE, undoOffer } from './undo'
 import type { MatchAction, MatchingRunResult, PaymentMatch } from './types'
 
 type View = 'suggested' | 'confirmed' | 'closed'
@@ -39,16 +40,13 @@ export const HINT_LINE = 'A suggestion is a proposal: a similar description or a
 
 /**
  * The toast for a decision the server has saved (spec v2 6.5): what changed, in words, with Undo where the server has a
- * way back: a confirmation through unconfirm (ADR-0045), a correction by correcting back. Reject, Unmatch and Reverse
- * are final and say so. A refusal that can never succeed drops the Undo and says why (UndoRefused).
+ * way back: a confirmation or a reject through the undo it reports (ADR-0045), a correction by correcting back.
+ * Unmatch and Reverse are final and say so. A refusal that can never succeed drops the Undo and says why (UndoRefused).
  */
 export function savedToast(saved: PaymentMatch, action: MatchAction, before: PaymentMatch, subject: Subject, qc: QueryClient, show: (t: ToastInput) => void): ToastInput {
   const where = subjectText(subject)
   const name = subject.name ?? 'this commitment'
-  const reload = () => {
-    void qc.invalidateQueries({ queryKey: matchesKey })
-    void qc.invalidateQueries({ queryKey: ['occurrences'] })
-  }
+  const reload = () => void refreshMatches(qc)
   const t = saved.transaction
   if (action === 'confirm') {
     const who = t ? bankWords(t, saved.bank_text_redacted) : null
@@ -57,14 +55,7 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
       // One line in the title (C-UI-S6-3); which payment and what it pays go in the description.
       title: 'Payment confirmed',
       description: name + ' paid by ' + what + '. ' + (saved.counts_as_evidence ? 'It now counts as payment for ' + where + '.' : 'It does not count as payment right now.'),
-      undo: async () => {
-        try {
-          await undoConfirmation(saved)
-        } finally {
-          reload()
-        }
-        show({ title: 'Undone: ' + name + ' is a suggestion again', description: 'It waits under To review and no longer pays ' + where + '.' })
-      },
+      ...undoOffer(saved, qc, show, name, where),
     }
   }
   if (action === 'correct')
@@ -83,7 +74,13 @@ export function savedToast(saved: PaymentMatch, action: MatchAction, before: Pay
         show({ title: 'Undone: the amount for ' + where + ' is back to ' + amountText(before.amount) })
       },
     }
-  if (action === 'reject') return { title: 'Rejected: ' + where, description: 'Final: the pair will not be suggested again.' }
+  if (action === 'reject')
+    return {
+      title: 'Rejected: ' + where,
+      description: 'It will not be suggested again.',
+      undoNote: REJECT_UNDO_RULE,
+      ...undoOffer(saved, qc, show, name, where),
+    }
   if (action === 'unmatch') return { title: 'Unmatched: ' + where, description: 'Final: the pair will not be suggested again, and the occurrence is no longer paid by it.' }
   if (action === 'reverse') return { title: 'Reversed: ' + where, description: 'Final: the payment was returned, so the occurrence reopens.' }
   return { title: 'Saved: ' + where }
@@ -223,7 +220,7 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
     [qc, toast, onHold, decide],
   )
   const onRejected = useCallback((rejected: PaymentMatch[]) => {
-    for (const m of rejected) decide(m.id, { kind: 'rejected', version: m.version })
+    for (const m of rejected) decide(m.id, { kind: 'rejected', version: m.version, saved: m })
   }, [decide])
   const offline = !online
 

@@ -13,16 +13,15 @@ import { GuardedSheet } from '@/components/sheet-guard'
 import { FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
 import { useToast } from '@/components/toast'
-import { ApiError, apiFetch } from '@/lib/api'
+import { ApiError } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { useOnline } from '@/lib/connection'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { cn } from '@/lib/utils'
 import { cashFlowPrefix } from '@/features/cash-flow/api'
-import { PAYMENT_KEYS } from '@/features/home/api'
-import { matchAction, matchesKey, useCommitmentName, useOccurrence } from '@/features/matches/api'
+import { matchAction, matchQuery, refreshMatches, useCommitmentName, useOccurrence } from '@/features/matches/api'
 import { plainReason } from '@/features/matches/explain'
-import type { PaymentMatch } from '@/features/matches/types'
+import { REJECT_UNDO_ELSEWHERE, canUndo, takeBack, undoEnds, undoneToast } from '@/features/matches/undo'
 import { MerchantPanel } from '@/features/merchants/transaction-merchant'
 import { useObjectOrganisation } from '@/features/organisation/api'
 import { OrganisePanel } from '@/features/organisation/organise-panel'
@@ -260,7 +259,7 @@ function CategoryValue({ t }: { t: BankTransaction }) {
 }
 
 function usePaymentMatch(id: string) {
-  return useQuery({ queryKey: [...matchesKey, 'one', id], queryFn: ({ signal }) => apiFetch<PaymentMatch>('/api/v1/payment-matches/' + encodeURIComponent(id), { signal }) })
+  return useQuery(matchQuery(id))
 }
 
 /** The match's commitment and due date: carried on the link (ADR-0099), else read for this one match (an older server). */
@@ -289,7 +288,7 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
   const [error, setError] = useState<string | null>(null)
   const reason = plainReason(full.data?.reason ?? null)
   const suggested = link.state === 'suggested'
-  const refresh = () => Promise.all([matchesKey, bankDataKey, ...PAYMENT_KEYS].map((queryKey) => qc.invalidateQueries({ queryKey })))
+  const refresh = () => Promise.all([refreshMatches(qc), qc.invalidateQueries({ queryKey: bankDataKey })])
   const act = async (action: 'confirm' | 'reject') => {
     if (!full.data || busy) return
     setBusy(action)
@@ -299,15 +298,20 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
       await refresh()
       const name = subject.name ?? 'the commitment'
       toast({
-        title: action === 'confirm' ? 'Payment confirmed for ' + name : 'Suggestion rejected',
-        description: action === 'confirm' ? 'This bank transaction now counts as the payment.' : 'It stays under Review › Closed with its history.',
-        undo:
-          action === 'confirm'
-            ? async () => {
-                await matchAction(link.id, { action: 'unconfirm', version: saved.version })
+        title: action === 'confirm' ? 'Payment confirmed for ' + name : 'Rejected: ' + name,
+        description: action === 'confirm' ? 'This bank transaction now counts as the payment.' : 'It will not be suggested again.',
+        undoNote: action === 'reject' ? REJECT_UNDO_ELSEWHERE : undefined,
+        undoEnds: undoEnds(saved),
+        undo: canUndo(saved)
+          ? async () => {
+              try {
+                await takeBack(saved)
+              } finally {
                 await refresh()
               }
-            : undefined,
+              toast(undoneToast(saved, name))
+            }
+          : undefined,
       })
     } catch (e) {
       setError(e instanceof ApiError && e.code === 'version_conflict' ? 'This match changed elsewhere; showing the latest.' : (e as Error).message)

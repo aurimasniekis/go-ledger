@@ -70,6 +70,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
   )
 
   const check = useMutation({
+    meta: { readOnly: true },
     mutationFn: () =>
       apiFetch(api('/auth/reauthenticate'), { method: 'POST', json: { password }, noReauth: true }),
     onSuccess: () => {
@@ -79,6 +80,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
     },
   })
   const provider = useMutation({
+    meta: { readOnly: true },
     mutationFn: async () => {
       const here = window.location.pathname + window.location.search
       const r = await apiFetch<{ authorization_url: string }>(api('/auth/oidc/reauthenticate'), {

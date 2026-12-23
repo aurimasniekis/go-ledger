@@ -10,7 +10,7 @@ export interface Decision {
   version: number
   /** 'corrected' changes the amount only: the suggestion stays open. */
   kind: 'confirmed' | 'rejected' | 'corrected'
-  /** The server's copy, where the save returned one (not for "Reject both"). */
+  /** The server's copy after the decision. */
   saved?: PaymentMatch
   subject?: Subject
   /** Set by "This is the payment I recorded". */

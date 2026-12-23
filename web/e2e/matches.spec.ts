@@ -78,7 +78,13 @@ interface Opts { delay?: number; grants?: string[] }
 async function stub(page: Page, o: Opts = {}) {
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
   // occVersion: every manual record and its deletion move the occurrence's version on, as the server does.
-  const state = { matches: renderData(), manual: [] as { id: string; occurrence_id: string; version: number; [k: string]: unknown }[], occVersion: 1 }
+  const state = { matches: renderData(), manual: [] as { id: string; occurrence_id: string; version: number; [k: string]: unknown }[], occVersion: 1,
+    // The one decision the server would take back (ADR-0045): the person's latest, and only while nothing else changed.
+    open: { ids: ['gym'], undo: 'unconfirm' } as { ids: string[]; undo: string } | null }
+  const seen = (m: Fake) => {
+    const undo = state.open?.ids.includes(m.id) ? state.open.undo : 'none'
+    return { ...m, undo, undo_matches: undo === 'unreject_group' ? state.matches.filter((x) => state.open!.ids.includes(x.id)).map(({ id, version }) => ({ id, version })) : null }
+  }
   const posts: string[] = []
   await page.clock.setFixedTime(new Date(now))
   await page.route('**/api/v1/auth/session', (r) =>
@@ -104,6 +110,7 @@ async function stub(page: Page, o: Opts = {}) {
       const p = { id: 'mp1', occurrence_id: occ, version: 1, amount: eur('950.00'), paid_on: '2026-11-03', replaced_by_match_id: null, created_at: now }
       state.manual.push(p)
       state.occVersion++
+      if (state.matches.some((m) => m.occurrence_id === occ && state.open?.ids.includes(m.id))) state.open = null
       posts.push('record:' + occ + ' if-match=' + (r.request().headers()['if-match'] ?? ''))
       return json(r, p, 201)
     }
@@ -127,7 +134,24 @@ async function stub(page: Page, o: Opts = {}) {
     if (q.get('occurrence_id')) items = items.filter((m) => m.occurrence_id === q.get('occurrence_id'))
     if (q.get('origin')) items = items.filter((m) => m.origin === q.get('origin'))
     if (q.get('order') === '-updated_at') items = [...items].sort((x, y) => String(y.updated_at).localeCompare(String(x.updated_at)))
-    return json(r, { items: items.slice(0, Number(q.get('limit') ?? 50)), next_cursor: null })
+    return json(r, { items: items.slice(0, Number(q.get('limit') ?? 50)).map(seen), next_cursor: null })
+  })
+  await page.route(/\/api\/v1\/payment-matches\/[a-z-]+$/, (r) => {
+    const m = state.matches.find((x) => r.request().url().endsWith('/' + x.id))
+    return m ? json(r, seen(m)) : json(r, { code: 'not_found', message: 'no such match', request_id: 'r1' }, 404)
+  })
+  // One decision on several matches, and its undo: all or none.
+  await page.route(/\/api\/v1\/payment-matches\/(reject|unreject)-group$/, async (r) => {
+    const back = r.request().url().endsWith('unreject-group')
+    const refs = (r.request().postDataJSON() as { matches: { id: string; version: number }[] }).matches
+    posts.push((back ? 'unreject-group:' : 'reject-group:') + refs.map((x) => x.id + '@' + x.version).join(','))
+    if (o.delay) await new Promise((res) => setTimeout(res, o.delay))
+    const next = back ? 'suggested' : 'rejected'
+    state.matches = state.matches.map((m) => (refs.some((x) => x.id === m.id)
+      ? { ...m, state: next, version: m.version + 1, decided_by: back ? null : me, decided_at: back ? null : now, updated_at: now, history: [...m.history, { action: back ? 'unrejected' : 'rejected', state: next, amount: m.amount, by: me, reason: null, at: now }] }
+      : m))
+    state.open = back ? null : { ids: refs.map((x) => x.id), undo: 'unreject_group' }
+    return json(r, { occurrence_id: 'occ-host', occurrence_version: ++state.occVersion, matches: refs.map((x) => seen(state.matches.find((m) => m.id === x.id)!)) })
   })
   // GET /payment-matches/counts (#308), from the same state: to_review counts each match once.
   await page.route(/\/api\/v1\/payment-matches\/counts$/, (r) =>
@@ -136,17 +160,18 @@ async function stub(page: Page, o: Opts = {}) {
       confirmed: state.matches.filter((m) => m.state === 'confirmed').length,
       closed: state.matches.filter((m) => m.state === 'rejected' || m.state === 'reversed').length,
     }))
-  await page.route(/\/api\/v1\/payment-matches\/[a-z-]+\/(confirm|reject|unmatch|correct|reverse|unconfirm)$/, async (r) => {
+  await page.route(/\/api\/v1\/payment-matches\/[a-z-]+\/(confirm|reject|unmatch|correct|reverse|unconfirm|unreject)$/, async (r) => {
     const [, id, action] = /payment-matches\/([a-z-]+)\/([a-z]+)$/.exec(r.request().url())!
     posts.push(action + ':' + id)
     if (o.delay) await new Promise((res) => setTimeout(res, o.delay))
     const m = state.matches.find((x) => x.id === id)!
     // A correction changes the amount only: a suggestion stays one.
-    const next = { confirm: 'confirmed', reject: 'rejected', unmatch: 'rejected', reverse: 'reversed', correct: m.state, unconfirm: 'suggested' }[action!]!
-    const event = { action: action === 'unconfirm' ? 'unconfirmed' : action + 'ed', state: next, amount: m.amount, by: me, reason: null, at: now }
+    const next = { confirm: 'confirmed', reject: 'rejected', unmatch: 'rejected', reverse: 'reversed', correct: m.state, unconfirm: 'suggested', unreject: 'suggested' }[action!]!
+    const event = { action: action === 'unconfirm' ? 'unconfirmed' : action === 'unreject' ? 'unrejected' : action + 'ed', state: next, amount: m.amount, by: me, reason: null, at: now }
     const saved = { ...m, state: next, version: m.version + 1, counts_as_evidence: next === 'confirmed', needs_review: next === 'rejected' ? false : m.needs_review, decided_by: next === 'suggested' ? null : me, decided_at: now, updated_at: now, history: [...m.history, event] }
     state.matches = state.matches.map((x) => (x.id === id ? saved : x))
-    return json(r, saved)
+    state.open = m.state === 'suggested' && (action === 'confirm' || action === 'reject') ? { ids: [id!], undo: 'un' + action } : null
+    return json(r, seen(saved))
   })
   return { posts, state }
 }
@@ -172,6 +197,12 @@ async function clickInToast(page: Page, toast: ReturnType<Page['locator']>, name
   const button = toast.getByRole('button', { name, exact: true })
   await expect(button).toBeVisible()
   await button.click()
+}
+/** Dismisses a notification and waits out the moment in which a press where it stood does nothing (lib/press-guard). */
+async function dismissAndWait(page: Page, toast: ReturnType<Page['locator']>) {
+  await toast.getByRole('button', { name: 'Dismiss notification' }).click()
+  await expect(toast).toHaveCount(0)
+  await page.waitForTimeout(1100)
 }
 const toast = (page: Page, text: string | RegExp) => page.locator('[data-toast]').filter({ hasText: text })
 const queue = (page: Page) => page.getByRole('list', { name: 'To review' })
@@ -210,13 +241,13 @@ test.describe('desktop', () => {
       const elec = card(page, 'Electricity')
       await expect(elec.getByRole('radio')).toHaveCount(0)
       await expect(elec.getByRole('button', { name: 'Confirm', exact: true })).toBeVisible()
-      await expect(elec.getByRole('button', { name: 'Reject…' })).toBeVisible()
+      await expect(elec.getByRole('button', { name: 'Reject', exact: true })).toBeVisible()
       // Density (design review R1): the third card's actions are above the fold at 1440x900, as in the render.
       expect((await elec.getByRole('button', { name: 'Confirm', exact: true }).boundingBox())!.y + 32).toBeLessThanOrEqual(900)
       // One action order on every card: Confirm, Reject, Correct amount, then ⋯.
       const order = async (c: ReturnType<typeof card>) => (await c.locator('[data-match-id] button:not(form button)').allInnerTexts()).map((t) => t.replace(/\s+[CX]$/, '').trim())
       expect((await order(hosting)).slice(0, 3)).toEqual(['Confirm selected', 'Reject both…', 'Correct amount'])
-      expect((await order(elec)).slice(0, 3)).toEqual(['Confirm', 'Reject…', 'Correct amount'])
+      expect((await order(elec)).slice(0, 3)).toEqual(['Confirm', 'Reject', 'Correct amount'])
       // Recently decided tells two Rent decisions apart by the occurrence's month.
       await expect(page.locator('[data-recent="rent-oct"]')).toContainText('Rent · Oct 2026')
       await expect(page.getByText('move').first()).toBeVisible()
@@ -228,7 +259,7 @@ test.describe('desktop', () => {
       const recent = page.getByRole('region', { name: 'Recently decided' })
       await expect(recent.locator('[data-recent="gym"]')).toContainText('Confirmed by you')
       await expect(recent.locator('[data-recent="gym"]').getByRole('button', { name: 'Undo this confirmation' })).toBeVisible()
-      // A reject is final on the server: no Undo beside it.
+      // A later decision ended the window of this rejection, and the server says so: no Undo.
       await expect(recent.locator('[data-recent="stream"]').getByRole('button')).toHaveCount(0)
       await expect(page.getByRole('region', { name: 'How matches become payments' })).toContainText('Only confirmed matches count as payment.')
       await shot(page, 'matches-1440-' + theme)
@@ -311,47 +342,6 @@ test.describe('desktop', () => {
     expect(posts).toEqual(['confirm:a'])
   })
 
-  test('X opens the reject step on the focused card (a reject is final), Escape returns, and the saved reject says it is final', async ({ page }) => {
-    const { posts } = await stub(page)
-    await page.goto('/matches')
-    const elec = card(page, 'Electricity')
-    await expect(elec).toBeVisible()
-    await page.keyboard.press('j')
-    await page.keyboard.press('j')
-    await page.keyboard.press('j')
-    await expect(elec).toBeFocused()
-    await page.keyboard.press('x')
-    const reason = elec.getByLabel('Reason (optional)')
-    await expect(reason).toBeFocused()
-    // Keys do nothing inside a text field.
-    await page.keyboard.type('jkcx')
-    await expect(reason).toHaveValue('jkcx')
-    await page.keyboard.press('Escape')
-    expect(posts).toEqual([])
-    await page.keyboard.press('x')
-    await expect(reason).toBeFocused()
-    await elec.getByRole('button', { name: 'Reject now' }).click()
-    const done = toast(page, 'Rejected: Electricity, November 2026')
-    await expect(done).toContainText('Final: the pair will not be suggested again')
-    await expect(done.getByRole('button', { name: 'Undo' })).toHaveCount(0)
-    expect(posts).toEqual(['reject:e'])
-    await expect(elec).toContainText('Rejected: Electricity')
-    await expect(elec.getByRole('button')).toHaveCount(0)
-  })
-
-  test('Reject both rejects every competing transaction after its own step', async ({ page }) => {
-    const { posts } = await stub(page)
-    await page.goto('/matches')
-    const hosting = card(page, 'Server hosting')
-    await hosting.getByRole('button', { name: 'Reject both…' }).click()
-    await expect(hosting.getByLabel('Reason (optional)')).toBeFocused()
-    await hosting.getByRole('button', { name: 'Reject both now' }).click()
-    await expect(toast(page, 'Rejected 2 suggestions for Server hosting')).toBeVisible()
-    expect(posts).toEqual(['reject:a', 'reject:b'])
-    await expect(hosting).toContainText('Rejected: Server hosting')
-    await expect(hosting.getByRole('button')).toHaveCount(0)
-  })
-
   test('the lost match: Unmatch asks first and is final; Keep records the payment with an Undo', async ({ page }) => {
     const { posts } = await stub(page)
     await page.goto('/matches')
@@ -404,7 +394,7 @@ test.describe('desktop', () => {
     await shot(page, 'matches-confirmed-1440')
   })
 
-  test('Closed: a rejected match, read only, says who closed it', async ({ page }) => {
+  test('Closed: a rejected match, with no action on its card, says who closed it', async ({ page }) => {
     await stub(page)
     await page.goto('/matches?view=closed')
     const closed = page.getByTestId('closed-list')
@@ -416,6 +406,11 @@ test.describe('desktop', () => {
     await expect(details.getByRole('button', { name: /Confirm|Reject|Unmatch|Correct|Reverse/ })).toHaveCount(0)
     await closed.getByLabel('Outcome').selectOption('reversed')
     await expect(closed.getByText('No closed matches fit these filters.')).toBeVisible()
+    await closed.getByLabel('Outcome').selectOption('both')
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme })
+      await shot(page, 'matches-closed-1440-' + theme)
+    }
   })
 })
 
@@ -436,6 +431,7 @@ test.describe('phone', () => {
       await shot(page, 'matches-390-' + theme + '-full', true)
       await axe(page, 'matches phone, ' + theme)
     })
+
   }
 })
 
@@ -461,13 +457,16 @@ for (const s of sizes) {
         const { scroll, client } = await b.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }))
         expect(scroll, 'label fits its pill').toBeLessThanOrEqual(client)
       }
-      await card(page, 'Electricity').getByRole('button', { name: 'Reject…' }).click()
+      await card(page, 'Electricity').getByRole('button', { name: 'More: reject with a reason' }).click()
+      await card(page, 'Electricity').getByRole('button', { name: 'Reject with a reason…' }).click()
       await expect(page.getByLabel('Reason (optional)')).toBeVisible()
       await noOverflow(page)
       await page.getByRole('button', { name: 'Cancel' }).click()
       await card(page, 'Electricity').getByRole('button', { name: 'Confirm', exact: true }).click()
       await expect(card(page, /^Confirmed: Electricity/).getByRole('button', { name: 'Undo this confirmation' })).toBeVisible()
       await noOverflow(page)
+      // With large text the notification covers the page's controls: close it, and let its spot come back to life.
+      await dismissAndWait(page, toast(page, 'Payment confirmed'))
       await page.getByRole('button', { name: /^Closed( \d+)?$/ }).click()
       await page.locator('[data-match-row="stream"]').getByRole('button', { name: 'Details' }).click()
       await expect(page.locator('article[data-match-id="stream"]')).toBeVisible()
@@ -498,6 +497,12 @@ async function spot(button: ReturnType<Page['locator']>) {
   await button.evaluate((e) => e.scrollIntoView({ block: 'center' }))
   const b = (await button.boundingBox())!
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+}
+/** The rarer path: ⋯, then "Reject with a reason…". */
+async function openReason(page: Page, i: number) {
+  await item(page, i).getByRole('button', { name: 'More: reject with a reason' }).click()
+  await item(page, i).getByRole('button', { name: 'Reject with a reason…' }).click()
+  await expect(item(page, i).getByLabel('Reason (optional)')).toBeFocused()
 }
 const tops = (page: Page) => queue(page).locator(':scope > [role="listitem"]').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top + window.scrollY)))
 const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))))
@@ -568,10 +573,9 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
         expect(posts).toEqual(['confirm:p', 'confirm:q'])
       })
 
-      test('a second press ' + gap + ' ms after "Reject now" rejects nothing else, by click and by key', async ({ page }) => {
+      test('a second press ' + gap + ' ms after Reject rejects nothing else, by click and by key', async ({ page }) => {
         const { posts } = await open(page)
-        await item(page, 0).getByRole('button', { name: 'Reject…' }).click()
-        const at = await spot(item(page, 0).getByRole('button', { name: 'Reject now' }))
+        const at = await spot(item(page, 0).getByRole('button', { name: 'Reject', exact: true }))
         await page.mouse.click(at.x, at.y)
         await page.waitForTimeout(gap)
         await page.mouse.click(at.x, at.y, { clickCount: 2 })
@@ -579,11 +583,9 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
         await page.keyboard.press('x')
         await page.waitForTimeout(gap)
         await page.keyboard.press('x')
-        await expect(queue(page).getByRole('form')).toHaveCount(0)
+        expect(posts).toEqual(['reject:p'])
         await page.keyboard.press('j')
         await page.keyboard.press('x')
-        await expect(item(page, 1).getByLabel('Reason (optional)')).toBeFocused()
-        await page.keyboard.press('Enter')
         await expect(item(page, 1)).toContainText('Rejected: Electricity')
         expect(posts).toEqual(['reject:p', 'reject:q'])
       })
@@ -633,7 +635,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
 
     test('on an undone card, a second press on "Reject now" moves no card', async ({ page }) => {
       const { posts } = await undone(page)
-      await item(page, 0).getByRole('button', { name: 'Reject…' }).click()
+      await openReason(page, 0)
       await pressTwice(page, item(page, 0).getByRole('button', { name: 'Reject now' }), () => expect(item(page, 0)).toContainText('Rejected: Server hosting'), posts, ['confirm:p', 'unconfirm:p', 'reject:p'])
     })
 
@@ -653,7 +655,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     for (const gap of [80, 700]) {
       test('a second press ' + gap + ' ms after "Cancel" opens nothing on the next card', async ({ page }) => {
         const { posts } = await open(page)
-        await item(page, 0).getByRole('button', { name: 'Reject…' }).click()
+        await openReason(page, 0)
         const at = await spot(item(page, 0).getByRole('button', { name: 'Cancel' }))
         const before = await tops(page)
         await page.mouse.click(at.x, at.y)
@@ -681,15 +683,14 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await item(page, 0).getByRole('button', { name: 'This is the payment I recorded' }).click()
       await item(page, 0).getByRole('button', { name: 'Confirm and replace my record' }).click()
       await queue(page).getByRole('listitem').first().getByRole('button', { name: 'Undo: bring my record back' }).click()
-      await expect(item(page, 0).getByRole('button', { name: 'Reject…' })).toBeVisible()
+      await expect(item(page, 0).getByRole('button', { name: 'Reject', exact: true })).toBeVisible()
       let failed = false
       await page.route(/\/payment-matches\/p\/reject$/, (r) => {
         if (failed) return r.fallback()
         failed = true
         return r.abort('connectionfailed')
       })
-      await item(page, 0).getByRole('button', { name: 'Reject…' }).click()
-      await item(page, 0).getByRole('button', { name: 'Reject now' }).click()
+      await item(page, 0).getByRole('button', { name: 'Reject', exact: true }).click()
       await pressTwice(page, item(page, 0).getByRole('button', { name: 'Try again' }), () => expect(item(page, 0)).toContainText('Rejected: Server hosting'), posts, ['confirm-replacing:p', 'unconfirm:p', 'reject:p'])
     })
 
@@ -851,6 +852,36 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       })
     }
 
+    test('room left above the list goes with a new window width', async ({ page }) => {
+      await open(page)
+      await addNotice(page, 'n1')
+      const place = await pressedCard(page)
+      const before = await place()
+      await page.evaluate(() => document.getElementById('n1')!.remove())
+      await frames(page)
+      expect(Math.abs((await place()) - before), 'the card stays').toBeLessThanOrEqual(1)
+      const room = () => queue(page).evaluate((e) => parseFloat(getComputedStyle(e).paddingTop))
+      expect(await room(), 'by room above the list').toBeGreaterThan(40)
+      await page.setViewportSize({ width: size.width + 60, height: size.height })
+      await expect.poll(room).toBe(0)
+    })
+
+    for (const gap of [80, 1500]) {
+      test('a second click ' + gap + ' ms after Undo on a rejected card decides nothing', async ({ page }) => {
+        const { posts } = await open(page)
+        await item(page, 0).getByRole('button', { name: 'Reject', exact: true }).click()
+        const at = await spot(item(page, 0).getByRole('button', { name: 'Undo this rejection' }))
+        const before = await tops(page)
+        await page.mouse.click(at.x, at.y)
+        await page.waitForTimeout(gap)
+        await page.mouse.click(at.x, at.y, { clickCount: 2 })
+        await expect(item(page, 0).getByRole('button', { name: 'Reject', exact: true })).toBeVisible()
+        await page.mouse.click(at.x, at.y)
+        expect(posts).toEqual(['reject:p', 'unreject:p'])
+        expect(await tops(page)).toEqual(before)
+      })
+    }
+
     // A busy browser can take several frames to report a size: the card is back in place before anything else can run.
     test('a notice is made up for at once, not a frame later', async ({ page }) => {
       await open(page)
@@ -879,7 +910,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await page.evaluate(() => window.scrollTo(0, 200))
       await frames(page)
       // The page is only kept for something typed on it.
-      await item(page, 1).getByRole('button', { name: 'Reject…' }).click()
+      await openReason(page, 1)
       await item(page, 1).getByLabel('Reason (optional)').fill('Not this one')
       const before = await card.evaluate((e) => Math.round(e.getBoundingClientRect().top))
       await page.route('**/api/v1/**', (r) => r.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ code: 'unauthenticated', message: 'Sign in.', request_id: 'req_e2e' }) }))
@@ -968,7 +999,7 @@ test.describe('decided cards', () => {
     await expect(item(page, 1)).toContainText('Rejected: Server hosting')
     await page.mouse.click(at.x, at.y)
     expect(await tops(page)).toEqual(before)
-    expect(posts).toEqual(['reject:a', 'reject:b'])
+    expect(posts).toEqual(['reject-group:a@1,b@1'])
   })
 })
 
@@ -979,8 +1010,7 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await page.emulateMedia({ colorScheme: theme })
       await open(page)
       await item(page, 0).getByRole('button', { name: 'Confirm', exact: true }).click()
-      await item(page, 1).getByRole('button', { name: 'Reject…' }).click()
-      await item(page, 1).getByRole('button', { name: 'Reject now' }).click()
+      await item(page, 1).getByRole('button', { name: 'Reject', exact: true }).click()
       await expect(item(page, 1)).toContainText('Rejected: Electricity')
       // The toasts would cover the cards in the capture.
       await page.addStyleTag({ content: '[data-toast] { display: none !important }' })
@@ -990,4 +1020,375 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
       await shot(page, 'decided-' + size.width + '-' + theme)
     })
   }
+}
+
+// Undo of a rejection (D-REJECT-UNDO), wherever the page offers it. The real server's side is in journey.spec.ts.
+const RULE = 'You can undo this until you decide another match or something else changes this occurrence.'
+const refuse = (page: Page) => page.route(/\/payment-matches\/e\/unreject$/, (r) =>
+  r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: 'match_undo_window_closed', message: 'raw server text', request_id: 'r1' }) }))
+/** Every part of it is on the screen and is what a press there would reach. */
+async function reachable(button: ReturnType<Page['locator']>, what: string) {
+  await expect(button, what).toBeInViewport({ ratio: 1 })
+  expect(await button.evaluate((e) => {
+    const b = e.getBoundingClientRect()
+    return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+  }), what + ' can be pressed').toBe(true)
+}
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  for (const theme of ['light', 'dark'] as const) {
+    const at = size.width + '-' + theme
+    test.describe('undo a rejection, ' + at, () => {
+      test.use({ viewport: size, colorScheme: theme, deviceScaleFactor: size.width < 500 ? 2 : 1 })
+
+      test('Reject takes one step; the card and the toast offer Undo, and Undo on the card brings the suggestion back in place', async ({ page }) => {
+        const { posts } = await stub(page)
+        await page.goto('/matches')
+        await expect(queue(page).getByRole('article')).toHaveCount(3)
+        const reject = item(page, 2).getByRole('button', { name: 'Reject', exact: true })
+        if (size.width < 500) expect((await reject.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+        await reject.click()
+        await expect(item(page, 2)).toContainText('Rejected: Electricity')
+        await expect(toast(page, 'Rejected: Electricity, November 2026')).toContainText(RULE)
+        const undo = item(page, 2).getByRole('button', { name: 'Undo this rejection' })
+        await expect(undo).toBeVisible()
+        await noOverflow(page)
+        await shot(page, 'undo-rejected-' + at)
+        await axe(page, 'a rejected card ' + at)
+        await undo.click()
+        await expect(toast(page, 'Undone: Electricity is a suggestion again')).toBeVisible()
+        await expect(toast(page, 'Rejected: Electricity')).toHaveCount(0)
+        await expect(item(page, 2).getByRole('button', { name: 'Confirm', exact: true })).toBeVisible()
+        expect(posts).toEqual(['reject:e', 'unreject:e'])
+        await shot(page, 'undo-undone-' + at)
+      })
+
+      test('Undo in the toast; a refused one says why and goes away', async ({ page }) => {
+        const { posts } = await stub(page)
+        await page.goto('/matches')
+        const reject = item(page, 2).getByRole('button', { name: 'Reject', exact: true })
+        await reject.click()
+        const done = toast(page, 'Rejected: Electricity, November 2026')
+        await clickInToast(page, done, 'Undo')
+        await expect(toast(page, 'Undone: Electricity is a suggestion again')).toBeVisible()
+        expect(posts).toEqual(['reject:e', 'unreject:e'])
+        await refuse(page)
+        await reject.click()
+        await clickInToast(page, done, 'Undo')
+        await expect(done).toContainText('Not undone. You decided another match since, or this occurrence changed. It stays rejected.')
+        await expect(done).not.toContainText('raw server text')
+        await expect(done).not.toContainText('You can undo this')
+        await expect(done.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+        await expect(done.getByRole('button', { name: 'Dismiss notification' })).toBeFocused()
+        await shot(page, 'undo-refused-' + at)
+      })
+
+      test('a refused Undo on the card stays until it is dismissed and names the match', async ({ page }) => {
+        await stub(page)
+        await refuse(page)
+        await page.goto('/matches')
+        await item(page, 2).getByRole('button', { name: 'Reject', exact: true }).click()
+        await item(page, 2).getByRole('button', { name: 'Undo this rejection' }).click()
+        const refused = toast(page, 'Not undone: Electricity, November 2026')
+        await expect(refused).toContainText('It stays rejected.')
+        await expect(toast(page, 'Rejected: Electricity')).toHaveCount(0)
+        await page.mouse.move(5, 5)
+        await page.waitForTimeout(5500)
+        await expect(refused).toBeVisible()
+        await shot(page, 'undo-card-refused-' + at)
+      })
+
+      test('a payment recorded by hand on the same occurrence ends the Undo of its rejection', async ({ page }) => {
+        const fake = await stub(page)
+        // A second suggestion for the Rent occurrence whose confirmed match lost its bank transaction.
+        fake.state.matches.push(match('x', 'occ-rent', { id: '01JD40RENT00000000000009999', date: '2026-11-16', account: BILLS, counterparty: null, description: 'RENT AGAIN', amount: eur('-950.00') }))
+        await page.goto('/matches')
+        await queue(page).getByRole('article').filter({ hasText: 'RENT AGAIN' }).getByRole('button', { name: 'Reject', exact: true }).click()
+        await expect(toast(page, 'Rejected: Rent')).toBeVisible()
+        const undo = page.getByRole('main').getByRole('button', { name: 'Undo this rejection' })
+        await expect(undo.first()).toBeVisible()
+        await page.getByRole('button', { name: 'Keep, it was paid' }).click()
+        await expect(toast(page, 'Payment recorded')).toBeVisible()
+        await expect(toast(page, 'Rejected: Rent')).toHaveCount(0)
+        await expect(undo).toHaveCount(0)
+      })
+
+      test('the next decision ends the Undo of the one before: one toast, one card that offers it', async ({ page }) => {
+        const { posts } = await open(page)
+        await item(page, 0).getByRole('button', { name: 'Reject', exact: true }).click()
+        await expect(item(page, 0).getByRole('button', { name: 'Undo this rejection' })).toBeVisible()
+        await item(page, 1).getByRole('button', { name: 'Reject', exact: true }).click()
+        await expect(toast(page, 'Rejected: Electricity')).toBeVisible()
+        await expect(toast(page, 'Rejected: Server hosting')).toHaveCount(0)
+        await expect(item(page, 0).getByRole('button')).toHaveCount(0)
+        await expect(item(page, 1).getByRole('button', { name: 'Undo this rejection' })).toBeVisible()
+        expect(posts).toEqual(['reject:p', 'reject:q'])
+        await shot(page, 'undo-two-rejects-' + at)
+      })
+
+      test('Reject both is one request, and Undo both on the card or under Recently decided brings both back', async ({ page }) => {
+        const { posts } = await stub(page)
+        await page.goto('/matches')
+        const both = async () => {
+          await item(page, 1).getByRole('button', { name: 'Reject both…' }).click()
+          await expect(item(page, 1).getByLabel('Reason (optional)')).toBeFocused()
+        }
+        await both()
+        await expect(item(page, 1).getByRole('form', { name: 'Reject both' })).toContainText(RULE)
+        await item(page, 1).getByRole('button', { name: 'Reject both now' }).scrollIntoViewIfNeeded()
+        await noOverflow(page)
+        await shot(page, 'undo-both-form-' + at)
+        await item(page, 1).getByRole('button', { name: 'Reject both now' }).click()
+        await expect(toast(page, 'Rejected 2 suggestions for Server hosting')).toContainText(RULE)
+        await expect(toast(page, 'Rejected 2 suggestions').getByRole('button', { name: 'Undo both', exact: true })).toBeVisible()
+        const undo = item(page, 1).getByRole('button', { name: 'Undo both rejections' })
+        await expect(undo).toBeVisible()
+        await shot(page, 'undo-both-' + at)
+        await undo.click()
+        await expect(item(page, 1).getByRole('radio')).toHaveCount(2)
+        await both()
+        await item(page, 1).getByRole('button', { name: 'Reject both now' }).click()
+        const recent = page.getByRole('region', { name: 'Recently decided' })
+        await expect(recent.getByRole('button', { name: 'Undo both rejections' })).toHaveCount(2)
+        await expect(recent.locator('[data-recent="gym"]').getByRole('button')).toHaveCount(0)
+        // Two decisions on one occurrence read alike without the bank's words.
+        await expect(recent.locator('[data-recent="a"]')).toContainText('HOSTING INVOICE 11/2026')
+        await expect(recent.locator('[data-recent="b"]')).toContainText('CARD 9917 HOSTINGPRO')
+        await recent.scrollIntoViewIfNeeded()
+        await noOverflow(page)
+        await axe(page, 'recently decided ' + at)
+        await shot(page, 'undo-recent-' + at)
+        await recent.locator('[data-recent="a"]').getByRole('button', { name: 'Undo both rejections' }).click()
+        await expect(item(page, 1).getByRole('radio')).toHaveCount(2)
+        await expect(recent.getByRole('button', { name: /^Undo/ })).toHaveCount(0)
+        expect(posts).toEqual(['reject-group:a@1,b@1', 'unreject-group:a@2,b@2', 'reject-group:a@3,b@3', 'unreject-group:a@4,b@4'])
+      })
+
+      test('Closed offers Undo on the latest rejection only', async ({ page }) => {
+        const { posts } = await stub(page)
+        await page.goto('/matches')
+        await item(page, 1).getByRole('button', { name: 'Reject both…' }).click()
+        await item(page, 1).getByRole('button', { name: 'Reject both now' }).click()
+        await toast(page, 'Rejected 2 suggestions').getByRole('button', { name: 'Dismiss notification' }).click()
+        await page.getByRole('button', { name: /^Closed( \d+)?$/ }).click()
+        const closed = page.getByTestId('closed-list')
+        await expect(closed).toContainText('You can undo your latest rejection')
+        await expect(closed.getByRole('button', { name: 'Undo both rejections' })).toHaveCount(2)
+        await expect(closed.locator('[data-match-row="stream"]').getByRole('button', { name: /^Undo/ })).toHaveCount(0)
+        await noOverflow(page)
+        await axe(page, 'closed ' + at)
+        await shot(page, 'undo-closed-' + at)
+        await closed.locator('[data-match-row="b"]').getByRole('button', { name: 'Undo both rejections' }).click()
+        await expect(toast(page, 'Undone: 2 suggestions for Server hosting, November 2026 are back')).toBeVisible()
+        await expect(closed.getByRole('button', { name: /^Undo/ })).toHaveCount(0)
+        expect(posts).toEqual(['reject-group:a@1,b@1', 'unreject-group:a@2,b@2'])
+      })
+
+      test('⋯ offers Reject with a reason, whose field takes every key, with the same Undo', async ({ page }) => {
+        const { posts } = await stub(page)
+        await page.goto('/matches')
+        await openReason(page, 2)
+        const reason = item(page, 2).getByLabel('Reason (optional)')
+        await page.keyboard.type('jkcx')
+        await expect(reason).toHaveValue('jkcx')
+        await expect(item(page, 2).getByRole('button', { name: 'Reject with a reason…' })).toHaveCount(0)
+        await expect(item(page, 2).locator('[id$="-more"]'), 'no empty box under the form').toBeHidden()
+        await item(page, 2).getByRole('button', { name: 'Reject now' }).scrollIntoViewIfNeeded()
+        await noOverflow(page)
+        await shot(page, 'undo-reason-form-' + at)
+        await page.keyboard.press('Escape')
+        await expect(item(page, 2).getByRole('button', { name: 'Reject with a reason…' })).toBeFocused()
+        expect(posts).toEqual([])
+        await page.keyboard.press('Enter')
+        await reason.fill('wrong month')
+        await item(page, 2).getByRole('button', { name: 'Reject now' }).click()
+        await expect(item(page, 2).getByRole('button', { name: 'Undo this rejection' })).toBeVisible()
+        expect(posts).toEqual(['reject:e'])
+      })
+    })
+  }
+}
+
+// Larger text must not push the toast's buttons off the screen: they were above its top edge once.
+for (const size of [{ width: 320, height: 640 }, { width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+  for (const theme of ['light', 'dark'] as const) {
+    const at = size.width + '-t200-' + theme
+    test('200 % text at ' + size.width + ' px: Undo and Dismiss of the toast stay on the screen, also once refused, ' + theme, async ({ page }) => {
+      await page.setViewportSize(size)
+      await page.emulateMedia({ colorScheme: theme })
+      await stub(page)
+      await refuse(page)
+      await page.goto('/matches')
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      await expect(queue(page).getByRole('article')).toHaveCount(3)
+      await item(page, 2).getByRole('button', { name: 'Reject', exact: true }).click()
+      const done = toast(page, 'Rejected: Electricity, November 2026')
+      await reachable(done.getByRole('button', { name: 'Undo', exact: true }), 'Undo')
+      await reachable(done.getByRole('button', { name: 'Dismiss notification' }), 'Dismiss')
+      await noOverflow(page)
+      await shot(page, 'undo-toast-' + at)
+      await clickInToast(page, done, 'Undo')
+      await expect(done).toContainText('It stays rejected.')
+      await reachable(done.getByRole('button', { name: 'Dismiss notification' }), 'Dismiss after a refusal')
+      await shot(page, 'undo-toast-refused-' + at)
+      await dismissAndWait(page, done)
+      await item(page, 1).getByRole('button', { name: 'Reject both…' }).click()
+      await item(page, 1).getByRole('button', { name: 'Reject both now' }).click()
+      await dismissAndWait(page, toast(page, 'Rejected 2 suggestions'))
+      // Recently decided: Undo goes under the words rather than squeeze them to a letter a line.
+      const recent = page.getByRole('region', { name: 'Recently decided' })
+      for (const id of ['a', 'b']) {
+        const row = recent.locator('[data-recent="' + id + '"]')
+        await row.scrollIntoViewIfNeeded()
+        expect((await row.locator('p').first().boundingBox())!.width, 'the name has room').toBeGreaterThan(120)
+      }
+      await noOverflow(page)
+      await shot(page, 'undo-recent-' + at)
+      await item(page, 1).getByRole('button', { name: 'Undo both rejections' }).scrollIntoViewIfNeeded()
+      await noOverflow(page)
+      await shot(page, 'undo-card-' + at)
+      if (size.width !== 320) return
+      await page.getByRole('button', { name: /^Closed( \d+)?$/ }).click()
+      const undo = page.locator('[data-match-row="a"]').getByRole('button', { name: 'Undo both rejections' })
+      expect((await page.locator('[data-match-row="a"] p').first().boundingBox())!.width, 'the facts have room').toBeGreaterThan(120)
+      await undo.scrollIntoViewIfNeeded()
+      await noOverflow(page)
+      await shot(page, 'undo-closed-' + at)
+    })
+  }
+}
+
+// A notification with an action can go while a press is on its way to it. That press must not reach a button behind,
+// which here decides a match in one step ("Confirm as a separate payment").
+for (const size of [{ width: 360, height: 780 }, { width: 375, height: 812 }, { width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+  test.describe('a press where a notification just stood, ' + size.width, () => {
+    test.use({ viewport: size })
+
+    /** Six suggestions; every occurrence but the first two already has a manual record. */
+    async function paidByHand(page: Page) {
+      const fake = await stub(page)
+      const occurrences = ['occ-host', 'occ-elec', 'occ-gym', 'occ-stream', 'occ-rent', 'occ-rent-oct']
+      fake.state.matches = occurrences.map((occ, i) => match('abcdef'[i]!, occ, { id: '01JD40PRESS0000000000000' + i, date: '2026-11-16', account: BILLS, counterparty: null, description: 'INVOICE ' + i, amount: eur('-20.00') }))
+      for (const occ of occurrences.slice(2)) fake.state.manual.push({ id: 'mp-' + occ, occurrence_id: occ, version: 1, amount: eur('20.00'), paid_on: '2026-11-12', replaced_by_match_id: null, note: null, created_at: now })
+      await page.goto('/matches')
+      await expect(queue(page).getByRole('article')).toHaveCount(6)
+      // Counts the presses that reach the page.
+      // A notification shown in the same place may take the press: it is not the page behind.
+      await page.evaluate(() => document.body.addEventListener('click', (e) => {
+        if (!(e.target as Element).closest('[data-toast]')) document.body.dataset.presses = String(Number(document.body.dataset.presses ?? 0) + 1)
+      }))
+      return fake
+    }
+    const presses = (page: Page) => page.evaluate(() => Number(document.body.dataset.presses ?? 0))
+    /** The middle of the notification's Undo, with a one-step Confirm of another card scrolled behind it. */
+    async function spotOfUndo(page: Page) {
+      const button = page.locator('[data-toast]').getByRole('button', { name: 'Undo', exact: true })
+      await expect(button).toBeVisible()
+      const b = (await button.boundingBox())!
+      const target = item(page, 3).getByRole('button', { name: 'Confirm as a separate payment' })
+      const t = (await target.boundingBox())!
+      // Where the two columns overlap (phones), press inside both.
+      const left = Math.max(b.x, t.x)
+      const right = Math.min(b.x + b.width, t.x + t.width)
+      const at = { x: right - left > 4 ? (left + right) / 2 : b.x + b.width / 2, y: b.y + b.height / 2 }
+      await page.evaluate((d) => window.scrollBy({ top: d, behavior: 'instant' }), t.y + t.height / 2 - at.y)
+      return { at, target, behind: right - left > 4 }
+    }
+
+    for (const decision of ['Reject', 'Confirm'] as const) {
+      test('after the notification of a ' + decision + ' has timed out, a press there does nothing for a moment', async ({ page }) => {
+        const { posts } = await paidByHand(page)
+        await item(page, 0).getByRole('button', { name: decision, exact: true }).click()
+        const { at, behind } = await spotOfUndo(page)
+        // Phones put a deciding button in the Undo's column: the check below is then about a real decision.
+        if (size.width < 500) expect(behind).toBe(true)
+        await page.mouse.move(5, 5)
+        // Looked for every frame: the press has to follow the closing closely.
+        await page.waitForFunction(() => !document.querySelector('[data-toast]'), undefined, { polling: 'raf', timeout: 15_000 })
+        const before = await presses(page)
+        await page.mouse.click(at.x, at.y)
+        expect(await presses(page), 'the press reached the page').toBe(before)
+        expect(posts).toEqual([decision.toLowerCase() + ':a'])
+        // Scrolling over the spot still works.
+        const y = await page.evaluate(() => scrollY)
+        await page.mouse.wheel(0, 40)
+        await expect.poll(() => page.evaluate(() => scrollY)).not.toBe(y)
+        await page.mouse.wheel(0, -40)
+        await expect.poll(() => page.evaluate(() => scrollY)).toBe(y)
+        // And a moment later the spot is an ordinary one again.
+        await page.waitForTimeout(1100)
+        await page.mouse.click(at.x, at.y)
+        await expect.poll(() => presses(page)).toBe(before + 1)
+        if (behind) await expect.poll(() => posts).toEqual([decision.toLowerCase() + ':a', 'confirm:d'])
+      })
+    }
+
+    test('a notification closed from elsewhere leaves the same dead spot', async ({ page }) => {
+      const { posts } = await paidByHand(page)
+      await item(page, 0).getByRole('button', { name: 'Reject', exact: true }).click()
+      const { at } = await spotOfUndo(page)
+      // Undo on the card, pressed by script: the spot stays where the notification's Undo was.
+      await item(page, 0).getByRole('button', { name: 'Undo this rejection' }).evaluate((e) => (e as HTMLElement).click())
+      await page.waitForFunction(() => ![...document.querySelectorAll('[data-toast] button')].some((b) => b.textContent?.includes('Undo')), undefined, { polling: 'raf' })
+      const before = await presses(page)
+      await page.mouse.click(at.x, at.y)
+      expect(await presses(page), 'the press reached the page').toBe(before)
+      expect(posts).toEqual(['reject:a', 'unreject:a'])
+    })
+
+    test('a second press after Undo does nothing; the keyboard and a press elsewhere still work', async ({ page }) => {
+      const { posts } = await paidByHand(page)
+      await item(page, 0).getByRole('button', { name: 'Reject', exact: true }).click()
+      const { at, target } = await spotOfUndo(page)
+      await page.mouse.click(at.x, at.y)
+      await page.waitForFunction(() => ![...document.querySelectorAll('[data-toast] button')].some((b) => b.textContent?.includes('Undo')), undefined, { polling: 'raf' })
+      const before = await presses(page)
+      await page.mouse.click(at.x, at.y)
+      expect(await presses(page), 'the press reached the page').toBe(before)
+      await page.mouse.click(2, size.height / 2)
+      expect(await presses(page)).toBe(before + 1)
+      expect(posts).toEqual(['reject:a', 'unreject:a'])
+      await target.press('Enter')
+      await expect.poll(() => posts).toEqual(['reject:a', 'unreject:a', 'confirm:d'])
+    })
+  })
+}
+
+// A finger can be on the notification's Undo when its time runs out: the browser then gives the click to what is behind.
+for (const size of [{ width: 360, height: 780 }, { width: 375, height: 812 }, { width: 390, height: 844 }]) {
+  test.describe('a touch under way when a notification goes, ' + size.width, () => {
+    test.use({ viewport: size, hasTouch: true })
+
+    for (const decision of ['Reject', 'Confirm'] as const) {
+      test('a finger on the Undo of a ' + decision + ' as its time runs out decides nothing', async ({ page }) => {
+        // The page's timers are ours, so the notification goes exactly while the finger is down.
+        await page.clock.install({ time: new Date(now) })
+        const { posts } = await stub(page)
+        await page.goto('/matches')
+        await expect(queue(page).getByRole('article')).toHaveCount(3)
+        await item(page, 2).getByRole('button', { name: decision, exact: true }).click()
+        const undo = page.locator('[data-toast]').getByRole('button', { name: 'Undo', exact: true })
+        await expect(undo).toBeVisible()
+        const b = (await undo.boundingBox())!
+        const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+        // Behind it: a button of the page that would note the press (which one does not matter).
+        await page.evaluate(() => {
+          document.body.addEventListener('click', (e) => {
+            if (!(e.target as Element).closest('[data-toast]')) document.body.dataset.pressed = 'yes'
+          })
+        })
+        // The pointer of the decision's click must not rest on the notification: that would stop its timer.
+        await page.mouse.move(2, 2)
+        const touch = await page.context().newCDPSession(page)
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+        await expect(undo, 'the finger went down in time').toBeVisible()
+        await page.clock.runFor(8100)
+        await expect(page.locator('[data-toast]')).toHaveCount(0)
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        // The click of a tap follows its end at once; give it a moment to arrive.
+        await page.waitForTimeout(300)
+        expect(await page.evaluate(() => document.body.dataset.pressed), 'the press reached the page').toBeUndefined()
+        expect(posts).toEqual([decision.toLowerCase() + ':e'])
+      })
+    }
+  })
 }

@@ -2,7 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Toast as T } from 'radix-ui'
 import { CircleCheck, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { guardSpot } from '@/lib/press-guard'
 import { onSessionLeft } from '@/lib/session-end'
+import { onUndoEnded } from '@/lib/undo-window'
 
 export interface ToastInput {
   /** What happened, in a few words ("Marked Rent as paid"); text, or text with a nowrap date. */
@@ -16,12 +18,20 @@ export interface ToastInput {
    * to the notifications). The reversal goes through the same audited path as any other change.
    */
   undo?: () => void | Promise<void>
+  /** Until when Undo works, in words. Shown after the description only while the toast offers its Undo, so a refused Undo never stands under a sentence that promises it. */
+  undoNote?: string
+  /** What ends this Undo (lib/undo-window): the toast closes then, rather than offer an Undo that would be refused. */
+  undoEnds?: string[]
+  /** The Undo button's word where it says more than "Undo" ("Undo both"), so it reads as the page's own button does. */
+  undoLabel?: string
+  /** What makes a notice without an action out of date (lib/undo-window): "Undone: …" goes when the next decision is saved. */
+  staleOn?: string[]
   /**
    * For a failed save: tries again. A toast with Retry stays until it is dismissed (spec v2 2.4), so the failure cannot
    * time out unseen. Keep the failure on the page as well where the user has to act.
    */
   retry?: () => void | Promise<void>
-  /** Milliseconds before it closes; paused while hovered or focused. Default 8 s with Undo, 5 s without, never with Retry. */
+  /** Milliseconds before it closes; paused while hovered or focused. Default 8 s with Undo, 5 s without, never with Retry. STICKY: until it is dismissed. */
   duration?: number
   /**
    * For screen readers, another way to undo when the toast is out of reach (Radix announces it with the toast).
@@ -33,21 +43,23 @@ export interface ToastInput {
 interface Item extends ToastInput {
   id: number
   open: boolean
+  /** Its own Undo is running: what that ends must not close this toast before it has said how it went. */
+  undoing?: boolean
   /** Set when its own Undo or Retry failed: the toast now says so under its title and is never evicted. */
   failed?: { title: string; description: string }
 }
 
 type Show = (t: ToastInput) => void
-type Update = (id: number, patch: Partial<ToastInput> & { failed?: Item['failed'] }) => void
+type Update = (id: number, patch: Partial<Pick<Item, 'undo' | 'undoing' | 'failed'>>) => void
 
 /**
  * At most three toasts on screen; the oldest goes first. A failed save (a toast with Retry) and a toast whose Undo or
  * Retry failed are never evicted: they stay until dismissed, so only the others make room, and with several open
  * failures the stack may hold more than three.
  */
-export function capToasts<T extends { open: boolean; retry?: unknown; failed?: unknown }>(all: T[], added: T, max = 3): T[] {
+export function capToasts<T extends { open: boolean; retry?: unknown; failed?: unknown; duration?: number }>(all: T[], added: T, max = 3): T[] {
   const open = all.filter((i) => i.open)
-  const sticky = (i: T) => !!i.retry || !!i.failed
+  const sticky = (i: T) => !!i.retry || !!i.failed || i.duration === STICKY
   const room = Math.max(0, max - 1 - open.filter(sticky).length)
   const evictable = open.filter((i) => !sticky(i))
   const keep = new Set(room ? evictable.slice(-room) : [])
@@ -110,6 +122,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [])
   // A toast names what was done: none outlives a session that ended.
   useEffect(() => onSessionLeft(() => setItems([])), [])
+  useEffect(() => onUndoEnded((what) => setItems((all) => (all.some((i) => endedBy(i, what)) ? all.filter((i) => !endedBy(i, what)) : all))), [])
+  // Taller than the screen (200 % text, several toasts), the stack scrolls: the newest toast is the one in view.
+  const viewport = useRef<HTMLOListElement>(null)
+  const newest = items.at(-1)?.id
+  useEffect(() => {
+    const last = viewport.current?.lastElementChild
+    if (newest !== undefined && last) viewport.current!.scrollTop = (last as HTMLElement).offsetTop - 8
+  }, [newest])
   const [wishes, setWishes] = useState<[number, ToastPlace][]>([])
   const places = useMemo<Places>(
     () => ({
@@ -158,15 +178,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         ))}
         {/* Bottom right from lg; on phones above the tab bar (spec v2 2.4). */}
         <T.Viewport
+          ref={viewport}
           style={
             place?.right !== undefined || top !== undefined
               ? ({ '--toast-right': place?.right !== undefined ? place.right + 'px' : undefined, '--toast-top': top !== undefined ? top + 'px' : undefined } as CSSProperties)
               : undefined
           }
           className={cn(
-            'pointer-events-none fixed right-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-50 m-0 flex w-full max-w-full list-none flex-col gap-2 p-4 outline-none sm:w-[380px] lg:bottom-0',
+            'pointer-events-none fixed right-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-50 m-0 flex max-h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom))] w-full max-w-full list-none flex-col gap-2 overflow-x-hidden overflow-y-auto p-[min(1rem,16px)] outline-none sm:w-[min(23.75rem,100%)] lg:bottom-0 lg:max-h-dvh',
             place?.right !== undefined && 'lg:right-(--toast-right)',
-            top !== undefined && 'max-lg:top-[max(var(--toast-top),env(safe-area-inset-top))] max-lg:bottom-auto',
+            // At most a quarter down: with large text the page's header is so tall that the buttons would be behind the tab bar.
+            top !== undefined && 'max-lg:top-[max(min(var(--toast-top),25dvh),env(safe-area-inset-top))] max-lg:bottom-auto max-lg:max-h-[calc(100dvh-3.5rem-max(min(var(--toast-top),25dvh),env(safe-area-inset-top)))]',
           )}
         />
       </T.Provider>
@@ -180,11 +202,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
  * early for Infinity before clearing the running timer, so a toast switched from 8 s to Infinity (a failed Undo)
  * would still close at the old 8 s. A finite duration replaces that timer.
  */
-const STICKY = 2 ** 31 - 1
+export const STICKY = 2 ** 31 - 1
 
-// Targets are 44 px below lg (touch), 32 px from lg up.
+/** The change this Undo takes back is final now (undoEnds), and the toast is not busy saying so itself. */
+const endedBy = (i: Item, what: string) => (!!i.undo && !i.undoing && !!i.undoEnds?.includes(what)) || !!i.staleOn?.includes(what)
+
+// Targets are 44 px below lg (touch), 32 px from lg up, and no larger with larger text: the words need that room.
 const ACTION =
-  'inline-flex h-11 lg:h-8 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold text-link hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60'
+  'inline-flex min-h-[44px] lg:min-h-[32px] shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold text-link hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60'
 
 function ToastView({ item, update, onOpenChange }: { item: Item; update: Update; onOpenChange: (open: boolean) => void }) {
   const error = item.tone === 'error' || !!item.failed
@@ -193,6 +218,26 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
   // A refused Undo removes its own button: focus moves to Dismiss, in the same toast, rather than falling to the page.
   const close = useRef<HTMLButtonElement>(null)
   const refocus = useRef(false)
+  const root = useRef<HTMLLIElement>(null)
+  // Where the toast stood when its action was pressed: a new toast may have moved it by the time it closes.
+  const pressedAt = useRef<DOMRect | null>(null)
+  const guards = () => {
+    if (!item.undo && !item.retry && !item.failed) return
+    const now = root.current?.getBoundingClientRect()
+    if (now) guardSpot(now)
+    if (pressedAt.current) guardSpot(pressedAt.current)
+  }
+  const leave = () => {
+    guards()
+    onOpenChange(false)
+  }
+  // Closed from elsewhere (its Undo ended): the provider takes it away without `leave`, so its place is guarded here,
+  // while it is still on the page.
+  useEffect(() =>
+    onUndoEnded((what) => {
+      if (endedBy(item, what)) guards()
+    }),
+  )
   useEffect(() => {
     if (refocus.current && !item.undo) {
       refocus.current = false
@@ -201,26 +246,27 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
   }, [item.undo])
   return (
     <T.Root
+      ref={root}
       data-toast=""
       open={item.open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(open) => (open ? onOpenChange(true) : leave())}
       duration={item.retry || item.failed ? STICKY : (item.duration ?? (item.undo ? 8000 : 5000))}
       type={error ? 'foreground' : 'background'}
       className={cn(
-        'pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-surface-raised py-3 pr-1.5 pl-3 text-foreground shadow-card lg:pr-2',
+        'pointer-events-auto shrink-0 rounded-xl border border-border bg-surface-raised p-3 text-foreground shadow-card',
         'data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=end]:translate-x-full',
         'motion-safe:transition-transform',
       )}
     >
-      <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', error ? 'text-status-error' : 'text-status-paid')} />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-start justify-between gap-x-2">
-          <T.Title className="min-w-0 flex-1 basis-40 text-sm font-semibold">
+      <div className="flex items-start gap-[min(0.75rem,12px)]">
+        <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', error ? 'text-status-error' : 'text-status-paid')} />
+        <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-2">
+          <T.Title className="min-w-0 flex-1 basis-40 text-sm font-semibold break-words">
             {error && <span className="sr-only">Error: </span>}
             {item.title}
           </T.Title>
-          {/* The actions sit on the title's row (they wrap under it when the title needs the room), so the toast stays short on a phone; the description keeps the full width. */}
-          {(item.retry || item.undo) && <div className={cn('flex shrink-0 flex-wrap gap-1', item.retry && item.undo ? '-ml-2.5 basis-full' : '-my-1.5 max-lg:-my-3')}>
+          {/* The margins centre the fixed targets on one line of text at any text size. The actions sit on the title's row (they wrap under it when the title needs the room), so the toast stays short on a phone. */}
+          {(item.retry || item.undo) && <div className={cn('flex shrink-0 flex-wrap gap-1', item.retry && item.undo ? '-ml-2.5 basis-full' : 'my-[calc((1.25rem-32px)/2)] max-lg:my-[calc((1.25rem-44px)/2)]')}>
       {item.retry && (
         <T.Action altText="Press F8 to move to the notifications, then choose Retry." asChild>
           <button
@@ -229,12 +275,14 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
             onClick={async (e) => {
               e.preventDefault()
               setBusy(true)
+              pressedAt.current = root.current?.getBoundingClientRect() ?? null
               try {
                 await item.retry?.()
-                onOpenChange(false)
+                leave()
               } catch {
+                pressedAt.current = null
                 // The failed-save toast stays with its Retry and now says the retry failed too: never swallowed.
-                update(item.id, { failed: { title: 'Retry failed', description: 'Still not saved. Try again, or dismiss to leave it.' } })
+                update(item.id, { failed: { title: 'Retry failed.', description: 'Still not saved. Try again, or dismiss to leave it.' } })
               } finally {
                 setBusy(false)
               }
@@ -247,7 +295,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
         </T.Action>
       )}
       {item.undo && (
-        <T.Action altText={item.undoHint ?? 'Press F8 to move to the notifications, then choose Undo.'} asChild>
+        <T.Action altText={item.undoHint ?? 'Press F8 to move to the notifications, then choose ' + (item.undoLabel ?? 'Undo') + '.'} asChild>
           <button
             type="button"
             disabled={busy}
@@ -255,45 +303,56 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
               // Keep the toast until the undo has run, so a failure can be reported next to it.
               e.preventDefault()
               setBusy(true)
+              update(item.id, { undoing: true })
+              pressedAt.current = root.current?.getBoundingClientRect() ?? null
               try {
                 await item.undo?.()
-                onOpenChange(false)
+                leave()
               } catch (err) {
+                pressedAt.current = null
                 // A final refusal: the toast says why and no longer offers an Undo that cannot work.
                 if (err instanceof UndoRefused) {
-                  update(item.id, { undo: undefined, failed: { title: 'Not undone', description: err.message } })
+                  update(item.id, { undo: undefined, failed: { title: 'Not undone.', description: err.message } })
                   refocus.current = true
                 }
                 // The change still stands: this toast says so and keeps its Undo, and is no longer evicted or timed out.
-                else update(item.id, { failed: { title: 'Could not undo', description: 'The change still stands. Try Undo again.' } })
+                else update(item.id, { failed: { title: 'Could not undo.', description: 'The change still stands. Try Undo again.' } })
               } finally {
                 setBusy(false)
+                update(item.id, { undoing: false })
               }
             }}
             className={ACTION}
           >
             <Undo2 aria-hidden className="size-4" />
-            {busy ? 'Undoing…' : 'Undo'}
+            {busy ? 'Undoing…' : (item.undoLabel ?? 'Undo')}
           </button>
         </T.Action>
       )}
-        </div>}
+          </div>}
         </div>
-        {item.description && <T.Description className="mt-0.5 text-small text-muted-foreground">{item.description}</T.Description>}
-        {item.failed && (
-          // A new alert inside the toast is announced; the toast's own title stays, so it is clear what failed.
-          <p role="alert" className="mt-1 text-small text-status-error">
-            <span className="font-semibold">{item.failed.title}</span> {item.failed.description}
-          </p>
-        )}
+        <T.Close
+          ref={close}
+          aria-label="Dismiss notification"
+          data-dismiss=""
+          className="relative my-[calc((1.25rem-44px)/2)] -mr-[6px] grid size-[44px] shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:my-[calc((1.25rem-32px)/2)] lg:-mr-[4px] lg:size-[32px]"
+        >
+          <X aria-hidden className="size-[16px]" />
+        </T.Close>
       </div>
-      <T.Close
-        ref={close}
-        aria-label="Dismiss notification"
-        className="grid size-11 shrink-0 place-items-center lg:size-8 rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-      >
-        <X aria-hidden className="size-4" />
-      </T.Close>
+      {/* Under the title's row, in the full width: beside the icon and Dismiss, large text would be one word to a line. */}
+      {(item.description || (item.undo && item.undoNote)) && (
+        <T.Description className="mt-0.5 pl-[calc(1rem+min(0.75rem,12px))] text-small break-words text-muted-foreground">
+          {item.description}
+          {item.undo && item.undoNote && <> {item.undoNote}</>}
+        </T.Description>
+      )}
+      {item.failed && (
+        // A new alert inside the toast is announced; the toast's own title stays, so it is clear what failed.
+        <p role="alert" className="mt-1 pl-[calc(1rem+min(0.75rem,12px))] text-small break-words text-status-error">
+          <span className="font-semibold">{item.failed.title}</span> {item.failed.description}
+        </p>
+      )}
     </T.Root>
   )
 }

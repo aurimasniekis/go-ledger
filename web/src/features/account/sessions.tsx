@@ -9,6 +9,8 @@ import type { Page, Session } from '@/lib/types'
 import { describeAgent } from '@/lib/user-agent'
 import { Card, IconBox } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { SignOutDialog } from '@/components/sign-out-dialog'
+import { keepLateSaves, useSignOutRequest } from '@/lib/sign-out'
 import { InstantText } from '@/components/formatted'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
@@ -55,6 +57,7 @@ export function SessionsPage() {
   })
   const [ending, setEnding] = useState<Session | 'others' | null>(null)
   const [notice, setNotice] = useState<string>()
+  const signOut = useSignOutRequest()
   const titleRef = useRef<HTMLHeadingElement>(null)
   /** The button that opened the question is gone once the session is. */
   const ended = useRef(false)
@@ -140,7 +143,8 @@ export function SessionsPage() {
           </Card>
         )}
       </QueryState>
-      <ConfirmDialog
+      <SignOutDialog
+        signsOut={!!one?.current}
         open={one !== null}
         onOpenChange={(o) => !o && setEnding(null)}
         title={one?.current ? 'Sign out of this session?' : 'End this session?'}
@@ -152,18 +156,24 @@ export function SessionsPage() {
         confirmLabel={one?.current ? 'Sign out' : 'End session'}
         onCloseAutoFocus={toTitle}
         onConfirm={async () => {
+          const { id, current } = one!
+          const send = () => apiFetch(api(`/auth/sessions/${id}`), { method: 'DELETE' })
+          let unsaved: (() => number) | undefined
           try {
-            await apiFetch(api(`/auth/sessions/${one!.id}`), { method: 'DELETE' })
+            if (current) unsaved = await signOut(send)
+            else await send()
           } catch (e) {
             // It had already ended: the question says so, and the list behind it must not show it any longer.
             if (e instanceof ApiError && e.status === 404) {
               ended.current = true
               void qc.invalidateQueries({ queryKey: ['sessions'] })
             }
+            if (current && e instanceof Error) throw new Error(`Sign-out failed: ${e.message}`, { cause: e })
             throw e
           }
-          if (one!.current) {
+          if (unsaved) {
             setCsrfToken(null)
+            keepLateSaves({ count: unsaved() })
             qc.clear()
             await navigate({ to: '/sign-in', search: { notice: 'signed_out' } })
           } else {

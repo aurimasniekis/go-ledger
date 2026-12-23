@@ -6,6 +6,7 @@ import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, findRail, installApi, none, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
+import { clickWhenClickable } from '@/test/click-when-clickable'
 import { ACC1, ACC2, account, tx } from './fixtures'
 import { connection } from '@/features/banking/fixtures'
 import { merchant, mid } from '@/features/merchants/fixtures'
@@ -550,6 +551,31 @@ describe('payment match in the panel', () => {
     await user.click(within(block).getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/confirm') && c.headers['If-Match'] === '"2"')).toBe(true))
     expect(await screen.findByText('Payment confirmed for Coffee club')).toBeInTheDocument()
+  })
+
+  it('a reject offers Undo; a refused one says why in plain words and drops it', async () => {
+    const user = userEvent.setup()
+    const pm = { id: 'm2', occurrence_id: 'o2', transaction_id: 't2', amount: { amount: '3.20', currency: 'EUR' }, origin: 'auto_rule', state: 'suggested', counts_as_evidence: false, needs_review: false, bank_text_redacted: false, created_by: { kind: 'system', user_id: null }, decided_by: null, decided_at: null, reason: null, transaction: null, history: [], version: 2, created_at: 'x', updated_at: 'x' }
+    start('/transactions/t2', {
+      'GET /api/v1/transactions': txRoute(three()),
+      'GET /api/v1/transactions/t2': ok(three()[1]!),
+      'GET /api/v1/payment-matches/m2': ok(pm),
+      'GET /api/v1/occurrences/o2': ok({ id: 'o2', commitment_id: 'c1', month: '2026-11', due_date: '2026-11-12', amount: { amount: '3.20', currency: 'EUR' }, version: 1, cancelled_at: null }),
+      'GET /api/v1/commitments/c1': ok({ id: 'c1', name: 'Coffee club' }),
+      'POST /api/v1/payment-matches/m2/reject': ok({ ...pm, state: 'rejected', version: 3, undo: 'unreject', undo_matches: null }),
+      'POST /api/v1/payment-matches/m2/unreject': fail(409, 'match_undo_window_closed', 'raw server text'),
+    })
+    const reject = within(await screen.findByTestId('match-block')).getByRole('button', { name: 'Reject' })
+    await waitFor(() => expect(reject).toBeEnabled())
+    await user.click(reject)
+    const notice = (await screen.findByText('Rejected: Coffee club')).closest<HTMLElement>('[data-toast]')!
+    expect(notice).toHaveTextContent('until you decide another match or something else changes this occurrence.')
+    // Only here: the panel has no control left once the notification closes, so it names the other place.
+    expect(notice).toHaveTextContent('You can undo this here, or in Review under Recently decided,')
+    await clickWhenClickable('Undo', async () => within(notice).getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(notice).toHaveTextContent('Not undone. You decided another match since'))
+    expect(calls.find((c) => c.path.endsWith('/unreject'))!.headers['If-Match']).toBe('"3"')
+    expect(within(notice).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })
 })
 

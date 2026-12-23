@@ -27,6 +27,7 @@ export type CompileReport = (message: string | undefined) => void
 export function DryRun({ expression, canRun, onCompile }: { expression: string; canRun: boolean; onCompile: CompileReport }) {
   const [s, setS] = useState<Sample>(EMPTY)
   const run = useMutation<RuleEvaluation, unknown, void>({
+    meta: { readOnly: true },
     mutationFn: () => evaluateRule({ expression, ...s }),
     onMutate: () => onCompile(undefined),
     onError: (e) => {

@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
 import { fail, installApi, ok, renderApp, signedIn, type Handler, type Req } from '@/test/fake-api'
+import { clickWhenClickable } from '@/test/click-when-clickable'
 import { match, occurrence } from './fixtures'
 import { latestRunKey } from './api'
 import { replacedIds } from './replace-manual'
@@ -23,9 +24,15 @@ let calls: Req[]
 let store: PaymentMatch[]
 let extra: Record<string, Handler>
 
+const one = (id: string) => {
+  const m = store.find((x) => x.id === id)
+  return m ? ok(m) : fail(404, 'not_found', 'no such match')
+}
 const routes = (): Record<string, Handler> => ({
   ...signedIn(),
   'GET /api/v1/payment-matches': (r) => ok({ items: store.filter((m) => r.query.getAll('state').includes(m.state) && (r.query.get('needs_review') === null || String(m.needs_review) === r.query.get('needs_review'))), next_cursor: null }),
+  'GET /api/v1/payment-matches/a': () => one('a'),
+  'GET /api/v1/payment-matches/b': () => one('b'),
   'GET /api/v1/occurrences/occ-a': ok(occurrence('a')),
   'GET /api/v1/commitments/c-a': ok({ id: 'c-a', name: 'Rent' }),
   // The server's segment counts (#308): to_review counts a suggested match that needs review once.
@@ -38,18 +45,6 @@ const start = (path = '/matches') => {
   return renderApp(path, makeQueryClient())
 }
 const posts = () => calls.filter((c) => c.method === 'POST')
-
-/**
- * A Toast's button, once neither it nor an ancestor has pointer-events: none (a closing layer leaves them off for a
- * moment under load). The same wait as the e2e helper; the click itself is unchanged.
- */
-async function clickWhenClickable(name: string) {
-  const button = await screen.findByRole('button', { name })
-  await waitFor(() => {
-    for (let el: Element | null = button; el; el = el.parentElement) expect(getComputedStyle(el).pointerEvents).not.toBe('none')
-  })
-  await userEvent.click(button)
-}
 
 /** Opens a match's full card from the Confirmed or Closed table (its Details) and returns the card. */
 async function details(name: string, scope: HTMLElement = document.body) {
@@ -101,7 +96,7 @@ describe('the review queue', () => {
     const card = await screen.findByRole('article', { name: 'Rent' })
     expect(within(card).getByRole('button', { name: 'Confirm' })).toBeDisabled()
     expect(card).toHaveTextContent('Only a booked transaction can be confirmed')
-    expect(within(card).getByRole('button', { name: 'Reject…' })).toBeEnabled()
+    expect(within(card).getByRole('button', { name: 'Reject' })).toBeEnabled()
   })
 
   it('says nothing is waiting when the queue is empty', async () => {
@@ -117,7 +112,7 @@ describe('confirming: nothing is shown as saved before the server confirms it', 
     const gate = new Promise<void>((r) => (release = r))
     extra['POST /api/v1/payment-matches/a/confirm'] = async () => {
       await gate
-      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true })]
+      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' })]
       return ok(store[0])
     }
     start()
@@ -140,7 +135,7 @@ describe('confirming: nothing is shown as saved before the server confirms it', 
 
   it('the undo after a confirmation is the server unconfirm, its own save, and the suggestion comes back', async () => {
     extra['POST /api/v1/payment-matches/a/confirm'] = () => {
-      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true })]
+      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' })]
       return ok(store[0])
     }
     extra['POST /api/v1/payment-matches/a/unconfirm'] = () => {
@@ -160,7 +155,7 @@ describe('confirming: nothing is shown as saved before the server confirms it', 
 
   it('says why an undo was refused (window closed) and leaves the match confirmed, with the final Unmatch still on the card', async () => {
     extra['POST /api/v1/payment-matches/a/confirm'] = () => {
-      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true })]
+      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' })]
       return ok(store[0])
     }
     extra['POST /api/v1/payment-matches/a/unconfirm'] = () => fail(409, 'match_undo_window_closed', 'closed')
@@ -180,7 +175,7 @@ describe('confirming: nothing is shown as saved before the server confirms it', 
     extra['POST /api/v1/payment-matches/a/confirm'] = () => {
       n++
       if (n === 1) return fail(500, 'internal', 'The server had a problem.')
-      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true })]
+      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' })]
       return ok(store[0])
     }
     start()
@@ -420,7 +415,7 @@ describe('rule evaluation state of the last run (X2d)', () => {
 })
 
 const confirmedStore = (over: Partial<PaymentMatch> = {}) => {
-  store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, ...over })]
+  store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm', ...over })]
 }
 const openCorrection = async (user: ReturnType<typeof userEvent.setup>) => {
   const confirmedTab = await screen.findByRole('button', { name: /^Confirmed( \d+)?$/ })
@@ -542,6 +537,289 @@ describe('a correction by keyboard when the save does not go through', () => {
   })
 })
 
+/** Opens a review card's "Reject with a reason…" form, under its ⋯. */
+async function openRejectReason(user: ReturnType<typeof userEvent.setup>, card: HTMLElement) {
+  const more = within(card).getByRole('button', { name: /^More: reject with a reason/ })
+  if (more.getAttribute('aria-expanded') !== 'true') await user.click(more)
+  await user.click(within(card).getByRole('button', { name: 'Reject with a reason…' }))
+  return within(card).getByRole('form', { name: 'Reject with a reason' })
+}
+
+describe('reject in one step, with Undo (D-REJECT-UNDO)', () => {
+  const rejected = (over: Partial<PaymentMatch> = {}) => match('a', { state: 'rejected', version: 2, undo: 'unreject', ...over })
+  const rejectable = () => {
+    extra['POST /api/v1/payment-matches/a/reject'] = () => {
+      store = [rejected(), ...store.filter((m) => m.id !== 'a')]
+      return ok(store[0])
+    }
+  }
+  const undoable = () => {
+    extra['POST /api/v1/payment-matches/a/unreject'] = () => {
+      store = [match('a', { version: 3 }), ...store.filter((m) => m.id !== 'a')]
+      return ok(store[0])
+    }
+  }
+  const noticeOf = async () => (await screen.findByText('Rejected: Rent, November 2026')).closest<HTMLElement>('[data-toast]')!
+  const queue = () => screen.getByRole('list', { name: 'To review' })
+  const reject = async () => userEvent.click(within(await screen.findByRole('article', { name: 'Rent' })).getByRole('button', { name: 'Reject' }))
+
+  it('rejects on the press, says it can be undone, and Undo in the notification is the server unreject that brings the suggestion back', async () => {
+    rejectable()
+    undoable()
+    start()
+    await reject()
+    const notice = await noticeOf()
+    expect(notice).toHaveTextContent('You can undo this until you decide another match or something else changes this occurrence.')
+    expect(notice).not.toHaveTextContent(/final/i)
+    expect(posts()[0]!.body).toEqual({ version: 1 })
+    await clickWhenClickable('Undo')
+    expect(await screen.findByText('Undone: Rent is a suggestion again')).toBeInTheDocument()
+    expect(posts()[1]!.path).toBe('/api/v1/payment-matches/a/unreject')
+    expect(posts()[1]!.headers['If-Match']).toBe('"2"')
+    expect((await screen.findByRole('article', { name: 'Rent' })).querySelector('[data-match-id]')).toHaveAttribute('data-state', 'suggested')
+  })
+
+  it('Undo on the decided card brings it back in place, and closes the notification that offered the same', async () => {
+    rejectable()
+    undoable()
+    start()
+    await reject()
+    const card = await within(queue()).findByRole('article', { name: /^Rejected: Rent/ })
+    await userEvent.click(within(card).getByRole('button', { name: 'Undo this rejection' }))
+    expect(await within(queue()).findByRole('article', { name: 'Rent' })).toBeInTheDocument()
+    expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/reject', '/api/v1/payment-matches/a/unreject'])
+    expect(screen.queryByText('Rejected: Rent, November 2026')).not.toBeInTheDocument()
+    expect(within(queue()).getAllByRole('article')).toHaveLength(1)
+  })
+
+  it('the next decision ends the Undo of the one before it: its card and its notification stop offering it', async () => {
+    store = [match('a'), match('b')]
+    extra['GET /api/v1/occurrences/occ-b'] = ok(occurrence('b'))
+    extra['GET /api/v1/commitments/c-b'] = ok({ id: 'c-b', name: 'Gym' })
+    rejectable()
+    extra['POST /api/v1/payment-matches/b/reject'] = () => {
+      // The server's rule: only the latest decision can be undone. The first match's version does not change.
+      store = [rejected({ undo: 'none' }), match('b', { state: 'rejected', version: 2, undo: 'unreject' })]
+      return ok(store[1])
+    }
+    start()
+    await reject()
+    await noticeOf()
+    expect(await screen.findAllByRole('button', { name: 'Undo this rejection' })).not.toHaveLength(0)
+    await userEvent.click(within(screen.getByRole('article', { name: 'Gym' })).getByRole('button', { name: 'Reject' }))
+    expect(await screen.findByText('Rejected: Gym, November 2026')).toBeInTheDocument()
+    expect(screen.queryByText('Rejected: Rent, November 2026')).not.toBeInTheDocument()
+    await waitFor(() => expect(within(screen.getByRole('article', { name: /^Rejected: Rent/ })).queryByRole('button')).not.toBeInTheDocument())
+    expect(within(screen.getByRole('article', { name: /^Rejected: Gym/ })).getByRole('button', { name: 'Undo this rejection' })).toBeInTheDocument()
+  })
+
+  it('offers no Undo, and does not promise one, when the server says there is none', async () => {
+    extra['POST /api/v1/payment-matches/a/reject'] = () => {
+      store = [rejected({ undo: 'none' })]
+      return ok(store[0])
+    }
+    start()
+    await reject()
+    expect(await noticeOf()).not.toHaveTextContent('You can undo this')
+    expect(screen.queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [409, 'match_undo_window_closed', /You decided another match since, or this occurrence changed\. It stays rejected\./],
+    [403, 'match_undo_not_decider', /Only the person who rejected this suggestion can undo it/],
+    [409, 'invalid_match_state', /not a rejected suggestion any more/],
+    [409, 'version_conflict', /Something else changed this match since you rejected it/],
+    [404, 'not_found', /This match no longer exists/],
+    [403, 'forbidden', /Your account may no longer change payment matches/],
+  ])('a refused undo (%i %s) says why in plain words and drops its Undo', async (status, code, words) => {
+    rejectable()
+    extra['POST /api/v1/payment-matches/a/unreject'] = () => fail(status, code, 'raw server text')
+    start()
+    await reject()
+    const notice = await noticeOf()
+    await clickWhenClickable('Undo')
+    await waitFor(() => expect(notice).toHaveTextContent(words))
+    expect(notice).toHaveTextContent('Not undone')
+    expect(notice).not.toHaveTextContent('raw server text')
+    // The promise goes with the button: a refused undo never reads "You can undo this".
+    expect(notice).not.toHaveTextContent('You can undo this')
+    expect(within(notice).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Undone/)).not.toBeInTheDocument()
+  })
+
+  it('a refusal on the card is said in a notification, and the card stops offering Undo', async () => {
+    rejectable()
+    extra['POST /api/v1/payment-matches/a/unreject'] = () => fail(409, 'match_undo_window_closed', 'raw server text')
+    start()
+    await reject()
+    const card = await within(queue()).findByRole('article', { name: /^Rejected: Rent/ })
+    await userEvent.click(within(card).getByRole('button', { name: 'Undo this rejection' }))
+    const refused = (await screen.findByText('Not undone: Rent, November 2026')).closest<HTMLElement>('[data-toast]')!
+    expect(refused).toHaveTextContent('It stays rejected.')
+    // The notification of the rejection offered the same Undo: it goes too.
+    await waitFor(() => expect(screen.queryByText('Rejected: Rent, November 2026')).not.toBeInTheDocument())
+    await waitFor(() => expect(within(card).queryByRole('button')).not.toBeInTheDocument())
+    await waitFor(() => expect(card).toHaveFocus())
+  })
+
+  it('"Undone: …" goes when the next decision is saved', async () => {
+    rejectable()
+    undoable()
+    start()
+    await reject()
+    await noticeOf()
+    await clickWhenClickable('Undo')
+    await screen.findByText('Undone: Rent is a suggestion again')
+    await reject()
+    await noticeOf()
+    expect(screen.queryByText('Undone: Rent is a suggestion again')).not.toBeInTheDocument()
+  })
+
+  it('an undo that failed on the way keeps its Undo for another try', async () => {
+    rejectable()
+    let n = 0
+    extra['POST /api/v1/payment-matches/a/unreject'] = () => (++n === 1 ? fail(500, 'internal', 'x') : ok(match('a', { version: 3 })))
+    start()
+    await reject()
+    const notice = await noticeOf()
+    await clickWhenClickable('Undo')
+    await waitFor(() => expect(notice).toHaveTextContent('Could not undo.'))
+    await clickWhenClickable('Undo')
+    expect(await screen.findByText('Undone: Rent is a suggestion again')).toBeInTheDocument()
+  })
+
+  it('an undo that was saved but whose answer was lost counts as undone on the next try', async () => {
+    rejectable()
+    let n = 0
+    extra['POST /api/v1/payment-matches/a/unreject'] = () => {
+      if (++n === 1) return fail(502, 'bad_gateway', 'x')
+      store = [match('a', { version: 3 })]
+      return fail(409, 'version_conflict', 'raw server text', { reconciliation: { current_version: 3, current: store[0] } })
+    }
+    start()
+    await reject()
+    const notice = await noticeOf()
+    await clickWhenClickable('Undo')
+    await waitFor(() => expect(notice).toHaveTextContent('Could not undo.'))
+    await clickWhenClickable('Undo')
+    expect(await screen.findByText('Undone: Rent is a suggestion again')).toBeInTheDocument()
+  })
+
+  it('"Reject with a reason…" sends the reason and offers the same Undo', async () => {
+    rejectable()
+    start()
+    const user = userEvent.setup()
+    const form = await openRejectReason(user, await screen.findByRole('article', { name: 'Rent' }))
+    await user.type(within(form).getByLabelText(/Reason/), 'wrong month')
+    await user.click(within(form).getByRole('button', { name: 'Reject now' }))
+    expect(within(await noticeOf()).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    expect(posts()[0]!.body).toEqual({ version: 1, reason: 'wrong month' })
+  })
+
+  it('Undo loads the Review counts again', async () => {
+    rejectable()
+    undoable()
+    extra['GET /api/v1/attention'] = () => ok({ as_of: '2026-11-24', matches: { suggested: 1, needs_review: 0, to_review: 1 }, suggestions_pending: null, alerts_open: null, connections: null, unmatched_outgoing: null, overdue: null })
+    start()
+    await reject()
+    await noticeOf()
+    const asked = () => calls.filter((c) => c.path === '/api/v1/attention').length
+    await waitFor(() => expect(asked()).toBeGreaterThan(1))
+    const before = asked()
+    await clickWhenClickable('Undo')
+    await screen.findByText('Undone: Rent is a suggestion again')
+    await waitFor(() => expect(asked()).toBeGreaterThan(before))
+  })
+
+  describe('"Reject both" is one decision', () => {
+    const refs = [{ id: 'a', version: 2 }, { id: 'b', version: 2 }]
+    const both = (over: Partial<PaymentMatch>) => ['a', 'b'].map((id) => match(id, { occurrence_id: 'occ-a', ...over }))
+    const pressBoth = async () => {
+      const user = userEvent.setup()
+      const card = await screen.findByRole('article', { name: 'Rent' })
+      await user.click(within(card).getByRole('button', { name: 'Reject both…' }))
+      expect(within(card).getByRole('form', { name: 'Reject both' })).toHaveTextContent('You can undo this until you decide another match')
+      await user.click(within(card).getByRole('button', { name: 'Reject both now' }))
+    }
+    beforeEach(() => {
+      store = both({})
+      extra['POST /api/v1/payment-matches/reject-group'] = () => {
+        store = both({ state: 'rejected', version: 2, undo: 'unreject_group', undo_matches: refs, updated_at: '2026-11-24T09:00:00Z' })
+        return ok({ occurrence_id: 'occ-a', occurrence_version: 2, matches: store })
+      }
+      extra['POST /api/v1/payment-matches/unreject-group'] = () => {
+        store = both({ version: 3 })
+        return ok({ occurrence_id: 'occ-a', occurrence_version: 3, matches: store })
+      }
+    })
+
+    it('sends one request, and Undo on the card sends undo_matches back as the server gave them', async () => {
+      start()
+      await pressBoth()
+      const card = await within(queue()).findByRole('article', { name: /^Rejected: Rent/ })
+      expect(posts()).toHaveLength(1)
+      expect(posts()[0]!.body).toEqual({ matches: [{ id: 'a', version: 1 }, { id: 'b', version: 1 }] })
+      await userEvent.click(within(card).getByRole('button', { name: 'Undo both rejections' }))
+      expect(await screen.findByText('Undone: 2 suggestions for Rent, November 2026 are back')).toBeInTheDocument()
+      expect(posts()[1]!.path).toBe('/api/v1/payment-matches/unreject-group')
+      expect(posts()[1]!.body).toEqual({ matches: refs })
+      expect(within(await within(queue()).findByRole('article', { name: 'Rent' })).getAllByRole('radio')).toHaveLength(2)
+    })
+
+    it('Undo in the notification brings both back', async () => {
+      start()
+      await pressBoth()
+      const notice = (await screen.findByText(/^Rejected 2 suggestions for/)).closest<HTMLElement>('[data-toast]')!
+      expect(notice).toHaveTextContent('You can undo this until you decide another match')
+      // The card beside it says "Undo both" too.
+      await clickWhenClickable('Undo both', async () => within(notice).getByRole('button', { name: 'Undo both' }))
+      expect(await screen.findByText('Undone: 2 suggestions for Rent, November 2026 are back')).toBeInTheDocument()
+      expect(posts()[1]!.body).toEqual({ matches: refs })
+    })
+
+    it('says that none was rejected when one of them changed elsewhere, also after the form is gone', async () => {
+      extra['POST /api/v1/payment-matches/reject-group'] = () => {
+        store = [match('a', { occurrence_id: 'occ-a' })]
+        return fail(409, 'version_conflict', 'raw server text')
+      }
+      start()
+      await pressBoth()
+      const notice = (await screen.findByText('Not rejected: Rent, November 2026')).closest<HTMLElement>('[data-toast]')!
+      expect(notice).toHaveTextContent('One of these suggestions changed elsewhere, so none was rejected.')
+      expect(notice).not.toHaveTextContent('raw server text')
+      const card = await screen.findByRole('article', { name: 'Rent' })
+      await waitFor(() => expect(within(card).queryByRole('form')).not.toBeInTheDocument())
+      expect(within(card).getByRole('button', { name: 'Reject' })).toBeInTheDocument()
+    })
+
+    it('another failure keeps the form and says that nothing was saved', async () => {
+      extra['POST /api/v1/payment-matches/reject-group'] = () => fail(500, 'internal', 'boom')
+      start()
+      await pressBoth()
+      const alert = await within(await screen.findByRole('article', { name: 'Rent' })).findByRole('alert')
+      expect(alert).toHaveTextContent('Nothing was saved: none was rejected.')
+      expect(screen.getByRole('button', { name: 'Reject both now' })).toBeInTheDocument()
+    })
+  })
+
+  it.each([
+    ['Recently decided', '/matches', () => screen.findByRole('list', { name: 'Recently decided matches' })],
+    ['Closed', '/matches?view=closed', () => screen.findByRole('table', { name: 'Closed matches' })],
+  ])('%s offers Undo only where the server would take the rejection back', async (_name, path, list) => {
+    store = [rejected(), match('b', { state: 'rejected', version: 2 })]
+    extra['GET /api/v1/occurrences/occ-b'] = ok(occurrence('b'))
+    extra['GET /api/v1/commitments/c-b'] = ok({ id: 'c-b', name: 'Gym' })
+    undoable()
+    start(path)
+    const buttons = await within(await list()).findAllByRole('button', { name: /^Undo/ })
+    expect(buttons).toHaveLength(1)
+    await userEvent.click(buttons[0]!)
+    expect(await screen.findByText('Undone: Rent is a suggestion again')).toBeInTheDocument()
+    expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/unreject'])
+    await waitFor(async () => expect(within(await list()).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument())
+  })
+})
+
 describe('reasons and unsaved text do not leak', () => {
   it('a reason typed into a cancelled form is not sent with the next one-step Confirm', async () => {
     extra['POST /api/v1/payment-matches/a/confirm'] = () => {
@@ -551,7 +829,7 @@ describe('reasons and unsaved text do not leak', () => {
     start()
     const user = userEvent.setup()
     const card = await screen.findByRole('article', { name: 'Rent' })
-    await user.click(within(card).getByRole('button', { name: 'Reject…' }))
+    await openRejectReason(user, card)
     await user.type(within(card).getByLabelText(/Reason/), 'not mine')
     await user.click(within(card).getByRole('button', { name: 'Cancel' }))
     await user.click(within(card).getByRole('button', { name: 'Confirm' }))
@@ -563,11 +841,11 @@ describe('reasons and unsaved text do not leak', () => {
     start()
     const user = userEvent.setup()
     const card = await screen.findByRole('article', { name: 'Rent' })
-    await user.click(within(card).getByRole('button', { name: 'Reject…' }))
+    await openRejectReason(user, card)
     await user.type(within(card).getByLabelText(/Reason/), 'later')
     await user.keyboard('{Escape}')
     expect(within(card).queryByRole('form')).not.toBeInTheDocument()
-    await user.click(within(card).getByRole('button', { name: 'Reject…' }))
+    await openRejectReason(user, card)
     expect(within(card).getByLabelText(/Reason/)).toHaveValue('')
   })
 })
@@ -607,7 +885,7 @@ describe('a conflict while a form is open (R1)', () => {
     start()
     const user = userEvent.setup()
     const card = await screen.findByRole('article', { name: 'Rent' })
-    await user.click(within(card).getByRole('button', { name: 'Reject…' }))
+    await openRejectReason(user, card)
     await user.type(within(card).getByLabelText(/Reason/), 'not it')
     await user.click(within(card).getByRole('button', { name: 'Reject now' }))
     const alert = await within(card).findByRole('alert')
@@ -625,7 +903,7 @@ describe('a competing suggestion after the other one was confirmed (R2)', () => 
     extra['GET /api/v1/occurrences/occ-a'] = () => ok({ ...occurrence('a'), payment: paid ? { status: 'paid' } : { status: 'unpaid' } })
     extra['POST /api/v1/payment-matches/a/confirm'] = () => {
       paid = true
-      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true }), match('b', { occurrence_id: 'occ-a' })]
+      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' }), match('b', { occurrence_id: 'occ-a' })]
       return ok(store[0])
     }
     start()
@@ -645,7 +923,7 @@ describe('a competing suggestion after the other one was confirmed (R2)', () => 
     expect(other.querySelector('[data-match-id]')).toHaveAttribute('data-match-id', 'b')
     expect(within(other).queryByTestId('competing')).not.toBeInTheDocument()
     expect(other).toHaveTextContent('may be out of date')
-    expect(within(other).getByRole('button', { name: 'Reject…' }).className).toContain('bg-primary')
+    expect(within(other).getByRole('button', { name: 'Reject' }).className).toContain('bg-primary')
     expect(within(other).getByRole('button', { name: 'Confirm' }).className).not.toContain('bg-primary')
   })
 })
@@ -668,16 +946,16 @@ describe('"Already paid" says where the existing payment comes from (N1)', () =>
     expect(note).toHaveTextContent('You recorded this occurrence as paid by hand')
     expect(note).not.toHaveTextContent(/Another (bank )?transaction/)
     expect(note).toHaveTextContent('cannot link')
-    expect(within(card).getByRole('button', { name: 'Reject…' }).className).not.toContain('bg-primary')
+    expect(within(card).getByRole('button', { name: 'Reject' }).className).not.toContain('bg-primary')
     expect(within(card).getByRole('button', { name: 'Confirm' }).className).not.toContain('bg-primary')
-    expect(order(card)[0]).toBe('Reject…')
+    expect(order(card)[0]).toBe('Reject')
   })
 
   it('a bank match: names the other bank transaction, with Reject first and primary', async () => {
     const { card, note } = await cardWith(pay({ bank_evidence_count: 1 }))
     expect(note).toHaveTextContent('Another bank transaction already pays')
-    expect(within(card).getByRole('button', { name: 'Reject…' }).className).toContain('bg-primary')
-    expect(order(card)[0]).toBe('Reject…')
+    expect(within(card).getByRole('button', { name: 'Reject' }).className).toContain('bg-primary')
+    expect(order(card)[0]).toBe('Reject')
   })
 
   it('bank and manual together: the bank wording', async () => {
@@ -689,7 +967,7 @@ describe('"Already paid" says where the existing payment comes from (N1)', () =>
     const { card, note } = await cardWith(pay({ override: { status: 'paid', reason: 'cash', set_at: '2026-11-20T00:00:00Z', applied: true } }))
     expect(note).toHaveTextContent('marked paid by hand')
     expect(note).not.toHaveTextContent(/Another (bank )?transaction/)
-    expect(within(card).getByRole('button', { name: 'Reject…' }).className).not.toContain('bg-primary')
+    expect(within(card).getByRole('button', { name: 'Reject' }).className).not.toContain('bg-primary')
   })
 
   it('drops the stale "a person has to choose" lines by engine code, and keeps the other sentences', async () => {
@@ -715,20 +993,19 @@ describe('a card after a real conflict shows the latest state, with only valid a
     expect(card).toHaveTextContent('Changed elsewhere: now rejected')
     expect(card).toHaveTextContent('rejected in another tab')
     expect(card).not.toHaveTextContent(/^.*Suggestion\b/)
-    for (const name of ['Confirm', 'Reject…', 'Correct amount']) expect(within(card).queryByRole('button', { name })).not.toBeInTheDocument()
+    for (const name of ['Confirm', 'Reject', 'Correct amount']) expect(within(card).queryByRole('button', { name })).not.toBeInTheDocument()
   })
 
   it('shows a match confirmed elsewhere with the actions a confirmed match allows, not the stale ones', async () => {
     extra['POST /api/v1/payment-matches/a/reject'] = () => {
-      const current = match('a', { state: 'confirmed', version: 2, counts_as_evidence: true })
+      const current = match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' })
       store = [current]
       return fail(409, 'version_conflict', 'The match changed since you read it.', { reconciliation: { current_version: 2, current } })
     }
     start()
     const user = userEvent.setup()
     const card = await screen.findByRole('article', { name: 'Rent' })
-    await user.click(within(card).getByRole('button', { name: 'Reject…' }))
-    await user.click(within(card).getByRole('button', { name: 'Reject now' }))
+    await user.click(within(card).getByRole('button', { name: 'Reject' }))
     await within(card).findByRole('alert')
     expect(card.querySelector('[data-match-id]') ?? card).toHaveAttribute('data-state', 'confirmed')
     expect(within(card).queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
@@ -886,7 +1163,7 @@ describe('the notice after a save names what changed and is honest about Unmatch
     expect(notice).toHaveTextContent('It now counts as payment for Rent, November 2026.')
     // One sentence under the title (design review R1); the rules card on the page says Unmatch is final.
     expect(notice).not.toHaveTextContent('Unmatch in the Confirmed list')
-    expect(screen.getByText(/Unmatch and Reject are final/)).toBeInTheDocument()
+    expect(screen.getByText(/Unmatch and Reverse are final/)).toBeInTheDocument()
     expect(within(notice as HTMLElement).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
     expect(within(notice as HTMLElement).queryByRole('button', { name: /Unmatch/ })).not.toBeInTheDocument()
   })
@@ -1467,7 +1744,7 @@ describe('what an allocation line says before and after it counts', () => {
 describe('Undo after a refusal, and the Closed card wording', () => {
   const confirmThenUndo = async (code: string, status = 409) => {
     extra['POST /api/v1/payment-matches/a/confirm'] = () => {
-      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true })]
+      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' })]
       return ok(store[0])
     }
     extra['POST /api/v1/payment-matches/a/unconfirm'] = () => fail(status, code, 'raw server text')
@@ -1520,13 +1797,13 @@ describe('Undo after a refusal, and the Closed card wording', () => {
   })
 
   it('words the undo hint as working only while nothing else changed the match or occurrence', async () => {
-    extra['POST /api/v1/payment-matches/a/confirm'] = () => ok(match('a', { state: 'confirmed', version: 2, counts_as_evidence: true }))
+    extra['POST /api/v1/payment-matches/a/confirm'] = () => ok(match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' }))
     start()
     await userEvent.click(within(await screen.findByRole('article', { name: 'Rent' })).getByRole('button', { name: 'Confirm' }))
     // One sentence under the title (design review R1): the toast stays short; the rules card says how Undo works.
     expect((await screen.findAllByText(/ It now counts as payment for Rent, November 2026\.$/))[0]).toBeInTheDocument()
     expect(screen.queryByText(/Undo puts it back/)).not.toBeInTheDocument()
-    expect(screen.getByText(/Undo works while nothing later depends on it/)).toBeInTheDocument()
+    expect(screen.getByText(/You can undo your latest confirmation or rejection until you decide another match/)).toBeInTheDocument()
   })
 
   it('the Closed view has no Run matching button, and its cards say what did not count and when they closed', async () => {
@@ -1656,7 +1933,7 @@ describe('the review queue keys and the lost match (S6, spec v2 6.5)', () => {
     extra['GET /api/v1/occurrences/occ-b'] = ok(occurrence('b'))
     extra['GET /api/v1/commitments/c-b'] = ok({ id: 'c-b', name: 'Gym' })
     extra['POST /api/v1/payment-matches/b/confirm'] = () => {
-      store = [match('a'), match('b', { occurrence_id: 'occ-b', state: 'confirmed', version: 2, counts_as_evidence: true })]
+      store = [match('a'), match('b', { occurrence_id: 'occ-b', state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' })]
       return ok(store[1])
     }
     start()
@@ -1672,18 +1949,33 @@ describe('the review queue keys and the lost match (S6, spec v2 6.5)', () => {
     expect(rent).not.toHaveAttribute('aria-current')
     await user.keyboard('k')
     expect(rent).toHaveFocus()
-    // X opens Rent's reject step; letters typed there stay in the field.
-    await user.keyboard('x')
+    // Letters typed in a field of the card stay there: no key acts from it.
+    await openRejectReason(user, rent)
     const reason = within(rent).getByLabelText('Reason (optional)')
     expect(reason).toHaveFocus()
-    await user.keyboard('jc')
-    expect(reason).toHaveValue('jc')
+    await user.keyboard('jcx')
+    expect(reason).toHaveValue('jcx')
     expect(posts()).toEqual([])
     await user.keyboard('{Escape}')
     gym.focus()
     await user.keyboard('c')
     expect((await screen.findAllByText(/^Gym paid by/))[0]).toBeInTheDocument()
     expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/b/confirm'])
+  })
+})
+
+describe('X on the focused card', () => {
+  it('rejects in one step, the same as its Reject button', async () => {
+    extra['POST /api/v1/payment-matches/a/reject'] = () => {
+      store = [match('a', { state: 'rejected', version: 2 })]
+      return ok(store[0])
+    }
+    start()
+    const user = userEvent.setup()
+    await screen.findByRole('article', { name: 'Rent' })
+    await user.keyboard('jx')
+    expect(await screen.findByText('Rejected: Rent, November 2026')).toBeInTheDocument()
+    expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/reject'])
   })
 })
 
@@ -1699,7 +1991,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     store = [match('a'), match('b', { occurrence_id: 'occ-a' })]
     extra['POST /api/v1/payment-matches/a/confirm'] = async () => {
       await gate
-      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true }), match('b', { occurrence_id: 'occ-a' })]
+      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' }), match('b', { occurrence_id: 'occ-a' })]
       return ok(store[0])
     }
     start()
@@ -1733,7 +2025,7 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     store = [match('a'), match('b', { occurrence_id: 'occ-a' })]
     extra['POST /api/v1/payment-matches/a/confirm'] = async () => {
       await gate
-      return ok(match('a', { state: 'confirmed', version: 2, counts_as_evidence: true }))
+      return ok(match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' }))
     }
     start()
     const user = userEvent.setup()
@@ -1847,11 +2139,11 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     let release!: () => void
     const gate = new Promise<void>((r) => (release = r))
     store = [match('a'), match('b', { occurrence_id: 'occ-a' })]
-    extra['POST /api/v1/payment-matches/a/reject'] = async () => {
+    extra['POST /api/v1/payment-matches/reject-group'] = async () => {
       await gate
-      return ok(match('a', { state: 'rejected', version: 2 }))
+      store = ['a', 'b'].map((id) => match(id, { occurrence_id: 'occ-a', state: 'rejected', version: 2 }))
+      return ok({ occurrence_id: 'occ-a', occurrence_version: 2, matches: store })
     }
-    extra['POST /api/v1/payment-matches/b/reject'] = () => ok(match('b', { occurrence_id: 'occ-a', state: 'rejected', version: 2 }))
     start()
     const user = userEvent.setup()
     const card = await screen.findByRole('article', { name: 'Rent' })
@@ -1865,9 +2157,9 @@ describe('C-UI-S6-2: a pending card is inert, and Keep records at most once', ()
     await user.click(confirm)
     card.focus()
     await user.keyboard('c')
-    expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/reject'])
     await act(async () => release())
-    await waitFor(() => expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/reject', '/api/v1/payment-matches/b/reject']))
+    expect(await screen.findByText(/^Rejected 2 suggestions for/)).toBeInTheDocument()
+    expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/reject-group'])
   })
 })
 
@@ -1907,7 +2199,7 @@ describe('staff review round 1: the lost list, refused Undo focus and the correc
 
   it('moves focus to Dismiss in the same notification when a refused Undo removes its button', async () => {
     extra['POST /api/v1/payment-matches/a/confirm'] = () => {
-      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true })]
+      store = [match('a', { state: 'confirmed', version: 2, counts_as_evidence: true, undo: 'unconfirm' })]
       return ok(store[0])
     }
     extra['POST /api/v1/payment-matches/a/unconfirm'] = () => fail(409, 'match_undo_window_closed', 'raw server text')

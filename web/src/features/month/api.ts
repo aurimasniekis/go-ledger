@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
+import { endsUndo, occurrenceChange } from '@/lib/undo-window'
 import type { ManualPayment, MonthSummary } from './types'
 
 export const monthKey = (month: string) => ['occurrences', 'summary', month] as const
@@ -42,7 +43,7 @@ export function recordPayment(occurrenceId: string, body: { amount: string; curr
     // Optional: the occurrence version the record is based on. The server refuses it on any other version (409), so the
     // same press cannot record a payment twice (ADR-0101).
     ...(occurrenceVersion ? { headers: { 'If-Match': `"${occurrenceVersion}"` } } : {}),
-  })
+  }).then(endsUndo(occurrenceChange(occurrenceId)))
 }
 
 /** The occurrence as PUT/DELETE status-override answer it: only what the view reads back (its new version and state). */
@@ -60,7 +61,7 @@ export function setStatusOverride(occurrenceId: string, version: number, body: {
     method: 'PUT',
     headers: { 'If-Match': `"${version}"` },
     json: body,
-  })
+  }).then(endsUndo(occurrenceChange(occurrenceId)))
 }
 
 /** Undoes the active status override: the override it replaced, if any, is active again; otherwise the derived status applies. */
@@ -68,7 +69,7 @@ export function undoStatusOverride(occurrenceId: string, version: number): Promi
   return apiFetch<OverrideResult>(`/api/v1/occurrences/${encodeURIComponent(occurrenceId)}/status-override`, {
     method: 'DELETE',
     headers: { 'If-Match': `"${version}"` },
-  })
+  }).then(endsUndo(occurrenceChange(occurrenceId)))
 }
 
 /** Deletes a manual payment record: the undo of recordPayment. */
@@ -76,5 +77,5 @@ export function deletePayment(p: Pick<ManualPayment, 'id' | 'occurrence_id' | 'v
   return apiFetch<void>(`/api/v1/occurrences/${encodeURIComponent(p.occurrence_id)}/manual-payments/${encodeURIComponent(p.id)}`, {
     method: 'DELETE',
     headers: { 'If-Match': `"${p.version}"` },
-  })
+  }).then(endsUndo(occurrenceChange(p.occurrence_id)))
 }
