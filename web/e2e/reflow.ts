@@ -22,11 +22,13 @@ export async function reflowSetUp(page: Page, theme: 'light' | 'dark') {
 export async function expectRowMenuInReach(page: Page, trigger: Locator, entries: string[], label: string) {
   const menu = page.getByRole('menu')
   const items = menu.getByRole('menuitem')
-  // The entry is on the screen and not cut by the panel that scrolls.
+  const list = menu.locator('[data-menu-scroll]')
+  const more = menu.locator('[data-more-below]')
+  // The entry is on the screen and not cut by the list that scrolls.
   const inView = (item: Locator) =>
     item.evaluate((el) => {
       const r = el.getBoundingClientRect()
-      const m = el.closest('[role="menu"]')!.getBoundingClientRect()
+      const m = el.closest('[data-menu-scroll]')!.getBoundingClientRect()
       return r.top >= Math.max(0, m.top) - 0.5 && r.bottom <= Math.min(window.innerHeight, m.bottom) + 0.5 && r.left >= 0 && r.right <= window.innerWidth + 0.5
     })
   for (const [width, height] of [[320, 640], [390, 844], [1440, 900]] as const) {
@@ -40,25 +42,30 @@ export async function expectRowMenuInReach(page: Page, trigger: Locator, entries
     await expect
       .poll(() => menu.evaluate((m) => { const r = m.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }), { message: at + ': the menu is on the screen' })
       .toBe(true)
+    // A list that scrolls says that more entries are below, in a strip under the list (so over no entry) that assistive
+    // technology does not get; one that fits has no strip.
+    const scrolls = await list.evaluate((l) => l.scrollHeight > l.clientHeight)
+    if (width === 320 && entries.length > 3) expect(scrolls, at + ': the list scrolls').toBe(true)
+    if (scrolls) {
+      await expect(more, at + ': more below').toHaveAttribute('data-more-below', 'true')
+      await expect(more.locator('svg'), at + ': the chevron').toBeVisible()
+      await expect(more, at).toHaveAttribute('aria-hidden', 'true')
+      expect((await more.boundingBox())!.y, at + ': the strip is below the list').toBeGreaterThanOrEqual((await list.boundingBox())!.y + (await list.boundingBox())!.height - 0.5)
+    } else await expect(more, at + ': no strip').toHaveCount(0)
     for (let i = 0; i < entries.length; i++) {
       if (i > 0) await page.keyboard.press('ArrowDown')
       await expect(items.nth(i), at).toBeFocused()
       await expect.poll(() => inView(items.nth(i)), { message: at + ': ' + entries[i] + ' by keyboard' }).toBe(true)
     }
+    if (scrolls) {
+      await expect(more, at + ': at the end by keyboard').toHaveAttribute('data-more-below', 'false')
+      await expect(more.locator('svg'), at).toHaveCount(0)
+    }
     // By finger: back at the top, swipes up on the panel bring the last entry into view. Real touch events (the spec
     // turns hasTouch on): the browser scrolls only what it would scroll for a person.
-    await menu.evaluate((m) => m.scrollTo(0, 0))
-    const box = (await menu.boundingBox())!
-    const x = box.x + box.width / 2
-    const from = box.y + box.height - 8
-    const cdp = await page.context().newCDPSession(page)
-    for (let swipe = 0; swipe < 6 && !(await inView(items.last())); swipe++) {
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: from }] })
-      for (let step = 1; step <= 10; step++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: from - (step * (box.height - 16)) / 10 }] })
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-      await page.waitForTimeout(300)
-    }
-    await cdp.detach()
+    await list.evaluate((l) => l.scrollTo(0, 0))
+    if (scrolls) await expect(more, at + ': back at the top').toHaveAttribute('data-more-below', 'true')
+    await swipeUpUntil(page, list, () => inView(items.last()))
     await expect.poll(() => inView(items.last()), { message: at + ': the last entry by touch' }).toBe(true)
     // A swipe that started on an entry has chosen none.
     await expect(items, at).toHaveText(entries)
@@ -66,6 +73,42 @@ export async function expectRowMenuInReach(page: Page, trigger: Locator, entries
     await expect(menu).toHaveCount(0)
     await expect(trigger, at).toBeFocused()
   }
+}
+
+// Swipes up on a panel that scrolls, with real touch events (the spec turns hasTouch on: the browser scrolls only what it
+// would scroll for a person), until done answers true.
+async function swipeUpUntil(page: Page, panel: Locator, done: () => Promise<boolean>) {
+  const box = (await panel.boundingBox())!
+  const x = box.x + box.width / 2
+  const from = box.y + box.height - 8
+  const cdp = await page.context().newCDPSession(page)
+  for (let swipe = 0; swipe < 12 && !(await done()); swipe++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: from }] })
+    for (let step = 1; step <= 10; step++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: from - (step * (box.height - 16)) / 10 }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForTimeout(300)
+  }
+  await cdp.detach()
+}
+
+// The element is on the screen and not cut by the popover that scrolls.
+export const inPopoverView = (el: Locator) =>
+  el.evaluate((e) => {
+    const r = e.getBoundingClientRect()
+    const p = e.closest('[role="dialog"]')!.getBoundingClientRect()
+    return r.top >= Math.max(0, p.top) - 0.5 && r.bottom <= Math.min(window.innerHeight, p.bottom) + 0.5 && r.left >= 0 && r.right <= window.innerWidth + 0.5
+  })
+
+// An open popover stays on the screen, and by a finger its end and then, scrolled back, its start can be reached.
+export async function expectPopoverInReach(page: Page, popover: Locator, first: Locator, last: Locator, label: string) {
+  await expect
+    .poll(() => popover.evaluate((m) => { const r = m.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }), { message: label + ': the popover is on the screen' })
+    .toBe(true)
+  await popover.evaluate((m) => m.scrollTo(0, 0))
+  await swipeUpUntil(page, popover, () => inPopoverView(last))
+  await expect.poll(() => inPopoverView(last), { message: label + ': the end by touch' }).toBe(true)
+  await popover.evaluate((m) => m.scrollTo(0, 0))
+  await expect.poll(() => inPopoverView(first), { message: label + ': the start' }).toBe(true)
 }
 
 // The two buttons of a question stack on a phone at 200% text, and are then equally wide.
