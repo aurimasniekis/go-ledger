@@ -87,7 +87,7 @@ Upgrading means starting a newer binary on an existing database. Migrations only
 
 Ledger keeps bank facts (accounts, balances, transactions) indefinitely; the only way to delete them is the explicit purge
 of one connection ([ADR-0082](decisions/0082-explicit-purge-of-bank-facts.md)). A purge cannot be undone except by
-restoring a backup, so:
+restoring a backup. The steps below are for the host command; "Through the Management API" follows them.
 
 1. **Take a backup** and keep it somewhere safe: `ledger backup --output /safe/place/ledger-before-purge.db`. The purge
    also writes its own verified backup next to the database (`<database>.pre-purge-<UTC time>.db`, mode `0600`)
@@ -104,7 +104,7 @@ restoring a backup, so:
      within a tolerance or replace a manual payment), other match history (reversed, rejected, confirmed but not
      counting), and suggestions you had acted on, which are closed as rejected; and how many occurrences they belong to;
    - which of **your decisions** on the purged facts would be **removed**: merchant decisions, categories and labels you
-     set, accounts in your buckets, own-transfer marks;
+     set, accounts in your buckets, own-transfer marks, account purposes you chose;
    - what would **change**: pending decision suggestions become superseded, open alerts about the connection are
      resolved.
 
@@ -119,9 +119,30 @@ provider, whether it counted as money moved, and "bank evidence purged on `<UTC 
 and provider identifiers are not kept. The occurrence keeps its payment status; the monthly view, the outlook and the
 match list show it as paid with the purged-evidence note. Such a match can no longer be unmatched, corrected or reversed.
 Your merchant decisions, categories, labels and bucket memberships on the purged transactions and accounts are removed
-with them. One account cannot be purged on its own, and there is no API endpoint or MCP tool for this. After a purge the
+with them. One account cannot be purged on its own, and there is no MCP tool or Terraform resource for this. After a purge the
 outlook no longer shows the purged accounts' balances; commitments, occurrences, their payment status and manual
 payments are unchanged, and the audit log keeps its entries. No Pulse event is published.
+
+### Through the Management API
+
+An administrator can purge while `ledger serve` runs ([ADR-0111](decisions/0111-purge-through-the-management-api.md)). It
+is the same purge with the same results:
+
+1. **Disconnect** the connection.
+2. **Preview**: `GET /api/v1/bank-connections/{id}/purge-preview` returns the counts of the dry run and a `confirmation`.
+   When the purge would be refused, `refusals` says why and `confirmation` is null.
+3. **Purge**: `POST /api/v1/bank-connections/{id}/purge` with that `confirmation` and the connection's version
+   (`If-Match` or `version`). If anything the preview covers has changed, it answers 409 `purge_preview_changed`: read a
+   new preview. It needs a recent sign-in, or the root token of the root account.
+
+The server always writes the backup first and names it in `backup_file`. It is next to the database, on the host. **It
+still holds the bank data you just deleted: delete the file yourself once you no longer need the way back.** The server
+log names the file too, in case the answer is lost. If the server is killed during a purge, the backup can be left next to
+the database, possibly partial and with a `-journal` file. Those files can hold bank data: look for
+`<database>.pre-purge-*`, check whether the connection is still there (a complete backup is the only way back if it is
+not), and delete what you no longer need. On 503
+`purge_backup_failed` or `dependency_unavailable` nothing was deleted. The second means the backup and the purge did not
+fit in the time a request has (`http.write_timeout`): use the host command.
 
 ## File permissions
 

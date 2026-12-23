@@ -6,6 +6,10 @@ Ledger records commitments and balances. Its outlook is never a statement of mon
 
 ## [Unreleased]
 
+### Added
+
+- **Delete a disconnected bank and its data through the Management API** ([ADR-0111](docs/decisions/0111-purge-through-the-management-api.md)): `GET /bank-connections/{id}/purge-preview` reports, as counts, what a purge would delete, remove, keep and change, and `POST /bank-connections/{id}/purge` deletes, only for a disconnected connection and only with that exact preview's confirmation. **It cannot be undone** except by restoring a backup. It needs `connections:write` and a recent sign-in, or the root token; MCP and Terraform have no way to it. Paid occurrences stay paid, and manual payments and commitments are not touched. The server first writes a verified backup next to the database, which **still holds the deleted bank data** until you delete the file. The Go client follows; the web UI is not part of this. The host command `ledger purge connection` stays, and its dry run now also lists the account purposes a purge removes.
+
 ## [0.1.3] - 2026-12-23
 
 A security update and more of the redesign: the Outlook, Commitments, review, organise, settings and admin screens move to the new design, after Home in 0.1.1 and the Monthly view, Accounts and Transactions in 0.1.2. Connections, sign-in and the "Page not found" page keep their earlier layout. The API gains what the new screens need, and some Go client return types change. Migrations 0043 and 0044 run on the first start; back up with `ledger backup` before upgrading. Details are in [the release notes](docs/release-notes/v0.1.3.md).

@@ -84,6 +84,7 @@ read-only owner. Rules a client must keep:
   refresh that failed is a successful call; read `last_refresh_run.error.kind`. `reconnect_required` means only a new
   consent helps (retrying cannot); `retryable` and `rate_limited` mean try later. If `refresh_running` is true the
   refresh continues in the background: read the connection again instead of refreshing again.
+- Deleting a bank and its stored data is not a tool, and the server refuses it for any request made through MCP (ADR-0111).
 - Starting, renewing and disconnecting a connection are not tools. They need the person at the bank's consent page or end
   access to bank data, so they are done with `ledger bank connect|reconnect|disconnect` or the web UI. No tool returns or
   accepts a consent code, a provider session or bank credentials.
@@ -166,7 +167,7 @@ test, `TestMCPHTTPGrantParity`, requires every tool to map to a registered route
 | Manual status override: set, undo | covered | `set_occurrence_status_override`, `undo_occurrence_status_override` (on the person's instruction only) |
 | Payment matches and matching run | partly covered | the match tools above; `run_payment_matching` (the run-status read is added with task X2e) |
 | Deferral plans and their fees | covered | the deferral tools |
-| Bank applications and connections: reads, refresh | covered | the bank tools; starting, renewing and disconnecting a connection and changing applications are not tools (the person must be at the bank's consent page, or it ends access to bank data) |
+| Bank applications and connections: reads, refresh | covered | the bank tools; starting, renewing and disconnecting a connection and changing applications are not tools (the person must be at the bank's consent page, or it ends access to bank data). Previewing and carrying out the deletion of a disconnected bank are not tools either (ADR-0111) |
 | Cash flow and own-transfer marks | covered | `get_cash_flow`, `get_transaction_transfer_mark` (`connections:read`); `set_transaction_transfer_mark`, `clear_transaction_transfer_mark` (`connections:write`; clearing is destructive; on the person's instruction only; ADR-0088) |
 | Exchange rates: cached rates and status | covered | `list_exchange_rates`, `get_exchange_rate_status`; refreshing rates (`POST /rates/refreshes`) calls the provider and is an administrator action for the CLI or web UI, so it is not a tool |
 | Categories, labels, buckets, assignments | covered | the organisation tools |

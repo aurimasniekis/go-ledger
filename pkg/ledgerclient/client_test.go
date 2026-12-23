@@ -420,6 +420,12 @@ func TestBankConnectionRequestShape(t *testing.T) {
 	if _, err := c.DisconnectBankConnection(ctx, id, 4); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := c.PreviewBankConnectionPurge(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.PurgeBankConnection(ctx, id, 5, "abc"); err != nil {
+		t.Fatal(err)
+	}
 	want := []string{
 		"GET /api/v1/bank-applications  ",
 		"GET /api/v1/bank-applications/my%20app/institutions?country=FI  ",
@@ -429,6 +435,8 @@ func TestBankConnectionRequestShape(t *testing.T) {
 		"POST /api/v1/bank-connections/" + id + "/reconnect  " + `{"valid_for_days":30}`,
 		"POST /api/v1/bank-connections/" + id + "/refresh  {}",
 		"POST /api/v1/bank-connections/" + id + "/disconnect \"4\" {}",
+		"GET /api/v1/bank-connections/" + id + "/purge-preview  ",
+		"POST /api/v1/bank-connections/" + id + "/purge \"5\" " + `{"confirmation":"abc"}`,
 	}
 	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
 		t.Errorf("requests:\n%s\nwant:\n%s", strings.Join(seen, "\n"), strings.Join(want, "\n"))
@@ -448,6 +456,8 @@ func TestHTTPForRefreshClientIsOnlyForPostRefresh(t *testing.T) {
 		{http.MethodPost, "/bank-connections/bc_1/refresh", true},
 		{"post", "/bank-connections/bc_1/refresh", true},
 		{http.MethodGet, "/bank-connections/bc_1/refresh", false},
+		{http.MethodPost, "/bank-connections/bc_1/purge", true},
+		{http.MethodGet, "/bank-connections/bc_1/purge-preview", false},
 		{http.MethodPost, "/bank-connections/bc_1", false},
 		{http.MethodPost, "/bank-connections/bc_1/reconnect", false},
 		{http.MethodPost, "/bank-connections/bc_1/refresh/extra", false},

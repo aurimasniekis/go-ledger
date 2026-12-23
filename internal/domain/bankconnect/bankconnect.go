@@ -117,6 +117,11 @@ type Service struct {
 	// The background scheduler does not use the service and is never held
 	// back. Zero switches the cooldown off.
 	RefreshCooldown time.Duration
+	// PurgeBackup writes the verified backup that comes before every purge;
+	// without it Purge refuses. PurgeTimeout bounds a purge with its backup and
+	// must be below the HTTP write timeout; zero is unbounded.
+	PurgeBackup  func(ctx context.Context, at time.Time) (PurgeBackup, error)
+	PurgeTimeout time.Duration
 	// Log receives housekeeping failures that are not the caller's error; nil
 	// uses slog.Default.
 	Log *slog.Logger
