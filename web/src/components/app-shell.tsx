@@ -233,8 +233,8 @@ function OfflineBanner() {
 }
 
 /**
- * A page opened while offline that has nothing to show (spec v2 8, S2b): the browser reports no network and a request of
- * the page really failed to reach the server (ADR-0116). It loads by itself when the connection is back.
+ * Something of a page opened while offline has nothing to show (spec v2 8, S2b): the browser reports no network and a
+ * request of the page really failed to reach the server (ADR-0116). It loads by itself when the network returns.
  */
 function OfflineUnavailable() {
   const online = useOnline()
@@ -259,7 +259,7 @@ function OfflineUnavailable() {
           Not available offline
         </h2>
         <p className="mt-0.5 text-small text-muted-foreground">
-          Ledger could not be reached and nothing of this page was loaded before, so there is nothing to show yet. It loads by itself when the connection is back.
+          Ledger could not be reached. What is missing here was not loaded before; it loads by itself when the network returns.
         </p>
       </div>
     </section>

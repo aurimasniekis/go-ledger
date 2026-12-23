@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useQueryClient, type Mutation, type MutationCache } from '@tanstack/react-query'
 
 // Signing out clears the page, and with it every change still waiting to be sent (ADR-0116).
@@ -15,6 +15,40 @@ export function useWaitingSaves() {
   const subscribe = useCallback((fn: () => void) => cache.subscribe(fn), [cache])
   return useSyncExternalStore(subscribe, () => waitingIn(cache).length)
 }
+
+const NOTHING_SENT: { any: boolean; refused: Error[] } = { any: false, refused: [] }
+
+/** While a question is open: whether a change it saw waiting has gone out, and the errors of those that were not saved. */
+export function useSentSaves(open: boolean) {
+  const cache = useQueryClient().getMutationCache()
+  const [sent, setSent] = useState(NOTHING_SENT)
+  useEffect(() => {
+    if (!open) return
+    const seen = new Set<ReturnType<typeof waitingIn>[number]>()
+    const read = () => {
+      waitingIn(cache).forEach((m) => seen.add(m))
+      const gone = [...seen].filter((m) => !isWaiting(m))
+      setSent({ any: gone.length > 0, refused: gone.flatMap((m) => (m.state.status === 'error' ? [m.state.error as Error] : [])) })
+    }
+    read()
+    const stop = cache.subscribe(read)
+    return () => {
+      stop()
+      setSent(NOTHING_SENT)
+    }
+  }, [open, cache])
+  return sent
+}
+
+/** Changes made while a sign-out was out, which were not confirmed. `disabled`: the person disabled their own account. */
+export type LateSaves = { count: number; disabled?: boolean }
+
+// Held in memory only, for the sign-in page to say once: never in the address or the history, which a reload, Back or
+// the next person to sign in would read again.
+let lateSaves: LateSaves | null = null
+export const keepLateSaves = (v: LateSaves) => void (lateSaves = v.count > 0 ? v : null)
+export const readLateSaves = () => lateSaves
+export const forgetLateSaves = () => void (lateSaves = null)
 
 /**
  * Sends a request that signs the person out. The changes waiting when it is sent were asked about before; one that starts

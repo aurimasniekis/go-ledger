@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { MutationObserver, onlineManager } from '@tanstack/react-query'
@@ -66,8 +66,11 @@ async function pressSignOut(user: ReturnType<typeof userEvent.setup>) {
 }
 
 /** A save as the screens make them: started offline, react-query holds it back until the network returns. */
-function save(client: ReturnType<typeof makeQueryClient>, meta?: { readOnly: boolean }) {
-  const send = vi.fn(async () => 'saved')
+function save(client: ReturnType<typeof makeQueryClient>, meta?: { readOnly: boolean }, refusal?: Error) {
+  const send = vi.fn(async () => {
+    if (refusal) throw refusal
+    return 'saved'
+  })
   const observer = new MutationObserver(client, { mutationFn: send, meta })
   act(() => void observer.mutate().catch(() => {}))
   return send
@@ -88,6 +91,7 @@ describe('offline', () => {
     online(false)
     open('/account/tokens', { 'GET /api/v1/auth/tokens': (r) => (up ? ok({ items: [token()], next_cursor: null }) : down(r)) })
     expect(await screen.findByRole('heading', { name: 'Not available offline' }, { timeout: 6000 })).toBeInTheDocument()
+    expect(screen.getByText('Ledger could not be reached. What is missing here was not loaded before; it loads by itself when the network returns.')).toBeInTheDocument()
     up = true
     online(true)
     expect(await screen.findByText(token().name)).toBeInTheDocument()
@@ -230,8 +234,11 @@ const OTHER_ADMIN = user({ id: '01JD3Y4C8V9M2Q7W5R6T0XZCAR', username: 'carol' }
 const current = session().session
 const DISABLE_TEXT = 'You are signed out at once, here and everywhere else, and your API tokens stop working. Only another administrator can enable the account again.'
 const ONE = '1 change is not saved yet, waiting for the network. Signing out now discards it.'
-const NOTHING = 'Nothing is waiting for the network any more.'
-const LATE = 'You signed out. 1 change made while you were signing out was not confirmed as saved. Check after you sign in.'
+const SENT = 'What was waiting has been sent. Choose Cancel to check that it was saved.'
+const SESSION_TEXT = 'You will be signed out of this browser and taken to the sign-in page.'
+const LATE = 'You signed out. 1 change made while you were signing out was not confirmed as saved. Check it after you sign in.'
+const LATE_TWO = 'You signed out. 2 changes made while you were signing out were not confirmed as saved. Check them after you sign in.'
+const LATE_DISABLED = 'Your account is disabled. 1 change made meanwhile was not confirmed as saved.'
 
 /** The three places that sign the person out, each up to its question. */
 const PLACES = [
@@ -242,8 +249,9 @@ const PLACES = [
     asks: ONE,
     confirm: 'Sign out and discard',
     plainTitle: 'Sign out?',
-    plain: NOTHING,
+    plain: '',
     plainConfirm: 'Sign out',
+    late: LATE,
     request: SIGN_OUT,
     accepted: ok(undefined, 204),
     failure: 'Sign-out failed: Cannot reach the server.',
@@ -259,8 +267,9 @@ const PLACES = [
     asks: ONE,
     confirm: 'Sign out and discard',
     plainTitle: 'Sign out of this session?',
-    plain: 'You will be signed out of this browser and taken to the sign-in page.',
+    plain: SESSION_TEXT,
     plainConfirm: 'Sign out',
+    late: LATE,
     request: `DELETE /api/v1/auth/sessions/${current.id}`,
     accepted: ok(undefined, 204),
     failure: 'Sign-out failed: Cannot reach the server.',
@@ -273,14 +282,15 @@ const PLACES = [
     place: 'disabling your own account',
     path: '/admin/users',
     title: 'Disable your account and discard what is not saved?',
-    asks: `${ONE} ${DISABLE_TEXT}`,
+    asks: `1 change is not saved yet, waiting for the network. Disabling your account discards it. ${DISABLE_TEXT}`,
     confirm: 'Disable and discard',
     plainTitle: 'Disable your own account?',
     plain: DISABLE_TEXT,
     plainConfirm: 'Disable my account',
     request: `PATCH /api/v1/users/${ME.id}`,
     accepted: ok({ ...ME, disabled: true, version: 2 }),
-    failure: /Cannot reach the server/,
+    failure: 'Disabling failed: Cannot reach the server.',
+    late: LATE_DISABLED,
     ask: async (u: ReturnType<typeof userEvent.setup>) => {
       const trigger = await screen.findByRole('button', { name: 'Actions for alice' })
       await waitClickable(trigger)
@@ -339,6 +349,43 @@ describe.each(PLACES)('signing out from $place while a change waits', (p) => {
     expect(screen.queryByText(/not confirmed as saved/)).toBeNull()
   })
 
+  it('names the refusal of a change sent meanwhile, and does not leave it at "sent"', async () => {
+    const { user, client, press, answer } = await start()
+    online(false)
+    save(client, undefined, new Error('It was changed elsewhere'))
+    await press()
+    await user.click(within(await dialog(p.title)).getByRole('button', { name: p.confirm }))
+    online(true)
+    await answer.drop()
+    const after = await dialog(p.plainTitle)
+    const said = ['What was waiting has been sent. 1 change was not saved: It was changed elsewhere. Choose Cancel to check.', p.plain].join(' ').trim()
+    await waitFor(() => expect(after).toHaveAccessibleDescription(said))
+  })
+
+  it('closes and asks again after a failed try, without the old state', async () => {
+    const { user, client, press, answer } = await start()
+    online(false)
+    save(client)
+    await press()
+    await user.click(within(await dialog(p.title)).getByRole('button', { name: p.confirm }))
+    await answer.drop()
+    await within(await dialog(p.title)).findByRole('alert')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    online(true)
+    online(false)
+    save(client)
+    await press()
+    await dialog(p.title)
+    online(true)
+    if (p.path === '/account/tokens') {
+      // The account menu's question closes by itself again: the earlier press is forgotten.
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    } else {
+      await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(`${SENT} ${p.plain}`))
+    }
+  })
+
   it('keeps the question and its number while on its way, then says there that it failed', async () => {
     const { user, client, press, answer } = await start()
     online(false)
@@ -353,7 +400,7 @@ describe.each(PLACES)('signing out from $place while a change waits', (p) => {
     await answer.drop()
     const after = await dialog(p.plainTitle)
     expect(await within(after).findByRole('alert')).toHaveTextContent(p.failure)
-    expect(after).toHaveAccessibleDescription(p.plain)
+    expect(after).toHaveAccessibleDescription([SENT, p.plain].join(' ').trim())
     expect(within(after).getByRole('button', { name: p.plainConfirm })).toBeEnabled()
     expect(screen.queryByText('You signed out.')).toBeNull()
   })
@@ -384,7 +431,32 @@ describe.each(PLACES)('signing out from $place while a change waits', (p) => {
     await user.click(within(await dialog(p.title)).getByRole('button', { name: p.confirm }))
     save(client)
     await answer.accept()
-    expect(await screen.findByText(LATE)).toBeInTheDocument()
+    expect(await screen.findByText(p.late)).toBeInTheDocument()
+  })
+})
+
+describe('disabling your own account with nothing waiting', () => {
+  it('marks its button as destructive', async () => {
+    const { user } = open('/admin/users', { 'GET /api/v1/users': ok({ items: [ME, OTHER_ADMIN], next_cursor: null }) })
+    await (await PLACES[2]!.ask(user))()
+    const q = await screen.findByRole('alertdialog', { name: 'Disable your own account?' })
+    expect(within(q).getByRole('button', { name: 'Disable my account' }).className).not.toContain('bg-primary')
+  })
+})
+
+describe('a failed sign-out in the account menu', () => {
+  it('is no longer shown in the menu once the question for a waiting change opens', async () => {
+    const { user, client } = open('/account/tokens', { [SIGN_OUT]: down })
+    await loaded()
+    await pressSignOut(user)
+    await screen.findByText('Sign-out failed: Cannot reach the server.')
+    online(false)
+    save(client)
+    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    await question()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(screen.queryByText('Sign-out failed: Cannot reach the server.')).toBeNull()
   })
 })
 
@@ -405,8 +477,28 @@ describe('a change that starts waiting during a sign-out that asked nothing', ()
     const { client, accept } = await pressed()
     online(false)
     save(client)
+    save(client)
     await accept()
-    expect(await screen.findByText(LATE)).toBeInTheDocument()
+    expect(await screen.findByText(LATE_TWO)).toBeInTheDocument()
+  })
+
+  it('is said once: not after Back, nor when the sign-in page is loaded again', async () => {
+    const { client, accept, history } = await pressed()
+    online(false)
+    save(client)
+    await accept()
+    await screen.findByText(LATE)
+    expect(history.location.search).toBe('?notice=signed_out')
+    act(() => history.push('/account/tokens'))
+    await waitFor(() => expect(history.location.search).toContain('redirect='))
+    expect(screen.queryByText(/not confirmed as saved/)).toBeNull()
+    act(() => history.back())
+    await waitFor(() => expect(history.location.search).toBe('?notice=signed_out'))
+    expect(screen.queryByText(/not confirmed as saved/)).toBeNull()
+    cleanup()
+    open(history.location.href, { [SESSION]: fail(401, 'unauthenticated', 'x') })
+    expect(await screen.findByText('You signed out.')).toBeInTheDocument()
+    expect(screen.queryByText(/not confirmed as saved/)).toBeNull()
   })
 
   it('is not said when the server confirmed it meanwhile', async () => {
@@ -417,6 +509,14 @@ describe('a change that starts waiting during a sign-out that asked nothing', ()
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     await accept()
     expect(await screen.findByText('You signed out.')).toBeInTheDocument()
+  })
+})
+
+describe('the sign-in address', () => {
+  it('says nothing about unsaved changes, whatever a link puts in it', async () => {
+    open('/sign-in?notice=signed_out&unsaved=5', { [SESSION]: fail(401, 'unauthenticated', 'x') })
+    expect(await screen.findByText('You signed out.')).toBeInTheDocument()
+    expect(screen.queryByText(/not confirmed as saved/)).toBeNull()
   })
 })
 

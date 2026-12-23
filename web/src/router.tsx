@@ -47,16 +47,15 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
 const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sign-in',
-  validateSearch: (s: Record<string, unknown>): { redirect?: string; oidc_error?: string; recovery_error?: string; notice?: Notice; unsaved?: number } => ({
+  validateSearch: (s: Record<string, unknown>): { redirect?: string; oidc_error?: string; recovery_error?: string; notice?: Notice } => ({
     redirect: typeof s.redirect === 'string' ? s.redirect : undefined,
     notice: isNotice(s.notice) ? s.notice : undefined,
-    unsaved: typeof s.unsaved === 'number' && Number.isInteger(s.unsaved) && s.unsaved > 0 ? s.unsaved : undefined,
     oidc_error: typeof s.oidc_error === 'string' ? s.oidc_error : undefined,
     recovery_error: typeof s.recovery_error === 'string' ? s.recovery_error : undefined,
   }),
   component: function SignIn() {
     const s = signInRoute.useSearch()
-    return <SignInPage redirect={s.redirect} oidcError={s.oidc_error} recoveryError={s.recovery_error} notice={s.notice} unsaved={s.unsaved} />
+    return <SignInPage redirect={s.redirect} oidcError={s.oidc_error} recoveryError={s.recovery_error} notice={s.notice} />
   },
 })
 // Everything below needs a session.

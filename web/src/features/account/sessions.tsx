@@ -10,7 +10,7 @@ import { describeAgent } from '@/lib/user-agent'
 import { Card, IconBox } from '@/components/card'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { SignOutDialog } from '@/components/sign-out-dialog'
-import { useSignOutRequest } from '@/lib/sign-out'
+import { keepLateSaves, useSignOutRequest } from '@/lib/sign-out'
 import { InstantText } from '@/components/formatted'
 import { PageHeader } from '@/components/page-header'
 import { QueryState } from '@/components/query-state'
@@ -173,9 +173,9 @@ export function SessionsPage() {
           }
           if (unsaved) {
             setCsrfToken(null)
-            const n = unsaved()
+            keepLateSaves({ count: unsaved() })
             qc.clear()
-            await navigate({ to: '/sign-in', search: { notice: 'signed_out', unsaved: n || undefined } })
+            await navigate({ to: '/sign-in', search: { notice: 'signed_out' } })
           } else {
             ended.current = true
             await qc.invalidateQueries({ queryKey: ['sessions'] })

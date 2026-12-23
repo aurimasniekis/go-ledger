@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/skeleton'
 import { problem } from '@/features/auth/problem'
 import { FALLBACK_METHODS, methodsQuery, navigation, oidcErrorMessage, recoveryErrorMessage } from '@/lib/oidc'
 import { safeRedirect } from '@/lib/way-back'
+import { forgetLateSaves, readLateSaves, type LateSaves } from '@/lib/sign-out'
 
 /**
  * The second-factor challenge the single-sign-on callback leaves in the address fragment
@@ -43,8 +44,13 @@ const NOTICES = {
 }
 export type Notice = keyof typeof NOTICES
 /** Changes made while a sign-out was out, which its asking could not cover (lib/sign-out). */
-const unsavedText = (n: number) =>
-  `You signed out. ${n === 1 ? '1 change' : `${n} changes`} made while you were signing out ${n === 1 ? 'was' : 'were'} not confirmed as saved. Check after you sign in.`
+function lateText({ count: n, disabled }: LateSaves) {
+  const what = n === 1 ? '1 change' : `${n} changes`
+  const were = n === 1 ? 'was' : 'were'
+  // A disabled account cannot sign in to check.
+  if (disabled) return `Your account is disabled. ${what} made meanwhile ${were} not confirmed as saved.`
+  return `You signed out. ${what} made while you were signing out ${were} not confirmed as saved. Check ${n === 1 ? 'it' : 'them'} after you sign in.`
+}
 export const isNotice = (v: unknown): v is Notice => typeof v === 'string' && Object.hasOwn(NOTICES, v)
 
 // Ledger often runs on the same machine, so sign-in is sent also when the browser reports no network. The mutation, which
@@ -72,18 +78,20 @@ function retype(root: HTMLElement | null, name: string) {
   input?.select()
 }
 
-export function SignInPage({ redirect, oidcError, recoveryError, notice, unsaved }: { redirect?: string; oidcError?: string; recoveryError?: string; notice?: Notice; unsaved?: number }) {
+export function SignInPage({ redirect, oidcError, recoveryError, notice }: { redirect?: string; oidcError?: string; recoveryError?: string; notice?: Notice }) {
   const session = useSession()
   const start = useStartSession()
   const methods = useQuery(methodsQuery)
   const online = useOnline()
   const [challenge, setChallenge] = useState<SecondFactorChallenge | null>(takeFragmentChallenge)
   const [username, setUsername] = useState('')
+  const [late] = useState(readLateSaves)
+  useEffect(forgetLateSaves, [])
   // What the person arrived with. The first answer to something they do here takes its place.
   const [arrival, setArrival] = useState<{ tone: 'note' | 'error'; text: string } | null>(() => {
     if (oidcError) return { tone: 'error', text: oidcErrorMessage(oidcError) }
     if (recoveryError) return { tone: 'error', text: recoveryErrorMessage(recoveryError) }
-    if (notice === 'signed_out' && unsaved) return { tone: 'error', text: unsavedText(unsaved) }
+    if (late) return { tone: 'error', text: lateText(late) }
     return notice ? { tone: 'note', text: NOTICES[notice] } : null
   })
   const target = safeRedirect(redirect)

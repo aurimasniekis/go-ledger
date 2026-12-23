@@ -12,7 +12,7 @@ import { ActionsMenu, backTo, type MenuAction } from '@/components/actions-menu'
 import { Breadcrumb } from '@/components/breadcrumb'
 import { Card } from '@/components/card'
 import { SignOutDialog } from '@/components/sign-out-dialog'
-import { useSignOutRequest } from '@/lib/sign-out'
+import { useSignOutRequest, keepLateSaves } from '@/lib/sign-out'
 import { FormError } from '@/components/form-error'
 import { InstantText } from '@/components/formatted'
 import { PageHeader } from '@/components/page-header'
@@ -258,6 +258,8 @@ export function UsersPage() {
         waitingTitle="Disable your account and discard what is not saved?"
         waitingLabel="Disable and discard"
         consequence={DISABLE_OWN}
+        discards="Disabling your account discards"
+        destructive
         onCloseAutoFocus={(e) => back() && e.preventDefault()}
         onConfirm={async () => {
           if (!shown) throw new Error('This user is no longer listed.')
@@ -266,12 +268,13 @@ export function UsersPage() {
             unsaved = await signOut(() => setDisabled(shown, true))
           } catch (e) {
             void refresh()
-            throw new Error(isVersionConflict(e) ? 'Your account was changed elsewhere. The list is refreshed; try again.' : refusal(e), { cause: e })
+            const why = isVersionConflict(e) ? 'Your account was changed elsewhere. The list is refreshed; try again.' : refusal(e)
+            throw new Error(`Disabling failed: ${why}`, { cause: e })
           }
           setCsrfToken(null)
-          const n = unsaved()
+          keepLateSaves({ count: unsaved(), disabled: true })
           qc.clear()
-          await navigate({ to: '/sign-in', search: n ? { notice: 'signed_out', unsaved: n } : {} })
+          await navigate({ to: '/sign-in', search: {} })
         }}
       />
     </section>

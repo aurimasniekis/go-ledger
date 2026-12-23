@@ -11,12 +11,14 @@ const answer = (r: Route, status: number, body?: unknown) => r.fulfill({ status,
 async function stub(page: Page) {
   const state = { signedOut: false, archived: 0 }
   await page.route('**/api/v1/**', (r) => answer(r, 200, { items: [], next_cursor: null }))
+  const user = (id: string, username: string) => ({ id, username, display_name: null, role: 'administrator', version: 1, disabled: false, disabled_at: null, two_factor_enabled: false, sso_linked: false, password_changed_at: now, last_sign_in_at: now, created_at: now, updated_at: now })
+  await page.route(/\/api\/v1\/users(\?.*)?$/, (r) => answer(r, 200, { items: [user('u1', 'alice'), user('u2', 'bob')], next_cursor: null }))
   await page.route('**/api/v1/auth/session', (r) =>
     state.signedOut
       ? answer(r, 401, { code: 'unauthenticated', message: 'sign in' })
       : answer(r, 200, { user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
           session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } }))
-  await page.route('**/api/v1/me', (r) => answer(r, 200, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['organisation:read', 'organisation:write'], username: 'alice', display_name: 'Alice Example' }))
+  await page.route('**/api/v1/me', (r) => answer(r, 200, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: ['organisation:read', 'organisation:write', 'users:read', 'users:write'], username: 'alice', display_name: 'Alice Example' }))
   await page.route('**/api/v1/auth/methods', (r) => answer(r, 200, { password: { enabled: true }, oidc: { enabled: false, name: null, authorize_url: null } }))
   await page.route(/\/api\/v1\/labels(\?.*)?$/, (r) =>
     answer(r, 200, { items: [{ id: 'l1', kind: 'label', name: 'Tax', parent_id: null, archived: false, archived_at: null, version: 1, created_at: now, updated_at: now, used_by: 2 }], next_cursor: null }))
@@ -39,6 +41,34 @@ const reportOffline = (page: Page) =>
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
     dispatchEvent(new Event('offline'))
   })
+
+const reportOnline = (page: Page) =>
+  page.evaluate(() => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true })
+    dispatchEvent(new Event('online'))
+  })
+
+/** A request left unanswered until the test ends it. */
+async function hold(page: Page, url: string) {
+  let held: Route | undefined
+  await page.route(url, (r) => {
+    held = r
+  })
+  return async () => {
+    await expect.poll(() => !!held).toBe(true)
+    return held!
+  }
+}
+
+async function archiveTax(page: Page) {
+  await page.getByRole('button', { name: 'Actions for Tax' }).click()
+  await page.getByRole('menuitem', { name: 'Archive' }).click()
+}
+
+async function openMenuSignOut(page: Page) {
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+}
 
 async function capture(page: Page, name: string) {
   for (const colorScheme of ['light', 'dark'] as const) {
@@ -95,6 +125,103 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
       await capture(page, 'sign-out-failed-in-question')
       expect(state.signedOut).toBe(false)
       expect(state.archived).toBe(0)
+    })
+
+    for (const refused of [false, true]) {
+      test('after a failed sign-out the question says what became of the change: ' + (refused ? 'refused' : 'sent'), async ({ page }) => {
+        await stub(page)
+        await page.route('**/api/v1/labels/l1/archive', (r) => (refused ? answer(r, 409, { code: 'conflict', message: 'It was changed elsewhere' }) : answer(r, 200, { id: 'l1', kind: 'label', name: 'Tax', parent_id: null, archived: true, archived_at: now, version: 2, created_at: now, updated_at: now, used_by: 2 })))
+        const signOut = await hold(page, '**/api/v1/auth/sign-out')
+        await page.goto('/organisation?kind=label')
+        await expect(page.getByRole('button', { name: 'Actions for Tax' })).toBeVisible()
+        await reportOffline(page)
+        await archiveTax(page)
+        await openMenuSignOut(page)
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out and discard' }).click()
+        const sent = page.waitForResponse('**/api/v1/labels/l1/archive')
+        await reportOnline(page)
+        await sent
+        await (await signOut()).abort()
+        const question = page.getByRole('alertdialog', { name: 'Sign out?' })
+        await expect(question.getByRole('alert')).toContainText('Sign-out failed: Cannot reach the server.')
+        await expect(question).toContainText('What was waiting has been sent.')
+        await expect(question).toContainText(refused ? '1 change was not saved: It was changed elsewhere.' : 'Choose Cancel to check that it was saved.')
+        await capture(page, 'sign-out-failed-after-' + (refused ? 'refused' : 'sent'))
+      })
+    }
+
+    test('after a failed sign-out the Sessions page says the change was sent', async ({ page }) => {
+      await stub(page)
+      await page.route('**/api/v1/labels/l1/archive', (r) => answer(r, 200, { id: 'l1', kind: 'label', name: 'Tax', parent_id: null, archived: true, archived_at: now, version: 2, created_at: now, updated_at: now, used_by: 2 }))
+      const signOut = await hold(page, '**/api/v1/auth/sessions/s1')
+      await page.goto('/organisation?kind=label')
+      await expect(page.getByRole('button', { name: 'Actions for Tax' })).toBeVisible()
+      await reportOffline(page)
+      await archiveTax(page)
+      await page.getByRole('button', { name: 'Account menu' }).click()
+      await page.getByRole('link', { name: 'Sessions' }).click()
+      await page.getByRole('button', { name: 'Sign out of this session' }).click()
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out and discard' }).click()
+      await reportOnline(page)
+      await (await signOut()).abort()
+      const question = page.getByRole('alertdialog', { name: 'Sign out of this session?' })
+      await expect(question).toContainText('What was waiting has been sent. Choose Cancel to check that it was saved. You will be signed out of this browser')
+      await capture(page, 'sessions-sign-out-failed-after-sent')
+    })
+
+    test('the question before disabling your own account, with a save waiting, after a failure and without one', async ({ page }) => {
+      await stub(page)
+      await page.route('**/api/v1/users/u1', (r) => r.abort())
+      await page.goto('/admin/users')
+      await expect(page.getByRole('button', { name: 'Actions for alice' })).toBeVisible()
+      const disable = async (name: string) => {
+        await page.getByRole('button', { name: 'Actions for ' + name }).click()
+        await page.getByRole('menuitem', { name: 'Disable' }).click()
+      }
+      await disable('alice')
+      const plain = page.getByRole('alertdialog', { name: 'Disable your own account?' })
+      await expect(plain).toBeVisible()
+      await capture(page, 'disable-own')
+      await plain.getByRole('button', { name: 'Disable my account' }).click()
+      await expect(plain.getByRole('alert')).toContainText('Disabling failed: Cannot reach the server.')
+      await capture(page, 'disable-own-failed')
+      await plain.getByRole('button', { name: 'Cancel' }).click()
+      // A save waiting from another page: the Users page itself takes no second change while one of its own waits.
+      await page.goto('/organisation?kind=label')
+      await expect(page.getByRole('button', { name: 'Actions for Tax' })).toBeVisible()
+      await reportOffline(page)
+      await archiveTax(page)
+      await page.evaluate(() => {
+        history.pushState({ __TSR_index: 1 }, '', '/admin/users')
+        dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+      })
+      await expect(page.getByRole('button', { name: 'Actions for alice' })).toBeVisible()
+      await disable('alice')
+      const question = page.getByRole('alertdialog', { name: 'Disable your account and discard what is not saved?' })
+      await expect(question).toContainText('1 change is not saved yet, waiting for the network. Disabling your account discards it.')
+      await capture(page, 'disable-own-waiting')
+    })
+
+    test('a change that starts waiting during the sign-out is said once', async ({ page }) => {
+      const state = await stub(page)
+      const signOut = await hold(page, '**/api/v1/auth/sign-out')
+      await page.goto('/organisation?kind=label')
+      await expect(page.getByRole('button', { name: 'Actions for Tax' })).toBeVisible()
+      await openMenuSignOut(page)
+      await reportOffline(page)
+      await archiveTax(page)
+      state.signedOut = true
+      await answer(await signOut(), 204)
+      const late = page.getByText('You signed out. 1 change made while you were signing out was not confirmed as saved. Check it after you sign in.')
+      await expect(late).toBeVisible()
+      await expect(page).not.toHaveURL(/unsaved/)
+      await capture(page, 'late-save-notice')
+      await page.reload()
+      await expect(page.getByText('You signed out.', { exact: true })).toBeVisible()
+      await expect(late).toHaveCount(0)
+      await page.goto('/sign-in?notice=signed_out&unsaved=5')
+      await expect(page.getByText('You signed out.', { exact: true })).toBeVisible()
+      await expect(page.getByText(/not confirmed as saved/)).toHaveCount(0)
     })
 
     test('a sign-out that fails is shown in the menu', async ({ page }) => {
