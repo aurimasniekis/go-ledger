@@ -175,7 +175,7 @@ the server again. Three rules apply to every recipe:
 
 ### Containers
 
-The examples use the published image `docker.io/aurimasniekis/ledger:0.1.3` and a named volume `ledger-data` mounted at `/data`,
+The examples use the image `docker.io/aurimasniekis/ledger:0.1.3` and a named volume `ledger-data` mounted at `/data`,
 with the key file from [install](https://aurimasniekis.github.io/go-ledger/guide/install). Use the names from your own `docker run`.
 
 **First administrator, before the first start.** Create the administrator with a one-shot container on the same volume, then
