@@ -21,7 +21,7 @@ Inventory of the images on the documentation site ([ADR-0086](decisions/0086-doc
 | `merchants` | Merchants (empty state) | `/merchants` | current |
 | `organisation` | Categories, labels and buckets (empty state) | `/organisation` | current |
 | `rates` | Exchange rates (provider off) | `/rates` | current |
-| `settings` | Settings groups | `/admin/settings` | current |
+| `settings` | Settings index: the settings pages in three cards | `/admin/settings` | current |
 | `suggestions` | Suggestions and alerts (empty state) | `/suggestions` | current |
 | `rules` | Matching rules (empty) | `/admin/rules` | current |
 | `security` | Account security (two-factor) | `/account/security` | current |

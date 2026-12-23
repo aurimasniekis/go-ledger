@@ -253,7 +253,7 @@ func coreTools() []Tool {
 		{
 			Name: "list_commitments", Title: "List commitments", Method: "GET", Path: "/commitments",
 			Grant: grantCommitmentsRead, Kind: KindRead,
-			Description: "List recurring commitment definitions (name, kind, amount with currency, schedule, dates, priority), oldest first, one page at a time. Filters combine; a repeated filter accepts any of its values.",
+			Description: "List recurring commitment definitions (name, kind, amount with currency, schedule, dates, priority), oldest first, one page at a time, each with next_due: the earliest occurrence due today or later that is still owed (due_date, amount with currency, status upcoming, due or partially_paid, and occurrence_id, null while the occurrence is not stored yet), or null when the commitment schedules nothing more. An overdue occurrence is never next_due; list_occurrences and get_month_summary show overdue ones. Filters combine; a repeated filter accepts any of its values.",
 			Schema: object(organisedFilterArgs(pagingArgs(map[string]any{
 				"kind":     map[string]any{"type": "array", "items": enum("", commitments.Kinds()), "description": "Only these kinds."},
 				"priority": map[string]any{"type": "array", "items": enum("", commitments.Priorities()), "description": "Only these priorities."},
@@ -287,7 +287,7 @@ func coreTools() []Tool {
 		{
 			Name: "get_attention", Title: "Get the counts of what needs attention", Method: "GET", Path: "/attention",
 			AnyGrants: []authz.Grant{grantCommitmentsRead, grantDecisionsRead, grantConnectionsRead}, Kind: KindRead,
-			Description: "Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested) and open matches whose bank transaction can no longer back them (matches.needs_review), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.",
+			Description: "Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested), open matches whose bank transaction can no longer back them (matches.needs_review) and their union with each match once (matches.to_review; the two overlap, so do not add them), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.",
 			Schema:      object(map[string]any{}),
 		},
 		{
@@ -361,6 +361,12 @@ func matchTools() []Tool {
 			}), "matches whose bank transaction is")),
 		},
 		{
+			Name: "get_payment_match_counts", Title: "Count payment matches to review", Method: "GET", Path: "/payment-matches/counts",
+			Grant: grantCommitmentsRead, Kind: KindRead,
+			Description: "Exact counts of payment matches: to_review is every suggested match plus every confirmed match whose bank transaction can no longer back it, each match counted once; confirmed is every confirmed match (one that needs review is also in to_review); closed is the rejected and reversed matches. Use it instead of counting pages of list_payment_matches. The counts say what to look at; they are not amounts and never a statement of money that is safe to spend.",
+			Schema:      object(map[string]any{}),
+		},
+		{
 			Name: "get_payment_match", Title: "Get a payment match", Method: "GET", Path: "/payment-matches/{id}",
 			Grant: grantCommitmentsRead, Kind: KindRead,
 			Description: "Get one payment match with its history, including its version (needed for every change).",
@@ -385,13 +391,16 @@ func matchTools() []Tool {
 			"Change how much of the transaction pays the occurrence, on a suggested or confirmed match. What it links, its currency and origin never change: for a different target, unmatch and create a new match. A confirmed match is checked again (over-allocation, overpayment).",
 			KindWrite, map[string]any{"amount": withDescription(moneyArg(), "The new allocated amount, in the match's currency."), "allow_overpayment": allow}, "amount"),
 		action("reject_payment_match", "Reject a suggested match", "/payment-matches/{id}/reject",
-			"Reject a suggestion: it is not the payment for that occurrence. Final: the pair is closed and automatic matching will not suggest it again. Destructive; confirm with the person first.",
+			"Reject a suggestion: it is not the payment for that occurrence. The pair is closed and automatic matching will not suggest it again. Final once the undo window has passed (unreject_payment_match takes it back until then). Destructive; confirm with the person first.",
 			KindDestructive, nil),
 		action("unmatch_payment_match", "Unmatch a confirmed match", "/payment-matches/{id}/unmatch",
 			"Take back a confirmed match that was wrong: the occurrence stops counting this transaction as payment. Final: the pair is closed and automatic matching will not suggest it again. Destructive; confirm with the person first.",
 			KindDestructive, nil),
 		action("unconfirm_payment_match", "Undo a confirmation", "/payment-matches/{id}/unconfirm",
 			"Take back a confirmation right after it was made, on the person's instruction: the match becomes a suggestion again, exactly as before, and stops counting as payment. Only the person who confirmed it may (this token counts as its owner); otherwise match_undo_not_decider. Only while the confirmation is still the match's latest change, the person's latest match decision, and nothing else changed the occurrence since; otherwise match_undo_window_closed, and unmatch_payment_match is the way to take it back. A match created confirmed cannot be unconfirmed (invalid_match_state).",
+			KindWrite, nil),
+		action("unreject_payment_match", "Undo a rejection", "/payment-matches/{id}/unreject",
+			"Take back a rejection right after it was made, on the person's instruction: the match becomes a suggestion again, exactly as before, and is to be reviewed again (it does not count as payment). Only the person who rejected it may (this token counts as its owner); otherwise match_undo_not_decider. Only while the rejection is still the match's latest change, the person's latest match decision, and nothing else changed the occurrence since (a new match of the same pair included); otherwise match_undo_window_closed, and the rejection is final. An unmatched confirmation is final too (invalid_match_state).",
 			KindWrite, nil),
 		action("confirm_payment_match_replacing", "Confirm a match as the payment already recorded", "/payment-matches/{id}/confirm-replacing",
 			"Confirm a suggestion as the payment the person already recorded by hand (\"this is the payment I recorded\"): the listed manual payments of the match's occurrence are marked replaced by the match and stop counting, so the payment is not counted twice; they stay listed with replaced_by_match_id. Only on the person's instruction, for the records they name; never infer it from similar amounts or dates. Each record must be of the match's occurrence (manual_payment_other_occurrence), in its currency, not deleted and not already replaced (manual_payment_not_replaceable). An overpayment by what remains is refused unless allow_overpayment is set. If the bank re-reported a payment that an earlier match of this occurrence already replaces (the record is then not replaceable here), unmatch that earlier match first: it restores the record. Then confirm the new transaction as replacing it. Do not use allow_overpayment for that: it counts the restored record and the new match together, shown as overpaid. unconfirm_payment_match inside the undo window makes the records count again.",
@@ -824,10 +833,10 @@ func organisationTools() []Tool {
 		item := d.path + "/{id}"
 		out = append(out,
 			Tool{Name: "list_" + d.many, Title: "List " + d.many, Method: "GET", Path: d.path, Grant: grantOrganisationRead, Kind: KindRead,
-				Description: "List " + d.many + ", one page at a time, with their version (needed to change one) and whether each is archived. " + d.gloss + " Archived ones are included unless archived is false.",
+				Description: "List " + d.many + ", one page at a time, with their version (needed to change one), whether each is archived and used_by (how many assignments it has: a delete of one with any is refused unless reassigned). " + d.gloss + " Archived ones are included unless archived is false.",
 				Schema:      object(pagingArgs(listProps))},
 			Tool{Name: "get_" + d.one, Title: "Get a " + d.one, Method: "GET", Path: item, Grant: grantOrganisationRead, Kind: KindRead,
-				Description: "Get one " + d.one + " with its version (needed to rename, archive or delete it).",
+				Description: "Get one " + d.one + " with its version (needed to rename, archive or delete it) and used_by (how many assignments it has).",
 				Schema:      object(map[string]any{"id": idArg(d.one)}, "id")},
 			Tool{Name: "create_" + d.one, Title: "Create a " + d.one, Method: "POST", Path: d.path, Grant: grantOrganisationWrite, Kind: KindWrite,
 				Description: "Create a " + d.one + ". " + d.gloss + " The same validation as the HTTP API applies. Not idempotent for a retry after an unclear answer: list " + d.many + " by name first (a duplicate name is refused as duplicate_name).",

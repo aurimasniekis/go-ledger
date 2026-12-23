@@ -3,6 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { DropdownMenu } from 'radix-ui'
 import { CalendarClock, ChevronRight, Ellipsis, TriangleAlert } from 'lucide-react'
+import { MenuRoot } from '@/components/menu-roots'
 import { cn } from '@/lib/utils'
 import { Section, cardLinkClass } from '@/components/card'
 import { Money } from '@/components/money'
@@ -14,8 +15,9 @@ import { DateText } from '@/components/formatted'
 import { Button } from '@/components/ui/button'
 import { formatAmount } from '@/lib/format'
 import type { MonthItem, MonthSummary, Money as MoneyT } from '@/features/month/types'
+import { canPlanLater } from '@/features/month/month'
 import type { Outlook } from '@/features/outlook/types'
-import { commitmentFigures, earlierOverdue, isNotYetDue, leadCurrency, monthName, monthYear, nextDue, overdueRows, shortDay, type OverdueRemainder } from './home-model'
+import { commitmentFigures, earlierOverdue, isNotYetDue, leadCurrency, monthName, monthYear, nextDue, overdueRows, overdueSince, shortDay, type OverdueRemainder } from './home-model'
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
 const isZero = (a: string) => /^-?0*(\.0*)?$/.test(a)
@@ -107,7 +109,7 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
     )
   }
   const oldestOverdue = oc?.overdue_months[0]
-  const since = oldestOverdue ? (overdue.find((r) => r.month === oldestOverdue.month)?.due_date ?? oldestOverdue.month) : undefined
+  const since = overdueSince(oldestOverdue?.month, overdue.filter((r) => r.amount.currency === cur), earlier)
   // Other currencies: one quiet line each, never added to the lead currency.
   const otherCurrencies = [...new Set([...(o?.currencies.map((c) => c.currency) ?? []), ...s.totals.map((t) => t.currency)])].filter((c) => c !== cur)
   const others = otherCurrencies
@@ -125,7 +127,8 @@ export function CommitmentsCard(p: CommitmentsCardProps) {
     .filter((x): x is string => !!x)
   return (
     <Section title={title} action={action} className={p.className} bodyClassName="space-y-4">
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(6rem,100%),1fr))] gap-3">
+      {/* Figures wrap as whole items: a figure that does not fit its row moves to its own row (decision C-UI-FIG-1). */}
+      <dl className="flex flex-wrap gap-x-4 gap-y-3">
         <Figure
           label="Paid"
           dot="bg-status-paid"
@@ -218,7 +221,7 @@ function Figure({
 }) {
   if (!money && pending) {
     return (
-      <div data-testid={testId} className="min-w-0" aria-busy="true">
+      <div data-testid={testId} className="flex-1 basis-[max-content] max-w-full" aria-busy="true">
         <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <span aria-hidden className={cn('size-2 shrink-0 rounded-full', dot)} />
           {label}
@@ -231,7 +234,7 @@ function Figure({
     )
   }
   return (
-    <div data-testid={testId} className="min-w-0">
+    <div data-testid={testId} className="flex-1 basis-[max-content] max-w-full">
       <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <span aria-hidden className={cn('size-2 shrink-0 rounded-full', dot)} />
         {label}
@@ -239,7 +242,7 @@ function Figure({
       <dd className="mt-0.5">
         {money ? <Money amount={money.amount} currency={money.currency} size="stat" /> : <span className="text-stat font-semibold text-muted-foreground">{missing ? '—' : none}</span>}
       </dd>
-      <dd className="text-label text-muted-foreground">{money || !missing ? sub : 'Outlook not loaded'}</dd>
+      <dd className="w-0 min-w-full text-label text-muted-foreground">{money || !missing ? sub : 'Outlook not loaded'}</dd>
     </div>
   )
 }
@@ -300,7 +303,7 @@ function RowList({
       </h3>
       <ul aria-labelledby={id} data-testid={testId} className="space-y-2">
         {rows.map((r) => (
-          <Row key={r.id} item={r} tone={tone} month={month} waiting={waiting?.has(r.id) ?? false} canRecord={canWrite && online} onRecord={onRecord} />
+          <Row key={r.id} item={r} tone={tone} month={month} waiting={waiting?.has(r.id) ?? false} canRecord={canWrite && online} canPlan={canWrite && canPlanLater(r)} onRecord={onRecord} />
         ))}
         {after}
         {rows.length === 0 && empty && <li className="rounded-xl bg-muted px-3 py-3 text-small text-muted-foreground">{empty}</li>}
@@ -315,6 +318,7 @@ function Row({
   month,
   waiting,
   canRecord,
+  canPlan,
   onRecord,
 }: {
   item: MonthItem
@@ -322,26 +326,32 @@ function Row({
   month: string
   waiting: boolean
   canRecord: boolean
+  canPlan: boolean
   onRecord: (item: MonthItem, trigger: HTMLElement | null) => void
 }) {
   const navigate = useNavigate()
   const name = item.commitment_name || 'Commitment'
   const Icon: IconType = tone === 'overdue' ? TriangleAlert : CalendarClock
   const carried = item.month < month
+  const partial = item.payment.status === 'partially_paid'
+  const paid = item.payment.paid_amount
   const sub = [
     carried ? (
-      <span key="d" className="whitespace-nowrap">
-        From {monthName(item.month)}
-        {item.deferral ? (
-          <>
-            {' · planned '}
-            <DateText value={item.deferral.planned_date} />
-          </>
-        ) : null}
-      </span>
+      <span key="d">From {monthName(item.month)}</span>
     ) : (
       <span key="d" className="whitespace-nowrap">Due {shortDay(item.due_date)}</span>
     ),
+    carried && item.deferral ? (
+      <span key="p" className="whitespace-nowrap">
+        planned <DateText value={item.deferral.planned_date} />
+      </span>
+    ) : null,
+    partial ? (
+      <span key="m" data-testid="row-paid">
+        <Money amount={paid.amount} currency={paid.currency} size="inline" /> of{' '}
+        <Money amount={item.amount.amount} currency={item.amount.currency} size="inline" code={false} /> paid
+      </span>
+    ) : null,
     waiting ? <span key="w" className="whitespace-nowrap">suggestion waiting</span> : null,
   ].filter(Boolean)
   const menuId = 'row-menu-' + item.id
@@ -365,11 +375,33 @@ function Row({
           {sub.flatMap((x, i) => (i ? [<span key={'s' + i} aria-hidden>{' · '}</span>, x] : [x]))}
         </p>
       </div>
-      <div className="ml-auto flex shrink-0 flex-col items-end gap-1">
-        <Money amount={item.amount.amount} currency={item.amount.currency} size="row" className="text-small" />
-        <StatusPill status={item.payment.status} size="xs" />
+      <div className="ml-auto flex min-w-0 max-w-full flex-col items-end gap-1 text-right">
+        {/* A partly paid row shows what is left to pay, labelled "left"; the paid part and the total are in the sub-line. */}
+        {partial ? (
+          // The code and "left" are joined by a no-break space, so they wrap together (never "left" alone); the figure and
+          // its words are right-aligned on every line.
+          <span data-testid="row-remainder" className="block min-w-0 max-w-full text-right">
+            <Money amount={item.payment.outstanding_amount.amount} currency={item.payment.outstanding_amount.currency} size="row" wrapCode className="text-small" />
+            {' '}
+            <span className="text-label font-normal text-muted-foreground">left</span>
+          </span>
+        ) : (
+          <Money amount={item.amount.amount} currency={item.amount.currency} size="row" wrapCode className="text-small" />
+        )}
+        {/* A partly paid row that is overdue takes the overdue state (its colour, not the upcoming blue). Below 8rem of list
+            (a 320 px phone at 200 % text) the icon goes and the words wrap, so the chip never runs past the row; wider
+            lists keep the icon. The overdue list's chip sits on the surface, apart from the row's tint. */}
+        <StatusPill
+          status={item.payment.status}
+          timing={item.payment.timing}
+          size="xs"
+          className={cn(
+            'h-auto min-h-5 max-w-full py-0.5 whitespace-normal text-left [&>svg]:hidden @[8rem]:[&>svg]:block',
+            tone === 'overdue' && 'bg-surface',
+          )}
+        />
       </div>
-      <DropdownMenu.Root>
+      <MenuRoot>
         <DropdownMenu.Trigger
           id={menuId}
           aria-label={`Actions for ${name}, due ${item.due_date}`}
@@ -391,15 +423,17 @@ function Row({
                 Record payment
               </DropdownMenu.Item>
             )}
-            <DropdownMenu.Item className={MENU_ITEM} onSelect={() => void navigate({ to: '/month', search: { month: item.month } })}>
-              Plan a later date
-            </DropdownMenu.Item>
+            {canPlan && (
+              <DropdownMenu.Item className={MENU_ITEM} onSelect={() => void navigate({ to: '/month', search: { month: item.month } })}>
+                Plan a later date
+              </DropdownMenu.Item>
+            )}
             <DropdownMenu.Item className={MENU_ITEM} onSelect={() => void navigate({ to: '/month', search: { month: item.month } })}>
               Open in Monthly view
             </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      </MenuRoot>
     </li>
   )
 }

@@ -4,7 +4,7 @@ import { Select } from '@/components/ui/input'
 import { QueryState } from '@/components/query-state'
 import { usePagedList } from '@/lib/paged'
 import { matchesKey } from './api'
-import { MatchCard } from './match-card'
+import { MatchTable } from './match-table'
 import type { MatchOrigin, PaymentMatch } from './types'
 
 type Outcome = 'both' | 'rejected' | 'reversed'
@@ -41,9 +41,9 @@ export function ClosedList({ offline, occurrence }: { offline: boolean; occurren
   return (
     <div className="space-y-3" data-testid="closed-list">
       <p className="text-sm text-muted-foreground">
-        Closed matches are final and cannot be changed here. A rejected pair is never suggested again; a reversed match was right but its payment bounced, so its occurrence reopened. The most recently closed come first.
+        Closed matches are final and cannot be changed here. A rejected pair is never suggested again; a reversed match was right but its payment bounced, so its occurrence reopened. The most recently closed come first; Details shows who closed each and its history.
       </p>
-      <form role="search" aria-label="Filter closed matches" className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => e.preventDefault()}>
+      <form role="search" aria-label="Filter closed matches" className="grid max-w-2xl gap-3 sm:grid-cols-2" onSubmit={(e) => e.preventDefault()}>
         <label htmlFor={uid + '-outcome'} className="grid gap-1 text-sm">
           Outcome
           <Select id={uid + '-outcome'} value={outcome} onChange={(e) => setOutcome(e.target.value as Outcome)}>
@@ -63,13 +63,7 @@ export function ClosedList({ offline, occurrence }: { offline: boolean; occurren
             <p className="text-sm text-muted-foreground">{filtered ? 'No closed matches fit these filters.' : 'Nothing is closed yet: no suggestion was rejected and no match reversed.'}</p>
           ) : (
             <>
-              <ul className="space-y-3" aria-label="Closed matches">
-                {items.map((m) => (
-                  <li key={m.id}>
-                    <MatchCard match={m} offline={offline} onHold={noop} onSaved={noop} />
-                  </li>
-                ))}
-              </ul>
+              <MatchTable items={items} label="Closed matches" offline={offline} onSaved={noop} />
               {q.hasNextPage && (
                 <Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
                   {q.isFetchingNextPage ? 'Loading…' : 'Load more'}

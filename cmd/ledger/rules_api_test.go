@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -20,6 +22,15 @@ type ruleResp struct {
 	Archived   bool    `json:"archived"`
 	ArchivedAt *string `json:"archived_at"`
 	Version    int64   `json:"version"`
+	LastRun    *struct {
+		At          string   `json:"at"`
+		RuleVersion int64    `json:"rule_version"`
+		Outcome     string   `json:"outcome"`
+		Evaluated   *int     `json:"evaluated"`
+		Matched     *int     `json:"matched"`
+		Errors      *int     `json:"errors"`
+		Reasons     []string `json:"reasons"`
+	} `json:"last_run"`
 }
 
 const fragment = "SECRET-PAYEE-FRAGMENT"
@@ -472,5 +483,113 @@ func TestRulesAPIReauthenticationRequired(t *testing.T) {
 	}
 	if code, body := call("POST", "/api/v1/rules", strings.Replace(sure, "Sure", "Sure three", 1), ""); code != 201 {
 		t.Errorf("re-authenticated: %d %s", code, body)
+	}
+}
+
+// TestRulesAPILastRun: each rule carries its outcome in the latest matching
+// run (ADR-0106) on the list and the record: null before any run, then
+// complete with its counts, incomplete with evaluation_errors, or failed
+// (not_compiled) without counts. A disabled rule keeps its earlier outcome,
+// and a change to the rule leaves the run's rule_version behind.
+func TestRulesAPILastRun(t *testing.T) {
+	f := newAPIFixture(t)
+	f.now = time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	admin := f.admin()
+	importFakeBank(t, f)
+	f.createCommitment(t, `{"name":"Utilities","kind":"service","amount":{"amount":"30.00","currency":"EUR"},"schedule":{"version":1,"frequency":"monthly","interval":1,"day":5},"start_date":"2026-01-01"}`)
+
+	create := func(name, expr string) ruleResp {
+		t.Helper()
+		code, body := f.ruleCall(t, "POST", "/api/v1/rules", `{"name":"`+name+`","expression":"`+expr+`"}`, 0, admin)
+		return decodeRule(t, code, body, 201)
+	}
+	get := func(id string) (ruleResp, string) {
+		t.Helper()
+		code, body := f.ruleCall(t, "GET", "/api/v1/rules/"+id, "", 0, admin)
+		return decodeRule(t, code, body, 200), string(body)
+	}
+	list := func() map[string]ruleResp {
+		t.Helper()
+		code, body := f.ruleCall(t, "GET", "/api/v1/rules", "", 0, admin)
+		var page struct {
+			Items []ruleResp `json:"items"`
+		}
+		if code != 200 || json.Unmarshal(body, &page) != nil {
+			t.Fatalf("list: %d %s", code, body)
+		}
+		out := map[string]ruleResp{}
+		for _, r := range page.Items {
+			out[r.ID] = r
+		}
+		return out
+	}
+	run := func() {
+		t.Helper()
+		if rec := f.do("POST", "/api/v1/payment-matching/runs", "", admin); rec.Code != 200 {
+			t.Fatalf("run: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+
+	streaming := create("Streaming is utilities", "lowercase(tx.description) contains 'streaming'")
+	failing := create("Fails on text", "decimal_cmp(tx.description, '1') == 0")
+	// A stored expression that no longer compiles (written under an older policy).
+	const oldID = "01JZ00000000000000000009ZZ"
+	if err := f.db.WriteTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "INSERT INTO matching_rules (id, name, name_key, expression, created_at, updated_at) VALUES (?, 'old', 'old', '1.5 > 1', ?, ?)",
+			oldID, "2026-11-01T09:00:00.000000000Z", "2026-11-01T09:00:00.000000000Z")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Never run: null on the record and the list.
+	if r, body := get(streaming.ID); r.LastRun != nil || !strings.Contains(body, `"last_run":null`) {
+		t.Fatalf("never run: %s", body)
+	}
+	for id, r := range list() {
+		if r.LastRun != nil {
+			t.Errorf("never run, listed %s: %+v", id, r.LastRun)
+		}
+	}
+
+	run()
+	at := f.now.Format(time.RFC3339Nano)
+	rs := list()
+	ok := rs[streaming.ID].LastRun
+	if ok == nil || ok.Outcome != "complete" || ok.At != at || ok.RuleVersion != 1 || ok.Evaluated == nil || *ok.Evaluated == 0 || *ok.Matched != 1 || *ok.Errors != 0 || ok.Reasons == nil || len(ok.Reasons) != 0 {
+		t.Fatalf("complete: %+v", ok)
+	}
+	bad := rs[failing.ID].LastRun
+	if bad == nil || bad.Outcome != "incomplete" || *bad.Errors == 0 || *bad.Errors != *bad.Evaluated || *bad.Matched != 0 || !slices.Equal(bad.Reasons, []string{"evaluation_errors"}) {
+		t.Fatalf("incomplete: %+v", bad)
+	}
+	old, body := get(oldID)
+	if lr := old.LastRun; lr == nil || lr.Outcome != "failed" || lr.Evaluated != nil || lr.Matched != nil || lr.Errors != nil || !slices.Equal(lr.Reasons, []string{"not_compiled"}) ||
+		!strings.Contains(body, `"evaluated":null`) {
+		t.Fatalf("failed: %s", body)
+	}
+	if got, _ := get(streaming.ID); got.Version != 1 {
+		t.Errorf("a run changed the rule's version: %d", got.Version)
+	}
+	// Recording a run is not audited; only the requested run is.
+	for _, e := range f.auditList(t, "?limit=200", "alice", 200).Items {
+		if strings.HasPrefix(e.Action, "rule.") && e.Action != "rule.created" {
+			t.Errorf("a run audited %s", e.Action)
+		}
+	}
+
+	// Disabled: not evaluated, the earlier outcome stays; the change moves the
+	// rule's version past the run's rule_version.
+	if code, body := f.ruleCall(t, "PATCH", "/api/v1/rules/"+streaming.ID, `{"enabled":false}`, 1, admin); code != 200 {
+		t.Fatalf("disable: %d %s", code, body)
+	}
+	f.now = f.now.Add(time.Hour)
+	run()
+	got, _ := get(streaming.ID)
+	if got.Version != 2 || got.LastRun == nil || got.LastRun.At != at || got.LastRun.RuleVersion != 1 {
+		t.Errorf("disabled rule: version %d, last run %+v", got.Version, got.LastRun)
+	}
+	if lr := list()[failing.ID].LastRun; lr == nil || lr.At != f.now.Format(time.RFC3339Nano) {
+		t.Errorf("an active rule's outcome was not replaced: %+v", lr)
 	}
 }

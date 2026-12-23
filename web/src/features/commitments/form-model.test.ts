@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { commitment } from './fixtures'
-import { changesOccurrences, createBody, describeSchedule, emptyValues, formFieldOf, patchBody, toValues, validate } from './form-model'
+import { changesOccurrences, createBody, describeSchedule, emptyValues, formFieldOf, patchBody, scheduleSentence, toValues, validate } from './form-model'
 
 describe('commitment form model', () => {
   it('builds a create body with exact decimal strings and the schedule members of its frequency only', () => {
@@ -53,5 +53,16 @@ describe('commitment form model', () => {
     expect(describeSchedule({ version: 1, frequency: 'monthly', interval: 1, day: 2 })).toBe('Monthly on the 2nd')
     expect(describeSchedule({ version: 1, frequency: 'monthly', interval: 3, day: 11 })).toBe('Every 3 months on the 11th')
     expect(describeSchedule({ version: 1, frequency: 'annual', month: 2, day: 29 })).toBe('Yearly on February 29')
+  })
+
+  it('previews only the schedule sentence and the dates as typed, never a computed due date', () => {
+    const v = { ...emptyValues(), day: '20', startDate: '2026-12-01' }
+    expect(scheduleSentence(v)).toBe('Monthly on the 20th, from 2026-12-01, with no end date.')
+    expect(scheduleSentence({ ...v, interval: '3', endDate: '2027-06-30' })).toBe('Every 3 months on the 20th, from 2026-12-01, until 2027-06-30.')
+    expect(scheduleSentence({ ...v, frequency: 'annual', month: '3', day: '5', startDate: '' })).toBe('Yearly on March 5.')
+    expect(scheduleSentence({ ...v, startDate: '2026-12-3' })).toBe('Monthly on the 20th.')
+    expect(scheduleSentence({ ...v, day: '' })).toBeNull()
+    expect(scheduleSentence({ ...v, day: '32' })).toBeNull()
+    expect(scheduleSentence({ ...v, interval: '0' })).toBeNull()
   })
 })

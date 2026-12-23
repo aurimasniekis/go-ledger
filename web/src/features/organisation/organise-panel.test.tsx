@@ -303,9 +303,9 @@ describe('bucket filter on the monthly view', () => {
     const user = userEvent.setup()
     start({ a: assignments() }, { ['GET /api/v1/buckets/' + HOUSEHOLD.id + '/members']: fail(500, 'internal', 'boom') })
     await user.selectOptions(await screen.findByLabelText('Show only commitments in bucket'), HOUSEHOLD.id)
-    expect(await screen.findByText(/could not be loaded, so the filter is not applied/, undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByText(/could not be loaded, so the filter is not applied/)).toBeInTheDocument()
     expect(screen.getByText('Rent a')).toBeInTheDocument()
-  }, 10000)
+  })
 
   it('treats a failure on a later page of members like a failed load: alert, every row, and a retry', async () => {
     const user = userEvent.setup()
@@ -319,12 +319,12 @@ describe('bucket filter on the monthly view', () => {
           : ok({ items: [{ object_type: 'commitment', object_id: 'c-a', added_by: {}, added_at: '2026-11-21T10:00:00Z' }], next_cursor: 'p2' }),
     })
     await user.selectOptions(await screen.findByLabelText('Show only commitments in bucket'), HOUSEHOLD.id)
-    expect(await screen.findByRole('alert', undefined, { timeout: 5000 })).toHaveTextContent(/could not be loaded, so the filter is not applied/)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be loaded, so the filter is not applied/)
     expect(screen.queryByText(/Loading the members/)).toBeNull()
     expect(screen.getByText('Rent a')).toBeInTheDocument()
     expect(screen.getByText('Rent b')).toBeInTheDocument()
     later = false
     await user.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByText(/Showing 2 of 2 occurrences/, undefined, { timeout: 5000 })).toBeInTheDocument()
-  }, 15000)
+    expect(await screen.findByText(/Showing 2 of 2 occurrences/)).toBeInTheDocument()
+  })
 })

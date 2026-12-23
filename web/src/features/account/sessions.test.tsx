@@ -1,11 +1,10 @@
-import { screen, within } from '@testing-library/react'
+import { screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, none, ok, renderApp, sess, session, signedIn } from '@/test/fake-api'
 import { setCsrfToken } from '@/lib/api'
 
 afterEach(() => {
-  vi.useRealTimers()
   vi.unstubAllGlobals()
   setCsrfToken(null)
 })
@@ -14,21 +13,63 @@ const A = '01JD3Y4C8V9M2Q7W5R6T0XZB01'
 const B = '01JD3Y4C8V9M2Q7W5R6T0XZB02'
 
 describe('sessions', () => {
-  it('shows when a session ends in UTC with the time left beside it', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(Date.parse('2026-11-30T12:00:00Z'))
-    const now = Date.now()
-    const idle = new Date(now + 30.5 * 60_000).toISOString()
-    const latest = new Date(now + 5 * 3_600_000 + 60_000).toISOString()
-    installApi({ ...signedIn(), 'GET /api/v1/auth/sessions': ok({ items: [sess({ id: A, current: true, idle_expires_at: idle, expires_at: latest })] }) })
+  it('says when a session ends: when idle, and at the latest', async () => {
+    installApi({ ...signedIn(), 'GET /api/v1/auth/sessions': ok({ items: [sess({ id: A, current: true, idle_expires_at: '2026-11-30T12:30:00Z', expires_at: '2026-11-30T17:01:00Z' })] }) })
     renderApp('/account/sessions')
-    const ends = (await screen.findByText('Ends')).nextElementSibling as HTMLElement
-    expect(ends).toHaveTextContent(/ if idle, at the latest /)
-    expect([...ends.querySelectorAll('time [aria-hidden]')].map((n) => n.textContent)).toEqual(['in 30 min', 'in 5 h'])
-    const times = [...ends.querySelectorAll('time')]
-    expect(times.map((t) => t.getAttribute('title'))).toEqual(['2026-11-30 12:30 UTC', '2026-11-30 17:01 UTC'])
-    expect(within(ends).getByText('in 30 minutes, 2026-11-30 12:30 UTC')).toHaveClass('sr-only')
-    expect(within(ends).getByText('in 5 hours, 2026-11-30 17:01 UTC')).toHaveClass('sr-only')
+    expect(await screen.findByText('2026-11-30 12:30 UTC if idle')).toBeInTheDocument()
+    expect(screen.getByText(/^Latest/)).toHaveTextContent('Latest 2026-11-30 17:01 UTC')
+    expect(screen.getByText('You are not signed in anywhere else.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'End all other sessions' })).not.toBeInTheDocument()
+  })
+
+  it('names the browser and keeps the raw text beside it', async () => {
+    const ua = 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0'
+    installApi({ ...signedIn(), 'GET /api/v1/auth/sessions': ok({ items: [sess({ id: B, user_agent: 'Other/2' }), sess({ id: A, current: true, user_agent: ua })] }) })
+    renderApp('/account/sessions')
+    expect(await screen.findByText('Firefox 146 on Linux')).toHaveAttribute('title', ua)
+    expect(screen.getByText('Unknown browser')).toHaveAttribute('title', 'Other/2')
+    // This session comes first, whatever the server's order.
+    expect(screen.getAllByRole('row')[1]).toHaveTextContent('This session')
+  })
+
+  it.each([
+    ['an administrator', undefined],
+    ['a read-only user', ['commitments:read']],
+  ])('ends all other sessions for %s after asking, and says how many', async (_, grants) => {
+    const user = userEvent.setup()
+    let ended = false
+    const calls = installApi({
+      ...signedIn(undefined, grants),
+      'GET /api/v1/auth/sessions': () => ok({ items: [sess({ id: A, current: true }), ...(ended ? [] : [sess({ id: B }), sess({ id: 'x3' })])] }),
+      'POST /api/v1/auth/sessions/end-others': () => {
+        ended = true
+        return ok({ sessions_ended: 2 })
+      },
+    })
+    renderApp('/account/sessions')
+    await user.click(await screen.findByRole('button', { name: 'End all other sessions' }))
+    const dlg = await screen.findByRole('alertdialog', { name: 'End all other sessions?' })
+    expect(dlg).toHaveAccessibleDescription(/This one stays signed in.*API tokens.*keep working/)
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+    await user.click(within(dlg).getByRole('button', { name: 'End other sessions' }))
+    expect(await screen.findByText('2 other sessions were ended.')).toBeInTheDocument()
+    expect(await screen.findByText('You are not signed in anywhere else.')).toBeInTheDocument()
+    // The button that asked is gone; focus is on the page heading.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Sessions' })).toHaveFocus())
+  })
+
+  it('keeps the question open with the error when the others could not be ended', async () => {
+    const user = userEvent.setup()
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/auth/sessions': ok({ items: [sess({ id: A, current: true }), sess({ id: B })] }),
+      'POST /api/v1/auth/sessions/end-others': fail(503, 'unavailable', 'database is busy'),
+    })
+    renderApp('/account/sessions')
+    await user.click(await screen.findByRole('button', { name: 'End all other sessions' }))
+    await user.click(await screen.findByRole('button', { name: 'End other sessions' }))
+    expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toHaveTextContent('database is busy')
+    expect(screen.queryByText(/were ended/)).not.toBeInTheDocument()
   })
 
   it('lists sessions, marks the current one and ends another after confirmation', async () => {
@@ -44,12 +85,12 @@ describe('sessions', () => {
     })
     renderApp('/account/sessions')
     expect(await screen.findByText('This session')).toBeInTheDocument()
-    expect(screen.getByText('Other/2')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /End session started/ }))
+    expect(screen.getByTitle('Other/2')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /End the session on Unknown browser from 198.51.100.7/ }))
     const dlg = await screen.findByRole('alertdialog', { name: 'End this session?' })
     await user.click(within(dlg).getByRole('button', { name: 'End session' }))
     expect(await screen.findByRole('heading', { name: 'Sessions' })).toBeInTheDocument()
-    await vi.waitFor(() => expect(screen.queryByText('Other/2')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByTitle('Other/2')).not.toBeInTheDocument())
     expect(calls.find((c) => c.method === 'DELETE')!.headers['X-CSRF-Token']).toBe('csrf-abc')
   })
 
@@ -71,6 +112,28 @@ describe('sessions', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
   })
 
+  it('takes a session that had already ended off the list', async () => {
+    const user = userEvent.setup()
+    let gone = false
+    installApi({
+      ...signedIn(),
+      'GET /api/v1/auth/sessions': () => ok({ items: [sess({ id: A, current: true }), ...(gone ? [] : [sess({ id: B, user_agent: 'Other/2' })])] }),
+      ['DELETE /api/v1/auth/sessions/' + B]: () => {
+        gone = true
+        return fail(404, 'not_found', 'no such session')
+      },
+    })
+    renderApp('/account/sessions')
+    await user.click(await screen.findByRole('button', { name: /End the session on/ }))
+    const ask = await screen.findByRole('alertdialog')
+    await user.click(within(ask).getByRole('button', { name: 'End session' }))
+    expect(await within(ask).findByRole('alert')).toHaveTextContent('no such session')
+    await waitFor(() => expect(screen.queryByTitle('Other/2')).not.toBeInTheDocument())
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    // The button that asked went with the row.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Sessions' })).toHaveFocus())
+  })
+
   it('shows a failed end-session without removing the row', async () => {
     const user = userEvent.setup()
     installApi({
@@ -79,9 +142,9 @@ describe('sessions', () => {
       ['DELETE /api/v1/auth/sessions/' + B]: fail(404, 'not_found', 'no such session'),
     })
     renderApp('/account/sessions')
-    await user.click(await screen.findByRole('button', { name: /End session started/ }))
+    await user.click(await screen.findByRole('button', { name: /End the session on/ }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'End session' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('no such session')
-    expect(screen.getByText('Other/2')).toBeInTheDocument()
+    expect(screen.getByTitle('Other/2')).toBeInTheDocument()
   })
 })

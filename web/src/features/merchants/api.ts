@@ -1,7 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { usePagedList } from '@/lib/paged'
-import type { Decision, MergeResult, MerchantRecord, MerchantSource, TransactionMerchant } from './types'
+import type { Page } from '@/lib/types'
+import { bankDataKey } from '@/features/bank-data/api'
+import type { BankTransaction } from '@/features/bank-data/types'
+import type { Decision, ListedMerchantRecord, MergeResult, MerchantRecord, MerchantSource, TransactionMerchant } from './types'
 
 /** Every cached query of the merchant screens starts with this key, so one invalidation reloads them all. */
 export const merchantsKey = ['merchants'] as const
@@ -14,11 +17,30 @@ const ifMatch = (m: Pick<MerchantRecord, 'version'>) => ({ 'If-Match': `"${m.ver
 
 /** Merchant records, cursor-paged. Archived ones (and merged ones, which are archived) only when asked. */
 export function useMerchants(includeArchived: boolean, enabled = true) {
-  return usePagedList<MerchantRecord>([...merchantsKey, 'list'], base, { archived: includeArchived ? 'true' : undefined }, { enabled })
+  return usePagedList<ListedMerchantRecord>([...merchantsKey, 'list'], base, { archived: includeArchived ? 'true' : undefined }, { enabled })
 }
 
 export function useMerchant(id: string, enabled = true) {
-  return useQuery({ queryKey: merchantKey(id), enabled, queryFn: ({ signal }) => apiFetch<MerchantRecord>(`${base}/${enc(id)}`, { signal }) })
+  return useQuery({ queryKey: merchantKey(id), enabled, queryFn: ({ signal }) => apiFetch<ListedMerchantRecord>(`${base}/${enc(id)}`, { signal }) })
+}
+
+/** How many of a merchant's newest transactions its record shows. */
+export const RECENT_LIMIT = 5
+
+/**
+ * A merchant's newest countable transactions (ADR-0105: booked, still reported, not superseded, so each payment once),
+ * newest first. Needs merchants:read (the filter) and connections:read (the list). Under the bank-data transactions
+ * prefix, so a change to bank data refetches it.
+ */
+export function useMerchantTransactions(merchantId: string, enabled = true) {
+  return useQuery({
+    queryKey: [...bankDataKey, 'transactions', 'merchant', merchantId, RECENT_LIMIT],
+    enabled,
+    queryFn: async ({ signal }) => {
+      const q = new URLSearchParams({ merchant_id: merchantId, countable: 'true', limit: String(RECENT_LIMIT) })
+      return (await apiFetch<Page<BankTransaction>>(`/api/v1/transactions?${q.toString()}`, { signal })).items
+    },
+  })
 }
 
 export const createMerchant = (body: { display_name: string; aliases?: string[] }) => apiFetch<MerchantRecord>(base, { method: 'POST', json: body })

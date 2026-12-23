@@ -11,7 +11,9 @@ import (
 	"database/sql"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	matchdom "github.com/aurimasniekis/go-ledger/internal/domain/matches"
 	"github.com/aurimasniekis/go-ledger/internal/store"
+	"github.com/aurimasniekis/go-ledger/internal/store/bankfacts"
 	"github.com/aurimasniekis/go-ledger/internal/store/matches"
 )
 
@@ -28,17 +30,19 @@ func (s *Store) count(ctx context.Context, query string, args ...any) (n int, er
 	return n, err
 }
 
-// Matches returns the number of suggested matches (awaiting a decision) and
-// the number of open (suggested or confirmed) matches that need review: their
-// bank transaction can no longer back them ([matches.NeedsReviewSQL]).
-func (s *Store) Matches(ctx context.Context) (suggested, needsReview int, err error) {
-	err = s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT"+
-			" coalesce(sum(m.state = 'suggested'), 0),"+
-			" coalesce(sum("+matches.NeedsReviewSQL+"), 0)"+
-			" FROM payment_matches m LEFT JOIN bank_transactions t ON t.id = m.transaction_id").Scan(&suggested, &needsReview)
+// Matches returns the match counts: the suggested matches (awaiting a
+// decision), the open (suggested or confirmed) matches that need review
+// because their bank transaction can no longer back them
+// ([matches.NeedsReviewSQL]), and to_review, the union of the two with each
+// match once. It is the query of GET /payment-matches/counts.
+func (s *Store) Matches(ctx context.Context) (matchdom.Counts, error) {
+	var c matchdom.Counts
+	err := s.db.ReadTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		c, err = matches.CountsTx(ctx, tx)
+		return err
 	})
-	return suggested, needsReview, err
+	return c, err
 }
 
 // PendingSuggestions is the number of model suggestions still pending.
@@ -75,8 +79,7 @@ func (s *Store) OpenAlerts(ctx context.Context) (map[string]int, error) {
 // rejected or reversed counts.
 func (s *Store) UnmatchedOutgoing(ctx context.Context, since calendar.Date) (int, error) {
 	return s.count(ctx, "SELECT count(*) FROM bank_transactions b"+
-		" WHERE b.booking_status = 'booked' AND b.source_amount GLOB '-*'"+
-		" AND b.no_longer_reported_at IS NULL AND b.superseded_by IS NULL"+
+		" WHERE "+bankfacts.CountableSQL("b")+" AND b.source_amount GLOB '-*'"+
 		" AND coalesce(b.booking_date, b.value_date, b.transaction_date) >= ?"+
 		" AND NOT EXISTS (SELECT 1 FROM payment_matches m WHERE m.transaction_id = b.id AND m.state IN ('suggested', 'confirmed'))",
 		since.String())

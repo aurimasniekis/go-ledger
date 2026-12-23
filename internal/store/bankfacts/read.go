@@ -44,11 +44,30 @@ func prefixed(cols string) string {
 	return strings.Join(parts, ", ")
 }
 
+// CountableSQL is the countable rule (ADR-0105, [banking.StoredTransaction.Countable]) as an SQL
+// condition on the bank_transactions table named alias: booked, still reported and not superseded.
+// Every query that counts a payment uses it; the migrations' triggers keep their own copies.
+func CountableSQL(alias string) string {
+	return alias + ".booking_status = 'booked' AND " + alias + ".no_longer_reported_at IS NULL AND " + alias + ".superseded_by IS NULL"
+}
+
+// countableWhere is CountableSQL over bank_transactions.
+var countableWhere = CountableSQL("bank_transactions")
+
 // transactionWhere builds the WHERE terms of q's filters (not its cursor).
 // possible is the set [banking.TransferPossible] selects; it is only read
 // when q asks for it.
 func transactionWhere(q banking.TransactionListQuery, possible map[banking.TransactionID]bool) (where []string, args []any, err error) {
-	inList("bank_transactions.id", q.IDs, &where, &args)
+	if len(q.IDs) > 0 {
+		// One bound parameter however many IDs a category or merchant
+		// filter selected.
+		list, err := json.Marshal(q.IDs)
+		if err != nil {
+			return nil, nil, err
+		}
+		where = append(where, "bank_transactions.id IN (SELECT value FROM json_each(?))")
+		args = append(args, string(list))
+	}
 	inList("bank_transactions.account_id", q.AccountIDs, &where, &args)
 	inList("bank_transactions.booking_status", q.Statuses, &where, &args)
 	if !q.From.IsZero() {
@@ -64,6 +83,13 @@ func transactionWhere(q banking.TransactionListQuery, possible map[banking.Trans
 			where = append(where, "bank_transactions.no_longer_reported_at IS NOT NULL")
 		} else {
 			where = append(where, "bank_transactions.no_longer_reported_at IS NULL")
+		}
+	}
+	if q.Countable != nil {
+		if *q.Countable {
+			where = append(where, countableWhere)
+		} else {
+			where = append(where, "NOT ("+countableWhere+")")
 		}
 	}
 	switch q.Direction {
@@ -135,8 +161,7 @@ func possibleTx(ctx context.Context, tx *sql.Tx, from, to calendar.Date) (map[ba
 		return nil, err
 	}
 	// Only countable, unmarked rows can pair; the others are left out here.
-	where := []string{"bank_transactions.booking_status = 'booked'", "bank_transactions.no_longer_reported_at IS NULL",
-		"bank_transactions.superseded_by IS NULL", "NOT EXISTS (SELECT 1 FROM transaction_transfer_marks tm WHERE tm.transaction_id = bank_transactions.id)"}
+	where := []string{CountableSQL("bank_transactions"), "NOT EXISTS (SELECT 1 FROM transaction_transfer_marks tm WHERE tm.transaction_id = bank_transactions.id)"}
 	var args []any
 	if !span.From.IsZero() {
 		where = append(where, placingDate+" >= ?")

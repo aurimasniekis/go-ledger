@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import { CircleCheck, Hand, History, Link2Off, OctagonX, PenLine, Sparkles, CircleHelp, Unplug } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { STATUSES, type Status } from '@/components/status-badge'
+import { STATUSES, paymentView, type StatusDisplayProps } from '@/components/status-badge'
 import { RelativeTime } from '@/components/relative-time'
 import { DateText } from '@/components/formatted'
 import { SEP, formatAmount } from '@/lib/format'
@@ -10,13 +10,14 @@ import { useReportingZone } from '@/lib/reporting-zone'
 
 type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>
 
-const PILL = 'inline-flex h-6 max-w-full items-center gap-1 rounded-full px-2 text-label font-semibold whitespace-nowrap'
+// rounded-chip (half of h-6): a pill on one line, and a rounded box rather than an oval when a chip's words wrap.
+const PILL = 'inline-flex h-6 max-w-full items-center gap-1 rounded-chip px-2 text-label font-semibold whitespace-nowrap'
 
-/** A neutral pill (h-6, fully rounded): a count, a filter value, "Own transfer". Optional icon before the words. */
+/** A neutral pill (h-6, rounded-chip): a count, a filter value, "Own transfer". Optional icon before the words. */
 export function Chip({ icon: Icon, className, children }: { icon?: IconType; className?: string; children: ReactNode }) {
   return (
-    <span className={cn(PILL, 'bg-muted text-muted-foreground', className)}>
-      {Icon && <Icon aria-hidden className="size-3" />}
+    <span data-chip className={cn(PILL, 'bg-muted text-muted-foreground', className)}>
+      {Icon && <Icon aria-hidden className="size-3 shrink-0" />}
       {children}
     </span>
   )
@@ -36,12 +37,13 @@ const TINT: Record<string, string> = {
  * A commitment status or data state as B's tinted pill: the same icon and words as StatusBadge, on the status tint.
  * Use it in cards and feeds; StatusBadge (bordered tiers) stays for dense tables. Never colour alone.
  */
-export function StatusPill({ status, label, size = 'sm', className }: { status: Status; label?: string; size?: 'xs' | 'sm'; className?: string }) {
-  const { label: fallback, Icon, color } = STATUSES[status] as { label: string; Icon: IconType; color: string }
+export function StatusPill({ status, timing, label, size = 'sm', className }: StatusDisplayProps & { size?: 'xs' | 'sm' }) {
+  const view = paymentView(status, timing)
+  const { label: fallback, Icon, color } = STATUSES[view.status] as { label: string; Icon: IconType; color: string }
   return (
-    <span data-status={status} className={cn(PILL, size === 'xs' && 'h-5 px-1.5', TINT[color], className)}>
-      <Icon aria-hidden className="size-3.5" />
-      {label ?? fallback}
+    <span data-chip data-status={status} className={cn(PILL, size === 'xs' && 'h-5 px-1.5', TINT[color], className)}>
+      <Icon aria-hidden className="size-3.5 shrink-0" />
+      {label ?? view.label ?? fallback}
     </span>
   )
 }
@@ -64,6 +66,7 @@ export function CorrectionChip({
   const Icon = kind === 'set' ? PenLine : Hand
   return (
     <span
+      data-chip
       title={bankValue ? `Set by you; the bank reported ${bankValue}` : undefined}
       className={cn(PILL, 'border border-dashed border-manual bg-transparent text-manual', className)}
     >
@@ -77,7 +80,7 @@ export function CorrectionChip({
 /** A suggestion that is not a payment until you confirm it: dashed blue, Sparkles, phrased as a question. */
 export function SuggestionChip({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <span className={cn(PILL, 'border border-dashed border-status-upcoming bg-transparent text-status-upcoming', className)}>
+    <span data-chip className={cn(PILL, 'border border-dashed border-status-upcoming bg-transparent text-status-upcoming', className)}>
       <Sparkles aria-hidden className="size-3" />
       Review: {children}?
     </span>
@@ -112,7 +115,7 @@ export function FreshnessChip({ state, fetchedAt, bankDate, now, timeZone, hideF
       // hideFresh: a line beside the chip already says Fresh, so only a state that is not fresh needs the chip.
       if (hideFresh) return null
       return (
-        <span className={cn(PILL, TINT.paid)}>
+        <span data-chip className={cn(PILL, TINT.paid)}>
           <CircleCheck aria-hidden className="size-3.5" />
           Fresh
         </span>
@@ -120,7 +123,7 @@ export function FreshnessChip({ state, fetchedAt, bankDate, now, timeZone, hideF
     }
     const n = NOT_FRESH[reading]
     return (
-      <span className={cn(PILL, TINT.stale)}>
+      <span data-chip className={cn(PILL, TINT.stale)}>
         <n.Icon aria-hidden className="size-3.5" />
         {n.label}
       </span>
@@ -128,7 +131,7 @@ export function FreshnessChip({ state, fetchedAt, bankDate, now, timeZone, hideF
   }
   const f = FETCH[state]
   return (
-    <span className={cn(PILL, f.tone)}>
+    <span data-chip className={cn(PILL, f.tone)}>
       <f.Icon aria-hidden className="size-3.5" />
       {f.label}
       {state === 'stale' && parseFetchedAt(fetchedAt) !== undefined && (
@@ -181,6 +184,11 @@ export function FreshnessLine({
   const parts: ReactNode[] = []
   if (validFetch) parts.push(<span key="f" className="whitespace-nowrap">fetched <RelativeTime value={fetchedAt!} now={now} /></span>)
   if (validBank) parts.push(<span key="b" className="whitespace-nowrap">{oldest ? 'oldest bank date' : 'bank date'} <DateText value={bankDate!} /></span>)
+  // The bank date's age is said for every fetch state, so a stale or failed balance still shows how old its data is. A
+  // fresh fetch with an old bank date says the age in the state's place (below), so it is not repeated there.
+  if (reading === 'old-bank-date' && state !== 'fresh') {
+    parts.push(<span key="a" className="text-nowrap">{formatAmount(String(bankDateLagDays(fetchedAt, bankDate, zone)))} days old</span>)
+  }
   // The state keeps its icon and word together with text-nowrap, which the callers' whitespace-normal override on
   // span.whitespace-nowrap (for 320 px at 200 % text) does not reach. Without withState a chip beside the line names it.
   if (!withState) {

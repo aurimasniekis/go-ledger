@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { usePagedList } from '@/lib/paged'
 import type { DecisionConsent, DecisionProviderSettings, DecisionTaskSettings, GrantConsent, ObjectKind } from './types'
@@ -11,13 +11,20 @@ const path = (kind: ObjectKind, name: string) => `/api/v1/${kind}/${enc(name)}`
 
 type SettingsFor<K extends ObjectKind> = K extends 'decision-providers' ? DecisionProviderSettings : DecisionTaskSettings
 
-/** One provider or task: effective values, the source of each, pins, version and apply state. The object always exists. */
-export function useDecisionObject<K extends ObjectKind>(kind: K, name: string) {
-  return useQuery({
-    queryKey: [...decisionSettingsKey, kind, name],
-    queryFn: ({ signal }) => apiFetch<SettingsFor<K>>(path(kind, name), { signal }),
+const objectKey = (kind: ObjectKind, name: string) => [...decisionSettingsKey, kind, name] as const
+
+/** Every provider or every task: effective values, the source of each, pins, version and apply state. The objects always exist. */
+export function useDecisionObjects<K extends ObjectKind, N extends string>(kind: K, names: readonly N[]) {
+  const queries = useQueries({
+    queries: names.map((name) => ({
+      queryKey: objectKey(kind, name),
+      queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch<SettingsFor<K>>(path(kind, name), { signal }),
+    })),
   })
+  return names.map((name, i) => ({ name, query: queries[i]! }))
 }
+/** One provider or task with its query. */
+export type Loaded<K extends ObjectKind, N extends string = string> = ReturnType<typeof useDecisionObjects<K, N>>[number]
 
 /**
  * A merge patch carrying the version the person saw. Every write is sensitive: a session without a recent
@@ -26,10 +33,14 @@ export function useDecisionObject<K extends ObjectKind>(kind: K, name: string) {
 export function usePatchDecisionObject(kind: ObjectKind, name: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { version: number; patch: Record<string, unknown> }) =>
-      apiFetch<DecisionProviderSettings | DecisionTaskSettings>(path(kind, name), { method: 'PATCH', json: { ...v.patch, version: v.version } }),
+    // A key travels in the variables: they are dropped as soon as nothing shows the mutation.
+    gcTime: 0,
+    // leaveTold: the save of an open form (lib/sheet-form), whose own edits need no second question on the way to the provider.
+    mutationFn: (v: { version: number; patch: Record<string, unknown>; leaveTold?: boolean }) =>
+      apiFetch<DecisionProviderSettings | DecisionTaskSettings>(path(kind, name), { method: 'PATCH', json: { ...v.patch, version: v.version }, leaveTold: v.leaveTold }),
+    onSuccess: (saved) => qc.setQueryData(objectKey(kind, name), saved),
     // A refused write may mean the object changed elsewhere: reload either way.
-    onSettled: () => qc.invalidateQueries({ queryKey: decisionSettingsKey }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: decisionSettingsKey }),
   })
 }
 
@@ -38,7 +49,7 @@ export function useResetDecisionObject(kind: ObjectKind, name: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (version: number) => apiFetch(path(kind, name), { method: 'DELETE', headers: { 'If-Match': `"${version}"` } }),
-    onSettled: () => qc.invalidateQueries({ queryKey: decisionSettingsKey }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: decisionSettingsKey }),
   })
 }
 
@@ -52,8 +63,8 @@ export function useConsents() {
 export function useGrantConsent() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: GrantConsent) => apiFetch<DecisionConsent>('/api/v1/decision-consents', { method: 'POST', json: body }),
-    onSettled: () => qc.invalidateQueries({ queryKey: decisionSettingsKey }),
+    mutationFn: (body: GrantConsent) => apiFetch<DecisionConsent>('/api/v1/decision-consents', { method: 'POST', json: body, leaveTold: true }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: decisionSettingsKey }),
   })
 }
 
@@ -62,6 +73,6 @@ export function useRevokeConsent() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => apiFetch<DecisionConsent>(`/api/v1/decision-consents/${enc(id)}/revoke`, { method: 'POST', json: {} }),
-    onSettled: () => qc.invalidateQueries({ queryKey: decisionSettingsKey }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: decisionSettingsKey }),
   })
 }

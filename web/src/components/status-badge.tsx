@@ -100,8 +100,28 @@ export type CommitmentStatus = keyof typeof COMMITMENT_STATUSES
 export type DataState = keyof typeof DATA_STATES
 export type Status = CommitmentStatus | DataState
 
-export function StatusBadge({ status, label, className }: { status: Status; label?: string; className?: string }) {
-  const { label: defaultLabel, Icon, tier, color } = STATUSES[status] as Entry
+/**
+ * What a payment's pill draws (C-UI-ST-1). A partly paid occurrence whose remainder is overdue takes the overdue tone
+ * and icon on every view, and its words say the remainder is overdue ("Partly paid, overdue"). Any other payment keeps
+ * its own status and the default label. Pass the result to StatusBadge or StatusPill; never re-derive it in a view.
+ */
+export function paymentView(status: string, timing?: string | null): { status: Status; label?: string } {
+  if (status === 'partially_paid' && timing === 'overdue') return { status: 'overdue', label: 'Partly paid, overdue' }
+  return { status: status as Status }
+}
+
+/**
+ * What a StatusBadge or StatusPill draws. A commitment status is a payment's status, so it takes the payment's `timing`
+ * (a string or null, never left out): a view that omits it is a type error, so a partly paid occurrence whose remainder
+ * is overdue cannot read "Partly paid" by accident (C-UI-ST-1). A data state takes no timing.
+ */
+export type StatusDisplay = { status: CommitmentStatus; timing: string | null } | { status: DataState; timing?: null }
+export type StatusDisplayProps = StatusDisplay & { label?: string; className?: string }
+
+/** A bordered status badge. `timing` is the payment's timing: a partly paid occurrence whose remainder is overdue shows the overdue look (see paymentView). */
+export function StatusBadge({ status, timing, label, className }: StatusDisplayProps) {
+  const view = paymentView(status, timing)
+  const { label: defaultLabel, Icon, tier, color } = STATUSES[view.status] as Entry
   return (
     <span
       data-status={status}
@@ -114,8 +134,8 @@ export function StatusBadge({ status, label, className }: { status: Status; labe
         className,
       )}
     >
-      <Icon aria-hidden className="size-3.5" />
-      {label ?? defaultLabel}
+      <Icon aria-hidden className="size-3.5 shrink-0" />
+      {label ?? view.label ?? defaultLabel}
     </span>
   )
 }

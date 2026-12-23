@@ -2,10 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Toast as T } from 'radix-ui'
 import { CircleCheck, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { onSessionLeft } from '@/lib/session-end'
 
 export interface ToastInput {
-  /** What happened, in a few words ("Marked Rent as paid"). */
-  title: string
+  /** What happened, in a few words ("Marked Rent as paid"); text, or text with a nowrap date. */
+  title: ReactNode
   /** Plain text, or text with a <DateText> so an ISO date never breaks at its hyphen. */
   description?: ReactNode
   /** 'error' for a failure; the icon and words say so, never the colour alone. */
@@ -55,12 +56,20 @@ export function capToasts<T extends { open: boolean; retry?: unknown; failed?: u
 const ToastContext = createContext<Show>(() => {})
 
 /**
+ * Thrown by an undo the server refused for good (its window closed, someone else decided): the toast says why in the
+ * error's own words and drops its Undo, since trying again cannot work. Any other error keeps the Undo for another try.
+ */
+export class UndoRefused extends Error {}
+
+/**
  * Where the toasts go while a screen asks for it: `right` (px from the window's right edge, from lg up) keeps them
- * off a side panel; `top` (below lg) puts them at the top of the screen, off the controls at the bottom of a page.
+ * off a side panel; `top` (px from the top of the window, below lg) puts them near the top of the screen, off the
+ * controls at the bottom of a page, and under whatever the page keeps above that offset (a back link, say).
  */
 export interface ToastPlace {
   right?: number
-  top?: boolean
+  /** A number, or a stable function read each time the toasts render (so it measures the page when a toast shows). */
+  top?: number | (() => number)
 }
 type Places = { add: (id: number, p: ToastPlace) => void; remove: (id: number) => void }
 const PlaceContext = createContext<Places>({ add: () => {}, remove: () => {} })
@@ -99,6 +108,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       pending.clear()
     }
   }, [])
+  // A toast names what was done: none outlives a session that ended.
+  useEffect(() => onSessionLeft(() => setItems([])), [])
   const [wishes, setWishes] = useState<[number, ToastPlace][]>([])
   const places = useMemo<Places>(
     () => ({
@@ -108,6 +119,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [],
   )
   const place = wishes.at(-1)?.[1]
+  const top = typeof place?.top === 'function' ? place.top() : place?.top
   const show = useCallback<Show>((t) => {
     const id = next.current++
     setItems((all) => capToasts(all, { ...t, id, open: true }))
@@ -146,11 +158,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         ))}
         {/* Bottom right from lg; on phones above the tab bar (spec v2 2.4). */}
         <T.Viewport
-          style={place?.right !== undefined ? ({ '--toast-right': place.right + 'px' } as CSSProperties) : undefined}
+          style={
+            place?.right !== undefined || top !== undefined
+              ? ({ '--toast-right': place?.right !== undefined ? place.right + 'px' : undefined, '--toast-top': top !== undefined ? top + 'px' : undefined } as CSSProperties)
+              : undefined
+          }
           className={cn(
-            'fixed right-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-50 m-0 flex w-full max-w-full list-none flex-col gap-2 p-4 outline-none sm:w-[380px] lg:bottom-0',
+            'pointer-events-none fixed right-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-50 m-0 flex w-full max-w-full list-none flex-col gap-2 p-4 outline-none sm:w-[380px] lg:bottom-0',
             place?.right !== undefined && 'lg:right-(--toast-right)',
-            place?.top && 'max-lg:top-[env(safe-area-inset-top)] max-lg:bottom-auto',
+            top !== undefined && 'max-lg:top-[max(var(--toast-top),env(safe-area-inset-top))] max-lg:bottom-auto',
           )}
         />
       </T.Provider>
@@ -174,6 +190,15 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
   const error = item.tone === 'error' || !!item.failed
   const Icon = error ? OctagonX : CircleCheck
   const [busy, setBusy] = useState(false)
+  // A refused Undo removes its own button: focus moves to Dismiss, in the same toast, rather than falling to the page.
+  const close = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (refocus.current && !item.undo) {
+      refocus.current = false
+      close.current?.focus()
+    }
+  }, [item.undo])
   return (
     <T.Root
       data-toast=""
@@ -182,7 +207,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
       duration={item.retry || item.failed ? STICKY : (item.duration ?? (item.undo ? 8000 : 5000))}
       type={error ? 'foreground' : 'background'}
       className={cn(
-        'flex items-start gap-3 rounded-xl border border-border bg-surface-raised py-3 pr-1.5 pl-3 text-foreground shadow-card lg:pr-2',
+        'pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-surface-raised py-3 pr-1.5 pl-3 text-foreground shadow-card lg:pr-2',
         'data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=end]:translate-x-full',
         'motion-safe:transition-transform',
       )}
@@ -233,9 +258,14 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
               try {
                 await item.undo?.()
                 onOpenChange(false)
-              } catch {
+              } catch (err) {
+                // A final refusal: the toast says why and no longer offers an Undo that cannot work.
+                if (err instanceof UndoRefused) {
+                  update(item.id, { undo: undefined, failed: { title: 'Not undone', description: err.message } })
+                  refocus.current = true
+                }
                 // The change still stands: this toast says so and keeps its Undo, and is no longer evicted or timed out.
-                update(item.id, { failed: { title: 'Could not undo', description: 'The change still stands. Try Undo again.' } })
+                else update(item.id, { failed: { title: 'Could not undo', description: 'The change still stands. Try Undo again.' } })
               } finally {
                 setBusy(false)
               }
@@ -258,6 +288,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
         )}
       </div>
       <T.Close
+        ref={close}
         aria-label="Dismiss notification"
         className="grid size-11 shrink-0 place-items-center lg:size-8 rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >

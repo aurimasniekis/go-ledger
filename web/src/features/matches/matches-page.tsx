@@ -1,175 +1,189 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Undo2 } from 'lucide-react'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { Inbox, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { QueryState } from '@/components/query-state'
-import { Amount } from '@/components/formatted'
+import { EmptyState } from '@/components/state-panels'
+import { UndoRefused, useToast, type ToastInput } from '@/components/toast'
+import { AfterTitle } from '@/components/shell/header-slots'
 import { ApiError } from '@/lib/api'
 import { useOnline } from '@/lib/connection'
+import { formatDate } from '@/lib/format'
 import { isVersionConflict, useOptimisticSave } from '@/lib/optimistic-save'
 import { usePagedList } from '@/lib/paged'
+import { cn } from '@/lib/utils'
 import { useOrgFilters } from '@/features/organisation/org-filters'
-import { matchAction, matchesKey, runMatching, useLatestRun } from './api'
+import { matchAction, matchesKey, runMatching, useLatestRun, useMatchCounts, type PaymentMatchCounts } from './api'
 import { ReplacedNotice } from './replace-manual'
-import { describeAction, MatchCard, OFFLINE_NOTE_ID, subjectText, type Subject } from './match-card'
+import { OFFLINE_NOTE_ID, subjectText, type Subject } from './match-card'
 import { ClosedList } from './closed-list'
+import { MatchTable } from './match-table'
+import { DecidedCard, HowMatchesWork, KeyHints, LostMatchCard, OccurrenceCard, RecentlyDecided, amountText, bankWords, undoConfirmation, useReviewKeys, type GroupProps } from './review-queue'
+import { HeldHeight } from './held-height'
+import { arrange, sameSlots, type Decision, type Decisions, type Slot } from './stable-queue'
 import { RulesIncompleteNote, RulesRunState } from './rules-run-state'
 import type { MatchAction, MatchingRunResult, PaymentMatch } from './types'
-import { AfterTitle } from '@/components/shell/header-slots'
 
 type View = 'suggested' | 'confirmed' | 'closed'
-const VIEWS: { state: View; label: string; empty: string }[] = [
-  { state: 'suggested', label: 'Needs review', empty: 'No suggestions are waiting. Run matching to look again, or record a payment from the monthly view.' },
-  { state: 'confirmed', label: 'Confirmed', empty: 'No confirmed matches yet.' },
-  { state: 'closed', label: 'Closed', empty: '' },
+const VIEWS: { state: View; label: string }[] = [
+  { state: 'suggested', label: 'To review' },
+  { state: 'confirmed', label: 'Confirmed' },
+  { state: 'closed', label: 'Closed' },
 ]
 
-interface Done {
-  saved: PaymentMatch
-  action: MatchAction
-  before: PaymentMatch
-  subject: Subject
+/** The constraint of the whole screen (spec v2 6.5): always on screen, never behind a disclosure. */
+export const HINT_LINE = 'A suggestion is a proposal: a similar description or amount is a hint, never proof.'
+
+/**
+ * The toast for a decision the server has saved (spec v2 6.5): what changed, in words, with Undo where the server has a
+ * way back: a confirmation through unconfirm (ADR-0045), a correction by correcting back. Reject, Unmatch and Reverse
+ * are final and say so. A refusal that can never succeed drops the Undo and says why (UndoRefused).
+ */
+export function savedToast(saved: PaymentMatch, action: MatchAction, before: PaymentMatch, subject: Subject, qc: QueryClient, show: (t: ToastInput) => void): ToastInput {
+  const where = subjectText(subject)
+  const name = subject.name ?? 'this commitment'
+  const reload = () => {
+    void qc.invalidateQueries({ queryKey: matchesKey })
+    void qc.invalidateQueries({ queryKey: ['occurrences'] })
+  }
+  const t = saved.transaction
+  if (action === 'confirm') {
+    const who = t ? bankWords(t, saved.bank_text_redacted) : null
+    const what = t ? (who ? who : 'the bank transaction of ' + formatDate(t.booking_date ?? t.date)) + ', ' + amountText(t.amount) : 'a purged bank transaction'
+    return {
+      // One line in the title (C-UI-S6-3); which payment and what it pays go in the description.
+      title: 'Payment confirmed',
+      description: name + ' paid by ' + what + '. ' + (saved.counts_as_evidence ? 'It now counts as payment for ' + where + '.' : 'It does not count as payment right now.'),
+      undo: async () => {
+        try {
+          await undoConfirmation(saved)
+        } finally {
+          reload()
+        }
+        show({ title: 'Undone: ' + name + ' is a suggestion again', description: 'It waits under To review and no longer pays ' + where + '.' })
+      },
+    }
+  }
+  if (action === 'correct')
+    return {
+      title: 'Amount corrected for ' + where + ': ' + amountText(saved.amount),
+      undo: async () => {
+        try {
+          await matchAction(saved.id, { action: 'correct', version: saved.version, amount: before.amount.amount, currency: before.amount.currency })
+        } catch (e) {
+          if (e instanceof ApiError && e.code === 'invalid_match_state') throw new UndoRefused('This match is no longer confirmed, so its amount cannot be put back. Reload the list to see its current state.')
+          if (isVersionConflict(e)) throw new UndoRefused('Something else changed this match since you saved it, so the undo was not applied and is no longer offered here. The match stays as it is now; reload the list to see its current state.')
+          throw e
+        } finally {
+          reload()
+        }
+        show({ title: 'Undone: the amount for ' + where + ' is back to ' + amountText(before.amount) })
+      },
+    }
+  if (action === 'reject') return { title: 'Rejected: ' + where, description: 'Final: the pair will not be suggested again.' }
+  if (action === 'unmatch') return { title: 'Unmatched: ' + where, description: 'Final: the pair will not be suggested again, and the occurrence is no longer paid by it.' }
+  if (action === 'reverse') return { title: 'Reversed: ' + where, description: 'Final: the payment was returned, so the occurrence reopens.' }
+  return { title: 'Saved: ' + where }
 }
 
 /**
- * What was just saved. The server has answered by the time it shows. The notice names the commitment and the month
- * (D36) and stays until dismissed or replaced (D37). A correction is undone by correcting back. A confirmation is undone
- * by the server's unconfirm (ADR-0045): the match is a suggestion again. The server decides whether the undo window is
- * still open and says so if not; the Confirmed list keeps the distinct, final Unmatch. Rejected, unmatched and
- * reversed matches are final, so they offer nothing.
+ * The view pills' counts: the server's GET /payment-matches/counts, the one source (C-UI-S6-1, the S6-API counts). To review is
+ * to_review (each match once, the number the rail badge and the Review pages row use too). The counts are for every
+ * match, so a list narrowed to one occurrence or by organisation filters shows none rather than numbers it does not
+ * hold; the browser never counts pages.
  */
-function DoneNotice({ done, onDone }: { done: Done; onDone: () => void }) {
-  const qc = useQueryClient()
-  const box = useRef<HTMLDivElement>(null)
-  const { saved, action, before, subject } = done
-  const where = subjectText(subject)
-  const undoable = action === 'confirm' || action === 'correct'
-  const undo = useMutation({
-    mutationFn: () =>
-      action === 'confirm'
-        ? matchAction(saved.id, { action: 'unconfirm', version: saved.version })
-        : matchAction(saved.id, { action: 'correct', version: saved.version, amount: before.amount.amount, currency: before.amount.currency }),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: matchesKey })
-      void qc.invalidateQueries({ queryKey: ['occurrences'] })
-    },
-  })
-  // After these refusals the undo can never work on this match: the button goes, so it is not offered again.
-  // A version conflict is one of them: the notice holds the version it saved, which is stale now, and resending it cannot work.
-  const undoGone = undo.isError && (isVersionConflict(undo.error) || UNDO_FINAL.includes(undo.error instanceof ApiError ? undo.error.code : ''))
-  useEffect(() => box.current?.focus(), [undo.isSuccess])
-  // When the refusal takes the Undo button away, focus moves to the notice: a removed button would leave focus on <body>.
-  useEffect(() => {
-    if (undoGone) box.current?.focus()
-  }, [undoGone])
-  return (
-    <div ref={box} tabIndex={-1} role="status" className="space-y-1 rounded-md border border-border-control bg-surface p-3 text-sm">
-      {undo.isSuccess ? (
-        <p>
-          <span className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-sm font-medium text-muted-foreground">
-            <Undo2 aria-hidden className="size-4" />
-            Undone
-          </span>{' '}
-          {action === 'confirm'
-            ? `The confirmation for ${where} was taken back. The match is a suggestion again under Needs review, and the occurrence is no longer paid by this transaction.`
-            : `The amount for ${where} is back to what it was.`}{' '}
-          <Button variant="ghost" size="sm" onClick={onDone}>Dismiss</Button>
-        </p>
-      ) : (
-        <>
-          <p>
-            <StatusBadge status="paid" label="Saved" /> {describeAction(action)} for {where}: <Amount amount={saved.amount.amount} currency={saved.amount.currency} /> of the bank transaction of{' '}
-            {saved.transaction ? <Amount amount={saved.transaction.amount.amount} currency={saved.transaction.amount.currency} /> : 'a purged bank transaction'}.
-            {action === 'confirm' && saved.counts_as_evidence && ' It now counts as payment for the occurrence.'}
-            {(action === 'reject' || action === 'unmatch' || action === 'reverse') && ' This decision is final; the pair will not be suggested again.'}
-          </p>
-          {action === 'confirm' && <p className="text-xs">Undo puts it back as a suggestion. It works only while nothing else has changed this match or occurrence; Unmatch in the Confirmed list is final.</p>}
-          <div className="flex flex-wrap items-center gap-2">
-            {undoable && !undoGone && (
-              <Button variant="outline" size="sm" className="h-auto min-h-8 whitespace-normal py-1 text-left aria-disabled:opacity-50" aria-disabled={undo.isPending || undefined} onClick={() => { if (!undo.isPending) undo.mutate() }}>
-                {undo.isPending ? 'Undoing…' : action === 'confirm' ? 'Undo confirmation' : 'Undo this correction'}
-              </Button>
-            )}
-            <Button variant="ghost" size="sm" aria-disabled={undo.isPending || undefined} onClick={() => { if (!undo.isPending) onDone() }}>Dismiss</Button>
-            {undo.isPending && <StatusBadge status="pending" label="Not confirmed yet" />}
-          </div>
-        </>
-      )}
-      {undo.isError && (
-        <p role="alert">
-          <StatusBadge status="save_failed" label="Undo not saved" /> The change stays as saved. {undoErrorText(undo.error, action)}
-        </p>
-      )}
-    </div>
-  )
-}
-
-/** Refusals after which Undo cannot work any more (the change stays as saved). */
-const UNDO_FINAL = ['match_undo_window_closed', 'match_undo_not_decider', 'invalid_match_state']
-
-/** Why an undo failed, in words; the server's own codes say whether the undo window closed or someone else decided. */
-function undoErrorText(e: Error, action: MatchAction): string {
-  const code = e instanceof ApiError ? e.code : ''
-  if (action === 'confirm' && code === 'match_undo_window_closed') return 'Undo is no longer possible: something else changed this match or occurrence since. The match stays confirmed. If it is wrong, use Unmatch in the Confirmed list (final).'
-  if (action === 'confirm' && code === 'match_undo_not_decider') return 'Only the person who confirmed this match can undo it. The match stays confirmed.'
-  if (action === 'confirm' && code === 'invalid_match_state') return 'This match was not a suggestion before, so it cannot go back to one. Use Unmatch in the Confirmed list (final).'
-  if (action === 'correct' && code === 'invalid_match_state') return 'This match is no longer confirmed, so its amount cannot be put back. The match stays as it is now; reload the list to see its current state.'
-  if (isVersionConflict(e)) return 'Something else changed this match since you saved it, so the undo was not applied and is no longer offered here. The match stays as it is now; reload the list to see its current state and change it from there.'
-  return e.message
+export function pillCounts(c: PaymentMatchCounts | undefined, filtered: boolean): Partial<Record<View, number>> {
+  if (!c || filtered) return {}
+  return { suggested: c.to_review, confirmed: c.confirmed, closed: c.closed }
 }
 
 /** Asks the engine to run now. Its automatic confirmations follow the safeguards of ADR-0039; each can be corrected or unmatched from the Confirmed list. */
-function RunMatching({ offline, result, setResult }: { offline?: boolean; result: MatchingRunResult | null; setResult: (r: MatchingRunResult | null) => void }) {
+function RunMatching({ offline, onResult, onFailed }: { offline?: boolean; onResult: (r: MatchingRunResult | null) => void; onFailed: (e: Error | null, retry: () => void) => void }) {
   const save = useOptimisticSave<void, MatchingRunResult>({
     queryKey: matchesKey,
     mutationFn: () => runMatching(),
-    onSaved: (r) => setResult(r),
-    messages: { saved: (r) => `Matching finished: ${r.confirmed} confirmed, ${r.suggested} suggested.`, failed: () => '' },
+    onSaved: (r) => onResult(r),
+    messages: { saved: (r) => 'Matching finished: ' + r.confirmed + ' confirmed, ' + r.suggested + ' suggested.', failed: () => '' },
   })
   const pending = save.phase === 'pending'
+  const failed = save.phase === 'failed'
+  const { error, save: run } = save
+  useEffect(() => onFailed(failed ? (error ?? new Error('The request failed.')) : null, () => run()), [failed, error, run, onFailed])
   return (
-    <div className="space-y-1">
-      <Button variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal py-1 text-left aria-disabled:cursor-not-allowed aria-disabled:opacity-50" aria-disabled={pending || undefined} disabled={!!offline} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined} onClick={() => { if (pending) return; setResult(null); save.save() }}>
-        {pending ? 'Running…' : 'Run matching now'}
+    <>
+      <Button variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal bg-surface py-1 text-left font-semibold aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-sm:size-11 max-sm:p-0" aria-disabled={pending || undefined} disabled={!!offline} aria-describedby={offline ? OFFLINE_NOTE_ID : undefined}
+        onClick={() => { if (pending) return; onResult(null); save.save() }}>
+        <RefreshCw aria-hidden className={cn('size-4', pending && 'motion-safe:animate-spin')} />
+        {/* An icon button beside the pills on a phone (design review R1); the name stays the words. */}
+        <span className="max-sm:sr-only">{pending ? 'Running…' : 'Run matching'}</span>
       </Button>
-      {pending && <span role="status" className="ml-2 text-sm">Running matching. Nothing has changed yet.</span>}
-      {result && (
-        <p role="status" className="text-sm" data-testid="run-result">
-          Looked at {result.candidates} candidate pairs: {result.confirmed} confirmed automatically, {result.suggested} new suggestions, {result.dropped} stale suggestions dropped, {result.skipped} skipped.
-        </p>
-      )}
-      {result && <RulesIncompleteNote run={result} />}
-      {save.phase === 'failed' && (
-        <p role="alert" className="text-sm">
-          <StatusBadge status="save_failed" label="Matching did not run" /> {save.error?.message} Nothing was saved from this request; if the run had started, actions it already applied stay applied.{' '}
-          <Button size="sm" variant="ghost" onClick={() => save.save()}>Try again</Button>
-        </p>
-      )}
+      {pending && <span role="status" className="text-small text-muted-foreground">Running matching. Nothing has changed yet.</span>}
+    </>
+  )
+}
+
+/** The view pills with the server's counts where it has them (B1 /attention); a list without a server count shows none. */
+function ViewPills({ state, set, counts }: { state: View; set: (v: View) => void; counts: Partial<Record<View, number>> }) {
+  return (
+    <div role="group" aria-label="Show" className="flex min-w-min flex-1 basis-0 flex-wrap gap-1.5 sm:gap-2">
+      {VIEWS.map((v) => {
+        const on = v.state === state
+        const n = counts[v.state]
+        return (
+          <button
+            key={v.state}
+            type="button"
+            aria-pressed={on}
+            data-pill={v.state}
+            onClick={() => set(v.state)}
+            className={cn(
+              'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-small font-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:px-3.5 lg:h-9',
+              on ? 'border-transparent bg-primary text-primary-foreground' : 'border-border bg-surface text-foreground hover:bg-muted',
+            )}
+          >
+            {v.label}
+            {n !== undefined && (
+              <>
+                {' '}
+                <span className="tabular-nums">{n}</span>
+              </>
+            )}
+          </button>
+        )
+      })}
     </div>
   )
 }
 
-/** The /matches screen: review suggestions, confirm or reject them, and correct what is confirmed. */
+/** The /matches screen (spec v2 6.5): review suggestions, settle lost matches, and look back at what was decided. */
 export function MatchesPage({ occurrence, view: initialView }: { occurrence?: string; view?: 'confirmed' | 'closed' } = {}) {
   const online = useOnline()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const matchCounts = useMatchCounts()
   const [state, setState] = useState<View>(initialView ?? 'suggested')
-  const view = VIEWS.find((v) => v.state === state)!
   const orgFilters = useOrgFilters('matches whose transaction is')
+  const reviewing = state === 'suggested'
   // Opened from one occurrence on the Monthly view: the server lists only its matches (occurrence_id), on every page.
   const q = usePagedList<PaymentMatch>(matchesKey, '/api/v1/payment-matches', { state: state === 'closed' ? undefined : state, occurrence_id: occurrence, ...orgFilters.params }, { enabled: state !== 'closed' })
-  const [done, setDone] = useState<Done | null>(null)
+  // Integrity first (F2): confirmed matches whose bank transaction is gone lead the queue.
+  const lost = usePagedList<PaymentMatch>([...matchesKey, 'lost'], '/api/v1/payment-matches', { state: 'confirmed', needs_review: 'true', occurrence_id: occurrence, ...orgFilters.params }, { enabled: reviewing })
+  const [replaced, setReplaced] = useState<{ saved: PaymentMatch; subject: Subject } | null>(null)
   // The result of a run requested here carries its own rule-state note, so the stored latest-run state (which is that same run) is not shown beside it.
   const [manualRun, setManualRun] = useState<{ result: MatchingRunResult; at: number } | null>(null)
+  const [runFailure, setRunFailure] = useState<{ error: Error; retry: () => void } | null>(null)
   const latest = useLatestRun()
   // A later run (the automatic one after a refresh) that failed or was incomplete must not hide behind this older result.
   const latestAt = latest.data?.at ? Date.parse(latest.data.at) : NaN
   const runResult = manualRun && !(latestAt > manualRun.at) ? manualRun.result : null
   const setRunResult = useCallback((r: MatchingRunResult | null) => setManualRun(r ? { result: r, at: Date.now() } : null), [])
+  const onRunFailed = useCallback((error: Error | null, retry: () => void) => setRunFailure(error ? { error, retry } : null), [])
   // Cards whose last save failed stay listed even when a refetch no longer has them (changed elsewhere), in the view they failed in.
   const [held, setHeld] = useState<Record<string, { match: PaymentMatch; view: View }>>({})
   const viewRef = useRef<View>(state)
+  const [queueState, setQueueState] = useState<QueueState>(emptyQueue)
   useEffect(() => {
     viewRef.current = state
   }, [state])
@@ -184,85 +198,250 @@ export function MatchesPage({ occurrence, view: initialView }: { occurrence?: st
       return h[id]?.match === m ? h : { ...h, [id]: { match: m, view: h[id]?.view ?? viewRef.current } }
     })
   }, [])
+  const decide = useCallback((id: string, d: Decision) => {
+    setQueueState((s) => ({ ...s, settled: true, decisions: { ...s.decisions, [id]: d } }))
+  }, [])
+  // Recorded when the server answers, not after the lists have been loaded again: in between, another transaction of the
+  // same occurrence would take the decided one's place under the pointer.
+  const onAnswered = useCallback(
+    (saved: PaymentMatch, action: MatchAction, before: PaymentMatch) => {
+      if (viewRef.current !== 'suggested') return
+      const kind = action === 'correct' ? 'corrected' : saved.state === 'confirmed' ? 'confirmed' : saved.state === before.state ? null : 'rejected'
+      if (kind) decide(saved.id, { kind, version: saved.version, saved })
+    },
+    [decide],
+  )
+  const onSaved = useCallback(
+    (saved: PaymentMatch, action: MatchAction, before: PaymentMatch, subject: Subject) => {
+      onHold(saved.id, null)
+      if (viewRef.current === 'suggested' && subject.replaced?.length) decide(saved.id, { kind: 'confirmed', version: saved.version, saved, subject, replaced: subject.replaced })
+      if (!subject.replaced?.length) toast(savedToast(saved, action, before, subject, qc, toast))
+      // In the queue the notice is part of the decided card, so it does not push the cards below it.
+      else if (viewRef.current !== 'suggested') setReplaced({ saved, subject })
+    },
+    [qc, toast, onHold, decide],
+  )
+  const onRejected = useCallback((rejected: PaymentMatch[]) => {
+    for (const m of rejected) decide(m.id, { kind: 'rejected', version: m.version })
+  }, [decide])
   const offline = !online
 
+  // The review queue: J/K/C/X, the focused card is current, and focus stays in the queue when a decided card leaves it.
+  const queue = useRef<HTMLDivElement>(null)
+  const [current, setCurrent] = useState<string | null>(null)
+  const lastIndex = useRef<number | null>(null)
+  useReviewKeys(queue, reviewing)
+  const focusCard = (key: string, i: number) => {
+    setCurrent(key)
+    lastIndex.current = i
+  }
+  const keptIn = (items: PaymentMatch[]) => {
+    const ids = new Set(items.map((m) => m.id))
+    const kept = Object.values(held)
+      .filter((h) => !ids.has(h.match.id) && h.view === state && (!occurrence || h.match.occurrence_id === occurrence))
+      .map((h) => h.match)
+    return { shown: [...items.map((m) => (held[m.id] && !ids.has(m.id) ? held[m.id]!.match : m)), ...kept], kept: new Set(kept.map((m) => m.id)) }
+  }
+
+  // The queue keeps its cards in place until the view is left, reloaded or filtered differently (stable-queue.ts).
+  const scope = [state, occurrence ?? '', JSON.stringify(orgFilters.params)].join('|')
+  if (queueState.scope !== scope) setQueueState({ ...emptyQueue, scope })
+  else if (reviewing && q.data) {
+    // Until the first lists have settled (they may be an earlier visit's cache) the order is still the server's.
+    const settled = queueState.settled || (!q.isFetching && lost.isSuccess && !lost.isFetching)
+    const slots = arrange(settled && queueState.settled ? queueState.slots : [], lost.data ?? [], keptIn(q.data).shown, queueState.decisions)
+    if (settled !== queueState.settled || !sameSlots(slots, queueState.slots)) setQueueState({ ...queueState, settled, slots })
+  }
+  const slots = queueState.scope === scope ? queueState.slots : []
+  const slotsKey = slots.map((s) => s.key + s.status).join(' ')
+
+  useEffect(() => {
+    const box = queue.current
+    if (!box || lastIndex.current === null) return
+    const active = document.activeElement
+    if (active && active !== document.body && document.contains(active)) return
+    const cards = box.querySelectorAll<HTMLElement>('[data-review-card]')
+    if (cards.length) cards[Math.min(lastIndex.current, cards.length - 1)]!.focus()
+  }, [slotsKey])
+
+  const counts = pillCounts(matchCounts.data, !!occurrence || orgFilters.active)
+
   return (
-    <section className="space-y-4" aria-labelledby="matches-title">
-      <h1 id="matches-title" className="text-2xl font-semibold">Payment matches</h1>
-      <p className="text-sm text-muted-foreground">
-        A match says that a bank transaction paid a commitment occurrence. Only confirmed matches count as payment. A suggestion is a proposal: a similar description or amount is a hint, never proof. You can also{' '}
-        <Link to="/month" className="underline">record a payment manually from the monthly view</Link>.
-      </p>
-      <AfterTitle />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div role="group" aria-label="Show" className="flex min-w-0 flex-wrap gap-2">
-          {VIEWS.map((v) => (
-            <Button key={v.state} variant={v.state === state ? 'default' : 'outline'} size="sm" className="h-auto min-h-8 whitespace-normal px-2 py-1" aria-pressed={v.state === state} onClick={() => setState(v.state)}>
-              {v.label}
-            </Button>
-          ))}
+    <section aria-labelledby="matches-title">
+      <header className="mb-5 space-y-3">
+        <div className="min-w-0">
+          <h1 id="matches-title" tabIndex={-1} className="text-page-sm font-semibold tracking-tight focus:outline-none lg:text-page">
+            Payment matches
+          </h1>
+          <p className="mt-0.5 text-small text-muted-foreground" data-testid="hint-line">{HINT_LINE}</p>
         </div>
-        {state !== 'closed' && <RunMatching offline={offline} result={runResult} setResult={setRunResult} />}
+        <div className="flex flex-wrap items-center gap-3">
+          {/* The Review pages row scrolls inside the width it gets, never past it (320 px, 200 % text). */}
+          <div className="max-w-full min-w-0">
+            <AfterTitle />
+          </div>
+          {/* The pills and Run matching share a row, also on a phone, where Run matching is an icon button. When even the
+              widest pill and the button do not fit side by side (320 px, 200 % text), the button wraps to a line of its own
+              rather than being drawn over a pill. */}
+          <div className="flex min-w-0 flex-auto flex-wrap items-start gap-3">
+            <ViewPills state={state} set={setState} counts={counts} />
+            <div className="ml-auto flex shrink-0 flex-wrap items-center gap-3">
+              {reviewing && <KeyHints />}
+              {state !== 'closed' && <RunMatching offline={offline} onResult={setRunResult} onFailed={onRunFailed} />}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-3">
+          {/* The notices above the queue never give back height: a card must not move up under a resting pointer. */}
+          <HeldHeight key={scope} never className="space-y-3 empty:hidden">
+            {runResult && (
+              <p role="status" className="text-small" data-testid="run-result">
+                Looked at {runResult.candidates} candidate pairs: {runResult.confirmed} confirmed automatically, {runResult.suggested} new suggestions, {runResult.dropped} stale suggestions dropped, {runResult.skipped} skipped.
+              </p>
+            )}
+            {runResult && <RulesIncompleteNote run={runResult} />}
+            {runFailure && state !== 'closed' && (
+              <p role="alert" className="text-small">
+                <StatusBadge status="save_failed" label="Matching did not run" /> {runFailure.error.message} Nothing was saved from this request; if the run had started, actions it already applied stay applied.{' '}
+                <Button size="sm" variant="ghost" onClick={runFailure.retry}>Try again</Button>
+              </p>
+            )}
+            {reviewing && !runResult && <RulesRunState showUnknown />}
+            {state !== 'closed' && orgFilters.control}
+            {state !== 'closed' && orgFilters.active && (
+              <p role="status" data-testid="matches-filter-note" className="text-small text-muted-foreground">
+                Showing only matches whose bank transaction has {orgFilters.describe}. Categories and labels group transactions; they do not change what counts as payment.
+              </p>
+            )}
+            {offline && (
+              <p id={OFFLINE_NOTE_ID} className="text-small text-muted-foreground">
+                You are offline. The matches below are the last ones that loaded; every action is off until the connection is back.
+              </p>
+            )}
+            {replaced && <ReplacedNotice key={replaced.saved.id + replaced.saved.version} saved={replaced.saved} replaced={replaced.subject.replaced!} where={subjectText(replaced.subject)} onDone={() => setReplaced(null)} />}
+            {occurrence && (
+              <p data-testid="matches-occurrence-note" className="text-small text-muted-foreground">
+                {reviewing ? 'Showing the suggestions for one occurrence' : state === 'confirmed' ? 'Showing the confirmed matches of one occurrence' : 'Showing the closed matches of one occurrence'}, opened from the monthly view.{' '}
+                {/* "Show every …" keeps the list you are in; only the occurrence filter goes. */}
+                <Link to="/matches" search={reviewing ? {} : { view: state }} className="underline underline-offset-4">
+                  {reviewing ? 'Show every suggestion' : state === 'confirmed' ? 'Show every match' : 'Show every closed match'}
+                </Link>
+              </p>
+            )}
+          </HeldHeight>
+          {state === 'closed' ? (
+            <ClosedList offline={offline} occurrence={occurrence} />
+          ) : (
+            <QueryState query={q} label="payment matches">
+              {(items) => {
+                const { shown, kept } = keptIn(items)
+                if (state === 'confirmed')
+                  return shown.length === 0 ? (
+                    <EmptyState level={2} id="matches-empty" title={occurrence ? 'Nothing in this list for that occurrence.' : 'No confirmed matches yet.'} icon={Inbox} />
+                  ) : (
+                    <>
+                      <MatchTable items={shown} label="Confirmed" offline={offline} onSaved={onSaved} onHold={onHold} kept={kept} />
+                      {q.hasNextPage && <LoadMore q={q} />}
+                    </>
+                  )
+                // Integrity first: a lost-match list that is still loading or failed is said, never silently left out.
+                const lostState = lost.isError ? (
+                  <p role="alert" className="text-small" data-testid="lost-state">
+                    <StatusBadge status="save_failed" label="Not loaded" /> Could not check for confirmed matches whose bank transaction is gone, so some may need review and are not shown here. Nothing was changed.{' '}
+                    <Button size="sm" variant="ghost" onClick={() => void lost.refetch()}>Try again</Button>
+                  </p>
+                ) : lost.isPending ? (
+                  <p role="status" className="text-small text-muted-foreground" data-testid="lost-state">Checking for confirmed matches whose bank transaction is gone…</p>
+                ) : null
+                if (slots.length === 0)
+                  return (
+                    <>
+                    {lostState}
+                    <EmptyState level={2} id="matches-empty" title={occurrence ? 'Nothing in this list for that occurrence.' : 'Nothing to review'} icon={Inbox}>
+                      {occurrence ? null : 'No suggestions are waiting. Run matching to look again, or record a payment from the monthly view.'}
+                    </EmptyState>
+                    </>
+                  )
+                const waiting = (occurrenceId: string, not: string) => slots.filter((s) => !s.lost && s.status === 'open' && s.key !== not && s.matches[0]!.occurrence_id === occurrenceId).reduce((n, s) => n + s.matches.length, 0)
+                return (
+                  <>
+                    {lostState}
+                    <div ref={queue} className="space-y-3" role="list" aria-label="To review">
+                      {slots.map((s, i) => (
+                        <HeldHeight role="listitem" key={s.key} hold={s.hold} className="flex flex-col">
+                          {/* Above the card and never shorter: after its Undo the card's buttons come back lower than the Undo was. */}
+                          {!s.lost && s.ids.map((id) => queueState.decisions[id]?.replaced && <ReplacedInCard key={id + queueState.decisions[id].version} decision={queueState.decisions[id]} />)}
+                          <QueueCard slot={s} decisions={queueState.decisions} kept={kept} offline={offline} onSaved={onSaved} onAnswered={onAnswered} onHold={onHold} onRejected={onRejected} decide={decide}
+                            current={current === s.key} onFocus={() => focusCard(s.key, i)} others={waiting(s.matches[0]!.occurrence_id, s.key)} />
+                        </HeldHeight>
+                      ))}
+                    </div>
+                    {slots.every((s) => s.status !== 'open') && !q.hasNextPage && !lost.hasNextPage && (
+                      <p className="text-small text-muted-foreground" data-testid="all-decided">Nothing left to review. The cards above stay until you leave this view.</p>
+                    )}
+                    <div className="flex flex-wrap gap-2 empty:hidden">
+                      {q.hasNextPage && <LoadMore q={q} />}
+                      {lost.hasNextPage && <LoadMore q={lost} label="Load more lost matches" />}
+                    </div>
+                  </>
+                )
+              }}
+            </QueryState>
+          )}
+        </div>
+        <aside aria-label="About payment matches" className="min-w-0 space-y-4">
+          <RecentlyDecided offline={offline} occurrence={occurrence} />
+          <HowMatchesWork />
+        </aside>
       </div>
-      {state === 'suggested' && !runResult && <RulesRunState showUnknown />}
-      {state !== 'closed' && orgFilters.control}
-      {state !== 'closed' && orgFilters.active && (
-        <p role="status" data-testid="matches-filter-note" className="text-sm text-muted-foreground">
-          Showing only matches whose bank transaction has {orgFilters.describe}. Categories and labels group transactions; they do not change what counts as payment.
-        </p>
-      )}
-      {offline && (
-        <p id={OFFLINE_NOTE_ID} className="text-sm text-muted-foreground">
-          You are offline. The matches below are the last ones that loaded; every action is off until the connection is back.
-        </p>
-      )}
-      {done && done.subject.replaced?.length ? <ReplacedNotice key={done.saved.id + done.saved.version} saved={done.saved} replaced={done.subject.replaced} where={subjectText(done.subject)} onDone={() => setDone(null)} /> : done && <DoneNotice key={done.saved.id + done.saved.version} done={done} onDone={() => setDone(null)} />}
-      {occurrence && (
-        <p data-testid="matches-occurrence-note" className="text-sm text-muted-foreground">
-          {state === 'suggested' ? 'Showing the suggestions for one occurrence' : state === 'confirmed' ? 'Showing the confirmed matches of one occurrence' : 'Showing the closed matches of one occurrence'}, opened from the monthly view.{' '}
-          {/* "Show every …" keeps the list you are in; only the occurrence filter goes. */}
-          <Link to="/matches" search={state === 'suggested' ? {} : { view: state }} className="underline underline-offset-4">
-            {state === 'suggested' ? 'Show every suggestion' : state === 'confirmed' ? 'Show every match' : 'Show every closed match'}
-          </Link>
-        </p>
-      )}
-      {state === 'closed' ? <ClosedList offline={offline} occurrence={occurrence} /> : <QueryState query={q} label="payment matches">
-        {(items) => {
-          const ids = new Set(items.map((m) => m.id))
-          const kept = Object.values(held)
-            .filter((h) => !ids.has(h.match.id) && h.view === state && (!occurrence || h.match.occurrence_id === occurrence))
-            .map((h) => h.match)
-          if (items.length === 0 && kept.length === 0) return <p className="text-sm text-muted-foreground">{occurrence ? 'Nothing in this list for that occurrence.' : view.empty}</p>
-          // Suggestions for one occurrence sit together: more than one is an ambiguity the person has to settle.
-          const shown = [...items, ...kept]
-          const perOccurrence = new Map<string, PaymentMatch[]>()
-          for (const m of shown) perOccurrence.set(m.occurrence_id, [...(perOccurrence.get(m.occurrence_id) ?? []), m])
-          const ordered = state === 'suggested' ? [...perOccurrence.values()].flat() : shown
-          return (
-            <>
-              <ul className="space-y-3" aria-label={view.label}>
-                {ordered.map((m) => (
-                  <li key={m.id}>
-                    <MatchCard
-                      match={held[m.id] && !ids.has(m.id) ? held[m.id]!.match : m}
-                      kept={!ids.has(m.id)}
-                      competing={state === 'suggested' ? perOccurrence.get(m.occurrence_id)!.length : 1}
-                      offline={offline}
-                      onHold={onHold}
-                      onSaved={(saved, action, before, subject) => setDone({ saved, action, before, subject })}
-                    />
-                  </li>
-                ))}
-              </ul>
-              {q.hasNextPage && (
-                <Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
-                  {q.isFetchingNextPage ? 'Loading…' : 'Load more'}
-                </Button>
-              )}
-            </>
-          )
-        }}
-      </QueryState>}
     </section>
+  )
+}
+
+interface QueueState {
+  scope: string
+  settled: boolean
+  slots: Slot[]
+  decisions: Decisions
+}
+const emptyQueue: QueueState = { scope: '', settled: false, slots: [], decisions: {} }
+
+/** One place in the queue: the open card, or what became of it. */
+function QueueCard({ slot, decisions, kept, offline, onSaved, onAnswered, onHold, onRejected, decide, current, onFocus, others }: Pick<GroupProps, 'kept' | 'onSaved' | 'onAnswered' | 'onHold' | 'onRejected' | 'current' | 'onFocus'> & {
+  slot: Slot
+  decisions: Decisions
+  offline: boolean
+  decide: (id: string, d: Decision) => void
+  others: number
+}) {
+  if (slot.status !== 'open') {
+    const decision = slot.ids.map((id) => decisions[id]).find((d) => d && d.kind !== 'corrected')
+    return (
+      <DecidedCard matches={slot.matches} decision={slot.status === 'decided' ? decision : undefined} offline={offline} current={current} onFocus={onFocus} others={slot.lost ? 0 : others} />
+    )
+  }
+  const first = slot.matches[0]!
+  if (slot.lost) return <LostMatchCard match={first} offline={offline} current={current} onFocus={onFocus} onDecided={(saved) => decide(saved.id, { kind: 'rejected', version: saved.version, saved })} />
+  return <OccurrenceCard matches={slot.matches} elsewhere={others} kept={kept} offline={offline} onSaved={onSaved} onAnswered={onAnswered} onHold={onHold} onRejected={onRejected} current={current} onFocus={onFocus} />
+}
+
+/** "This is the payment I recorded" keeps its notice and Undo (ADR-0049), inside the decided card. */
+function ReplacedInCard({ decision }: { decision: Decision }) {
+  const [open, setOpen] = useState(true)
+  return (
+    <HeldHeight never className="mb-3 empty:hidden">
+      {open && <ReplacedNotice saved={decision.saved!} replaced={decision.replaced!} where={subjectText(decision.subject!)} onDone={() => setOpen(false)} />}
+    </HeldHeight>
+  )
+}
+
+function LoadMore({ q, label = 'Load more' }: { q: { isFetchingNextPage: boolean; fetchNextPage: () => unknown }; label?: string }) {
+  return (
+    <Button variant="outline" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
+      {q.isFetchingNextPage ? 'Loading…' : label}
+    </Button>
   )
 }

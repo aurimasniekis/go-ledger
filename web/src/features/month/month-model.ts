@@ -41,7 +41,7 @@ const GROUP_OF: Record<PaymentStatus, Group> = {
 
 /**
  * Where a row is listed. A partly paid occurrence whose remainder is overdue is one of the server's overdue_count, so
- * it is listed under Overdue (its pill still says Partly paid); otherwise the status decides.
+ * it is listed under Overdue (its pill says Partly paid, overdue); otherwise the status decides.
  */
 export function groupOf(i: MonthItem): Group {
   if (i.payment.status === 'partially_paid' && i.payment.timing === 'overdue') return 'overdue'

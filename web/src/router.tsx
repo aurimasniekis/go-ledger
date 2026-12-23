@@ -15,33 +15,25 @@ import { MatchesPage } from '@/features/matches/matches-page'
 import { SuggestionsPage } from '@/features/decisions/suggestions-page'
 import { isMonth, monthOf } from '@/features/month/month'
 import { OutlookPage } from '@/features/outlook/outlook-page'
-import { CommitmentsPage } from '@/features/organisation/commitments-page'
+import { CommitmentsPage } from '@/features/commitments/commitments-page'
+import { isShow, type Show } from '@/features/commitments/list-model'
 import { EditCommitmentPage, NewCommitmentPage } from '@/features/commitments/commitment-pages'
 import { OrganisationPage } from '@/features/organisation/organisation-page'
 import { MerchantsPage } from '@/features/merchants/merchants-page'
 import { MerchantDetailPage } from '@/features/merchants/merchant-detail'
-import { RatesPage } from '@/features/rates/rates-page'
-import { RulesPage } from '@/features/rules/rules-page'
-import { EditRulePage, NewRulePage } from '@/features/rules/rule-pages'
-import { DecisionSettingsPage } from '@/features/decision-settings/decision-settings-page'
 import { RequireSession, useBankReturn } from '@/features/auth/require-session'
 import { SignInPage } from '@/features/auth/sign-in'
 import { SecurityPage } from '@/features/account/security'
 import { SessionsPage } from '@/features/account/sessions'
 import { MyTokensPage } from '@/features/tokens/my-tokens'
-import { AdminTokensPage } from '@/features/tokens/admin-tokens'
-import { UsersPage } from '@/features/admin/users'
-import { RolesPage } from '@/features/admin/roles'
-import { SettingsIndexPage, DeploymentSettingsPage } from '@/features/settings/settings-pages'
-import { SettingsGroupPage } from '@/features/settings/group-page'
-import { PurposesSettingsPage } from '@/features/settings/purposes-page'
-import { BankApplicationsPage } from '@/features/bank-applications/bank-applications-page'
 import { ConnectionsPage } from '@/features/banking/connections-page'
 import { ConsentCallbackPage } from '@/features/banking/callback-page'
 import { AccountsPage } from '@/features/bank-data/accounts-page'
 import { AccountDetailPage } from '@/features/bank-data/account-detail'
 import { TransactionsPage } from '@/features/bank-data/transactions-page'
 import { isIsoDate } from '@/lib/format'
+import { isULID } from '@/lib/ulid'
+import { lazyPage } from '@/lib/lazy-page'
 import type { TxSearch } from '@/features/bank-data/types'
 import { AfterTitle } from '@/components/shell/header-slots'
 
@@ -72,7 +64,7 @@ const signInRoute = createRoute({
   path: '/sign-in',
   validateSearch: (s: Record<string, unknown>): { redirect?: string; oidc_error?: string; recovery_error?: string; notice?: string } => ({
     redirect: typeof s.redirect === 'string' ? s.redirect : undefined,
-    notice: s.notice === 'bank_incomplete' ? s.notice : undefined,
+    notice: s.notice === 'bank_incomplete' || s.notice === 'session_ended' ? s.notice : undefined,
     oidc_error: typeof s.oidc_error === 'string' ? s.oidc_error : undefined,
     recovery_error: typeof s.recovery_error === 'string' ? s.recovery_error : undefined,
   }),
@@ -97,6 +89,23 @@ const designRoute = createRoute({
     )
   },
 })
+
+// The settings and administration screens, each loaded when it is opened or its link is pointed at (ADR-0108), so they
+// stay out of what Home needs. The router waits for the page before it shows the route.
+const RatesPage = lazyPage(() => import('@/features/rates/rates-page').then((m) => m.RatesPage))
+const DecisionSettingsPage = lazyPage(() => import('@/features/decision-settings/decision-settings-page').then((m) => m.DecisionSettingsPage))
+const UsersPage = lazyPage(() => import('@/features/admin/users').then((m) => m.UsersPage))
+const RolesPage = lazyPage(() => import('@/features/admin/roles').then((m) => m.RolesPage))
+const AdminTokensPage = lazyPage(() => import('@/features/tokens/admin-tokens').then((m) => m.AdminTokensPage))
+const SettingsIndexPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.SettingsIndexPage))
+const DeploymentSettingsPage = lazyPage(() => import('@/features/settings/settings-pages').then((m) => m.DeploymentSettingsPage))
+const PurposesSettingsPage = lazyPage(() => import('@/features/settings/purposes-page').then((m) => m.PurposesSettingsPage))
+const SettingsGroupPage = lazyPage(() => import('@/features/settings/group-page').then((m) => m.SettingsGroupRoutePage))
+const BankApplicationsPage = lazyPage(() => import('@/features/bank-applications/bank-applications-page').then((m) => m.BankApplicationsPage))
+const RulesPage = lazyPage(() => import('@/features/rules/rules-page').then((m) => m.RulesPage))
+const NewRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.NewRulePage))
+const EditRulePage = lazyPage(() => import('@/features/rules/rule-pages').then((m) => m.EditRuleRoutePage))
+
 const child = <P extends string>(path: P, component: () => React.JSX.Element) =>
   createRoute({ getParentRoute: () => appRoute, path, component })
 
@@ -127,6 +136,25 @@ const matchesRoute = createRoute({
     const { occurrence, view } = matchesRoute.useSearch()
     return <MatchesPage key={(occurrence ?? '') + (view ?? '')} occurrence={occurrence} view={view} />
   },
+})
+
+// Suggestions and alerts (spec v2 6.8): ?tab=alerts opens the alerts, the Review pages row's "Alerts" segment.
+const suggestionsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/suggestions',
+  validateSearch: (s: Record<string, unknown>): { tab?: 'alerts' } => (s.tab === 'alerts' ? { tab: 'alerts' } : {}),
+  component: function SuggestionsRoute() {
+    const { tab } = suggestionsRoute.useSearch()
+    return <SuggestionsPage key={tab ?? ''} tab={tab} />
+  },
+})
+
+// Decision settings: ?tab=tasks and ?tab=consents open those segments (ADR-0109).
+const decisionSettingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/settings/decisions',
+  validateSearch: (s: Record<string, unknown>): { tab?: 'tasks' | 'consents' } => (s.tab === 'tasks' || s.tab === 'consents' ? { tab: s.tab } : {}),
+  component: DecisionSettingsPage, // itself, not a wrapper: the router preloads its chunk from it
 })
 
 // Bank connections (B4). The callback is where a bank sends the user back after consent: its address carries a
@@ -160,7 +188,7 @@ const transactionsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/transactions',
   validateSearch: (s: Record<string, unknown>): TxSearch => ({
-    ...(typeof s.account === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.account) ? { account: s.account } : {}),
+    ...(isULID(s.account) ? { account: s.account } : {}),
     ...(typeof s.from === 'string' && isIsoDate(s.from) ? { from: s.from } : {}),
     ...(typeof s.to === 'string' && isIsoDate(s.to) ? { to: s.to } : {}),
     ...(oneOf(s.status, ['booked', 'pending'] as const) ? { status: oneOf(s.status, ['booked', 'pending'] as const) } : {}),
@@ -168,7 +196,9 @@ const transactionsRoute = createRoute({
     ...(oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) ? { match: oneOf(s.match, ['confirmed', 'suggested', 'unmatched'] as const) } : {}),
     ...(oneOf(s.direction, ['in', 'out'] as const) ? { direction: oneOf(s.direction, ['in', 'out'] as const) } : {}),
     ...(oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) ? { transfer: oneOf(s.transfer, ['own_transfer', 'not_own_transfer', 'possible'] as const) } : {}),
-    ...(typeof s.category === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.category) ? { category: s.category } : {}),
+    ...(isULID(s.category) ? { category: s.category } : {}),
+    // A merchant record's "Open in Transactions" link (ADR-0105): the merchant's transactions, a filter chip the person can clear.
+    ...(isULID(s.merchant_id) ? { merchant_id: s.merchant_id } : {}),
     ...(typeof s.q === 'string' && s.q.trim() ? { q: s.q.trim().slice(0, 200) } : {}),
     ...(s.order === 'oldest' ? { order: 'oldest' as const } : {}),
     ...(oneOf(s.order, ['amount_asc', 'amount_desc'] as const) ? { order: oneOf(s.order, ['amount_asc', 'amount_desc'] as const) } : {}),
@@ -188,11 +218,21 @@ const outlookRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): { through?: string; currency?: string; bucket?: string } => ({
     ...(isMonth(s.through) ? { through: s.through } : {}),
     ...(typeof s.currency === 'string' && /^[A-Z]{3}$/.test(s.currency) ? { currency: s.currency } : {}),
-    ...(typeof s.bucket === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(s.bucket) ? { bucket: s.bucket } : {}),
+    ...(isULID(s.bucket) ? { bucket: s.bucket } : {}),
   }),
   component: function OutlookRoute() {
     const { through, currency, bucket } = outlookRoute.useSearch()
     return <OutlookPage through={through} currency={currency} bucket={bucket} />
+  },
+})
+
+// Categories, labels and buckets (S9, ADR-0104): ?kind=label or ?kind=bucket picks the card; categories have no parameter.
+const organisationRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/organisation',
+  validateSearch: (s: Record<string, unknown>): { kind?: 'label' | 'bucket' } => (s.kind === 'label' || s.kind === 'bucket' ? { kind: s.kind } : {}),
+  component: function OrganisationRoute() {
+    return <OrganisationPage kind={organisationRoute.useSearch().kind ?? 'category'} />
   },
 })
 
@@ -202,6 +242,16 @@ const merchantRoute = createRoute({
   path: '/merchants/$id',
   component: function MerchantRoute() {
     return <MerchantDetailPage id={merchantRoute.useParams().id} />
+  },
+})
+
+// Commitments (S8, spec v2 6.7): /commitments lists them, with the Active / Ended / All pill in the address (?show=ended|all; active is the default).
+const commitmentsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/commitments',
+  validateSearch: (s: Record<string, unknown>): { show?: Exclude<Show, 'active'> } => (isShow(s.show) && s.show !== 'active' ? { show: s.show } : {}),
+  component: function CommitmentsRoute() {
+    return <CommitmentsPage show={commitmentsRoute.useSearch().show} />
   },
 })
 
@@ -218,22 +268,14 @@ const commitmentEditRoute = createRoute({
 })
 
 // Runtime settings (S11): /admin/settings lists the groups, /admin/settings/deployment is the read-only configuration view ("deployment" is a static segment, so it wins over $group).
-const settingsGroupRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: '/admin/settings/$group',
-  component: function SettingsGroupRoute() {
-    return <SettingsGroupPage name={settingsGroupRoute.useParams().group} />
-  },
-})
+const settingsGroupRoute = createRoute({ getParentRoute: () => appRoute, path: '/admin/settings/$group', component: SettingsGroupPage })
 
 // Matching rules (X2c): /admin/rules lists them, /admin/rules/new creates one, /admin/rules/$id edits, archives or deletes it ("new" is static, so it wins over $id).
 const ruleEditRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/admin/rules/$id',
   validateSearch: (s: Record<string, unknown>): { created?: boolean } => (s.created === true || s.created === 'true' ? { created: true } : {}),
-  component: function RuleEditRoute() {
-    return <EditRulePage id={ruleEditRoute.useParams().id} created={ruleEditRoute.useSearch().created} />
-  },
+  component: EditRulePage,
 })
 
 const routeTree = rootRoute.addChildren([
@@ -243,7 +285,7 @@ const routeTree = rootRoute.addChildren([
     designRoute,
     monthRoute,
     matchesRoute,
-    child('/suggestions', SuggestionsPage),
+    suggestionsRoute,
     connectionsRoute,
     connectionsCallbackRoute,
     child('/accounts', AccountsPage),
@@ -253,9 +295,9 @@ const routeTree = rootRoute.addChildren([
     child('/merchants', MerchantsPage),
     merchantRoute,
     child('/rates', RatesPage),
-    child('/settings/decisions', DecisionSettingsPage),
-    child('/organisation', OrganisationPage),
-    child('/commitments', CommitmentsPage),
+    decisionSettingsRoute,
+    organisationRoute,
+    commitmentsRoute,
     commitmentNewRoute,
     commitmentEditRoute,
     child('/account/security', SecurityPage),

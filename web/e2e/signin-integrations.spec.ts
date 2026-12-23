@@ -120,12 +120,18 @@ const focusVisible = async (page: Page) => {
   await expect(f).toBeEnabled()
 }
 
+/** An item of an application's ⋯ menu. */
+const menu = async (page: Page, name: string, item: string) => {
+  await page.getByRole('button', { name: new RegExp(name + ', stored here') }).click()
+  await page.getByRole('menuitem', { name: item, exact: true }).click()
+}
+
 for (const width of [390, 320]) {
   test(`sign-in, single sign-on, alerts and bank applications do not scroll sideways at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
     await stub(page)
     await page.goto('/admin/settings')
-    await expect(page.getByRole('list', { name: 'More settings screens' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'People and access' })).toBeVisible()
     await noSidewaysScroll(page)
     await shot(page, `index-${width}`)
     for (const [path, label] of [['auth', 'Password sign-in'], ['oidc', 'Client ID'], ['alerts', 'Also send new alerts to']] as const) {
@@ -135,10 +141,10 @@ for (const width of [390, 320]) {
       await shot(page, `${path}-${width}`)
     }
     await page.goto('/admin/bank-applications')
-    await expect(page.getByRole('listitem', { name: 'personal' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'personal', exact: true })).toBeVisible()
     await noSidewaysScroll(page)
     await shot(page, `applications-${width}`)
-    await page.getByRole('button', { name: 'Add an application' }).click()
+    await page.getByRole('button', { name: 'Add application' }).click()
     await expect(page.getByRole('dialog', { name: 'Add a bank application' })).toBeVisible()
     await noSidewaysScroll(page)
     await shot(page, `application-dialog-${width}`)
@@ -149,7 +155,7 @@ test('turning password sign-in off: Escape keeps it, the guard refusal explains 
   const s = await stub(page)
   s.refuseLockOut = true
   await page.goto('/admin/settings/auth')
-  const box = page.getByRole('checkbox', { name: 'Password sign-in' })
+  const box = page.getByRole('switch', { name: 'Password sign-in' })
   await box.focus()
   await page.keyboard.press('Space')
   await page.getByRole('button', { name: 'Save changes' }).focus()
@@ -172,7 +178,7 @@ test('turning password sign-in off: Escape keeps it, the guard refusal explains 
   await page.keyboard.press('Enter')
   await dlg.getByRole('button', { name: 'Turn off password sign-in' }).focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible()
+  await expect(page.getByText('Sign-in and sessions settings saved').first()).toBeVisible()
   expect(s.writes.map((w) => w.ifMatch)).toEqual(['"1"', '"1"'])
   // And the way to the identity provider is offered from the refusal.
   s.refuseLockOut = true
@@ -188,13 +194,15 @@ test('turning password sign-in off: Escape keeps it, the guard refusal explains 
 test('the rotation steps are on the single sign-on page and the client secret never appears', async ({ page }) => {
   const s = await stub(page)
   await page.goto('/admin/settings/oidc')
-  const steps = page.getByRole('region', { name: 'Changing the client credentials, in four steps' })
+  const steps = page.locator('[data-rotation]')
+  await expect(steps.getByRole('listitem')).toHaveCount(0) // a closed disclosure
+  await steps.getByText('Changing the client credentials, in four steps').click()
   await expect(steps.getByRole('listitem')).toHaveCount(4)
   const row = page.getByRole('group', { name: 'Client secret' })
   await row.getByRole('button', { name: 'Replace Client secret' }).focus()
   await page.keyboard.press('Enter')
-  const dlg = page.getByRole('dialog', { name: 'Replace Client secret' })
-  await expect(dlg.getByLabel('Client secret')).toBeFocused()
+  const dlg = page.getByRole('dialog', { name: 'Replace client secret' })
+  await expect(dlg.getByLabel('New client secret')).toBeFocused()
   await page.keyboard.type(SENTINEL)
   await page.keyboard.press('Enter')
   await expect(dlg).toBeHidden()
@@ -207,11 +215,12 @@ test('bank applications: add by keyboard, a refused name, change and delete, wit
   const s = await stub(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/admin/bank-applications')
-  const cfg = page.getByRole('listitem', { name: 'developer' })
+  const cfg = page.getByRole('row', { name: /^developer/ })
   await expect(cfg).toContainText('YAML file')
-  await expect(cfg.getByRole('button')).toHaveCount(0)
+  // Its name opens the details; there is no menu.
+  await expect(cfg.getByRole('button')).toHaveCount(1)
   await shot(page, 'applications-desktop')
-  const add = page.getByRole('button', { name: 'Add an application' })
+  const add = page.getByRole('main').getByRole('button', { name: 'Add application' })
   await add.focus()
   await page.keyboard.press('Enter')
   const dlg = page.getByRole('dialog', { name: 'Add a bank application' })
@@ -227,21 +236,22 @@ test('bank applications: add by keyboard, a refused name, change and delete, wit
   s.refuseNameInUse = false
   await dlg.getByRole('button', { name: 'Add application' }).click()
   await expect(dlg).toBeHidden()
-  await expect(page.getByRole('listitem', { name: 'second' })).toBeVisible()
+  await expect(page.getByRole('row', { name: /^second/ })).toBeVisible()
   await expect(add).toBeFocused()
   expect(await page.content()).not.toContain(SENTINEL)
   expect(s.writes.filter((w) => w.method === 'POST')).toHaveLength(2)
   // Change: only the edited member is sent.
-  await page.getByRole('button', { name: 'Change second' }).click()
+  await menu(page, 'second', 'Change')
   const edit = page.getByRole('dialog', { name: 'Change second' })
   await edit.getByLabel('API address (optional)').fill('https://api.example/')
   await edit.getByRole('button', { name: 'Save changes' }).click()
   await expect(edit).toBeHidden()
+  await expect(page.getByRole('button', { name: /second, stored here/ })).toBeFocused()
   expect(s.writes.find((w) => w.method === 'PATCH')!.body).toEqual({ base_url: 'https://api.example/' })
   // Delete: confirmed, then focus lands on the heading, not the body.
-  await page.getByRole('button', { name: 'Delete second' }).click()
+  await menu(page, 'second', 'Delete')
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete application' }).click()
-  await expect(page.getByRole('listitem', { name: 'second' })).toHaveCount(0)
+  await expect(page.getByRole('row', { name: /^second/ })).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 1, name: 'Bank applications' })).toBeFocused()
   expect(s.writes.find((w) => w.method === 'DELETE')!.ifMatch).toBe('"2"')
 })
@@ -255,7 +265,8 @@ test('the Settings screen is the one way in to decision settings and bank applic
   // One link on the Settings screen itself and one in the row of Settings pages.
   await expect(page.getByRole('main').getByRole('link', { name: 'Bank applications' })).toHaveCount(2)
   await expect(page.getByRole('navigation', { name: 'Settings pages' }).getByRole('link', { name: 'Bank applications' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Decision settings' })).toHaveAttribute('href', '/settings/decisions')
+  await expect(page.getByRole('main').getByRole('link', { name: 'Decision settings' })).toHaveCount(2)
+  for (const l of await page.getByRole('main').getByRole('link', { name: 'Decision settings' }).all()) await expect(l).toHaveAttribute('href', '/settings/decisions')
 })
 
 test('a stored application shadowed by a configured one is disabled and deleted by its id', async ({ page }) => {
@@ -280,19 +291,21 @@ test('a stored application shadowed by a configured one is disabled and deleted 
   })
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/admin/bank-applications')
-  const row = page.locator('[data-shadowed]')
+  const row = page.getByRole('row', { name: /Name taken by the configured one/ })
   await expect(row).toHaveCount(1)
   await expect(row).toContainText('name_conflict')
-  await expect(row.getByRole('button', { name: 'Change developer' })).toHaveCount(0)
-  await row.getByRole('button', { name: 'Disable developer' }).click()
+  await page.getByRole('button', { name: /developer, stored here/ }).click()
+  await expect(page.getByRole('menuitem', { name: 'Change' })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: 'Disable' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Disable application' }).click()
   await expect.poll(() => s.writes.filter((w) => w.method === 'PATCH').length).toBe(1)
   const patch = s.writes.find((w) => w.method === 'PATCH')!
   expect(patch.body).toEqual({ enabled: false })
   expect(patch.url).toBe(ID)
-  await page.locator('[data-shadowed]').getByRole('button', { name: 'Delete developer' }).click()
+  await expect(page.getByRole('alertdialog')).toBeHidden()
+  await menu(page, 'developer', 'Delete')
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete application' }).click()
-  await expect(page.locator('[data-shadowed]')).toHaveCount(0)
+  await expect(row).toHaveCount(0)
   const del = s.writes.find((w) => w.method === 'DELETE')!
   expect(del.url).toBe(ID)
   expect(del.ifMatch).toBe('"3"')

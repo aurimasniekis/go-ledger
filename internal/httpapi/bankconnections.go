@@ -124,7 +124,10 @@ type bankAccountJSON struct {
 	DefaultPurpose banking.AccountPurpose `json:"default_purpose"`
 	// PurposeVersion is the version of the person's choice (the If-Match of a
 	// replace or reset), null while there is none.
-	PurposeVersion      *int64            `json:"purpose_version"`
+	PurposeVersion *int64 `json:"purpose_version"`
+	// PurposeSetAt is when the person made the current choice (UTC), null
+	// while there is none. Setting the same purpose again does not move it.
+	PurposeSetAt        *time.Time        `json:"purpose_set_at"`
 	ProviderAccountType *string           `json:"provider_account_type"`
 	NoLongerReported    bool              `json:"no_longer_reported"`
 	TransactionsThrough *string           `json:"transactions_through"`
@@ -253,7 +256,7 @@ func toBankConnectionJSON(v bankconnect.View) bankConnectionJSON {
 	}
 	for _, a := range v.Accounts {
 		aj := bankAccountJSON{ID: a.Account.ID, Name: a.Account.Name, Product: a.Account.Product, Currency: a.Account.Currency.String(), NoLongerReported: a.NoLonger,
-			Purpose: a.Account.EffectivePurpose(), PurposeSource: a.Account.PurposeSource(), DefaultPurpose: a.Account.DefaultPurpose(), PurposeVersion: purposeVersion(a.Account), ProviderAccountType: strPtr(a.Account.TypeCode),
+			Purpose: a.Account.EffectivePurpose(), PurposeSource: a.Account.PurposeSource(), DefaultPurpose: a.Account.DefaultPurpose(), PurposeVersion: purposeVersion(a.Account), PurposeSetAt: purposeSetAt(a.Account), ProviderAccountType: strPtr(a.Account.TypeCode),
 			Balances: []bankBalanceJSON{},
 			Freshness: bankFreshnessJSON{State: a.Freshness.State, Stale: a.Freshness.Stale, LastSuccessAt: timePtr(a.Freshness.LastSuccessAt), LastAttemptAt: timePtr(a.Freshness.LastAttemptAt),
 				LastError: bankErr(a.Freshness.LastErrorKind, a.Freshness.LastErrorCode)}}
@@ -668,4 +671,14 @@ func purposeVersion(a banking.StoredAccount) *int64 {
 		return nil
 	}
 	return &a.PurposeOverride.Version
+}
+
+// purposeSetAt is when the person made the account's purpose choice, in UTC;
+// nil without one.
+func purposeSetAt(a banking.StoredAccount) *time.Time {
+	if a.PurposeOverride == nil || a.PurposeOverride.SetAt.IsZero() {
+		return nil
+	}
+	t := a.PurposeOverride.SetAt.UTC()
+	return &t
 }

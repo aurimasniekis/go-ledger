@@ -128,7 +128,7 @@ describe('account security: single sign-on link', () => {
   it('hides the section when single sign-on is not configured', async () => {
     installApi(base(link({ configured: false })))
     renderApp('/account/security')
-    await screen.findByRole('heading', { name: 'Change password' })
+    await screen.findByRole('heading', { name: 'Password' })
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Single sign-on' })).not.toBeInTheDocument())
   })
 
@@ -149,7 +149,8 @@ describe('account security: single sign-on link', () => {
     await user.click(await screen.findByRole('button', { name: 'Unlink' }))
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Unlink' }))
     expect(await within(screen.getByRole('alertdialog')).findByText(/another sign-in method first/)).toBeInTheDocument()
-    expect(screen.getByText('Linked')).toBeInTheDocument()
+    expect(screen.getAllByText('Linked').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Not linked')).not.toBeInTheDocument()
   })
 
   it('shows the server message when starting a link fails, and can try again', async () => {
@@ -222,7 +223,7 @@ describe('an outcome carried into sign-in', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Your Ledger session ended before the provider answered')
     await user.type(screen.getByLabelText('Username'), 'alice')
     await user.type(screen.getByLabelText('Password'), 'pw{Enter}')
-    expect(await screen.findByRole('heading', { name: 'API tokens' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Your API tokens' })).toBeInTheDocument()
     expect(screen.queryByText(/session ended/)).not.toBeInTheDocument()
   })
 })

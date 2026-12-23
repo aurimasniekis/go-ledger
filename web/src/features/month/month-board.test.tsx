@@ -95,6 +95,25 @@ describe('MonthBoard offline', () => {
     expect(screen.queryByRole('region', { name: 'Data freshness' })).toBeNull()
   })
 
+  it('offers Plan a later date for overdue and upcoming occurrences, never for a "not recorded" one', async () => {
+    board({
+      data: summary([
+        item('o', { commitment_name: 'Gym', payment: payment({ status: 'overdue', derived_status: 'overdue', timing: 'overdue' }) }),
+        item('u', { commitment_name: 'Water' }),
+        item('n', { commitment_name: 'Rent', payment: payment({ status: 'not_recorded', derived_status: 'not_recorded', timing: 'not_recorded' }) }),
+      ]),
+    })
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Gym/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Plan a later date' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Water/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Plan a later date' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for Rent/ }))
+    expect(await screen.findByRole('menuitem', { name: 'Record payment' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Plan a later date' })).toBeNull()
+  })
+
   it('disables the menu actions that save while offline', async () => {
     board({ data: summary([item('a', { payment: payment({ status: 'partially_paid', evidence_count: 1, manual_evidence_count: 1 }) })]), offline: true })
     await userEvent.click(screen.getByRole('button', { name: /^Actions for Rent a/ }))
@@ -249,6 +268,11 @@ describe('MonthBoard filters and groups', () => {
     expect(seen(within(row('Gym')).getByTestId('row-amount'))).toBe('5.00 EUR of 10.00')
   })
 
+  it('a partly paid row whose remainder is overdue says so in its pill', () => {
+    board({ data })
+    expect(row('Gym').querySelector('[data-status="partially_paid"]')).toHaveTextContent('Partly paid, overdue')
+  })
+
   it('a cancelled row is listed under Cancelled, never overdue, and offers no payment', () => {
     board({ data })
     const r = row('Old plan')
@@ -365,6 +389,17 @@ describe('OccurrenceFacts (the Details sheet)', () => {
     facts({ status: 'overdue', timing: 'overdue', leeway: 'not_recorded' })
     expect(screen.queryByTestId(/^leeway-/)).toBeNull()
   })
+  it('draws a partly paid occurrence whose remainder is overdue with the overdue words (C-UI-ST-1)', () => {
+    facts({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: eur('1200.00'), outstanding_amount: eur('1118.45') })
+    expect(screen.getByText('Partly paid, overdue')).toBeInTheDocument()
+  })
+  it('gives the "By the payments alone" pill the same overdue look when an override sets another status (C-UI-ST-1a)', () => {
+    facts({
+      status: 'overdue', derived_status: 'partially_paid', timing: 'overdue', paid_amount: eur('1200.00'), outstanding_amount: eur('1118.45'),
+      evidence_count: 1, manual_evidence_count: 1, override: { status: 'unpaid', reason: 'Bank reversed the part payment', set_at: '2026-11-20T10:00:00Z', applied: true },
+    })
+    expect(screen.getByTestId('details-payments')).toHaveTextContent('By the payments alone: Partly paid, overdue')
+  })
   it('says a paid occurrence within tolerance is short, and an overpaid one how much more was paid', () => {
     facts({ status: 'paid', shortfall_amount: eur('2.00'), overpaid_amount: eur('3.00') })
     expect(screen.getByText(/short\./)).toHaveTextContent('2.00')
@@ -470,7 +505,10 @@ describe('MonthBoard review round 2 (PR 293)', () => {
   it('keeps the ⋯ button in its own column beside the wrapping middle, never inside it', () => {
     board({ data: summary([water]) })
     const trigger = within(row('Water bill')).getByRole('button', { name: /^Actions for Water bill/ })
-    expect(trigger.parentElement!.className).not.toContain('flex-wrap')
+    // Only a row narrower than 12rem (a phone at 200 % text) wraps here: the middle then takes its own line under the
+    // date and the ⋯, since the three columns cannot share 190 px.
+    expect(trigger.parentElement!.className.split(' ')).not.toContain('flex-wrap')
+    expect(trigger.parentElement!.className.split(' ')).toContain('@max-[12rem]:flex-wrap')
     expect(trigger.parentElement!.contains(within(row('Water bill')).getByTestId('row-amount'))).toBe(true)
     expect(within(row('Water bill')).getByTestId('row-amount').closest('.flex-wrap')).not.toBe(trigger.parentElement)
   })

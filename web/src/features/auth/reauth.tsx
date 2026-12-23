@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, setReauthHandler, splitErrors } from '@/lib/api'
 import { api } from '@/lib/auth'
-import { methodsQuery, navigation } from '@/lib/oidc'
+import { goToAsTold, methodsQuery, navigation } from '@/lib/oidc'
+import { useSessionEnd } from '@/lib/session-end'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -19,6 +20,8 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient()
   const [open, setOpen] = useState(false)
   const waiters = useRef<((ok: boolean) => void)[]>([])
+  /** Set while every request waiting on the prompt is a page's own save (ApiInit.leaveTold). */
+  const told = useRef(true)
   const [password, setPassword] = useState('')
   // With passwords off the prompt re-authenticates at the identity provider instead. An unreadable
   // answer keeps the password prompt.
@@ -28,6 +31,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
   const settle = useCallback((ok: boolean) => {
     const w = waiters.current
     waiters.current = []
+    told.current = true
     setOpen(false)
     setPassword('')
     w.forEach((r) => r(ok))
@@ -35,15 +39,25 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setReauthHandler(
-      () =>
+      (leaveTold) =>
         new Promise<boolean>((resolve) => {
           // Several requests may need it at once: one prompt serves them all.
+          told.current &&= leaveTold
           waiters.current.push(resolve)
           setOpen(true)
         }),
     )
     return () => setReauthHandler(null)
   }, [])
+
+  // A session that ends has nothing left to confirm: the prompt closes and whatever waits on it gives up.
+  const { over } = useSessionEnd()
+  useEffect(() => {
+    if (!over) return
+    const w = waiters.current
+    waiters.current = []
+    w.forEach((r) => r(false))
+  }, [over])
 
   // Leaving the page with the prompt open must not strand the requests waiting on it.
   useEffect(
@@ -72,7 +86,9 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
         json: { return_to: here.startsWith('/sign-in') ? '/' : here },
         noReauth: true,
       })
-      navigation.goTo(r.authorization_url)
+      // Only for a page's own save: for anything else, unsaved edits still get the browser's prompt (ADR-0108).
+      if (told.current) goToAsTold(r.authorization_url)
+      else navigation.goTo(r.authorization_url)
     },
   })
   const { fields, form } = splitErrors(check.error, ['password'])
@@ -81,7 +97,7 @@ export function ReauthProvider({ children }: { children: ReactNode }) {
     <>
       {children}
       <Dialog
-        open={open}
+        open={open && !over}
         onOpenChange={(o) => {
           if (!o && !check.isPending) {
             check.reset()

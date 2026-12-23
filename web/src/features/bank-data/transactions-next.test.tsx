@@ -11,7 +11,6 @@ import type { BankTransaction } from './types'
 // amount order and the per-row fields (transfer mark, possible pair, category, the commitment of a match).
 
 let calls: Req[]
-const T = { timeout: 5000 }
 const txRoute = (items: BankTransaction[]): Reply => ok({ items, next_cursor: null })
 const counts = { total: 48, pending: 1, suggested: 1, unmatched: 38, matches_redacted: false, own_transfer: 2, possible_own_transfer: 1 }
 const rows = () => [
@@ -46,7 +45,7 @@ afterEach(() => {
 describe('with the transactions list API of ADR-0099', () => {
   it('shows the server counts on every pill, the transfer pills and "N of total"; counts are asked without the pill filters or the order', async () => {
     start('/transactions?status=pending&order=oldest&direction=out')
-    const pills = await screen.findByRole('group', { name: 'Show' }, T)
+    const pills = await screen.findByRole('group', { name: 'Show' })
     await waitFor(() => expect(within(pills).getAllByRole('button').map((b) => b.textContent)).toEqual(['All 48', 'Pending 1', 'To review 1', 'Not matched 38', 'Own transfers 2', 'Possible transfers 1']))
     const c = calls.find((x) => x.path === '/api/v1/transactions/counts')!
     expect(Object.fromEntries(c.query)).toEqual({ direction: 'out' })
@@ -56,7 +55,7 @@ describe('with the transactions list API of ADR-0099', () => {
   it('filters by transfer, category and text through the address, and sorts by amount with aria-sort', async () => {
     const user = userEvent.setup()
     start('/transactions')
-    const pills = await screen.findByRole('group', { name: 'Show' }, T)
+    const pills = await screen.findByRole('group', { name: 'Show' })
     await user.click(within(pills).getByRole('button', { name: /Own transfers/ }))
     await waitFor(() => expect(list().at(-1)!.query.get('transfer')).toBe('own_transfer'))
     await user.type(screen.getByRole('textbox', { name: 'Payee or bank text' }), 'hosting{Enter}')
@@ -71,7 +70,7 @@ describe('with the transactions list API of ADR-0099', () => {
 
   it('shows the per-row fields: own transfer, possible pair, the commitment of a suggestion and of a payment, and the category', async () => {
     start('/transactions')
-    const t = await screen.findByRole('table', { name: /Bank transactions/ }, T)
+    const t = await screen.findByRole('table', { name: /Bank transactions/ })
     const [r1, r2, r3, r4] = within(t).getAllByRole('row').slice(1)
     expect(r1).toHaveTextContent('Own transfer')
     expect(r1).toHaveTextContent('Transfer')
@@ -83,9 +82,11 @@ describe('with the transactions list API of ADR-0099', () => {
 
   it('reads the mark from the list instead of asking for it again', async () => {
     start('/transactions/t1')
-    const panel = await screen.findByTestId('transaction-panel', {}, T)
+    const panel = await screen.findByTestId('transaction-panel')
     expect(await within(panel).findByTestId('transfer-mark')).toHaveTextContent('Own transfer (set by you)')
-    expect(within(panel).getByRole('button', { name: 'Not a transfer' })).toBeInTheDocument()
+    // A mark has one way back, Remove mark; "Not a transfer" answers a possible pair only.
+    expect(within(panel).getByRole('button', { name: 'Remove mark' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'Not a transfer' })).toBeNull()
     expect(calls.some((c) => c.path.endsWith('/transfer-mark'))).toBe(false)
   })
 })

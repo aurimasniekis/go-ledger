@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { usePagedList } from '@/lib/paged'
-import { KIND_PATH, type BucketMember, type Definition, type Kind, type ObjectAssignments, type ObjectType } from './types'
+import { KIND_PATH, type BucketMember, type Definition, type Kind, type ListedDefinition, type ObjectAssignments, type ObjectType } from './types'
 
 /** Every cached query of the organisation screens starts with this key, so one invalidation reloads them all. */
 export const orgKey = ['organisation'] as const
@@ -16,9 +16,9 @@ export interface DefinitionFilter {
   prefix?: string
 }
 
-/** One kind of definition (organisation:read), cursor-paged and filtered by the server. */
+/** One kind of definition (organisation:read), cursor-paged and filtered by the server; each with its used_by count. */
 export function useDefinitions(kind: Kind, f: DefinitionFilter = {}, enabled = true) {
-  return usePagedList<Definition>([...orgKey, 'definitions', kind], base(kind), { archived: f.archived, 'name[prefix]': f.prefix }, { enabled })
+  return usePagedList<ListedDefinition>([...orgKey, 'definitions', kind], base(kind), { archived: f.archived, 'name[prefix]': f.prefix }, { enabled })
 }
 
 /** Reads every remaining page of a paged query: definitions are few, and a picker or a tree needs all of them. */

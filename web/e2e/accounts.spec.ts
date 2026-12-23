@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { expectBreadcrumbClear, expectNoSideways, expectTextInCards, reflowSetUp, reflowThemes } from './reflow'
 
 // Accounts and account detail (spec v2 6.1, 6.2 and the PurposeControl of 4.2, slice S4) against the real embedded UI with
 // the API stubbed in the browser, using the invented data of the v2 renders (accounts-*, account-*): two banks, three
@@ -36,7 +37,7 @@ const accountsData = () => [
   acct('a4', 'Rainy-day savings', '0094', eur('12650.00'), savingsType),
   acct('a5', 'Holiday savings', '5532', eur('1940.55'), savingsType),
   acct(emergencyId, 'Emergency fund', '0388', eur('5000.00'), {
-    ...savingsType, purpose: 'emergency_fund', purpose_source: 'user', purpose_version: 2,
+    ...savingsType, purpose: 'emergency_fund', purpose_source: 'user', purpose_version: 2, purpose_set_at: '2026-11-02T18:20:00Z',
     balances: [{ type: 'booked', amount: eur('5000.00'), reference_date: '2026-11-17', obtained_at: fetched }, { type: 'available', amount: eur('5000.00'), reference_date: '2026-11-17', obtained_at: fetched }],
   }),
   acct('a7', 'Example card', '1145', eur('-412.37'), { product: 'Credit card', provider_account_type: 'CARD', purpose: 'credit_card', default_purpose: 'credit_card' }),
@@ -106,7 +107,7 @@ async function stub(page: Page, o: Opts = {}) {
   await page.route('**/api/v1/me', (r) =>
     r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: o.grants ?? grantsAll, username: 'alice', display_name: 'Alice Lindqvist', reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-18' } })))
   await page.route('**/api/v1/attention', (r) =>
-    r.fulfill(body({ as_of: '2026-11-18', matches: { suggested: 4, needs_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
+    r.fulfill(body({ as_of: '2026-11-18', matches: { suggested: 4, needs_review: 0, to_review: 4 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
   await page.route('**/api/v1/outlook*', (r) => r.fulfill(body(outlook(state.savingsCounts))))
   await page.route('**/api/v1/bank-connections*', (r) =>
     r.fulfill(body({ items: [connection('k1', exampleBank, state.accounts.filter((a) => a.connection_id === 'k1')), connection('k2', northBank, state.accounts.filter((a) => a.connection_id === 'k2'), { freshness: 'stale', consent_valid_until: '2027-03-01T10:00:00Z', consent_expires_soon: false })], next_cursor: null })))
@@ -134,9 +135,9 @@ async function stub(page: Page, o: Opts = {}) {
     if (custom) return r.fulfill(body(custom.json, custom.status))
     if (method === 'PUT') {
       const purpose = (r.request().postDataJSON() as { purpose: string }).purpose
-      Object.assign(a, { purpose, purpose_source: 'user', purpose_version: (a.purpose_version ?? 0) + 1 })
+      Object.assign(a, { purpose, purpose_source: 'user', purpose_version: (a.purpose_version ?? 0) + 1, purpose_set_at: '2026-11-17T09:00:00Z' })
     } else if (method === 'DELETE') {
-      Object.assign(a, { purpose: a.default_purpose, purpose_source: 'provider', purpose_version: null })
+      Object.assign(a, { purpose: a.default_purpose, purpose_source: 'provider', purpose_version: null, purpose_set_at: null })
     }
     return r.fulfill(body(a))
   })
@@ -326,6 +327,76 @@ test.describe('320 px at 200 % text', () => {
   })
 })
 
+// Account detail at 200 % text: the balance tiles' row is narrow beside the purpose column at 1440, and the purpose rows
+// are narrow everywhere, so text must wrap rather than run out of its card or over other text. A long bank name too.
+for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768], [390, 844], [320, 720]] as const) {
+  for (const theme of reflowThemes) {
+    test.describe('account detail ' + width + ' px at 200 % text, ' + theme, () => {
+      test('text stays in its card', async ({ page }) => {
+        await reflowSetUp(page, theme)
+        await page.setViewportSize({ width, height })
+        const state = await stub(page)
+        const account = state.accounts.find((a) => a.id === emergencyId)!
+        account.institution = { ...account.institution, name: 'Cooperative Savings and Agricultural Credit Bank of the Northern Lakelands' }
+        await openAccount(page, theme)
+        const label = 'account detail ' + width + ' ' + theme
+        await expectNoSideways(page, label)
+        await expectTextInCards(page.locator('main'), label)
+        await shot(page, 'account-' + width + '-200pct-' + theme)
+        const dir = process.env.ACCOUNTS_SHOTS_DIR
+        if (dir) await page.screenshot({ path: dir + '/account-' + width + '-200pct-' + theme + '-full.png', fullPage: true })
+        if (width < 1024) {
+          await page.getByRole('button', { name: 'Change purpose' }).click()
+          const sheet = page.getByRole('dialog', { name: 'Purpose' })
+          await expect(sheet.getByRole('radio', { name: /^Emergency fund/ })).toBeVisible()
+          await expectTextInCards(sheet, label + ' sheet')
+          await sheet.getByRole('radio', { name: /^Day-to-day/ }).scrollIntoViewIfNeeded()
+          await shot(page, 'account-' + width + '-200pct-sheet-' + theme)
+        }
+      })
+    })
+  }
+}
+
+// "Saving…" in the purpose sheet: while a choice is saved, the row's saving line stays inside the row's box at 320 px and 200 %
+// text, in both themes. It sits beside the purpose's name and hint, so a line that is too wide runs past the row's edge.
+for (const theme of reflowThemes) {
+  test('account detail 320 px at 200 % text, ' + theme + ': Saving… in the purpose sheet stays inside its row', async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await stub(page)
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    await page.route(/\/api\/v1\/bank-accounts\/a6\/purpose$/, async (r) => {
+      if (r.request().method() === 'PUT') await gate
+      return r.fallback()
+    })
+    await openAccount(page, theme)
+    await page.getByRole('button', { name: 'Change purpose' }).click()
+    const sheet = page.getByRole('dialog', { name: 'Purpose' })
+    await sheet.getByRole('radio', { name: /^Day-to-day/ }).click()
+    await expect(sheet.getByText('Saving…')).toBeVisible()
+    const label = 'account detail 320 200% ' + theme + ' Saving…'
+    const outside = await sheet.evaluate((root) =>
+      [...root.querySelectorAll('label[data-purpose]')].flatMap((row) => {
+        const r = row.getBoundingClientRect()
+        return [...row.querySelectorAll('*')]
+          .filter((k) => k.getClientRects().length > 0 && k.getBoundingClientRect().width > 0 && (k.textContent ?? '').trim() !== '')
+          .filter((k) => {
+            const b = k.getBoundingClientRect()
+            return b.right > r.right + 0.5 || b.left < r.left - 0.5
+          })
+          .slice(0, 3)
+          .map((k) => row.getAttribute('data-purpose') + ': ' + (k.textContent ?? '').trim().slice(0, 30) + ' at ' + Math.round(k.getBoundingClientRect().left) + '-' + Math.round(k.getBoundingClientRect().right) + ' px, its row ' + Math.round(r.left) + '-' + Math.round(r.right) + ' px')
+      }),
+    )
+    expect(outside, label + ': purpose rows that run past their box').toEqual([])
+    await expectTextInCards(sheet, label)
+    release()
+    await expect(sheet.getByText('Saving…')).toHaveCount(0)
+  })
+}
+
 test.describe('the PurposeControl', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
   test('choosing saves at once with Saving…, then the Toast; Undo restores; Use bank default resets', async ({ page }) => {
@@ -466,6 +537,14 @@ async function switchGeometry(page: Page, name: string) {
     side: thumb!.x + thumb!.width / 2 < mid - 4 ? 'left' : thumb!.x + thumb!.width / 2 > mid + 4 ? 'right' : 'middle',
   }
 }
+
+test('account detail at 1440 px with 200% text: the breadcrumb does not run under the search field', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await stub(page)
+  await page.goto('/accounts/' + emergencyId)
+  await page.addStyleTag({ content: 'html { font-size: 200% }' })
+  await expectBreadcrumbClear(page, 'account detail')
+})
 
 test('Settings › Purposes: turning Savings on changes Balance once the server confirms', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })

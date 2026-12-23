@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AMBIGUITY_CODES, actorPhrase, decisionLine, plainReason, wasUnmatched } from './explain'
+import { AMBIGUITY_CODES, actorPhrase, decisionLine, historyVerb, plainReason, wasUnmatched } from './explain'
 import { match } from './fixtures'
 
 describe('plainReason keeps the engine code of each sentence', () => {
@@ -64,5 +64,17 @@ describe('decisionLine for closed matches', () => {
     expect(decisionLine(rejected, 'u')).toBe('Rejected by you. Closed 2026-11-25 09:30 UTC.')
     expect(decisionLine(match('a', { state: 'reversed', decided_by: by }), 'u')).toBe('Reversed by you.')
     expect(decisionLine(match('a', { state: 'confirmed', decided_by: by, decided_at: '2026-11-25T09:30:00Z' }), 'u')).toBe('Confirmed by you.')
+  })
+})
+
+describe('historyVerb', () => {
+  const ev = (action: string) => ({ action, state: 'suggested' as const, amount: { amount: '10.00', currency: 'EUR' }, by: { kind: 'user', user_id: 'u' }, reason: null, at: '2026-11-25T09:30:00Z' })
+  it('names both undos in words, never the raw action', () => {
+    expect(historyVerb(ev('unconfirmed'))).toBe('Confirmation undone, back to a suggestion')
+    expect(historyVerb(ev('unrejected'))).toBe('Rejection undone, back to a suggestion')
+    expect(historyVerb(ev('rejected'))).toBe('Rejected')
+  })
+  it('falls back to the raw action when it is not known', () => {
+    expect(historyVerb(ev('restored'))).toBe('restored')
   })
 })

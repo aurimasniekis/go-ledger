@@ -93,7 +93,7 @@ export function homeSummary(items: MonthItem[] = [hosting, electricity, streamin
 export function homeAttention(over: Partial<Attention> = {}): Attention {
   return {
     as_of: TODAY,
-    matches: { suggested: 2, needs_review: 1 },
+    matches: { suggested: 2, needs_review: 1, to_review: 3 },
     suggestions_pending: 1,
     alerts_open: [],
     connections: { needs_action: 0, consent_expiring: 1 },

@@ -9,13 +9,16 @@ import (
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
 	"github.com/aurimasniekis/go-ledger/internal/domain/calendar"
+	"github.com/aurimasniekis/go-ledger/internal/domain/matches"
 )
 
 // fakeAttention answers every member with fixed counts. The route tests ask
 // only which dependencies the handler reads.
 type fakeAttention struct{}
 
-func (fakeAttention) Matches(context.Context) (int, int, error) { return 2, 1, nil }
+func (fakeAttention) Matches(context.Context) (matches.Counts, error) {
+	return matches.Counts{Suggested: 2, NeedsReview: 1, ToReview: 2}, nil
+}
 func (fakeAttention) PendingSuggestions(context.Context) (int, error) {
 	return 3, nil
 }

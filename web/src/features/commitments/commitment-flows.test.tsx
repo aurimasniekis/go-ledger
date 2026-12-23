@@ -186,7 +186,7 @@ describe('edit a commitment', () => {
     expect(screen.getByLabelText('Amount per due date')).toHaveValue('9')
   })
 
-  it('on a version conflict keeps the entries, refuses to resend and offers the latest version', async () => {
+  it('on a version conflict keeps the entries and offers to load a latest version that has not arrived', async () => {
     const user = userEvent.setup()
     const calls = installApi(routes(commitment(), {
       'PATCH /api/v1/commitments/c-rent': fail(409, 'version_conflict', 'changed', { reconciliation: { current_version: 5 } }),
@@ -194,11 +194,10 @@ describe('edit a commitment', () => {
     renderApp('/commitments/c-rent')
     await user.type(await screen.findByLabelText('Name'), '!')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
-    expect(await screen.findByText(/changed somewhere else/)).toBeInTheDocument()
+    expect(await screen.findByText(/changed elsewhere. The latest values have not loaded yet/)).toBeInTheDocument()
     expect(screen.getByLabelText('Name')).toHaveValue('Rent!')
     expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1)
-    await user.click(screen.getByRole('button', { name: 'Load the latest version' }))
-    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Rent'))
+    expect(screen.getByRole('button', { name: 'Load the latest version' })).toBeInTheDocument()
   })
 
   it('shows a read-only form without commitments:write and hides stop actions', async () => {
@@ -241,8 +240,14 @@ describe('end and delete', () => {
     await user.click(within(dialog).getByRole('button', { name: 'End commitment' }))
     expect(await screen.findByText(/now ends on/)).toBeInTheDocument()
     expect(calls.filter((c) => c.method === 'PATCH')[0]!.body).toEqual({ end_date: '2026-12-31', version: 3 })
-    await user.click(screen.getByRole('button', { name: /Undo/ }))
-    expect((await screen.findAllByText('End date restored.')).length).toBeGreaterThan(0)
+    // The notice and its Undo are where End was pressed (the Stop card), and focus moves to them.
+    const stop = screen.getByRole('region', { name: 'Stop this commitment' })
+    const notice = within(stop).getByText(/now ends on/).closest('[role="status"]') as HTMLElement
+    await waitFor(() => expect(notice).toHaveFocus())
+    await user.click(within(stop).getByRole('button', { name: /Undo/ }))
+    // The card is drawn again for the new version: look it up afresh.
+    const done = await within(screen.getByRole('region', { name: 'Stop this commitment' })).findByText(/End date restored\./)
+    await waitFor(() => expect(done.closest('[role="status"]')).toHaveFocus())
     expect(calls.filter((c) => c.method === 'PATCH')[1]!.body).toEqual({ end_date: null, version: 4 })
   })
 
@@ -424,18 +429,19 @@ describe('the commitments list and the month view lead to the form', () => {
   it('shows amount and schedule on the rows with New commitment and Edit for a writer', async () => {
     installApi({ ...signedIn(), 'GET /api/v1/commitments': page([commitment()]) })
     renderApp('/commitments')
-    const list = await screen.findByRole('list', { name: 'Commitments' })
-    expect(within(list).getByText('Monthly on the 2nd')).toBeInTheDocument()
+    const list = await screen.findByRole('table', { name: /^Commitments/ })
+    expect(within(list).getAllByText('Monthly on the 2nd').length).toBeGreaterThan(0)
     expect(within(list).getAllByText(/800\.00/).length).toBeGreaterThan(0)
-    expect(within(list).getByRole('link', { name: 'Edit Rent' })).toHaveAttribute('href', '/commitments/c-rent')
+    expect(within(list).getByRole('link', { name: 'Rent' })).toHaveAttribute('href', '/commitments/c-rent')
     expect(screen.getByRole('link', { name: 'New commitment' })).toHaveAttribute('href', '/commitments/new')
   })
 
   it('hides New commitment and says View for a reader', async () => {
     installApi({ ...signedIn(undefined, ['commitments:read', 'organisation:read']), 'GET /api/v1/commitments': page([commitment()]) })
     renderApp('/commitments')
-    const list = await screen.findByRole('list', { name: 'Commitments' })
-    expect(within(list).getByRole('link', { name: 'View Rent' })).toBeInTheDocument()
+    const list = await screen.findByRole('table', { name: /^Commitments/ })
+    await userEvent.setup().click(within(list).getByRole('button', { name: 'Actions for Rent' }))
+    expect(await screen.findByRole('menuitem', { name: 'View' })).toHaveAttribute('href', '/commitments/c-rent')
     expect(screen.queryByRole('link', { name: 'New commitment' })).toBeNull()
   })
 

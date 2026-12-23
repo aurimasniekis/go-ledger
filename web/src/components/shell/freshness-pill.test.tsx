@@ -19,6 +19,9 @@ function renderPill(reading: PillReading, compact = false) {
   return render(<RouterProvider router={router} />)
 }
 
+// One clause of the pill: its dates are spans of their own (they never break), so it is found by its whole text.
+const part = (text: string) => screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent?.trim() === text)
+
 describe('FreshnessPill', () => {
   it('fresh: every fetch fresh and every bank date within 3 days', async () => {
     const r = pillReading([fresh()], opts)
@@ -33,7 +36,7 @@ describe('FreshnessPill', () => {
     expect(r).toMatchObject({ state: 'stale', tone: 'stale', short: '1 of 2 banks stale', detail: 'oldest bank date 2026-11-14' })
     renderPill(r)
     expect(await screen.findByText('1 of 2 banks stale')).toBeInTheDocument()
-    expect(screen.getByText(/· oldest bank date 2026-11-14/)).not.toHaveClass('sr-only')
+    expect(part('· oldest bank date 2026-11-14')).not.toHaveClass('sr-only')
   })
 
   it('stale, compact on a phone: the first clause only, the whole sentence in the name', async () => {
@@ -65,13 +68,30 @@ describe('FreshnessPill', () => {
     expect(pillReading([never], opts)).toMatchObject({ state: 'never', tone: 'neutral', short: 'Not fetched yet' })
   })
 
+  it('compact: the state wraps instead of truncating, so it reads at 200% text; as on a desktop', async () => {
+    const r = pillReading([fresh({ freshness: 'stale' }, '2026-11-14'), fresh()], opts)
+    renderPill(r, true)
+    expect(await screen.findByRole('link', { name: /^1 of 2 banks stale/ })).toHaveClass('whitespace-normal')
+    expect(screen.getByText('1 of 2 banks stale')).not.toHaveClass('truncate')
+  })
+
+  it('desktop: the state and its detail are never truncated, and both are in the link name', async () => {
+    renderPill(pillReading([fresh({ freshness: 'stale' }, '2026-11-14'), fresh()], opts))
+    const link = await screen.findByRole('link', { name: /^1 of 2 banks stale\s*· oldest bank date 2026-11-14$/ })
+    expect(link).toHaveAttribute('data-freshness', 'stale')
+    expect(link).not.toHaveClass('whitespace-nowrap')
+    expect(screen.getByText('1 of 2 banks stale')).not.toHaveClass('truncate')
+    expect(part('· oldest bank date 2026-11-14')).not.toHaveClass('truncate', 'sr-only')
+  })
+
   it('old bank date with a fresh fetch: leads with the bank date, the fetch time after it, never "Fresh"', async () => {
     // A fetch from today of a balance whose bank date is 30 days old (the S2b fixture). C-UI-S2B-2: the short clause,
     // all a phone shows, is the warning; the fetch time moves to the detail.
     const r = pillReading([fresh({}, '2026-10-22')], opts)
     expect(r).toMatchObject({ state: 'old-bank-date', tone: 'stale', short: 'Bank date 2026-10-22', detail: 'fetched 2 h ago' })
     const { container } = renderPill(r)
-    expect(await screen.findByText('Bank date 2026-10-22')).toBeInTheDocument()
+    await screen.findByRole('link')
+    expect(part('Bank date 2026-10-22')).toBeInTheDocument()
     expect(container).not.toHaveTextContent(/fresh/i)
     expect(screen.getByRole('link')).not.toHaveAccessibleName(/fresh/i)
   })

@@ -88,7 +88,7 @@ describe('category and label filters (O3)', () => {
       'GET /api/v1/commitments': page([{ id: 'c-a', name: 'Rent', kind: 'bill' }]),
     })
     renderApp('/commitments', makeQueryClient())
-    await screen.findByRole('list', { name: 'Commitments' })
+    await screen.findByRole('table', { name: /^Commitments/ })
     expect(screen.queryByLabelText(/Show only commitments in category/)).toBeNull()
     expect(calls.some((c) => c.path === '/api/v1/categories')).toBe(false)
   })

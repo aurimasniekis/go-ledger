@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Undo2 } from 'lucide-react'
+import { Breadcrumb } from '@/components/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -10,28 +11,32 @@ import { Field } from '@/components/field'
 import { FormError } from '@/components/form-error'
 import { StatusBadge } from '@/components/status-badge'
 import { DisconnectedState, FailedState, LoadingState } from '@/components/state-panels'
-import { Amount, DateText } from '@/components/formatted'
+import { DateText } from '@/components/formatted'
+import { Money } from '@/components/money'
 import { useAnnounce } from '@/components/announcer'
+import { isVersionConflict } from '@/lib/optimistic-save'
+import { ChangedElsewhere, type Change } from '@/lib/sheet-form'
 import { ApiError, NetworkError } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
 import { isIsoDate } from '@/lib/format'
 import { CommitmentForm } from './commitment-form'
+import { MEMBERS, same, useHeldCommitment, type Draft } from './conflict'
 import { commitmentKey, createCommitment, deleteCommitment, patchCommitment, useCommitment, useInvalidateCommitments } from './api'
-import { changesOccurrences, createBody, describeSchedule, emptyValues, overdueRemovalWarning, patchBody, todayIso, toValues, type FormValues } from './form-model'
+import { changesOccurrences, createBody, describeSchedule, emptyValues, overdueRemovalWarning, patchBody, todayIso, type FormValues } from './form-model'
 import { kindLabel, type Commitment } from './types'
 import { AfterTitle } from '@/components/shell/header-slots'
+import { PageHeader } from '@/components/page-header'
+import { Section } from '@/components/card'
+import { cn } from '@/lib/utils'
 
 const UNSAVED = 'You have unsaved changes in the form above. Save them or reload the page before ending, undoing or deleting, so they are not lost.'
 const NO_WRITE = 'Your role can read commitments but not change them (it lacks commitments:write), so the form is read-only. The server decides what is allowed.'
 
-function Heading({ children, id }: { children: string; id: string }) {
+function Trail() {
   return (
-    <>
-      <h1 id={id} className="max-w-full text-2xl font-semibold [overflow-wrap:anywhere]">
-        {children}
-      </h1>
-      <AfterTitle />
-    </>
+    <Breadcrumb>
+      <Link to="/commitments">Commitments</Link>
+    </Breadcrumb>
   )
 }
 
@@ -42,16 +47,15 @@ export function NewCommitmentPage() {
   const announce = useAnnounce()
   const canWrite = holds(me.data?.grants, 'commitments:write')
   return (
-    <section className="space-y-4" aria-labelledby="new-commitment-title">
-      <Link to="/commitments" className="text-sm underline">
-        All commitments
-      </Link>
-      <Heading id="new-commitment-title">New commitment</Heading>
-      <p className="text-sm text-muted-foreground">
-        A commitment is a recurring obligation. Its due dates (occurrences) are made from the schedule and appear on the monthly view. Nothing is saved until the server confirms it.
-      </p>
+    <section aria-labelledby="new-commitment-title">
+      <Trail />
+      <PageHeader
+        titleId="new-commitment-title"
+        title="New commitment"
+        description="A recurring obligation you record. Its due dates (occurrences) are made from the schedule and appear on the monthly view. Nothing is saved until the server confirms it."
+      />
       {me.data && !canWrite ? (
-        <p role="status" className="text-sm">{NO_WRITE}</p>
+        <p role="status" className="text-small">{NO_WRITE}</p>
       ) : (
         <CommitmentForm
           mode="create"
@@ -81,12 +85,28 @@ export function occurrenceNote(c: Commitment, v: FormValues): string {
   return `A changed amount or schedule applies from the date below forward (today by default). Occurrences already marked paid never change. Unpaid ones due before that date keep their old terms, overdue ones included. Unpaid ones on or after it are rewritten to the new terms, or removed when the new terms schedule nothing that month; months with none get the new occurrence.${dates ? ' A changed start or end date is different: whatever the date below, unpaid occurrences due before the new start date or after the new end date are removed (or cancelled when only deleted payments refer to them), overdue ones too. Occurrences with a payment or a status override you set stay.' : ''} Payment records and bank matches stay as they are.`
 }
 
-function SavedNote({ children }: { children: string }) {
+/** A notice card in the form column (B card styling: rounded, hairline border, the card shadow). */
+// scroll-mb keeps a notice brought into view clear of the phone's fixed tab bar.
+const NOTICE = 'scroll-mt-4 scroll-mb-24 rounded-card border border-border bg-surface p-3 text-small shadow-card sm:px-4 lg:scroll-mb-4'
+
+function SavedNote({ children, id }: { children: ReactNode; id?: string }) {
   return (
-    <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-border-control bg-surface p-3 text-sm">
-      <StatusBadge status="paid" label="Saved" /> {children}
+    <p id={id} tabIndex={id ? -1 : undefined} role="status" className={cn('flex flex-wrap items-center gap-2 focus:outline-none focus-visible:outline-2 focus-visible:outline-ring', NOTICE)}>
+      <StatusBadge timing={null} status="paid" label="Saved" /> {children}
     </p>
   )
+}
+
+const ENDED_NOTICE_ID = 'commitment-ended-notice'
+const RESTORED_ID = 'commitment-end-restored'
+
+/** Focuses a notice the page just rendered and brings it into view (it is where the action happened, C-UI-S8-1 in-page Undo). */
+function focusNotice(id: string): boolean {
+  const el = document.getElementById(id)
+  if (!el) return false
+  el.focus({ preventScroll: true })
+  el.scrollIntoView?.({ block: 'nearest' })
+  return true
 }
 
 export function EditCommitmentPage({ id, created }: { id: string; created?: boolean }) {
@@ -97,17 +117,25 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
   const invalidate = useInvalidateCommitments()
   const announce = useAnnounce()
   const canWrite = holds(me.data?.grants, 'commitments:write')
-  const [reloadKey, setReloadKey] = useState(0)
   const [saved, setSaved] = useState<string | null>(created ? 'Commitment created.' : null)
-  const [ended, setEnded] = useState<{ previous: string | null; on: string } | null>(null)
+  const [ended, setEnded] = useState<{ previous: string | null; on: string; after: Commitment } | null>(null)
+  // "End date restored." after an Undo: shown in the Stop card, where the Undo was pressed.
+  const [restored, setRestored] = useState(false)
   const [endOpen, setEndOpen] = useState(false)
   const [delOpen, setDelOpen] = useState(false)
   const [dirty, setDirty] = useState(false)
   // Typing again means the "Saved" note no longer describes what is on screen.
   const onDirty = useCallback((d: boolean) => {
     setDirty(d)
-    if (d) setSaved(null)
+    if (d) {
+      setSaved(null)
+      setRestored(false)
+    }
   }, [])
+  // The Undo button goes away with the notice, so focus moves to what replaced it.
+  useEffect(() => {
+    if (restored) focusNotice(RESTORED_ID)
+  }, [restored])
 
   if (q.isPending) return <LoadingState label="the commitment" />
   if (q.isError && !q.data) {
@@ -133,141 +161,231 @@ export function EditCommitmentPage({ id, created }: { id: string; created?: bool
     qc.setQueryData(commitmentKey(id), updated)
     await invalidate()
   }
+  /** A refused write of End, Delete or Undo: after a version conflict the latest commitment is fetched. */
+  const reload = (e: unknown): never => {
+    if (isVersionConflict(e)) void q.refetch()
+    throw e
+  }
 
-  return (
-    <section className="space-y-4" aria-labelledby="edit-commitment-title">
-      <Link to="/commitments" className="text-sm underline">
-        All commitments
-      </Link>
-      <Heading id="edit-commitment-title">{c.name}</Heading>
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground" data-testid="commitment-summary">
-        <span>{kindLabel(c.kind)}</span>
-        <Amount amount={c.amount.amount} currency={c.amount.currency} />
-        <span>{describeSchedule(c.schedule)}</span>
-        <span>
-          from <DateText value={c.start_date} />
-          {c.end_date && (
-            <>
-              {' '}
-              to <DateText value={c.end_date} />
-            </>
-          )}
-        </span>
-      </p>
-      {q.isError && <StatusBadge status="stale" label="Could not refresh; showing the last loaded version" />}
-      {saved && <SavedNote>{saved}</SavedNote>}
-      {saved === 'Commitment created.' && (
-        <p className="text-sm">
-          Its occurrences are on the <Link to="/month" search={{ month: c.start_date.slice(0, 7) }} className="underline">monthly view</Link> from the start date.
-        </p>
-      )}
-      {ended && (
-        <EndedNotice
-          key={ended.on + ended.previous}
-          ended={ended}
-          commitment={c}
-          blocked={dirty}
-          onUndone={async (u) => {
-            await apply(u)
-            setEnded(null)
-            setSaved('End date restored.')
-          }}
-          onDismiss={() => setEnded(null)}
-        />
-      )}
-      {me.data && !canWrite && <p role="status" className="text-sm">{NO_WRITE}</p>}
-
-      <CommitmentForm
-        key={`${c.id}:${c.version}:${reloadKey}`}
-        mode="edit"
-        initial={toValues(c)}
-        readOnly={!canWrite}
-        occurrenceNote={(v) => occurrenceNote(c, v)}
-        consequenceWarning={(v) => overdueRemovalWarning(c, v)}
-        onDirtyChange={onDirty}
-        onReload={() => {
-          void q.refetch().then(() => setReloadKey((k) => k + 1))
-        }}
-        onCancel={() => void nav({ to: '/commitments' })}
-        onSave={async (v) => {
-          const body = patchBody(c, v)
-          if (Object.keys(body).length === 0) throw new Error('Nothing has changed, so there is nothing to save.')
-          const updated = await patchCommitment(id, c.version, body)
-          announce('Changes saved.')
-          setSaved('Changes saved.')
-          setEnded(null)
-          await apply(updated)
-        }}
-      />
-
-      {canWrite && (
-        <div className="space-y-3 rounded-md border border-border bg-surface p-3 sm:p-4">
-          <h2 className="text-sm font-semibold">Stop this commitment</h2>
-          <p className="text-sm text-muted-foreground">
+  const stopCard = (
+      canWrite && (
+        <Section title="Stop this commitment" bodyClassName="space-y-3">
+          <p className="text-small text-muted-foreground">
             <strong>End it</strong> sets its end date: unpaid occurrences due after it are removed, or cancelled when only deleted payments refer to them, even when they are overdue. Occurrences with a payment or a status override you set stay. Undo restores the earlier end date and regenerates occurrences only from today on. <strong>Delete it</strong> removes the commitment, its unpaid occurrences and its category, label and bucket assignments; the server refuses when any occurrence has payment evidence, and there is no undo.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" disabled={dirty} onClick={() => setEndOpen(true)}>
+            <Button id="commitment-end-button" variant="outline" disabled={dirty} onClick={() => setEndOpen(true)}>
               End commitment
             </Button>
             <Button variant="outline" disabled={dirty} onClick={() => setDelOpen(true)}>
               Delete commitment
             </Button>
           </div>
-          {dirty && <p role="status" className="text-sm">{UNSAVED}</p>}
-        </div>
-      )}
+          {dirty && <p role="status" className="text-small">{UNSAVED}</p>}
+          {ended && (
+            <EndedNotice
+              key={ended.after.version}
+              ended={ended}
+              commitment={c}
+              blocked={dirty}
+              onRefused={reload}
+              onUndone={async (u) => {
+                await apply(u)
+                setEnded(null)
+                setRestored(true)
+              }}
+              onDismiss={() => {
+                setEnded(null)
+                document.getElementById('commitment-end-button')?.focus()
+              }}
+            />
+          )}
+          {restored && <SavedNote id={RESTORED_ID}>End date restored.</SavedNote>}
+        </Section>
+      )
+  )
+
+  return (
+    <section aria-labelledby="edit-commitment-title">
+      <Trail />
+      <PageHeader
+        titleId="edit-commitment-title"
+        title={<span className="[overflow-wrap:anywhere]">{c.name}</span>}
+        description={
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1" data-testid="commitment-summary">
+            <span>{kindLabel(c.kind)}</span>
+            <span aria-hidden>·</span>
+            <Money amount={c.amount.amount} currency={c.amount.currency} />
+            <span aria-hidden>·</span>
+            <span>{describeSchedule(c.schedule)}</span>
+            <span aria-hidden>·</span>
+            <span>
+              from{' '}
+              <span className="whitespace-nowrap">
+                <DateText value={c.start_date} />
+              </span>
+              {c.end_date && (
+                <>
+                  {' '}
+                  to{' '}
+                  <span className="whitespace-nowrap">
+                    <DateText value={c.end_date} />
+                  </span>
+                </>
+              )}
+            </span>
+          </span>
+        }
+      />
+      <CommitmentForm
+        before={
+          q.isError || saved || (me.data && !canWrite) ? (
+            <>
+              {q.isError && <StatusBadge status="stale" label="Could not refresh; showing the last loaded version" />}
+              {saved && <SavedNote>{saved}</SavedNote>}
+              {saved === 'Commitment created.' && (
+                <p className="text-small">
+                  Its occurrences are on the{' '}
+                  <Link to="/month" search={{ month: c.start_date.slice(0, 7) }} className="underline">
+                    monthly view
+                  </Link>{' '}
+                  from the start date.
+                </p>
+              )}
+              {me.data && !canWrite && (
+                <p role="status" className="text-small">
+                  {NO_WRITE}
+                </p>
+              )}
+            </>
+          ) : undefined
+        }
+        key={c.id}
+        mode="edit"
+        commitment={c}
+        readOnly={!canWrite}
+        occurrenceNote={(v, on) => occurrenceNote(on, v)}
+        consequenceWarning={(v, on) => overdueRemovalWarning(on, v)}
+        onDirtyChange={onDirty}
+        onReload={() => void q.refetch()}
+        onCancel={() => void nav({ to: '/commitments' })}
+        after={stopCard}
+        onSave={async (v, on) => {
+          const body = patchBody(on!, v)
+          if (Object.keys(body).length === 0) throw new Error('Nothing has changed, so there is nothing to save.')
+          let updated: Commitment
+          try {
+            updated = await patchCommitment(id, on!.version, body)
+          } catch (e) {
+            // A conflict means the loaded version is old: the form takes the latest over once it is here.
+            if (isVersionConflict(e)) void q.refetch()
+            throw e
+          }
+          announce('Changes saved.')
+          setSaved('Changes saved.')
+          setEnded(null)
+          setRestored(false)
+          await apply(updated)
+          return updated
+        }}
+      />
 
       <EndDialog
         open={endOpen}
         onOpenChange={setEndOpen}
         commitment={c}
-        onEnd={async (on) => {
-          const updated = await patchCommitment(id, c.version, { end_date: on })
-          setEnded({ previous: c.end_date, on })
+        onEnd={async (on, held) => {
+          const updated = await patchCommitment(id, held.version, { end_date: on }).catch(reload)
+          setEnded({ previous: held.end_date, on, after: updated })
           setSaved(null)
+          setRestored(false)
           announce(`${c.name} ends on ${on}.`)
           await apply(updated)
         }}
       />
-      <ConfirmDialog
-        open={delOpen}
+      {delOpen && <DeleteDialog
         onOpenChange={setDelOpen}
-        title={`Delete ${c.name}?`}
-        description="This removes the commitment, its unpaid occurrences and its category, label and bucket assignments from the monthly view and the outlook. If cancelled history remains the server archives the commitment instead, so it is hidden but its history is kept. If any occurrence has payment evidence the server refuses and nothing changes: end the commitment instead. A deletion cannot be undone here."
-        confirmLabel="Delete commitment"
-        onConfirm={async () => {
-          await deleteCommitment(id, c.version)
+        commitment={c}
+        onDelete={async (held) => {
+          await deleteCommitment(id, held.version).catch(reload)
           announce(`${c.name} deleted.`)
           qc.removeQueries({ queryKey: commitmentKey(id) })
           await invalidate()
           await nav({ to: '/commitments' })
         }}
-      />
+      />}
     </section>
   )
 }
 
-function EndDialog({ open, onOpenChange, commitment, onEnd }: { open: boolean; onOpenChange: (o: boolean) => void; commitment: Commitment; onEnd: (on: string) => Promise<void> }) {
+/** What became of the latest commitment under an open dialog or notice: what changed, with the person's own value where both changed one. */
+function Changes({ changes, using, pending, onChoose }: { changes: Change<Draft>[]; using: (c: Change<Draft>) => boolean; pending: boolean; onChoose: (c: Change<Draft>, mine: boolean) => void }) {
+  if (changes.length === 0) return null
+  return <ChangedElsewhere since="you opened this" changes={changes} label={(k) => MEMBERS[k].label} using={using} pending={pending} onChoose={onChoose} />
+}
+
+const WAITING = 'This commitment was changed elsewhere. The latest values have not loaded yet; try again.'
+
+/** Deleting what the person was looking at when they asked: after a change elsewhere it lists it and asks again. */
+function DeleteDialog({ onOpenChange, commitment, onDelete }: { onOpenChange: (o: boolean) => void; commitment: Commitment; onDelete: (held: Commitment) => Promise<void> }) {
+  const h = useHeldCommitment(commitment, commitment, {})
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={onOpenChange}
+      title={`Delete ${h.held.name}?`}
+      description="This removes the commitment, its unpaid occurrences and its category, label and bucket assignments from the monthly view and the outlook. If cancelled history remains the server archives the commitment instead, so it is hidden but its history is kept. If any occurrence has payment evidence the server refuses and nothing changes: end the commitment instead. A deletion cannot be undone here."
+      confirmLabel="Delete commitment"
+      destructive
+      onConfirm={async () => {
+        try {
+          await onDelete(h.held)
+        } catch (e) {
+          if (h.refused(e)) throw new Error('Not deleted: this commitment was changed elsewhere. Look it over before deleting it.', { cause: e })
+          throw e
+        }
+      }}
+    >
+      <Changes changes={h.changes} using={() => false} pending={false} onChoose={() => {}} />
+    </ConfirmDialog>
+  )
+}
+
+function EndDialog({ open, onOpenChange, commitment, onEnd }: { open: boolean; onOpenChange: (o: boolean) => void; commitment: Commitment; onEnd: (on: string, held: Commitment) => Promise<void> }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        // After an End, focus goes to the notice with its Undo in the Stop card (in view), not back to the End button.
+        focusInstead={() => focusNotice(ENDED_NOTICE_ID)}
         title={`End ${commitment.name}`}
         description="The last day the commitment applies, inclusive. Unpaid occurrences due after it are removed, or cancelled when only deleted payments refer to them, even when they are overdue. Occurrences with a payment or a status override you set stay."
       >
-        {open && <EndForm commitment={commitment} onCancel={() => onOpenChange(false)} onEnd={async (on) => { await onEnd(on); onOpenChange(false) }} />}
+        {open && <EndForm commitment={commitment} onCancel={() => onOpenChange(false)} onEnd={async (on, held) => { await onEnd(on, held); onOpenChange(false) }} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-function EndForm({ commitment, onCancel, onEnd }: { commitment: Commitment; onCancel: () => void; onEnd: (on: string) => Promise<void> }) {
-  const [on, setOn] = useState(commitment.end_date ?? new Date().toISOString().slice(0, 10))
+function EndForm({ commitment: latest, onCancel, onEnd }: { commitment: Commitment; onCancel: () => void; onEnd: (on: string, held: Commitment) => Promise<void> }) {
+  /** The date the person typed; until then the field follows the commitment the form is about. */
+  const [typed, setTyped] = useState<string>()
+  const [today] = useState(todayIso)
+  /** An end date that was removed elsewhere is not replaced by today's: the person says which date they mean. */
+  const [removed, setRemoved] = useState(false)
   const [error, setError] = useState<string>()
   const [fieldError, setFieldError] = useState<string>()
   const [pending, setPending] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const [confirmMissing, setConfirmMissing] = useState(false)
+  const h = useHeldCommitment(latest, latest, typed === undefined ? {} : { endDate: typed }, (kept, was) => {
+    setTyped(kept.endDate)
+    if (was.end_date) setRemoved(true)
+    setConfirmed(false)
+    setConfirmMissing(false)
+    setError('Not ended: this commitment was changed elsewhere. The latest values have been loaded; review them and end it again.')
+  })
+  const commitment = h.held
+  const on = typed ?? commitment.end_date ?? (removed ? '' : today)
   const busy = useRef(false)
   const retro = isIsoDate(on.trim()) && on.trim() < todayIso()
   return (
@@ -282,12 +400,15 @@ function EndForm({ commitment, onCancel, onEnd }: { commitment: Commitment; onCa
         if (!isIsoDate(on.trim())) return setFieldError('Enter the date as YYYY-MM-DD.')
         if (on.trim() < commitment.start_date) return setFieldError('The end date cannot be before the start date.')
         if (retro && !confirmed) return setConfirmMissing(true)
+        // The date sent is the person's, also when they left today's in the field: a refusal offers it back.
+        setTyped(on)
         busy.current = true
         setPending(true)
         try {
-          await onEnd(on.trim())
+          await onEnd(on.trim(), commitment)
         } catch (err) {
-          if (err instanceof ApiError && err.errors.some((x) => x.field === 'end_date')) setFieldError(err.errors.find((x) => x.field === 'end_date')!.message)
+          if (h.refused(err)) setError(undefined)
+          else if (err instanceof ApiError && err.errors.some((x) => x.field === 'end_date')) setFieldError(err.errors.find((x) => x.field === 'end_date')!.message)
           else setError(err instanceof Error ? err.message : 'The end date was not saved.')
           setPending(false)
         } finally {
@@ -295,9 +416,15 @@ function EndForm({ commitment, onCancel, onEnd }: { commitment: Commitment; onCa
         }
       }}
     >
-      <FormError message={error} />
+      <FormError message={h.waiting ? WAITING : error} />
+      <Changes
+        changes={h.changes}
+        using={(c) => c.mine !== undefined && same('endDate', on, c.mine.value as string)}
+        pending={pending}
+        onChoose={(c, mine) => setTyped(mine ? (c.mine!.value as string) : undefined)}
+      />
       <Field label="End date" name="end-date" hint="YYYY-MM-DD" error={fieldError}>
-        {(c) => <Input {...c} value={on} disabled={pending} autoFocus onChange={(e) => setOn(e.target.value)} />}
+        {(c) => <Input {...c} value={on} disabled={pending} autoFocus onChange={(e) => setTyped(e.target.value)} />}
       </Field>
       {retro && (
         <div role="alert" className="space-y-2 rounded-md border border-status-error bg-status-error-bg p-3 text-sm">
@@ -325,28 +452,48 @@ function EndForm({ commitment, onCancel, onEnd }: { commitment: Commitment; onCa
 }
 
 /** The notice after ending: the end is confirmed by the server, and Undo puts the earlier end date (or none) back, also confirmed by the server. */
-function EndedNotice({ ended, commitment, blocked, onUndone, onDismiss }: { ended: { previous: string | null; on: string }; commitment: Commitment; blocked: boolean; onUndone: (c: Commitment) => Promise<void>; onDismiss: () => void }) {
+function EndedNotice({ ended, commitment, blocked, onRefused, onUndone, onDismiss }: { ended: { previous: string | null; on: string; after: Commitment }; commitment: Commitment; blocked: boolean; onRefused: (e: unknown) => never; onUndone: (c: Commitment) => Promise<void>; onDismiss: () => void }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
+  /** The person chose to put the earlier end date back over one set elsewhere since. */
+  const [mine, setMine] = useState(false)
+  // The Undo is of the End as the server confirmed it: a later change to the commitment is shown before anything is put back.
+  const previous = ended.previous ?? ''
+  const h = useHeldCommitment(
+    ended.after,
+    commitment,
+    // Once the earlier date is listed beside another one, it stays listed until that date is the commitment's again.
+    (listed) => (listed.some((c) => c.member === 'endDate' && c.mine) ? {} : { endDate: previous }),
+    // A choice made over one end date does not carry over to another.
+    (_, was, now) => was.end_date !== now.end_date && setMine(false),
+  )
+  // Another end date than the one this End set is somebody else's: Undo waits for the person to choose over it.
+  const theirs = h.held.end_date !== ended.after.end_date && h.held.end_date !== ended.previous && !mine
+  // The choice is brought into view: it can lie under a phone's bottom bar.
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    list.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [h.changes])
   return (
-    <div role="status" className="space-y-2 rounded-md border border-border-control bg-surface p-3 text-sm">
+    <>
+    <div id={ENDED_NOTICE_ID} tabIndex={-1} role="status" className={cn('space-y-2 focus:outline-none focus-visible:outline-2 focus-visible:outline-ring', NOTICE)}>
       <p>
-        <StatusBadge status="paid" label="Saved" /> {commitment.name} now ends on <DateText value={ended.on} />. Unpaid occurrences due after it were removed, overdue ones included; occurrences with a payment or a status override you set stay. Undo restores the end date and regenerates occurrences only from today on, so an overdue one that was removed does not come back.
+        <StatusBadge timing={null} status="paid" label="Saved" /> {commitment.name} {h.held.end_date === ended.after.end_date ? 'now ends on' : 'was ended on'} <DateText value={ended.on} />. Unpaid occurrences due after it were removed, overdue ones included; occurrences with a payment or a status override you set stay. Undo restores the end date and regenerates occurrences only from today on, so an overdue one that was removed does not come back.
       </p>
       {blocked && <p>{UNSAVED}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="outline"
           size="sm"
-          disabled={pending || blocked}
+          disabled={pending || blocked || theirs}
           onClick={async () => {
             setPending(true)
             setError(undefined)
             try {
               // From today, as the server does by default: removed occurrences from today on come back from the current terms; earlier ones do not.
-              await onUndone(await patchCommitment(commitment.id, commitment.version, { end_date: ended.previous }))
+              await onUndone(await patchCommitment(commitment.id, h.held.version, { end_date: ended.previous }).catch(onRefused))
             } catch (e) {
-              setError(e instanceof Error ? e.message : 'The undo failed.')
+              if (!h.refused(e)) setError(e instanceof Error ? e.message : 'The undo failed.')
               setPending(false)
             }
           }}
@@ -359,11 +506,28 @@ function EndedNotice({ ended, commitment, blocked, onUndone, onDismiss }: { ende
         </Button>
         {pending && <StatusBadge status="pending" label="Undo not confirmed yet" />}
       </div>
+      {(h.waiting || h.changes.length > 0 || h.takenOver) && (
+        <p role="alert">
+          <StatusBadge status="error" label="Undo failed" />{' '}
+          {h.waiting
+            ? WAITING
+            : theirs
+              ? 'The end date was changed elsewhere. Choose below which one you mean before undoing.'
+              : h.changes.length > 0
+                ? 'This commitment was changed elsewhere. Review what changed before undoing.'
+                : 'This commitment was changed elsewhere and now reads as you last saw it. You can undo again.'}
+        </p>
+      )}
       {error && (
         <p role="alert">
           <StatusBadge status="error" label="Undo failed" /> The end date is still set. {error}
         </p>
       )}
     </div>
+    {/* Under the notice, not in it: one box fewer around the list leaves room for its words at 320 px with 200 % text. */}
+    <div ref={list} className="scroll-mt-4 scroll-mb-24 empty:hidden lg:scroll-mb-4">
+      <Changes changes={h.changes} using={() => mine} pending={pending} onChoose={(_, m) => setMine(m)} />
+    </div>
+    </>
   )
 }

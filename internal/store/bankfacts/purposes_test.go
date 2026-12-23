@@ -485,3 +485,62 @@ func TestAccountTypeNotReadYet(t *testing.T) {
 		t.Errorf("after reset: %q %q", got.PurposeSource(), got.EffectivePurpose())
 	}
 }
+
+// The choice's set_at is when the person made it, read back in UTC: setting
+// the same purpose again keeps it, a new choice moves it, an import leaves it
+// and a reset removes it with the choice (it backs the API's purpose_set_at).
+func TestAccountPurposeSetAt(t *testing.T) {
+	e := newEnv(t, banking.ModeApp)
+	conn, _ := e.connect("s")
+	if _, err := e.facts.UpsertAccounts(e.ctx, conn.ID, []banking.Account{purposeAccount("CACC", banking.PurposeDayToDay)}, e.clock.now); err != nil {
+		t.Fatal(err)
+	}
+	acc := e.storedPurposeAccount(conn)
+	if acc.PurposeOverride != nil {
+		t.Fatalf("a fresh account has a choice: %+v", acc.PurposeOverride)
+	}
+	setAt := func() time.Time {
+		t.Helper()
+		a := e.storedPurposeAccount(conn)
+		if a.PurposeOverride == nil {
+			t.Fatal("no choice")
+		}
+		return a.PurposeOverride.SetAt
+	}
+
+	first := time.Date(2026, 11, 2, 20, 20, 0, 0, time.FixedZone("UTC+2", 2*60*60))
+	if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, acc.ID, banking.PurposeSavings, first, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := setAt(); !got.Equal(first) || got.Location() != time.UTC {
+		t.Fatalf("set_at %v (%v), want %v in UTC", got, got.Location(), first.UTC())
+	}
+	// The same purpose again is a no-op: the date stays the first choice's.
+	if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, acc.ID, banking.PurposeSavings, first.Add(24*time.Hour), 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := setAt(); !got.Equal(first) {
+		t.Errorf("the same purpose again moved set_at to %v", got)
+	}
+	// A different purpose is a new choice with its own date.
+	second := first.Add(48 * time.Hour)
+	if err := e.facts.SetAccountPurpose(e.ctx, purposeActor, acc.ID, banking.PurposeEmergencyFund, second, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := setAt(); !got.Equal(second) {
+		t.Errorf("a new choice: set_at %v, want %v", got, second)
+	}
+	// An import refreshes the bank's facts and leaves the choice's date.
+	if _, err := e.facts.UpsertAccounts(e.ctx, conn.ID, []banking.Account{purposeAccount("SVGS", banking.PurposeSavings)}, e.clock.now.Add(72*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got := setAt(); !got.Equal(second) {
+		t.Errorf("after an import: set_at %v, want %v", got, second)
+	}
+	if err := e.facts.ResetAccountPurpose(e.ctx, purposeActor, acc.ID, second.Add(time.Hour), 2); err != nil {
+		t.Fatal(err)
+	}
+	if a := e.storedPurposeAccount(conn); a.PurposeOverride != nil {
+		t.Errorf("a reset kept the choice: %+v", a.PurposeOverride)
+	}
+}

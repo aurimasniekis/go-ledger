@@ -10,7 +10,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { FormError } from '@/components/form-error'
 import { Mono } from '@/components/mono'
 import { Notice } from '@/components/notice'
-import { StatusBadge, type Status } from '@/components/status-badge'
+import { StatusBadge, type DataState } from '@/components/status-badge'
 import { useAnnounce } from '@/components/announcer'
 import { connectionsKey, disconnect, reconnect, refresh } from './api'
 import { accountState, BALANCE_LABEL, diagnose, reconnectSuperseded, type AccountState, type Diagnosis } from './diagnosis'
@@ -52,7 +52,7 @@ function refreshProblem(e: unknown): string {
   return e instanceof Error ? e.message : 'The refresh failed.'
 }
 
-const ACCOUNT_BADGE: Record<AccountState, { status: Status; label?: string }> = {
+const ACCOUNT_BADGE: Record<AccountState, { status: DataState; label?: string }> = {
   fresh: { status: 'fresh' },
   stale: { status: 'stale', label: 'Stale' },
   never: { status: 'never_fetched' },

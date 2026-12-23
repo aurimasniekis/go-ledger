@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from './fixtures'
+import { reflowSetUp } from './reflow'
 
 // Accounts and Transactions (spec v2 6.3, slice S5) against the real embedded UI with the API stubbed in the browser,
 // using the invented data of the v2 renders (transactions-*): two banks, a day-to-day account in GBP, savings, a card, a
@@ -80,6 +81,8 @@ interface Opts { grants?: string[]; txs?: unknown[]; txStatus?: number; markDela
 async function stub(page: Page, o: Opts = {}) {
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
   const state = { marks: new Map<string, { mark: string; version: number }>(), txs: (o.txs ?? renderRows()) as ReturnType<typeof tx>[] }
+  // The cash flow's pairing suggestion, as the server computes it for an unmarked row: a mark hides it, removing the mark brings it back.
+  const possible = new Map(state.txs.map((t) => [t.id, t.possible_own_transfer]))
   const requests: string[] = []
   const writes: { method: string; url: string; body: unknown; ifMatch?: string }[] = []
   await page.clock.setFixedTime(new Date(now))
@@ -87,7 +90,7 @@ async function stub(page: Page, o: Opts = {}) {
     json(r, { user_id: 'u1', csrf_token: 'x', recent_auth_until: now, two_factor: { enabled: false, required: false, enrollment_required: false },
       session: { id: 's1', current: true, created_at: now, last_seen_at: now, authenticated_at: now, idle_expires_at: now, expires_at: now, user_agent: 'e2e', address: '192.0.2.1' } }))
   await page.route('**/api/v1/me', (r) => json(r, { kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants: o.grants ?? grantsAll, username: 'alice', display_name: 'Alice Lindqvist', reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-18' } }))
-  await page.route('**/api/v1/attention', (r) => json(r, { as_of: '2026-11-18', matches: { suggested: 4, needs_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null }))
+  await page.route('**/api/v1/attention', (r) => json(r, { as_of: '2026-11-18', matches: { suggested: 4, needs_review: 0, to_review: 4 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null }))
   await page.route(/\/api\/v1\/bank-accounts(\?.*)?$/, (r) => json(r, { items: accountsData(), next_cursor: null }))
   // Two banks, North Bank stale (as in the render): the shell's pill says "1 of 2 banks stale".
   const conn = (id: string, institution: typeof exampleBank, fresh: string, at: string) => ({
@@ -149,6 +152,7 @@ async function stub(page: Page, o: Opts = {}) {
     if (method === 'DELETE') {
       state.marks.delete(id)
       row.transfer_mark = null
+      row.possible_own_transfer = possible.get(id) ?? false
       return r.fulfill({ status: 204 })
     }
     const next = { mark: (r.request().postDataJSON() as { mark: string }).mark, version: (current?.version ?? 0) + 1 }
@@ -190,6 +194,15 @@ const shot = async (page: Page, name: string, fullPage = false) => {
 const table = (page: Page) => page.getByRole('table', { name: /Bank transactions/ })
 const row = (page: Page, id: string) => table(page).locator('tr[data-transaction-id="' + id + '"]')
 const panel = (page: Page) => page.getByTestId('transaction-panel')
+const settled = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+// The Own transfer row of Your changes on one line: the term and the mark share a centre line, and the row is one target tall.
+const expectOneLine = async (page: Page) => {
+  const mark = panel(page).getByTestId('transfer-mark')
+  const term = panel(page).locator('dt', { hasText: 'Own transfer' })
+  const [m, d] = [(await mark.boundingBox())!, (await term.boundingBox())!]
+  expect(Math.abs(m.y + m.height / 2 - (d.y + d.height / 2)), 'the mark is on the term\'s line').toBeLessThanOrEqual(4)
+  expect((await term.locator('..').boundingBox())!.height, 'the row is one line').toBeLessThanOrEqual(48)
+}
 
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
@@ -244,6 +257,31 @@ test.describe('desktop', () => {
     await expect(page.getByTestId('panel-empty')).toBeVisible()
     await expect(row(page, 't05')).toBeFocused()
     await expect(page).toHaveURL(/\/transactions$/)
+  })
+
+  test('a row low in a long list: selecting it keeps the list where it is and fills the panel beside it; closing keeps it too', async ({ page }) => {
+    await stub(page, { txs: fifty() })
+    await page.goto('/transactions')
+    await expect(row(page, 'f49')).toBeAttached()
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const bottom = await page.evaluate(() => window.scrollY)
+    expect(bottom).toBeGreaterThan(0)
+    // The date cell selects through the row's own handler; the payee link selects through its navigation. Both keep the list.
+    for (const [id, cell] of [['f45', 'td'], ['f40', 'a']] as const) {
+      const r = row(page, id)
+      const at = (await r.boundingBox())!.y
+      await r.locator(cell).first().click()
+      await expect(page).toHaveURL(new RegExp('/transactions/' + id + '$'))
+      await expect(row(page, id)).toHaveAttribute('aria-selected', 'true')
+      await expect(panel(page)).toBeVisible()
+      await settled(page)
+      expect(await page.evaluate(() => window.scrollY), 'window scroll after selecting ' + id).toBe(bottom)
+      expect((await r.boundingBox())!.y, 'row ' + id + ' position').toBeCloseTo(at, 0)
+    }
+    await panel(page).getByRole('button', { name: 'Close the transaction' }).click()
+    await expect(page.getByTestId('panel-empty')).toBeVisible()
+    await settled(page)
+    expect(await page.evaluate(() => window.scrollY), 'window scroll after closing the panel').toBe(bottom)
   })
 
   test('sortable headers carry aria-sort; the order and the filters live in the address and survive a reload', async ({ page }) => {
@@ -322,6 +360,10 @@ test.describe('desktop', () => {
     await expect(mark.getByRole('button', { name: 'Mark as own transfer' })).toBeEnabled()
     await expect(own).toHaveText('Own transfers 2')
     expect(writes[1]).toMatchObject({ method: 'DELETE', ifMatch: '"1"' })
+    // Unmarked again, the row is the cash flow's possible pair once more: its chip and the pill count come back.
+    await expect(row(page, 't05')).toContainText('Possible own transfer?')
+    await expect(page.getByRole('group', { name: 'Show' }).getByRole('button', { name: /^Possible transfers/ })).toHaveText('Possible transfers 1')
+    await expect(mark.getByRole('button', { name: 'Not a transfer' })).toBeVisible()
   })
 
   test('read-only: no mark, match or category actions, and bank facts stay', async ({ page }) => {
@@ -409,12 +451,72 @@ test.describe('phone', () => {
     }
   })
 
+  test('a phone: a tapped transaction opens as its own page, and Back returns to the list at the same place', async ({ page }) => {
+    await stub(page, { txs: fifty() })
+    await page.goto('/transactions')
+    await expect(page.locator('li[data-transaction-id="f49"]')).toBeAttached()
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const tap = page.getByTestId('tx-feed').locator('li[data-transaction-id="f40"] a')
+    // Bring the row into view before measuring, so the tap itself does not move the list.
+    await tap.scrollIntoViewIfNeeded()
+    await settled(page)
+    const bottom = await page.evaluate(() => window.scrollY)
+    expect(bottom).toBeGreaterThan(0)
+    await tap.click()
+    await expect(page).toHaveURL(/\/transactions\/f40$/)
+    await expect(panel(page)).toBeVisible()
+    await page.goBack()
+    await expect(page).toHaveURL(/\/transactions(\?.*)?$/)
+    await expect(page.getByTestId('tx-feed')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => window.scrollY), 'window scroll after Back').toBe(bottom)
+  })
+
+  test('a phone: a restored feed forgets its saved place, so leaving by the tab bar and going Back, or reloading, does not jump to the old one', async ({ page }) => {
+    await stub(page, { txs: fifty() })
+    await page.goto('/transactions')
+    await expect(page.locator('li[data-transaction-id="f49"]')).toBeAttached()
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const tap = page.getByTestId('tx-feed').locator('li[data-transaction-id="f40"] a')
+    await tap.scrollIntoViewIfNeeded()
+    await settled(page)
+    const bottom = await page.evaluate(() => window.scrollY)
+    expect(bottom).toBeGreaterThan(0)
+    await tap.click()
+    await expect(page).toHaveURL(/\/transactions\/f40$/)
+    await expect(panel(page)).toBeVisible()
+    await page.goBack()
+    await expect(page.getByTestId('tx-feed')).toBeVisible()
+    await settled(page)
+    expect(await page.evaluate(() => window.scrollY), 'the feed is restored where it was left').toBe(bottom)
+    // Leave from the top by the tab bar, then come back with Back: the feed's latest place was the top, not the old one.
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await settled(page)
+    await page.locator('[data-shell="tabs"]').getByRole('link', { name: /Accounts/ }).click()
+    await expect(page).toHaveURL(/\/accounts/)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/transactions(\?.*)?$/)
+    await expect(page.getByTestId('tx-feed')).toBeVisible()
+    await settled(page)
+    expect(await page.evaluate(() => window.scrollY), 'Back to the feed after leaving from the top').toBeLessThan(bottom)
+    // A reload of the same entry does not jump to the old place either.
+    await page.reload()
+    await expect(page.getByTestId('tx-feed')).toBeVisible()
+    await settled(page)
+    expect(await page.evaluate(() => window.scrollY), 'reload of the feed').toBeLessThan(bottom)
+  })
+
   test('a tap opens the transaction as a page; Filters open a sheet; the way back keeps the filters', async ({ page }) => {
     await stub(page)
     await page.goto('/transactions?direction=out')
     await page.getByRole('button', { name: 'Filters' }).click()
     const sheet = page.getByRole('dialog', { name: 'Filters' })
     await expect(sheet.getByLabel('Direction')).toHaveValue('out')
+    // The sheet's selects draw the design system's chevron; its dates read YYYY-MM-DD.
+    await expect(sheet.getByRole('textbox', { name: 'From date' })).toHaveAttribute('placeholder', 'YYYY-MM-DD')
+    await shot(page, 'transactions-390-light-filters')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await shot(page, 'transactions-390-dark-filters')
+    await page.emulateMedia({ colorScheme: 'light' })
     await page.keyboard.press('Escape')
     await page.getByTestId('tx-feed').getByRole('link', { name: /Hosting Provider Ltd/ }).click()
     await expect(page).toHaveURL(/\/transactions\/t02\?direction=out/)
@@ -466,7 +568,9 @@ test.describe('the DetailPanel at 1440x900', () => {
     expect(await bottom(p.getByRole('heading', { name: 'Payment match' }))).toBeLessThanOrEqual(900)
     expect(await bottom(block.getByText('Server hosting · due'))).toBeLessThanOrEqual(900)
     expect(await bottom(block.getByText(/hint, never proof/))).toBeLessThanOrEqual(900)
-    expect(await bottom(block.getByRole('button', { name: 'Confirm' }))).toBeLessThanOrEqual(900)
+    // Not just in view: at least 24 px clear of the fold, so a longer name or reason still fits (design review r2).
+    expect(await bottom(block.getByRole('button', { name: 'Confirm' })), 'Confirm ends 24 px above the fold').toBeLessThanOrEqual(876)
+    expect(await bottom(block.getByRole('button', { name: 'Reject' }))).toBeLessThanOrEqual(876)
     // The stale banner is one line here; what it means is one click away.
     const banner = page.getByTestId('freshness-summary')
     expect((await banner.boundingBox())!.height).toBeLessThanOrEqual(46)
@@ -486,6 +590,8 @@ test.describe('the DetailPanel at 1440x900', () => {
     await stub(page, { markDelay: 200 })
     await page.goto('/transactions/t05')
     const summary = page.getByTestId('tx-summary')
+    // Measured once it has its text: an empty line sits at the row's centre, 9 px lower.
+    await expect(summary).toHaveText('14 of 14 · newest first')
     const y0 = (await summary.boundingBox())!.y
     await panel(page).getByTestId('transfer-mark').getByRole('button', { name: 'Mark as own transfer' }).click()
     const toast = page.locator('[data-toast]').filter({ hasText: 'Marked as own transfer' })
@@ -503,6 +609,49 @@ test.describe('the DetailPanel at 1440x900', () => {
     await expect(page).toHaveURL(/\/transactions\/t07\?/)
     expect(await page.evaluate(() => history.length)).toBe(before)
   })
+
+  for (const theme of ['light', 'dark'] as const) {
+    test('a marked own transfer is one line with one way back, Remove mark (' + theme + ')', async ({ page }) => {
+      await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/transactions/t03')
+      const mark = panel(page).getByTestId('transfer-mark')
+      await expect(mark).toContainText('Own transfer')
+      await expectOneLine(page)
+      await expect(mark.getByRole('button')).toHaveCount(1)
+      await expect(mark.getByRole('button', { name: 'Remove mark' })).toBeVisible()
+      await expect(mark.getByRole('button', { name: 'Not a transfer' })).toHaveCount(0)
+      await shot(page, 'transactions-1440-' + theme + '-marked')
+    })
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test('the filter bar: one chevron style, dates as YYYY-MM-DD with a calendar button (' + theme + ')', async ({ page }) => {
+      await stub(page)
+      await page.emulateMedia({ colorScheme: theme })
+      await page.goto('/transactions')
+      // Every select of the bar draws the design system's chevron, not the browser's arrow.
+      for (const name of ['Account', 'Category', 'Direction', 'Reporting']) {
+        const look = await page.getByRole('combobox', { name }).evaluate((e) => { const s = getComputedStyle(e); return { appearance: s.appearance, image: s.backgroundImage.startsWith('url(') } })
+        expect(look, name).toEqual({ appearance: 'none', image: true })
+      }
+      await page.getByRole('button', { name: /^Dates/ }).click()
+      const from = page.getByRole('textbox', { name: 'From date' })
+      await expect(from).toHaveAttribute('placeholder', 'YYYY-MM-DD')
+      await expect(page.getByRole('button', { name: 'Choose the from date' })).toBeVisible()
+      await from.fill('20261101')
+      await expect(page).toHaveURL(/from=2026-11-01/)
+      const to = page.getByRole('textbox', { name: 'To date' })
+      await to.fill('2026-11')
+      await expect(page.getByText('Not applied: write the date as YYYY-MM-DD.')).toBeVisible()
+      await expect(page).not.toHaveURL(/to=/)
+      await shot(page, 'transactions-1440-' + theme + '-dates')
+      await to.fill('2026-11-10')
+      await expect(page).toHaveURL(/to=2026-11-10/)
+      await expect(page.getByRole('button', { name: /^Dates/ })).toContainText('2026-11-01 – 2026-11-10')
+      await axe(page, 'dates popover, ' + theme)
+    })
+  }
 
   test('the amount order says what it does: high to low, per currency', async ({ page }) => {
     await stub(page)
@@ -530,6 +679,40 @@ test.describe('phone round 1 fixes', () => {
     await shot(page, 'transactions-390-light-toast')
   })
 })
+
+// Design review round 2 (PR #302): on the phone page the Toast sits below the back link, and a marked own transfer is
+// one line with one way back at 390, 360 and 320.
+for (const vp of [{ width: 390, height: 844 }, { width: 360, height: 780 }, { width: 320, height: 640 }]) {
+  test.describe('the transaction page at ' + vp.width, () => {
+    test.use({ viewport: vp, deviceScaleFactor: 2 })
+    for (const theme of vp.width === 390 ? (['light', 'dark'] as const) : (['dark'] as const)) {
+      test('the marked row is one line; the Toast after Remove leaves the back link and the row in view (' + theme + ')', async ({ page }) => {
+        await stub(page, { markDelay: 200 })
+        await page.emulateMedia({ colorScheme: theme })
+        await page.goto('/transactions/t03')
+        const mark = page.getByTestId('transfer-mark')
+        await expect(mark).toContainText('Own transfer')
+        await mark.scrollIntoViewIfNeeded()
+        // At 320 the chip and Remove wrap under the term (no room beside it); from 360 up they share its line.
+        if (vp.width >= 360) await expectOneLine(page)
+        await expect(mark.getByRole('button')).toHaveCount(1)
+        await shot(page, 'transactions-' + vp.width + '-' + theme + '-marked')
+        await mark.getByRole('button', { name: 'Remove mark' }).click()
+        const toast = page.locator('[data-toast]').filter({ hasText: 'Transfer mark removed' })
+        await expect(toast).toBeVisible()
+        const t = (await toast.boundingBox())!
+        const back = (await page.getByRole('link', { name: 'Transactions', exact: true }).first().boundingBox())!
+        expect(t.y, 'the Toast starts below the back link').toBeGreaterThanOrEqual(back.y + back.height)
+        const m = (await mark.boundingBox())!
+        expect(t.y + t.height <= m.y || t.y >= m.y + m.height, 'the Toast does not cover the Own transfer row').toBe(true)
+        await shot(page, 'transactions-' + vp.width + '-' + theme + '-toast')
+        // Undo from the Toast puts the mark back (the Toast is reachable: nothing covers its button).
+        await toast.getByRole('button', { name: /Undo/ }).click()
+        await expect(mark.getByRole('button', { name: 'Remove mark' })).toBeVisible()
+      })
+    }
+  })
+}
 
 test.describe('transactions at 320 (chip)', () => {
   test.use({ viewport: { width: 320, height: 640 } })
@@ -573,3 +756,46 @@ for (const s of sizes) {
     })
   })
 }
+
+// A refused id (resource.ValidID: a first character above 7) is taken out of the address before anything is sent or shown:
+// no account is sent or listed as "not loaded", no category is sent, no chip and no Try again.
+const REFUSED_ACCOUNT_ID = '9' + EVERYDAY!.slice(1)
+const REFUSED_CATEGORY_ID = 'Z' + EVERYDAY!.slice(1)
+test('an account and a category the server refuses are taken out of the address and never sent or shown', async ({ page }) => {
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/api/v1/transactions')) sent.push(r.url())
+  })
+  await stub(page)
+  await page.goto('/transactions?account=' + REFUSED_ACCOUNT_ID + '&category=' + REFUSED_CATEGORY_ID + '&direction=out')
+  await expect(page).toHaveURL(/\/transactions\?direction=out$/)
+  await expect(row(page, 't01')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+  await expect(page.getByText(REFUSED_ACCOUNT_ID)).toHaveCount(0)
+  await expect(page.locator('option', { hasText: '(not loaded)' })).toHaveCount(0)
+  expect(sent.length, 'the list asked the server').toBeGreaterThan(0)
+  for (const u of sent) expect(u, u).not.toMatch(/account_id=|category_id=/)
+})
+
+// Screenshots for review (REFUSED_SHOTS_DIR, set by hand): the screen with refused ids in the address, both themes.
+test('captures: Transactions with refused ids in the address, 1440 and 390 px and 320 px at 200% text, in both themes', async ({ page }) => {
+  test.skip(!process.env.REFUSED_SHOTS_DIR, 'set REFUSED_SHOTS_DIR to capture the screens')
+  const dir = process.env.REFUSED_SHOTS_DIR!
+  const url = '/transactions?account=' + REFUSED_ACCOUNT_ID + '&category=' + REFUSED_CATEGORY_ID + '&direction=out'
+  for (const theme of ['light', 'dark'] as const) {
+    for (const c of [{ name: '1440-900', w: 1440, h: 900 }, { name: '390-844', w: 390, h: 844 }, { name: '320-200pct', w: 320, h: 640 }]) {
+      const p = await page.context().newPage()
+      await stub(p)
+      if (c.name.startsWith('320')) await reflowSetUp(p, theme)
+      else {
+        await p.setViewportSize({ width: c.w, height: c.h })
+        await p.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+      }
+      await p.goto(url)
+      await expect(p.getByText('Corner Grocer').first()).toBeVisible()
+      await p.waitForTimeout(300)
+      await p.screenshot({ path: dir + '/transactions-refused-ids-' + c.name + '-' + theme + '.png' })
+      await p.close()
+    }
+  }
+})

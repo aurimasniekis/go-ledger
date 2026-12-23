@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { IconBox, Section, cardLinkClass } from '@/components/card'
 import { Chip, CorrectionChip, FreshnessChip, FreshnessLine } from '@/components/chips'
 import { DateText } from '@/components/formatted'
-import { Money } from '@/components/money'
+import { Money, MoneyFitRow } from '@/components/money'
 import { PageHeader } from '@/components/page-header'
 import { EmptyState, FailedState } from '@/components/state-panels'
 import { Skeleton } from '@/components/skeleton'
@@ -113,7 +113,8 @@ function PurposeTile({ label, rows, empty, note }: { label: string; rows: Purpos
               <li key={r.purpose} data-testid={'tile-' + r.purpose}>
                 <div className="flex flex-wrap gap-x-3">
                   {r.totals.map((m) => (
-                    // The first purpose's figure leads; the next (the emergency fund under savings) is a step smaller, as in the render.
+                    // The first purpose's figure leads; the next (the emergency fund under savings) is a step smaller, as in the
+                    // render, and never larger than the lead at any text size (MoneyScope caps a stat at the page's tile figures).
                     <Money key={m.currency} amount={m.amount} currency={m.currency} size={i === 0 ? 'tile' : 'stat'} />
                   ))}
                 </div>
@@ -159,6 +160,9 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
   const { saved, owed } = savingsParts(purposeRows(o, reporting))
   const caption = balanceCaption(o)
   return (
+    // Every tile figure in the row shares one size (MoneyFitRow): the balance tiles and the purpose tiles' figures, the
+    // emergency fund under savings included, so the row reads even at 200 % text (decision C-UI-TS-2).
+    <MoneyFitRow amounts={[...lines.map((l) => l.balance.amount), ...[...saved, ...owed].flatMap((r) => r.totals.map((m) => m.amount))]}>
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="accounts-tiles">
       {lines.length === 0 ? (
         <StatTile label="Balance" icon={Wallet} value={<p className="text-small text-muted-foreground">No counted account has reported a balance.</p>} />
@@ -168,6 +172,7 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
       <PurposeTile label="Savings and emergency fund" rows={saved} empty="No account has the Savings or Emergency fund purpose." />
       <PurposeTile label="Owed" rows={owed} empty="No card or loan account." note="As your bank reports it · never in Balance" />
     </div>
+    </MoneyFitRow>
   )
 }
 
@@ -219,15 +224,18 @@ function AccountRow({ a }: { a: BankAccountEntry }) {
   )
 }
 
+// The chip's words wrap inside it when the header is narrower than they are (a phone at 200 % text).
+const WRAPS = 'h-auto min-h-6 py-0.5 whitespace-normal'
+
 function CountsChip({ g }: { g: AccountGroup }) {
-  if (g.owed) return <Chip className="bg-secondary text-secondary-foreground">Owed · never in Balance</Chip>
+  if (g.owed) return <Chip className={cn('bg-secondary text-secondary-foreground', WRAPS)}>Owed · never in Balance</Chip>
   if (g.counts === undefined) return null
   return g.counts ? (
-    <Chip icon={Wallet} className="bg-status-paid-bg text-status-paid">
+    <Chip icon={Wallet} className={cn('bg-status-paid-bg text-status-paid', WRAPS)}>
       Counts in Balance
     </Chip>
   ) : (
-    <Chip>Not in Balance</Chip>
+    <Chip className={WRAPS}>Not in Balance</Chip>
   )
 }
 
@@ -387,9 +395,10 @@ function CountsCard({ settings }: { settings: ReturnType<typeof usePurposeSettin
           const s: PurposeSetting | undefined = byPurpose.get(p)
           const Icon = PURPOSE_ICON[p]
           return (
-            <li key={p} className="flex min-h-8 items-center gap-2.5 text-small">
+            <li key={p} className="flex min-h-8 flex-wrap items-center gap-x-2.5 text-small">
               <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              <span className="flex-1">{PURPOSES[p].label}</span>
+              {/* The state moves under the purpose when both do not fit (a phone at 200 % text): the purpose's basis is its own width. */}
+              <span className="min-w-0 flex-auto break-words">{PURPOSES[p].label}</span>
               {s?.owed ? (
                 <span className="text-label text-muted-foreground">Owed, not counted</span>
               ) : s?.counts_toward_balance ? (
@@ -485,7 +494,7 @@ export function AccountsPage() {
       <PageHeader title="Accounts" description={`Grouped by what each account is for. ${NOT_SPENDABLE}`} />
       <div className="space-y-4">
         {canOutlook && <Tiles query={outlook} reporting={reporting} />}
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0">{main}</div>
           <div className="space-y-4">
             <BanksCard connections={connections} canWrite={canWrite} />

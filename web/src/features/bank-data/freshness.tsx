@@ -1,8 +1,8 @@
-import { StatusBadge, type Status } from '@/components/status-badge'
+import { StatusBadge, type DataState } from '@/components/status-badge'
 import type { BankError, FreshnessState } from '@/features/banking/types'
 
 /** Which badge a freshness state gets. The words are in the badge: colour is never the only signal. A failure never claims a reconnect unless its error kind says so. */
-export function freshnessStatus(state: FreshnessState, error?: BankError | null): { status: Status; label?: string } {
+export function freshnessStatus(state: FreshnessState, error?: BankError | null): { status: DataState; label?: string } {
   switch (state) {
     case 'fresh':
       return { status: 'fresh' }

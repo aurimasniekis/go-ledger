@@ -49,6 +49,18 @@ export function runMatching(): Promise<MatchingRunResult> {
 /** Same prefix as the matches, so a run (or any match change) reloads the latest-run state too. */
 export const latestRunKey = [...matchesKey, 'latest-run'] as const
 
+/** GET /payment-matches/counts: exact counts per review segment, each match once in to_review (C-UI-S6-1, the S6-API counts). */
+export interface PaymentMatchCounts {
+  to_review: number
+  confirmed: number
+  closed: number
+}
+
+/** The segment counts. Under matchesKey, so every action's invalidation reloads them with the lists. */
+export function useMatchCounts(enabled = true) {
+  return useQuery({ queryKey: [...matchesKey, 'counts'], enabled, queryFn: ({ signal }) => apiFetch<PaymentMatchCounts>('/api/v1/payment-matches/counts', { signal }) })
+}
+
 /** The outcome of the latest matching run, including whether every rule was evaluated (X2d). */
 export function useLatestRun() {
   return useQuery({ queryKey: latestRunKey, queryFn: () => apiFetch<LatestMatchingRun>('/api/v1/payment-matching/runs/latest') })
@@ -87,9 +99,19 @@ export function useOccurrence(id: string, enabled = true) {
 }
 
 export function useCommitmentName(id: string | undefined) {
-  return useQuery({
-    queryKey: ['commitments', 'name', id],
-    enabled: !!id,
-    queryFn: async ({ signal }) => (await apiFetch<{ name: string }>(`/api/v1/commitments/${encodeURIComponent(id!)}`, { signal })).name,
-  })
+  return useQuery({ ...commitmentLite(id), select: (c) => c.name })
 }
+
+/** The commitment's name and kind (for the kind icon); one cached request serves both hooks. */
+export function useCommitmentLite(id: string | undefined) {
+  return useQuery(commitmentLite(id))
+}
+
+const commitmentLite = (id: string | undefined) => ({
+  queryKey: ['commitments', 'lite', id] as const,
+  enabled: !!id,
+  queryFn: async ({ signal }: { signal: AbortSignal }) => {
+    const c = await apiFetch<{ name: string; kind?: string | null }>(`/api/v1/commitments/${encodeURIComponent(id!)}`, { signal })
+    return { name: c.name, kind: c.kind ?? null }
+  },
+})

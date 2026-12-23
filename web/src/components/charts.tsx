@@ -252,6 +252,59 @@ function WeekBars({ weeks, size, labels, name, className }: { weeks: [WeekBar[],
   )
 }
 
+/** A plain decimal as the API writes amounts ("-150.00"); anything else is not drawn. */
+const DECIMAL = /^-?[0-9]+(?:[.][0-9]+)?$/
+
+/**
+ * Amounts of one currency as horizontal bars on one scale (spec v2 6.6: the outlook's bank balance beside the
+ * commitments still due). Numbers come from Number for the geometry only; the figures stay the server's text beside the
+ * bars, and the image is named by them. Each bar is a bare fill from a shared zero line, with no track behind it, so the
+ * space to the right of the shorter bar never reads as a quantity ("room left"): the longest bar sets the scale
+ * (ADR-0100). A value at or below zero draws no fill: an empty dashed track that says "below zero" (or "zero") inside
+ * it, so the label beside it keeps to one line. An amount that cannot be read draws nothing but a short note (fail
+ * closed: never a bar, never "zero"). Never a remainder or difference bar: the bars only sit side by side.
+ */
+export function SameScaleBars({ bars, label, className }: { bars: { key: string; label: string; amount: string; fill: 'chart-1' | 'chart-2' | 'neutral' }[]; label: string; className?: string }) {
+  if (!bars.every((b) => DECIMAL.test(b.amount))) {
+    return (
+      <p data-chart="same-scale-unavailable" className={cn('text-xs text-muted-foreground', className)}>
+        No bars are drawn: an amount could not be read. The figures are the reference.
+      </p>
+    )
+  }
+  const values = bars.map((b) => Number(b.amount))
+  const top = Math.max(0, ...values) || 1
+  return (
+    // A size container: narrower than 8rem (never at 100 % text; a phone at 200 %) each label sits above its lane, so the
+    // lanes keep the chart's width instead of a sliver beside the labels, and the "zero" track stays inside the card. The
+    // track's inline padding stays 8 px at any text size, so "zero" fits a narrow lane at 200 % text, and the word keeps
+    // off the 17 px corner curve in a wide lane too (the chip-outline guard fails with less); rounded-chip keeps a wrapped
+    // "below zero" a rounded box, not an oval through its words.
+    <div role="img" aria-label={label} data-chart="same-scale" className={cn('@container', className)}>
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 @max-[8rem]:grid-cols-[minmax(0,1fr)]">
+      {bars.map((b, i) => {
+        const v = values[i]!
+        return (
+          <div key={b.key} aria-hidden className="contents">
+            <span className="py-1 text-xs whitespace-nowrap text-muted-foreground @max-[8rem]:pb-0 @max-[8rem]:whitespace-normal">{b.label}</span>
+            {/* The lane: the zero line on its left edge, joined from row to row; no background, so no remainder. */}
+            <span data-lane={b.key} className="block border-l border-border-control py-1">
+              {v > 0 ? (
+                <span data-bar={b.key} className={cn('block h-2.5 rounded-r-full', b.fill === 'chart-1' ? 'bg-chart-1' : b.fill === 'chart-2' ? 'bg-chart-2' : 'bg-muted-foreground')} style={{ width: `${(v / top) * 100}%`, minWidth: 2 }} />
+              ) : (
+                <span data-empty={b.key} data-chip className="ml-1 block rounded-chip border border-dashed border-border-control px-[min(0.5rem,8px)] text-xs leading-4 text-muted-foreground">
+                  {v < 0 ? 'below zero' : 'zero'}
+                </span>
+              )}
+            </span>
+          </div>
+        )
+      })}
+    </div>
+    </div>
+  )
+}
+
 /** Vertical bars (e.g. weekly money in), the last one highlighted. Every bar is at least 6% tall so a zero still shows. */
 export function Bars({ values, className }: { values: number[]; className?: string }) {
   const max = Math.max(...values.map((v) => Math.abs(v)), 0) || 1

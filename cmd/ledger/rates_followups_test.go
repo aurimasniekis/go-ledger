@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/domain/fx"
+	"github.com/aurimasniekis/go-ledger/internal/httpapi"
 )
 
 // cancellingRefresher is a refresh job whose caller goes away while it runs.
@@ -34,8 +35,10 @@ func TestRatesRefreshAuditSurvivesACancelledRequest(t *testing.T) {
 		code    int
 		outcome string
 	}{
-		"finished, then the caller left": {fx.RunStatus{Outcome: fx.RunSucceeded, Refreshed: 2}, context.Canceled, 500, "succeeded"},
-		"cut short by the caller":        {fx.RunStatus{Outcome: fx.RunPartial, Refreshed: 1}, context.Canceled, 500, "cancelled"},
+		// The caller is gone, so the reply is the client-closed 499 (ADR-0006
+		// amendment), not an internal_error 500; the audit entry stays.
+		"finished, then the caller left": {fx.RunStatus{Outcome: fx.RunSucceeded, Refreshed: 2}, context.Canceled, httpapi.StatusClientClosedRequest, "succeeded"},
+		"cut short by the caller":        {fx.RunStatus{Outcome: fx.RunPartial, Refreshed: 1}, context.Canceled, httpapi.StatusClientClosedRequest, "cancelled"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newAPIFixture(t)

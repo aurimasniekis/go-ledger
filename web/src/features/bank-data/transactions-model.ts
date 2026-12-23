@@ -1,7 +1,9 @@
 // The Transactions screen's model (spec v2 6.3, ADR-0098): which filter pill is on, the words a row shows, and the day
 // groups of the phone feed. Nothing here touches an amount: every figure is the server's (ADR-0005).
 import { MONTH_NAMES } from '@/lib/format'
+import { isULID } from '@/lib/ulid'
 import { initials } from './accounts-model'
+import { merchantFilter } from './merchant-filter'
 import type { BankTransaction, TransactionCounts, TxSearch } from './types'
 
 export type PillKey = 'all' | 'pending' | 'review' | 'unmatched' | 'own' | 'possible'
@@ -55,8 +57,10 @@ export function visiblePills(canMatch: boolean): Pill[] {
 }
 
 /** Filters in force beyond the pill and the sort (for "Clear" and the phone's Filters button). */
-export function refinements(s: TxSearch): number {
-  return [s.account, s.from, s.to, s.reported, s.direction, s.category, s.q].filter(Boolean).length
+export function refinements(s: TxSearch, can: { search: boolean; category: boolean; merchant?: boolean }): number {
+  // Only what is applied counts: the account, category and merchant ids the server would refuse are never sent, and the text
+  // search and the category filter are never sent without their grant.
+  return [isULID(s.account) ? s.account : undefined, s.from, s.to, s.reported, s.direction, can.category && isULID(s.category) && s.category, can.search && s.q, merchantFilter(s, can)].filter(Boolean).length
 }
 
 /** Who the row is about: the counterparty, else the bank text, else honest words when the text is hidden or missing. */

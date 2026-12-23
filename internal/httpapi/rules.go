@@ -44,11 +44,37 @@ type ruleJSON struct {
 	Version    int64      `json:"version"`
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
+	// LastRun is the rule's outcome in the latest matching run that
+	// evaluated it (ADR-0106); null when none has.
+	LastRun *ruleRunJSON `json:"last_run"`
+}
+
+// ruleRunJSON is a rule's last run. The counts are null exactly when the
+// outcome is failed; reasons is empty exactly when it is complete.
+type ruleRunJSON struct {
+	At          time.Time `json:"at"`
+	RuleVersion int64     `json:"rule_version"`
+	Outcome     string    `json:"outcome"`
+	Evaluated   *int      `json:"evaluated"`
+	Matched     *int      `json:"matched"`
+	Errors      *int      `json:"errors"`
+	Reasons     []string  `json:"reasons"`
 }
 
 func toRuleJSON(r rules.Rule) ruleJSON {
-	return ruleJSON{ID: r.ID, Name: r.Name, Expression: r.Expression, Purpose: string(r.Purpose), Confirming: r.Confirming, Priority: r.Priority, Enabled: r.Enabled,
+	out := ruleJSON{ID: r.ID, Name: r.Name, Expression: r.Expression, Purpose: string(r.Purpose), Confirming: r.Confirming, Priority: r.Priority, Enabled: r.Enabled,
 		Archived: r.Archived(), ArchivedAt: r.ArchivedAt, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+	if lr := r.LastRun; lr != nil {
+		run := ruleRunJSON{At: lr.At.UTC(), RuleVersion: lr.RuleVersion, Outcome: string(lr.Outcome), Reasons: lr.Reasons}
+		if run.Reasons == nil {
+			run.Reasons = []string{}
+		}
+		if c := lr.Counts; c != nil {
+			run.Evaluated, run.Matched, run.Errors = &c.Evaluated, &c.Matched, &c.Errors
+		}
+		out.LastRun = &run
+	}
+	return out
 }
 
 // ruleMembers are the writable members of a rule.

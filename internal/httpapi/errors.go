@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -237,10 +239,20 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		apiErr = Internal(err)
 	}
+	log := logging.FromContext(r.Context())
+	if apiErr.Status >= 500 && clientGone(r, err) {
+		// The client cancelled the request (closed the connection or
+		// navigated away) and the failure is that cancellation, not a
+		// server fault: no internal_error, no error log line and no error
+		// metric. Nobody reads the reply; 499 marks it in the access log
+		// and the request metrics.
+		log.DebugContext(r.Context(), "request cancelled by the client", "error", errString(err))
+		w.WriteHeader(StatusClientClosedRequest)
+		return
+	}
 	if i := infoFrom(r.Context()); i != nil {
 		i.kind = string(apiErr.Code)
 	}
-	log := logging.FromContext(r.Context())
 	if apiErr.Status >= 500 {
 		log.ErrorContext(r.Context(), "request failed", "code", string(apiErr.Code), "error", errString(apiErr))
 	}
@@ -265,6 +277,50 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	w.WriteHeader(apiErr.Status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// StatusClientClosedRequest is the status recorded for a request whose client
+// went away before it was answered (nginx's 499 convention). It never reaches
+// a client.
+const StatusClientClosedRequest = 499
+
+// clientGone reports whether err is the request's own cancellation: the
+// request context was cancelled and every failure in err is context.Canceled.
+// A deadline, a cancellation while the request is still live, or a joined
+// error with any other branch (an audit or store fault that happened next to
+// the cancellation) stays a server error.
+func clientGone(r *http.Request, err error) bool {
+	return errors.Is(r.Context().Err(), context.Canceled) && errors.Is(err, context.Canceled) && onlyCancellation(err)
+}
+
+// onlyCancellation reports whether each leaf failure of err is the
+// cancellation or its rollback: context.Canceled, or sql.ErrTxDone, which the
+// store wraps next to a cancellation when database/sql has already rolled the
+// transaction back (store.WriteTx). Wrappers are transparent: the cause
+// decides. A joined error counts only when every branch does, and an empty
+// join or a nil cause never counts.
+func onlyCancellation(err error) bool {
+	if err == nil {
+		return false
+	}
+	// The shape is tested on the interface value, not the error itself.
+	v := any(err)
+	if j, ok := v.(interface{ Unwrap() []error }); ok {
+		kids := j.Unwrap()
+		if len(kids) == 0 {
+			return false
+		}
+		for _, k := range kids {
+			if !onlyCancellation(k) {
+				return false
+			}
+		}
+		return true
+	}
+	if w, ok := v.(interface{ Unwrap() error }); ok {
+		return onlyCancellation(w.Unwrap())
+	}
+	return errors.Is(err, context.Canceled) || errors.Is(err, sql.ErrTxDone)
 }
 
 func errString(err error) string {

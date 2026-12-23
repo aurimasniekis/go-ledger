@@ -23,16 +23,19 @@ type BankAccountEntryInstitution struct {
 // current its data is (Freshness) and its latest balances. IdentifierHint is
 // only the last four characters of the account number.
 type BankAccountEntry struct {
-	ID                  string                      `json:"id"`
-	Name                string                      `json:"name"`
-	Product             string                      `json:"product"`
-	Currency            string                      `json:"currency"`
-	IdentifierHint      *string                     `json:"identifier_hint"`
-	ProviderAccountType *string                     `json:"provider_account_type"`
-	Purpose             string                      `json:"purpose"`
-	PurposeSource       string                      `json:"purpose_source"`
-	DefaultPurpose      string                      `json:"default_purpose"`
-	PurposeVersion      *int64                      `json:"purpose_version"`
+	ID                  string  `json:"id"`
+	Name                string  `json:"name"`
+	Product             string  `json:"product"`
+	Currency            string  `json:"currency"`
+	IdentifierHint      *string `json:"identifier_hint"`
+	ProviderAccountType *string `json:"provider_account_type"`
+	Purpose             string  `json:"purpose"`
+	PurposeSource       string  `json:"purpose_source"`
+	DefaultPurpose      string  `json:"default_purpose"`
+	PurposeVersion      *int64  `json:"purpose_version"`
+	// PurposeSetAt is when the person made the current purpose choice (UTC,
+	// RFC 3339); nil without one.
+	PurposeSetAt        *string                     `json:"purpose_set_at"`
 	NoLongerReported    bool                        `json:"no_longer_reported"`
 	TransactionsThrough *string                     `json:"transactions_through"`
 	Freshness           BankFreshness               `json:"freshness"`
@@ -261,6 +264,8 @@ type AccountPurposeDetail struct {
 	ProviderAccountType *string `json:"provider_account_type"`
 	// Version is the person's choice's version; nil without one.
 	Version *int64 `json:"version"`
+	// SetAt is when the person made the choice (UTC, RFC 3339); nil without one.
+	SetAt *string `json:"set_at"`
 }
 
 // GetBankAccountPurpose returns an account's purpose.
@@ -388,6 +393,12 @@ type BankTransactionFilter struct {
 	// CategoryIDs keeps transactions whose effective category is one of them
 	// or a child of one (needs organisation:read).
 	CategoryIDs []string
+	// Countable keeps the transactions that count as a payment (booked, still reported and not superseded) when true, the others when false; nil keeps both (ADR-0105).
+	Countable *bool
+	// MerchantIDs keeps transactions whose resolved merchant is one of these
+	// merchant records (needs merchants:read). Newest first, it is a
+	// merchant's recent transactions.
+	MerchantIDs []string
 	// Search keeps transactions whose description or counterparty contains
 	// it, ignoring case (needs banking:read). It is bank text: do not log it.
 	Search string
@@ -400,10 +411,12 @@ func (f BankTransactionFilter) filters(q url.Values) {
 	setIf(q, "date[lte]", f.To)
 	addAll(q, "status", f.Statuses)
 	addBool(q, "reported", f.Reported)
+	addBool(q, "countable", f.Countable)
 	setIf(q, "direction", f.Direction)
 	addAll(q, "match_state", f.MatchStates)
 	addAll(q, "transfer", f.Transfers)
 	addAll(q, "category_id", f.CategoryIDs)
+	addAll(q, "merchant_id", f.MerchantIDs)
 	setIf(q, "q", f.Search)
 }
 

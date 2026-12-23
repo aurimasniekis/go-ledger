@@ -23,6 +23,32 @@ type MatchingRule struct {
 	Version    int64   `json:"version"`
 	CreatedAt  string  `json:"created_at"`
 	UpdatedAt  string  `json:"updated_at"`
+	// LastRun is the rule's outcome in the latest matching run that
+	// evaluated it; nil when none has.
+	LastRun *MatchingRuleLastRun `json:"last_run"`
+}
+
+// Outcomes of [MatchingRuleLastRun].
+const (
+	RuleRunComplete   = "complete"
+	RuleRunIncomplete = "incomplete"
+	RuleRunFailed     = "failed"
+)
+
+// MatchingRuleLastRun is one rule's outcome in a matching run (ADR-0106).
+// The counts are of candidate pairs the rule was asked about and are nil
+// exactly when Outcome is failed. Reasons are stable codes, empty exactly when
+// the outcome is complete: evaluation_budget, time_limit, cancelled and
+// evaluation_errors for an incomplete run, not_compiled and run_failed for a
+// failed one. RuleVersion is the rule's version the run evaluated.
+type MatchingRuleLastRun struct {
+	At          string   `json:"at"`
+	RuleVersion int64    `json:"rule_version"`
+	Outcome     string   `json:"outcome"`
+	Evaluated   *int     `json:"evaluated"`
+	Matched     *int     `json:"matched"`
+	Errors      *int     `json:"errors"`
+	Reasons     []string `json:"reasons"`
 }
 
 // NewMatchingRule is the body of a create. The pointers are optional members:

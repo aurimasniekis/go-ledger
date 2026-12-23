@@ -43,7 +43,7 @@ interface AuditEntry {
   details: Record<string, string>
 }
 
-/** The audit entries of this account's purpose, oldest first (GET /audit, audit:read), every page of them. */
+/** The audit entries of this account's purpose, oldest first (GET /audit, audit:read), every page of them. Only the History sheet reads them. */
 function usePurposeHistory(id: string, enabled: boolean) {
   return useQuery({
     queryKey: [...bankDataKey, 'account', id, 'purpose-history'],
@@ -129,7 +129,8 @@ export function PurposeControl({
   const name = useId()
   const hintId = useId()
   const [history, setHistory] = useState(false)
-  const audit = usePurposeHistory(account.id, canAudit && !demo)
+  // The history is read when History is opened: "You set … on" takes its date from the account (purpose_set_at).
+  const audit = usePurposeHistory(account.id, canAudit && !demo && history)
   const [demoPick, setDemoPick] = useState<AccountPurpose | null>(null)
   const bankDefault = account.default_purpose ?? 'day_to_day'
   const current = demoPick ?? account.purpose ?? 'day_to_day'
@@ -175,7 +176,8 @@ export function PurposeControl({
   }
   const shown = pending?.purpose ?? current
   const type = bankTypeLong(account.provider_account_type)
-  const setOn = canAudit ? [...(audit.data ?? [])].reverse().find((e) => e.action === 'bank_account.purpose_set' && e.details.purpose === current)?.at : undefined
+  // The server's date of the current choice (connections:read is enough); none for a demo pick or from an older server.
+  const setOn = !demoPick && account.purpose_source === 'user' ? (account.purpose_set_at ?? undefined) : undefined
 
   const provenance = (
     <div className="space-y-1.5 rounded-xl bg-muted p-3 text-small" data-testid="purpose-provenance">
@@ -255,7 +257,8 @@ export function PurposeControl({
       <div className="space-y-3">
         <fieldset aria-describedby={!online ? hintId : undefined} data-testid="purpose-control">
           <legend className="sr-only">Purpose of {account.name || account.product || 'this account'}</legend>
-          <div className="space-y-1">
+          {/* Narrower than 16rem (only above 100 % text), what a row counts toward goes under its words. */}
+          <div className="@container space-y-1">
             {PURPOSE_ORDER.map((p) => {
               const Icon = PURPOSE_ICON[p]
               const selected = p === shown
@@ -266,7 +269,7 @@ export function PurposeControl({
                   key={p}
                   data-purpose={p}
                   className={cn(
-                    'flex min-h-13 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
+                    'flex min-h-13 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 @max-[16rem]:gap-1.5 @max-[16rem]:px-1.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring',
                     correction ? 'border-dashed border-manual bg-manual-bg' : selected ? 'border-primary bg-secondary/50' : 'border-transparent hover:bg-muted',
                     disabled && 'cursor-not-allowed',
                     busy && 'cursor-progress',
@@ -283,21 +286,23 @@ export function PurposeControl({
                     className="size-4 shrink-0 accent-primary"
                   />
                   <Icon aria-hidden className={cn('size-4 shrink-0', correction ? 'text-manual' : 'text-muted-foreground')} />
-                  <span className="min-w-0 flex-1">
-                    <span className={cn('block text-small font-semibold', correction && 'text-manual')}>
-                      {PURPOSES[p].label}
-                      {p === bankDefault && <span className="font-normal text-muted-foreground"> · bank default</span>}
+                  <span className="flex min-w-0 flex-1 items-center gap-3 @max-[16rem]:flex-col @max-[16rem]:items-start @max-[16rem]:gap-1">
+                    <span className="min-w-0 flex-1">
+                      <span className={cn('block text-small font-semibold', correction && 'text-manual')}>
+                        {PURPOSES[p].label}
+                        {p === bankDefault && <span className="font-normal text-muted-foreground"> · bank default</span>}
+                      </span>
+                      <span className="block text-label text-muted-foreground">{PURPOSES[p].hint}</span>
                     </span>
-                    <span className="block text-label text-muted-foreground">{PURPOSES[p].hint}</span>
+                    {saving ? (
+                      <span role="status" className="flex shrink-0 items-center gap-1 text-label font-semibold text-muted-foreground">
+                        <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" />
+                        Saving…
+                      </span>
+                    ) : (
+                      counts(p) && <span className="shrink-0 text-label font-semibold text-status-paid @max-[16rem]:shrink">Counts in Balance</span>
+                    )}
                   </span>
-                  {saving ? (
-                    <span role="status" className="flex shrink-0 items-center gap-1 text-label font-semibold text-muted-foreground">
-                      <Loader2 aria-hidden className="size-3.5 motion-safe:animate-spin" />
-                      Saving…
-                    </span>
-                  ) : (
-                    counts(p) && <span className="shrink-0 text-label font-semibold text-status-paid">Counts in Balance</span>
-                  )}
                 </label>
               )
             })}
@@ -375,10 +380,15 @@ export function PurposeSummary({ account, settings, canWrite, canAudit, classNam
   const current = account.purpose ?? 'day_to_day'
   const type = bankTypeLong(account.provider_account_type)
   return (
-    <div className={cn('grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-card border border-border bg-surface px-4 py-2 shadow-card', className)} data-testid="purpose-summary">
+    // A size container: narrower than 16rem (a phone at 200 % text), the value takes a line of its own under "Purpose"
+    // and "Change"; when even those two do not fit side by side (320 px at 200 %), "Change" wraps under "Purpose". Below
+    // 11rem (never at 100 % text) the button's own padding is taken back on the right, so its word sits at the card's
+    // right edge rather than floating short of it.
+    <div className={cn('@container', className)}>
+    <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 rounded-card border border-border bg-surface px-4 py-2 shadow-card" data-testid="purpose-summary">
       <span className="text-small text-muted-foreground">Purpose</span>
       {/* The value may wrap inside its column, so "Change" keeps the line at 320 px. */}
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1 @max-[16rem]:order-last @max-[16rem]:basis-full">
         {userSet(account) ? (
           <CorrectionChip bankValue={type ?? undefined} className="h-auto max-w-full py-0.5 text-left whitespace-normal">
             {purposeLabel(current)}
@@ -392,7 +402,7 @@ export function PurposeSummary({ account, settings, canWrite, canAudit, classNam
       {canWrite && (
         <Sheet open={open} onOpenChange={setOpen}>
           {/* Closing the sheet once the server confirmed returns focus to Change and leaves the Toast with Undo on top. */}
-          <Button variant="ghost" size="sm" className="text-link" onClick={() => setOpen(true)} aria-haspopup="dialog">
+          <Button variant="ghost" size="sm" className="ml-auto text-link @max-[11rem]:-mr-3" onClick={() => setOpen(true)} aria-haspopup="dialog">
             Change<span className="sr-only"> purpose</span>
           </Button>
           <SheetContent title="Purpose" description="What this account is for. It sets the group it appears in and whether it counts in Balance and the outlook.">
@@ -400,6 +410,7 @@ export function PurposeSummary({ account, settings, canWrite, canAudit, classNam
           </SheetContent>
         </Sheet>
       )}
+    </div>
     </div>
   )
 }

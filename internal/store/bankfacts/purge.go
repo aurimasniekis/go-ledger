@@ -18,7 +18,7 @@ import (
 
 // The rows a purge of connection ?1 touches. Every query names the
 // connection as ?1 so the plan and the purge read the same sets.
-const (
+var (
 	purgeAccounts     = "SELECT pa.id FROM bank_accounts pa WHERE pa.connection_id = ?1"
 	purgeTransactions = "SELECT pt.id FROM bank_transactions pt WHERE pt.account_id IN (" + purgeAccounts + ")"
 
@@ -37,7 +37,7 @@ const (
 
 	// The transaction t of a match counts as money moved (ADR-0020 point 7);
 	// the snapshot records it so the match counts exactly as before.
-	countableT = "t.booking_status = 'booked' AND t.no_longer_reported_at IS NULL AND t.superseded_by IS NULL"
+	countableT = CountableSQL("t")
 
 	// Kept confirmed matches that are payment evidence now.
 	paidEvidenceMatch = keptMatch + " AND m.state = 'confirmed' AND EXISTS (SELECT 1 FROM bank_transactions t WHERE t.id = m.transaction_id AND " + countableT + ")"

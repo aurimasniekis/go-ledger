@@ -9,10 +9,15 @@ export const JOURNEY_USER = 'journey'
 export const JOURNEY_PASSWORD = 'journey-only-not-a-secret'
 
 const pad = (n) => String(n).padStart(2, '0')
+// The instant the run's test data is dated from. The simulated bank and each spec are separate processes that start at
+// different times: reading its own clock, each could land in a different month on the last night of one, and the specs
+// then looked for data the bank had dated a month apart. playwright.config.ts sets E2E_RUN_START once for them all;
+// without it (the screenshot script) it is now.
+const runStart = () => new Date(process.env.E2E_RUN_START ?? Date.now())
 // The month name as the UI prints it (month.ts uses the 'en' locale in UTC).
 const monthName = (d) => new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(d)
 
-export function journeyDates(now = new Date()) {
+export function journeyDates(now = runStart()) {
   const y = now.getUTCFullYear()
   const m = now.getUTCMonth() // 0-based
   const prev = new Date(Date.UTC(y, m - 1, 1))
@@ -36,7 +41,7 @@ const monthName2 = (d) => new Intl.DateTimeFormat('en', { month: 'long', year: '
 
 // Dates for the deferral journey, in the next month and the one after (UTC): occurrences there are upcoming whatever day it is, so
 // they can be planned (an occurrence is overdue-and-untracked in the past, see ADR-0047). Days stay at or below 28.
-export function deferralDates(now = new Date()) {
+export function deferralDates(now = runStart()) {
   const y = now.getUTCFullYear()
   const m = now.getUTCMonth()
   const next = new Date(Date.UTC(y, m + 1, 1))

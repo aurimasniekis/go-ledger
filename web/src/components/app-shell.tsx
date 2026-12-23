@@ -16,6 +16,7 @@ import { AreaNav, Rail, TabBar } from '@/components/shell/navigation'
 import { AccountMenu, SearchPlaceholder, ThemeToggle } from '@/components/shell/top-bar'
 import { FreshnessPill } from '@/components/shell/freshness-pill'
 import { ShellSlotsContext, type ShellSlots } from '@/components/shell/header-slots'
+import { MoneyScope } from '@/components/money'
 import { documentTitle } from '@/components/shell/nav-model'
 
 /**
@@ -56,7 +57,7 @@ export function AppShell() {
                 Skip to content
               </a>
               {navigable && <Rail />}
-              <div className={navigable ? 'lg:pr-3 lg:pl-[108px]' : undefined}>
+              <div className={navigable ? 'lg:pr-3 lg:pl-[6.75rem]' : undefined}>
                 <div className={navigable ? 'mx-auto max-w-[1320px] px-4 pt-4 pb-24 lg:px-4 lg:pt-5 lg:pb-8' : 'mx-auto max-w-5xl px-4 pt-4 pb-8'}>
                   {signedIn ? <TopBar navigable={navigable} /> : <SignedOutHeader />}
                   <OfflineBanner />
@@ -64,11 +65,16 @@ export function AppShell() {
                   <main id="main" tabIndex={-1} className="focus:outline-none">
                     {navigable && <OfflineUnavailable />}
                     {navigable && !slot && (
-                      <div data-shell-after-title className="mb-4 flex flex-col items-start gap-3 empty:hidden lg:[&:not(:has(>nav))]:hidden">
+                      // At least 12rem wide (or the column): beside the floated avatar on a page without a title above it (a
+                      // transaction at 200 % text), the slot moves under the avatar instead of squeezing the pill.
+                      <div data-shell-after-title className="mb-4 flex min-w-[min(12rem,100%)] flex-col items-start gap-3 empty:hidden lg:[&:not(:has(>nav))]:hidden">
                         <UnderTitle />
                       </div>
                     )}
-                    <Outlet />
+                    {/* The page's money figures keep their order (hero, tile, stat) at any text size: see MoneyScope. */}
+                    <MoneyScope>
+                      <Outlet />
+                    </MoneyScope>
                   </main>
                   {navigable && slot && createPortal(<UnderTitle />, slot)}
                 </div>
@@ -99,13 +105,14 @@ function SignedOutHeader() {
 /**
  * The top bar (spec v2 3.1, C-UI-S2B-2), the same on every page and never a row of its own: it floats at the top right
  * of the content column, so the page's h1 and description sit on its left. On desktop it holds the search field, the
- * FreshnessPill, the theme toggle and the avatar; on a phone only the avatar, to the right of the h1 (3.2).
+ * FreshnessPill, the theme toggle and the avatar; on a phone only the avatar, to the right of the h1 (3.2). It is never
+ * wider than the column (long pill at 200 % text): the search field gives up its width first, then the pill wraps.
  */
 function TopBar({ navigable }: { navigable: boolean }) {
   return (
-    <header data-shell-topbar className="float-right mb-2 ml-3 flex items-center gap-2 lg:ml-6">
-      {navigable && <SearchPlaceholder className="max-lg:hidden" />}
-      {navigable && <FreshnessPill className="max-w-96 max-lg:hidden" />}
+    <header data-shell-topbar className="float-right mb-2 ml-3 flex max-w-full items-center gap-2 lg:ml-6">
+      {navigable && <SearchPlaceholder className="min-w-11 shrink-[100000] max-lg:hidden" />}
+      {navigable && <FreshnessPill className="max-w-96 min-w-0 max-lg:hidden" />}
       <ThemeToggle className="max-lg:hidden" />
       <AccountMenu />
     </header>
@@ -157,7 +164,9 @@ function usePageTitleAndFocus() {
         h1.setAttribute('tabindex', '-1')
         h1.setAttribute('data-route-focus', '')
       }
-      h1.focus()
+      // Focus without scrolling. On a real navigation the router has already taken the page to the top. On Back, the page has
+      // restored its own position (the phone's feed), and the heading may be off screen: focusing it must not move that position.
+      h1.focus({ preventScroll: true })
       return true
     }
     let obs: MutationObserver | undefined

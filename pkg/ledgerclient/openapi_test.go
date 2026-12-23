@@ -152,17 +152,18 @@ func keys(m map[string]bool) []string {
 // method for, with the reason. Every other documented operation needs a row in
 // operations.
 var notImplemented = map[string]string{
-	"getOpenAPIJSON":    "the API description itself; the client is built against the document",
-	"getOpenAPIYAML":    "the API description itself",
-	"postMCP":           "the Model Context Protocol endpoint (ADR-0038); MCP clients speak JSON-RPC to it, and 'ledger mcp stdio' reaches the API through Client.Raw",
-	"setUserPassword":   "credential change; session/password flows are for the UI and 'ledger auth set-password', and need recent authentication that a token is not meant to bypass",
-	"signIn":            "cookie sessions belong to the browser UI; the client authenticates with API tokens",
-	"signOut":           "cookie sessions",
-	"getCurrentSession": "cookie sessions",
-	"listMySessions":    "cookie sessions",
-	"endMySession":      "cookie sessions",
-	"reauthenticate":    "cookie sessions",
-	"changeMyPassword":  "cookie sessions",
+	"getOpenAPIJSON":     "the API description itself; the client is built against the document",
+	"getOpenAPIYAML":     "the API description itself",
+	"postMCP":            "the Model Context Protocol endpoint (ADR-0038); MCP clients speak JSON-RPC to it, and 'ledger mcp stdio' reaches the API through Client.Raw",
+	"setUserPassword":    "credential change; session/password flows are for the UI and 'ledger auth set-password', and need recent authentication that a token is not meant to bypass",
+	"signIn":             "cookie sessions belong to the browser UI; the client authenticates with API tokens",
+	"signOut":            "cookie sessions",
+	"getCurrentSession":  "cookie sessions",
+	"listMySessions":     "cookie sessions",
+	"endMySession":       "cookie sessions",
+	"endMyOtherSessions": "cookie sessions",
+	"reauthenticate":     "cookie sessions",
+	"changeMyPassword":   "cookie sessions",
 
 	"signInSecondFactor":      "session-only: the second step of a browser sign-in, so not reachable with a bearer token",
 	"listMyTokens":            "session-only: own tokens are managed with the browser session; a bearer token uses the admin token routes (listTokens)",
@@ -258,7 +259,10 @@ func TestTypesMatchSchemas(t *testing.T) {
 	}{
 		{"Principal", reflect.TypeFor[Principal](), ref("Principal"), false},
 		{"User", reflect.TypeFor[User](), ref("User"), false},
+		{"ListedUser", reflect.TypeFor[ListedUser](), ref("ListedUser"), false},
 		{"Commitment", reflect.TypeFor[Commitment](), ref("Commitment"), false},
+		{"ListedCommitment", reflect.TypeFor[ListedCommitment](), ref("ListedCommitment"), false},
+		{"CommitmentNextDue", reflect.TypeFor[CommitmentNextDue](), ref("CommitmentNextDue"), false},
 		{"Occurrence", reflect.TypeFor[Occurrence](), ref("Occurrence"), false},
 		{"MonthSummary", reflect.TypeFor[MonthSummary](), ref("MonthSummary"), false},
 		{"MonthSummaryItem", reflect.TypeFor[MonthSummaryItem](), get(ref("MonthSummary"), "properties", "items", "items").(node), false},
@@ -322,7 +326,9 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"BankConsentStart", reflect.TypeFor[BankConsentStart](), ref("BankConsentStart"), false},
 		{"CachedRate", reflect.TypeFor[CachedRate](), ref("CachedRate"), false},
 		{"Definition", reflect.TypeFor[Definition](), ref("OrganisationDefinition"), false},
+		{"ListedDefinition", reflect.TypeFor[ListedDefinition](), ref("ListedOrganisationDefinition"), false},
 		{"MatchingRule", reflect.TypeFor[MatchingRule](), ref("MatchingRule"), false},
+		{"MatchingRuleLastRun", reflect.TypeFor[MatchingRuleLastRun](), ref("MatchingRuleLastRun"), false},
 		{"RuleEvaluation", reflect.TypeFor[RuleEvaluation](), get(doc, "paths", "/rules/evaluate", "post", "responses", "200", "content", "application/json", "schema").(node), false},
 		{"NewMatchingRule", reflect.TypeFor[NewMatchingRule](), body("/rules", "post"), true},
 		{"RuleSample", reflect.TypeFor[RuleSample](), body("/rules/evaluate", "post"), true},
@@ -341,6 +347,9 @@ func TestTypesMatchSchemas(t *testing.T) {
 		{"DeferralPlanEvent", reflect.TypeFor[DeferralPlanEvent](), ref("DeferralPlanEvent"), false},
 		{"NewDeferralPlan", reflect.TypeFor[NewDeferralPlan](), body("/deferral-plans", "post"), true},
 		{"MerchantRecord", reflect.TypeFor[MerchantRecord](), ref("MerchantRecord"), false},
+		{"ListedMerchantRecord", reflect.TypeFor[ListedMerchantRecord](), ref("ListedMerchantRecord"), false},
+		{"MerchantUsage", reflect.TypeFor[MerchantUsage](), ref("MerchantUsage"), false},
+		{"MerchantOrganisationRef", reflect.TypeFor[MerchantOrganisationRef](), get(get(ref("ListedMerchantRecord"), "allOf").([]any)[1], "properties", "labels", "items").(node), false},
 		{"MerchantAlias", reflect.TypeFor[MerchantAlias](), ref("MerchantAlias"), false},
 		{"NewMerchant", reflect.TypeFor[NewMerchant](), body("/merchants", "post"), true},
 		{"TransactionMerchant", reflect.TypeFor[TransactionMerchant](), ref("Merchant"), false},
@@ -440,6 +449,7 @@ func TestEnumsMatchSchemas(t *testing.T) {
 	check("TransferMarkValue", TransferMarkOwn, TransferMarkNotOwn)
 	check("MatchState", MatchSuggested, MatchConfirmed, MatchRejected, MatchReversed)
 	check("MatchOrigin", OriginAutoRule, OriginModel, OriginUser)
+	check("MatchingRuleRunOutcome", RuleRunComplete, RuleRunIncomplete, RuleRunFailed)
 	check("DeferralPlanType", DeferralPersonal, DeferralCreditorAgreed, DeferralDocumentedGrace)
 	check("DeferralPlanState", DeferralActive, DeferralUndone)
 	check("DeferralAdjustmentKind", AdjustmentFee, AdjustmentInterest, AdjustmentOther)

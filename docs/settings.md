@@ -323,20 +323,22 @@ exists for the API (version 1 until first written), follows the rules above (mer
 ### The decision settings screens (L7b)
 
 `/settings/decisions` (Settings in the navigation, then "Decision settings" on the Settings screen; `integrations:read`, writes need `integrations:write`) is the web
-front end of the objects above and of `/api/v1/decision-consents`; it adds no API of its own.
+front end of the objects above and of `/api/v1/decision-consents`; it adds no API of its own. It is one card with three segments
+(Providers, Tasks, Consents; the address keeps the open one as `?tab=`), and every change is made in a sheet ([ADR-0109](decisions/0109-settings-integrations-bento.md)).
+When someone else changed the same object meanwhile, the save is refused and the sheet lists what changed there; where both changed one value, theirs is in the form and yours is offered beside it. A sheet with unsaved changes asks before it closes.
 
 - **Providers.** Per provider: whether a key exists, where it comes from and when it was written (never the key; the field is
-  write-only and empties after a save), `allowed_upstreams` for OpenRouter, and the apply state. A failed apply (for example
-  `secret_unreadable`, `provider_unavailable`) is shown as "Not in force" with the code and a plain note that no task runs until it is fixed.
-- **Tasks.** Every member shows its value and its source (default, stored here, file, environment, flag); a pinned member is disabled and says
-  so. Each task states exactly what would be sent (fields, provider, model, fallback routes) against the active consent for that provider and
-  purpose, and says when no consent exists or the consent does not cover a field. The fields shown come only from the server's read-only `effective_fields_by_route` (the main route first, then each fallback, each with the fields it sends), never from a list in the client; the screen does not guess provider defaults. When the server does not report them (an older server) the summary says "Fields sent: unknown" and that coverage was not checked. Each route is checked against the active consent for its own provider and the task (their keys are not checked). A stored provider outside the four is shown as "unavailable: <value>". The badge says "Settings applied" (not "In force": whether a task actually runs also depends on consent and key). `capability` is shown but not editable here (the task's own
+  write-only and gone after a save), which tasks choose it, `allowed_upstreams` for OpenRouter, and the apply state. A failed apply (for example
+  `secret_unreadable`, `provider_unavailable`) is shown in a band above the card with the code and a plain note that no task runs until it is fixed.
+- **Tasks.** The sheet of a task shows every member with its source (default, stored here, file, environment, flag); a pinned member is text and says
+  so. Each task that is on states exactly what would be sent (fields, provider, model, fallback routes) against the active consent for that provider and
+  purpose, and says when no consent exists or the consent does not cover a field. The fields shown come only from the server's read-only `effective_fields_by_route` (the main route first, then each fallback, each with the fields it sends), never from a list in the client; the screen does not guess provider defaults. When the server does not report them (an older server) the summary says "Fields sent: unknown" and that coverage was not checked. Each route is checked against the active consent for its own provider and the task (their keys are not checked). A stored provider outside the four is shown as "unavailable: <value>". `capability` is shown but not editable here (the task's own
   capability is the only valid value).
 - **Consent.** Active and revoked consents with exact fields, the person's recorded attestations (labelled as unverified statements),
   who granted or revoked and when. Granting shows the exact statement built from the chosen provider, purpose, fields and attestations
   and needs an explicit acceptance; it records the fixed `terms` name `ledger-ui-consent-statement-1`, shown as "Consent statement version 1".
-  Revoking is a confirmed action that says it cannot be reinstated and that it stops future sends only. Focus returns to the "Record a consent…"
-  button after a grant and moves to the Consent heading after a revoke.
+  Revoking is a confirmed action that says it cannot be reinstated and that it stops future sends only. Focus returns to the "Record a consent"
+  button after a grant and moves to the message that says it was revoked after a revoke.
 - **Consent statement template (version 1, pinned).** The wording is built from the choice and pinned verbatim by a unit test in
   `web/src/features/decision-settings/decision-settings.test.tsx`. **Any wording change bumps the version suffix of `terms`
   (`CONSENT_STATEMENT_VERSION` in `consents.tsx`), the test and this text together.** Template, with `{…}` filled in:
@@ -429,27 +431,32 @@ The environment is still the break-glass path for any single setting: a key set 
 
 ## The settings screens (web UI)
 
-Administrators with `settings:read` or `integrations:read` see **Settings** at the foot of the navigation rail (on phones: More, Settings; `/admin/settings`). It lists the
-groups the caller can read, then one screen per group (`/admin/settings/{group}`) for `reporting`, `banking`, `rates`,
-`merchant_enrichment`, `pulse`, `mcp` and `logging`, and a read-only `/admin/settings/deployment` view. The authentication, single
-sign-on and alert groups are not part of these screens.
+Administrators with `settings:read` or `integrations:read` see **Settings** at the foot of the navigation rail (on phones: More, Settings; `/admin/settings`),
+as [ADR-0108](decisions/0108-settings-screens-bento.md) lays it out. The index lists every settings page the caller can read in three cards and speaks up only for
+an exception: some values pinned, not applied, restart needed, the last rate refresh failed. Each group has a page (`/admin/settings/{group}`) for
+`reporting`, `banking`, `rates` (shown as "Exchange-rate provider"), `merchant_enrichment`, `auth`, `oidc`, `pulse`, `mcp`, `logging` and
+`alerts`; `/admin/settings/deployment` is the read-only view of the configuration-only keys.
 
-- Every member shows its **source** (default, stored here, captured at first start, flag, environment, `.env` file, YAML file or secret
-  file). A pinned member is disabled and says which layer pins it; the person changes it there and restarts.
-- A save sends only the changed members as a merge patch with the version it read. While it is sent the screen says **Not saved yet**;
-  a refusal or lost connection says **Not saved**, keeps the edit and shows the server's field errors; a version conflict loads the latest
-  values, keeps the edit and asks for a new save. Clearing a text field removes the value stored here (a value that is not stored here
-  cannot be cleared). Results are announced to screen readers.
-- The group's **apply state** is always visible: applied, **Not applied** (with the stable error code: the value is stored but the
-  component could not use it) or restart required.
+- Every value has a **source chip**: Stored here, Pinned with its layer (flag, environment, `.env` file, YAML file or secret file), Default or
+  Captured at first start. A pinned value is text and names the variable, flag or key that sets it; the person changes it there and restarts.
+  Without the write grant every value is text and the page says which grant is missing.
+- A changed value is marked "Unsaved · was … · Undo", and a bar counts the unsaved changes with **Discard** and **Save changes**. A save
+  sends only the changed members as a merge patch with the version it read. While it is sent the bar says **Not saved yet**; a refusal or lost
+  connection says **Not saved**, keeps the edit, shows the server's field errors and moves focus to the first of them; Undo, Discard and Reset
+  wait until a running save has been answered; a version conflict loads the latest values, keeps the edit
+  and asks for a new save.
+- Leaving a group page with unsaved changes asks "Leave without saving?"; reloading or closing the tab uses the browser's own prompt.
+  Going to the identity provider from a text that has just said so does not ask again.
+- The group's **apply state** is always visible under Status: in force, **Not applied** (with the stable error code in a band above: the value is
+  stored but the component could not use it) or restart needed.
 - **Secrets** are write-only: the screen shows set or not set, the source, when it was written and an **Unreadable** state with the way
-  to repair it; set, replace and clear go through a dialog or a confirmation, and the value is never shown, cached or announced.
+  to repair it; add and replace open a sheet, clear asks first, and the value is never shown, cached or announced.
 - A change of the **reporting zone** always asks for an explicit reclassification confirmation first (and again if the server asks).
 - Sensitive writes ask for a password again through the usual re-authentication prompt.
-- A member stored through the API shows "Clear to fall back to configuration or the default"; after a save that cleared it the status says
-  which source it now comes from. Clearing a value that is not stored here is refused on the screen, naming its source. A **boolean**
-  stored through the API has no cleared state (a checkbox is only on or off): it is un-stored only by a **group reset**, which also removes the
-  other stored values and secrets of the group.
+- Clearing a text field removes the value stored here, and the confirmation says which source it now comes from. Clearing a value that is not
+  stored here is refused on the screen, naming its source. A **boolean** stored through the API has no cleared state (a switch is only on or
+  off): it is un-stored only by a **group reset**, which also removes the other stored values and secrets of the group. A reset keeps what
+  was typed and not saved, and its question says so.
 - Clear secret and reset, like any save, send the version the screen read. On a version conflict the latest values are loaded, the dialog
-  stays open saying so, and the retry sends the current version. When a dialog closes, focus moves to the secret's Set button, the page heading
-  or the save status, never to the page body.
+  stays open saying so, and the retry sends the current version. When a dialog closes, focus moves to the secret's Add button, the page heading
+  or the first saved value, never to the page body.

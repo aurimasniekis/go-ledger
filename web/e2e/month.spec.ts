@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectAmountsInside, expectChipOutlines, expectControlsApart, expectControlsInside, expectNoAmountOverlap, expectNoSideways, expectRowsInside, reflowSetUp, reflowThemes } from './reflow'
 
 // The Monthly view (spec v2 6.4, slice S3) against the real embedded UI with the API stubbed in the browser, using the data
 // of the v2 render (month-1440-*, month-390-*): two overdue rows (one carried in from October with a plan, one with a
@@ -72,7 +73,7 @@ async function stub(page: Page, calls: string[] = []) {
   await page.route('**/api/v1/me', (r) =>
     r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants, username: 'alice', display_name: 'Alice Example', reporting: { timezone: 'UTC', currency: 'EUR', today: '2026-11-18' } })))
   await page.route('**/api/v1/attention', (r) =>
-    r.fulfill(body({ as_of: '2026-11-18', matches: { suggested: 1, needs_review: 0 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
+    r.fulfill(body({ as_of: '2026-11-18', matches: { suggested: 1, needs_review: 0, to_review: 1 }, suggestions_pending: 0, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
   // One connection, fetched 18 h ago with yesterday's bank date: the shell's pill agrees with the month's description.
   const fetched = '2026-11-17T21:00:00Z'
   const account = { id: 'a1', name: 'Current account', product: 'Current', currency: 'EUR', identifier_hint: '1234', no_longer_reported: false, transactions_through: '2026-11-17',
@@ -108,6 +109,19 @@ const noSideways = async (page: Page) => {
   })
   expect(scroll, 'no horizontal scrolling: ' + wide).toBeLessThanOrEqual(client)
 }
+// A status pill keeps its whole label on its line and its icon's width: a label clipped by its column or an icon squeezed
+// to nothing fails here (the phone's amount column is narrow, so the longest pill label, "Partly paid, overdue", needs room).
+const pillFits = async (page: Page, name: string) => {
+  const pill = row(page, name).locator('[data-status="partially_paid"]')
+  await expect(pill).toBeVisible()
+  const { scroll, client, icon } = await pill.evaluate((el) => ({
+    scroll: el.scrollWidth,
+    client: el.clientWidth,
+    icon: el.querySelector('svg')?.getBoundingClientRect().width ?? 0,
+  }))
+  expect(scroll, name + ' pill label is not clipped').toBeLessThanOrEqual(client)
+  expect(icon, name + ' pill icon is visible').toBeGreaterThan(0)
+}
 const open = async (page: Page, theme: 'light' | 'dark' = 'light') => {
   await page.emulateMedia({ colorScheme: theme })
   await page.goto('/month?month=2026-11')
@@ -134,6 +148,11 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(row(page, 'Mobile plan').locator('[data-provenance="manual"]')).toContainText('Recorded by you')
       await expect(row(page, 'Mobile plan')).toHaveClass(/border-dashed/)
       await expect(row(page, 'Rent')).not.toHaveClass(/border-dashed/)
+      // A partly paid row whose remainder is overdue takes the overdue look, as on Home (C-UI-ST-1): its words, the overdue tone and the triangle icon.
+      const carPill = row(page, 'Car loan').locator('[data-status="partially_paid"]')
+      await expect(carPill).toContainText('Partly paid, overdue')
+      await expect(carPill).toHaveClass(/text-status-overdue/)
+      await expect(carPill.locator('svg.lucide-triangle-alert')).toHaveCount(1)
       await expect(page.getByTestId('suggestion-waiting')).toHaveAttribute('href', '/matches?occurrence=host')
       await expect(page.getByTestId('suggestion-waiting')).toContainText('HOSTING INVOICE 11/2026')
       // No figure in an amount cell runs under the row's button, even for a part payment of a total over 1 000.
@@ -146,12 +165,18 @@ for (const theme of ['light', 'dark'] as const) {
       }
       await noSideways(page)
       await shot(page, 'month-1440-' + theme)
-      if (theme === 'light') await page.screenshot({ path: (process.env.MONTH_SHOTS_DIR || test.info().outputDir) + '/month-1440-' + theme + '-full.png', fullPage: true })
+      if (theme === 'light' && process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-1440-' + theme + '-full.png', fullPage: true })
     })
   })
 
   test.describe('390x844, ' + theme, () => {
     test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+    test('the Car loan pill keeps its label and icon', async ({ page }) => {
+      await stub(page)
+      await open(page, theme)
+      await pillFits(page, 'Car loan')
+    })
+
     test('rows stay within 72 px without a pointer (84 px for a part payment or an override over one), and nothing scrolls sideways', async ({ page }) => {
       await stub(page)
       await open(page, theme)
@@ -175,13 +200,126 @@ for (const theme of ['light', 'dark'] as const) {
 
 test.describe('320 px', () => {
   test.use({ viewport: { width: 320, height: 700 } })
-  test('reflows without sideways scrolling', async ({ page }) => {
-    await stub(page)
-    await open(page)
-    await noSideways(page)
-    if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-320-light-full.png', fullPage: true })
-  })
+  for (const theme of ['light', 'dark'] as const) {
+    test('reflows without sideways scrolling, ' + theme, async ({ page }) => {
+      await stub(page)
+      await open(page, theme)
+      await noSideways(page)
+      await pillFits(page, 'Car loan')
+      await expectChipOutlines(page, 'Monthly view at 320 px ' + theme)
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      await expectChipOutlines(page, 'Monthly view at 320 px, 200% text ' + theme)
+      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-320-200-' + theme + '-full.png', fullPage: true })
+      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-320-' + theme + '-full.png', fullPage: true })
+    })
+  }
 })
+
+// WCAG 1.4.10 with 1.4.4: the render's rows (a plan carried in, a waiting suggestion, a part payment over 1 000, an
+// override) at 320 and 390 px with 200% text. Every row keeps its name, figures, pill and ⋯ inside its box, nothing is
+// drawn over an amount or another control, no chip's words leave its tint (a px line height let the lines of "Partly
+// paid, overdue" run into each other), and the page does not scroll sideways.
+for (const theme of reflowThemes) {
+  test('rows reflow at 320 and 390 px with 200% text, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await stub(page)
+    await open(page, theme)
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 })
+      await page.waitForTimeout(200)
+      const label = 'Monthly at ' + width + ' px, 200% text, ' + theme
+      await expectNoSideways(page, label)
+      await expectRowsInside(page, label)
+      await expectAmountsInside(page, label)
+      await expectNoAmountOverlap(page, label)
+      await expectControlsInside(page, label)
+      await expectControlsApart(page, label)
+      await expectChipOutlines(page, label)
+      // A name has room for its words: none is broken one letter per line.
+      const names = await rows(page).locator('a[href^="/commitments/"]').evaluateAll((links) =>
+        links.flatMap((a) => (a.getBoundingClientRect().width < 4 * parseFloat(getComputedStyle(document.documentElement).fontSize) ? [(a.textContent ?? '') + ' is ' + Math.round(a.getBoundingClientRect().width) + ' px wide'] : [])))
+      expect(names, label + ': names squeezed below 4rem').toEqual([])
+      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-rows-' + width + '-200-' + theme + '-full.png', fullPage: true })
+    }
+  })
+}
+
+// Fixed clock, so these run on every day (no date skip): the 1440 px view at 200 % text, the three alignments that wrap or
+// sit beside tall rows, and the names. The render's rows are the same as above; the long name is one row's only.
+const longName = 'Professional liability insurance for the consulting business'
+const withLongName = (data: ReturnType<typeof month>) => ({ ...data, items: data.items.map((i) => (i.commitment_name === 'Streaming service' ? { ...i, commitment_name: longName } : i)) })
+for (const theme of reflowThemes) {
+  // 1440 and 1280 px at 200 % text: both wrap the long name; the short-name check differs by width (see below).
+  for (const width of [1440, 1280]) test('Monthly at ' + width + ' px, 200% text: the manual row lines up with the others, Record payment sits on the first line, a short name stays readable beside its amount, no name is cut, ' + theme, async ({ page }) => {
+    await reflowSetUp(page, theme)
+    await page.setViewportSize({ width, height: 900 })
+    await stub(page)
+    await page.route('**/api/v1/occurrences/summary*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(withLongName(month())) }))
+    await open(page, theme)
+    await page.waitForTimeout(200)
+    const label = 'Monthly at ' + width + ' px, 200% text, ' + theme
+    await expectNoSideways(page, label)
+    await expectRowsInside(page, label)
+    await expectAmountsInside(page, label)
+    await expectControlsInside(page, label)
+    await expectControlsApart(page, label)
+    await expectChipOutlines(page, label)
+    // The manual row's border is 2 px and its padding makes up the rest of the 1 rem column, so its name starts where the others' do.
+    const x = async (name: string) => (await row(page, name).getByRole('link').boundingBox())!.x
+    expect(await x('Mobile plan'), label + ': manual row name against the bank row name').toBeCloseTo(await x('Rent'), 0)
+    // Record payment's centre is the first line's centre on a tall row (Car loan: its name is one line, its amount and pill stack under it).
+    const centre = async (el: ReturnType<Page['locator']>) => {
+      const b = (await el.boundingBox())!
+      return b.y + b.height / 2
+    }
+    const record = row(page, 'Car loan').getByRole('button', { name: /^Record payment for Car loan/ })
+    expect(Math.abs((await centre(record)) - (await centre(row(page, 'Car loan').getByRole('link')))), label + ': Record payment against the name line').toBeLessThanOrEqual(3)
+    // A short name keeps its amount on its line: at 200 % text the amount sits beside the name, not under it (a name basis that
+    // leaves too little room beside it drops the amount below the name and makes the row about 40 % taller).
+    const serverHosting = row(page, 'Server hosting')
+    const name = (await serverHosting.getByRole('link', { name: 'Server hosting', exact: true }).boundingBox())!
+    const amount = (await serverHosting.getByTestId('row-amount').boundingBox())!
+    if (width === 1440) {
+      expect(amount.y, label + ': Server hosting amount beside its name, not under it').toBeLessThan(name.y + name.height)
+    } else {
+      // At 1280 px the Record payment button leaves the name and amount about 300 px, too little for both on one line without
+      // squeezing the name into broken words. The amount wraps under the name, and the name keeps its basis width (6 rem).
+      const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+      expect(name.width, label + ': Server hosting name keeps its width').toBeGreaterThanOrEqual(6 * rem - 1)
+    }
+    // The long name is not cut: every name in the list shows all its letters (a truncated name has more text than box).
+    const cut = await rows(page).locator('a[href^="/commitments/"]').evaluateAll((links) => links.filter((a) => a.scrollWidth > a.clientWidth + 1).map((a) => a.textContent ?? ''))
+    expect(cut, label + ': names cut off').toEqual([])
+    if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-' + width + '-200-' + theme + '.png', fullPage: true })
+  })
+
+  for (const width of [390, 320]) {
+    test('Monthly at ' + width + ' px, 200% text: a wrapped pill ends at the right edge with its words, ' + theme, async ({ page }) => {
+      await reflowSetUp(page, theme)
+      await stub(page)
+      await open(page, theme)
+      await page.setViewportSize({ width, height: 844 })
+      await page.waitForTimeout(200)
+      // Each line of a wrapped pill's words ends at the same x: the words are right-aligned like a one-line pill's.
+      const lines = await row(page, 'Car loan').locator('[data-status="partially_paid"]').evaluate((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        const rights = new Map<number, number>()
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          const r = document.createRange()
+          r.selectNodeContents(n)
+          for (const rect of r.getClientRects()) if (rect.width > 0) rights.set(Math.round(rect.top), Math.max(rights.get(Math.round(rect.top)) ?? 0, rect.right))
+        }
+        return [...rights.values()]
+      })
+      expect(lines.length, 'the pill wraps onto two lines at ' + width + ' px, 200% text').toBeGreaterThanOrEqual(2)
+      expect(Math.max(...lines) - Math.min(...lines), 'line ends of "' + (await row(page, 'Car loan').locator('[data-status="partially_paid"]').textContent()) + '"').toBeLessThanOrEqual(2)
+      const pill = (await row(page, 'Car loan').locator('[data-status="partially_paid"]').boundingBox())!
+      const amount = (await row(page, 'Car loan').getByTestId('row-amount').boundingBox())!
+      expect(Math.abs(pill.x + pill.width - (amount.x + amount.width)), 'wrapped pill ends where the amount ends').toBeLessThanOrEqual(1)
+      if (process.env.MONTH_SHOTS_DIR) await page.screenshot({ path: process.env.MONTH_SHOTS_DIR + '/month-' + width + '-200-' + theme + '.png', fullPage: true })
+    })
+  }
+}
 
 test.describe('actions', () => {
   test.use({ viewport: { width: 1440, height: 900 } })

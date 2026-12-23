@@ -1,15 +1,25 @@
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ComponentProps, type ReactNode } from 'react'
 import { AlertDialog as AlertPrimitive, Dialog as DialogPrimitive } from 'radix-ui'
 import { cn } from '@/lib/utils'
 import { focusFirstUsable } from '@/lib/focus'
+import { SessionEndedNotice } from '@/components/session-ended-notice'
 
 // shadcn/ui Dialog and AlertDialog on Radix, customised to the semantic tokens. Radix traps focus and labels the
 // dialog from its title and description. Radix returns focus only to a <DialogTrigger>; a dialog opened by a
 // controlled flag (the usual case here) would drop focus on BODY, so both contents remember what had focus when
 // they opened and give it back on close, falling back to the main region when that element is gone.
-const overlay = 'fixed inset-0 z-40 bg-foreground/50'
+// On the level of the Sheet: a dialog that opens over one comes later in the document, so its backdrop dims the Sheet too.
+// The scrim is dark in both themes, so two of them only darken the page further.
+const overlay = 'fixed inset-0 z-50 bg-scrim/50'
+// Below sm the buttons of an action row (`flex flex-wrap justify-end`) grow from half the row: two beside each other
+// are equal, and so are stacked ones. Of three, the one left alone on a line takes all of it. Buttons only: a status
+// beside them keeps its own width.
+// The margin to the screen edge and the padding grow with the text size but stay within 10 % and 5 % of the screen
+// width, so on a 320 px phone at 200 % text the words keep the room (they would otherwise wrap a word or two per line).
 const content =
-  'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-surface-raised p-5 shadow-md focus:outline-none'
+  'fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100vw-min(2rem,10vw))] max-w-lg -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto rounded-lg border border-border bg-surface-raised p-[min(1.25rem,5vw)] shadow-md focus:outline-none max-sm:[&_.flex-wrap.justify-end>button]:flex-[1_1_calc(50%-0.25rem)] max-sm:[&_.flex-wrap.justify-end>button]:min-w-fit'
+// A long word ("Categorisation?") at 200 % text on a 320 px phone is wider than the dialog: the title stays within the screen.
+const titleClass = 'text-[length:min(1.125rem,9vw)] leading-[min(1.75rem,14vw)] font-semibold break-words'
 
 /**
  * Remembers the element focused when the dialog content mounted (it is still the opener at that moment).
@@ -51,7 +61,8 @@ export function DialogContent({
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={overlay} />
       <ReturningContent className={cn(content, className)} focusInstead={focusInstead} {...props}>
-        <DialogPrimitive.Title className="text-lg font-semibold">{title}</DialogPrimitive.Title>
+        <SessionEndedNotice />
+        <DialogPrimitive.Title className={titleClass}>{title}</DialogPrimitive.Title>
         {description ? (
           <DialogPrimitive.Description className="text-sm text-muted-foreground">{description}</DialogPrimitive.Description>
         ) : (
@@ -64,7 +75,17 @@ export function DialogContent({
 }
 export const DialogClose = DialogPrimitive.Close
 
-export const AlertDialog = AlertPrimitive.Root
+// Radix listens for Escape only a render after a dialog appears, and until then the layer underneath still does, though
+// focus is already on the dialog: an Escape pressed at once was lost on an alert dialog over a sheet. An alert dialog
+// therefore takes an Escape from within it itself; Radix still handles one that comes from the page around it.
+const DismissAlert = createContext(() => {})
+export function AlertDialog({ onOpenChange, ...props }: ComponentProps<typeof AlertPrimitive.Root> & { onOpenChange: (open: boolean) => void }) {
+  return (
+    <DismissAlert value={() => onOpenChange(false)}>
+      <AlertPrimitive.Root onOpenChange={onOpenChange} {...props} />
+    </DismissAlert>
+  )
+}
 export function AlertDialogContent({
   title,
   description,
@@ -76,11 +97,25 @@ export function AlertDialogContent({
   children: ReactNode
   onCloseAutoFocus?: (e: Event) => void
 }) {
+  const dismiss = useContext(DismissAlert)
   return (
     <AlertPrimitive.Portal>
       <AlertPrimitive.Overlay className={overlay} />
-      <ReturningAlertContent className={content} onCloseAutoFocus={onCloseAutoFocus}>
-        <AlertPrimitive.Title className="text-lg font-semibold">{title}</AlertPrimitive.Title>
+      <ReturningAlertContent
+        className={content}
+        onCloseAutoFocus={onCloseAutoFocus}
+        onEscapeKeyDown={(e) => {
+          if (e.target instanceof Element && e.target.closest('[role="alertdialog"]')) e.preventDefault()
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || e.nativeEvent.isComposing) return
+          e.preventDefault()
+          e.stopPropagation()
+          dismiss()
+        }}
+      >
+        <SessionEndedNotice />
+        <AlertPrimitive.Title className={titleClass}>{title}</AlertPrimitive.Title>
         <AlertPrimitive.Description className="text-sm text-muted-foreground">{description}</AlertPrimitive.Description>
         {children}
       </ReturningAlertContent>

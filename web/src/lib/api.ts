@@ -1,3 +1,5 @@
+import { noteRefusal, sessionEnd } from '@/lib/session-end'
+
 // Minimal API client. Server state is read through TanStack Query hooks built on
 // apiFetch; nothing here caches or copies it.
 
@@ -42,7 +44,7 @@ export class ApiError extends Error {
   readonly reclassification?: ErrorBody['reclassification']
 
   constructor(status: number, body: Partial<ErrorBody>, retryAfter?: number) {
-    super(body.message ?? `request failed with status ${status}`)
+    super(body.message ?? 'The request failed.')
     this.name = 'ApiError'
     this.status = status
     this.code = body.code ?? 'unknown'
@@ -66,10 +68,18 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 // When the server asks for a recent password check (403 reauthentication_required) the
 // handler prompts the user; true means the check passed and the request is retried once.
-type ReauthHandler = () => Promise<boolean>
+// leaveTold says that the request's own page accounts for leaving to the identity provider with its edits unsaved.
+type ReauthHandler = (leaveTold: boolean) => Promise<boolean>
 let reauthHandler: ReauthHandler | null = null
 export function setReauthHandler(h: ReauthHandler | null) {
   reauthHandler = h
+}
+
+// A 401 unauthenticated from any other request means the session the app holds is over (expired, or ended elsewhere):
+// the handler asks the server about it, so the signed-in gate reacts.
+let sessionLostHandler: (() => void) | null = null
+export function setSessionLostHandler(h: (() => void) | null) {
+  sessionLostHandler = h
 }
 
 export interface ApiInit extends Omit<RequestInit, 'body'> {
@@ -77,12 +87,20 @@ export interface ApiInit extends Omit<RequestInit, 'body'> {
   json?: unknown
   /** Never prompt for re-authentication (used by the re-authentication request itself). */
   noReauth?: boolean
+  /**
+   * This request is the page's own save of what is typed on it, so the re-authentication prompt it opens may send the
+   * browser to the identity provider without its leave prompt. Leave it out for every other request.
+   */
+  leaveTold?: boolean
 }
 
 /** Fetches `path` (which must start with /api/) and returns the parsed JSON body. */
 export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> {
   if (!path.startsWith('/api/')) throw new Error(`API paths start with /api/: ${path}`)
-  const { json, noReauth, ...rest } = init
+  const { json, noReauth, leaveTold, ...rest } = init
+  // A page kept after its session ended sends nothing and loads nothing: the request never settles, so the page does not
+  // change under the person either (ADR-0036).
+  if (sessionEnd().over) return new Promise<T>(() => {})
   const method = (rest.method ?? 'GET').toUpperCase()
   const headers: Record<string, string> = { Accept: 'application/json', ...(rest.headers as Record<string, string>) }
   if (!SAFE_METHODS.has(method) && csrfToken) headers['X-CSRF-Token'] = csrfToken
@@ -108,8 +126,13 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
     }
     const ra = Number(res.headers.get('Retry-After'))
     const err = new ApiError(res.status, errBody, Number.isFinite(ra) && ra > 0 ? ra : undefined)
-    if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && (await reauthHandler())) {
+    if (err.code === 'reauthentication_required' && reauthHandler && !noReauth && (await reauthHandler(leaveTold === true))) {
       return apiFetch<T>(path, { ...init, noReauth: true })
+    }
+    // The session request is left out: its own 401 is its answer, and asking again for it would never end.
+    if (err.status === 401 && err.code === 'unauthenticated' && path !== '/api/v1/auth/session' && sessionLostHandler) {
+      noteRefusal(err.message)
+      sessionLostHandler()
     }
     throw err
   }

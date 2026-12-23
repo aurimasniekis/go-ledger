@@ -15,11 +15,16 @@ import { useToast } from '@/components/toast'
 import { Chip, CorrectionChip, FreshnessChip, FreshnessLine, StatusPill, SuggestionChip } from '@/components/chips'
 import { Caveat } from '@/components/caveat'
 import { Kbd } from '@/components/kbd'
-import { AreaChart, Bars, CompareBars, Spark } from '@/components/charts'
+import { AreaChart, Bars, CompareBars, SameScaleBars, Spark } from '@/components/charts'
 import { DateText } from '@/components/formatted'
 import { TOKEN_GROUPS } from '@/lib/tokens'
 import { AttentionStrip } from '@/components/attention-strip'
 import { Sheet, SheetContent } from '@/components/sheet'
+import { Input } from '@/components/ui/input'
+import { SettingRow, ValueWell } from '@/features/settings/shared'
+import { SegmentedControl } from '@/components/segmented-control'
+import { AboutThis } from '@/components/about-this'
+import { ActionsMenu } from '@/components/actions-menu'
 import type { AttentionChip } from '@/features/home/home-model'
 import { FreshnessPillView, type PillReading } from '@/components/shell/freshness-pill'
 import { SearchPlaceholder } from '@/components/shell/top-bar'
@@ -63,14 +68,48 @@ function Entry({ id, title, note, children }: { id: string; title: string; note?
 
 // Invented attention items for the gallery (the same shape Home builds from GET /attention).
 const DEMO_CHIPS: AttentionChip[] = [
-  { key: 'r', kind: 'needs-review', tone: 'error', to: '/matches', text: '1 confirmed match lost its bank transaction' },
-  { key: 'o', kind: 'overdue', tone: 'overdue', to: '/month', text: '2 overdue · 65.00 EUR' },
+  { key: 'r', kind: 'needs-review', tone: 'error', to: '/matches', text: '1 payment match lost its bank transaction' },
+  { key: 'o', kind: 'overdue', tone: 'overdue', to: '/month', text: '2 overdue', amount: { amount: '65.00', currency: 'EUR' } },
   { key: 's', kind: 'suggested', tone: 'upcoming', to: '/matches', text: '2 payment matches to review' },
   { key: 'b', kind: 'stale-bank', tone: 'stale', to: '/connections', text: 'North Bank: fetched', since: new Date(NOW - 3 * 24 * HOUR).toISOString() },
   { key: 'c', kind: 'consent', tone: 'stale', to: '/connections', text: '1 bank consent ends soon' },
   { key: 'u', kind: 'unmatched', tone: 'neutral', to: '/transactions', text: '6 outgoing payments not matched, 30 days' },
   { key: 'g', kind: 'suggestions', tone: 'neutral', to: '/suggestions', text: '1 suggestion to review' },
 ]
+
+function OrganiseSample() {
+  const [kind, setKind] = useState<'category' | 'label' | 'bucket'>('category')
+  return (
+    <div className="space-y-3">
+      <SegmentedControl
+        label="Show"
+        value={kind}
+        onChange={setKind}
+        segments={[
+          { key: 'category', label: 'Categories', count: 12 },
+          { key: 'label', label: 'Labels', count: 4 },
+          { key: 'bucket', label: 'Buckets', count: 2 },
+        ]}
+      />
+      <AboutThis>
+        <p>Archiving keeps a definition and everything assigned to it, and only stops new use. Deleting is for one that nothing uses.</p>
+      </AboutThis>
+      <Card className="flex items-center gap-3 px-4 py-2.5">
+        <span className="min-w-0 flex-1 text-small font-semibold">Groceries</span>
+        <span className="text-small text-muted-foreground">Under Food</span>
+        <ActionsMenu
+          id="design-actions"
+          name="Groceries"
+          actions={[
+            { key: 'rename', label: 'Rename or move' },
+            { key: 'archive', label: 'Archive' },
+            { key: 'delete', label: 'Delete', destructive: true },
+          ]}
+        />
+      </Card>
+    </div>
+  )
+}
 
 function SheetDemo() {
   const [open, setOpen] = useState(false)
@@ -80,16 +119,26 @@ function SheetDemo() {
         Open a sheet
       </Button>
       {open && (
-        <SheetContent title="Record a payment" description="A sample form; nothing is saved.">
-          <form className="space-y-3" onSubmit={(e) => e.preventDefault()}>
-            <label className="grid gap-1 text-sm">
-              Amount paid (EUR)
-              <input data-autofocus defaultValue="64.30" className="h-11 rounded-xl border border-border-control bg-surface px-3 lg:h-9" />
-            </label>
-            <Button type="button" onClick={() => setOpen(false)}>
-              Close
-            </Button>
-          </form>
+        <SheetContent
+          title="Record a payment"
+          description="A sample form; nothing is saved."
+          form={{
+            onSubmit: (e) => {
+              e.preventDefault()
+              setOpen(false)
+            },
+          }}
+          footer={
+            <>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button type="submit">Done</Button>
+            </>
+          }
+        >
+          <label className="grid gap-1 text-sm">
+            Amount paid (EUR)
+            <input data-autofocus defaultValue="64.30" className="h-11 rounded-xl border border-border-control bg-surface px-3 lg:h-9" />
+          </label>
         </SheetContent>
       )}
     </Sheet>
@@ -210,7 +259,7 @@ function BentoSample() {
               <div className="text-right text-small">
                 <Money amount={amount} currency="EUR" />
                 <div className="mt-0.5">
-                  <StatusPill status={status} size="xs" />
+                  <StatusPill timing={null} status={status} size="xs" />
                 </div>
               </div>
             </li>
@@ -237,7 +286,7 @@ function ToastDemo() {
   return (
     <Card className="flex flex-wrap items-center gap-3 p-4">
       <p className="min-w-0 flex-1 basis-48 text-sm">
-        Rent, <DateText value="2026-11-01" />: <StatusPill status={paid ? 'paid' : 'upcoming'} />
+        Rent, <DateText value="2026-11-01" />: <StatusPill timing={null} status={paid ? 'paid' : 'upcoming'} />
       </p>
       <Button
         disabled={paid}
@@ -336,7 +385,7 @@ export function DesignPage() {
         <Card className="space-y-3 p-5">
           <div className="flex flex-wrap gap-2">
             {(['paid', 'upcoming', 'due', 'partially_paid', 'overdue', 'deferred', 'not_recorded', 'stale', 'error', 'pending'] as Status[]).map((s) => (
-              <StatusPill key={s} status={s} />
+              <StatusPill timing={null} key={s} status={s} />
             ))}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -517,6 +566,14 @@ export function DesignPage() {
         </Card>
       </Entry>
 
+      <Entry
+        id="segmented"
+        title="SegmentedControl, AboutThis and the ⋯ menu"
+        note="A segmented control switches what one card shows (it replaces tabs): pressed-state buttons in a rounded-xl group, counts only when known, scrolling sideways on a phone. AboutThis keeps a page's longer explanation in a closed disclosure under the header. The ⋯ menu holds a row's secondary actions, named Actions for <name>."
+      >
+        <OrganiseSample />
+      </Entry>
+
       <Entry id="toast" title="Toast with Undo" note="The outcome of an action, with Undo where it can be reversed. A failed save stays until dismissed, with Retry. Pauses on hover and focus; F8 moves to it.">
         <ToastDemo />
       </Entry>
@@ -529,8 +586,17 @@ export function DesignPage() {
         <AttentionStrip chips={DEMO_CHIPS} now={NOW} />
       </Entry>
 
-      <Entry id="sheet" title="Sheet" note="A dialog from the right, 440 px from lg and full screen below. Focus is trapped inside, starts on the field marked data-autofocus, Escape closes it and focus returns to what opened it.">
+      <Entry id="sheet" title="Sheet" note="A dialog from the right, 440 px from lg and full screen below. Focus is trapped inside, starts on the field marked data-autofocus, Escape closes it and focus returns to what opened it. Its footer keeps the actions in view: below lg the header scrolls away and the footer stays.">
         <SheetDemo />
+      </Entry>
+      <Entry id="setting-row" title="SettingRow and SourceChip" note="One setting (S10a): label and hint, the control, and where the value comes from. Dashed with a pen is stored here, solid with a lock is pinned by the configuration, the outline is the default. A pinned value is text, and a changed one says what it was, with Undo.">
+        <Card className="max-w-4xl">
+          <ul className="@container divide-y divide-border">
+            <SettingRow name="demo-changed" label="Refresh interval" source="api" was="6h" labelsControl control={(ids) => <Input id={ids.id} defaultValue="4h" className="@min-[46rem]:max-w-44" />} />
+            <SettingRow name="demo-pinned" label="Treat data as stale after" hint="Set outside Ledger. Change it there and restart." source="environment" group control={() => <ValueWell>24h</ValueWell>} />
+            <SettingRow name="demo-default" label="Consent lifetime" source="default" group control={() => <ValueWell>1h</ValueWell>} />
+          </ul>
+        </Card>
       </Entry>
 
       <Entry
@@ -547,6 +613,29 @@ export function DesignPage() {
           </div>
           <PurposeControl account={DEMO_ACCOUNT} settings={DEMO_PURPOSES} canWrite canAudit={false} demo />
         </div>
+      </Entry>
+
+      <Entry
+        id="same-scale-bars"
+        title="SameScaleBars"
+        note="The outlook's comparison (S7): the bank balance and the commitments still due as two bars on one scale, named by the same figures. Bare fills from a shared zero line with no track behind them, so the space beside the shorter bar is never a remainder; a balance at or below zero draws an empty dashed track that says so in words, and an amount that cannot be read draws no bars."
+      >
+        <Card className="max-w-md space-y-3 p-4">
+          <SameScaleBars
+            label="Bank balance 3 295.38 and commitments still due 1 335.00 EUR, drawn on one scale"
+            bars={[
+              { key: 'balance', label: 'Bank balance', amount: '3295.38', fill: 'chart-1' },
+              { key: 'still-due', label: 'Still due', amount: '1335.00', fill: 'neutral' },
+            ]}
+          />
+          <SameScaleBars
+            label="Bank balance minus 20.00 and commitments still due 7.50 GBP, drawn on one scale"
+            bars={[
+              { key: 'balance', label: 'Bank balance', amount: '-20.00', fill: 'chart-1' },
+              { key: 'still-due', label: 'Still due', amount: '7.50', fill: 'neutral' },
+            ]}
+          />
+        </Card>
       </Entry>
 
       {TOKEN_GROUPS.map((g) => (
@@ -587,7 +676,7 @@ export function DesignPage() {
             <ul className="flex flex-wrap gap-2">
               {(Object.keys(group) as Status[]).map((s) => (
                 <li key={s}>
-                  <StatusBadge status={s} />{' '}
+                  <StatusBadge timing={null} status={s} />{' '}
                   <span className="text-xs text-muted-foreground">{STATUSES[s].tier}</span>
                 </li>
               ))}
@@ -610,7 +699,8 @@ export function DesignPage() {
           <div className="rounded-md border border-border bg-surface p-3 shadow-sm">radius 6px, small badges</div>
           <div className="rounded-xl border border-border bg-muted p-3">radius 12px, wells, rows, controls</div>
           <div className="rounded-card border border-border bg-surface p-3 shadow-card">radius 16px, card and its shadow</div>
-          <div className="rounded-full border border-border bg-surface px-3 py-1.5">full, chips and pills</div>
+          <div className="rounded-full border border-border bg-surface px-3 py-1.5">full, pills and avatars</div>
+          <div className="rounded-chip border border-border bg-surface px-3 py-1.5">chip, 0.75rem: a pill on one line, a rounded box when it wraps</div>
         </div>
         <p>
           Identifier: <Mono>tx_01HZX4K9</Mono>

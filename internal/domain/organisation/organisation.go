@@ -241,6 +241,13 @@ type Assignments struct {
 	Buckets []Definition
 }
 
+// Summary is an object's effective category (nil when none) and labels (by
+// name): what a list item shows without the assignment details.
+type Summary struct {
+	Category *Definition
+	Labels   []Definition
+}
+
 // MaxSelected bounds how many objects [Store.Select] may return: a filter that
 // matches more must be narrowed, so a list request never builds an unbounded
 // query.
@@ -432,6 +439,17 @@ type Store interface {
 	// superseded). An object with none, or whose person chose none, is
 	// absent; so is an ID of no object. It backs the category of list items.
 	Categories(ctx context.Context, t ObjectType, ids []string) (map[string]Definition, error)
+	// Summaries returns the effective category and labels of each object of
+	// type t in ids, by ID, as [Store.Get] reports them (removed labels left
+	// out). An object with neither is absent. For a merchant, an account or a
+	// commitment it reads the whole batch in a fixed number of queries
+	// (ADR-0105).
+	Summaries(ctx context.Context, t ObjectType, ids []string) (map[string]Summary, error)
+	// UsedBy counts the assignments of each definition of kind k in ids, as
+	// [Store.DeleteDefinition] counts them before refusing a delete: category
+	// assignments, labels on objects (not the person's stored removals) or
+	// bucket members. One query per call; an id with none is absent.
+	UsedBy(ctx context.Context, k Kind, ids []string) (map[string]int, error)
 	// Select returns the IDs of the objects of type t whose effective
 	// organisation satisfies f, sorted: what the list filters use. A
 	// transaction's effective organisation includes what it inherits from the

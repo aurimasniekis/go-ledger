@@ -78,7 +78,9 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
       ) : (
         // relative: the table's sr-only currency names are absolutely positioned, and would escape a static scroll box.
         // When the columns are wider than the card (320 px, large text) the box scrolls sideways: it fades at the edge
-        // that hides a column, says so in words and can take focus, so no column is cut off without a sign.
+        // that hides a column, says so in words and can take focus, so no column is cut off without a sign. Narrower than
+        // 12rem the rows stack: the label, then each currency's figure on a line of its own (every row the same way, and
+        // no padding beside a figure that could make the box wider than the card).
         <div>
           <div
             ref={scrollRef}
@@ -87,11 +89,11 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
             tabIndex={scroll.scrollable ? 0 : undefined}
             role={scroll.scrollable ? 'region' : undefined}
             aria-label={scroll.scrollable ? title + ', scrolls sideways' : undefined}
-            className="relative -mx-1 overflow-x-auto px-1 focus-visible:outline-2 focus-visible:outline-ring data-[overflow=more]:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
+            className="@container relative -mx-1 overflow-x-auto px-1 focus-visible:outline-2 focus-visible:outline-ring data-[overflow=more]:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
           >
             <table className="w-full text-small" data-testid="home-outlook-table">
               <caption className="sr-only">{title}, per currency</caption>
-              <thead>
+              <thead className="@max-[12rem]:sr-only">
                 <tr className="border-b border-border text-label font-semibold tracking-wider text-muted-foreground">
                   <th scope="col" className="py-2 text-left font-semibold">
                     <span className="sr-only">Figure</span>
@@ -105,14 +107,14 @@ export function OutlookCard({ query, reporting, showBalances, className }: { que
               </thead>
               <tbody className="divide-y divide-border">
                 {rows.map((r) => (
-                  <tr key={r.label}>
-                    <th scope="row" className="py-2.5 pr-2 text-left font-normal">
+                  <tr key={r.label} className="@max-[12rem]:flex @max-[12rem]:flex-wrap">
+                    <th scope="row" className="py-2.5 pr-2 text-left font-normal @max-[12rem]:basis-full @max-[12rem]:pb-0">
                       {r.label}
                     </th>
                     {cols.map((c) => {
                       const m = r.pick(c)
                       return (
-                        <td key={c.currency} className="py-2.5 pl-3 text-right">
+                        <td key={c.currency} className="py-2.5 pl-3 text-right @max-[12rem]:basis-full @max-[12rem]:pt-0 @max-[12rem]:pb-0 @max-[12rem]:pl-0 @max-[12rem]:text-left">
                           {m ? <Money amount={m.amount} currency={m.currency} size="row" className="font-normal" /> : <span className="text-muted-foreground">No balance</span>}
                         </td>
                       )

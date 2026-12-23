@@ -103,30 +103,35 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
   await test.step('review the ambiguous suggestions: confirm one transaction, reject the other', async () => {
     await page.getByRole('link', { name: /Review (it|them) before recording/ }).first().click()
     await expect(page).toHaveURL(/\/matches/)
-    const cards = page.getByRole('article')
-    await expect(cards).toHaveCount(2)
-    await expect(cards.first().getByTestId('competing')).toContainText('2 suggestions compete for this occurrence')
-    await cards.first().getByRole('button', { name: 'Confirm match' }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'Match confirmed' })).toContainText('Server hosting, ' + d.prevMonthName)
-    await expect(cards).toHaveCount(1)
-    await cards.first().getByRole('button', { name: 'Reject suggestion' }).click()
-    await cards.first().getByRole('button', { name: 'Reject now' }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'Suggestion rejected' })).toBeVisible()
-    await expect(page.getByRole('article')).toHaveCount(0)
+    // One review card for the occurrence; its two bank transactions are a radio group (spec v2 6.5).
+    const card = page.getByRole('list', { name: 'To review' }).getByRole('article')
+    await expect(card).toHaveCount(1)
+    await expect(card.getByRole('radio')).toHaveCount(2)
+    await expect(card.getByTestId('competing')).toContainText('Two bank transactions could pay this')
+    await card.getByRole('button', { name: 'Confirm selected' }).click()
+    await expect(page.locator('[data-toast]').filter({ hasText: 'Server hosting paid by' })).toContainText('Server hosting, ' + d.prevMonthName)
+    // The confirmed card stays; the other transaction gets a card of its own, in the server's state: paid now.
+    const other = card.filter({ has: page.getByTestId('already-paid') })
+    await expect(other.getByRole('radio')).toHaveCount(0)
+    await other.getByRole('button', { name: 'Reject…' }).click()
+    await other.getByRole('button', { name: 'Reject now' }).click()
+    await expect(page.locator('[data-toast]').filter({ hasText: 'Rejected: Server hosting' })).toContainText('Final: the pair will not be suggested again')
+    await expect(page.getByTestId('all-decided')).toBeVisible()
   })
 
   await test.step('correct the rent payment: only part of the transaction pays the occurrence', async () => {
     // The pointer opened /matches for Server hosting only (every view is filtered by the server); Rent is another occurrence.
     await page.getByRole('link', { name: 'Show every suggestion' }).click()
     await expect(page.getByTestId('matches-occurrence-note')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Confirmed', exact: true }).click()
+    await page.getByRole('button', { name: /^Confirmed( \d+)?$/ }).click()
+    await page.locator('[data-match-row]').filter({ hasText: 'Rent' }).getByRole('button', { name: 'Details' }).click()
     const rent = page.getByRole('article').filter({ hasText: 'Rent' })
     await expect(rent.getByTestId('decision')).toContainText('Confirmed automatically by the matching engine')
     await rent.getByRole('button', { name: 'Correct amount' }).click()
     await rent.getByLabel(/Allocated amount/).fill('500.00')
     await rent.getByLabel('Reason (optional)').fill('landlord credited 300.00 back')
     await rent.getByRole('button', { name: 'Save correction' }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'Amount corrected' })).toBeVisible()
+    await expect(page.locator('[data-toast]').filter({ hasText: 'Amount corrected for Rent' })).toBeVisible()
     await expect(rent).toContainText('500.00 EUR')
   })
 
@@ -169,20 +174,22 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await expect(again.getByText(/Your choice/)).toBeVisible()
     // The commitment that starts next month has no occurrence here, and can still be organised from its own list.
     await page.goto('/commitments')
-    await page.getByRole('button', { name: 'Organise Domain renewal' }).click()
-    await expect(page.getByRole('group', { name: 'Organisation of Domain renewal' }).getByText('No category yet')).toBeVisible()
+    await page.getByRole('button', { name: 'Actions for Domain renewal' }).click()
+    await page.getByRole('menuitem', { name: 'Organise' }).click()
+    await expect(page.getByRole('dialog', { name: 'Organise Domain renewal' }).getByRole('group', { name: 'Organisation of Domain renewal' }).getByText('No category yet')).toBeVisible()
   })
 
   await test.step('outlook: balance with its date, payments recorded after it, the commitment still due', async () => {
     await page.goto('/outlook?through=' + d.nextMonth)
     const card = page.getByTestId('outlook-EUR')
-    await expect(page.getByRole('heading', { name: 'Outlook against recorded commitments' })).toBeVisible()
-    await expect(card.getByText('Bank balance, as of ' + d.day(1))).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Outlook' })).toBeVisible()
+    await expect(card.getByTestId('outlook-balance-meta-EUR')).toContainText('bank date ' + d.day(1))
     await expect(card).toContainText(/1\s250\.40\sEUR/)
-    await expect(value(card, 'Recorded commitments still due')).toContainText('15.00 EUR')
-    await expect(value(card, 'of which upcoming')).toContainText('15.00 EUR')
-    await expect(value(card, 'of which overdue (past original due date)')).toContainText('0.00 EUR')
-    await expect(card.getByText('Balance minus recorded commitments still due')).toBeVisible()
+    await expect(card.locator('dt[data-row="still-due"]')).toHaveText(/^Commitments still due through /)
+    await expect(card.locator('dt[data-row="still-due"] + dd')).toContainText('15.00 EUR')
+    await expect(value(card, 'Upcoming')).toContainText('15.00 EUR')
+    await expect(value(card, 'Overdue (past original due date)')).toContainText('0.00 EUR')
+    await expect(card.getByText('Balance minus commitments still due')).toBeVisible()
     await expect(card).toContainText(/1\s235\.40\sEUR/) // 1 250.40 balance minus 15.00 still due
     // 520.00 corrected rent + 20.00 hosting were recorded as paid after the balance's date.
     await expect(page.getByTestId('outlook-after-EUR')).toContainText('2 payments')
@@ -201,7 +208,7 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
     await expect(connection().locator('[data-amount="visual"]', { hasText: balance })).toBeVisible()
     await page.goto('/outlook?through=' + d.nextMonth)
     await expect(page.getByTestId('outlook-EUR')).toContainText('1 of 1 balance not fresh: 1 last refresh failed')
-    await expect(page.getByText('Last refresh failed', { exact: true })).toBeVisible()
+    await expect(page.getByTestId(/^account-/).first().getByText('Refresh failed', { exact: true })).toBeVisible()
     await expect(page.getByTestId('outlook-EUR')).toContainText(balance) // the last balance is kept, with its date
     await monthView()
     await expectCorrectedMonth() // local data is untouched by the outage

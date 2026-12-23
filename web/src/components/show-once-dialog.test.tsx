@@ -18,6 +18,7 @@ function Host({ warning, returnFocusId }: { warning?: string | null; returnFocus
           title="Token created"
           description="Copy it now."
           lines={[secret]}
+          kind="token"
           listLabel="API token"
           warning={warning}
           returnFocusId={returnFocusId}
@@ -53,7 +54,7 @@ describe('ShowOnceDialog', () => {
     await screen.findByRole('dialog')
     await user.keyboard('{Escape}')
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    await user.click(document.querySelector('.bg-foreground\\/50') as HTMLElement)
+    await user.click(document.querySelector('.bg-scrim\\/50') as HTMLElement)
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(screen.getByText(SECRET)).toBeInTheDocument()
   })

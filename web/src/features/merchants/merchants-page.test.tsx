@@ -1,11 +1,30 @@
 import { QueryClient } from '@tanstack/react-query'
-import { screen, within } from '@testing-library/react'
+import { screen, within, waitFor } from '@testing-library/react'
+import { plainText } from '@/test/plain-text'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, installApi, none, ok, renderApp, signedIn } from '@/test/fake-api'
+import { tx } from '@/features/bank-data/fixtures'
 import { alias, merchant } from './fixtures'
+import { usageText } from './merchant-detail'
+import { GROUP_SEPARATOR as G } from '@/lib/format'
+
+beforeAll(() => {
+  // Radix DropdownMenu (the record's ⋯ menu) needs these in jsdom.
+  const p = Element.prototype as unknown as Record<string, unknown>
+  p.hasPointerCapture ??= () => false
+  p.setPointerCapture ??= () => {}
+  p.releasePointerCapture ??= () => {}
+  p.scrollIntoView ??= () => {}
+})
+
+/** Opens the record's ⋯ menu and chooses an item. */
+async function choose(user: ReturnType<typeof userEvent.setup>, item: string, name = 'Lidl') {
+  await user.click(await screen.findByRole('button', { name: 'Actions for ' + name }))
+  await user.click(await screen.findByRole('menuitem', { name: item }))
+}
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -19,7 +38,7 @@ const page = (items: unknown[]) => ok({ items, next_cursor: null })
 const etag = (m: { version: number }) => ({ 'If-Match': `"${m.version}"` })
 
 function routes(extra: Parameters<typeof installApi>[0] = {}, grants = ALL_GRANTS) {
-  return { ...signedIn(undefined, grants), 'GET /api/v1/merchants': page([LIDL, MAXIMA]), ...extra }
+  return { ...signedIn(undefined, grants), 'GET /api/v1/merchants': page([LIDL, MAXIMA]), 'GET /api/v1/transactions': page([]), ...extra }
 }
 
 describe('merchants list', () => {
@@ -27,23 +46,32 @@ describe('merchants list', () => {
     const user = userEvent.setup()
     const calls = installApi(routes())
     renderApp('/merchants')
-    const list = await screen.findByRole('list', { name: 'merchants' })
+    const list = await screen.findByRole('table', { name: /^Merchants/ })
     expect(within(list).getByRole('link', { name: 'Lidl' })).toHaveAttribute('href', '/merchants/' + LIDL.id)
-    expect(within(list).getByText('Also matched as: Lidl Vilnius')).toBeInTheDocument()
+    expect(within(list).getByRole('row', { name: /^Lidl/ })).toHaveTextContent(/Lidl\s*No category\s*No labels\s*0\s*2\s*Lidl Vilnius/)
     expect(calls.find((c) => c.path === '/api/v1/merchants')!.query.get('archived')).toBeNull()
     await user.click(screen.getByLabelText('Show archived and merged merchants'))
-    await vi.waitFor(() => expect(calls.some((c) => c.path === '/api/v1/merchants' && c.query.get('archived') === 'true')).toBe(true))
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/merchants' && c.query.get('archived') === 'true')).toBe(true))
   })
 
   it('filters by an alias', async () => {
     const user = userEvent.setup()
     installApi(routes())
     renderApp('/merchants')
-    await screen.findByRole('list', { name: 'merchants' })
+    await screen.findByRole('table', { name: /^Merchants/ })
     await user.type(screen.getByLabelText('Find a merchant by name or alias'), 'vilnius')
-    const list = screen.getByRole('list', { name: 'merchants' })
-    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+    const list = screen.getByRole('table', { name: /^Merchants/ })
+    expect(within(list).getAllByRole('row')).toHaveLength(2)
     expect(within(list).queryByText('Maxima')).toBeNull()
+  })
+
+  it('lists the records as a feed on a phone', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    installApi(routes())
+    renderApp('/merchants')
+    const feed = await screen.findByRole('list', { name: 'merchants' })
+    expect(within(feed).getByRole('link', { name: 'Lidl' })).toHaveAttribute('href', '/merchants/' + LIDL.id)
+    expect(within(feed).getByText('Also matched as: Lidl Vilnius')).toBeInTheDocument()
   })
 
   it('finds a name typed with different case, spacing or composition of accents, by name or alias', async () => {
@@ -51,13 +79,13 @@ describe('merchants list', () => {
     const SKODA = merchant('S00', 'Škoda  Auto', { aliases: [alias('S01', 'Škoda Auto')] })
     installApi(routes({ 'GET /api/v1/merchants': page([LIDL, SKODA]) }))
     renderApp('/merchants')
-    await screen.findByRole('list', { name: 'merchants' })
+    await screen.findByRole('table', { name: /^Merchants/ })
     const find = screen.getByLabelText('Find a merchant by name or alias')
     for (const q of ['ŠKODA', 'S\u{30C}koda  auto', 'škoda']) {
       await user.clear(find)
       await user.type(find, q)
-      const list = screen.getByRole('list', { name: 'merchants' })
-      expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+      const list = screen.getByRole('table', { name: /^Merchants/ })
+      expect(within(list).getAllByRole('row')).toHaveLength(2)
       expect(within(list).getByRole('link', { name: /Škoda/ })).toBeInTheDocument()
     }
   })
@@ -65,7 +93,7 @@ describe('merchants list', () => {
   it('offers no change without merchants:write, and no list without merchants:read', async () => {
     installApi(routes({}, ['merchants:read']))
     const { unmount } = renderApp('/merchants')
-    await screen.findByRole('list', { name: 'merchants' })
+    await screen.findByRole('table', { name: /^Merchants/ })
     expect(screen.queryByRole('button', { name: 'Add merchant' })).toBeNull()
     expect(screen.getByText(/does not hold merchants:write/)).toBeInTheDocument()
     unmount()
@@ -99,6 +127,29 @@ describe('merchants list', () => {
 
 describe('merchant record', () => {
   const rec = (over = {}) => ({ ...LIDL, ...over })
+
+  it('on a phone puts Rename and ⋯ first and Merge after them, in that order in the page too', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    installApi(routes({ ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL) }))
+    renderApp('/merchants/' + LIDL.id)
+    const rename = await screen.findByRole('button', { name: 'Rename' })
+    const menu = screen.getByRole('button', { name: 'Actions for Lidl' })
+    const merge = screen.getByRole('button', { name: 'Merge another merchant into this one' })
+    expect(rename.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(menu.compareDocumentPosition(merge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('on a wide screen keeps Rename, Merge, then ⋯, and puts the updated stamp in the description line', async () => {
+    installApi(routes({ ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL) }))
+    renderApp('/merchants/' + LIDL.id)
+    const h1 = await screen.findByRole('heading', { name: 'Lidl', level: 1 })
+    const merge = screen.getByRole('button', { name: 'Merge another merchant into this one' })
+    expect(merge.compareDocumentPosition(screen.getByRole('button', { name: 'Actions for Lidl' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Not between the breadcrumb and the name: inside the header, after the identifier and version.
+    const header = h1.closest('header')!
+    expect(header).toHaveTextContent(/version 1 · updated \d{4}-\d{2}-\d{2}/)
+    expect(screen.queryByText(/^Updated /)).toBeNull()
+  })
 
   it('renames with If-Match and shows the result only after the server accepted it', async () => {
     const user = userEvent.setup()
@@ -194,7 +245,7 @@ describe('merchant record', () => {
     const undoButton = screen.getByRole('button', { name: 'Undo' })
     await waitClickable(undoButton)
     await user.click(undoButton)
-    await vi.waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/aliases'))?.body).toEqual({ name: 'Lidl Vilnius' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/aliases'))?.body).toEqual({ name: 'Lidl Vilnius' }))
   })
 
   it('moves focus to the notice after a rename, not back to the button that opened the dialog', async () => {
@@ -206,8 +257,8 @@ describe('merchant record', () => {
     await user.clear(within(dlg).getByLabelText('Display name'))
     await user.type(within(dlg).getByLabelText('Display name'), 'Lidl Lietuva{Enter}')
     const notice = (await screen.findByText('Renamed to Lidl Lietuva.')).closest('[role="status"]')!
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await vi.waitFor(() => expect(document.activeElement).toBe(notice))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(notice))
   })
 
   it('returns focus to the opening button when a dialog is cancelled', async () => {
@@ -217,7 +268,7 @@ describe('merchant record', () => {
     const open = await screen.findByRole('button', { name: 'Rename' })
     await user.click(open)
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }))
-    await vi.waitFor(() => expect(document.activeElement).toBe(open))
+    await waitFor(() => expect(document.activeElement).toBe(open))
   })
 
   it('returns focus to the opener when a dialog is cancelled while an older notice is showing', async () => {
@@ -230,13 +281,13 @@ describe('merchant record', () => {
       }),
     )
     renderApp('/merchants/' + LIDL.id)
-    await user.click(await screen.findByRole('button', { name: 'Archive' }))
+    await choose(user, 'Archive')
     await screen.findByText(/Lidl is archived\. Everything that refers to it is kept/)
     const open = screen.getByRole('button', { name: 'Rename' })
     await user.click(open)
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }))
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await vi.waitFor(() => expect(document.activeElement).toBe(open))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(open))
   })
 
   it('after a rename notice, Escape on the next dialog still returns focus to its opener', async () => {
@@ -257,14 +308,14 @@ describe('merchant record', () => {
     await user.clear(within(dlg).getByLabelText('Display name'))
     await user.type(within(dlg).getByLabelText('Display name'), 'Lidl Lietuva{Enter}')
     await screen.findByText('Renamed to Lidl Lietuva.')
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const open = screen.getByRole('button', { name: 'Rename' })
     await user.click(open)
     const second = await screen.findByRole('dialog')
     expect(within(second).getByLabelText('Display name')).toHaveValue('Lidl Lietuva')
     await user.keyboard('{Escape}')
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await vi.waitFor(() => expect(document.activeElement).toBe(open))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(open))
   })
 
   it('keeps focus on the Saving status while an Undo is pending, then on the new notice', async () => {
@@ -282,15 +333,15 @@ describe('merchant record', () => {
       }),
     )
     renderApp('/merchants/' + LIDL.id)
-    await user.click(await screen.findByRole('button', { name: 'Archive' }))
+    await choose(user, 'Archive')
     const undoButton = await screen.findByRole('button', { name: 'Undo' })
     await waitClickable(undoButton)
     await user.click(undoButton)
     const saving = await screen.findByText(/Saving… this change is not saved until the server confirms it/)
-    await vi.waitFor(() => expect(document.activeElement).toBe(saving))
+    await waitFor(() => expect(document.activeElement).toBe(saving))
     release()
     const notice = (await screen.findByText('Lidl is active again.')).closest('[role="status"]')!
-    await vi.waitFor(() => expect(document.activeElement).toBe(notice))
+    await waitFor(() => expect(document.activeElement).toBe(notice))
   })
 
   it('moves focus to the problem when an Undo is refused', async () => {
@@ -303,12 +354,12 @@ describe('merchant record', () => {
       }),
     )
     renderApp('/merchants/' + LIDL.id)
-    await user.click(await screen.findByRole('button', { name: 'Archive' }))
+    await choose(user, 'Archive')
     const undoButton = await screen.findByRole('button', { name: 'Undo' })
     await waitClickable(undoButton)
     await user.click(undoButton)
     const problem = await screen.findByText(/Nothing was changed/)
-    await vi.waitFor(() => expect(document.activeElement).toBe(problem.closest('[role="alert"]')))
+    await waitFor(() => expect(document.activeElement).toBe(problem.closest('[role="alert"]')))
   })
 
   it('archives with Undo, and only says so after the server answered', async () => {
@@ -326,30 +377,41 @@ describe('merchant record', () => {
       }),
     )
     renderApp('/merchants/' + LIDL.id)
-    await user.click(await screen.findByRole('button', { name: 'Archive' }))
+    await choose(user, 'Archive')
     expect(await screen.findByText(/Lidl is archived\. Everything that refers to it is kept/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Unarchive' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Merge another merchant into this one' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Actions for Lidl' }))
+    expect(await screen.findByRole('menuitem', { name: 'Unarchive' })).toBeInTheDocument()
   })
 
   it('keeps the merchant and says why when it is in use', async () => {
     const user = userEvent.setup()
     installApi(routes({ ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL), ['DELETE /api/v1/merchants/' + LIDL.id]: fail(409, 'merchant_in_use', 'in use') }))
     renderApp('/merchants/' + LIDL.id)
-    await user.click(await screen.findByRole('button', { name: 'Delete' }))
+    await choose(user, 'Delete')
     const dlg = await screen.findByRole('alertdialog')
     await user.click(within(dlg).getByRole('button', { name: 'Delete Lidl' }))
     expect(await within(dlg).findByText(/still refer to this merchant, so it cannot be deleted/)).toBeInTheDocument()
+  })
+
+  it('returns focus to the ⋯ button when Delete is cancelled', async () => {
+    const user = userEvent.setup()
+    installApi(routes({ ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL) }))
+    renderApp('/merchants/' + LIDL.id)
+    await choose(user, 'Delete')
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Actions for Lidl' })).toHaveFocus())
   })
 
   it('deletes an unused merchant and returns to the list', async () => {
     const user = userEvent.setup()
     const calls = installApi(routes({ ['GET /api/v1/merchants/' + MAXIMA.id]: ok(MAXIMA), ['DELETE /api/v1/merchants/' + MAXIMA.id]: none() }))
     renderApp('/merchants/' + MAXIMA.id)
-    await user.click(await screen.findByRole('button', { name: 'Delete' }))
+    await choose(user, 'Delete', 'Maxima')
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete Maxima' }))
     const heading = await screen.findByRole('heading', { name: 'Merchants', level: 1 })
-    await vi.waitFor(() => expect(document.activeElement).toBe(heading))
+    await waitFor(() => expect(document.activeElement).toBe(heading))
     expect(calls.find((c) => c.method === 'DELETE')!.headers).toMatchObject(etag(MAXIMA))
   })
 
@@ -357,7 +419,7 @@ describe('merchant record', () => {
     const user = userEvent.setup()
     installApi(routes({ ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL), ['DELETE /api/v1/merchants/' + LIDL.id]: fail(500, 'internal', 'boom') }))
     renderApp('/merchants/' + LIDL.id)
-    await user.click(await screen.findByRole('button', { name: 'Delete' }))
+    await choose(user, 'Delete')
     const dlg = await screen.findByRole('alertdialog')
     await user.click(within(dlg).getByRole('button', { name: 'Delete Lidl' }))
     expect(await within(dlg).findByText(/The result is unknown: reload the merchant to check/)).toBeInTheDocument()
@@ -403,8 +465,8 @@ describe('merchant record', () => {
     const req = calls.find((c) => c.method === 'POST' && c.path.endsWith('/merge'))!
     expect(req.headers['If-Match']).toBe('"1"')
     expect(req.body).toEqual({ merchant_id: MAXIMA.id })
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByText(/Maxima was merged into Lidl/).closest('[role="status"]')))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText(/Maxima was merged into Lidl/).closest('[role="status"]')))
   })
 
   it('shows a merge refusal and moves nothing', async () => {
@@ -433,5 +495,215 @@ describe('merchant record', () => {
     installApi(routes({ ['GET /api/v1/merchants/' + OLD.id]: fail(404, 'not_found', 'no merchant') }))
     renderApp('/merchants/' + OLD.id)
     expect(await screen.findByRole('heading', { name: 'Merchant not found' })).toBeInTheDocument()
+  })
+})
+
+describe('merchant usage, category and labels (ADR-0105)', () => {
+  const FOOD = { id: '01JD3Y4C8V9M2Q7W5R6T0XZF00', name: 'Food' }
+  const WEEKLY = { id: '01JD3Y4C8V9M2Q7W5R6T0XZL00', name: 'Weekly shop' }
+  const USED = merchant('U00', 'Iki', { usage: { transactions: 1234, decisions: 2, assignments: 3, merged_merchants: 1 }, category: FOOD, labels: [WEEKLY, { id: '01JD3Y4C8V9M2Q7W5R6T0XZL01', name: 'Cash' }] })
+
+  it('lists the category, labels and counted transactions of each merchant', async () => {
+    installApi(routes({ 'GET /api/v1/merchants': page([USED, MAXIMA]) }))
+    renderApp('/merchants')
+    const table = await screen.findByRole('table', { name: /^Merchants/ })
+    for (const h of ['Category', 'Labels', 'Transactions']) expect(within(table).getByRole('columnheader', { name: h })).toBeInTheDocument()
+    const iki = within(table).getByRole('row', { name: /^Iki/ })
+    expect(within(iki).getByTestId('merchant-category')).toHaveTextContent('Food')
+    expect(within(iki).getByTestId('merchant-labels')).toHaveTextContent('Weekly shop, Cash')
+    expect(within(iki).getByTestId('merchant-transactions')).toHaveTextContent(`1 234`)
+    const maxima = within(table).getByRole('row', { name: /^Maxima/ })
+    expect(maxima).toHaveTextContent(/No category\s*No labels\s*0/)
+  })
+
+  it('without organisation:read leaves the category and label columns out and says why', async () => {
+    const redacted = { ...USED, category: null, labels: [], organisation_redacted: true }
+    installApi(routes({ 'GET /api/v1/merchants': page([redacted]) }, ALL_GRANTS.filter((g) => !g.startsWith('organisation:'))))
+    renderApp('/merchants')
+    const table = await screen.findByRole('table', { name: /^Merchants/ })
+    expect(screen.getByTestId('merchants-organisation-redacted')).toHaveTextContent('Categories and labels are not shown: your token or role does not hold organisation:read.')
+    expect(within(table).queryByRole('columnheader', { name: 'Category' })).toBeNull()
+    expect(within(table).queryByRole('columnheader', { name: 'Labels' })).toBeNull()
+    expect(within(table).queryByText('No category')).toBeNull()
+    expect(within(table).getByTestId('merchant-transactions')).toHaveTextContent(`1 234`)
+  })
+
+  it('leaves the category and labels out when the server says organisation_redacted, though the grants hold organisation:read', async () => {
+    const redacted = { ...USED, category: null, labels: [], organisation_redacted: true }
+    installApi(routes({ 'GET /api/v1/merchants': page([redacted, MAXIMA]) }))
+    renderApp('/merchants')
+    const table = await screen.findByRole('table', { name: /^Merchants/ })
+    const card = screen.getByRole('region', { name: 'Merchant records' })
+    expect(within(card).getByTestId('merchants-organisation-redacted')).toHaveTextContent('Categories and labels are not shown')
+    expect(within(table).queryByRole('columnheader', { name: 'Category' })).toBeNull()
+    expect(within(table).queryByRole('columnheader', { name: 'Labels' })).toBeNull()
+    expect(within(within(table).getByRole('row', { name: /^Iki/ })).getByTestId('merchant-transactions')).toHaveTextContent('1 234')
+  })
+
+  it('on a phone puts the category, labels and transactions under the name, and only the transactions when redacted', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    installApi(routes({ 'GET /api/v1/merchants': page([USED, { ...MAXIMA, organisation_redacted: false, usage: { ...MAXIMA.usage, transactions: 1 } }]) }))
+    renderApp('/merchants')
+    const feed = await screen.findByTestId('merchants-feed')
+    const metas = within(feed).getAllByTestId('merchant-meta').map((p) => p.textContent)
+    expect(metas).toEqual([`Food·Weekly shop, Cash·1${G}234 transactions`, 'No category·No labels·1 transaction'])
+  })
+
+  it('on a phone without organisation:read shows only the transactions', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    installApi(routes({ 'GET /api/v1/merchants': page([{ ...MAXIMA, organisation_redacted: true }]) }, ALL_GRANTS.filter((g) => !g.startsWith('organisation:'))))
+    renderApp('/merchants')
+    const feed = await screen.findByTestId('merchants-feed')
+    expect(within(feed).getByTestId('merchant-meta').textContent).toBe('No transactions')
+  })
+
+  it('words the usage: what blocks a delete, and the transactions that block nothing', () => {
+    expect(plainText(usageText(USED.usage))).toBe(`Referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant; 1${G}234 booked transactions resolve to it.`)
+    expect(plainText(usageText({ transactions: 1, decisions: 1, assignments: 0, merged_merchants: 0 }))).toBe('Referred to by 1 decision of yours; 1 booked transaction resolves to it.')
+    expect(plainText(usageText({ transactions: 0, decisions: 0, assignments: 0, merged_merchants: 0 }))).toBe('Nothing refers to it; no booked transaction resolves to it.')
+  })
+
+  it('shows the usage on the record and in the Delete dialog', async () => {
+    const user = userEvent.setup()
+    installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(USED) }))
+    renderApp('/merchants/' + USED.id)
+    const usage = await screen.findByTestId('merchant-usage')
+    expect(usage).toHaveTextContent(`Referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant; 1 234 booked transactions resolve to it.`)
+    // The count is its own element, so its group separator keeps a visible gap (components/count.tsx).
+    expect(Array.from(usage.querySelectorAll('.tabular-nums'), (e) => e.textContent)).toContain('1' + G + '234')
+    await choose(user, 'Delete', 'Iki')
+    const dialog = await screen.findByRole('alertdialog')
+    // Something blocks the delete: the refusal leads, with what to do instead.
+    expect(dialog.textContent).toMatch(/^.*Deleting Iki will be refused: it is referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant\. Archive it or merge it instead\./)
+    expect(dialog.textContent).not.toContain('It is refused while')
+    // The transactions part of the usage follows the refusal (ADR-0104 item 3).
+    expect(dialog).toHaveTextContent('Deleting cannot be undone. 1 234 booked transactions resolve to it.')
+  })
+
+  it('says no booked transaction resolves when the refusal is the only usage', async () => {
+    const user = userEvent.setup()
+    installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok({ ...USED, usage: { ...USED.usage, transactions: 0 } }) }))
+    renderApp('/merchants/' + USED.id)
+    await screen.findByTestId('merchant-usage')
+    await choose(user, 'Delete', 'Iki')
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Deleting Iki will be refused: it is referred to by 2 decisions of yours, 3 category and label assignments and 1 merged merchant. Archive it or merge it instead. Deleting cannot be undone. No booked transaction resolves to it.')
+  })
+
+  it('says nothing blocks the delete, and lists what refers to the merchant, when nothing does', async () => {
+    const user = userEvent.setup()
+    installApi(routes({ ['GET /api/v1/merchants/' + MAXIMA.id]: ok(MAXIMA) }))
+    renderApp('/merchants/' + MAXIMA.id)
+    await choose(user, 'Delete', 'Maxima')
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Deleting cannot be undone. It is refused while a decision, an assignment or a merged merchant still refers to this merchant')
+    expect(dialog).toHaveTextContent('Nothing refers to it; no booked transaction resolves to it.')
+    expect(within(dialog).queryByText(/will be refused/)).toBeNull()
+  })
+
+  it('links Open in Transactions to the Transactions screen filtered by this merchant', async () => {
+    installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(USED), 'GET /api/v1/transactions': page([]) }))
+    renderApp('/merchants/' + USED.id)
+    const link = await screen.findByRole('link', { name: 'Open in Transactions' })
+    expect(link).toHaveAttribute('href', `/transactions?merchant_id=${USED.id}`)
+  })
+
+  it('has no Open in Transactions link without connections:read', async () => {
+    installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(USED) }, ALL_GRANTS.filter((g) => !g.startsWith('connections:'))))
+    renderApp('/merchants/' + USED.id)
+    await screen.findByText(/does not hold connections:read/)
+    expect(screen.queryByRole('link', { name: 'Open in Transactions' })).toBeNull()
+  })
+
+  it('lists the newest countable transactions of the merchant, five at most, with the total', async () => {
+    const calls = installApi(
+      routes({
+        ['GET /api/v1/merchants/' + USED.id]: ok(USED),
+        'GET /api/v1/transactions': page([tx('t1', { counterparty: 'IKI VILNIUS', date: '2026-11-20', amount: { amount: '-12.40', currency: 'EUR' } }), tx('t2', { counterparty: 'IKI KAUNAS', date: '2026-11-18' })]),
+      }),
+    )
+    renderApp('/merchants/' + USED.id)
+    const list = await screen.findByRole('list', { name: 'Recent transactions of Iki' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(list).getByRole('link', { name: 'IKI VILNIUS' })).toHaveAttribute('href', '/transactions/t1')
+    expect(list).toHaveTextContent('2026-11-20')
+    // Two rows under a total of 1 234: fewer than five come back, so the total is not claimed.
+    expect(screen.getByTestId('merchant-transactions-total')).not.toHaveTextContent('newest of')
+    const q = calls.find((c) => c.path === '/api/v1/transactions')!.query
+    expect(q.getAll('merchant_id')).toEqual([USED.id])
+    expect(q.get('countable')).toBe('true')
+    expect(q.get('limit')).toBe('5')
+  })
+
+  it.each([
+    ['older than the rows listed', 0, null],
+    ['one, while two rows are listed', 1, null],
+    ['more than the rows listed, with fewer than five of them', 3, null],
+    ['as many as the rows listed', 2, 'All 2 booked transactions.'],
+  ])('never claims a total below the rows it lists (record says %s)', async (_, transactions, expected) => {
+    const rows = page([tx('t1', { counterparty: 'IKI VILNIUS', date: '2026-11-20' }), tx('t2', { counterparty: 'IKI KAUNAS', date: '2026-11-18' })])
+    installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok({ ...USED, usage: { ...USED.usage, transactions } }), 'GET /api/v1/transactions': rows }))
+    renderApp('/merchants/' + USED.id)
+    await screen.findByRole('list', { name: 'Recent transactions of Iki' })
+    const total = screen.getByTestId('merchant-transactions-total')
+    if (expected) expect(total).toHaveTextContent(expected)
+    else expect(total.textContent).not.toMatch(/All |Its one|newest of/)
+    expect(total).toHaveTextContent('Each payment is counted once')
+  })
+
+  it('states the total once five rows come back under a higher total', async () => {
+    const rows = page([1, 2, 3, 4, 5].map((i) => tx('t' + i, { counterparty: 'IKI ' + i, date: '2026-11-1' + i })))
+    installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(USED), 'GET /api/v1/transactions': rows }))
+    renderApp('/merchants/' + USED.id)
+    await screen.findByRole('list', { name: 'Recent transactions of Iki' })
+    expect(screen.getByTestId('merchant-transactions-total')).toHaveTextContent('The 5 newest of 1 234 booked transactions.')
+  })
+
+  it('says so when no booked transaction resolves to the merchant', async () => {
+    installApi(routes({ ['GET /api/v1/merchants/' + LIDL.id]: ok(LIDL) }))
+    renderApp('/merchants/' + LIDL.id)
+    expect(await screen.findByText('No booked transaction resolves to this merchant yet.')).toBeInTheDocument()
+  })
+
+  it('does not list transactions without connections:read, and says why', async () => {
+    const calls = installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(USED) }, ALL_GRANTS.filter((g) => !g.startsWith('connections:'))))
+    renderApp('/merchants/' + USED.id)
+    expect(await screen.findByText('Your token or role does not hold connections:read, so the transactions are not listed.')).toBeInTheDocument()
+    expect(calls.some((c) => c.path === '/api/v1/transactions')).toBe(false)
+  })
+
+  it('does not read transactions for a merged merchant', async () => {
+    const merged = { ...USED, archived: true, archived_at: '2026-11-20T10:00:00Z', merged_into: LIDL.id }
+    const calls = installApi(routes({ ['GET /api/v1/merchants/' + USED.id]: ok(merged) }))
+    renderApp('/merchants/' + USED.id)
+    expect(await screen.findByText(/Its transactions now resolve to the merchant that remains/)).toBeInTheDocument()
+    expect(calls.some((c) => c.path === '/api/v1/transactions')).toBe(false)
+  })
+
+  it('keeps the usage after a write that answers without it, and reloads the record', async () => {
+    const user = userEvent.setup()
+    let reads = 0
+    // The reload after the write is held until the test releases it: the usage must stay on screen meanwhile, so the
+    // write merges into the cached record rather than replacing it with one that has no usage.
+    let release!: () => void
+    const reloadHeld = new Promise<void>((r) => (release = r))
+    installApi(
+      routes({
+        ['GET /api/v1/merchants/' + USED.id]: async () => {
+          reads++
+          if (reads > 1) await reloadHeld
+          return ok(USED)
+        },
+        ['POST /api/v1/merchants/' + USED.id + '/archive']: ok({ ...USED, usage: undefined, category: undefined, labels: undefined, organisation_redacted: undefined, archived: true, archived_at: '2026-11-22T10:00:00Z', version: 2 }),
+      }),
+    )
+    renderApp('/merchants/' + USED.id)
+    await screen.findByTestId('merchant-usage')
+    await choose(user, 'Archive', 'Iki')
+    // The write is merged into the cached record before the reload starts, and the notice with Undo waits for that reload.
+    await waitFor(() => expect(reads).toBeGreaterThan(1))
+    expect(screen.getByTestId('merchant-usage')).toHaveTextContent(`1 234 booked transactions`)
+    release()
+    await screen.findByRole('button', { name: 'Undo' })
   })
 })

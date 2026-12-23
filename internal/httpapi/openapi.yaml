@@ -308,7 +308,7 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/User"
+                      $ref: "#/components/schemas/ListedUser"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -375,6 +375,7 @@ paths:
       operationId: getUser
       x-ledger-access: users:read
       summary: Get a user
+      description: The user with its sign-in security (two_factor_enabled, sso_linked, last_sign_in_at, password_changed_at), derived from recorded data. Writes answer the plain User.
       tags: [users]
       responses:
         "200":
@@ -385,7 +386,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/User"
+                $ref: "#/components/schemas/ListedUser"
         default:
           $ref: "#/components/responses/Error"
     patch:
@@ -481,7 +482,11 @@ paths:
             $ref: "#/components/schemas/Currency"
       responses:
         "200":
-          description: One page of commitments in ID order.
+          description: |
+            One page of commitments in ID order, each with its next due occurrence
+            (next_due). next_due is computed by the server from the stored occurrences
+            and the commitment's schedule; reading the list never materialises
+            occurrences.
           content:
             application/json:
               schema:
@@ -491,7 +496,7 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/Commitment"
+                      $ref: "#/components/schemas/ListedCommitment"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -1021,6 +1026,31 @@ paths:
       responses:
         "204":
           description: Ended.
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/sessions/end-others:
+    post:
+      operationId: endMyOtherSessions
+      x-ledger-access: session
+      security:
+        - sessionCookie: []
+      summary: End all your other sessions
+      description: |
+        Ends every session of the signed-in user except the current one;
+        each ended session's next request is 401. Other users' sessions are
+        never touched. Every signed-in role may do this, read-only included.
+        Answers how many sessions it ended, not counting sessions that had
+        already expired (0 when there were none). Audited as one
+        auth.other_sessions_ended entry on the user with sessions_ended, also
+        when it is 0.
+      tags: [auth]
+      responses:
+        "200":
+          description: The other sessions are ended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionsEnded"
         default:
           $ref: "#/components/responses/Error"
   /auth/reauthenticate:
@@ -1862,7 +1892,10 @@ paths:
         a decision; needs_review counts open (suggested or confirmed) matches
         whose bank transaction can no longer back them (see needs_review on a
         payment match). A fresh suggestion is not one of them. It is the same
-        set as GET /payment-matches?needs_review=true.
+        set as GET /payment-matches?needs_review=true. The two overlap (a
+        suggested match that needs review is in both), so do not add them:
+        to_review is their union, each match once, and equals to_review of
+        GET /payment-matches/counts.
         suggestions_pending and alerts_open (decisions:read) are the pending
         model suggestions and the open alerts per kind (kinds with none are
         left out). connections (connections:read): needs_action counts
@@ -2143,11 +2176,20 @@ paths:
         can no longer be deleted. The amount must be positive and in the
         occurrence's currency (amounts are never converted); paid_on must
         not be after today in the reporting zone. Like every create it needs
-        no version; the occurrence's version increases. Audited as
+        no version (If-Match is optional, below); the occurrence's version
+        increases. Audited as
         manual_payment.recorded (identifier and currency, never the amount
         or note). Records are not edited: delete a mistaken one and record
         it again.
+
+        If-Match is optional here. When given, it names the occurrence's
+        version the record is based on (its ETag); any other version is a
+        409 version_conflict with the occurrence as it is now, and nothing is
+        recorded. Every record moves the occurrence's version on, so a client
+        that sends it cannot record the same payment twice (ADR-0101).
       tags: [occurrences]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
@@ -2427,6 +2469,33 @@ paths:
                 $ref: "#/components/schemas/PaymentMatch"
         default:
           $ref: "#/components/responses/Error"
+  /payment-matches/counts:
+    get:
+      operationId: getPaymentMatchCounts
+      x-ledger-access: commitments:read
+      summary: Count payment matches per review segment
+      description: |
+        Exact counts of payment matches, read on the server (never capped),
+        so a client does not count pages (decision C-UI-S6-1). to_review
+        counts every suggested match and every confirmed match that needs
+        review (its bank transaction can no longer back it), each match once:
+        a suggested match that needs review is counted once, not twice.
+        confirmed counts every confirmed match, the set of GET
+        /payment-matches?state=confirmed, so a confirmed match that needs
+        review is in to_review and in confirmed. closed counts the rejected
+        and reversed matches. Gated like GET /payment-matches. Takes no
+        parameters. The counts say what to look at; they are not amounts and
+        never a statement of money that is safe to spend.
+      tags: [payment-matches]
+      responses:
+        "200":
+          description: The counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMatchCounts"
+        default:
+          $ref: "#/components/responses/Error"
   /payment-matches/{id}:
     parameters:
       - name: id
@@ -2512,8 +2581,11 @@ paths:
       summary: Reject a suggested match
       description: |
         Records that the transaction does not pay the occurrence. The match
-        stays listed as rejected (final); the pair can be suggested again.
-        Audited as payment_match.rejected.
+        stays listed as rejected. The person who rejected it can take it back
+        with unreject while the undo window is open (decision
+        D-REJECT-UNDO); after that it is final. The matching engine does not
+        suggest a pair a person rejected again; a person can still match the
+        pair as a new match. Audited as payment_match.rejected.
       tags: [payment-matches]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -2708,6 +2780,66 @@ paths:
         a terms change). Otherwise 409 match_undo_window_closed: unmatch
         instead. A match created confirmed was never a suggestion: 409
         invalid_match_state.
+      tags: [payment-matches]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  $ref: "#/components/schemas/MatchReason"
+                version:
+                  $ref: "#/components/schemas/Version"
+      responses:
+        "200":
+          description: The match after the change.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMatch"
+        default:
+          $ref: "#/components/responses/Error"
+  /payment-matches/{id}/unreject:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ID"
+    post:
+      operationId: unrejectPaymentMatch
+      x-ledger-access: commitments:write
+      summary: Take back a rejection (undo)
+      description: |
+        Undo of a rejection (decision D-REJECT-UNDO, ADR-0045 amendment): the
+        match becomes a suggestion again, exactly as it was before it was
+        rejected, and is the pair's live suggestion once more (To review); the
+        matching engine neither suggests the pair a second time nor drops
+        it. Its decision (decided_by, decided_at) is cleared and its reason is
+        the suggestion's again; a suggestion is never payment evidence, so the
+        occurrence's status does not change, but its version increases like
+        for every match change. The reason given here is kept in the history
+        entry (action unrejected). Audited as payment_match.unrejected.
+
+        Only the person who rejected it may: a token acts as its owner,
+        whether called directly or through MCP; any other caller gets 403
+        match_undo_not_decider, and a rejection made by automation cannot be
+        taken back. Only inside the undo window, checked on the server as for
+        unconfirm: the rejection is still the match's latest change, it is
+        still the caller's latest match decision, and nothing else has changed
+        the occurrence since (another match, including a new match of the
+        same pair, a manual payment, a status override, a terms change).
+        Otherwise 409 match_undo_window_closed: the rejection is final. An
+        unmatched confirmation is also rejected but stays final: 409
+        invalid_match_state, as for a match that is not rejected.
       tags: [payment-matches]
       parameters:
         - $ref: "#/components/parameters/IfMatch"
@@ -3881,12 +4013,14 @@ paths:
         the payment-match resource. Filters: account_id (repeat for any of several),
         date[gte] and date[lte] (inclusive, on the date above), status
         (booked, pending, cancelled, other; repeat for any), reported (false lists
-        what the provider stopped returning), direction (in or out, by the sign of the source amount), match_state (confirmed, suggested or
+        what the provider stopped returning), countable (true: booked, still reported and not superseded, the rows that count as a payment; false: the others; ADR-0105), direction (in or out, by the sign of the source amount), match_state (confirmed, suggested or
         unmatched; repeat for any; needs commitments:read, else 403), transfer
         (own_transfer or not_own_transfer: the person's mark; possible: one side of a
         possible transfer as the cash flow pairs them; repeat for any), category_id
         (the effective category, a parent matching its children; repeat for any;
-        needs organisation:read, else 403) and q (text the description or the
+        needs organisation:read, else 403), merchant_id (the transaction's resolved
+        merchant, as GET /transactions/{id}/merchant shows it; repeat for any; needs
+        merchants:read, else 403; ADR-0105) and q (text the description or the
         counterparty contains, ignoring case; needs banking:read, else 403; never
         logged). Without commitments:read, match_state and matches are null and matches_redacted is true. The bank's own text (description, counterparty) is
         null unless the caller holds banking:read (bank_text_redacted says so), as in
@@ -3917,6 +4051,8 @@ paths:
         - $ref: "#/components/parameters/TransactionMatchState"
         - $ref: "#/components/parameters/TransactionTransfer"
         - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/TransactionMerchant"
+        - $ref: "#/components/parameters/TransactionCountable"
         - $ref: "#/components/parameters/TransactionSearch"
       responses:
         "200":
@@ -3959,6 +4095,8 @@ paths:
         - $ref: "#/components/parameters/TransactionMatchState"
         - $ref: "#/components/parameters/TransactionTransfer"
         - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/TransactionMerchant"
+        - $ref: "#/components/parameters/TransactionCountable"
         - $ref: "#/components/parameters/TransactionSearch"
       responses:
         "200":
@@ -4228,7 +4366,7 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/MerchantRecord"
+                      $ref: "#/components/schemas/ListedMerchantRecord"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -4306,7 +4444,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MerchantRecord"
+                $ref: "#/components/schemas/ListedMerchantRecord"
         default:
           $ref: "#/components/responses/Error"
     patch:
@@ -5689,7 +5827,8 @@ paths:
         rule the person marked confirming can also take part in an automatic confirmation, and
         then every safeguard of the matching engine still has to pass. Administrators only:
         expressions may hold bank-text fragments. Archived rules are included unless archived=false.
-        Items come in ID order (creation order).
+        Items come in ID order (creation order). Each rule carries last_run, its outcome in the
+        latest matching run that evaluated it (ADR-0106), or null when none has.
       tags: [rules]
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -5891,6 +6030,9 @@ paths:
       operationId: getRule
       x-ledger-access: rules:read
       summary: Get a matching rule
+      description: |
+        One rule with its version and last_run, its outcome in the latest matching run that
+        evaluated it (ADR-0106), or null when none has.
       tags: [rules]
       responses:
         "200":
@@ -6114,7 +6256,7 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/OrganisationDefinition"
+                      $ref: "#/components/schemas/ListedOrganisationDefinition"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -6191,7 +6333,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/OrganisationDefinition"
+                $ref: "#/components/schemas/ListedOrganisationDefinition"
         default:
           $ref: "#/components/responses/Error"
     patch:
@@ -6394,7 +6536,7 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/OrganisationDefinition"
+                      $ref: "#/components/schemas/ListedOrganisationDefinition"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -6464,7 +6606,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/OrganisationDefinition"
+                $ref: "#/components/schemas/ListedOrganisationDefinition"
         default:
           $ref: "#/components/responses/Error"
     patch:
@@ -6661,7 +6803,7 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/OrganisationDefinition"
+                      $ref: "#/components/schemas/ListedOrganisationDefinition"
                   next_cursor:
                     type: [string, "null"]
         default:
@@ -6731,7 +6873,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/OrganisationDefinition"
+                $ref: "#/components/schemas/ListedOrganisationDefinition"
         default:
           $ref: "#/components/responses/Error"
     patch:
@@ -7730,7 +7872,7 @@ tags:
   - name: outlook
     description: The outlook against recorded commitments, compared with bank balances; never money that is safe to spend.
   - name: payment-matches
-    description: Links between bank transactions and occurrences (allocations), with suggestions, confirmations, corrections, unmatching, reversal and the undo of a confirmation (unconfirm).
+    description: Links between bank transactions and occurrences (allocations), with suggestions, confirmations, corrections, unmatching, reversal and the undo of a confirmation (unconfirm) or a rejection (unreject).
   - name: rates
     description: Cached exchange rates with provenance and freshness, and refreshing them on request (administrators).
   - name: settings
@@ -7804,6 +7946,27 @@ components:
       schema:
         type: string
         enum: [own_transfer, not_own_transfer, possible]
+    TransactionCountable:
+      name: countable
+      in: query
+      required: false
+      description: |
+        true lists the transactions that count as a payment: booked, still reported and not superseded (the count a merchant's usage.transactions reports, ADR-0105); false lists the others.
+      schema:
+        type: boolean
+    TransactionMerchant:
+      name: merchant_id
+      in: query
+      required: false
+      description: |
+        Only transactions whose resolved merchant is this merchant record (repeat for any of several; ADR-0105): the merchant GET
+        /transactions/{id}/merchant shows, from the person's decision (the transaction's own, or the one it inherits from the pending
+        transaction it replaced), else a reliable identified enrichment. A merchant merged into another selects nothing (its transactions
+        resolve to the remaining one); an unknown merchant selects nothing. Combined with category_id, a transaction must satisfy both.
+        Needs merchants:read as well as the endpoint's own grant, else 403. With order=newest (the default) it is the merchant's recent
+        transactions, paged like the rest of the list.
+      schema:
+        $ref: "#/components/schemas/ID"
     TransactionSearch:
       name: q
       in: query
@@ -7855,7 +8018,7 @@ components:
     IfMatch:
       name: If-Match
       in: header
-      description: The ETag of the version this change is based on. Required for DELETE; for a PATCH it may be given as the body's version instead.
+      description: The ETag of the version this change is based on. Required for DELETE; for a PATCH it may be given as the body's version instead. Optional on the create POST /occurrences/{id}/manual-payments, where it names the occurrence's version the record is based on (409 version_conflict on any other).
       schema:
         type: string
         pattern: '^"[1-9][0-9]*"$'
@@ -8075,6 +8238,51 @@ components:
         updated_at:
           type: string
           format: date-time
+    ListedCommitment:
+      description: A commitment definition as GET /commitments lists it, with its next due occurrence.
+      allOf:
+        - $ref: "#/components/schemas/Commitment"
+        - type: object
+          required: [next_due]
+          properties:
+            next_due:
+              description: |
+                The earliest occurrence due today or later (in the reporting time zone)
+                that is still owed: not paid (by its payment evidence or a paid status
+                override) and not cancelled. null when the commitment schedules
+                nothing more (it has ended, or everything still scheduled is paid).
+                An occurrence due before today is never next_due, even when unpaid:
+                overdue occurrences are listed by GET /occurrences and
+                GET /occurrences/summary.
+              oneOf:
+                - $ref: "#/components/schemas/CommitmentNextDue"
+                - type: "null"
+    CommitmentNextDue:
+      type: object
+      description: |
+        A commitment's next due occurrence (decision C-UI-S8-1). Stored occurrences
+        decide the months already materialised; later months are planned from the
+        commitment's current schedule, amount, start and end dates with the same
+        rules the occurrences are generated by, without storing them. It describes
+        a recorded commitment only; it is not a statement of money that is safe
+        to spend.
+      required: [due_date, amount, occurrence_id, status]
+      additionalProperties: false
+      properties:
+        due_date:
+          $ref: "#/components/schemas/Date"
+        amount:
+          description: The occurrence's full amount, in the commitment's currency (for partially_paid, before the payments already recorded).
+          $ref: "#/components/schemas/PositiveMoney"
+        occurrence_id:
+          description: The stored occurrence's identifier; null when the occurrence is not materialised yet.
+          oneOf:
+            - $ref: "#/components/schemas/ID"
+            - type: "null"
+        status:
+          description: upcoming (due after today), due (due today) or partially_paid (some payment recorded, the rest still owed).
+          type: string
+          enum: [upcoming, due, partially_paid]
     Leeway:
       type: object
       description: |
@@ -8681,6 +8889,24 @@ components:
           $ref: "#/components/schemas/Decimal"
         currency:
           $ref: "#/components/schemas/Currency"
+    PaymentMatchCounts:
+      type: object
+      description: Exact payment match counts per review segment.
+      additionalProperties: false
+      required: [to_review, confirmed, closed]
+      properties:
+        to_review:
+          type: integer
+          minimum: 0
+          description: Suggested matches plus confirmed matches that need review, each match once.
+        confirmed:
+          type: integer
+          minimum: 0
+          description: Matches in state confirmed, including those that need review.
+        closed:
+          type: integer
+          minimum: 0
+          description: Matches in state rejected or reversed.
     Attention:
       type: object
       description: Counts of what needs attention. A member is null when the caller lacks its grant (not zero). Never a statement of money that is safe to spend.
@@ -8693,7 +8919,7 @@ components:
           type: [object, "null"]
           description: Needs commitments:read.
           additionalProperties: false
-          required: [suggested, needs_review]
+          required: [suggested, needs_review, to_review]
           properties:
             suggested:
               type: integer
@@ -8702,7 +8928,11 @@ components:
             needs_review:
               type: integer
               minimum: 0
-              description: Open (suggested or confirmed) matches whose bank transaction can no longer back them.
+              description: Open (suggested or confirmed) matches whose bank transaction can no longer back them. Overlaps suggested.
+            to_review:
+              type: integer
+              minimum: 0
+              description: Suggested matches plus confirmed matches that need review, each match once; the to_review of GET /payment-matches/counts.
         suggestions_pending:
           type: [integer, "null"]
           minimum: 0
@@ -9448,6 +9678,65 @@ components:
         updated_at:
           type: string
           format: date-time
+    ListedMerchantRecord:
+      description: |
+        A merchant record as the list and the read give it (ADR-0105): with what uses it and its category and labels. Writes answer
+        with MerchantRecord, without them. Counted for the whole page in a fixed number of queries, never one per merchant.
+      allOf:
+        - $ref: "#/components/schemas/MerchantRecord"
+        - type: object
+          required: [usage, category, labels, organisation_redacted]
+          properties:
+            usage:
+              $ref: "#/components/schemas/MerchantUsage"
+            category:
+              description: The merchant's category (ADR-0053); null when none, when the person chose none, or without organisation:read.
+              oneOf:
+                - type: object
+                  required: [id, name]
+                  properties:
+                    id: {$ref: "#/components/schemas/ID"}
+                    name: {type: string}
+                - type: "null"
+            labels:
+              type: array
+              description: The merchant's labels, by name (a person's removals left out); empty without organisation:read.
+              items:
+                type: object
+                required: [id, name]
+                properties:
+                  id: {$ref: "#/components/schemas/ID"}
+                  name: {type: string}
+            organisation_redacted:
+              type: boolean
+              description: True when the caller lacks organisation:read, so category is null and labels is empty.
+    MerchantUsage:
+      type: object
+      description: |
+        What uses a merchant record (ADR-0105). decisions, assignments and merged_merchants are what keeps it from being deleted
+        (409 merchant_in_use); transactions is derived and blocks nothing. Matching rules and commitments do not refer to merchants.
+      required: [transactions, decisions, assignments, merged_merchants]
+      properties:
+        transactions:
+          type: integer
+          minimum: 0
+          description: |
+            Bank transactions whose resolved merchant is this record, as GET /transactions/{id}/merchant resolves it (the person's
+            decision, its own or inherited from the pending transaction it replaced, else a reliable identified enrichment).
+            Only countable rows count (booked, still reported and not superseded): a pending row its booking superseded, or one the provider no longer reports, is listed but not counted. GET /transactions?merchant_id=&countable=true lists them; its
+            counts total with countable=true is the same number.
+        decisions:
+          type: integer
+          minimum: 0
+          description: The person's confirmations and corrections attached to the merchant.
+        assignments:
+          type: integer
+          minimum: 0
+          description: Its category assignment (an explicit "no category" included) and its labels; a stored label removal is not one.
+        merged_merchants:
+          type: integer
+          minimum: 0
+          description: Merchants merged into this one.
     MerchantAlias:
       type: object
       required: [id, name, key, origin, created_at]
@@ -9856,7 +10145,7 @@ components:
           format: int64
           description: |
             The occurrence's new version. Present on the responses of create
-            and of the confirm, reject, unmatch, correct, reverse, unconfirm and confirm-replacing actions;
+            and of the confirm, reject, unmatch, correct, reverse, unconfirm, unreject and confirm-replacing actions;
             absent on reads.
         created_by:
           $ref: "#/components/schemas/MatchActor"
@@ -9912,7 +10201,7 @@ components:
             properties:
               action:
                 type: string
-                enum: [suggested, confirmed, rejected, unmatched, corrected, reversed, unconfirmed]
+                enum: [suggested, confirmed, rejected, unmatched, corrected, reversed, unconfirmed, unrejected]
               state:
                 $ref: "#/components/schemas/MatchState"
               amount:
@@ -10034,6 +10323,27 @@ components:
         updated_at:
           type: string
           format: date-time
+    ListedUser:
+      description: A user as GET /users and GET /users/{id} show it, with its sign-in security. Every member is derived from recorded data and never guessed.
+      allOf:
+        - $ref: "#/components/schemas/User"
+        - type: object
+          required: [two_factor_enabled, sso_linked, last_sign_in_at, password_changed_at]
+          properties:
+            two_factor_enabled:
+              type: boolean
+              description: The user has an active TOTP authenticator (an enrolment still waiting for confirmation does not count).
+            sso_linked:
+              type: boolean
+              description: The user's account is linked to an identity at the OpenID Connect provider. True even while single sign-on is turned off.
+            last_sign_in_at:
+              type: [string, "null"]
+              format: date-time
+              description: UTC time of the user's latest successful sign-in by any method (the auth.signin_succeeded audit entry, written with the session it starts); null when none is recorded.
+            password_changed_at:
+              type: [string, "null"]
+              format: date-time
+              description: UTC time the user's current password was set, by the user, an administrator or the host; null when the user has no password.
     AuditActorKind:
       type: string
       enum: [user, token, system, anonymous]
@@ -10757,8 +11067,12 @@ components:
           format: date-time
     Principal:
       type: object
-      required: [kind, user_id, token_id, role, grants, username, display_name, reporting]
+      required: [kind, user_id, token_id, role, grants, username, display_name, password_changed_at, reporting]
       properties:
+        password_changed_at:
+          description: UTC time the user's current password was set (for an API token, its owner's); null when the user has no password.
+          type: [string, "null"]
+          format: date-time
         kind:
           type: string
           enum: [user, token]
@@ -10841,6 +11155,14 @@ components:
           type: string
           format: password
           description: At least the configured minimum length in bytes (auth.password.min_length), at most 1024 bytes; no composition rules.
+    SessionsEnded:
+      type: object
+      required: [sessions_ended]
+      properties:
+        sessions_ended:
+          type: integer
+          minimum: 0
+          description: How many sessions were ended, not counting sessions that had already expired.
     PasswordSet:
       type: object
       required: [sessions_ended]
@@ -11208,6 +11530,22 @@ components:
         updated_at:
           type: string
           format: date-time
+    ListedOrganisationDefinition:
+      description: |
+        A definition as the list and the read give it (ADR-0105): with used_by, the number of its assignments. Writes answer with
+        OrganisationDefinition, without it.
+      allOf:
+        - $ref: "#/components/schemas/OrganisationDefinition"
+        - type: object
+          required: [used_by]
+          properties:
+            used_by:
+              type: integer
+              minimum: 0
+              description: |
+                How many assignments the definition has, counted as a delete counts them before answering definition_in_use: for a
+                category, the objects assigned it (not its children's); for a label, the objects carrying it (a person's stored removal
+                is not one); for a bucket, its members. Counted for the whole page in one query.
     MatchingRule:
       type: object
       description: |
@@ -11215,7 +11553,7 @@ components:
         marks a rule whose matches may take part in an automatic confirmation, which still needs every
         safeguard of the matching engine. The expression may hold bank-text fragments, so rules are for
         administrators only and the audit log never holds it.
-      required: [id, name, expression, purpose, confirming, priority, enabled, archived, archived_at, version, created_at, updated_at]
+      required: [id, name, expression, purpose, confirming, priority, enabled, archived, archived_at, version, created_at, updated_at, last_run]
       properties:
         id:
           $ref: "#/components/schemas/ID"
@@ -11248,6 +11586,63 @@ components:
         updated_at:
           type: string
           format: date-time
+        last_run:
+          description: |
+            The rule's outcome in the latest matching run that evaluated it (ADR-0106); null when no
+            run has (a new rule, or one that has never been active while a run happened). It is kept
+            in the database, so it survives a restart. A run never changes the rule or its version.
+          oneOf:
+            - $ref: "#/components/schemas/MatchingRuleLastRun"
+            - type: "null"
+    MatchingRuleRunOutcome:
+      type: string
+      enum: [complete, incomplete, failed]
+      description: |
+        complete: evaluated on every pair it was eligible for. incomplete: not on every pair
+        (matched is then a lower bound, and nothing was confirmed for the pairs it could not
+        judge). failed: not evaluated (the expression no longer compiles) or the run ended with
+        an error; its counts are null.
+    MatchingRuleLastRun:
+      type: object
+      description: |
+        One rule's outcome in a matching run (ADR-0106). Every run that reads its rules records one
+        for each active rule (enabled, not archived), whether the run follows a bank refresh, is
+        requested through the API or runs from the command line. The counts are of candidate pairs (a
+        bank transaction and a commitment occurrence) the rule was asked about; a match is a
+        candidate, never a payment: the engine's safeguards still decide. No amount, bank text or
+        expression is kept.
+      required: [at, rule_version, outcome, evaluated, matched, errors, reasons]
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When the run finished, or failed.
+        rule_version:
+          $ref: "#/components/schemas/Version"
+          description: The version of the rule the run evaluated. Lower than the rule's version when the rule changed since.
+        outcome:
+          $ref: "#/components/schemas/MatchingRuleRunOutcome"
+        evaluated:
+          type: [integer, "null"]
+          minimum: 0
+          description: Pairs the rule was evaluated on, failed evaluations included. Null when failed.
+        matched:
+          type: [integer, "null"]
+          minimum: 0
+          description: Pairs the rule said could be a payment. Null when failed.
+        errors:
+          type: [integer, "null"]
+          minimum: 0
+          description: Evaluations that failed (each counts as no match). Null when failed.
+        reasons:
+          type: array
+          description: |
+            Stable codes, empty exactly when complete. incomplete: evaluation_budget, time_limit or
+            cancelled (the run stopped before evaluating the rule on some pairs; first when present)
+            and evaluation_errors. failed: not_compiled or run_failed.
+          items:
+            type: string
+            enum: [evaluation_budget, time_limit, cancelled, evaluation_errors, not_compiled, run_failed]
     OrganisationActor:
       type: object
       required: [kind, user_id, via]
@@ -11456,7 +11851,7 @@ components:
           description: A note about the last refresh, such as transactions_rejected.
     BankAccount:
       type: object
-      required: [id, name, product, currency, identifier_hint, provider_account_type, purpose, purpose_source, default_purpose, purpose_version, no_longer_reported, transactions_through, freshness, balances]
+      required: [id, name, product, currency, identifier_hint, provider_account_type, purpose, purpose_source, default_purpose, purpose_version, purpose_set_at, no_longer_reported, transactions_through, freshness, balances]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         name: {type: string}
@@ -11472,6 +11867,7 @@ components:
         purpose_source: {$ref: "#/components/schemas/AccountPurposeSource"}
         default_purpose: {$ref: "#/components/schemas/AccountPurpose"}
         purpose_version: {type: [integer, "null"], description: The version of the person's purpose choice (If-Match to replace or reset it); null while there is none.}
+        purpose_set_at: {type: [string, "null"], format: date-time, description: When the person made the current purpose choice (UTC); null while there is none. Setting the same purpose again does not move it.}
         no_longer_reported: {type: boolean}
         transactions_through: {type: [string, "null"], format: date}
         freshness: {$ref: "#/components/schemas/BankFreshness"}
@@ -11952,7 +12348,7 @@ components:
     AccountPurposeDetail:
       type: object
       description: An account's purpose with where it comes from.
-      required: [account_id, purpose, purpose_source, default_purpose, provider_account_type]
+      required: [account_id, purpose, purpose_source, default_purpose, provider_account_type, set_at]
       properties:
         account_id: {$ref: "#/components/schemas/ID"}
         purpose: {$ref: "#/components/schemas/AccountPurpose"}
@@ -11960,6 +12356,7 @@ components:
         default_purpose: {$ref: "#/components/schemas/AccountPurpose"}
         provider_account_type: {type: [string, "null"], description: The bank's own account-type code as reported.}
         version: {type: [integer, "null"], description: The version of the person's choice (the If-Match to replace or reset it); null without one.}
+        set_at: {type: [string, "null"], format: date-time, description: When the person made the choice (UTC); null without one. Setting the same purpose again does not move it.}
     AccountPurposeSetting:
       type: object
       description: Whether accounts of a purpose count toward the outlook's balance (ADR-0093). Setting the default value while the purpose has the default stores nothing.
@@ -11974,7 +12371,7 @@ components:
     BankAccountEntry:
       type: object
       description: An imported account with where it comes from, its freshness and its latest balances.
-      required: [id, name, product, currency, identifier_hint, provider_account_type, purpose, purpose_source, default_purpose, purpose_version, no_longer_reported, transactions_through, freshness, balances, connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
+      required: [id, name, product, currency, identifier_hint, provider_account_type, purpose, purpose_source, default_purpose, purpose_version, purpose_set_at, no_longer_reported, transactions_through, freshness, balances, connection_id, provider, connection_status, institution, first_seen_at, last_seen_at, as_of]
       properties:
         id: {$ref: "#/components/schemas/ID"}
         name: {type: string}
@@ -11990,6 +12387,7 @@ components:
         purpose_source: {$ref: "#/components/schemas/AccountPurposeSource"}
         default_purpose: {$ref: "#/components/schemas/AccountPurpose"}
         purpose_version: {type: [integer, "null"], description: The version of the person's purpose choice (If-Match to replace or reset it); null while there is none.}
+        purpose_set_at: {type: [string, "null"], format: date-time, description: When the person made the current purpose choice (UTC); null while there is none. Setting the same purpose again does not move it.}
         no_longer_reported: {type: boolean}
         transactions_through: {type: [string, "null"], format: date}
         freshness: {$ref: "#/components/schemas/BankFreshness"}

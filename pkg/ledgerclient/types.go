@@ -78,6 +78,9 @@ type Principal struct {
 	// none is set).
 	Username    string  `json:"username"`
 	DisplayName *string `json:"display_name"`
+	// PasswordChangedAt is when the user's current password was set (UTC);
+	// nil when the user has no password.
+	PasswordChangedAt *string `json:"password_changed_at"`
 	// Reporting is the reporting context: the effective zone, the reporting
 	// currency (nil when none is set) and today's date in that zone.
 	Reporting Reporting `json:"reporting"`
@@ -123,6 +126,22 @@ type User struct {
 	UpdatedAt   string  `json:"updated_at"`
 }
 
+// ListedUser is a user as ListUsers and GetUser return it, with its sign-in
+// security. Every member is derived from recorded data, never guessed.
+type ListedUser struct {
+	User
+	// TwoFactorEnabled: the user has an active TOTP authenticator.
+	TwoFactorEnabled bool `json:"two_factor_enabled"`
+	// SSOLinked: the account is linked to an OpenID Connect identity.
+	SSOLinked bool `json:"sso_linked"`
+	// LastSignInAt is the latest successful sign-in (UTC); nil when none is
+	// recorded.
+	LastSignInAt *string `json:"last_sign_in_at"`
+	// PasswordChangedAt is when the current password was set (UTC); nil
+	// when the user has no password.
+	PasswordChangedAt *string `json:"password_changed_at"`
+}
+
 // NewUser is the body of CreateUser.
 type NewUser struct {
 	Username    string  `json:"username"`
@@ -151,6 +170,26 @@ type Commitment struct {
 	Version   int64   `json:"version"`
 	CreatedAt string  `json:"created_at"`
 	UpdatedAt string  `json:"updated_at"`
+}
+
+// ListedCommitment is a commitment as ListCommitments returns it, with its
+// next due occurrence.
+type ListedCommitment struct {
+	Commitment
+	// NextDue is the earliest occurrence due today or later that is still
+	// owed; nil when the commitment schedules nothing more. An overdue
+	// occurrence is never NextDue.
+	NextDue *CommitmentNextDue `json:"next_due"`
+}
+
+// CommitmentNextDue is a commitment's next due occurrence.
+type CommitmentNextDue struct {
+	DueDate string `json:"due_date"`
+	Amount  Money  `json:"amount"`
+	// OccurrenceID is nil when the occurrence is not materialised yet.
+	OccurrenceID *string `json:"occurrence_id"`
+	// Status is upcoming, due or partially_paid.
+	Status string `json:"status"`
 }
 
 // Leeway kinds.
@@ -590,16 +629,19 @@ type BankBalance struct {
 // BankAccount is an account of a connection. IdentifierHint is only the last
 // four characters of the account number.
 type BankAccount struct {
-	ID                  string        `json:"id"`
-	Name                string        `json:"name"`
-	Product             string        `json:"product"`
-	Currency            string        `json:"currency"`
-	IdentifierHint      *string       `json:"identifier_hint"`
-	ProviderAccountType *string       `json:"provider_account_type"`
-	Purpose             string        `json:"purpose"`
-	PurposeSource       string        `json:"purpose_source"`
-	DefaultPurpose      string        `json:"default_purpose"`
-	PurposeVersion      *int64        `json:"purpose_version"`
+	ID                  string  `json:"id"`
+	Name                string  `json:"name"`
+	Product             string  `json:"product"`
+	Currency            string  `json:"currency"`
+	IdentifierHint      *string `json:"identifier_hint"`
+	ProviderAccountType *string `json:"provider_account_type"`
+	Purpose             string  `json:"purpose"`
+	PurposeSource       string  `json:"purpose_source"`
+	DefaultPurpose      string  `json:"default_purpose"`
+	PurposeVersion      *int64  `json:"purpose_version"`
+	// PurposeSetAt is when the person made the current purpose choice (UTC,
+	// RFC 3339); nil without one.
+	PurposeSetAt        *string       `json:"purpose_set_at"`
 	NoLongerReported    bool          `json:"no_longer_reported"`
 	TransactionsThrough *string       `json:"transactions_through"`
 	Freshness           BankFreshness `json:"freshness"`
@@ -854,6 +896,15 @@ type DeferralUndo struct {
 	Reason *string `json:"reason,omitempty"`
 }
 
+// PaymentMatchCounts is GET /payment-matches/counts: ToReview counts the
+// suggested matches and the confirmed matches that need review, each once;
+// Confirmed every confirmed match; Closed the rejected and reversed ones.
+type PaymentMatchCounts struct {
+	ToReview  int `json:"to_review"`
+	Confirmed int `json:"confirmed"`
+	Closed    int `json:"closed"`
+}
+
 // Attention is GET /attention (ADR-0087): exact counts of what needs the
 // person's attention. A nil member means the token lacks its grant; a zero
 // count means nothing waits.
@@ -862,9 +913,11 @@ type Attention struct {
 	// Matches needs commitments:read.
 	Matches *struct {
 		// Suggested are the matches awaiting a decision; NeedsReview the open
-		// matches whose bank transaction can no longer back them.
+		// matches whose bank transaction can no longer back them. They
+		// overlap: ToReview is their union, each match once.
 		Suggested   int `json:"suggested"`
 		NeedsReview int `json:"needs_review"`
+		ToReview    int `json:"to_review"`
 	} `json:"matches"`
 	// SuggestionsPending and AlertsOpen need decisions:read.
 	SuggestionsPending *int `json:"suggestions_pending"`

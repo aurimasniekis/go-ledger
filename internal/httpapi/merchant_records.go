@@ -7,8 +7,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/aurimasniekis/go-ledger/internal/domain/authz"
 	"github.com/aurimasniekis/go-ledger/internal/domain/commitments"
 	"github.com/aurimasniekis/go-ledger/internal/domain/merchants"
+	"github.com/aurimasniekis/go-ledger/internal/domain/organisation"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 )
 
@@ -56,6 +58,66 @@ func toMerchantRecordJSON(e merchants.Entity) merchantRecordJSON {
 		out.Aliases = append(out.Aliases, merchantAliasJSON{ID: a.ID, Name: a.Name, Key: a.Key, Origin: a.Origin, CreatedAt: a.CreatedAt})
 	}
 	return out
+}
+
+// merchantUsageJSON is what uses a merchant (ADR-0105). decisions,
+// assignments and merged_merchants keep it from being deleted; transactions
+// counts the bank transactions that resolve to it (GET
+// /transactions?merchant_id= lists them).
+type merchantUsageJSON struct {
+	Transactions    int `json:"transactions"`
+	Decisions       int `json:"decisions"`
+	Assignments     int `json:"assignments"`
+	MergedMerchants int `json:"merged_merchants"`
+}
+
+// listedMerchantJSON is a merchant record as the list and the read give it:
+// with its usage and its category and labels. category and labels need
+// organisation:read: without it they are null and empty and
+// organisation_redacted is true.
+type listedMerchantJSON struct {
+	merchantRecordJSON
+	Usage                merchantUsageJSON `json:"usage"`
+	Category             *categoryRefJSON  `json:"category"`
+	Labels               []categoryRefJSON `json:"labels"`
+	OrganisationRedacted bool              `json:"organisation_redacted"`
+}
+
+// listedMerchants adds usage and organisation to es, in a fixed number of
+// queries for the whole page.
+func listedMerchants(r *http.Request, st merchants.EntityStore, org organisation.Store, es []merchants.Entity) ([]listedMerchantJSON, error) {
+	ids := make([]string, len(es))
+	for i, e := range es {
+		ids[i] = e.ID
+	}
+	usage, err := st.Usage(r.Context(), ids)
+	if err != nil {
+		return nil, err
+	}
+	p, _ := authz.FromContext(r.Context())
+	visible := p.Allows(grantOrganisationRead)
+	var sums map[string]organisation.Summary
+	if visible && org != nil && len(ids) > 0 {
+		if sums, err = org.Summaries(r.Context(), organisation.ObjectMerchant, ids); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]listedMerchantJSON, len(es))
+	for i, e := range es {
+		u := usage[e.ID]
+		item := listedMerchantJSON{merchantRecordJSON: toMerchantRecordJSON(e), Labels: []categoryRefJSON{}, OrganisationRedacted: !visible,
+			Usage: merchantUsageJSON{Transactions: u.Transactions, Decisions: u.Decisions, Assignments: u.Assignments, MergedMerchants: u.MergedMerchants}}
+		if sum, ok := sums[e.ID]; ok {
+			if c := sum.Category; c != nil {
+				item.Category = &categoryRefJSON{ID: c.ID, Name: c.Name}
+			}
+			for _, l := range sum.Labels {
+				item.Labels = append(item.Labels, categoryRefJSON{ID: l.ID, Name: l.Name})
+			}
+		}
+		out[i] = item
+	}
+	return out, nil
 }
 
 func merchantRecordError(err error) error {
@@ -122,7 +184,7 @@ func stringMember(doc map[string]json.RawMessage, key string) (string, []commitm
 // unarchive, delete, aliases and merge. Merchant names and aliases derive
 // from bank text, so the grants are the administrator-only merchants grants,
 // like the rest of the merchant routes (ADR-0051).
-func registerMerchantRecords(s *Server, st merchants.EntityStore) {
+func registerMerchantRecords(s *Server, st merchants.EntityStore, org organisation.Store) {
 	item := MerchantsPath + "/{id}"
 	failed := func(w http.ResponseWriter, r *http.Request, id string, err error) {
 		var vc *resource.VersionConflictError
@@ -157,11 +219,23 @@ func registerMerchantRecords(s *Server, st merchants.EntityStore) {
 			WriteError(w, r, merchantRecordError(err))
 			return
 		}
-		out := make([]merchantRecordJSON, len(items))
-		for i, e := range items {
-			out[i] = toMerchantRecordJSON(e)
+		// The lookahead item only says that a next page exists: nothing is
+		// read for it.
+		shown := items
+		if len(shown) > q.Limit {
+			shown = shown[:q.Limit]
 		}
-		WriteJSON(w, http.StatusOK, NewPage(out, q, func(m merchantRecordJSON) string { return m.ID }))
+		out, err := listedMerchants(r, st, org, shown)
+		if err != nil {
+			WriteError(w, r, merchantRecordError(err))
+			return
+		}
+		page := NewPage(out, q, func(m listedMerchantJSON) string { return m.ID })
+		if len(items) > q.Limit {
+			c := q.Cursor(out[len(out)-1].ID)
+			page.NextCursor = &c
+		}
+		WriteJSON(w, http.StatusOK, page)
 	}))
 
 	s.HandleAPI("POST "+MerchantsPath, Requires(grantMerchantsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -197,7 +271,13 @@ func registerMerchantRecords(s *Server, st merchants.EntityStore) {
 			WriteError(w, r, merchantRecordError(err))
 			return
 		}
-		ok(w, http.StatusOK, e)
+		out, err := listedMerchants(r, st, org, []merchants.Entity{e})
+		if err != nil {
+			WriteError(w, r, merchantRecordError(err))
+			return
+		}
+		SetVersion(w, e.Version)
+		WriteJSON(w, http.StatusOK, out[0])
 	}))
 
 	// PATCH is a JSON Merge Patch of display_name, the only writable member.

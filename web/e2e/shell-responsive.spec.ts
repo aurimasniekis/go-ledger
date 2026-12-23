@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectBreadcrumbClear } from './reflow'
 
 // The shell (spec v2 3, S2b): the icon rail from lg (1024 px), the tab bar and More sheet below it, the top-bar tools,
 // document titles, focus after navigation, the offline state, and reflow at 320 CSS px and at 200 % zoom (WCAG 1.4.10,
@@ -25,7 +26,7 @@ async function signedIn(page: Page, grants = allGrants) {
   await page.route('**/api/v1/me', (r) =>
     r.fulfill(body({ kind: 'user', user_id: 'u1', token_id: null, role: 'administrator', grants, username: 'alice', display_name: 'Alice Example', reporting: { timezone: 'UTC', currency: null, today: '2026-11-21' } })))
   await page.route('**/api/v1/attention', (r) =>
-    r.fulfill(body({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 0 }, suggestions_pending: 1, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
+    r.fulfill(body({ as_of: '2026-11-21', matches: { suggested: 2, needs_review: 0, to_review: 2 }, suggestions_pending: 1, alerts_open: [], connections: null, unmatched_outgoing: null, overdue: null })))
   await page.route('**/api/v1/bank-connections*', (r) => r.fulfill(body({ items: [], next_cursor: null })))
   await page.route('**/api/v1/occurrences/summary*', (r) =>
     r.fulfill(body({
@@ -441,3 +442,152 @@ test.describe('the page title and the top bar', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Roles' })).toBeFocused()
   })
 })
+
+// The breadcrumb and the floated top bar at 200 % text: beside each other only while there is room.
+test.describe('the breadcrumb and the top bar at 200% text', () => {
+  const pages = ['/admin/settings/deployment', '/admin/settings/purposes', '/admin/settings/banking', '/commitments/new', '/merchants/m1', '/admin/rules/new', '/admin/bank-applications', '/settings/decisions', '/admin/users', '/admin/tokens']
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 640 }]) {
+    test(viewport.width + ' px: no breadcrumb runs under the top bar', async ({ page }) => {
+      await page.setViewportSize(viewport)
+      await signedIn(page, [...allGrants, 'integrations:read'])
+      for (const path of pages) {
+        await page.goto(path)
+        await page.addStyleTag({ content: 'html { font-size: 200% }' })
+        await expectBreadcrumbClear(page, path + ' at ' + viewport.width + ' px')
+      }
+    })
+  }
+})
+
+// The chevron stays beside its link where the two fit on one line: it takes no line of its own.
+test.describe('the breadcrumb chevron at 200% text', () => {
+  for (const [path, width, height] of [['/commitments/new', 390, 844], ['/admin/settings/deployment', 320, 640], ['/admin/settings/purposes', 320, 640]] as const) {
+    test(path + ' at ' + width + ' px: the breadcrumb is one line', async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await signedIn(page, [...allGrants, 'integrations:read'])
+      await page.goto(path)
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const crumb = page.getByRole('navigation', { name: 'Breadcrumb' })
+      await expect(crumb).toBeVisible()
+      await page.evaluate(() => document.fonts.ready)
+      const { height: tall, line } = await crumb.locator('ol').evaluate((el) => ({ height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight) }))
+      expect(tall, 'one line').toBeLessThan(line * 1.5)
+    })
+  }
+})
+
+// Two banks, one stale: the pill's first clause is "1 of 2 banks stale" and its sentence is long.
+const bankConnection = (id: string, name: string, freshness: 'fresh' | 'stale', bankDate: string) => ({
+  id, provider: 'enable_banking', application: 'app', mode: 'app', environment: 'production', account_access: 'all', institution: { id: 'i-' + id, name, country: 'FI' },
+  status: 'active', needs_reconnect: false, freshness, consent_granted_at: '2026-09-03T10:00:00Z', consent_valid_until: '2027-03-02T10:00:00Z', consent_expires_soon: false,
+  last_error: null,
+  accounts: [{
+    id: 'acc-' + id, name: 'Current', product: 'Account', currency: 'EUR', identifier_hint: null, provider_account_type: 'CACC', purpose: 'day_to_day', purpose_source: 'default',
+    no_longer_reported: false, freshness: { state: freshness, stale: freshness === 'stale', last_success_at: now, last_attempt_at: now, last_error: null, notice_code: null },
+    balances: [{ type: 'booked', amount: eur('10.00'), reference_date: bankDate, obtained_at: now }],
+  }],
+  last_refresh_run: null, refresh_running: false, refresh_available_at: null, schedule: null, as_of: now, version: 1, created_at: now, updated_at: now,
+})
+
+const twoBanksOneStale = (page: Page) =>
+  page.route('**/api/v1/bank-connections*', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      items: [bankConnection('k1', 'Example Bank', 'stale', '2026-11-14'), bankConnection('k2', 'North Bank', 'fresh', '2026-11-20')], next_cursor: null }) }))
+
+// At 200% text the search field and a long pill are wider than the content column: the top bar must stay inside it, not
+// slide under the icon rail, and the pill's words must wrap, never be cut off.
+test.describe('the top bar with a long freshness pill at 200% text', () => {
+  // oneLine: the search field narrows fully before the pill wraps, so at these widths the pill's text stays on one line.
+  for (const viewport of [
+    { width: 1440, height: 900, oneLine: true },
+    { width: 1280, height: 800, oneLine: true },
+    { width: 1024, height: 768, oneLine: false },
+  ]) {
+    test(viewport.width + ' px: inside the content column, the whole pill readable', async ({ page }) => {
+      await page.setViewportSize(viewport)
+      await signedIn(page)
+      await twoBanksOneStale(page)
+      await page.goto('/month?month=2026-11')
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const pill = page.getByRole('link', { name: /^1 of 2 banks stale\s*· oldest bank date 2026-11-14$/ })
+      await expect(pill).toHaveAttribute('data-freshness', 'stale')
+      await page.evaluate(() => document.fonts.ready)
+      const column = (await page.locator('main').boundingBox())!
+      const controls = [page.getByRole('button', { name: /Search or jump to/ }), pill, page.getByRole('button', { name: /^Theme:/ }), page.getByRole('button', { name: 'Account menu' })]
+      for (const control of controls) {
+        const box = (await control.boundingBox())!
+        expect(box.x, 'starts inside the content column').toBeGreaterThanOrEqual(column.x - 0.5)
+        expect(box.x + box.width, 'ends inside the content column').toBeLessThanOrEqual(column.x + column.width + 0.5)
+        expect(box.width, 'keeps a usable width').toBeGreaterThanOrEqual(44)
+      }
+      const cut = await pill.evaluate((el) => [el, ...el.querySelectorAll('span')].filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0).map((e) => e.textContent))
+      expect(cut, 'no part of the pill is cut off').toEqual([])
+      const dateLines = await pill.getByText('2026-11-14', { exact: true }).evaluate((el) => el.getClientRects().length)
+      expect(dateLines, 'the bank date stays on one line').toBe(1)
+      if (viewport.oneLine) {
+        // The text runs of the pill all sit on one line: their boxes overlap vertically (a wrapped pill spans two line heights).
+        const span = await pill.evaluate((el) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+          const boxes: DOMRect[] = []
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (!n.textContent?.trim()) continue
+            const range = document.createRange()
+            range.selectNodeContents(n)
+            boxes.push(...range.getClientRects())
+          }
+          const top = Math.min(...boxes.map((b) => b.top))
+          const bottom = Math.max(...boxes.map((b) => b.bottom))
+          const height = Math.max(...boxes.map((b) => b.height))
+          return { span: bottom - top, height }
+        })
+        expect(span.span, 'the pill stays on one line while the search field still has room').toBeLessThan(span.height * 1.5)
+      }
+      await noOverflow(page, 'with a long pill at 200% text')
+      await shot(page, 'topbar-' + viewport.width + '-200')
+    })
+  }
+})
+
+// The freshness pill on a phone (C-UI-S2B-2): its state wraps, so it is readable at 320 CSS px with 200% text, in both
+// themes.
+for (const theme of ['light', 'dark'] as const) {
+  test.describe('320 CSS px wide with 200% text, ' + theme + ': the freshness pill wraps', () => {
+    test.use({ viewport: { width: 320, height: 640 } })
+    test('the whole state is on screen, not cut off', async ({ page }) => {
+      await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+      await signedIn(page)
+      await page.route('**/api/v1/bank-connections*', (r) =>
+        r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+          items: [bankConnection('k1', 'Example Bank', 'stale', '2026-11-14'), bankConnection('k2', 'North Bank', 'fresh', '2026-11-20')], next_cursor: null }) }))
+      await page.goto('/month?month=2026-11')
+      await page.addStyleTag({ content: 'html { font-size: 200% }' })
+      const pill = page.getByRole('link', { name: /^1 of 2 banks stale/ })
+      await expect(pill).toBeVisible()
+      await expect(pill).toHaveAttribute('data-freshness', 'stale')
+      // Wrapped, not clipped: the visible state fits its own box, and the pill sits inside the viewport.
+      const text = pill.getByText('1 of 2 banks stale', { exact: true })
+      const fits = await text.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5 && el.textContent === '1 of 2 banks stale')
+      expect(fits, 'the state is not truncated').toBe(true)
+      await insideViewport(page, pill)
+      await noOverflow(page, 'with the freshness pill wrapped')
+      await shot(page, 'pill-320-200-' + theme)
+    })
+  })
+
+  test.describe('390 CSS px wide, ' + theme + ': the freshness pill on the phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } })
+    test('the state and its clock are on screen', async ({ page }) => {
+      await page.addInitScript((t) => localStorage.setItem('ledger.theme', t), theme)
+      await signedIn(page)
+      await page.route('**/api/v1/bank-connections*', (r) =>
+        r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+          items: [bankConnection('k1', 'Example Bank', 'stale', '2026-11-14'), bankConnection('k2', 'North Bank', 'fresh', '2026-11-20')], next_cursor: null }) }))
+      await page.goto('/month?month=2026-11')
+      const pill = page.getByRole('link', { name: /^1 of 2 banks stale/ })
+      await expect(pill).toBeVisible()
+      await insideViewport(page, pill)
+      await noOverflow(page, 'at 390 px with the freshness pill')
+      await shot(page, 'pill-390-' + theme)
+    })
+  })
+}

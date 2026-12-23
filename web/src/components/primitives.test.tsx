@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Landmark } from 'lucide-react'
-import { Money } from '@/components/money'
+import { Money, MoneyFitRow, MoneyScope } from '@/components/money'
 import { ProgressSplit } from '@/components/progress-split'
 import { RelativeTime, TimeLeft } from '@/components/relative-time'
 import { StatTile } from '@/components/stat-tile'
@@ -94,8 +94,128 @@ describe('Money', () => {
   })
   it('gives an ungrouped figure no group separator span, only the one before the code', () => {
     const { container } = render(<Money amount="969.99" currency="EUR" size="tile" />)
-    expect(container.querySelectorAll('[data-amount] > span')).toHaveLength(2)
+    expect(container.querySelectorAll('[data-amount] > span:not([data-money-group])')).toHaveLength(2)
     expect(container.querySelector('[data-amount]')!.textContent).toBe('969.99' + NNBSP + 'EUR')
+  })
+  it('fits hero and tile figures to their container: a size token capped by the width, and the code may wrap under it', () => {
+    for (const size of ['hero', 'tile'] as const) {
+      const { container, unmount } = render(<Money amount="-1562.40" currency="EUR" size={size} />)
+      const root = container.firstElementChild as HTMLElement
+      expect(root).toHaveAttribute('data-money-fit')
+      expect(root).not.toHaveClass('whitespace-nowrap')
+      // "−1 562.40" is 9 characters at about 0.6 em each, plus 0.3 em for the separator; the code has its own room. When
+      // that is smaller than the 100 % size, the figure keeps the 100 % size (or the width) and the code wraps.
+      expect(root.style.fontSize).toBe('max(min(var(--money-size), (100cqi - var(--money-code)) / 5.7), min(var(--money-size), 100cqi / 5.4, max(var(--money-base), 1rem)))')
+      expect(container.querySelectorAll('[data-amount] wbr')).toHaveLength(1)
+      unmount()
+    }
+  })
+  it('keeps stat amounts (and row or inline amounts given wrapCode) at the size token, the code free to move under the figure; other row and inline amounts never break', () => {
+    for (const [size, wrapCode, breaks] of [['stat', false, true], ['row', true, true], ['row', false, false], ['inline', false, false], ['inline', true, true]] as const) {
+      const { container, unmount } = render(<Money amount="3512.00" currency="EUR" size={size} wrapCode={wrapCode} />)
+      const root = container.firstElementChild as HTMLElement
+      expect(root).not.toHaveAttribute('data-money-fit')
+      expect(root.style.fontSize).toBe('')
+      if (!breaks) {
+        expect(root).toHaveClass('whitespace-nowrap')
+        expect(container.querySelectorAll('wbr')).toHaveLength(0)
+      } else {
+        // The figure breaks only after its group separators (a stat, as the last resort) and before the code: no break
+        // inside a group of digits (each is a whitespace-nowrap run). A row given wrapCode breaks before its code only.
+        expect(root).not.toHaveClass('whitespace-nowrap')
+        expect(container.querySelectorAll('[data-money-group]')).toHaveLength(2)
+        expect(container.querySelectorAll('[data-amount] wbr')).toHaveLength(size === 'stat' ? 2 : 1)
+      }
+      unmount()
+    }
+  })
+  it('keeps a row amount given wrapCode whole: its figure is one no-break run, and only the code moves under it', () => {
+    const { container } = render(<Money amount="345678.90" currency="EUR" size="row" wrapCode />)
+    const figure = container.querySelector('[data-amount] > span.whitespace-nowrap')
+    expect(figure).not.toBeNull()
+    expect(figure!.textContent).toBe('345' + NNBSP + '678.90')
+    expect(container.querySelectorAll('[data-amount] wbr')).toHaveLength(1)
+  })
+  it('fits the figures of a MoneyFitRow to its longest amount, so sibling tiles share one size', () => {
+    const { container } = render(
+      <MoneyFitRow amounts={['12.00', '-12345.00', undefined]}>
+        <Money amount="12.00" currency="EUR" size="tile" />
+        <Money amount="-12345.00" currency="EUR" size="tile" />
+      </MoneyFitRow>,
+    )
+    const [a, b] = [...container.querySelectorAll<HTMLElement>('[data-money-fit]')]
+    // "−12 345.00" is 10 characters: (10 × 0.6 + 0.3) em with the code, 6 em alone.
+    const ten = 'max(min(var(--money-size), (100cqi - var(--money-code)) / 6.3), min(var(--money-size), 100cqi / 6, max(var(--money-base), 1rem)))'
+    expect(a!.style.fontSize).toBe(ten)
+    expect(b!.style.fontSize).toBe(ten)
+  })
+  it('caps a tile figure at the hero size at 100 % text, so a tile never outgrows the Balance', () => {
+    const { container } = render(<Money amount="12.00" currency="EUR" size="tile" />)
+    const root = container.firstElementChild as HTMLElement
+    expect(root).toHaveClass('[--money-size:min(var(--text-tile-sm),40px)]')
+    expect(root).toHaveClass('lg:[--money-size:min(var(--text-tile),44px)]')
+  })
+  it('caps tiles at the measured hero and stats at the smallest tile, never below the stat 100 % size (C-UI-TS-2)', () => {
+    // jsdom has no layout: give the hero and the tile a rendered box and a computed size, as a browser at 200 % would.
+    const sizes: Record<string, string> = { hero: '37.1px', tile: '27.15px' }
+    const real = window.getComputedStyle
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, p?: string | null) => {
+      const kind = el.getAttribute('data-money')
+      const s = real(el, p)
+      return kind && sizes[kind] ? ({ ...s, fontSize: sizes[kind] } as CSSStyleDeclaration) : s
+    })
+    const rects = vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(() => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList)
+    try {
+      const { container } = render(
+        <MoneyScope>
+          <Money amount="1562.40" currency="EUR" size="hero" />
+          <Money amount="3512.00" currency="EUR" size="tile" />
+          <Money amount="9590.55" currency="EUR" size="stat" />
+        </MoneyScope>,
+      )
+      const tile = container.querySelector<HTMLElement>('[data-money="tile"]')!
+      const stat = container.querySelector<HTMLElement>('[data-money="stat"]')!
+      expect(tile.style.fontSize).toMatch(/^min\(max\(.*\), 37\.1px\)$/)
+      expect(stat.style.fontSize).toBe('max(20px, min(var(--text-stat), 27.15px))')
+    } finally {
+      spy.mockRestore()
+      rects.mockRestore()
+    }
+  })
+  it('does not let a secondary-currency well lower the stat cap: only the hero and the primary tiles count (C-UI-TS-3)', () => {
+    // A well's tile figure is smaller than the primary tile (27.15 px against 32 px); the stat must follow the primary one.
+    const sizeOf = (el: Element) => (el.hasAttribute('data-money-secondary') ? '27.15px' : ({ hero: '37.1px', tile: '32px' } as Record<string, string>)[el.getAttribute('data-money') ?? ''])
+    const real = window.getComputedStyle
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, p?: string | null) => {
+      const s = real(el, p)
+      const px = sizeOf(el)
+      return px ? ({ ...s, fontSize: px } as CSSStyleDeclaration) : s
+    })
+    const rects = vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(() => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList)
+    try {
+      const { container } = render(
+        <MoneyScope>
+          <Money amount="1562.40" currency="EUR" size="hero" />
+          <Money amount="3512.00" currency="EUR" size="tile" />
+          <Money amount="1284.90" currency="GBP" size="tile" secondary />
+          <Money amount="9590.55" currency="EUR" size="stat" />
+        </MoneyScope>,
+      )
+      const well = container.querySelector<HTMLElement>('[data-money-secondary]')!
+      const stat = container.querySelector<HTMLElement>('[data-money="stat"]')!
+      expect(well).toHaveAttribute('data-money', 'tile')
+      expect(stat.style.fontSize).toBe('max(20px, min(var(--text-stat), 32px))')
+    } finally {
+      spy.mockRestore()
+      rects.mockRestore()
+    }
+  })
+  it('leaves tiles and stats uncapped outside a MoneyScope, and keeps the stat figure on the stat line height', () => {
+    const { container } = render(<Money amount="9590.55" currency="EUR" size="stat" />)
+    const stat = container.querySelector<HTMLElement>('[data-money="stat"]')!
+    expect(stat.style.fontSize).toBe('')
+    expect(stat).toHaveClass('leading-none')
+    expect(stat.querySelector('[data-amount] > span:first-child')).toHaveClass('leading-[1.4]')
   })
   it('resets the tight figure tracking on the currency code, at every size', () => {
     for (const size of ['hero', 'tile', 'stat', 'row', 'inline'] as const) {
@@ -481,6 +601,12 @@ describe('freshness: two clocks', () => {
     render(<FreshnessChip state="fresh" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
     expect(screen.queryByText('Fresh')).not.toBeInTheDocument()
   })
+  it('a stale or failed fetch of an old bank date says the age as well as its state', () => {
+    const stale = render(<FreshnessLine state="stale" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
+    expect(stale.container.textContent).toMatch(/bank date 2026-10-19\s·\s30 days old\s·\sStale$/)
+    const failed = render(<FreshnessLine state="failed" fetchedAt={fetched(0.2)} bankDate="2026-10-19" now={now} />)
+    expect(failed.container.textContent).toMatch(/bank date 2026-10-19\s·\s30 days old\s·\sRefresh failed$/)
+  })
   it('words both clocks separately when fresh', () => {
     const { container } = render(<FreshnessLine state="fresh" fetchedAt={fetched(18)} bankDate="2026-11-17" now={now} />)
     expect(container).toHaveTextContent(/fetched 18 h ago.*bank date 2026-11-17.*Fresh/)
@@ -521,7 +647,7 @@ describe('chips', () => {
     expect(container.firstElementChild!.className).toMatch(/border-dashed/)
   })
   it('a status pill carries the status words, not colour alone', () => {
-    render(<StatusPill status="overdue" />)
+    render(<StatusPill timing={null} status="overdue" />)
     expect(screen.getByText('Overdue')).toBeInTheDocument()
   })
   it('the caveat is the exact sentence', () => {

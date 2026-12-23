@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import { AttentionStrip } from '@/components/attention-strip'
+import { MoneyFitRow } from '@/components/money'
 import { FailedState } from '@/components/state-panels'
 import { DateText } from '@/components/formatted'
 import { Sheet, SheetContent } from '@/components/sheet'
@@ -19,7 +20,7 @@ import { useWaitingSuggestions } from '@/features/matches/api'
 import type { ManualPayment, MonthItem } from '@/features/month/types'
 import { canReadAttention, useAttention } from '@/lib/attention'
 import { PAYMENT_KEYS, refreshHome, useDueRange, useLatestTransactions } from './api'
-import { attentionChips, endOfNextMonth, isNotYetDue, longDate, nextDue, overdueRows, plural, staleBanks } from './home-model'
+import { attentionChips, endOfNextMonth, flowTileProps, isNotYetDue, longDate, nextDue, overdueRows, plural, staleBanks } from './home-model'
 import { BalanceTile } from './balance-tile'
 import { CommitmentsCard } from './commitments-card'
 import { OutlookCard } from './outlook-card'
@@ -166,9 +167,12 @@ function Home({ grants, today, reporting }: { grants: string[]; today: string; r
         {canBank && canCommitments && <SavingsTile className="max-lg:order-2 lg:col-span-5 xl:col-span-6" query={outlook} reporting={reporting} />}
         {canBank && (
           // One grid cell for both flow tiles: on phones they stay next to each other in the agreed order (5, 6).
+          // The two figures share one size (MoneyFitRow), so Money in and Money out read as a pair at any text size.
           <div data-testid="flow-tiles" className="grid grid-cols-1 gap-4 max-lg:order-5 lg:col-span-12 lg:grid-cols-2 xl:col-span-12">
-            <MoneyFlowTile kind="in" query={cashFlow} reporting={reporting} />
-            <MoneyFlowTile kind="out" query={cashFlow} reporting={reporting} />
+            <MoneyFitRow amounts={cashFlow.data ? (['in', 'out'] as const).map((k) => flowTileProps(cashFlow.data, k, reporting).lead?.amount.amount) : []}>
+              <MoneyFlowTile kind="in" query={cashFlow} reporting={reporting} />
+              <MoneyFlowTile kind="out" query={cashFlow} reporting={reporting} />
+            </MoneyFitRow>
           </div>
         )}
         {canCommitments && (

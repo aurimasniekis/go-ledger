@@ -47,3 +47,20 @@ describe('PaymentPanel shortfall note', () => {
     expect(note.textContent).not.toContain('1 234.50') // no ordinary space
   })
 })
+
+describe('PaymentPanel occurrence pill (C-UI-ST-1)', () => {
+  it('shows a partly paid occurrence whose remainder is overdue with the overdue words and tone', () => {
+    const it = item('a', {
+      commitment_name: 'Car loan', amount: { amount: '2318.45', currency: 'EUR' }, due_date: '2026-11-05',
+      payment: payment({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'overdue', paid_amount: { amount: '1200.00', currency: 'EUR' }, outstanding_amount: { amount: '1118.45', currency: 'EUR' }, evidence_count: 1, manual_evidence_count: 1 }),
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PaymentPanel month="2026-11" asOf="2026-11-21" items={[]} initialId="a" initialItem={it} chooser={false} onClose={vi.fn()} onSaved={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    const occurrence = screen.getByTestId('panel-occurrence')
+    expect(occurrence).toHaveTextContent('Partly paid, overdue')
+    expect(occurrence.querySelector('[data-status="partially_paid"]')).toHaveAttribute('data-tier', 'strong')
+  })
+})

@@ -8,8 +8,11 @@ import type { Money } from '@/features/month/types'
 
 export interface Attention {
   as_of: string
-  /** commitments:read. needs_review counts open matches whose bank transaction can no longer back them. */
-  matches: { suggested: number; needs_review: number } | null
+  /**
+   * commitments:read. needs_review counts open matches whose bank transaction can no longer back them; it overlaps
+   * suggested, so never add the two: to_review is their union, each match once (C-UI-S6-1).
+   */
+  matches: { suggested: number; needs_review: number; to_review: number } | null
   /** decisions:read */
   suggestions_pending: number | null
   /** decisions:read: open alerts per kind. */
@@ -49,13 +52,14 @@ export function useAttention(grants: readonly string[] | undefined) {
 }
 
 /**
- * What waits in Review (spec v2 1.1): suggested and needs-review matches, pending suggestions and open alerts, each part
+ * What waits in Review (spec v2 1.1): matches to review (suggested or needing review, each once: the server's to_review),
+ * pending suggestions and open alerts, each part
  * only when its member is present. Tone: the overdue hue when an integrity flag (needs_review) is set, else upcoming.
  * Counts are whole numbers from the server, never money.
  */
 export function reviewCount(a: Attention | undefined): { count: number; urgent: boolean } {
   if (!a) return { count: 0, urgent: false }
   const alerts = (a.alerts_open ?? []).reduce((n, x) => n + x.count, 0)
-  const count = (a.matches?.suggested ?? 0) + (a.matches?.needs_review ?? 0) + (a.suggestions_pending ?? 0) + alerts
+  const count = (a.matches?.to_review ?? 0) + (a.suggestions_pending ?? 0) + alerts
   return { count, urgent: (a.matches?.needs_review ?? 0) > 0 }
 }

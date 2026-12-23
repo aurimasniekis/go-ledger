@@ -12,6 +12,7 @@ const (
 	// Sessions and credentials (A2, ADR-0026). The target of a session event
 	// is the session; of a password or re-authentication event, the user.
 	SessionEnded           Action = "auth.session_ended"           // Details: reason (signed_out, terminated)
+	OtherSessionsEnded     Action = "auth.other_sessions_ended"    // Details: sessions_ended (the user ended every session but the current one; target is the user)
 	PasswordChanged        Action = "auth.password_changed"        // Details: by (self, administrator, host), sessions_ended, device_cookies_revoked
 	Reauthenticated        Action = "auth.reauthenticated"         // Details: method
 	ReauthenticationFailed Action = "auth.reauthentication_failed" // Details: method, reason, device (known)
@@ -96,6 +97,10 @@ const (
 	// made it, inside the undo window: the match is a suggestion again
 	// (ADR-0045).
 	PaymentMatchUnconfirmed Action = "payment_match.unconfirmed"
+	// PaymentMatchUnrejected is a rejection taken back by the person who
+	// made it, inside the undo window: the match is a suggestion again
+	// (decision D-REJECT-UNDO, ADR-0045 amendment).
+	PaymentMatchUnrejected Action = "payment_match.unrejected"
 
 	// Merchant decisions (E1, ADR-0051). The target is the bank transaction
 	// (target type "transaction"). Details: from (the decision before: none,
@@ -321,6 +326,7 @@ var Definitions = map[Action][]Field{
 	SignInFailed:    {f("method", signInMethods...), f("reason", signInReasons...), f("device", "known")},
 
 	SessionEnded:           {f("reason", sessionEndReasons...)},
+	OtherSessionsEnded:     {f("sessions_ended")},
 	PasswordChanged:        {f("by", passwordChangedBy...), f("sessions_ended"), f("device_cookies_revoked")},
 	Reauthenticated:        {f("method", signInMethods...)},
 	ReauthenticationFailed: {f("method", signInMethods...), f("reason", signInReasons...), f("device", "known")},
@@ -384,6 +390,7 @@ var Definitions = map[Action][]Field{
 	PaymentMatchCorrected:   matchFields(),
 	PaymentMatchReversed:    matchFields(),
 	PaymentMatchUnconfirmed: matchFields(),
+	PaymentMatchUnrejected:  matchFields(),
 
 	MerchantConfirmed:                merchantFields(),
 	MerchantCorrected:                merchantFields(),

@@ -39,6 +39,8 @@ export interface BankAccount {
   default_purpose?: AccountPurpose
   /** The version of the person's choice (If-Match of a replace or reset); null while there is none. */
   purpose_version?: number | null
+  /** When the person made the current choice (UTC instant); null while there is none. Absent from older servers. */
+  purpose_set_at?: string | null
   no_longer_reported: boolean
   transactions_through: string | null
   freshness: BankFreshness

@@ -35,10 +35,13 @@ export function useManualPayments(occurrenceId: string, enabled = true) {
 }
 
 /** Records a manual payment (C3). The response is the saved record: nothing is saved until it arrives. */
-export function recordPayment(occurrenceId: string, body: { amount: string; currency: string; paid_on: string }): Promise<ManualPayment> {
+export function recordPayment(occurrenceId: string, body: { amount: string; currency: string; paid_on: string }, occurrenceVersion?: number): Promise<ManualPayment> {
   return apiFetch<ManualPayment>(`/api/v1/occurrences/${encodeURIComponent(occurrenceId)}/manual-payments`, {
     method: 'POST',
     json: { amount: { amount: body.amount, currency: body.currency }, paid_on: body.paid_on },
+    // Optional: the occurrence version the record is based on. The server refuses it on any other version (409), so the
+    // same press cannot record a payment twice (ADR-0101).
+    ...(occurrenceVersion ? { headers: { 'If-Match': `"${occurrenceVersion}"` } } : {}),
   })
 }
 

@@ -7,6 +7,8 @@ import { holds } from '@/lib/auth'
 
 export interface AreaPage {
   to: string
+  /** A page that is a tab of another route's screen (Review › Alerts is /suggestions?tab=alerts). */
+  search?: { tab: string }
   label: string
   /** Shown only when this returns true for the grants. */
   visible: (grants: readonly string[]) => boolean
@@ -60,7 +62,8 @@ export const AREAS: Area[] = [
     active: /^\/(matches|suggestions)$/,
     pages: [
       { to: '/matches', label: 'Payment matches', visible: always },
-      { to: '/suggestions', label: 'Suggestions and alerts', visible: can('decisions:read') },
+      { to: '/suggestions', label: 'Suggestions', visible: can('decisions:read') },
+      { to: '/suggestions', search: { tab: 'alerts' }, label: 'Alerts', visible: can('decisions:read') },
     ],
   },
   {
@@ -85,6 +88,7 @@ export const AREAS: Area[] = [
       { to: '/admin/settings/purposes', label: 'Purposes', visible: can('connections:read') },
       { to: '/admin/bank-applications', label: 'Bank applications', visible: can('connections:read') },
       { to: '/rates', label: 'Exchange rates', visible: can('rates:read') },
+      { to: '/settings/decisions', label: 'Decision settings', visible: can('integrations:read') },
       { to: '/admin/users', label: 'Users', visible: can('users:read') },
       { to: '/admin/roles', label: 'Roles', visible: can('users:read') },
       { to: '/admin/tokens', label: 'All API tokens', visible: can('tokens:read') },

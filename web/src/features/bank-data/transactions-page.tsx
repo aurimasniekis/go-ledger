@@ -1,9 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Popover } from 'radix-ui'
-import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, Search, SlidersHorizontal } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowUp, CalendarDays, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react'
+import { PopoverRoot } from '@/components/menu-roots'
 import { Button } from '@/components/ui/button'
+import { DateInput } from '@/components/ui/date-input'
 import { Input, Select } from '@/components/ui/input'
 import { Card } from '@/components/card'
 import { Field } from '@/components/field'
@@ -15,9 +17,8 @@ import { EmptyState } from '@/components/state-panels'
 import { QueryState } from '@/components/query-state'
 import { StatusBadge } from '@/components/status-badge'
 import { useToastPlacement } from '@/components/toast'
-import { apiFetch } from '@/lib/api'
+import { ApiError, apiFetch } from '@/lib/api'
 import { holds, useMe } from '@/lib/auth'
-import { isIsoDate } from '@/lib/format'
 import { DESKTOP, useMediaQuery } from '@/lib/media'
 import { cn } from '@/lib/utils'
 import { useAllDefinitions } from '@/features/organisation/api'
@@ -27,7 +28,10 @@ import { purposeOf } from './accounts-model'
 import { FreshnessBadge } from './freshness'
 import { PURPOSE_ORDER, purposeLabel } from './purposes'
 import { MatchingChip, TransactionPanel, bookingLabel } from './transaction-panel'
+import { useMerchant } from '@/features/merchants/api'
 import { withoutPill, activePill, byDay, dayHeading, orderWords, payee, payeeInitials, refinements, visiblePills } from './transactions-model'
+import { merchantFilter } from './merchant-filter'
+import { withoutRefusedIds } from './address-ids'
 import type { BankAccountEntry, BankTransaction, TransactionCounts, TxSearch } from './types'
 
 export { TEXT_HIDDEN, MATCH_HIDDEN, bookingLabel, matchStateLabel } from './transaction-panel'
@@ -125,6 +129,52 @@ function AccountOptions({ accounts, selected }: { accounts: BankAccountEntry[]; 
 const PILLISH =
   'h-11 w-auto min-w-0 rounded-full border-border bg-surface pr-8 pl-3.5 text-small font-medium lg:h-9 max-lg:h-11 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
+/** The merchant filter's state (merchant_id in the address). A merchant that is gone (404) is not a failure to retry. */
+interface MerchantFilter {
+  label: string | undefined
+  name: string
+  notFound: boolean
+  failed: boolean
+  retry: () => void
+}
+function useMerchantFilter(id: string | undefined): MerchantFilter {
+  const m = useMerchant(id ?? '', !!id)
+  const notFound = m.error instanceof ApiError && m.error.status === 404
+  const failed = m.isError && !notFound
+  const label = m.data?.display_name
+  return { label, name: label ?? (notFound ? 'not found' : failed ? 'could not be loaded' : 'loading…'), notFound, failed, retry: () => void m.refetch() }
+}
+
+/** Keyboard focus after a filter is removed: the first filter control (the Account select on a laptop, the Filters button on a phone). The removed control would otherwise take focus to the body. */
+function focusFilterStart() {
+  document.querySelector<HTMLElement>('[data-filter-start]')?.focus()
+}
+
+/** The merchant filter: named, and removable on its own. Its remove control keeps its name and a gap before it (the focus ring). */
+function MerchantChip({ mf, onClear }: { mf: MerchantFilter; onClear: () => void }) {
+  return (
+    <div role="group" aria-label="Merchant filter" data-testid="merchant-filter" className="mb-3 flex max-w-full flex-wrap items-center gap-2">
+      <span data-chip className="inline-flex max-w-full min-h-11 flex-wrap items-center gap-x-2 rounded-chip border border-border bg-surface py-0.5 pr-1.5 pl-3 text-small font-medium max-lg:py-0 lg:min-h-9">
+        <span className="shrink-0 text-muted-foreground">Merchant:</span>
+        <span className="min-w-0 [overflow-wrap:break-word]">{mf.name}</span>
+        <button
+          type="button"
+          aria-label={mf.label ? 'Remove the merchant filter: ' + mf.label : 'Remove the merchant filter'}
+          onClick={onClear}
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ml-auto max-lg:-my-px lg:size-7"
+        >
+          <X aria-hidden className="size-4" />
+        </button>
+      </span>
+      {mf.failed && (
+        <Button variant="outline" size="sm" className="h-9" onClick={mf.retry}>
+          Try again
+        </Button>
+      )}
+    </div>
+  )
+}
+
 function datesText(s: TxSearch): string {
   if (s.from && s.to) return s.from + ' – ' + s.to
   if (s.from) return 'From ' + s.from
@@ -132,20 +182,25 @@ function datesText(s: TxSearch): string {
   return 'Any dates'
 }
 
-/** From and To: whole, real dates only (a half-typed date is ignored). */
-function DateFields({ s, set, inline }: { s: TxSearch; set: (n: TxSearch) => void; inline?: boolean }) {
-  const bad = s.from && s.to && s.from > s.to ? 'The start date is after the end date, so nothing can match.' : undefined
+/** From and To as YYYY-MM-DD (as every date in Ledger): whole, real dates only; a half-typed date is not applied and says so. */
+function DateFields({ s, set, inline, resetKey }: { s: TxSearch; set: (n: TxSearch) => void; inline?: boolean; resetKey: number | string }) {
+  const [unusable, setUnusable] = useState<{ from?: boolean; to?: boolean }>({})
+  const order = s.from && s.to && s.from > s.to ? 'The start date is after the end date, so nothing can match.' : undefined
   const field = (key: 'from' | 'to', label: string) => (
-    <Field label={label} name={'tx-' + key + (inline ? '-i' : '')} className={inline ? 'w-full' : 'w-full sm:w-40'} error={key === 'to' ? bad : undefined}>
+    <Field
+      label={label}
+      name={'tx-' + key + (inline ? '-i' : '')}
+      className={inline ? 'w-full' : 'w-full sm:w-44'}
+      error={unusable[key] ? 'Not applied: write the date as YYYY-MM-DD.' : key === 'to' ? order : undefined}
+    >
       {(p) => (
-        <Input
+        <DateInput
           {...p}
-          type="date"
           value={s[key] ?? ''}
-          onChange={(e) => {
-            const v = e.target.value
-            if (v === '' || isIsoDate(v)) set({ ...s, [key]: v || undefined })
-          }}
+          resetKey={resetKey}
+          pickerLabel={'Choose the ' + label.toLowerCase()}
+          onEntry={(usable) => setUnusable((u) => (!!u[key] === !usable ? u : { ...u, [key]: !usable }))}
+          onChange={(v) => set({ ...s, [key]: v || undefined })}
         />
       )}
     </Field>
@@ -196,13 +251,15 @@ function SearchBox({ s, set, className }: { s: TxSearch; set: (n: TxSearch) => v
 }
 
 /** The desktop filter bar (spec v2 6.3): Account, Dates, [Category], Direction, Reporting, [search], Clear. The count sits on the pills' row, so Clear never moves it. */
-function FilterBar({ s, set, accounts, features, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null }) {
+function FilterBar({ s, set, accounts, features, clear, clears }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null; clears: number }) {
+  // Any dates drops what is typed in the date fields, as Clear does: a field may already show an empty value, so only a new key shows it again.
+  const [anyDates, setAnyDates] = useState(0)
   return (
     <div role="group" aria-label="Filter transactions" className="mb-4 flex flex-wrap items-center gap-2">
-      <Select aria-label="Account" className={PILLISH + ' max-w-56'} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
+      <Select aria-label="Account" data-filter-start className={PILLISH + ' max-w-56'} value={s.account ?? ''} onChange={(e) => set({ ...s, account: e.target.value || undefined })}>
         <AccountOptions accounts={accounts} selected={s.account} />
       </Select>
-      <Popover.Root>
+      <PopoverRoot>
         <Popover.Trigger className="inline-flex h-11 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 text-small font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:h-9">
           <CalendarDays aria-hidden className="size-4 text-muted-foreground" />
           <span className="sr-only">Dates: </span>
@@ -210,18 +267,25 @@ function FilterBar({ s, set, accounts, features, clear }: { s: TxSearch; set: (n
           <ChevronDown aria-hidden className="size-3.5 text-muted-foreground" />
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content align="start" sideOffset={6} collisionPadding={12} className="z-50 w-[22rem] max-w-[calc(100vw-24px)] space-y-3 rounded-xl border border-border bg-surface-raised p-4 shadow-card">
+          <Popover.Content aria-label="Dates" align="start" sideOffset={6} collisionPadding={12} className="z-50 w-[22rem] max-w-[calc(100vw-24px)] space-y-3 rounded-xl border border-border bg-surface-raised p-4 shadow-card">
             <p className="text-small font-semibold">Dates</p>
             <p className="text-label text-muted-foreground">The date that places a transaction: booking date, else value date, else transaction date.</p>
-            <DateFields s={s} set={set} inline />
+            <DateFields s={s} set={set} inline resetKey={clears + '.' + anyDates} />
             {(s.from || s.to) && (
-              <Button size="sm" variant="ghost" onClick={() => set({ ...s, from: undefined, to: undefined })}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setAnyDates((c) => c + 1)
+                  set({ ...s, from: undefined, to: undefined })
+                }}
+              >
                 Any dates
               </Button>
             )}
           </Popover.Content>
         </Popover.Portal>
-      </Popover.Root>
+      </PopoverRoot>
       {features.category && <CategorySelect s={s} set={set} className={PILLISH} />}
       <Select aria-label="Direction" className={PILLISH} value={s.direction ?? ''} onChange={(e) => set({ ...s, direction: (e.target.value || undefined) as TxSearch['direction'] })}>
         <option value="">In and out</option>
@@ -235,7 +299,7 @@ function FilterBar({ s, set, accounts, features, clear }: { s: TxSearch; set: (n
       </Select>
       {features.search && <SearchBox s={s} set={set} className="w-64" />}
       {clear && (
-        <Button variant="ghost" size="sm" className="font-semibold text-link" onClick={clear}>
+        <Button variant="ghost" size="sm" className="font-semibold text-link" onClick={() => { focusFilterStart(); clear() }}>
           Clear
         </Button>
       )}
@@ -244,18 +308,39 @@ function FilterBar({ s, set, accounts, features, clear }: { s: TxSearch; set: (n
 }
 
 /** The phone's Filters button and bottom sheet with the same filters as fields. */
-function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null }) {
+function PhoneFilters({ s, set, accounts, features, clear, clears, merchant, onClearMerchant }: { s: TxSearch; set: (n: TxSearch) => void; accounts: BankAccountEntry[]; features: TxGrants; clear: (() => void) | null; clears: number; merchant?: MerchantFilter; onClearMerchant: () => void }) {
   const [open, setOpen] = useState(false)
-  const n = refinements(s)
+  const n = refinements(s, features)
   const catId = useId()
+  // Where focus goes when a control it removes is used: the sheet's own button, which stays (the sheet is modal)
+  const showRef = useRef<HTMLButtonElement>(null)
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <Button variant="outline" className="h-11 shrink-0 rounded-full" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Button variant="outline" data-filter-start className="h-11 shrink-0 rounded-full" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <SlidersHorizontal aria-hidden className="size-4" />
         Filters{n > 0 && <span className="tabular-nums"> · {n}</span>}
       </Button>
       <SheetContent title="Filters" description="Narrow the list. Every filter is kept in the address.">
         <div className="space-y-4">
+          {merchant && (
+            <div data-testid="sheet-merchant" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2 text-small">
+              <span>
+                <span className="text-muted-foreground">Merchant: </span>
+                <span className="font-semibold">{merchant.name}</span>
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={merchant.label ? 'Remove the merchant filter: ' + merchant.label : 'Remove the merchant filter'}
+                onClick={() => {
+                  showRef.current?.focus()
+                  onClearMerchant()
+                }}
+              >
+                Remove
+              </Button>
+            </div>
+          )}
           {features.search && <SearchBox s={s} set={set} />}
           <Field label="Account" name="tx-account">
             {(p) => (
@@ -264,7 +349,7 @@ function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set:
               </Select>
             )}
           </Field>
-          <DateFields s={s} set={set} />
+          <DateFields s={s} set={set} resetKey={clears} />
           {features.category && (
             <div className="space-y-1">
               <label htmlFor={catId} className="text-sm font-medium">
@@ -302,9 +387,15 @@ function PhoneFilters({ s, set, accounts, features, clear }: { s: TxSearch; set:
             )}
           </Field>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setOpen(false)}>Show transactions</Button>
+            <Button ref={showRef} onClick={() => setOpen(false)}>Show transactions</Button>
             {clear && (
-              <Button variant="outline" onClick={clear}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  showRef.current?.focus()
+                  clear()
+                }}
+              >
                 Clear filters
               </Button>
             )}
@@ -467,6 +558,7 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                         params={{ id: t.id }}
                         search={search}
                         replace
+                        resetScroll={false}
                         tabIndex={-1}
                         className={cn('block truncate font-semibold hover:underline', t.bank_text_redacted && 'font-medium text-muted-foreground')}
                       >
@@ -475,7 +567,8 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
                       <span className="flex min-w-0 items-center gap-2">
                         {/* Below 40rem of list the matching chip leads the second line (its column is hidden). */}
                         <span className="flex max-w-full min-w-0 shrink-0 empty:hidden @min-[40rem]:hidden">
-                          <MatchingChip t={t} compact />
+                          {/* Below 24rem of list (a 200 % text table beside the panel) the chip wraps inside the payee cell. */}
+                          <MatchingChip t={t} compact className="max-w-full @max-[24rem]:whitespace-normal" />
                         </span>
                         <span className="min-w-0 truncate font-mono text-label text-muted-foreground">
                           {t.bank_text_redacted ? '' : t.counterparty && t.description ? t.description : ''}
@@ -511,7 +604,7 @@ function TxTable({ items, accounts, selected, search, select, open, setOrder, tb
 }
 
 /** The phone feed (spec v2 6.3): day headings, rows of avatar · payee · account (· Pending) · chips · signed amount; a tap opens the page. */
-function TxFeed({ items, accounts, search, list }: Pick<ListProps, 'items' | 'accounts' | 'search'> & { list: React.RefObject<HTMLDivElement | null> }) {
+function TxFeed({ items, accounts, search, list, onOpen }: Pick<ListProps, 'items' | 'accounts' | 'search'> & { list: React.RefObject<HTMLDivElement | null>; onOpen: () => void }) {
   return (
     <Card className="overflow-hidden py-1" data-testid="tx-feed">
       <div ref={list}>
@@ -524,19 +617,23 @@ function TxFeed({ items, accounts, search, list }: Pick<ListProps, 'items' | 'ac
               {d.items.map((t) => {
                 const account = accounts.get(t.account_id)
                 return (
-                  <li key={t.id} data-transaction-id={t.id}>
+                  // A size container: when the row is narrower than 17rem (a phone at 200 % text), the row is one column
+                  // without the initials, the amount moves under the payee, and the payee and account wrap instead of
+                  // being cut (WCAG 1.4.4, 1.4.10).
+                  <li key={t.id} data-transaction-id={t.id} className="@container">
                     <Link
                       to="/transactions/$id"
                       params={{ id: t.id }}
                       search={search}
-                      className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                      onClick={onOpen}
+                      className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2 hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[17rem]:grid-cols-[minmax(0,1fr)]"
                     >
-                      <span aria-hidden className="row-span-2 grid size-9 place-items-center self-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground">
+                      <span aria-hidden className="row-span-2 grid size-9 place-items-center self-center rounded-full bg-secondary text-label font-semibold text-secondary-foreground @max-[17rem]:hidden">
                         {payeeInitials(t)}
                       </span>
                       <span className="min-w-0">
-                        <span className={cn('block truncate text-small font-semibold', t.bank_text_redacted && 'font-medium text-muted-foreground')}>{payee(t)}</span>
-                        <span className="block truncate text-label text-muted-foreground">
+                        <span className={cn('block truncate text-small font-semibold @max-[17rem]:whitespace-normal @max-[17rem]:break-words', t.bank_text_redacted && 'font-medium text-muted-foreground')}>{payee(t)}</span>
+                        <span className="block truncate text-label text-muted-foreground @max-[17rem]:whitespace-normal @max-[17rem]:break-words">
                           {account ? accountTitle(account) : 'Unknown account'}
                           {t.booking_status !== 'booked' && (
                             <>
@@ -547,8 +644,8 @@ function TxFeed({ items, accounts, search, list }: Pick<ListProps, 'items' | 'ac
                           {!t.freshness.reported && ' · No longer reported'}
                         </span>
                       </span>
-                      <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="row-span-2 self-center text-small" />
-                      <span className="col-start-2 flex min-w-0 pt-1 empty:hidden">
+                      <Money amount={t.amount.amount} currency={t.amount.currency} signed direction className="row-span-2 self-center text-small @max-[17rem]:col-start-1 @max-[17rem]:row-span-1 @max-[17rem]:justify-self-start" />
+                      <span className="col-start-2 flex min-w-0 pt-1 empty:hidden @max-[17rem]:col-start-1">
                         <MatchingChip t={t} compact />
                       </span>
                     </Link>
@@ -578,11 +675,13 @@ function Listed<T>({ query, children }: { query: Parameters<typeof QueryState<T>
 
 /** /transactions/:id below lg: the panel's content as its own page, with the way back to the list and its filters. */
 function PhoneDetail({ id, search, accounts }: { id: string; search: TxSearch; accounts: BankAccountEntry[] }) {
-  // A Toast at the bottom would cover "Your changes", the row it confirms: on this page it shows at the top.
-  useToastPlacement(TOAST_TOP)
+  // A Toast at the bottom would cover "Your changes", the row it confirms: on this page it shows near the top, below the
+  // back link, so the way back stays in reach while it is open.
+  const back = useRef<HTMLAnchorElement>(null)
+  useToastPlacement({ top: useCallback(() => below(back.current), []) })
   return (
     <div className="space-y-4">
-      <Link to="/transactions" search={search} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-small font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+      <Link ref={back} to="/transactions" search={search} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-small font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         <ArrowLeft aria-hidden className="size-4" />
         Transactions
       </Link>
@@ -593,7 +692,14 @@ function PhoneDetail({ id, search, accounts }: { id: string; search: TxSearch; a
   )
 }
 
-const TOAST_TOP = { top: true } as const
+/**
+ * Where the toasts go (below lg) to stay under the element: its bottom edge in the page at the top of the scroll. Read
+ * when a toast shows, after the shell above has loaded; the element only moves up as the page scrolls, so it stays clear.
+ */
+function below(el: HTMLElement | null): number {
+  const r = el?.getBoundingClientRect()
+  return r ? Math.max(0, Math.round(r.bottom + window.scrollY)) : 0
+}
 
 /**
  * Keeps the Toast off the DetailPanel on desktop: the toasts sit at the bottom right of the list column, just left of
@@ -624,7 +730,10 @@ function useToastBeside(aside: RefObject<HTMLElement | null>, on: boolean) {
  * so /transactions/:id deep-links into the panel). Phone: pills, a Filters sheet and the day feed; /transactions/:id is
  * the panel's content as a page. Filters and order live in the address.
  */
-export function TransactionsPage({ search, id }: { search: TxSearch; id?: string }) {
+export function TransactionsPage({ search: address, id }: { search: TxSearch; id?: string }) {
+  // The page works from the address without the ids the server would refuse (account, category, merchant_id): nothing
+  // below shows or sends them, and the address is corrected once (see the effect after setSearch).
+  const search = useMemo(() => withoutRefusedIds(address), [address])
   const navigate = useNavigate()
   const desktop = useMediaQuery(DESKTOP)
   const me = useMe()
@@ -632,26 +741,59 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
   const canMatch = holds(grants, 'commitments:read')
   // The match filter needs commitments:read, the text search banking:read and the category filter organisation:read
   // (the server refuses them otherwise): one a session lacks is neither offered nor sent, even from the address.
-  const features: TxGrants = { match: canMatch, search: holds(grants, 'banking:read'), category: holds(grants, 'organisation:read') }
+  // The merchant filter needs merchants:read (which merchant a transaction is is merchant data).
+  const features: TxGrants = { match: canMatch, search: holds(grants, 'banking:read'), category: holds(grants, 'organisation:read'), merchant: holds(grants, 'merchants:read') }
+  const merchantId = merchantFilter(search, features)
+  const mf = useMerchantFilter(merchantId)
   const accounts = useBankAccounts()
   const all = useMemo(() => accounts.data ?? [], [accounts.data])
   const byId = useMemo(() => new Map(all.map((a) => [a.id, a])), [all])
   const list = useTransactions(search, features, !!me.data && (desktop || !id))
   const counts = useCounts(search, features, !!me.data && (desktop || !id))
+  // Phone: opening a transaction saves the feed's scroll in the feed's own history entry, so the browser's Back (which
+  // restores that entry) returns to the same place. The router resets the window to the top after this render, so the
+  // position is applied on the next frame.
+  const hasRows = list.data !== undefined
+  useLayoutEffect(() => {
+    if (desktop || id || !hasRows) return
+    const state = window.history.state as { feedY?: unknown } | null
+    const y = state?.feedY
+    if (typeof y !== 'number') return
+    // Forget the saved place once it is applied: this entry is revisited later (Back after leaving by the tab bar, a reload),
+    // and the feed then starts where the browser puts it, not at a position it left long ago.
+    const next = { ...state }
+    delete next.feedY
+    window.history.replaceState(next, '')
+    requestAnimationFrame(() => window.scrollTo(0, y))
+  }, [desktop, id, hasRows])
   const tbody = useRef<HTMLTableSectionElement>(null)
   const feed = useRef<HTMLDivElement>(null)
   const panelHeading = useRef<HTMLHeadingElement>(null)
   const aside = useRef<HTMLElement>(null)
   useToastBeside(aside, desktop)
+  // Counts Clear presses, so a date field whose value is already empty still drops what was typed in it.
+  const [clears, setClears] = useState(0)
   const setSearch = (n: TxSearch) => void navigate({ to: id ? '/transactions/$id' : '/transactions', params: id ? { id } : {}, search: n, replace: true })
-  const select = (to: string) => void navigate({ to: '/transactions/$id', params: { id: to }, search, replace: true })
+  // The router keeps the raw value of a search param it merges (TanStack), so a refused id stays in the address: it is
+  // taken out here, once, and the list, the counts and the chips never send or show it.
+  useEffect(() => {
+    if (search !== address) void navigate({ to: id ? '/transactions/$id' : '/transactions', params: id ? { id } : {}, search, replace: true })
+  }, [address, search, id, navigate])
+  const clearMerchant = () => {
+    focusFilterStart()
+    setSearch({ ...search, merchant_id: undefined })
+  }
+  // Selecting and closing change only the DetailPanel, so they keep the list's scroll position (resetScroll: false). The
+  // router's default would scroll the page to the top on every selection.
+  const select = (to: string) => void navigate({ to: '/transactions/$id', params: { id: to }, search, replace: true, resetScroll: false })
   const open = (to: string) => {
     select(to)
-    requestAnimationFrame(() => panelHeading.current?.focus())
+    // Focus moves into the panel without scrolling the list.
+    requestAnimationFrame(() => panelHeading.current?.focus({ preventScroll: true }))
   }
   const close = () => {
     const was = id
-    void navigate({ to: '/transactions', search, replace: true })
+    void navigate({ to: '/transactions', search, replace: true, resetScroll: false })
     requestAnimationFrame(() => tbody.current?.querySelector<HTMLElement>('tr[data-transaction-id="' + was + '"]')?.focus())
   }
   // Load more keeps focus: the button stays focusable (aria-disabled) while loading, and focus moves to the first new row.
@@ -674,9 +816,15 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
 
   if (!desktop && id) return <PhoneDetail id={id} search={search} accounts={all} />
 
-  const n = refinements(search)
-  const pill = activePill(search)
-  const clear = n > 0 || pill !== 'all' || search.order ? () => setSearch({}) : null
+  // Count only what the list applies: a filter the session lacks the grant for is never sent (txParams), so it neither
+  // counts in "Filters (n)" nor brings up Clear.
+  const n = refinements(search, features)
+  const pill = activePill(canMatch ? search : { ...search, match: undefined })
+  const clear = n > 0 || pill !== 'all' || search.order ? () => {
+    setClears((c) => c + 1)
+    setSearch({})
+  } : null
+  const merchantGone = !!merchantId && mf.notFound
   const total = counts.data?.total
   const summary = list.data ? (total !== undefined ? list.data.length + ' of ' + total : list.data.length + ' loaded') + ' · ' + orderWords(search) : ''
   const selectedAccount = search.account ? byId.get(search.account) : undefined
@@ -692,7 +840,7 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
         set={setSearch}
         canMatch={canMatch}
         counts={counts.data}
-        lead={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} /> : undefined}
+        lead={!desktop ? <PhoneFilters s={search} set={setSearch} accounts={all} features={features} clear={clear} clears={clears} merchant={merchantId ? mf : undefined} onClearMerchant={clearMerchant} /> : undefined}
         trail={
           desktop ? (
             <p className="ml-auto self-center text-small whitespace-nowrap text-muted-foreground" data-testid="tx-summary">
@@ -701,7 +849,8 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
           ) : undefined
         }
       />
-      {desktop && <FilterBar s={search} set={setSearch} accounts={all} features={features} clear={clear} />}
+      {merchantId && <MerchantChip mf={mf} onClear={clearMerchant} />}
+      {desktop && <FilterBar s={search} set={setSearch} accounts={all} features={features} clear={clear} clears={clears} />}
       {accounts.isError && (
         <p role="alert" className="mb-3 text-small">
           Could not load {accounts.data ? 'every one of the' : 'the'} accounts, so {accounts.data ? 'some' : ''} account names and freshness may be missing below.
@@ -715,8 +864,15 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
             {(items) =>
               items.length === 0 ? (
                 <Card className="p-2">
-                  <EmptyState id="no-transactions" level={2} title={n || pill !== 'all' ? 'No transactions fit these filters' : 'No transactions imported yet'}>
-                    {n || pill !== 'all' ? (
+                  <EmptyState
+                    id="no-transactions"
+                    level={2}
+                    title={merchantGone ? 'Merchant not found' : n || pill !== 'all' ? 'No transactions fit these filters' : 'No transactions imported yet'}
+                    action={merchantGone ? <Button variant="outline" onClick={clearMerchant}>Show all transactions</Button> : undefined}
+                  >
+                    {merchantGone ? (
+                      'This merchant no longer exists (it may have been merged or deleted). Remove the merchant filter to see every transaction.'
+                    ) : n || pill !== 'all' ? (
                       'Clear a filter to see more. Nothing is hidden by Ledger beyond the filters above.'
                     ) : (
                       <>
@@ -734,7 +890,7 @@ export function TransactionsPage({ search, id }: { search: TxSearch; id?: string
                   {desktop ? (
                     <TxTable items={items} accounts={byId} selected={id} search={search} select={select} open={open} setOrder={(o) => setSearch({ ...search, order: o })} tbody={tbody} />
                   ) : (
-                    <TxFeed items={items} accounts={byId} search={search} list={feed} />
+                    <TxFeed items={items} accounts={byId} search={search} list={feed} onOpen={() => window.history.replaceState({ ...window.history.state, feedY: window.scrollY }, '')} />
                   )}
                   <div className="flex flex-wrap items-center gap-3">
                     <p role="status" className="text-small text-muted-foreground">

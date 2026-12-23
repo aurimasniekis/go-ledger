@@ -54,23 +54,23 @@ func (f UserFilter) query() url.Values {
 }
 
 // ListUsers returns one page of users.
-func (c *Client) ListUsers(ctx context.Context, f UserFilter) (Page[User], error) {
-	var p Page[User]
+func (c *Client) ListUsers(ctx context.Context, f UserFilter) (Page[ListedUser], error) {
+	var p Page[ListedUser]
 	err := c.do(ctx, request{op: opListUsers, query: f.query()}, &p)
 	return p, err
 }
 
 // AllUsers walks every user matching f (its Cursor is ignored).
-func (c *Client) AllUsers(ctx context.Context, f UserFilter) iter.Seq2[User, error] {
-	return Walk(ctx, func(ctx context.Context, cur string) (Page[User], error) {
+func (c *Client) AllUsers(ctx context.Context, f UserFilter) iter.Seq2[ListedUser, error] {
+	return Walk(ctx, func(ctx context.Context, cur string) (Page[ListedUser], error) {
 		f.Cursor = cur
 		return c.ListUsers(ctx, f)
 	})
 }
 
-// GetUser returns one user.
-func (c *Client) GetUser(ctx context.Context, id string) (*User, error) {
-	var u User
+// GetUser returns one user with its sign-in security.
+func (c *Client) GetUser(ctx context.Context, id string) (*ListedUser, error) {
+	var u ListedUser
 	if err := c.do(ctx, request{op: opGetUser, pathID: id}, &u); err != nil {
 		return nil, err
 	}
@@ -120,16 +120,17 @@ func (f CommitmentFilter) query() url.Values {
 	return q
 }
 
-// ListCommitments returns one page of commitment definitions.
-func (c *Client) ListCommitments(ctx context.Context, f CommitmentFilter) (Page[Commitment], error) {
-	var p Page[Commitment]
+// ListCommitments returns one page of commitment definitions, each with its
+// next due occurrence.
+func (c *Client) ListCommitments(ctx context.Context, f CommitmentFilter) (Page[ListedCommitment], error) {
+	var p Page[ListedCommitment]
 	err := c.do(ctx, request{op: opListCommit, query: f.query()}, &p)
 	return p, err
 }
 
 // AllCommitments walks every commitment matching f (its Cursor is ignored).
-func (c *Client) AllCommitments(ctx context.Context, f CommitmentFilter) iter.Seq2[Commitment, error] {
-	return Walk(ctx, func(ctx context.Context, cur string) (Page[Commitment], error) {
+func (c *Client) AllCommitments(ctx context.Context, f CommitmentFilter) iter.Seq2[ListedCommitment, error] {
+	return Walk(ctx, func(ctx context.Context, cur string) (Page[ListedCommitment], error) {
 		f.Cursor = cur
 		return c.ListCommitments(ctx, f)
 	})
@@ -252,6 +253,16 @@ func (c *Client) GetOutlook(ctx context.Context, o OutlookOptions) (*Outlook, er
 	setIf(q, "bucket", o.Bucket)
 	var out Outlook
 	if err := c.do(ctx, request{op: opGetOutlook, query: q}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetPaymentMatchCounts returns the exact payment match counts per review
+// segment.
+func (c *Client) GetPaymentMatchCounts(ctx context.Context) (*PaymentMatchCounts, error) {
+	var out PaymentMatchCounts
+	if err := c.do(ctx, request{op: opMatchCounts}, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -487,6 +498,14 @@ func (c *Client) UnmatchPaymentMatch(ctx context.Context, id string, version int
 // or match_undo_window_closed.
 func (c *Client) UnconfirmPaymentMatch(ctx context.Context, id string, version int64, reason *string) (*PaymentMatch, error) {
 	return c.matchAction(ctx, opUnconfirmMatch, id, version, MatchDecision{Reason: reason})
+}
+
+// UnrejectPaymentMatch takes back a rejection: the match is a suggestion
+// again (decision D-REJECT-UNDO). Only the person who rejected it may, and
+// only inside the server's undo window (ADR-0045 amendment); otherwise the
+// server answers match_undo_not_decider or match_undo_window_closed.
+func (c *Client) UnrejectPaymentMatch(ctx context.Context, id string, version int64, reason *string) (*PaymentMatch, error) {
+	return c.matchAction(ctx, opUnrejectMatch, id, version, MatchDecision{Reason: reason})
 }
 
 // ConfirmPaymentMatchReplacing confirms a suggested match "as the payment I

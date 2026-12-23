@@ -135,6 +135,85 @@ type Rule struct {
 	Version    int64
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	// LastRun is the rule's outcome in the latest matching run that
+	// evaluated it (ADR-0106); nil when no run has evaluated it yet. It is
+	// kept in the database, so it survives a restart, and it is not part of
+	// the rule's version: a run never changes the rule.
+	LastRun *LastRun
+}
+
+// RunOutcome is how a matching run went for one rule.
+type RunOutcome string
+
+// Run outcomes.
+const (
+	// RunComplete: the rule was evaluated on every pair it was eligible for.
+	RunComplete RunOutcome = "complete"
+	// RunIncomplete: the rule was evaluated, but not on every eligible pair
+	// (it failed on some, or the run stopped before reaching them). The
+	// reasons say why; what it matched is a lower bound.
+	RunIncomplete RunOutcome = "incomplete"
+	// RunFailed: the rule was not evaluated (it no longer compiles) or the
+	// run ended with an error. It has no counts.
+	RunFailed RunOutcome = "failed"
+)
+
+// Valid reports whether o is a known outcome.
+func (o RunOutcome) Valid() bool {
+	return o == RunComplete || o == RunIncomplete || o == RunFailed
+}
+
+// The reasons of a failed rule run. An incomplete run uses the matching
+// engine's codes (evaluation_budget, time_limit, cancelled,
+// evaluation_errors; see internal/domain/automatch).
+const (
+	// ReasonNotCompiled: the stored expression no longer compiles under the
+	// current policy, so the rule was skipped.
+	ReasonNotCompiled = "not_compiled"
+	// ReasonRunFailed: the matching run ended with an error (reading the data
+	// or applying its plan). The writes it made before the error stand, but no
+	// rule of a failed run reports counts.
+	ReasonRunFailed = "run_failed"
+)
+
+// RunCounts are what a run found for one rule. Every count is of candidate
+// pairs (a bank transaction and a commitment occurrence) the rule was asked
+// about.
+type RunCounts struct {
+	// Evaluated counts the pairs the rule was evaluated on, errors included.
+	Evaluated int
+	// Matched counts the pairs the rule said could be a payment. A match is
+	// a candidate, not a payment: the engine's safeguards still decide.
+	Matched int
+	// Errors counts the evaluations that failed (each counts as no match).
+	Errors int
+}
+
+// LastRun is one rule's outcome of a matching run.
+type LastRun struct {
+	// At is when the run finished (or failed).
+	At time.Time
+	// RuleVersion is the version of the rule the run evaluated: a rule
+	// changed since then has a higher version, and the outcome describes the
+	// earlier one.
+	RuleVersion int64
+	Outcome     RunOutcome
+	// Counts is nil when the outcome is failed.
+	Counts *RunCounts
+	// Reasons are stable codes, empty exactly when the outcome is complete.
+	Reasons []string
+}
+
+// RunRecord is one rule's outcome to record.
+type RunRecord struct {
+	RuleID string
+	LastRun
+}
+
+// Ref names a stored rule at a version.
+type Ref struct {
+	ID      string
+	Version int64
 }
 
 // Archived reports whether the rule is archived. An archived rule is never
@@ -178,8 +257,12 @@ type Store interface {
 	SetArchived(ctx context.Context, actor audit.Actor, id string, expected int64, archived bool) (Rule, error)
 	Delete(ctx context.Context, actor audit.Actor, id string, expected int64) error
 	// Active compiles the rules the engine evaluates, lowest priority number
-	// first. skipped counts active rules that no longer compile (stored under
-	// an older policy); the engine then treats its view of the rules as
+	// first. skipped names the active rules that no longer compile (stored
+	// under an older policy); the engine then treats its view of the rules as
 	// incomplete and drops nothing on their behalf.
-	Active(ctx context.Context) (compiled []Compiled, skipped int, err error)
+	Active(ctx context.Context) (compiled []Compiled, skipped []Ref, err error)
+	// RecordRuns keeps each rule's outcome of a matching run, replacing its
+	// earlier one, in one transaction. A record for a rule that no longer
+	// exists is ignored. It is not audited: it changes no rule.
+	RecordRuns(ctx context.Context, runs []RunRecord) error
 }

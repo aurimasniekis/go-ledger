@@ -681,3 +681,25 @@ func TestKeptCommitmentRowDropsItsOrganisation(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordManualExpectedOccurrenceVersion(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	_, o := f.commitment(t, "50.00", "2026-03")
+	in := payments.NewManual{Amount: money.MustParse("50.00", "EUR"), PaidOn: today, ExpectedOccurrenceVersion: o.Version}
+	if _, _, err := f.ps.RecordManual(ctx, alice, o.ID, in, today); err != nil {
+		t.Fatalf("first record: %v", err)
+	}
+	before := len(f.rec.events)
+	_, _, err := f.ps.RecordManual(ctx, alice, o.ID, in, today)
+	var vc *resource.VersionConflictError
+	if !errors.As(err, &vc) || vc.Expected != o.Version || vc.Current != o.Version+1 {
+		t.Fatalf("second record on the same version: %v", err)
+	}
+	if list, err := f.ps.Manual(ctx, o.ID); err != nil || len(list) != 1 {
+		t.Fatalf("records after the refusal: %d %v", len(list), err)
+	}
+	if len(f.rec.events) != before {
+		t.Errorf("a refused record was audited: %v", f.rec.actions())
+	}
+}

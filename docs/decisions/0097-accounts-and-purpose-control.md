@@ -1,6 +1,6 @@
 # ADR-0097: Accounts by purpose, account detail and the PurposeControl
 
-Status: accepted. Slice S4 of the UI redesign (spec v2 sections 4, 6.1, 6.2 and the S4 done-when of section 8; decision C-UI-ACCOUNT-PURPOSE). It builds the screens on the API of [ADR-0089](0089-account-purpose.md) and [ADR-0093](0093-outlook-balance-by-purpose.md) and replaces the layout of [ADR-0083](0083-accounts-and-transactions-screens.md) points 1 (the account route now shows the account, not only its balance history), 2 (the "All transactions" link: the rail has Transactions since [ADR-0091](0091-bento-app-shell.md)) and its limit "the balance history is a table, not a chart". The rest of ADR-0083 holds.
+Status: accepted (amended 2026-12-02: the set date comes from `purpose_set_at`). Slice S4 of the UI redesign (spec v2 sections 4, 6.1, 6.2 and the S4 done-when of section 8; decision C-UI-ACCOUNT-PURPOSE). It builds the screens on the API of [ADR-0089](0089-account-purpose.md) and [ADR-0093](0093-outlook-balance-by-purpose.md) and replaces the layout of [ADR-0083](0083-accounts-and-transactions-screens.md) points 1 (the account route now shows the account, not only its balance history), 2 (the "All transactions" link: the rail has Transactions since [ADR-0091](0091-bento-app-shell.md)) and its limit "the balance history is a table, not a chart". The rest of ADR-0083 holds.
 
 ## Context
 
@@ -21,7 +21,7 @@ The operator wants an account's purpose set on the bank account screen. The serv
 ## Deviations from the renders
 
 - **No spark on the Balance tiles.** The render draws a 30-day line under "Balance · EUR"; there is no server series of a purpose total per currency (spec 10.4), and summing account series in the browser would break rule 9. The tiles show the figure and the two clocks only. Server gap.
-- "You set … on <date>" takes the date from the audit log (newest `bank_account.purpose_set` for the current purpose) and only with `audit:read`: the purpose resource has no `set_at`. Without the grant the sentence has no date. Server gap (small): `set_at` on the account's purpose.
+- "You set … on <date>" takes the date from the audit log (newest `bank_account.purpose_set` for the current purpose) and only with `audit:read`: the purpose resource has no `set_at`. Without the grant the sentence has no date. Server gap (small): `set_at` on the account's purpose. Closed by the amendment below.
 - The Savings and Owed tiles carry a two-clock line the render leaves out (spec 0.1 rule 3: every balance shows its bank date and fetch state).
 - A line "A balance is what the bank reported; it is not money that is safe to spend." closes the account page (the render shows the sentence only on Accounts).
 
@@ -34,6 +34,14 @@ The operator wants an account's purpose set on the bank account screen. The serv
 - The account title keeps "•• 0388" on one line and draws it at 0.7 em. Bank facts shows the consent like the Banks card ("2026-12-02 (in 14 days)", the stale tone at 14 days or fewer).
 - "You set … on <date>" is the reporting zone's calendar day of the audit instant. The history follows every page of `/audit` (oldest first, so the newest change is on the last page).
 - "bank gave no type · treated as day-to-day" on an account row whose purpose is the default (ADR-0093 point 10).
+
+## Amendment: the set date comes from the account (2026-12-02)
+
+The server gap above is closed. `BankAccount` and `BankAccountEntry` gain `purpose_set_at` and `GET /bank-accounts/{id}/purpose` gains `set_at`: when the person made the current choice, in UTC, null without one. It is the stored choice's `set_at` (ADR-0089), so setting the same purpose again does not move it, a new choice does, an import leaves it and a reset removes it with the choice.
+
+- "You set … on <date>" reads `purpose_set_at` (the reporting zone's calendar day of that instant), so it needs only `connections:read`, not `audit:read`. A server without the field gives no date rather than a guessed one.
+- `GET /audit` is read only when History is opened (still with `audit:read`, every page); the page no longer loads the audit log to draw the sentence.
+- Fix round 1's "the calendar day of the audit instant" now means the day of `purpose_set_at`.
 
 ## Consequences
 

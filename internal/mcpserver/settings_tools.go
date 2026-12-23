@@ -180,7 +180,7 @@ func settingsTools() []Tool {
 		{
 			Name: "list_rules", Title: "List matching rules", Method: "GET", Path: "/rules",
 			Grant: grantRulesRead, Kind: KindRead,
-			Description: "List the expression rules used for payment matching, one page at a time, each with its name, expression, purpose, confirming flag, priority, whether it is enabled or archived and its version. A rule that is not confirming only suggests a match for a person to decide; a confirming rule can confirm a payment without a person, still subject to every matching safeguard. Expressions may hold fragments of bank text, which is why rules are administrator-only.",
+			Description: "List the expression rules used for payment matching, one page at a time, each with its name, expression, purpose, confirming flag, priority, whether it is enabled or archived, its version and last_run: its outcome in the latest matching run that evaluated it (complete, incomplete or failed, with the pairs evaluated and matched, failed evaluations and reason codes), or null when no run has. A rule that is not confirming only suggests a match for a person to decide; a confirming rule can confirm a payment without a person, still subject to every matching safeguard. Expressions may hold fragments of bank text, which is why rules are administrator-only.",
 			Schema: object(pagingArgs(map[string]any{
 				"archived":     map[string]any{"type": "boolean", "description": "Only archived (true) or only active (false) rules; omit for both."},
 				"enabled":      map[string]any{"type": "boolean", "description": "Only enabled (true) or disabled (false) rules."},
@@ -215,7 +215,7 @@ func settingsTools() []Tool {
 		{
 			Name: "get_rule", Title: "Get a matching rule", Method: "GET", Path: "/rules/{id}",
 			Grant: grantRulesRead, Kind: KindRead,
-			Description: "Get one rule with its version (needed to change, archive or delete it).",
+			Description: "Get one rule with its version (needed to change, archive or delete it) and last_run, its outcome in the latest matching run that evaluated it (null when none has). A matched count is of candidate pairs, not payments: the matching safeguards still decide.",
 			Schema:      object(map[string]any{"id": idArg("rule")}, "id"),
 		},
 		{

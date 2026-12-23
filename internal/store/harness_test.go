@@ -147,6 +147,22 @@ var fixtureChecks = map[string]func(t *testing.T, db *DB){
 			t.Fatal(err)
 		}
 	},
+	// Migration 0044 adds each matching rule's last run (ADR-0106): existing
+	// rules are kept and none has a recorded run.
+	"0043_match_unreject.sql": func(t *testing.T, db *DB) {
+		err := db.ReadTx(context.Background(), func(ctx context.Context, tx *sql.Tx) error {
+			if n := queryInt(t, tx, "SELECT count(*) FROM matching_rules"); n == 0 {
+				t.Error("the fixture has no matching rules to check")
+			}
+			if n := queryInt(t, tx, "SELECT count(*) FROM matching_rule_runs"); n != 0 {
+				t.Errorf("%d rule runs after the migration, want none", n)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	},
 	// Migration 0042 repairs untyped accounts (ADR-0093 point 10): an account
 	// with no provider type and the default 'other' becomes 'day_to_day'. An
 	// unmapped present code stays 'other', a NULL default (not read yet) stays

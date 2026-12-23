@@ -147,6 +147,18 @@ const TONE: Record<PillTone, string> = {
   neutral: 'text-muted-foreground',
 }
 
+// A wrapped line never breaks a date at its hyphens ("2026-11-" / "14").
+const keepDates = (text: string) =>
+  text.split(/(\d{4}-\d{2}-\d{2})/).map((part, i) =>
+    i % 2 ? (
+      <span key={i} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  )
+
 /** The pill as drawn: a link to Bank connections. compact shows the first clause only (phones). */
 export function FreshnessPillView({ reading, compact = false, className }: { reading: PillReading; compact?: boolean; className?: string }) {
   const Icon = ICON[reading.state]
@@ -156,15 +168,21 @@ export function FreshnessPillView({ reading, compact = false, className }: { rea
       data-freshness={reading.state}
       title="Open bank connections"
       className={cn(
-        'inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-medium whitespace-nowrap shadow-card hover:bg-muted lg:min-h-10',
+        'inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-medium shadow-card hover:bg-muted lg:min-h-10',
+        // The state wraps instead of being cut off, so it reads at 200% text (WCAG 1.4.4, 1.4.10). The desktop pill stays on
+        // one line while the top bar has room for it.
+        compact ? 'py-2 text-left whitespace-normal' : 'py-1 text-left',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         className,
       )}
     >
       <Icon aria-hidden className={cn('size-4 shrink-0', TONE[reading.tone])} />
-      <span className="min-w-0 truncate">{reading.short}</span>
-      {/* The name is the visible text (WCAG 2.5.3); on a phone the rest of the sentence stays in it, visually hidden. */}
-      {reading.detail && <span className={compact ? 'sr-only' : 'min-w-0 truncate text-muted-foreground'}> · {reading.detail}</span>}
+      {/* The name is the visible text (WCAG 2.5.3); on a phone the rest of the sentence stays in it, visually hidden.
+          On a desktop with no room for both, the detail moves under the state. */}
+      <span className="flex min-w-0 flex-wrap gap-x-1.5">
+        <span className="min-w-0 break-words">{compact ? reading.short : keepDates(reading.short)}</span>
+        {reading.detail && <span className={compact ? 'sr-only' : 'min-w-0 break-words text-muted-foreground'}> · {compact ? reading.detail : keepDates(reading.detail)}</span>}
+      </span>
     </Link>
   )
 }

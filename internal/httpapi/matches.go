@@ -41,10 +41,12 @@ const (
 	CodeDuplicateMatch          Code = "duplicate_match"            // the pair already has an open match
 	CodeMatchState              Code = "invalid_match_state"        // the match's state does not allow the change
 	// CodeUndoNotDecider (403): only the person who confirmed a match may
-	// unconfirm it (ADR-0045).
+	// unconfirm it (ADR-0045), and only the person who rejected a suggestion
+	// may unreject it (decision D-REJECT-UNDO).
 	CodeUndoNotDecider Code = "match_undo_not_decider"
 	// CodeUndoWindowClosed (409): the undo window of a confirmation has
-	// closed; unmatch instead (ADR-0045).
+	// closed, unmatch instead (ADR-0045); or that of a rejection, which is
+	// final then (decision D-REJECT-UNDO).
 	CodeUndoWindowClosed Code = "match_undo_window_closed"
 	// CodeManualPaymentOtherOccurrence (409): a manual payment to replace
 	// belongs to another occurrence than the match (ADR-0049).
@@ -234,9 +236,9 @@ func matchError(err error) error {
 		return conflict(CodeDuplicateMatch, "")
 	case errors.Is(err, matches.ErrTransition):
 		return conflict(CodeMatchState, "")
-	case errors.Is(err, matches.ErrUndoNotDecider):
+	case errors.Is(err, matches.ErrUndoNotDecider), errors.Is(err, matches.ErrUnrejectNotDecider):
 		return &Error{Status: http.StatusForbidden, Code: CodeUndoNotDecider, Message: err.Error(), Cause: err}
-	case errors.Is(err, matches.ErrUndoWindow):
+	case errors.Is(err, matches.ErrUndoWindow), errors.Is(err, matches.ErrUnrejectWindow):
 		return conflict(CodeUndoWindowClosed, "")
 	case errors.Is(err, matches.ErrReplaceNotFound), errors.Is(err, matches.ErrReplaceCurrency):
 		return Validation("manual_payment_ids", err.Error())
@@ -403,6 +405,17 @@ func decodeMatchBody(doc map[string]json.RawMessage, allowed, required []string)
 	return b, errs
 }
 
+// paymentMatchCountsJSON is GET /payment-matches/counts (decision
+// C-UI-S6-1): to_review counts every suggested match and every confirmed match
+// that needs review, each once; confirmed counts every confirmed match (one
+// that needs review is in to_review too); closed counts the rejected and
+// reversed matches.
+type paymentMatchCountsJSON struct {
+	ToReview  int `json:"to_review"`
+	Confirmed int `json:"confirmed"`
+	Closed    int `json:"closed"`
+}
+
 // registerMatches registers the payment match routes (task X1, ADR-0035).
 // Matches are decisions about commitment occurrences, like manual payments
 // (ADR-0031 point 9), so they need the commitments grants.
@@ -471,6 +484,21 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 			out[i] = toPaymentMatchJSON(m, bankText(r))
 		}
 		WriteJSON(w, http.StatusOK, NewPage(out, q, func(m paymentMatchJSON) string { return matchCursorKey(f.Order, m) }))
+	}))
+
+	// GET /payment-matches/counts: the exact counts of the review segments
+	// (decision C-UI-S6-1), gated like the list.
+	s.HandleAPI("GET "+PaymentMatchesPath+"/counts", Requires(grantCommitmentsRead), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.URL.Query()) > 0 {
+			WriteError(w, r, Validation("query", "payment match counts take no parameters"))
+			return
+		}
+		c, err := st.Counts(r.Context())
+		if err != nil {
+			WriteError(w, r, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, paymentMatchCountsJSON{ToReview: c.ToReview, Confirmed: c.Confirmed, Closed: c.Closed})
 	}))
 
 	s.HandleAPI("POST "+PaymentMatchesPath, Requires(grantCommitmentsWrite), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -555,6 +583,10 @@ func registerMatches(s *Server, st matches.Store, org organisation.Store) {
 	})
 	action("unconfirm", nil, nil, func(r *http.Request, id string, v int64, b matchBody) (matches.Change, error) {
 		return st.Unconfirm(r.Context(), matchActor(r), id, v, b.reason)
+	})
+	// Undo of a rejection (decision D-REJECT-UNDO, ADR-0045 amendment).
+	action("unreject", nil, nil, func(r *http.Request, id string, v int64, b matchBody) (matches.Change, error) {
+		return st.Unreject(r.Context(), matchActor(r), id, v, b.reason)
 	})
 	// Confirm "as the payment I recorded" (decision D45, ADR-0049).
 	action("confirm-replacing", []string{"manual_payment_ids", "allow_overpayment"}, []string{"manual_payment_ids"}, func(r *http.Request, id string, v int64, b matchBody) (matches.Change, error) {

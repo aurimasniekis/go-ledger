@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -469,5 +470,57 @@ func TestPanicAfterResponseStartedCountsAsInternalError(t *testing.T) {
 	want := fmt.Sprintf("ledger_errors_total{kind=%q} 1", string(CodeInternal))
 	if !strings.Contains(b.String(), want) {
 		t.Fatalf("output lacks %q:\n%s", want, b.String())
+	}
+}
+
+// TestClientGoneIsNotAnInternalError covers a request whose client went away:
+// a handler that fails with the cancellation (for example a store transaction
+// rolled back because the request context ended) must not be logged or counted
+// as internal_error. The same error on a live request still is.
+func TestClientGoneIsNotAnInternalError(t *testing.T) {
+	cancelled := fmt.Errorf("store: commit: %w: %w", context.Canceled, sql.ErrTxDone)
+	cases := []struct {
+		name     string
+		err      error
+		cancel   bool
+		status   int
+		internal bool
+	}{
+		{"client gone, raw error", cancelled, true, StatusClientClosedRequest, false},
+		{"client gone, wrapped in Internal", Internal(cancelled), true, StatusClientClosedRequest, false},
+		{"client gone, unrelated failure", errors.New("disk I/O"), true, 500, true},
+		{"live request, cancellation from elsewhere", cancelled, false, 500, true},
+		{"client gone, deadline", fmt.Errorf("store: commit: %w", context.DeadlineExceeded), true, 500, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			app := metrics.NewApp("test")
+			var buf bytes.Buffer
+			log, _ := logging.New(&buf, "info", "json", redact.New())
+			s := New(testConfig(), log, WithMetrics(app))
+			s.Handle("GET /e", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { WriteError(w, r, c.err) }))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if c.cancel {
+				cancel()
+			}
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/e", nil).WithContext(ctx))
+			if rec.Code != c.status {
+				t.Fatalf("status = %d, want %d", rec.Code, c.status)
+			}
+			var m bytes.Buffer
+			_ = app.Registry.Write(&m)
+			counted := strings.Contains(m.String(), fmt.Sprintf("ledger_errors_total{kind=%q} 1", string(CodeInternal)))
+			logged := strings.Contains(buf.String(), "request failed") || strings.Contains(buf.String(), "internal_error")
+			if counted != c.internal || logged != c.internal {
+				t.Fatalf("internal_error counted=%v logged=%v, want %v; log: %s", counted, logged, c.internal, buf.String())
+			}
+			for _, l := range logLines(t, &buf) {
+				if l["msg"] == "request" && (l["level"] == "ERROR") != c.internal {
+					t.Errorf("access line level %v, want error=%v", l["level"], c.internal)
+				}
+			}
+		})
 	}
 }

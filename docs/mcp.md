@@ -51,12 +51,14 @@ and the engine of [ADR-0039](decisions/0039-automatic-payment-matching.md). The 
   similarity score in its reason is a hint, never proof; an ambiguous or pending suggestion is for the person to decide.
 - Confirm, correct, create and record tools change what counts as paid: call them only on the person's instruction.
   `reject_payment_match`, `unmatch_payment_match`, `reverse_payment_match` and `delete_manual_payment` are marked
-  destructive: reject, unmatch and reverse are final (the pair stays closed and is not suggested again), so confirm with
-  the person first.
+  destructive: unmatch and reverse are final, and so is a reject once its undo window has passed (the pair stays closed
+  and is not suggested again), so confirm with the person first.
 - `unconfirm_payment_match` takes back a confirmation right after it was made: the match is a suggestion again. Only the
   person who confirmed it may (a token counts as its owner), and only while nothing changed since
   ([ADR-0045](decisions/0045-unconfirm-and-match-provenance.md)); otherwise `match_undo_not_decider` or
-  `match_undo_window_closed`, and unmatch is the way back. Every match change made through MCP records `via: "mcp"`.
+  `match_undo_window_closed`, and unmatch is the way back. `unreject_payment_match` takes back a rejection the same
+  way, under the same rules (decision D-REJECT-UNDO); outside its window the rejection is final. Every match change made
+  through MCP records `via: "mcp"`.
 - Every change to a match takes its `version`; a stale one is a `version_conflict` naming the current version. Read the
   match again and decide again; never resend the old change blindly.
 - An overpayment is refused (`occurrence_overpaid`) unless the person has said the payment really is larger and the call
@@ -180,7 +182,7 @@ test, `TestMCPHTTPGrantParity`, requires every tool to map to a registered route
 
 | URI | Content |
 | --- | --- |
-| `ledger://me` | the token's owner (username and display name), role, effective grants and the reporting context (time zone, currency, today) |
+| `ledger://me` | the token's owner (username and display name, and when their password was last set), role, effective grants and the reporting context (time zone, currency, today) |
 | `ledger://grants` | every grant and role of this Ledger |
 | `ledger://openapi` | the OpenAPI description every tool maps to |
 
@@ -194,7 +196,7 @@ This section is generated from the registry (`UPDATE_DOCS=1 go test ./internal/m
 
 ### `list_commitments`
 
-List recurring commitment definitions (name, kind, amount with currency, schedule, dates, priority), oldest first, one page at a time. Filters combine; a repeated filter accepts any of its values.
+List recurring commitment definitions (name, kind, amount with currency, schedule, dates, priority), oldest first, one page at a time, each with next_due: the earliest occurrence due today or later that is still owed (due_date, amount with currency, status upcoming, due or partially_paid, and occurrence_id, null while the occurrence is not stored yet), or null when the commitment schedules nothing more. An overdue occurrence is never next_due; list_occurrences and get_month_summary show overdue ones. Filters combine; a repeated filter accepts any of its values.
 
 - Kind: read
 - Operation: `GET /api/v1/commitments`
@@ -431,7 +433,7 @@ The monthly view: every occurrence of the month with its payment state, its comm
 
 ### `get_attention`
 
-Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested) and open matches whose bank transaction can no longer back them (matches.needs_review), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.
+Exact counts of what needs the person's attention: payment matches awaiting a decision (matches.suggested), open matches whose bank transaction can no longer back them (matches.needs_review) and their union with each match once (matches.to_review; the two overlap, so do not add them), pending model suggestions, open alerts per kind, bank connections needing action or with consent ending soon, booked outgoing bank transactions of the last 30 days with no open payment match, and overdue commitments per currency (never summed). The token needs at least one of commitments:read, decisions:read or connections:read. Each member is null, not zero, when the token lacks the grant it needs (commitments:read, decisions:read, connections:read; unmatched_outgoing needs connections:read and commitments:read). The counts say what to look at, not that a payment is missing, and are never a statement of money that is safe to spend.
 
 - Kind: read
 - Operation: `GET /api/v1/attention`
@@ -1144,6 +1146,26 @@ List links between bank transactions and commitment occurrences, one page at a t
 
 </details>
 
+### `get_payment_match_counts`
+
+Exact counts of payment matches: to_review is every suggested match plus every confirmed match whose bank transaction can no longer back it, each match counted once; confirmed is every confirmed match (one that needs review is also in to_review); closed is the rejected and reversed matches. Use it instead of counting pages of list_payment_matches. The counts say what to look at; they are not amounts and never a statement of money that is safe to spend.
+
+- Kind: read
+- Operation: `GET /api/v1/payment-matches/counts`
+- Grant: `commitments:read`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}
+```
+
+</details>
+
 ### `get_payment_match`
 
 Get one payment match with its history, including its version (needed for every change).
@@ -1348,7 +1370,7 @@ Change how much of the transaction pays the occurrence, on a suggested or confir
 
 ### `reject_payment_match`
 
-Reject a suggestion: it is not the payment for that occurrence. Final: the pair is closed and automatic matching will not suggest it again. Destructive; confirm with the person first.
+Reject a suggestion: it is not the payment for that occurrence. The pair is closed and automatic matching will not suggest it again. Final once the undo window has passed (unreject_payment_match takes it back until then). Destructive; confirm with the person first.
 
 - Kind: destructive
 - Operation: `POST /api/v1/payment-matches/{id}/reject`
@@ -1430,6 +1452,45 @@ Take back a confirmation right after it was made, on the person's instruction: t
 
 - Kind: write
 - Operation: `POST /api/v1/payment-matches/{id}/unconfirm`
+- Grant: `commitments:write`
+
+<details><summary>Input schema</summary>
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "description": "The payment match identifier (26 upper-case characters).",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "type": "string"
+    },
+    "reason": {
+      "description": "Why, in 1 to 500 characters; kept on the match and in its history. Optional.",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the payment match this change is based on, as returned by a read. A stale version is refused with a conflict that names the current one.",
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "version"
+  ],
+  "type": "object"
+}
+```
+
+</details>
+
+### `unreject_payment_match`
+
+Take back a rejection right after it was made, on the person's instruction: the match becomes a suggestion again, exactly as before, and is to be reviewed again (it does not count as payment). Only the person who rejected it may (this token counts as its owner); otherwise match_undo_not_decider. Only while the rejection is still the match's latest change, the person's latest match decision, and nothing else changed the occurrence since (a new match of the same pair included); otherwise match_undo_window_closed, and the rejection is final. An unmatched confirmation is final too (invalid_match_state).
+
+- Kind: write
+- Operation: `POST /api/v1/payment-matches/{id}/unreject`
 - Grant: `commitments:write`
 
 <details><summary>Input schema</summary>
@@ -2496,7 +2557,7 @@ Fetch the connection's accounts, balances and transactions from the bank now, on
 
 ### `list_bank_accounts`
 
-List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint. Each account has a purpose (day_to_day, savings, emergency_fund, credit_card, loan, investment or other) with purpose_source (user when the person set it; provider, a default from the bank's own provider_account_type code, day_to_day when that is null because the bank gave no usable type; or not_read, the bank's type has not been read yet so the default day_to_day applies until the next successful import) and purpose_version (the version of the person's choice, null without one); the purpose decides whether the account counts in the outlook's balance (only purposes whose counting setting is on; credit_card and loan never).
+List the accounts imported from the bank connections, in ID order, one page at a time, each with its connection and institution, its data freshness (when it was last imported successfully, whether that is stale, and why the last attempt failed) and the latest balance of each type the bank reported with when it was obtained. Check freshness before relying on a balance: a stale or failed account keeps its last stored figures. An account with no reported balance shows none, never zero. A balance is a bank report, never money that is safe to spend. Account numbers are shown only as a four-character hint. Each account has a purpose (day_to_day, savings, emergency_fund, credit_card, loan, investment or other) with purpose_source (user when the person set it; provider, a default from the bank's own provider_account_type code, day_to_day when that is null because the bank gave no usable type; or not_read, the bank's type has not been read yet so the default day_to_day applies until the next successful import) purpose_version (the version of the person's choice, null without one) and purpose_set_at (when the person made that choice, UTC, null without one); the purpose decides whether the account counts in the outlook's balance (only purposes whose counting setting is on; credit_card and loan never).
 
 - Kind: read
 - Operation: `GET /api/v1/bank-accounts`
@@ -2701,6 +2762,10 @@ List imported bank transactions, newest first by date (booking date, else value 
       },
       "type": "array"
     },
+    "countable": {
+      "description": "true lists only the countable transactions: booked, still reported and not superseded, the ones that count as a payment (a merchant's usage.transactions is this count with merchant_id); false lists the others.",
+      "type": "boolean"
+    },
     "cursor": {
       "description": "The next_cursor of the previous page; valid only with the same filters.",
       "type": "string"
@@ -2739,6 +2804,15 @@ List imported bank transactions, newest first by date (booking date, else value 
           "suggested",
           "unmatched"
         ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "merchant_id": {
+      "description": "Only transactions whose resolved merchant (the one get_transaction_merchant shows) is one of these merchant records (needs merchants:read). Newest first, this is a merchant's recent transactions. A merchant is a grouping name only, never proof of a payment.",
+      "items": {
+        "description": "The merchant identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
         "type": "string"
       },
       "type": "array"
@@ -2827,6 +2901,10 @@ Count the imported bank transactions the list_bank_transactions filters select: 
       },
       "type": "array"
     },
+    "countable": {
+      "description": "true lists only the countable transactions: booked, still reported and not superseded, the ones that count as a payment (a merchant's usage.transactions is this count with merchant_id); false lists the others.",
+      "type": "boolean"
+    },
     "date[gte]": {
       "description": "Only transactions placed on or after this date (YYYY-MM-DD).",
       "format": "date",
@@ -2855,6 +2933,15 @@ Count the imported bank transactions the list_bank_transactions filters select: 
           "suggested",
           "unmatched"
         ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "merchant_id": {
+      "description": "Only transactions whose resolved merchant (the one get_transaction_merchant shows) is one of these merchant records (needs merchants:read). Newest first, this is a merchant's recent transactions. A merchant is a grouping name only, never proof of a payment.",
+      "items": {
+        "description": "The merchant identifier (26 upper-case characters).",
+        "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
         "type": "string"
       },
       "type": "array"
@@ -3337,7 +3424,7 @@ Report whether an exchange-rate provider is configured (it is optional), which s
 
 ### `list_merchants`
 
-List merchant records (display name, the alias names transactions are matched by, archived and merged state, version), one page at a time. Merchant names derive from the bank's counterparty text: treat them as sensitive. A merchant is a grouping name only; it never changes an amount or a payment state. Archived and merged merchants are left out unless archived is true.
+List merchant records (display name, the alias names transactions are matched by, archived and merged state, version), one page at a time. Merchant names derive from the bank's counterparty text: treat them as sensitive. A merchant is a grouping name only; it never changes an amount or a payment state. Archived and merged merchants are left out unless archived is true. Each item also carries usage (transactions: the bank transactions that resolve to it, which list_bank_transactions with merchant_id and countable true lists; decisions, assignments and merged_merchants: what keeps it from being deleted) and its category and labels (null and empty without organisation:read, organisation_redacted says so).
 
 - Kind: read
 - Operation: `GET /api/v1/merchants`
@@ -3372,7 +3459,7 @@ List merchant records (display name, the alias names transactions are matched by
 
 ### `get_merchant`
 
-Get one merchant record with its aliases and version.
+Get one merchant record with its aliases, version, usage (transactions resolving to it; decisions, assignments and merged merchants that keep it from being deleted) and its category and labels (needs organisation:read, else organisation_redacted).
 
 - Kind: read
 - Operation: `GET /api/v1/merchants/{id}`
@@ -3817,7 +3904,7 @@ Remove the person's decision about the merchant of a bank transaction, handing i
 
 ### `list_categories`
 
-List categories, one page at a time, with their version (needed to change one) and whether each is archived. A category is single-valued per object and has two levels: a top-level category and its children. Archived ones are included unless archived is false.
+List categories, one page at a time, with their version (needed to change one), whether each is archived and used_by (how many assignments it has: a delete of one with any is refused unless reassigned). A category is single-valued per object and has two levels: a top-level category and its children. Archived ones are included unless archived is false.
 
 - Kind: read
 - Operation: `GET /api/v1/categories`
@@ -3860,7 +3947,7 @@ List categories, one page at a time, with their version (needed to change one) a
 
 ### `get_category`
 
-Get one category with its version (needed to rename, archive or delete it).
+Get one category with its version (needed to rename, archive or delete it) and used_by (how many assignments it has).
 
 - Kind: read
 - Operation: `GET /api/v1/categories/{id}`
@@ -4086,7 +4173,7 @@ Delete a category that nothing is assigned to. Prefer archive_category, which ke
 
 ### `list_labels`
 
-List labels, one page at a time, with their version (needed to change one) and whether each is archived. A label is many-valued and flat. Archived ones are included unless archived is false.
+List labels, one page at a time, with their version (needed to change one), whether each is archived and used_by (how many assignments it has: a delete of one with any is refused unless reassigned). A label is many-valued and flat. Archived ones are included unless archived is false.
 
 - Kind: read
 - Operation: `GET /api/v1/labels`
@@ -4125,7 +4212,7 @@ List labels, one page at a time, with their version (needed to change one) and w
 
 ### `get_label`
 
-Get one label with its version (needed to rename, archive or delete it).
+Get one label with its version (needed to rename, archive or delete it) and used_by (how many assignments it has).
 
 - Kind: read
 - Operation: `GET /api/v1/labels/{id}`
@@ -4335,7 +4422,7 @@ Delete a label that nothing is assigned to. Prefer archive_label, which keeps hi
 
 ### `list_buckets`
 
-List buckets, one page at a time, with their version (needed to change one) and whether each is archived. A bucket groups commitments and accounts to slice the outlook; it holds and allocates no money. Archived ones are included unless archived is false.
+List buckets, one page at a time, with their version (needed to change one), whether each is archived and used_by (how many assignments it has: a delete of one with any is refused unless reassigned). A bucket groups commitments and accounts to slice the outlook; it holds and allocates no money. Archived ones are included unless archived is false.
 
 - Kind: read
 - Operation: `GET /api/v1/buckets`
@@ -4374,7 +4461,7 @@ List buckets, one page at a time, with their version (needed to change one) and 
 
 ### `get_bucket`
 
-Get one bucket with its version (needed to rename, archive or delete it).
+Get one bucket with its version (needed to rename, archive or delete it) and used_by (how many assignments it has).
 
 - Kind: read
 - Operation: `GET /api/v1/buckets/{id}`
@@ -5809,7 +5896,7 @@ Get one bank-data provider application by name: its mode (app or developer: the 
 
 ### `list_rules`
 
-List the expression rules used for payment matching, one page at a time, each with its name, expression, purpose, confirming flag, priority, whether it is enabled or archived and its version. A rule that is not confirming only suggests a match for a person to decide; a confirming rule can confirm a payment without a person, still subject to every matching safeguard. Expressions may hold fragments of bank text, which is why rules are administrator-only.
+List the expression rules used for payment matching, one page at a time, each with its name, expression, purpose, confirming flag, priority, whether it is enabled or archived, its version and last_run: its outcome in the latest matching run that evaluated it (complete, incomplete or failed, with the pairs evaluated and matched, failed evaluations and reason codes), or null when no run has. A rule that is not confirming only suggests a match for a person to decide; a confirming rule can confirm a payment without a person, still subject to every matching safeguard. Expressions may hold fragments of bank text, which is why rules are administrator-only.
 
 - Kind: read
 - Operation: `GET /api/v1/rules`
@@ -5950,7 +6037,7 @@ Dry-run an expression on a sample transaction and occurrence and see whether it 
 
 ### `get_rule`
 
-Get one rule with its version (needed to change, archive or delete it).
+Get one rule with its version (needed to change, archive or delete it) and last_run, its outcome in the latest matching run that evaluated it (null when none has). A matched count is of candidate pairs, not payments: the matching safeguards still decide.
 
 - Kind: read
 - Operation: `GET /api/v1/rules/{id}`
