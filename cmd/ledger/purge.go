@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/aurimasniekis/go-ledger/internal/config"
 	"github.com/aurimasniekis/go-ledger/internal/domain/audit"
+	"github.com/aurimasniekis/go-ledger/internal/domain/bankconnect"
 	"github.com/aurimasniekis/go-ledger/internal/domain/banking"
 	"github.com/aurimasniekis/go-ledger/internal/domain/resource"
 	"github.com/aurimasniekis/go-ledger/internal/store"
@@ -39,8 +42,9 @@ const purgeUsage = `usage: ledger purge connection [flags] <connection-id>
   (unless --no-backup), then purges in one transaction with an audit entry.
   The purge refuses while the connection is not disconnected (ledger bank
   disconnect, with serve running) and while a refresh of it runs.
-  Stop ledger serve first; flags go before the connection id. There is no API
-  endpoint or MCP tool for this.
+  Stop ledger serve first; flags go before the connection id. While serve runs,
+  an administrator can do the same through the Management API with a preview
+  and its confirmation (ADR-0111). There is no MCP tool for this.
   Exit status: 0 purged (or, in a dry run, purgeable), 1 refused or failed,
   2 usage.`
 
@@ -168,6 +172,20 @@ func runPurge(args []string, stdout, stderr io.Writer, env opsEnv) int {
 	return 0
 }
 
+// purgeBackup writes the verified backup before a purge through the API
+// (ADR-0111), next to the database like the host command's. The name carries
+// nanoseconds, so two purges never want the same file.
+func purgeBackup(dbPath string, busy time.Duration) func(context.Context, time.Time) (bankconnect.PurgeBackup, error) {
+	return func(ctx context.Context, at time.Time) (bankconnect.PurgeBackup, error) {
+		dest := fmt.Sprintf("%s.pre-purge-%s.db", dbPath, at.UTC().Format("20060102T150405.000000000Z"))
+		info, err := store.Backup(ctx, dbPath, dest, busy)
+		if err != nil {
+			return bankconnect.PurgeBackup{}, err
+		}
+		return bankconnect.PurgeBackup{Name: filepath.Base(info.Path), Discard: func() error { return os.Remove(info.Path) }}, nil
+	}
+}
+
 // purgeRefusals is every reason plan cannot be carried out, in words.
 func purgeRefusals(plan banking.PurgePlan) []string {
 	var out []string
@@ -219,6 +237,7 @@ func printPurgePlan(w io.Writer, p banking.PurgePlan, verb string) {
 	row("categories and labels you set", p.Removed.Assignments)
 	row("accounts in your buckets", p.Removed.BucketMembers)
 	row("transfer marks", p.Removed.TransferMarks)
+	row("account purposes you chose", p.Removed.AccountPurposes)
 	head(verb + " changed (kept as history):")
 	row("pending decision suggestions, now superseded", p.SupersededSuggestions)
 	row("open alerts about the connection, now resolved", p.ResolvedAlerts)

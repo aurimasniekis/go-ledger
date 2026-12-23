@@ -572,7 +572,14 @@ func routeOfTool(routes map[string]httpapi.Route, tl mcpserver.Tool) (httpapi.Ro
 // TestMCPHTTPGrantParity: the grant a tool declares is the grant of the route it
 // maps to, and for every tool and every kind of token the MCP outcome (allowed
 // or permission error) is the HTTP outcome (not 403, or 403).
-const fakeID = "01JD3Y4C8V9M2Q7W5R6T0XZBNT"
+const (
+	fakeID  = "01JD3Y4C8V9M2Q7W5R6T0XZBNT"
+	fakeID2 = "01JD3Y4C8V9M2Q7W5R6T0XZBNV"
+)
+
+func fakeGroup() []map[string]any {
+	return []map[string]any{{"id": fakeID, "version": 1}, {"id": fakeID2, "version": 1}}
+}
 
 func createMatchArgs() map[string]any {
 	return map[string]any{"transaction_id": fakeID, "occurrence_id": fakeID, "amount": map[string]any{"amount": "1.00", "currency": "EUR"}}
@@ -703,6 +710,12 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		},
 		"unreject_payment_match": func() (string, string, string) {
 			return "POST", "/payment-matches/" + fakeID + "/unreject", `{"version":1}`
+		},
+		"reject_payment_match_group": func() (string, string, string) {
+			return "POST", "/payment-matches/reject-group", `{"matches":[{"id":"` + fakeID + `","version":1},{"id":"` + fakeID2 + `","version":1}]}`
+		},
+		"unreject_payment_match_group": func() (string, string, string) {
+			return "POST", "/payment-matches/unreject-group", `{"matches":[{"id":"` + fakeID + `","version":1},{"id":"` + fakeID2 + `","version":1}]}`
 		},
 		"confirm_payment_match_replacing": func() (string, string, string) {
 			return "POST", "/payment-matches/" + fakeID + "/confirm-replacing", `{"version":1,"manual_payment_ids":["` + fakeID + `"]}`
@@ -955,6 +968,8 @@ func TestMCPHTTPGrantParity(t *testing.T) {
 		"reverse_payment_match":               {"id": fakeID, "version": 1},
 		"unconfirm_payment_match":             {"id": fakeID, "version": 1},
 		"unreject_payment_match":              {"id": fakeID, "version": 1},
+		"reject_payment_match_group":          {"matches": fakeGroup()},
+		"unreject_payment_match_group":        {"matches": fakeGroup()},
 		"confirm_payment_match_replacing":     {"id": fakeID, "version": 1, "manual_payment_ids": []string{fakeID}},
 		"run_payment_matching":                nil,
 		"get_latest_payment_matching_run":     nil,

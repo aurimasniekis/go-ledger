@@ -35,15 +35,18 @@ var (
 // retry (bank_unavailable, bank_rate_limited, refresh_in_progress), or fix the
 // request (bank_request_rejected).
 const (
-	CodeBankReconnectRequired Code = "bank_reconnect_required"  // 409: consent expired or revoked; only a new consent helps, retrying cannot
-	CodeBankUnavailable       Code = "bank_unavailable"         // 503: the provider or bank failed for now; retrying later may work
-	CodeBankRateLimited       Code = "bank_rate_limited"        // 429: the provider or bank asked for a pause; Retry-After says how long when known
-	CodeBankRejected          Code = "bank_request_rejected"    // 422: the provider refused the request; retrying the same request cannot work
-	CodeConnectionNotActive   Code = "connection_not_active"    // 409: the connection is pending, disconnected, failed or needs a new consent
-	CodeRefreshCooldown       Code = "refresh_cooldown"         // 429: this connection was refreshed a moment ago; Retry-After says how long until a refresh on request is allowed (D-B6c)
-	CodeRefreshInProgress     Code = "refresh_in_progress"      // 409: a refresh of this connection is already running
-	CodeConsentUnknown        Code = "consent_not_found"        // 409: the redirect matches no consent in progress (already used or replaced)
-	CodeConnectUnavailable    Code = "bank_connect_unavailable" // 409: banking.redirect_url is not configured
+	CodeBankReconnectRequired Code = "bank_reconnect_required"     // 409: consent expired or revoked; only a new consent helps, retrying cannot
+	CodeBankUnavailable       Code = "bank_unavailable"            // 503: the provider or bank failed for now; retrying later may work
+	CodeBankRateLimited       Code = "bank_rate_limited"           // 429: the provider or bank asked for a pause; Retry-After says how long when known
+	CodeBankRejected          Code = "bank_request_rejected"       // 422: the provider refused the request; retrying the same request cannot work
+	CodeConnectionNotActive   Code = "connection_not_active"       // 409: the connection is pending, disconnected, failed or needs a new consent
+	CodeRefreshCooldown       Code = "refresh_cooldown"            // 429: this connection was refreshed a moment ago; Retry-After says how long until a refresh on request is allowed (D-B6c)
+	CodeRefreshInProgress     Code = "refresh_in_progress"         // 409: a refresh of this connection is already running
+	CodeConsentUnknown        Code = "consent_not_found"           // 409: the redirect matches no consent in progress (already used or replaced)
+	CodePurgeConnected        Code = "connection_not_disconnected" // 409: only a disconnected connection can be deleted; disconnect it first
+	CodePurgeChanged          Code = "purge_preview_changed"       // 409: what would be deleted or kept changed since the preview; read a new one and confirm again
+	CodePurgeBackup           Code = "purge_backup_failed"         // 503: the backup before the deletion could not be written; nothing was deleted
+	CodeConnectUnavailable    Code = "bank_connect_unavailable"    // 409: banking.redirect_url is not configured
 )
 
 type bankCapabilitiesJSON struct {
@@ -339,6 +342,12 @@ func bankError(w http.ResponseWriter, err error) error {
 	case errors.Is(err, banking.ErrRefreshInProgress):
 		retryAfter(30 * time.Second)
 		return conflict(CodeRefreshInProgress, "a refresh of this connection is already running; try again shortly")
+	case errors.Is(err, banking.ErrPurgeConnected):
+		return conflict(CodePurgeConnected, "only a disconnected bank can be deleted; disconnect it first")
+	case errors.Is(err, banking.ErrPurgeChanged):
+		return conflict(CodePurgeChanged, "what would be deleted or kept has changed since the preview; read the preview again and confirm that one")
+	case errors.Is(err, bankconnect.ErrPurgeBackup):
+		return &Error{Status: http.StatusServiceUnavailable, Code: CodePurgeBackup, Message: "the backup before the deletion could not be written, so nothing was deleted; the server log says why", Cause: err}
 	case errors.Is(err, banking.ErrNotFound):
 		return NotFound("no such bank connection")
 	case errors.As(err, &pe):
@@ -664,6 +673,8 @@ func registerBankConnections(s *Server, svc *bankconnect.Service) {
 		}
 		write(w, http.StatusOK, v)
 	}))
+
+	registerBankPurge(s, svc, item, connID)
 }
 
 func purposeVersion(a banking.StoredAccount) *int64 {
