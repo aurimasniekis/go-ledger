@@ -31,7 +31,7 @@ import { AccountDetails, BankDetails, currencyWords, OrganiseSheet } from './con
 import { countryName } from './countries'
 import { accountState, BALANCE_LABEL, reconnectSuperseded, reported, type AccountState, type Bank } from './diagnosis'
 import { goToBank } from './redirect'
-import { Code, MODE, outcomeText, refreshProblem } from './words'
+import { bankProblem, Code, MODE, outcomeText, refreshProblem } from './words'
 import type { BankAccount, BankConnection } from './types'
 
 /** The side padding of the cards: it stops growing with the text at 5 % of the screen. */
@@ -107,7 +107,7 @@ function Problem({ b, action }: { b: Bank; action?: ReactNode }) {
       const date = c.consent_valid_until && <DateText value={day(c.consent_valid_until)} />
       return left === 'ran out'
         ? box('stale', CalendarClock, <>Access ran out {date}</>, 'Renew it at your bank to fetch new data.')
-        : box('stale', CalendarClock, <>Access ends {date}, {left}</>, 'Renew it at your bank before then, so there is no gap in new data.')
+        : box('stale', CalendarClock, <>Access ends <span className="whitespace-nowrap">{date},</span> {left}</>, 'Renew it at your bank before then, so there is no gap in new data.')
     }
     case 'running':
     case 'none':
@@ -172,6 +172,12 @@ function ownState(a: BankAccount, b: Bank, zone: string): ReactNode {
   return old(a) && !reported(b.c).every(old) ? <StatusPill status="stale" label="Old bank date" /> : null
 }
 
+/**
+ * A try worth naming beside the last success: one after it, so it failed or did not finish. The server stamps a successful
+ * try a moment before its success, so the two differ after every healthy fetch as well.
+ */
+const triedSince = (tried: string | null, success: string | null | undefined): tried is string => !!tried && (!success || Date.parse(tried) > Date.parse(success))
+
 type Opened = { what: 'bank' } | { what: 'account' | 'organise'; id: string }
 
 function Accounts({ b, onOpen }: { b: Bank; onOpen: (o: Opened, trigger: HTMLElement | null) => void }) {
@@ -202,12 +208,12 @@ function Accounts({ b, onOpen }: { b: Bank; onOpen: (o: Opened, trigger: HTMLEle
     return <ActionsMenu id={'account-' + a.id} name={title(a)} actions={actions} />
   }
   const name = (a: BankAccount) => (
-    <>
+    <div className="break-words">
       <Link to="/accounts/$id" params={{ id: a.id }} className="rounded-sm font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         <AccountName a={a} />
       </Link>
       <Sub>{[a.product, currencyWords(a)].filter(Boolean).join(SEP)}</Sub>
-    </>
+    </div>
   )
   const balance = (a: BankAccount) => {
     const lead = rowBalance(a)
@@ -232,7 +238,7 @@ function Accounts({ b, onOpen }: { b: Bank; onOpen: (o: Opened, trigger: HTMLEle
   const fetched = ({ freshness: f }: BankAccount) => (
     <>
       {f.last_success_at ? <RelativeTime value={f.last_success_at} /> : 'never'}
-      {f.last_attempt_at && f.last_attempt_at !== f.last_success_at && (
+      {triedSince(f.last_attempt_at, f.last_success_at) && (
         <Sub>
           tried <RelativeTime value={f.last_attempt_at} />
         </Sub>
@@ -327,7 +333,7 @@ function useCooldownMinutes(c: BankConnection): number {
 function useReconnect(id: string) {
   return useMutation({ mutationFn: async () => goToBank((await reconnect(id)).authorization_url) })
 }
-const reconnectError = (e: unknown) => (e ? (e instanceof Error ? e.message : 'The bank could not be opened.') : undefined)
+const reconnectError = (e: unknown) => (e ? bankProblem(e, 'Your bank could not be opened') : undefined)
 
 const ApplicationsLink = ({ className }: { className?: string }) => (
   <Button asChild variant="outline" className={className}>
@@ -427,6 +433,8 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
       : []),
   ]
 
+  // Beside the button that was pressed, not under the facts.
+  const message = reconnectError(doReconnect.error) ?? (doRefresh.isError && !busy ? refreshProblem(doRefresh.error) : undefined)
   const ended = d.kind === 'reconnect'
   const run = c.last_refresh_run
   const next = c.schedule?.next_attempt_at
@@ -436,7 +444,7 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
       <Fact
         label={manyFetches ? 'Oldest fetch' : 'Fetched'}
         sub={
-          run && run.outcome !== 'succeeded' && run.finished_at ? (
+          run && run.outcome !== 'succeeded' && triedSince(run.finished_at, b.fetchedAt) ? (
             <>
               tried <RelativeTime value={run.finished_at} />
             </>
@@ -491,9 +499,10 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
             {headerRefresh && refreshButton('Refresh', { slim: true })}
             <ActionsMenu id={'bank-' + c.id} name={name} actions={menu} className="lg:size-9" />
           </div>
-          {need !== 'running' && need !== 'none' && (
-            <div className="order-1 w-full">
-              <Problem b={b} action={action} />
+          {(message || (need !== 'running' && need !== 'none')) && (
+            <div className="order-1 flex w-full flex-col gap-2">
+              {need !== 'running' && need !== 'none' && <Problem b={b} action={action} />}
+              <FormError message={message} />
             </div>
           )}
         </div>
@@ -507,8 +516,6 @@ export function ConnectionCard({ b, canWrite, onAsk }: { b: Bank; canWrite: bool
             Asking the bank. This can take a minute; nothing below changes until it ends.
           </p>
         )}
-        {doRefresh.isError && !busy && <FormError message={refreshProblem(doRefresh.error)} />}
-        <FormError message={reconnectError(doReconnect.error)} />
       </div>
       <Accounts b={b} onOpen={(o, trigger) => setOpened({ o, trigger })} />
       {opened?.o.what === 'bank' && <BankDetails b={b} {...sheet} />}

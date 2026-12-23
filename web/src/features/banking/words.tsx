@@ -3,6 +3,7 @@ import { ApiError } from '@/lib/api'
 import { isNetworkError } from '@/lib/connection'
 import { formatInstantUtc } from '@/lib/format'
 import { Mono } from '@/components/mono'
+import { plural } from './answer'
 import type { BankConnection, BankError } from './types'
 
 // The words the Bank connections page, its sheets and the return page share.
@@ -30,6 +31,18 @@ export const Code = ({ e }: { e: BankError | null | undefined }) =>
 export function providerCode(e: ApiError): string {
   const m = /\([^()\s]+\)/.exec(e.message)
   return m ? ' ' + m[0] : ''
+}
+
+/** Why the bank or the provider's list of banks could not be opened, after `doing` ("Your bank could not be opened"). */
+export function bankProblem(e: unknown, doing: string): string {
+  if (isNetworkError(e)) return doing + ': Ledger cannot be reached. Try again when the connection is back.'
+  if (!(e instanceof ApiError)) return e instanceof Error ? e.message : doing + '.'
+  if (e.code === 'bank_connect_unavailable') return 'Connecting a bank is not set up on this server: its administrator must set banking.redirect_url.'
+  if (e.code === 'bank_unavailable' || e.code === 'bank_rate_limited') {
+    const why = e.code === 'bank_unavailable' ? 'the provider is not available right now' : 'the bank asked for a pause'
+    return `${doing}: ${why}${providerCode(e)}. Nothing was lost; try again ${e.retryAfter ? `in about ${plural(e.retryAfter, 'second')}` : 'later'}.`
+  }
+  return `${doing}: ${e.message.replace(/\.$/, '')}.`
 }
 
 /** An exact instant in UTC, or words when there is none. */

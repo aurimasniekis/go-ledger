@@ -1,5 +1,7 @@
 import type { Page, Route } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectNoSideways, reflowSetUp } from './reflow'
+import { expectWholeWords, expectWordsInside } from './settings-screens'
 
 // Bank connection UI end to end (B4): the real built UI in a real browser against a stateful fake of the bank
 // connection API that behaves like the fake provider (internal/domain/banking/bankingtest): consent redirect with a
@@ -187,4 +189,90 @@ test('the connections page fits a 320 px screen without sideways scrolling', asy
   await page.getByRole('article', { name: 'Fake Bank' }).getByText(/^1 account/).click()
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(overflow).toBeLessThanOrEqual(0)
+})
+
+test('on a phone the message about a missing bank is in view, however long the list of banks is', async ({ page }) => {
+  await fakeApi(page, new FakeBank())
+  const items = Array.from({ length: 240 }, (_, i) => ({ id: 'Bank ' + i, name: 'Bank ' + i, country: 'FI', max_consent_validity_days: 180 }))
+  await page.route('**/api/v1/bank-applications/fake-app/institutions*', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items }) }))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/connections')
+  await page.getByRole('button', { name: 'Connect a bank' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Connect a bank' })
+  await dialog.getByLabel('Country of the bank').selectOption('FI')
+  await dialog.getByRole('button', { name: 'Find banks' }).click()
+  await dialog.getByRole('button', { name: 'Continue to your bank' }).click()
+  await expect(dialog.getByLabel('Find your bank')).toBeFocused()
+  const message = (await dialog.getByText('Choose a bank.').boundingBox())!
+  const bar = (await dialog.getByRole('button', { name: 'Continue to your bank' }).boundingBox())!
+  expect(message.y, 'below the top of the screen').toBeGreaterThan(0)
+  expect(message.y + message.height, 'above the button bar').toBeLessThan(bar.y)
+})
+
+test('on a phone a reconnect that failed says so between the button and the facts', async ({ page }) => {
+  const bank = new FakeBank()
+  bank.conn = bank.view({ status: 'reconnect_required', needs_reconnect: true, freshness: 'reconnect_required', last_error: { kind: 'reconnect_required', code: 'EXPIRED_SESSION' }, accounts: [bank.account('reconnect_required')] })
+  await fakeApi(page, bank)
+  await page.route(`**/api/v1/bank-connections/${ID}/reconnect`, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 'bank_unavailable', message: 'the provider is not available right now (ASPSP_ERROR); try again later', request_id: 'r' }) }))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/connections')
+  const card = page.getByRole('article', { name: 'Fake Bank' })
+  await card.getByRole('button', { name: 'Reconnect bank' }).click()
+  const message = (await card.getByText('Your bank could not be opened').boundingBox())!
+  expect(message.y).toBeGreaterThan((await card.getByRole('button', { name: 'Reconnect bank' }).boundingBox())!.y)
+  expect(message.y + message.height).toBeLessThan((await card.getByRole('term').filter({ hasText: /^Bank date$/ }).first().boundingBox())!.y)
+})
+
+test('long bank and account names stay inside their card at 320 px with 200 % text, however long the word', async ({ page }) => {
+  const bank = new FakeBank()
+  const name = 'Genossenschaftsbank Musterstadt'
+  const older = { ...bank.account('fresh'), id: '01JD3Y4C8V9M2Q7W5R6T0XZA02', name: 'Gemeinschaftskonto', freshness: { ...bank.account('fresh').freshness, last_success_at: '2026-11-21T07:00:00Z' } }
+  bank.conn = bank.view({ freshness: 'fresh', institution: { id: name, name, country: 'DE' }, accounts: [bank.account('fresh'), older], consent_valid_until: '2026-11-26T08:00:00Z', consent_expires_soon: true })
+  await fakeApi(page, bank)
+  await reflowSetUp(page, 'light')
+  await page.goto('/connections')
+  await page.getByRole('article', { name }).getByText(/^2 accounts/).click()
+  await expect(page.getByRole('link', { name: /Gemeinschaftskonto/ })).toBeVisible()
+  await expectNoSideways(page, 'long names')
+  await expectWordsInside(page, 'long names')
+})
+
+test('at 320 px with 200 % text no ordinary word of the page breaks', async ({ page }) => {
+  const bank = new FakeBank()
+  bank.conn = bank.view({ freshness: 'fresh', accounts: [bank.account('fresh')], consent_valid_until: '2026-11-26T08:00:00Z', consent_expires_soon: true })
+  await fakeApi(page, bank)
+  await page.clock.setFixedTime(new Date(T0)) // access ends in 5 days
+  await reflowSetUp(page, 'light')
+  await page.goto('/connections')
+  await page.getByRole('article', { name: 'Fake Bank' }).getByText(/^1 account/).click()
+  await expectWholeWords(page, 'bank connections')
+  await expectWordsInside(page, 'bank connections')
+  // "Access ends <date>, in 5 days": the comma stays with the date, and the date inside its band.
+  const at = await page.getByRole('note').filter({ hasText: 'Access ends' }).evaluate((band) => {
+    const walker = document.createTreeWalker(band, NodeFilter.SHOW_TEXT)
+    const chars: { c: string; r: DOMRect }[] = []
+    for (let n = walker.nextNode(); n; n = walker.nextNode())
+      for (let i = 0; i < n.textContent!.length; i++) {
+        const range = document.createRange()
+        range.setStart(n, i)
+        range.setEnd(n, i + 1)
+        chars.push({ c: n.textContent![i]!, r: range.getBoundingClientRect() })
+      }
+    const comma = chars.findIndex((x, i) => x.c === ',' && /\d/.test(chars[i - 1]?.c ?? ''))
+    return { comma: chars[comma]!.r.top - chars[comma - 1]!.r.top, over: Math.max(...chars.map((x) => x.r.right)) - band.getBoundingClientRect().right }
+  })
+  expect(at.comma, 'the comma is on the line of its date').toBeCloseTo(0, 0)
+  expect(at.over, 'the text ends inside the band').toBeLessThanOrEqual(0)
+})
+
+test('someone who can only read sees that a bank needs reconnecting, whole at 320 px with 200 % text', async ({ page }) => {
+  const bank = new FakeBank()
+  bank.conn = bank.view({ status: 'reconnect_required', needs_reconnect: true, freshness: 'reconnect_required', last_error: { kind: 'reconnect_required', code: 'EXPIRED_SESSION' }, accounts: [bank.account('reconnect_required')] })
+  await fakeApi(page, bank)
+  await page.route('**/api/v1/me', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ kind: 'user', user_id: USER, token_id: null, role: 'viewer', grants: ['connections:read'] }) }))
+  await reflowSetUp(page, 'light')
+  await page.goto('/connections')
+  await expect(page.getByRole('heading', { name: '1 bank needs reconnecting' })).toBeVisible()
+  await expectWholeWords(page, 'read only')
+  await expectWordsInside(page, 'read only')
 })

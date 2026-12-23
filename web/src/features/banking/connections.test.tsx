@@ -4,6 +4,9 @@ import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fail, installApi, ok, renderApp, signedIn, ALL_GRANTS } from '@/test/fake-api'
 import { setCsrfToken } from '@/lib/api'
+import { makeQueryClient } from '@/lib/query'
+import { bankDataKey } from '@/features/bank-data/api'
+import { outlookKey } from '@/features/outlook/api'
 import { account, application, connection, outage, reconnectRequired, run } from './fixtures'
 import { cooldownMinutes } from './connection-card'
 import { goToBank } from './redirect'
@@ -316,6 +319,41 @@ describe('bank connections page', () => {
     await waitFor(() => expect(goToBank).toHaveBeenCalledWith('https://bank.example/authorize?state=s1'))
   })
 
+  it('says why the bank could not be opened, in the words of the connect sheet, by its button', async () => {
+    const user = userEvent.setup()
+    const down = { status: 503, json: { code: 'bank_unavailable', message: 'the provider is not available right now (ASPSP_ERROR); try again later', provider_code: 'ASPSP_ERROR', request_id: 'r' } }
+    installApi({ ...signedIn(), ...list([reconnectRequired()]), [`POST ${ONE}/reconnect`]: down })
+    renderApp('/connections')
+    const c = await card('Fake Bank')
+    await user.click(c.getByRole('button', { name: 'Reconnect bank' }))
+    const said = await c.findByText(/Your bank could not be opened: the provider is not available right now.*Nothing was lost; try again later\./)
+    // In the block of the band with the button, not after the facts (e2e/bank-connections checks where that is drawn).
+    expect(within(said.closest<HTMLElement>('.order-1')!).getByRole('button', { name: 'Reconnect bank' })).toBeInTheDocument()
+  })
+
+  it('a bank that is not connected says why it could not be opened in the same words', async () => {
+    const user = userEvent.setup()
+    installApi({ ...signedIn(), ...list([connection({ status: 'disconnected', freshness: 'disconnected' })]), [`POST ${ONE}/reconnect`]: fail(503, 'bank_unavailable', 'the provider is not available right now; try again later') })
+    renderApp('/connections')
+    await user.click(await screen.findByRole('button', { name: 'Reconnect bank Fake Bank' }))
+    expect(await screen.findByText(/^Your bank could not be opened: the provider/)).toBeInTheDocument()
+  })
+
+  it('names the last try only when it came after the last success', async () => {
+    const user = userEvent.setup()
+    const at = (last_success_at: string, last_attempt_at: string) => ({ ...account().freshness, last_success_at, last_attempt_at })
+    // The server stamps a successful try a few milliseconds before its success.
+    const healthy = account({ freshness: at('2026-11-21T07:48:00.012Z', '2026-11-21T07:48:00.004Z') })
+    const failed = account({ id: '01JD3Y4C8V9M2Q7W5R6T0XZA02', name: 'Second', freshness: at('2026-11-21T07:48:00.012Z', '2026-11-21T07:55:00Z') })
+    installApi({ ...signedIn(), ...list([connection({ accounts: [healthy, failed] })]) })
+    renderApp('/connections')
+    const c = await card('Fake Bank')
+    await user.click(c.getByText(/^2 accounts/))
+    const row = (name: RegExp) => c.getByRole('link', { name }).closest('tr')!
+    expect(row(/Everyday/)).not.toHaveTextContent('tried')
+    expect(row(/Second/)).toHaveTextContent('tried')
+  })
+
   it('warns before access ends and offers to renew it without hiding Refresh', async () => {
     const soon = new Date(Date.now() + 5 * 86_400_000 + 60_000).toISOString()
     installApi({ ...signedIn(), ...list([connection({ consent_expires_soon: true, consent_valid_until: soon })]) })
@@ -360,6 +398,22 @@ describe('bank connections page', () => {
     await waitFor(() => expect(heading).toHaveFocus())
   })
 
+  it('drops the balances and totals read before a disconnect, so no screen shows them as fresh while it loads', async () => {
+    const user = userEvent.setup()
+    const client = makeQueryClient()
+    installApi({ ...signedIn(), ...list(), [`POST ${ONE}/disconnect`]: ok(connection({ status: 'disconnected', version: 4 })) })
+    renderApp('/connections', client)
+    await card('Fake Bank')
+    const totals = outlookKey(undefined, undefined)
+    client.setQueryData(totals, { read: 'before' })
+    client.setQueryData([...bankDataKey, 'accounts'], { read: 'before' })
+    await choose(user, 'Fake Bank', 'Disconnect')
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disconnect bank' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(client.getQueryData(totals)).toBeUndefined()
+    expect(client.getQueryData([...bankDataKey, 'accounts'])).toBeUndefined()
+  })
+
   it.each([
     [409, 'version_conflict', 'the object was changed by another request', /changed in the meantime/],
     [503, 'bank_unavailable', 'the bank or provider is not available right now (ASPSP_ERROR); try again later', /\(ASPSP_ERROR\), so access at the bank may still be open\. Nothing changed/],
@@ -389,6 +443,9 @@ describe('bank connections page', () => {
     renderApp('/connections')
     const c = await card('Fake Bank')
     expect(screen.getByText('You can read bank connections but not change them.')).toBeInTheDocument()
+    // It says what is so, and asks for nothing this person has no button for.
+    expect(screen.getByRole('heading', { name: '1 bank needs reconnecting' })).toBeInTheDocument()
+    expect(screen.queryByText(/needs you|approve access again/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Connect a bank' })).toBeNull()
     expect(c.queryByRole('button', { name: /Reconnect|Refresh/ })).toBeNull()
     await user.click(c.getByRole('button', { name: 'Actions for Fake Bank' }))
@@ -446,7 +503,11 @@ describe('connect flow', () => {
     await user.selectOptions(within(dialog).getByLabelText('Country of the bank'), 'Finland')
     await user.click(within(dialog).getByRole('button', { name: 'Find banks' }))
     await user.click(await within(dialog).findByRole('button', { name: 'Continue to your bank' }))
-    expect(await within(dialog).findByText('Choose a bank.')).toBeInTheDocument()
+    const missing = await within(dialog).findByText('Choose a bank.')
+    // Before the list, which has no height limit on a phone, and the focus goes where the answer is given.
+    expect(missing.compareDocumentPosition(within(dialog).getByRole('radio', { name: /Fake Bank/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(dialog).getByLabelText('Find your bank')).toHaveFocus()
+    expect(within(dialog).getByLabelText('Find your bank')).toHaveAccessibleDescription('Choose a bank.')
     await user.type(within(dialog).getByLabelText('Find your bank'), 'zzz')
     expect(within(dialog).getByText('0 of 1 bank')).toBeInTheDocument()
     await user.clear(within(dialog).getByLabelText('Find your bank'))

@@ -20,8 +20,8 @@ export function Fact({ label, children, sub, soon }: { label: string; children: 
   return (
     <div className="min-w-0">
       <dt className="text-label text-muted-foreground">{label}</dt>
-      <dd className={cn('mt-0.5 text-sm font-semibold', soon && 'text-status-stale')}>{children}</dd>
-      {sub && <dd className="text-xs text-muted-foreground">{sub}</dd>}
+      <dd className={cn('mt-0.5 text-sm font-semibold break-words', soon && 'text-status-stale')}>{children}</dd>
+      {sub && <dd className="text-xs break-words text-muted-foreground">{sub}</dd>}
     </div>
   )
 }

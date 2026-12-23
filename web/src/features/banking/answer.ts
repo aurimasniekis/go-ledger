@@ -24,7 +24,7 @@ export function accessLeft(c: Pick<BankConnection, 'consent_valid_until'>, now: 
 }
 
 /** What is not in order with a bank's data, in one line; undefined when it is current. */
-function dataLine(b: Bank): string | undefined {
+function dataLine(b: Bank, canWrite: boolean): string | undefined {
   switch (b.data) {
     case 'running':
       return 'being refreshed now.'
@@ -37,43 +37,50 @@ function dataLine(b: Bank): string | undefined {
     case 'no-accounts':
       return 'the bank reported no accounts.'
     case 'behind': {
+      if (!canWrite && (b.d.kind === 'reconnected' || (b.d.kind === 'ok' && !b.d.partial))) return b.need === 'first-fetch' ? 'nothing was fetched yet.' : 'no new data was fetched lately.'
       if (b.d.kind === 'ok' && !b.d.partial) return b.need === 'first-fetch' ? 'fetch its accounts for the first time.' : 'refresh to fetch new data.'
       if (b.d.kind === 'reconnected') return 'refresh to fetch new data.'
       const auto = b.d.kind === 'temporary' ? b.d.nextAttemptAt !== null : b.planned
-      return (b.d.kind === 'ok' ? 'some accounts were not fetched.' : 'could not be fetched.') + (auto ? ' Ledger tries again by itself.' : ' Try again later.')
+      return (b.d.kind === 'ok' ? 'some accounts were not fetched.' : 'could not be fetched.') + (auto ? ' Ledger tries again by itself.' : canWrite ? ' Try again later.' : '')
     }
     default:
       return undefined
   }
 }
 
-function linesOf(b: Bank, now: number): string[] {
+function linesOf(b: Bank, now: number, canWrite: boolean): string[] {
   const of = (...texts: (string | undefined)[]) => texts.filter((t) => t !== undefined).map((t) => b.c.institution.name + ': ' + t)
-  if (b.need === 'reconnect') return of('approve access again at your bank.')
+  if (b.need === 'reconnect') return of(canWrite ? 'approve access again at your bank.' : 'access has ended.')
   if (b.need === 'application') return of('access ended, and its bank application is turned off.')
   if (b.need === 'unfinished') return of('never finished connecting.')
   if (b.need === 'renew') {
     const left = accessLeft(b.c, now)
+    if (!canWrite) return of(left === 'ran out' ? 'access has run out.' : 'access ends ' + left + '.', dataLine(b, canWrite))
     const words = left === 'ran out' ? 'renew access: it has run out.' : left === 'today' ? 'renew access today, before it ends.' : 'renew access within ' + left?.replace('in ', '') + ', before it ends.'
-    return of(words, dataLine(b))
+    return of(words, dataLine(b, canWrite))
   }
-  return of(dataLine(b))
+  return of(dataLine(b, canWrite))
 }
 
 const ACT: Need[] = ['reconnect', 'application', 'renew', 'refresh-after-renewal', 'refresh', 'first-fetch', 'unfinished']
 
-/** `banks` in the page's order (byNeed). `more`: the list has a page that is not loaded, so nothing is said about all banks. */
-export function answer(banks: Bank[], { now, more = false }: { now: number; more?: boolean }): Answer {
+/**
+ * `banks` in the page's order (byNeed). `more`: the list has a page that is not loaded, so nothing is said about all banks.
+ * `canWrite`: without it the card says what is so, and asks for nothing the person has no button for.
+ */
+export function answer(banks: Bank[], { now, more = false, canWrite = true }: { now: number; more?: boolean; canWrite?: boolean }): Answer {
   const on = banks.filter((b) => b.need !== 'off')
   const connected = on.filter((b) => b.need !== 'unfinished')
   const kept = banks.filter((b) => b.need === 'off' && b.c.accounts.length > 0).length
-  const lines = on.flatMap((b) => linesOf(b, now))
+  const lines = on.flatMap((b) => linesOf(b, now, canWrite))
   if (kept) lines.push(plural(kept, 'bank') + ' no longer connected: stored data stays, nothing new comes in.')
   if (more) lines.push('More banks are not loaded yet.')
   const has = (...s: DataState[]) => connected.filter((b) => s.includes(b.data)).length
 
   if (connected.length === 0) return { kind: 'off', title: 'No bank is being fetched', lines }
-  if (on.some((b) => b.need === 'reconnect' || b.need === 'application')) {
+  const ended = on.filter((b) => b.need === 'reconnect' || b.need === 'application').length
+  if (ended && !canWrite) return { kind: 'needs-you', title: ended === 1 ? '1 bank needs reconnecting' : ended + ' banks need reconnecting', lines }
+  if (ended) {
     const n = on.filter((b) => ACT.includes(b.need)).length
     return { kind: 'needs-you', title: n === 1 ? '1 bank needs you' : n + ' banks need you', lines }
   }

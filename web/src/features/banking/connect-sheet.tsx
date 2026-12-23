@@ -1,7 +1,6 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ExternalLink, KeyRound, Search } from 'lucide-react'
-import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Band } from '@/components/band'
 import { Field } from '@/components/field'
@@ -17,7 +16,7 @@ import { plural } from './answer'
 import { listInstitutions, startConnection, useApplications } from './api'
 import { COUNTRIES, countryName } from './countries'
 import { goToBank } from './redirect'
-import { MODE, providerCode } from './words'
+import { bankProblem, MODE } from './words'
 import type { BankApplication, BankInstitution } from './types'
 
 const REACH: Record<BankApplication['account_access'], string> = {
@@ -27,7 +26,7 @@ const REACH: Record<BankApplication['account_access'], string> = {
 const modeWords = (a: BankApplication) => MODE[a.mode] + (a.environment === 'sandbox' ? ', sandbox with simulated banks' : '')
 
 /** The banks of one country as native radios under a filter: a country can have hundreds, too many for a closed select. */
-function BankPicker({ banks, value, onChange, error, disabled }: { banks: BankInstitution[]; value: string; onChange: (id: string) => void; error?: string; disabled: boolean }) {
+function BankPicker({ banks, value, onChange, error, disabled, search }: { banks: BankInstitution[]; value: string; onChange: (id: string) => void; error?: string; disabled: boolean; search: RefObject<HTMLInputElement | null> }) {
   const id = useId()
   const [text, setText] = useState('')
   const wanted = text.trim().toLowerCase()
@@ -35,12 +34,18 @@ function BankPicker({ banks, value, onChange, error, disabled }: { banks: BankIn
   // A chosen bank the filter hides is still the one that opens: say so.
   const hidden = value && !hits.some((b) => b.id === value) ? banks.find((b) => b.id === value) : undefined
   return (
-    <fieldset aria-describedby={error ? id + '-error' : undefined} disabled={disabled} className="min-w-0">
+    <fieldset disabled={disabled} className="min-w-0">
       <legend className="mb-1 text-sm font-medium">Bank</legend>
       <div className="relative">
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input aria-label="Find your bank" placeholder="Find your bank" autoComplete="off" className="pl-9" value={text} onChange={(e) => setText(e.target.value)} />
+        <Input ref={search} aria-label="Find your bank" aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined} placeholder="Find your bank" autoComplete="off" className="pl-9" value={text} onChange={(e) => setText(e.target.value)} />
       </div>
+      {/* Above the list: on a phone it has no height limit, and a message under hundreds of banks is out of sight. */}
+      {error && (
+        <p id={id + '-error'} role="alert" className="mt-1 text-xs font-medium text-status-error">
+          {error}
+        </p>
+      )}
       <p role="status" className="mt-1 text-xs text-muted-foreground">
         {wanted ? hits.length + ' of ' + plural(banks.length, 'bank') : plural(banks.length, 'bank') + ' available'}
         {hidden && '. ' + hidden.name + ' is chosen.'}
@@ -59,23 +64,8 @@ function BankPicker({ banks, value, onChange, error, disabled }: { banks: BankIn
         ))}
         {hits.length === 0 && <li className="px-3 py-3 text-small text-muted-foreground">No bank here has that in its name.</li>}
       </ul>
-      {error && (
-        <p id={id + '-error'} role="alert" className="mt-1 text-xs font-medium text-status-error">
-          {error}
-        </p>
-      )}
     </fieldset>
   )
-}
-
-function problem(e: unknown, doing: string): string {
-  if (!(e instanceof ApiError)) return e instanceof Error ? e.message : 'Something went wrong.'
-  if (e.code === 'bank_connect_unavailable') return 'Connecting a bank is not set up on this server: its administrator must set banking.redirect_url.'
-  if (e.code === 'bank_unavailable' || e.code === 'bank_rate_limited') {
-    const why = e.code === 'bank_unavailable' ? 'the provider is not available right now' : 'the bank asked for a pause'
-    return `${doing}: ${why}${providerCode(e)}. Nothing was lost; try again ${e.retryAfter ? `in about ${plural(e.retryAfter, 'second')}` : 'later'}.`
-  }
-  return e.message
 }
 
 /**
@@ -93,6 +83,7 @@ export function ConnectSheet({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string>()
   const [local, setLocal] = useState<{ application?: string; country?: string; bank?: string }>({})
 
+  const search = useRef<HTMLInputElement>(null)
   const only = apps.data?.length === 1 ? apps.data[0] : undefined
   const app = only ?? apps.data?.find((a) => a.name === appName)
   // Another application or country has other banks.
@@ -114,7 +105,7 @@ export function ConnectSheet({ onClose }: { onClose: () => void }) {
       if (found.length === 0) setError(`The provider lists no banks for ${countryName(country)} with this application. Check the country${only ? '.' : ', or choose another application.'}`)
       else setBanks(found)
     } catch (e) {
-      setError(problem(e, 'The banks could not be listed'))
+      setError(bankProblem(e, 'The banks could not be listed'))
     } finally {
       setPending(undefined)
     }
@@ -123,13 +114,13 @@ export function ConnectSheet({ onClose }: { onClose: () => void }) {
   async function open() {
     if (!app) return
     setLocal(bankId ? {} : { bank: 'Choose a bank.' })
-    if (!bankId) return
+    if (!bankId) return search.current?.focus()
     setPending('opening')
     setError(undefined)
     try {
       goToBank((await startConnection({ application: app.name, institution_id: bankId, country })).authorization_url)
     } catch (e) {
-      setError(problem(e, 'Your bank could not be opened'))
+      setError(bankProblem(e, 'Your bank could not be opened'))
       setPending(undefined)
     }
   }
@@ -195,6 +186,7 @@ export function ConnectSheet({ onClose }: { onClose: () => void }) {
             banks={banks}
             value={bankId}
             error={local.bank}
+            search={search}
             disabled={!!pending}
             onChange={(id) => {
               setBankId(id)

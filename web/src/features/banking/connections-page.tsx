@@ -20,6 +20,7 @@ import { RelativeTime, useNow } from '@/components/relative-time'
 import { Skeleton } from '@/components/skeleton'
 import { EmptyState, FailedState, StaleNotice } from '@/components/state-panels'
 import { Button } from '@/components/ui/button'
+import { bankDataKey } from '@/features/bank-data/api'
 import { accessLeft, answer, type AnswerKind } from './answer'
 import { connectionsKey, disconnect, refreshKey, useApplications, useConnections } from './api'
 import { ConnectSheet } from './connect-sheet'
@@ -47,10 +48,10 @@ const LOOK: Record<AnswerKind, { icon: LucideIcon; tone: keyof typeof WELL }> = 
 }
 
 /** The first card: is my bank data current, and if not, what do I have to do? Beside it, the three dates behind it. */
-function AnswerCard({ banks, more }: { banks: Bank[]; more: boolean }) {
+function AnswerCard({ banks, more, canWrite }: { banks: Bank[]; more: boolean; canWrite: boolean }) {
   const now = useNow()
   const zone = useReportingZone()
-  const a = answer(banks, { now, more })
+  const a = answer(banks, { now, more, canWrite })
   const { icon: Icon, tone } = LOOK[a.kind]
   // "Oldest" is over the banks Ledger still fetches. With one bank its own card says the same, so the facts are left out.
   const on = banks.filter((b) => b.need !== 'off' && b.need !== 'unfinished')
@@ -63,14 +64,14 @@ function AnswerCard({ banks, more }: { banks: Bank[]; more: boolean }) {
   const dated = first((b) => b.bankDate)
   const ends = first((b) => (b.c.status === 'active' ? b.c.consent_valid_until : undefined))
   return (
-    <section aria-labelledby="bank-answer" data-answer={a.kind} className="@container rounded-card border border-border bg-surface p-4 shadow-card sm:p-5">
+    <section aria-labelledby="bank-answer" data-answer={a.kind} className="@container rounded-card border border-border bg-surface px-[min(1rem,5vw)] py-4 shadow-card sm:p-5">
       <div className="grid gap-x-8 gap-y-4 @min-[52rem]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @min-[52rem]:items-center">
         <div className="flex flex-wrap items-start gap-x-3.5 gap-y-2">
           <span aria-hidden className={cn('grid size-11 shrink-0 place-items-center rounded-xl', WELL[tone])}>
             <Icon className={cn('size-5', a.kind === 'running' && 'motion-safe:animate-spin')} />
           </span>
           <div className="min-w-[min(11rem,100%)] flex-1">
-            <h2 id="bank-answer" className="text-stat font-semibold">
+            <h2 id="bank-answer" className="text-[length:min(1.25rem,10.5vw)] leading-7 font-semibold">
               {a.title}
             </h2>
             <ul className="mt-0.5 space-y-0.5 text-small text-muted-foreground [overflow-wrap:anywhere]">
@@ -149,7 +150,7 @@ export function ConnectionsPage() {
           </EmptyState>
         ) : (
           <>
-            <AnswerCard banks={banks} more={list.hasNextPage} />
+            <AnswerCard banks={banks} more={list.hasNextPage} canWrite={canWrite} />
             {banks
               .filter((b) => b.need !== 'off')
               .map((b) => (
@@ -215,6 +216,10 @@ export function ConnectionsPage() {
               setAsk((x) => x && { ...x, done: true })
               announce(`${ask.b.c.institution.name} ${ask.b.need === 'unfinished' ? 'removed' : 'disconnected'}. It is under Not connected.`)
             } finally {
+              // Balances and totals read before may no longer count. Marked stale they would still be shown as fresh until the new
+              // answer is there, so they are dropped: Home, Accounts and Outlook show that they are loading.
+              void qc.resetQueries({ queryKey: ['outlook'] })
+              void qc.resetQueries({ queryKey: bankDataKey })
               await qc.invalidateQueries({ queryKey: connectionsKey })
             }
           }}
