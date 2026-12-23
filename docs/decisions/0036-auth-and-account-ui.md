@@ -49,6 +49,40 @@ Task U1 (the app shell and shared state primitives) is not built yet, so the she
 10. **Timestamps** are shown in the browser's locale and zone. The reporting timezone (an open decision) applies to
     dates in reports, not to these instants.
 
+## A session that ends under an open page (amendment, decision C-S10-SESS-2)
+
+A session can expire, or be ended from another browser, while a page is open. The session query then keeps the
+session it had, with the 401 beside it, so the gate reads the error and not only the absence of data. Any request
+answered 401 `unauthenticated` makes the client ask for the session again, so every screen notices on its next request
+(an idle page notices when it next asks for something, such as on returning to the window). Only that code ends a
+session under an open page: a 401 without it, from a proxy for example, leaves the page as it is.
+
+- **Nothing unsaved:** sign-in opens at once, says that the session ended, and returns to the same place. Everything
+  loaded for that session is dropped first (the query cache, pending mutations, toasts, announcements to screen
+  readers, the CSRF token).
+- **Something unsaved:** the page is kept with a notice that takes the focus, is announced and cannot be closed, in the
+  topmost dialog when one is open. The page sends and loads nothing more. It is read-only (text can be read, selected and
+  copied; links work; nothing else does), and an open "Close without saving?" or "Leave without saving?" question is
+  closed, as is any open menu, popover or the phone's More sheet, which would otherwise lie over the notice. "Sign in
+  again", or following any link, leaves for sign-in. The notice says only what applies: that changes were not saved,
+  that passwords and codes were cleared, and what was taken off the screen. The server's refusal is not repeated in the
+  form or as a stale-data line. Locked fields and selects share one quiet look with their text at full strength. From
+  `lg` the notice sticks to the top and the page keeps its place when it appears; below `lg` its top is brought into view.
+- **Unsaved** means what a leave or close guard reports (ADR-0108, ADR-0109), a field of a form that was edited, or
+  text in a Monthly view plan's fee or undo fields, which are not in a form and report it themselves. Search boxes,
+  filters and page controls do not count. A choice made only in a custom control (no native field) on a form without a
+  guard does not count either. A form that stays open after a save (a settings group, a rule, a commitment) reports its
+  own unsaved state, so what was saved does not count; on a commitment this includes a value of the person's own that is
+  still offered beside the form after a change made elsewhere.
+- **Secrets:** password, code and key fields are emptied at once and do not count. A new token, recovery codes or a
+  setup key on screen are removed, and the notice says what to do, by what the server holds at that moment: a token is
+  active (revoke it and create a new one), new recovery codes have replaced the older ones (generate new ones), and an
+  unconfirmed setup key has changed nothing (start the setup again).
+- Nothing typed is put in storage, the URL or a log.
+
+**Known limit:** what was already on the page stays readable until "Sign in again" is pressed or a link is followed, also
+after "End all other sessions" elsewhere. Signing in over the kept page, and storing drafts, were not chosen.
+
 ## What U1 should take over
 
 The minimal `Shell` in `router.tsx` (header, skip link, `AccountNav`), the `RequireSession` layout, and

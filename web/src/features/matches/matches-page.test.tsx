@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setCsrfToken } from '@/lib/api'
@@ -1244,8 +1244,8 @@ describe('"This is the payment I recorded" (D45)', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'This is the payment I recorded' }))
     await submit(card)
     await screen.findByTestId('replaced-notice')
-    // The competitor left in the card no longer offers the record that is now replaced.
-    await waitFor(() => expect(card.querySelector('[data-match-id]')).toHaveAttribute('data-match-id', 'b'))
+    // The competitor gets a card of its own at the end, which no longer offers the record that is now replaced.
+    await waitFor(() => expect(document.querySelector('[data-match-id="b"]')).toBeInTheDocument())
     await waitFor(() => expect(screen.queryByRole('button', { name: 'This is the payment I recorded' })).not.toBeInTheDocument())
   })
 
@@ -1963,5 +1963,60 @@ describe('the view pills count from GET /payment-matches/counts (#308)', () => {
     const pills = screen.getByRole('group', { name: 'Show' })
     expect(within(pills).getByRole('button', { name: 'To review' })).toBeInTheDocument()
     expect(within(pills).getByRole('button', { name: 'Confirmed' })).toBeInTheDocument()
+  })
+})
+
+describe('a double press never decides the next match (ADR-0101, point 12)', () => {
+  const gym = () => match('b', { occurrence_id: 'occ-b' })
+  beforeEach(() => {
+    store = [match('a'), gym()]
+    extra['GET /api/v1/occurrences/occ-b'] = ok(occurrence('b'))
+    extra['GET /api/v1/commitments/c-b'] = ok({ id: 'c-b', name: 'Gym' })
+    for (const id of ['a', 'b'])
+      extra['POST /api/v1/payment-matches/' + id + '/confirm'] = () => {
+        const saved = { ...store.find((m) => m.id === id)!, state: 'confirmed' as const, version: 2, counts_as_evidence: true }
+        store = store.map((m) => (m.id === id ? saved : m))
+        return ok(saved)
+      }
+  })
+  const queue = () => screen.getByRole('list', { name: 'To review' })
+
+  it('keeps the decided card in its place with no decision control, and keeps the focus on it', async () => {
+    start()
+    const user = userEvent.setup()
+    await screen.findByRole('article', { name: 'Gym' })
+    await user.keyboard('jc')
+    const decided = await within(queue()).findByRole('article', { name: /^Confirmed: Rent/ })
+    expect(within(queue()).getAllByRole('article')[0]).toBe(decided)
+    expect(within(decided).queryByRole('button', { name: /^(Confirm|Reject|Correct)/ })).not.toBeInTheDocument()
+    await waitFor(() => expect(decided).toHaveFocus())
+    // C and X do nothing here, however often; J goes on to the next card still to decide.
+    await user.keyboard('ccx')
+    expect(posts()).toHaveLength(1)
+    await user.keyboard('j')
+    expect(screen.getByRole('article', { name: 'Gym' })).toHaveFocus()
+    await user.keyboard('c')
+    await within(queue()).findByRole('article', { name: /^Confirmed: Gym/ })
+    expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/confirm', '/api/v1/payment-matches/b/confirm'])
+    expect(screen.getByTestId('all-decided')).toHaveTextContent('Nothing left to review')
+  })
+
+  it('ignores the second click of a double click on a decision button', async () => {
+    start()
+    const card = await screen.findByRole('article', { name: 'Rent' })
+    fireEvent.click(within(card).getByRole('button', { name: 'Confirm' }), { detail: 2 })
+    // A save starts a moment after its press: give a wrongly started one the time to reach the server.
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(posts()).toHaveLength(0)
+  })
+
+  it('a refused decision leaves the card as it was', async () => {
+    extra['POST /api/v1/payment-matches/a/confirm'] = () => fail(500, 'internal', 'boom')
+    start()
+    const card = await screen.findByRole('article', { name: 'Rent' })
+    await userEvent.click(within(card).getByRole('button', { name: 'Confirm' }))
+    expect(await within(card).findByRole('alert')).toHaveTextContent('Nothing was saved')
+    expect(within(card).getByRole('button', { name: 'Confirm' })).toBeEnabled()
+    expect(card).not.toHaveAttribute('data-decided')
   })
 })

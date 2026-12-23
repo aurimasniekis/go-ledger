@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ageLabel, isMonth, isZeroAmount, monthLabel, shiftMonth, utcStamp } from './month'
+import { ageLabel, canPlanLater, isMonth, isZeroAmount, monthLabel, shiftMonth, utcStamp } from './month'
+import { item, payment } from './fixtures'
 
 describe('month helpers', () => {
   it('validates and shifts months across year ends', () => {
@@ -23,5 +24,22 @@ describe('month helpers', () => {
   it('recognises zero amounts by text', () => {
     for (const z of ['0', '0.00', '0.']) expect(isZeroAmount(z)).toBe(true)
     for (const n of ['0.01', '10.00', '00']) expect(isZeroAmount(n)).toBe(false)
+  })
+})
+
+describe('canPlanLater', () => {
+  const state = (over: Parameters<typeof payment>[0]) => item('a', { payment: payment(over) })
+  it('is not offered for a "not recorded" occurrence, which the server refuses to plan (ADR-0042)', () => {
+    expect(canPlanLater(state({ status: 'not_recorded', derived_status: 'not_recorded', timing: 'not_recorded' }))).toBe(false)
+    expect(canPlanLater(state({ status: 'partially_paid', derived_status: 'partially_paid', timing: 'not_recorded', paid_amount: { amount: '4.00', currency: 'EUR' }, outstanding_amount: { amount: '6.00', currency: 'EUR' } }))).toBe(false)
+  })
+  it('is offered for an overdue and for an upcoming occurrence', () => {
+    expect(canPlanLater(state({ status: 'overdue', derived_status: 'overdue', timing: 'overdue' }))).toBe(true)
+    expect(canPlanLater(state({ status: 'upcoming', derived_status: 'upcoming', timing: 'upcoming' }))).toBe(true)
+  })
+  it('is not offered once paid, cancelled or with nothing outstanding', () => {
+    expect(canPlanLater(state({ status: 'paid', derived_status: 'paid', timing: null, outstanding_amount: { amount: '0.00', currency: 'EUR' } }))).toBe(false)
+    expect(canPlanLater(state({ status: 'cancelled', derived_status: 'cancelled', timing: null }))).toBe(false)
+    expect(canPlanLater(state({ status: 'due', derived_status: 'due', timing: 'due', outstanding_amount: { amount: '0.00', currency: 'EUR' } }))).toBe(false)
   })
 })

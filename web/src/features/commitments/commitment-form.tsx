@@ -12,6 +12,7 @@ import { MONTH_NAMES } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isVersionConflict } from '@/lib/optimistic-save'
 import { type FormValues, formFieldOf, scheduleSentence, toValues, validate } from './form-model'
+import { useReportUnsaved } from '@/lib/session-end'
 import { carryOver, chosen, holds, loadedFor, MEMBERS, toDraft, type Draft } from './conflict'
 import { KINDS, PRIORITIES, type Commitment } from './types'
 
@@ -209,6 +210,8 @@ export function CommitmentForm(p: CommitmentFormProps) {
   useEffect(() => {
     changesView.current?.scrollIntoView?.({ block: 'nearest' })
   }, [changes])
+  // For a session that ends under the page (lib/session-end). The form stays after a save, so it says itself what is unsaved.
+  useReportUnsaved(!p.readOnly && (dirty || offered))
   const conflictMessage = !conflict
     ? undefined
     : refusal
@@ -302,6 +305,7 @@ export function CommitmentForm(p: CommitmentFormProps) {
         id={formId}
         ref={formEl}
         noValidate
+        data-own-unsaved
         aria-label={p.mode === 'create' ? 'New commitment' : 'Edit commitment'}
         className="min-w-0 space-y-4 lg:col-start-1"
         onSubmit={(e) => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { leavingAsTold } from '@/lib/oidc'
+import { sessionEnd, useReportUnsaved, useSessionEnd } from '@/lib/session-end'
 import { Button } from '@/components/ui/button'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components/ui/dialog'
 
@@ -14,12 +15,19 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent } from '@/components
 export function useLeaveGuard(unsaved: boolean) {
   const shouldBlockFn = useCallback(
     ({ current, next }: { current: { pathname: string }; next: { pathname: string } }) =>
-      unsaved && next.pathname !== current.pathname && next.pathname !== '/sign-in',
+      unsaved && !sessionEnd().over && next.pathname !== current.pathname && next.pathname !== '/sign-in',
     [unsaved],
   )
   const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold(), [unsaved])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const leaving = useRef(false)
+  useReportUnsaved(unsaved)
+  // Once the session is over there is nothing to ask: a question already open goes, so it does not lie over the notice.
+  const { over } = useSessionEnd()
+  const { status, reset } = blocker
+  useEffect(() => {
+    if (over && status === 'blocked') reset?.()
+  }, [over, status, reset])
   return (
     <AlertDialog open={blocker.status === 'blocked'} onOpenChange={(o) => !o && !leaving.current && blocker.reset?.()}>
       <AlertDialogContent
@@ -63,7 +71,7 @@ const samePlace = (a: Place, b: Place) => a.pathname === b.pathname && JSON.stri
  */
 export function useCloseGuard({ unsaved, pending, losing = 'What you changed in this form will be lost.', onClose, onKeep }: { unsaved: boolean; pending: boolean; losing?: string; onClose: () => void; onKeep: () => void }) {
   const [asking, setAsking] = useState(false)
-  const shouldBlockFn = useCallback(({ current, next }: { current: Place; next: Place }) => unsaved && !samePlace(current, next) && next.pathname !== '/sign-in', [unsaved])
+  const shouldBlockFn = useCallback(({ current, next }: { current: Place; next: Place }) => unsaved && !sessionEnd().over && !samePlace(current, next) && next.pathname !== '/sign-in', [unsaved])
   const enableBeforeUnload = useCallback(() => unsaved && !leavingAsTold(), [unsaved])
   const blocker = useBlocker({ shouldBlockFn, enableBeforeUnload, withResolver: true })
   const { status, reset, proceed } = blocker
@@ -77,9 +85,16 @@ export function useCloseGuard({ unsaved, pending, losing = 'What you changed in 
     setAsking(false)
     reset?.()
   }
+  useReportUnsaved(unsaved)
+  const { over } = useSessionEnd()
+  if (over && asking) setAsking(false)
+  useEffect(() => {
+    if (over && status === 'blocked') reset?.()
+  }, [over, status, reset])
   return {
     request: () => {
-      if (pending) return
+      // A kept page stays as it is (lib/session-end).
+      if (pending || over) return
       if (unsaved) setAsking(true)
       else onClose()
     },

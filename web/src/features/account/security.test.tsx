@@ -239,6 +239,8 @@ describe('two-factor enrolment', () => {
     await user.click(await screen.findByRole('button', { name: 'Account menu' }))
     expect(await screen.findByRole('link', { name: 'Your API tokens' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Change password' })).toBeInTheDocument()
+    // No bank return led here, so nothing is said about a bank.
+    expect(screen.queryByText(/bank connection/i)).not.toBeInTheDocument()
   })
 })
 

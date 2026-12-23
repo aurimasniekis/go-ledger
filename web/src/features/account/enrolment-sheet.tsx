@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Copy } from 'lucide-react'
 import { ApiError, apiFetch, splitErrors } from '@/lib/api'
 import { api } from '@/lib/auth'
 import { formatInstant } from '@/lib/format'
+import { noteSecretRemoved, useSessionEnd } from '@/lib/session-end'
 import { useSheetForm } from '@/lib/sheet-form'
 import type { RecoveryCodes, TOTPEnrollment } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -75,6 +76,12 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
     },
   })
   const pending = start.isPending || confirm.isPending
+  // A session that ends takes the setup key off the screen (ADR-0036).
+  const { over } = useSessionEnd()
+  const reset = start.reset
+  useEffect(() => {
+    if (over) reset()
+  }, [over, reset])
   const f = useSheetForm<object, Draft>({
     latest: undefined,
     draftOf: () => ({ code: '', factor: emptyFactor, key: false }),
@@ -85,6 +92,16 @@ export function EnrolmentSheet({ replacing, onClose, onEnabled }: { replacing: b
     onClose,
   })
   const d = f.v
+  const [removed, setRemoved] = useState(false)
+  if (over && enrol) {
+    setEnrol(null)
+    setRemoved(true)
+    // The key is gone, so there is nothing left to ask about or to keep the page for.
+    f.set({ key: false })
+  }
+  useEffect(() => {
+    if (over && removed) noteSecretRemoved('setup-key')
+  }, [over, removed])
   const { fields, form } = splitErrors(confirm.error, ['code', ...FACTOR_FIELDS])
   const wrongCode = confirm.error instanceof ApiError && confirm.error.code === 'invalid_second_factor' && !confirm.error.field?.startsWith('current_')
   const codeError = local ?? fields.code ?? (wrongCode ? confirm.error?.message : undefined)

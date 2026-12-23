@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import { Inbox, OctagonX, RefreshCw } from 'lucide-react'
+import { useSessionEnd } from '@/lib/session-end'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
@@ -149,6 +150,8 @@ export function StaleNotice({
   onRetry: () => void
   offline?: boolean
 }) {
+  // On a page kept after its session ended the notice says why nothing loads, and there is nothing to try again.
+  if (useSessionEnd().over) return null
   return (
     <p role="status" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <StatusBadge status={offline ? 'disconnected' : 'stale'} />

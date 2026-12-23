@@ -2,6 +2,7 @@ import { createContext, useContext, useState, type ComponentProps, type ReactNod
 import { AlertDialog as AlertPrimitive, Dialog as DialogPrimitive } from 'radix-ui'
 import { cn } from '@/lib/utils'
 import { focusFirstUsable } from '@/lib/focus'
+import { SessionEndedNotice } from '@/components/session-ended-notice'
 
 // shadcn/ui Dialog and AlertDialog on Radix, customised to the semantic tokens. Radix traps focus and labels the
 // dialog from its title and description. Radix returns focus only to a <DialogTrigger>; a dialog opened by a
@@ -60,6 +61,7 @@ export function DialogContent({
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={overlay} />
       <ReturningContent className={cn(content, className)} focusInstead={focusInstead} {...props}>
+        <SessionEndedNotice />
         <DialogPrimitive.Title className={titleClass}>{title}</DialogPrimitive.Title>
         {description ? (
           <DialogPrimitive.Description className="text-sm text-muted-foreground">{description}</DialogPrimitive.Description>
@@ -112,6 +114,7 @@ export function AlertDialogContent({
           dismiss()
         }}
       >
+        <SessionEndedNotice />
         <AlertPrimitive.Title className={titleClass}>{title}</AlertPrimitive.Title>
         <AlertPrimitive.Description className="text-sm text-muted-foreground">{description}</AlertPrimitive.Description>
         {children}
