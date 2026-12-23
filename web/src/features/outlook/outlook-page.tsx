@@ -14,7 +14,7 @@ import { DisconnectedState, EmptyState, FailedState, LoadingState } from '@/comp
 import { DateText } from '@/components/formatted'
 import { RelativeTime } from '@/components/relative-time'
 import { isNetworkError, useOnline } from '@/lib/connection'
-import { useApplicationOff } from '@/features/banking/application-off'
+import { useApplicationOff, type BankOff } from '@/features/banking/application-off'
 import { holds, useMe } from '@/lib/auth'
 import { SEP, formatAmount } from '@/lib/format'
 import { useMediaQuery, DESKTOP } from '@/lib/media'
@@ -413,8 +413,8 @@ function NotRecorded({ n }: { n: number }) {
 }
 
 function Currencies({ data, sliceName, reporting }: { data: Outlook; sliceName?: string; reporting?: string | null }) {
-  const { behind } = useApplicationOff()
-  const lines = balanceLines(data, reporting, behind)
+  const bank = useApplicationOff()
+  const lines = balanceLines(data, reporting, bank)
   // The reporting currency's card first, then the server's order; each card stands alone.
   const all = [...data.currencies].sort((a, b) => (a.currency === reporting ? -1 : b.currency === reporting ? 1 : 0))
   return (
@@ -424,7 +424,7 @@ function Currencies({ data, sliceName, reporting }: { data: Outlook; sliceName?:
       </h2>
       <ul className={cn('grid grid-cols-1 items-start gap-4', all.length > 1 && 'xl:grid-cols-2')}>
         {all.map((l) => (
-          <CurrencyCard key={l.currency} l={l} data={data} line={lines.find((x) => x.currency === l.currency)} behind={behind} />
+          <CurrencyCard key={l.currency} l={l} data={data} line={lines.find((x) => x.currency === l.currency)} bank={bank} />
         ))}
       </ul>
       {all.length > 1 && <p className="text-small text-muted-foreground">Each currency is compared on its own; amounts in different currencies are never added together here.</p>}
@@ -441,7 +441,7 @@ function staleNote(notFresh: string): string {
   return notFresh + '.'
 }
 
-function CurrencyCard({ l, data, line, behind }: { l: OutlookCurrency; data: Outlook; line?: BalanceLine; behind: ReadonlySet<string> }) {
+function CurrencyCard({ l, data, line, bank }: { l: OutlookCurrency; data: Outlook; line?: BalanceLine; bank: BankOff }) {
   const through = data.window.through
   const shown = data.balances.shown
   const counted = data.accounts.filter((a) => a.counted && a.currency === l.currency)
@@ -469,7 +469,7 @@ function CurrencyCard({ l, data, line, behind }: { l: OutlookCurrency; data: Out
                   {line ? (
                     <FreshnessLine state={line.fetch} fetchedAt={line.fetchedAt} bankDate={line.bankDate} oldest={line.oldest} />
                   ) : (
-                    <FreshnessLine state={accountsFetch(counted, behind)} fetchedAt={l.oldest_balance_obtained_at ?? undefined} bankDate={l.balance_as_of ?? undefined} />
+                    <FreshnessLine state={accountsFetch(counted, bank)} fetchedAt={l.oldest_balance_obtained_at ?? undefined} bankDate={l.balance_as_of ?? undefined} />
                   )}
                                 </dd>
               )}
@@ -796,10 +796,10 @@ function CountedCell({ a }: { a: OutlookAccount }) {
   return <span className="text-muted-foreground">{a.not_counted_reason ? NOT_COUNTED[a.not_counted_reason] : 'Not counted.'}</span>
 }
 
-function AccountFreshness({ a, behind, wrap = false }: { a: OutlookAccount; behind: ReadonlySet<string>; wrap?: boolean }) {
+function AccountFreshness({ a, bank, wrap = false }: { a: OutlookAccount; bank: BankOff; wrap?: boolean }) {
   return (
     <span className={cn('text-xs text-muted-foreground', wrap && '[&_span.whitespace-nowrap]:whitespace-normal')}>
-      <FreshnessLine state={accountsFetch([a], behind)} fetchedAt={a.freshness.last_success_at ?? undefined} bankDate={bankDateOf(a)} leadingState />
+      <FreshnessLine state={accountsFetch([a], bank)} fetchedAt={a.freshness.last_success_at ?? undefined} bankDate={bankDateOf(a)} leadingState />
     </span>
   )
 }
@@ -811,7 +811,7 @@ function AccountFreshness({ a, behind, wrap = false }: { a: OutlookAccount; behi
  */
 function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceName?: string; compact?: boolean }) {
   const desktop = useMediaQuery(DESKTOP) && !compact
-  const { behind } = useApplicationOff()
+  const bank = useApplicationOff()
   if (!data.balances.shown) return null
   const title = sliceName ? 'Accounts counted in the bucket ' + sliceName : 'Accounts counted'
   const n = data.accounts.length
@@ -854,7 +854,7 @@ function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceNa
                   <AccountPurposeCell a={a} />
                 </td>
                 <td className="px-3 py-3">
-                  <AccountFreshness a={a} behind={behind} />
+                  <AccountFreshness a={a} bank={bank} />
                 </td>
                 <td className="px-3 py-3 text-right">
                   <AccountBalances a={a} />
@@ -880,7 +880,7 @@ function Accounts({ data, sliceName, compact = false }: { data: Outlook; sliceNa
                 </span>
               </div>
               <AccountPurposeCell a={a} />
-              <AccountFreshness a={a} behind={behind} wrap />
+              <AccountFreshness a={a} bank={bank} wrap />
               <p>
                 <CountedCell a={a} />
               </p>

@@ -16,6 +16,7 @@ import {
   Link2Off,
   CircleSlash,
   FileQuestion,
+  CircleEllipsis,
   OctagonX,
   PowerOff,
   SaveOff,
@@ -83,7 +84,8 @@ export const DATA_STATES = {
   disconnected: { label: 'Disconnected', Icon: Unplug, tier: 'default', color: 'stale' },
   // A bank whose application is switched off: nothing new is fetched, and nothing is wrong with the bank.
   application_off: { label: 'Application off', Icon: PowerOff, tier: 'default', color: 'stale' },
-  // Nothing new is fetched and why is not known yet; the label says whether it is loading or could not be read.
+  // Nothing new is fetched and why is not known: still loading (neutral, nothing is wrong yet) or not read.
+  bank_loading: { label: 'Bank state loading', Icon: CircleEllipsis, tier: 'quiet', color: 'none' },
   bank_unknown: { label: 'Bank state not read', Icon: FileQuestion, tier: 'default', color: 'stale' },
   // A change the server did not accept: it was not saved and the earlier value stands.
   save_failed: { label: 'Not saved', Icon: SaveOff, tier: 'strong', color: 'error' },

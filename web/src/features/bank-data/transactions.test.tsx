@@ -238,7 +238,8 @@ it('never sends a text or category filter from the address without its grant (th
       'GET /api/v1/bank-connections': ok({ items: [connection({ id: 'conn-1', status: 'disconnected', freshness: 'disconnected' })], next_cursor: null }),
     })
     const summary = await screen.findByTestId('freshness-summary')
-    await waitFor(() => expect(summary).toHaveTextContent('Bank disconnected'))
+    await waitFor(() => expect(summary).toHaveTextContent('Disconnected'))
+    expect(summary).not.toHaveTextContent('Bank disconnected')
     expect(summary).toHaveTextContent('2026-11-01 08:00 UTC')
     expect(summary).toHaveTextContent(/out of date/)
     expect(await table()).toBeInTheDocument()

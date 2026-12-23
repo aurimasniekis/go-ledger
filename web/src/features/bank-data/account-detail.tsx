@@ -261,7 +261,7 @@ export function AccountDetailPage({ id }: { id: string }) {
   const notCounted = canOutlook && disconnectedAccounts(outlook.data).some((x) => x.id === a.id)
   const why = a.connection_status === 'disconnected' || bank.behind.has(a.connection_id) ? bank.reason(a.connection_id, notCounted) : undefined
   const off = why === 'application_off'
-  const state = off ? 'application off' : why === 'loading' || why === 'unreadable' ? UNKNOWN_REASON[why].label.toLowerCase() : connectionWords(a.connection_status)
+  const state = off ? 'application off' : why && why !== 'disconnected' ? UNKNOWN_REASON[why].label.toLowerCase() : connectionWords(a.connection_status)
   return (
     <div>
       <Breadcrumb current={purpose}>

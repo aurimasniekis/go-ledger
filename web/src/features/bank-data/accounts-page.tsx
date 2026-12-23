@@ -74,7 +74,7 @@ function BalanceTileView({ line, caption, converted }: { line: BalanceLine; capt
     <StatTile
       label={`Balance · ${line.currency}`}
       // The chip names the state only ("Stale"); the line under the figure says when it was fetched (no clock twice).
-      action={<FreshnessChip state={line.fetch} fetchedAt={line.fetch === 'fresh' ? line.fetchedAt : undefined} bankDate={line.bankDate} />}
+      action={<FreshnessChip state={line.fetch} fetchedAt={line.fetch === 'stale' ? undefined : line.fetchedAt} bankDate={line.bankDate} />}
       value={<Money amount={line.balance.amount} currency={line.balance.currency} size="tile" />}
       sub={
         <p data-testid={'balance-meta-' + line.currency} className="[&_span.whitespace-nowrap]:whitespace-normal">
@@ -104,7 +104,7 @@ function PurposeTile({ label, rows, empty, note, gone }: { label: string; rows: 
       // Label and state chip on one line, like the Balance tiles (an icon would push the label onto two lines at 1440).
       label={label}
       // The state as a chip top right, as on the Balance tiles; the line under the figures carries the two clocks.
-      action={rows.length > 0 ? <FreshnessChip state={fresh.fetch} fetchedAt={fresh.fetch === 'fresh' ? fresh.fetchedAt : undefined} bankDate={fresh.bankDate} /> : undefined}
+      action={rows.length > 0 ? <FreshnessChip state={fresh.fetch} fetchedAt={fresh.fetch === 'stale' ? undefined : fresh.fetchedAt} bankDate={fresh.bankDate} /> : undefined}
       value={
         rows.length === 0 ? (
           <p className="text-small text-muted-foreground">{gone ?? empty}</p>
@@ -145,7 +145,7 @@ function PurposeTile({ label, rows, empty, note, gone }: { label: string; rows: 
 }
 
 function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; reporting: string | null | undefined }) {
-  const { behind } = useApplicationOff()
+  const bank = useApplicationOff()
   if (query.isPending) {
     return (
       <div role="status" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -158,9 +158,9 @@ function Tiles({ query, reporting }: { query: ReturnType<typeof useOutlook>; rep
   }
   if (!query.data) return <FailedState title="Totals not loaded" error={query.error} onRetry={() => void query.refetch()} />
   const o: Outlook = query.data
-  const lines = balanceLines(o, reporting, behind)
+  const lines = balanceLines(o, reporting, bank)
   const converted = convertedNote(o, lines)
-  const { saved, owed } = savingsParts(purposeRows(o, reporting, behind))
+  const { saved, owed } = savingsParts(purposeRows(o, reporting, bank))
   const caption = balanceCaption(o)
   const gone = disconnectedNote(o, NOT_IN_BALANCE, countsInBalance(o))
   return (

@@ -77,8 +77,9 @@ export function answer(banks: Bank[], { now, more = false, canWrite = true }: { 
   const turnedOff = kept.filter((b) => b.onlyAppOff).length
   const lines = on.flatMap((b) => linesOf(b, now, canWrite))
   const disconnected = kept.length - turnedOff
-  if (disconnected) lines.push(plural(disconnected, 'bank') + ' no longer connected: stored data stays, nothing new comes in.')
+  // Turned off comes first: it still counts, and it can be repaired.
   if (turnedOff) lines.push(turnedOff === 1 ? '1 bank is off: its application is turned off.' : turnedOff + ' banks are off: their applications are turned off.')
+  if (disconnected) lines.push(plural(disconnected, 'bank') + ' no longer connected: stored data stays, nothing new comes in.')
   if (more) lines.push('More banks are not loaded yet.')
   const has = (...s: DataState[]) => connected.filter((b) => s.includes(b.data)).length
 

@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import type { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { fail, installApi, ok, renderApp, signedIn, type Handler, type Reply } from '@/test/fake-api'
+import { ALL_GRANTS, fail, installApi, ok, renderApp, signedIn, type Handler, type Reply } from '@/test/fake-api'
 import { makeQueryClient } from '@/lib/query'
 import { outlookKey } from '@/features/outlook/api'
 import type { Outlook } from '@/features/outlook/types'
@@ -9,6 +9,7 @@ import { account, purposeSettings, tx, ACC1 } from '@/features/bank-data/fixture
 import { connection } from '@/features/banking/fixtures'
 import { homeOutlook } from './fixtures'
 import { accountsFetch, balanceLines, convertedNote, purposeRows } from './home-model'
+import { shownState } from '@/lib/freshness'
 
 // A bank behind a switched-off application reads the same on every screen: "Application off", never "Fresh" and never
 // "Disconnected"; and while the bank connections cannot say why a bank reads as disconnected, no screen names a reason.
@@ -16,6 +17,8 @@ import { accountsFetch, balanceLines, convertedNote, purposeRows } from './home-
 beforeAll(() => {
   Element.prototype.hasPointerCapture ??= () => false
   Element.prototype.releasePointerCapture ??= () => {}
+  // jsdom has no scrolling: the desktop list brings the selected row into view.
+  Element.prototype.scrollIntoView ??= () => {}
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -68,7 +71,7 @@ const answered = (client: QueryClient) => waitFor(() => expect(client.getQuerySt
 const tileOf = (el: HTMLElement) => el.closest<HTMLElement>('[data-testid="accounts-tiles"] > *')!
 
 describe('the totals with a switched-off application behind them', () => {
-  const behind = new Set(['conn-1'])
+  const behind = { behind: new Set(['conn-1']) }
 
   it('read as application off before stale and fresh, after reconnect and failed', () => {
     const [a, b] = recent().accounts.filter((x) => x.counted).slice(0, 2)
@@ -131,13 +134,14 @@ describe('the totals with a switched-off application behind them', () => {
 describe('transactions of a bank that reads as disconnected', () => {
   it.each([
     ['a switched-off application', appOff, 'Application off', 'The bank application is turned off: nothing new is fetched until it is turned on again.'],
-    ['a disconnected bank', byHand, 'Bank disconnected', 'The bank is disconnected: nothing new is fetched.'],
+    ['a disconnected bank', byHand, 'Disconnected', 'The bank is disconnected: nothing new is fetched.'],
   ])('name %s above the list and in the panel', async (_, bank, label, note) => {
     api(banks(bank))
     open('/transactions/t1')
     const panel = await screen.findByTestId('transaction-panel')
     await waitFor(() => expect(panel).toHaveTextContent(label))
     expect(panel).toHaveTextContent(note)
+    expect(panel).not.toHaveTextContent('Bank disconnected')
     if (bank === appOff) expect(panel).not.toHaveTextContent(/disconnected/i)
     else expect(panel).not.toHaveTextContent('Application off')
   })
@@ -151,14 +155,16 @@ describe('transactions of a bank that reads as disconnected', () => {
   })
 })
 
-describe('while why a bank reads as disconnected is not known', () => {
+describe('while why a bank reads as disconnected is not known', { timeout: 30_000 }, () => {
   const never = () => new Promise<Reply>(() => {})
+  const failed = fail(500, 'internal', 'boom') as unknown as Handler
   const WRONG = /bank disconnected(?! · not counted)|the bank is disconnected|application off|· disconnected/i
+  const CASES = [
+    ['loading', never as unknown as Handler, 'Bank state loading', 'lucide-circle-ellipsis'],
+    ['failed', failed, 'Bank state not read', 'lucide-file-question-mark'],
+  ] as const
 
-  it.each([
-    ['loading', never as unknown as Handler, 'Bank state loading'],
-    ['failed', fail(500, 'internal', 'boom'), 'Bank state not read'],
-  ])('names no reason on the account row, the account page and Transactions (%s)', async (_, connections, words) => {
+  it.each(CASES)('names no reason on the account row, the account page and Transactions (%s)', async (_, connections, words) => {
     // The outlook still counts it (stored status), so it says nothing about a disconnect either.
     for (const [path, id] of [['/accounts', 'account-row'], ['/accounts/' + ACC1, 'account-tiles'], ['/transactions', 'freshness-summary']] as const) {
       api(connections)
@@ -168,5 +174,118 @@ describe('while why a bank reads as disconnected is not known', () => {
       expect(screen.getByRole('main')).not.toHaveTextContent(WRONG)
       view.unmount()
     }
+  })
+
+  it.each(CASES)('never says Fresh on Home, the Accounts tiles or Outlook (%s)', async (_, connections, words) => {
+    api(connections)
+    let view = renderApp('/', makeQueryClient())
+    await waitFor(() => expect(screen.getByTestId('savings-meta')).toHaveTextContent(words), { timeout: 15_000 })
+    // The top bar says it in the same words once the read has failed (it shows nothing while loading).
+    if (words === 'Bank state not read') expect(screen.getAllByRole('link', { name: words }).length).toBeGreaterThan(0)
+    const hero = screen.getByTestId('balance-caveat').closest<HTMLElement>('section')!
+    expect(hero).toHaveTextContent(words)
+    expect(screen.getByTestId('balance-meta')).toHaveTextContent('bank date')
+    expect(screen.getByRole('main')).not.toHaveTextContent(/\bFresh\b/)
+    view.unmount()
+
+    api(connections)
+    view = renderApp('/accounts', makeQueryClient())
+    const tiles = await screen.findByTestId('accounts-tiles')
+    await waitFor(() => expect(tiles.firstElementChild).toHaveTextContent(words), { timeout: 15_000 })
+    expect(tileOf(screen.getByTestId('tile-savings'))).toHaveTextContent(words)
+    expect(tiles).not.toHaveTextContent(/\bFresh\b|unknown/i)
+    view.unmount()
+
+    api(connections)
+    renderApp('/outlook', makeQueryClient())
+    const eur = await screen.findByTestId('outlook-balance-meta-EUR')
+    await waitFor(() => expect(eur).toHaveTextContent(words), { timeout: 15_000 })
+    expect(screen.getByRole('main')).not.toHaveTextContent(/\bFresh\b/)
+  })
+
+  it('never says Fresh on the totals to someone who may not read the bank connections', async () => {
+    const grants = ALL_GRANTS.filter((g) => !g.startsWith('connections:'))
+    // Home shows such a session no bank cards at all.
+    for (const [path, id] of [['/accounts', 'accounts-tiles'], ['/outlook', 'outlook-balance-meta-EUR']] as const) {
+      // Only a simulated server sends such a session balances at all; the real one also refuses the connections.
+      api(fail(403, 'forbidden', 'connections:read'), recent(), signedIn(undefined, grants))
+      const view = renderApp(path, makeQueryClient())
+      const el = await screen.findByTestId(id)
+      await waitFor(() => expect(el).toHaveTextContent('Bank state not read'))
+      expect(screen.getByRole('main')).not.toHaveTextContent(/\bFresh\b/)
+      view.unmount()
+    }
+  })
+
+  it('keeps the facts that are known: stale, a reconnect and an old bank date win', () => {
+    const [a] = recent().accounts.filter((x) => x.counted)
+    const as = (state: 'fresh' | 'stale' | 'reconnect_required' | 'never_refreshed') => ({ ...a!, freshness: { ...a!.freshness, state } })
+    const unknown = { behind: new Set<string>(), unknown: 'unreadable' as const }
+    expect(accountsFetch([as('fresh')], unknown)).toBe('bank_unreadable')
+    expect(accountsFetch([as('fresh')], { ...unknown, unknown: 'loading' })).toBe('bank_loading')
+    expect(accountsFetch([as('fresh'), as('stale')], unknown)).toBe('stale')
+    expect(accountsFetch([as('fresh'), as('never_refreshed')], unknown)).toBe('never')
+    expect(accountsFetch([as('fresh'), as('reconnect_required')], unknown)).toBe('reconnect')
+    const now = '2026-11-18T12:00:00Z'
+    expect(shownState('bank_unreadable', now, '2026-11-18', 'UTC')).toBe('bank_unreadable')
+    // Read as fresh from here, the chip and the line then say how old the bank date is.
+    expect(shownState('bank_unreadable', now, '2026-11-01', 'UTC')).toBe('fresh')
+    expect(shownState('application_off', now, '2026-11-01', 'UTC')).toBe('application_off')
+  })
+
+  it('keeps what was known while the connections are read again', async () => {
+    let calls = 0
+    api((() => (++calls === 1 ? banks(appOff, other) : never())) as Handler)
+    const client = open('/accounts')
+    const tiles = await screen.findByTestId('accounts-tiles')
+    await waitFor(() => expect(tiles.firstElementChild).toHaveTextContent('Application off'))
+    void client.invalidateQueries({ queryKey: ['bank-connections'] })
+    await waitFor(() => expect(calls).toBeGreaterThan(1))
+    expect(tiles.firstElementChild).toHaveTextContent('Application off')
+    expect(tiles).not.toHaveTextContent('Bank state')
+  })
+
+  it.each([
+    ['loading', never as unknown as Handler, 'Bank state loading', 'Nothing new is fetched. The reason is still loading.'],
+    ['failed', failed, 'Bank state not read', 'Nothing new is fetched. The accounts could not be read, so the reason is not known.'],
+  ])('does not blame the connections in the panel while the accounts are missing (%s)', async (_, accounts, label, note) => {
+    api(banks(appOff), recent(), { 'GET /api/v1/bank-accounts': accounts })
+    open('/transactions/t1')
+    const panel = await screen.findByTestId('transaction-panel')
+    await waitFor(() => expect(panel).toHaveTextContent(note), { timeout: 15_000 })
+    expect(panel).toHaveTextContent(label)
+    expect(panel).not.toHaveTextContent('bank connections could not be read')
+  })
+
+  it.each(CASES)('gives the panel the connections note (%s)', async (name, connections, label, icon) => {
+    api(connections)
+    open('/transactions/t1')
+    const panel = await screen.findByTestId('transaction-panel')
+    const note = name === 'loading' ? 'The reason is still loading.' : 'The bank connections could not be read, so the reason is not known.'
+    await waitFor(() => expect(panel).toHaveTextContent(note), { timeout: 15_000 })
+    expect(within(panel).getByText(label).querySelector('svg')).toHaveClass(icon)
+  })
+})
+
+describe('the outlook\'s account rows and an account it leaves out', () => {
+  it('say application off on each counted account of a switched-off bank', async () => {
+    const o = recent()
+    api(banks(appOff, other), o)
+    open('/outlook')
+    const section = await screen.findByRole('region', { name: /^Accounts counted/ })
+    const behind = o.accounts.filter((a) => a.connection_id === 'conn-1').length
+    expect(behind).toBeGreaterThan(0)
+    await waitFor(() => expect(within(section).getAllByText('Application off')).toHaveLength(behind))
+  })
+
+  it('read as disconnected when the outlook left it out, whatever the connection list still says', async () => {
+    const o = recent()
+    o.accounts = o.accounts.map((a, i) => (i === 0 ? { ...a, id: ACC1, connection_id: 'conn-1', counted: false, not_counted_reason: 'disconnected' as const } : a))
+    // The list is older than the disconnect: it still has the bank as connected.
+    api(banks(connection({ id: 'conn-1' }), other), o)
+    open('/accounts/' + ACC1)
+    const el = await screen.findByTestId('account-tiles')
+    await waitFor(() => expect(el).toHaveTextContent('Disconnected'))
+    expect(el).not.toHaveTextContent('Bank state')
   })
 })

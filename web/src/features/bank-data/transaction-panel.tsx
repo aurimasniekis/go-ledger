@@ -196,7 +196,7 @@ function Fact({ term, children, mono }: { term: string; children: ReactNode; mon
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-border py-1.5 last:border-b-0">
       <dt className="text-small text-muted-foreground">{term}</dt>
-      <dd className={cn('min-w-0 text-right text-small break-words', mono && 'font-mono text-label')}>{children}</dd>
+      <dd className={cn('ml-auto min-w-0 text-right text-small break-words', mono && 'font-mono text-label')}>{children}</dd>
     </div>
   )
 }
@@ -387,6 +387,7 @@ export function TransactionPanel({
   id,
   placeholder,
   accounts,
+  accountsUnknown,
   level = 2,
   onClose,
   headingRef,
@@ -395,6 +396,8 @@ export function TransactionPanel({
   /** The list's copy, shown at once while the transaction is read again. */
   placeholder?: BankTransaction
   accounts: BankAccountEntry[]
+  /** Set while not all accounts are there: this transaction's account, and so its bank, may not be known. */
+  accountsUnknown?: 'loading' | 'unreadable'
   level?: 1 | 2
   onClose?: () => void
   headingRef?: Ref<HTMLHeadingElement>
@@ -427,7 +430,7 @@ export function TransactionPanel({
   const t = q.data
   const account = accounts.find((a) => a.id === t.account_id)
   const name = payee(t)
-  const why = bank.reason(account?.connection_id)
+  const why = account || !accountsUnknown ? bank.reason(account?.connection_id) : (`accounts_${accountsUnknown}` as const)
   const note = freshnessNote(t.freshness.state, why)
   return (
     <article aria-labelledby={headingId} className="space-y-3" data-testid="transaction-panel" data-transaction-id={t.id}>
@@ -497,7 +500,7 @@ export function TransactionPanel({
           </Fact>
           {t.freshness.state !== 'fresh' && (
             <Fact term="Account data">
-              <span className="inline-flex flex-col items-end gap-1">
+              <span className="inline-flex flex-col items-end gap-1 text-right">
                 <FreshnessBadge state={t.freshness.state} why={why} />
                 {note && <span className="text-label text-muted-foreground">{note}</span>}
               </span>

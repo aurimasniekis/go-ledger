@@ -676,7 +676,7 @@ function Listed<T>({ query, children }: { query: Parameters<typeof QueryState<T>
 }
 
 /** /transactions/:id below lg: the panel's content as its own page, with the way back to the list and its filters. */
-function PhoneDetail({ id, search, accounts }: { id: string; search: TxSearch; accounts: BankAccountEntry[] }) {
+function PhoneDetail({ id, search, accounts, accountsUnknown }: { id: string; search: TxSearch; accounts: BankAccountEntry[]; accountsUnknown?: 'loading' | 'unreadable' }) {
   // A Toast at the bottom would cover "Your changes", the row it confirms: on this page it shows near the top, below the
   // back link, so the way back stays in reach while it is open.
   const back = useRef<HTMLAnchorElement>(null)
@@ -688,7 +688,7 @@ function PhoneDetail({ id, search, accounts }: { id: string; search: TxSearch; a
         Transactions
       </Link>
       <Card className="p-4">
-        <TransactionPanel id={id} accounts={accounts} level={1} />
+        <TransactionPanel id={id} accounts={accounts} accountsUnknown={accountsUnknown} level={1} />
       </Card>
     </div>
   )
@@ -749,6 +749,7 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
   const mf = useMerchantFilter(merchantId)
   const accounts = useBankAccounts()
   const all = useMemo(() => accounts.data ?? [], [accounts.data])
+  const accountsUnknown = accounts.data && !accounts.hasNextPage ? undefined : accounts.isError ? 'unreadable' : 'loading'
   const byId = useMemo(() => new Map(all.map((a) => [a.id, a])), [all])
   const list = useTransactions(search, features, !!me.data && (desktop || !id))
   const counts = useCounts(search, features, !!me.data && (desktop || !id))
@@ -816,7 +817,7 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
     tbody.current?.querySelector('tr[data-transaction-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' })
   }, [id, desktop, list.data])
 
-  if (!desktop && id) return <PhoneDetail id={id} search={search} accounts={all} />
+  if (!desktop && id) return <PhoneDetail id={id} search={search} accounts={all} accountsUnknown={accountsUnknown} />
 
   // Count only what the list applies: a filter the session lacks the grant for is never sent (txParams), so it neither
   // counts in "Filters (n)" nor brings up Clear.
@@ -934,7 +935,7 @@ export function TransactionsPage({ search: address, id }: { search: TxSearch; id
           >
             <Card className="p-5">
               {id ? (
-                <TransactionPanel key={id} id={id} placeholder={list.data?.find((t) => t.id === id)} accounts={all} onClose={close} headingRef={panelHeading} />
+                <TransactionPanel key={id} id={id} placeholder={list.data?.find((t) => t.id === id)} accounts={all} accountsUnknown={accountsUnknown} onClose={close} headingRef={panelHeading} />
               ) : (
                 <div className="space-y-2 py-6 text-center" data-testid="panel-empty">
                   <h2 className="text-heading font-semibold">No transaction selected</h2>

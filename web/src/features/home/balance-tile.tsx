@@ -31,7 +31,7 @@ const accountsLink = (
  */
 export function BalanceTile({ query, reporting, canConnect, className }: { query: UseQueryResult<Outlook>; reporting?: string | null; canConnect: boolean; className?: string }) {
   const caption = balanceCaption(query.data)
-  const { behind } = useApplicationOff()
+  const bank = useApplicationOff()
   const frame = (value: ReactNode, rest?: ReactNode) => (
     <StatTile variant="hero" icon={Wallet} label="Balance" caption={caption} action={accountsLink} value={value} className={className}>
       {rest}
@@ -55,7 +55,7 @@ export function BalanceTile({ query, reporting, canConnect, className }: { query
     )
   }
   const o = query.data
-  const lines = balanceLines(o, reporting, behind)
+  const lines = balanceLines(o, reporting, bank)
   const disconnected = disconnectedNote(o, NOT_IN_BALANCE, countsInBalance(o))
   if (lines.length === 0) {
     const none = o.accounts.length === 0

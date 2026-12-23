@@ -210,6 +210,20 @@ describe('bank connections page', () => {
     expect(await c.findByText('Access has ended, and the bank application is off')).toBeInTheDocument()
     expect(c.getByRole('link', { name: 'Bank applications' })).toBeInTheDocument()
     expect(c.queryByRole('button', { name: /Reconnect/ })).toBeNull()
+    // Access that ended reads as on every other screen; only the band says that the application comes first.
+    const band = c.getByRole('alert')
+    expect(band).toHaveTextContent('Access has ended, and the bank application is off')
+    expect(band.querySelector('svg')).toHaveClass('lucide-link-2-off')
+    expect(c.getByText('Reconnect needed').querySelector('svg')).toHaveClass('lucide-link-2-off')
+    expect(c.queryByText('Application off')).toBeNull()
+  })
+
+  it('lists a bank whose application is off before a disconnected one', async () => {
+    const off = (id: string, name: string, over: Parameters<typeof connection>[0]) => connection({ id, institution: { id, name, country: 'FI' }, status: 'disconnected', freshness: 'disconnected', ...over })
+    installApi({ ...signedIn(), ...list([off('a', 'Alpha Bank', { schedule: null }), off('z', 'Zeta Bank', { schedule: { state: 'no_provider', next_attempt_at: null, consecutive_failures: 0 } })]) })
+    renderApp('/connections')
+    const region = await screen.findByRole('region', { name: /Not connected/ })
+    expect(region.textContent!.indexOf('Zeta Bank')).toBeLessThan(region.textContent!.indexOf('Alpha Bank'))
   })
 
   it('refreshes on request, says it is not done yet, then shows what came back', async () => {

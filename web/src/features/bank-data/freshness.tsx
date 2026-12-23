@@ -20,8 +20,8 @@ export function freshnessStatus(state: FreshnessState, error?: BankError | null,
       return { status: 'reconnect' }
     case 'disconnected':
       if (why === 'application_off') return { status: 'application_off' }
-      if (why === 'loading' || why === 'unreadable') return { status: 'bank_unknown', label: UNKNOWN_REASON[why].label }
-      return { status: 'disconnected', label: 'Bank disconnected' }
+      if (why && why !== 'disconnected') return { status: why === 'loading' || why === 'accounts_loading' ? 'bank_loading' : 'bank_unknown' }
+      return { status: 'disconnected' }
     case 'failed':
       if (error?.kind === 'reconnect_required') return { status: 'reconnect' }
       if (error && error.kind !== 'permanent') return { status: 'temporary' }
@@ -46,7 +46,7 @@ export function freshnessNote(state: FreshnessState, why?: OffReason): string | 
       return 'The bank consent has ended: nothing new is fetched until you reconnect. Stored data is as of the last successful refresh.'
     case 'disconnected':
       if (why === 'application_off') return APPLICATION_OFF_NOTE
-      if (why === 'loading' || why === 'unreadable') return UNKNOWN_REASON[why].note
+      if (why && why !== 'disconnected') return UNKNOWN_REASON[why].note
       return 'The bank is disconnected: nothing new is fetched. Stored data is history as of the last successful refresh.'
     case 'failed':
       return 'The last refresh failed. Stored data is from the last successful refresh.'

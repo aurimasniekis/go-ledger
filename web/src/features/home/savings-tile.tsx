@@ -39,7 +39,7 @@ function Totals({ row, size }: { row: PurposeRow; size: 'stat' | 'row' }) {
  * Balance. Owed money never appears inside Balance.
  */
 export function SavingsTile({ query, reporting, className }: { query: UseQueryResult<Outlook>; reporting?: string | null; className?: string }) {
-  const { behind } = useApplicationOff()
+  const bank = useApplicationOff()
   const frame = (body: ReactNode) => (
     <Section title="Savings" icon={PiggyBank} action={accountsLink} className={cn('flex flex-col', className)} bodyClassName="flex flex-1 flex-col">
       {body}
@@ -55,7 +55,7 @@ export function SavingsTile({ query, reporting, className }: { query: UseQueryRe
     )
   }
   if (!query.data) return frame(<FailedState bare title="Savings not loaded" error={query.error} onRetry={() => void query.refetch()} />)
-  const { saved, owed } = savingsParts(purposeRows(query.data, reporting, behind))
+  const { saved, owed } = savingsParts(purposeRows(query.data, reporting, bank))
   const fresh = rowsFreshness(saved)
   const savedGone = disconnectedNote(query.data, 'Not in the savings totals', isSavings)
   const owedGone = disconnectedNote(query.data, NOT_IN_OWED, isOwedPurpose)

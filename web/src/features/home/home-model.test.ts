@@ -213,7 +213,7 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
         'Booked only',
         'May include transfers between your accounts until you mark them',
         '1 account has no history before 1 Nov: its part may be missing',
-        'Includes 1 account with stale bank data',
+        'Includes 1 account whose bank data is not current',
       ])
     }
   })
@@ -222,7 +222,7 @@ describe('flowTileProps (W3, W4: no client money arithmetic)', () => {
     const cov = (stale: number, history: number) => ({ accounts: 3, stale_accounts: stale, accounts_without_counterparty_ids: 3, history_starts_after_month_start: history, history_starts_after_compare_start: 0 })
     const cf = homeCashFlow({ currencies: [flowCurrency('EUR', { coverage: cov(2, 1) }), flowCurrency('GBP', { coverage: cov(1, 0) })] })
     const notes = flowTileProps(cf, 'in', 'EUR').notes
-    expect(notes.find((n) => n.key === 'stale')!.text).toBe('Includes 2 EUR accounts and 1 GBP account with stale bank data')
+    expect(notes.find((n) => n.key === 'stale')!.text).toBe('Includes 2 EUR accounts and 1 GBP account whose bank data is not current')
     expect(notes.find((n) => n.key === 'history')!.text.replace(/\s/g, ' ')).toBe('1 EUR account has no history before 1 Nov: its part may be missing')
   })
 

@@ -50,9 +50,12 @@ function useDay() {
 }
 
 function BankPill({ b }: { b: Bank }) {
-  if (b.need === 'application' || (b.need === 'off' && b.onlyAppOff)) return <StatusPill status="stale" icon={PowerOff} label="Application off" />
+  if (b.need === 'off' && b.onlyAppOff) return <StatusPill status="stale" icon={PowerOff} label="Application off" />
   switch (b.need) {
+    // Access that has ended reads as reconnect needed everywhere, also while the application is off; the band says
+    // that the application comes first.
     case 'reconnect':
+    case 'application':
       return <StatusPill status="reconnect" />
     case 'running':
       return <Chip icon={RefreshCw}>Refreshing</Chip>
@@ -98,8 +101,8 @@ function Problem({ b, action, canWrite }: { b: Bank; action?: ReactNode; canWrit
       return box('error', Link2Off, 'Access to this bank has ended', <>{canWrite ? 'Approve it again at your bank. Trying again will not help.' : 'Nothing new is fetched until access is approved again at the bank.'}{d.kind === 'reconnect' && <Code e={d.error} />}</>)
     case 'application':
       return box(
-        'stale',
-        PowerOff,
+        'error',
+        Link2Off,
         'Access has ended, and the bank application is off',
         canWrite ? (
           <>Turn on <Mono>{c.application}</Mono> first. After that you can approve access again at your bank.</>
