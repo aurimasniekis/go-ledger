@@ -1,14 +1,15 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from '@tanstack/react-router'
 import { MutationObserver, onlineManager } from '@tanstack/react-query'
 import { App } from '@/App'
 import { apiFetch, setCsrfToken } from '@/lib/api'
-import { newPage, PERSON_KEY } from '@/lib/page-person'
+import { adoptPerson, newPage, pageGone, PERSON_KEY, resetPagePerson, stillThisPersons, TAB_KEY } from '@/lib/page-person'
 import { makeQueryClient } from '@/lib/query'
 import { resetSessionEnd } from '@/lib/session-end'
-import { fail, installApi, ok, session, signedIn, token, type Handler } from '@/test/fake-api'
+import { waitClickable } from '@/test/clickable'
+import { fail, installApi, none, ok, sess, session, signedIn, token, user as mkUser, type Handler } from '@/test/fake-api'
 
 // Somebody else signs in from another tab of the same browser (ADR-0117): no 401 occurs, the cookie is just theirs.
 
@@ -150,5 +151,185 @@ describe('another person signs in from another tab', () => {
     await act(() => save())
     expect(load).not.toHaveBeenCalled()
     expect(calls.at(-1)!.headers['X-CSRF-Token']).toBe('csrf-again')
+  })
+})
+
+describe('a tab that is at sign-in', () => {
+  const OLD = '/account/tokens?q=private+therapy'
+  const atSignIn = `/sign-in?redirect=${encodeURIComponent(OLD)}`
+  // The app under test keeps its address in memory; the browser's own says which document was loaded.
+  beforeEach(() => window.history.replaceState(null, '', '/sign-in'))
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  function mount(path: string) {
+    const history = createMemoryHistory({ initialEntries: [path] })
+    const client = makeQueryClient()
+    render(<App history={history} client={client} />)
+    return { history, client, user: userEvent.setup() }
+  }
+
+  /** The first person's session ends under their open page, which leaves for sign-in with the way back. */
+  async function ended(routes: Record<string, Handler> = {}) {
+    const s = server(routes)
+    const page = mount(OLD)
+    await screen.findByRole('table', { name: 'Your API tokens' })
+    s.state.live = false
+    await act(() => page.client.invalidateQueries({ queryKey: ['session'] }))
+    await screen.findByRole('heading', { name: 'Sign in' })
+    expect(page.history.location.search).toContain('private')
+    return { ...s, ...page }
+  }
+
+  it('does not open the first person’s address for another who signed in elsewhere', async () => {
+    const { calls, state, client, history } = await ended()
+    state.as = bob
+    state.live = true
+    signInElsewhere(bob.user_id)
+    expect(load).not.toHaveBeenCalled()
+    const asked = calls.filter((c) => c.path === '/api/v1/auth/tokens').length
+    void client.invalidateQueries({ queryKey: ['session'] }) // what focusing the tab does
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    await settle()
+    expect(history.location.pathname).toBe('/sign-in')
+    expect(calls.filter((c) => c.path === '/api/v1/auth/tokens')).toHaveLength(asked)
+  })
+
+  it('does not open it either when another signs in on this page', async () => {
+    const { history, user } = await ended({ 'POST /api/v1/auth/sign-in': ok(bob) })
+    await user.type(await screen.findByLabelText('Username'), 'bob')
+    await user.type(screen.getByLabelText('Password'), 'a long password')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    expect(history.location.pathname).toBe('/sign-in')
+  })
+
+  it('remembers it over a reload, and over the trip to an identity provider', async () => {
+    sessionStorage.setItem(TAB_KEY, session().user_id)
+    const { state } = server()
+    state.as = bob
+    const { history } = mount(atSignIn)
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    expect(history.location.pathname).toBe('/sign-in')
+  })
+
+  it('returns the same person to where they were', async () => {
+    sessionStorage.setItem(TAB_KEY, session().user_id)
+    server()
+    const { history } = mount(atSignIn)
+    await screen.findByRole('table', { name: 'Your API tokens' })
+    expect(history.location.href).toContain('q=private')
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('loads Home once: the new page there is not replaced again, even when the tab cannot write', async () => {
+    sessionStorage.setItem(TAB_KEY, session().user_id)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    window.history.replaceState(null, '', '/')
+    expect(adoptPerson(bob.user_id)).toBe(true)
+    expect(load).not.toHaveBeenCalled()
+  })
+})
+
+describe('a browser that keeps its storage to itself', () => {
+  const refuse = () => {
+    throw new DOMException('refused', 'QuotaExceededError')
+  }
+
+  it.each([
+    ['writing', false],
+    ['writing and removing', true],
+  ])('does not reload without end when it refuses %s but still reads an earlier id', async (_, removing) => {
+    localStorage.setItem(PERSON_KEY, bob.user_id)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse)
+    if (removing) vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(refuse)
+    const { calls } = server()
+    await open()
+    await save()
+    await save()
+    expect(load).not.toHaveBeenCalled()
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2)
+    vi.restoreAllMocks() // the clean-up removes what is stored
+  })
+
+  it('works when it cannot even be read', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(refuse)
+    server()
+    await open()
+    await save()
+    expect(pageGone()).toBe(false)
+  })
+})
+
+describe('the other ways a page learns it is not this person’s', () => {
+  it('checks again when the browser shows the page from its cache', async () => {
+    server()
+    await open()
+    localStorage.setItem(PERSON_KEY, bob.user_id)
+    window.dispatchEvent(new Event('pageshow'))
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes no session answer that somebody signed in after', () => {
+    resetPagePerson()
+    const before = null
+    localStorage.setItem(PERSON_KEY, bob.user_id)
+    expect(adoptPerson(session().user_id, before)).toBe(false)
+    expect(stillThisPersons()).toBe(false)
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('after this person signed out here, the next one may be anybody', () => {
+  const ways: [string, () => Promise<void>][] = [
+    [
+      'the account menu',
+      async () => {
+        const { state } = server({ 'POST /api/v1/auth/sign-out': () => ((state.live = false), none()) })
+        const { user } = await open()
+        await user.click(screen.getByRole('button', { name: 'Account menu' }))
+        await user.click(screen.getByRole('button', { name: 'Sign out' }))
+      },
+    ],
+    [
+      'the session list',
+      async () => {
+        const id = '01JD3Y4C8V9M2Q7W5R6T0XZB01'
+        const { state } = server({
+          'GET /api/v1/auth/sessions': ok({ items: [sess({ id, current: true })] }),
+          ['DELETE /api/v1/auth/sessions/' + id]: () => ((state.live = false), none()),
+        })
+        render(<App history={createMemoryHistory({ initialEntries: ['/account/sessions'] })} client={makeQueryClient()} />)
+        const user = userEvent.setup()
+        await user.click(await screen.findByRole('button', { name: 'Sign out of this session' }))
+        await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Sign out' }))
+      },
+    ],
+    [
+      'disabling your own account',
+      async () => {
+        const alice = mkUser()
+        const other = mkUser({ id: '01JD3Y4C8V9M2Q7W5R6T0XZCAR', username: 'carol' })
+        const { state } = server({
+          'GET /api/v1/users': ok({ items: [alice, other], next_cursor: null }),
+          ['PATCH /api/v1/users/' + alice.id]: () => ((state.live = false), ok({ ...alice, disabled: true, version: 2 })),
+        })
+        render(<App history={createMemoryHistory({ initialEntries: ['/admin/users'] })} client={makeQueryClient()} />)
+        const user = userEvent.setup()
+        const trigger = await screen.findByRole('button', { name: 'Actions for alice' })
+        await waitClickable(trigger)
+        await user.click(trigger)
+        await user.click(await screen.findByRole('menuitem', { name: 'Disable' }))
+        await user.click(await screen.findByRole('button', { name: 'Disable my account' }))
+      },
+    ],
+  ]
+
+  it.each(ways)('by %s: the sign-in page stays when somebody else signs in elsewhere', async (_, signOut) => {
+    await signOut()
+    await screen.findByRole('heading', { name: 'Sign in' })
+    signInElsewhere(bob.user_id)
+    expect(load).not.toHaveBeenCalled()
   })
 })

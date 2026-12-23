@@ -12,14 +12,21 @@ export const newPage = {
   },
 }
 
+/** The id of the person this tab held last, in the tab's own storage: it outlasts a reload and a trip to the identity provider. */
+export const TAB_KEY = 'ledger.tab-person'
+
 let person: string | null = null
+let tabPerson: string | null = null
 let gone = false
+// The stored id could not be written: what it says is old, and acting on it would replace every new page again.
+let unreliable = false
 
 /** This page is being replaced: it sends nothing and asks nothing. */
 export const pageGone = () => gone
 
 /** The id in the browser's storage, or null when there is none or storage is refused. */
 export function markedPerson(): string | null {
+  if (unreliable) return null
   try {
     return localStorage.getItem(PERSON_KEY)
   } catch {
@@ -32,6 +39,29 @@ function mark(id: string) {
     if (markedPerson() !== id) localStorage.setItem(PERSON_KEY, id)
   } catch {
     // Storage refused: another person is still noticed from the session check.
+    unreliable = true
+    try {
+      localStorage.removeItem(PERSON_KEY)
+    } catch {
+      // Left as it is; this page no longer reads it.
+    }
+  }
+}
+
+function heldByTab(): string | null {
+  try {
+    return tabPerson ?? sessionStorage.getItem(TAB_KEY)
+  } catch {
+    return tabPerson
+  }
+}
+
+function hold(id: string) {
+  person = tabPerson = id
+  try {
+    sessionStorage.setItem(TAB_KEY, id)
+  } catch {
+    // Storage refused: the tab remembers until it is reloaded.
   }
 }
 
@@ -52,7 +82,8 @@ export function stillThisPersons(): boolean {
 
 /**
  * The server says `id` is signed in: from the session check, or a sign-in on this page. False when the page holds
- * another person's session, and is then replaced. `markedBefore` is what markedPerson() said when the request went out:
+ * another person's session, or an address other than Home that the tab kept from somebody else (a sign-in's way back may
+ * hold what they searched for), and is then replaced. `markedBefore` is what markedPerson() said when the request went out:
  * when somebody signed in meanwhile, the answer is about the earlier session.
  */
 export function adoptPerson(id: string, markedBefore?: string | null): boolean {
@@ -63,12 +94,18 @@ export function adoptPerson(id: string, markedBefore?: string | null): boolean {
     return false
   }
   const marked = markedPerson()
-  if (markedBefore !== undefined && marked !== markedBefore && marked !== id) {
+  if (markedBefore !== undefined && marked !== null && marked !== markedBefore && marked !== id) {
     replacePage()
     return false
   }
-  person = id
+  const before = heldByTab()
+  hold(id)
   mark(id)
+  // Home holds nothing of anybody's, and leaving it be ends the matter also when the tab's storage cannot be written.
+  if (before !== null && before !== id && window.location.pathname !== '/') {
+    replacePage()
+    return false
+  }
   return true
 }
 
@@ -80,7 +117,9 @@ export function releasePerson() {
 /** For tests, which share one module between pages. */
 export function resetPagePerson() {
   person = null
+  tabPerson = null
   gone = false
+  unreliable = false
   document.body.style.display = ''
 }
 

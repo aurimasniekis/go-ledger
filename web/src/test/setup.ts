@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, configure } from '@testing-library/react'
 import { afterEach } from 'vitest'
-import { PERSON_KEY, resetPagePerson } from '@/lib/page-person'
+import { PERSON_KEY, resetPagePerson, TAB_KEY } from '@/lib/page-person'
 
 // jsdom does not implement scrolling; the router calls it on navigation.
 window.scrollTo = () => {}
@@ -22,5 +22,6 @@ afterEach(() => {
   cleanup()
   // A test's page and its browser end with it.
   localStorage.removeItem(PERSON_KEY)
+  sessionStorage.removeItem(TAB_KEY)
   resetPagePerson()
 })

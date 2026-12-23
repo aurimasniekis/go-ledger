@@ -59,7 +59,7 @@ session under an open page: a 401 without it, from a proxy for example, leaves t
 
 - **Nothing unsaved:** sign-in opens at once, says that the session ended, and returns to the same place. Everything
   loaded for that session is dropped first (the query cache, pending mutations, toasts, announcements to screen
-  readers, the CSRF token).
+  readers, the CSRF token). The way back is for the same person only: a tab that held somebody else loads Home ([ADR-0117](0117-another-person-in-another-tab.md), point 7).
 - **Something unsaved:** the page is kept with a notice that takes the focus, is announced and cannot be closed, in the
   topmost dialog when one is open. The page sends and loads nothing more. It is read-only (text can be read, selected and
   copied; links work; nothing else does), and an open "Close without saving?" or "Leave without saving?" question is

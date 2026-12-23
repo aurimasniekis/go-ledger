@@ -24,7 +24,8 @@ async function signIn(page: Page, name: string) {
   await page.getByLabel('Username').fill(name)
   await page.getByLabel('Password').fill(JOURNEY_PASSWORD)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeHidden()
+  // The account menu, not the button gone: its name changes while the request is out.
+  await expect(page.getByRole('button', { name: 'Account menu' }).first()).toBeVisible()
 }
 
 test('the first person’s page is replaced, and its waiting save is never sent', async ({ context, page }) => {
@@ -59,6 +60,7 @@ test('the first person’s page is replaced, and its waiting save is never sent'
   let replaced = false
   page.on('framenavigated', (f) => f === page.mainFrame() && (replaced = true))
   page.on('request', (r) => !replaced && !r.isNavigationRequest() && r.url().includes('/api/') && fromFirstPage.push(r.method() + ' ' + new URL(r.url()).pathname))
+  // The second tab held the first person too: what it shows now is a new page at Home.
   await signIn(second, OTHER)
 
   await expect(page).toHaveURL(url + '/')
@@ -68,4 +70,25 @@ test('the first person’s page is replaced, and its waiting save is never sent'
   expect(prompts).toEqual([])
   const made = await second.evaluate(async () => JSON.stringify(await (await fetch('/api/v1/labels')).json()))
   expect(made).not.toContain(TYPED)
+})
+
+test('a tab waiting at sign-in does not open the first person’s address for the second', async ({ context, page }) => {
+  await page.goto(url + '/transactions?q=private+therapy')
+  await signIn(page, JOURNEY_USER)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  const second = await context.newPage()
+  await second.goto(url + '/')
+  await second.getByRole('button', { name: /account/i }).first().click()
+  await second.getByRole('button', { name: 'Sign out' }).click()
+  await expect(second.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page).toHaveURL(/\/sign-in\?redirect=.*therapy/)
+  await signIn(second, OTHER)
+
+  const asked: string[] = []
+  page.on('request', (r) => r.url().includes('therapy') && !r.url().includes('/sign-in') && asked.push(r.url()))
+  await page.reload()
+  await expect(page).toHaveURL(url + '/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  expect(asked).toEqual([])
 })
