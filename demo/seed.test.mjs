@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -146,7 +146,8 @@ describe('what the demo should show', () => {
     assert.equal(state('2027-01-01', 'Demo rent 2027-01-01'), 'paid')
     // Ledger a day ahead of the bank, and a day behind it.
     assert.equal(state('2027-01-01', 'Demo rent 2027-01-01', '2026-12-31'), 'due')
-    assert.equal(state('2026-12-31', 'Demo rent 2027-01-01', '2027-01-01'), 'upcoming')
+    // It imports up to the UTC date, so it has the payment already.
+    assert.equal(state('2026-12-31', 'Demo rent 2027-01-01', '2027-01-01'), 'paid')
     assert.equal(state('2027-01-10', 'Demo phone 2027-01-10'), 'due')
     assert.equal(state('2027-01-20', 'Demo phone 2027-01-10'), 'overdue')
   })
@@ -264,27 +265,142 @@ describe('a seed that does not finish', () => {
     assert.deepEqual(liveTokens(demo.database), [])
   })
 
-  // The group signal is what Ctrl-C sends: it stops the seed's Ledger as well.
-  for (const [signal, group] of [['SIGTERM', false], ['SIGINT', true]]) {
-    it(`revokes its token after ${signal}${group ? ' to the whole group' : ''}, and prints no token`, async (t) => {
-      const demo = built()
-      const args = [SCRIPT, '--ledger', BIN, '--bank-dir', demo.bankDir, '--bank-port', String(await freePort()), demo.database]
-      const child = spawn(process.execPath, args, { env: ENV, detached: true })
-      t.after(() => child.kill('SIGKILL'))
-      let out = ''
-      let err = ''
-      child.stdout.on('data', (d) => {
-        const sent = out.includes('recording commitments')
-        out += d
-        if (!sent && out.includes('recording commitments')) process.kill(group ? -child.pid : child.pid, signal)
+  // run starts the seed as a command, in a process group of its own, as a
+  // shell does.
+  async function run(t, demo, ledger = BIN) {
+    const args = [SCRIPT, '--ledger', ledger, '--bank-dir', demo.bankDir, '--bank-port', String(await freePort()), demo.database]
+    const child = spawn(process.execPath, args, { env: ENV, detached: true })
+    t.after(() => child.kill('SIGKILL'))
+    const said = { out: '', err: '' }
+    child.stdout.on('data', (d) => (said.out += d))
+    child.stderr.on('data', (d) => (said.err += d))
+    const ended = new Promise((done) => child.on('close', done))
+    // at calls then once, when the seed has printed line.
+    const at = (line, then) => {
+      let done = false
+      child.stdout.on('data', () => {
+        if (!done && said.out.includes(line)) {
+          done = true
+          then()
+        }
       })
-      child.stderr.on('data', (d) => (err += d))
-      const code = await new Promise((done) => child.on('close', done))
-      assert.equal(code, 2, out + err)
+    }
+    return { child, said, ended, at }
+  }
+
+  // ledgersIn are the processes working in a bank folder, as the seed's ledger
+  // commands do. It waits a little for them to go.
+  async function ledgersIn(bankDir) {
+    const folder = realpathSync(bankDir)
+    const cwd = (pid) => {
+      try {
+        return readlinkSync('/proc/' + pid + '/cwd')
+      } catch {
+        return null
+      }
+    }
+    for (let i = 0; ; i++) {
+      const left = readdirSync('/proc').filter((pid) => /^\d+$/.test(pid) && cwd(pid) === folder)
+      if (!left.length || i === 100) {
+        for (const pid of left) process.kill(Number(pid), 'SIGKILL')
+        return left
+      }
+      await new Promise((done) => setTimeout(done, 50))
+    }
+  }
+
+  // standIn is a ledger binary whose "token create" runs the real one and then
+  // does something before the seed can read the token's ID.
+  function standIn(name, then) {
+    const path = at(name)
+    const real = "'" + BIN + "'"
+    const script = ['#!/bin/sh', 'if [ "$1" != token ]; then exec ' + real + ' "$@"; fi', real + ' "$@" >token.out 2>token.err', ...then, 'cat token.out; cat token.err >&2', '']
+    writeFileSync(path, script.join('\n'), { mode: 0o700 })
+    return path
+  }
+
+  function assertRevoked(demo, err) {
+    assert.doesNotMatch(err, /NOT REVOKED/)
+    assert.equal(sql(demo.database, "SELECT 1 FROM api_tokens WHERE name = 'demo-seed'").length, 1)
+    assert.deepEqual(liveTokens(demo.database), [])
+  }
+
+  // The group signal is what Ctrl-C sends. Repeated, as by an impatient person,
+  // it must not stop the Ledger that revokes the token.
+  for (const [signal, group] of [['SIGTERM', false], ['SIGINT', true]]) {
+    it(`revokes its token after ${group ? 'repeated ' : ''}${signal}${group ? ' to the whole group' : ''}, and prints no token`, async (t) => {
+      const demo = built()
+      const { child, said, ended, at: when } = await run(t, demo)
+      let again
+      t.after(() => clearInterval(again))
+      when('recording commitments', () => {
+        const send = () => {
+          try {
+            process.kill(group ? -child.pid : child.pid, signal)
+          } catch {
+            clearInterval(again) // it has ended
+          }
+        }
+        send()
+        if (group) again = setInterval(send, 20)
+      })
+      child.on('exit', () => clearInterval(again))
+      const code = await ended
+      const { out, err } = said
+      // A SIGINT that arrives while the process is exiting, all done, ends it.
+      assert.ok(code === 2 || (group && child.signalCode === 'SIGINT'), code + ' ' + child.signalCode + out + err)
       assert.match(err, new RegExp('interrupted by ' + signal + '[^]*throw this database'))
       assert.doesNotMatch(err, /NOT REVOKED/)
       assert.doesNotMatch(out + err, /ldgr_|Bearer/)
-      assert.deepEqual(liveTokens(demo.database), [])
+      assertRevoked(demo, err)
+      assert.deepEqual(await ledgersIn(demo.bankDir), [])
+    })
+  }
+
+  it('revokes its token after Ctrl-C while the token is being created', async (t) => {
+    const demo = built()
+    // $PPID is the seed, which leads its group.
+    const ledger = standIn('ctrl-c-ledger', ['for i in 1 2 3; do kill -s INT -- "-$PPID"; sleep 0.1; done'])
+    const { said, ended } = await run(t, demo, ledger)
+    assert.equal(await ended, 2, said.out + said.err)
+    assert.match(said.err, /interrupted by SIGINT/)
+    assertRevoked(demo, said.err)
+    assert.deepEqual(await ledgersIn(demo.bankDir), [])
+  })
+
+  it('stops, and revokes its token, when its output pipe closes', async (t) => {
+    const demo = built()
+    const { child, said, ended } = await run(t, demo)
+    // As "| head -1" does.
+    child.stdout.once('data', () => child.stdout.destroy())
+    assert.equal(await ended, 2, said.err)
+    assert.match(said.err, /cannot write the output: EPIPE[^]*throw this database/)
+    assertRevoked(demo, said.err)
+    assert.deepEqual(await ledgersIn(demo.bankDir), [])
+  })
+
+  it('finishes cleaning up when its error pipe is closed', async (t) => {
+    const demo = built()
+    // A Ledger that never serves: the seed cannot revoke its token, and has
+    // warnings to write while it is still cleaning up.
+    const path = at('unservable-ledger')
+    writeFileSync(path, "#!/bin/sh\nif [ \"$1\" = serve ]; then exit 1; fi\nexec '" + BIN + "' \"$@\"\n", { mode: 0o700 })
+    const { child, said, ended } = await run(t, demo, path)
+    child.stderr.destroy()
+    assert.equal(await ended, 2, said.out)
+    assert.equal(existsSync(join(demo.bankDir, 'bank-state.json')), true)
+    assert.deepEqual(await ledgersIn(demo.bankDir), [])
+  })
+
+  for (const [when, stand] of [['serving', null], ['creating its token', ['kill -s KILL "$PPID"', 'sleep 60']]]) {
+    it(`leaves no ledger running when it is killed while ${when}`, async (t) => {
+      const demo = built()
+      const seeding = await run(t, demo, stand ? standIn('killed-ledger', stand) : BIN)
+      if (!stand) seeding.at('recording commitments', () => seeding.child.kill('SIGKILL'))
+      await seeding.ended
+      assert.equal(seeding.child.signalCode, 'SIGKILL')
+      // Nothing can revoke the token now: it expires.
+      assert.deepEqual(await ledgersIn(demo.bankDir), [])
     })
   }
 })

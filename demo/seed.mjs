@@ -19,14 +19,14 @@
 // demo commitments, which it sets back in the database while Ledger is stopped:
 // otherwise Ledger shows past bills as "not recorded". It signs in with a root
 // API token that expires after 30 minutes and is revoked at the end, also after
-// a failure or a signal.
+// a failure, a signal or a closed output pipe.
 //
 // It ends with a check: counts of what it expects and what Ledger's API
 // returns. Exit status: 0 done, 1 the check found a difference, 2 refused or
 // failed. After 1 or 2, throw the database and the bank folder away and build
 // again: nothing is repaired.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -107,8 +107,9 @@ export function months(build, today) {
 // (UTC).
 export function expected(build, today, bankToday = today) {
   const read = months(build, today)
-  // Ledger imports up to its own date, the bank serves up to its own.
-  const paidOn = new Set(payments(build, today < bankToday ? today : bankToday).map((p) => p.ref.split(':').slice(1, 3).join(' ')))
+  // Ledger imports up to today's UTC date, which is the bank's date, also when
+  // its reporting zone is behind.
+  const paidOn = new Set(payments(build, bankToday).map((p) => p.ref.split(':').slice(1, 3).join(' ')))
   const occurrences = new Map()
   let confirmed = 0
   let review = 0
@@ -299,6 +300,26 @@ function backdate(path, made) {
 
 // ---- Ledger
 
+// GUARD is the program of a process that only stops a child of the seed: its
+// standard input ends when the seed ends, in whatever way, SIGKILL included.
+const GUARD = "process.stdin.resume().on('close', () => { try { process.kill(-process.argv[1], 'SIGKILL') } catch {} })"
+
+// spawnOwn starts a child in a process group of its own, so that Ctrl-C reaches
+// only the seed, which needs its Ledger to finish and to revoke the token. A
+// guard stops the child should the seed end first.
+function spawnOwn(file, args, options) {
+  const child = spawn(file, args, { ...options, detached: true })
+  if (child.pid) {
+    const guard = spawn(process.execPath, ['-e', GUARD, String(child.pid)], { cwd: '/', env: {}, stdio: ['pipe', 'ignore', 'ignore'], detached: true })
+    guard.on('error', () => {})
+    guard.stdin.on('error', () => {})
+    guard.unref()
+    guard.stdin.unref()
+    child.on('exit', () => guard.kill('SIGKILL'))
+  }
+  return child
+}
+
 // ledgerEnv is all the environment the seed's Ledger gets. Everything that
 // would reach another machine is switched off, whatever the stored settings
 // say. The reporting time zone is deliberately not set: a configured zone would
@@ -336,7 +357,7 @@ function ledgerEnv(path, env) {
 async function serve({ ledger, env, cwd }) {
   // As a flag, because an empty variable counts as unset: with publishing off,
   // Ledger refuses to start when a stored setting sends alerts to Pulse.
-  const child = spawn(ledger, ['serve', '--alerts.channels='], { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawnOwn(ledger, ['serve', '--alerts.channels='], { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] })
   const said = []
   let listening
   const address = new Promise((done, fail) => {
@@ -376,13 +397,23 @@ async function serve({ ledger, env, cwd }) {
   }
 }
 
-function createToken({ ledger, env, cwd, owner }) {
-  const run = spawnSync(ledger, ['token', 'create', '--name', TOKEN_NAME, '--root', '--expires', '30m', owner], { env, cwd, encoding: 'utf8', timeout: REQUEST_TIMEOUT })
-  if (run.error) throw new Error('cannot run the ledger binary: ' + run.error.code)
-  const id = /created API token (\S+) /.exec(run.stderr)?.[1]
+// createToken is never cut short by a signal: without the ID it prints, the seed
+// could not revoke the token.
+async function createToken({ ledger, env, cwd, owner }) {
+  const args = ['token', 'create', '--name', TOKEN_NAME, '--root', '--expires', '30m', owner]
+  const child = spawnOwn(ledger, args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'], timeout: REQUEST_TIMEOUT, killSignal: 'SIGKILL' })
+  let out = ''
+  let said = ''
+  child.stdout.setEncoding('utf8').on('data', (d) => (out += d))
+  child.stderr.setEncoding('utf8').on('data', (d) => (said += d))
+  const status = await new Promise((done, fail) => {
+    child.on('error', (err) => fail(new Error('cannot run the ledger binary: ' + err.code)))
+    child.on('close', done)
+  })
+  const id = /created API token (\S+) /.exec(said)?.[1]
   // Neither output is repeated: standard output is the token.
-  if (run.status !== 0 || !id) throw new Error('ledger token create failed with status ' + run.status)
-  return { id, secret: run.stdout.trim() }
+  if (status !== 0 || !id) throw new Error('ledger token create failed with status ' + status)
+  return { id, secret: out.trim() }
 }
 
 function client(base, token, signal) {
@@ -516,8 +547,8 @@ export async function seed({ ledger, database, bankDir, bankPort = 8787, user, e
     server = await serve(run)
     return client(server.base, token, signal)
   }
-  // A signal to the whole process group also stops Ledger, so it may have to be
-  // started again.
+  // Ledger may have been stopped from outside, so it may have to be started
+  // again.
   const revoke = async () => {
     for (let attempt = 1; ; attempt++) {
       try {
@@ -545,7 +576,7 @@ export async function seed({ ledger, database, bankDir, bankPort = 8787, user, e
     signal.throwIfAborted()
     // From here on the database has been written to.
     started = true
-    token = createToken(run)
+    token = await createToken(run)
     let call = await start()
     const build = today()
 
@@ -585,8 +616,8 @@ export async function seed({ ledger, database, bankDir, bankPort = 8787, user, e
     token = undefined
     return result
   } catch (err) {
-    // A signal to the whole group stops Ledger too, and the broken request can
-    // be seen before the signal is.
+    // What stops the seed may stop Ledger too, and the broken request can be
+    // seen before the signal is.
     await new Promise((done) => setTimeout(done, 200))
     if (signal.aborted) err = signal.reason
     if (started) err.started = true
@@ -618,6 +649,9 @@ async function main(argv) {
   const { port } = settings({ DEMO_BANK_DIR: values['bank-dir'], DEMO_BANK_PORT: values['bank-port'] })
   const abort = new AbortController()
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => abort.abort(new Error('interrupted by ' + name)))
+  // A closed output pipe, as with "| head -1", stops the seed like a signal does.
+  // Unhandled, it would end the seed before the token is revoked.
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', (err) => abort.abort(new Error('cannot write the output: ' + err.code)))
   const result = await seed({ ledger: values.ledger, database: positionals[0], bankDir: values['bank-dir'], bankPort: port, user: values.user, signal: abort.signal })
   for (const [what, want, found] of result.counts) console.log((want === found ? 'ok        ' : 'DIFFERENT ') + what + ': expected ' + want + ', found ' + found)
   for (const line of result.differences) console.log('DIFFERENT ' + line)
