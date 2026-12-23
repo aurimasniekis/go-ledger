@@ -407,9 +407,9 @@ describe('Closing Manage the plan while a save runs (C-S10-UI-10)', () => {
   }
 
   it.each([
-    ['a new plan', 'Plan a later date', 'Plan a later date', /Planned date/, '2026-12-05', 'Save plan', 'POST ' + PLANS, 201],
-    ['a changed plan', 'Manage plan', 'Manage the plan', /Reason/, ' is late', 'Save changes', 'PATCH', 200],
-  ])('%s that is out asks as sent, and a refusal is said after closing', async (what, menu, title, field, typed, save, route, _ok) => {
+    ['a new plan', 'Plan a later date', 'Plan a later date', /Planned date/, '2026-12-05', 'Save plan', 'POST ' + PLANS],
+    ['a changed plan', 'Manage plan', 'Manage the plan', /Reason/, ' is late', 'Save changes', 'PATCH'],
+  ])('%s that is out asks as sent, and a refusal is said after closing', async (what, menu, title, field, typed, save, route) => {
     const user = userEvent.setup()
     if (what === 'a changed plan') withPlan(plan({ version: 3, reason: 'salary' }))
     let answer: (r: Reply) => void = () => {}
