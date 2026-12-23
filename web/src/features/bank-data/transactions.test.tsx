@@ -5,6 +5,7 @@ import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
 import { waitClickable } from '@/test/clickable'
 import { ALL_GRANTS, fail, findRail, installApi, none, ok, renderApp, signedIn, type Handler, type Reply, type Req } from '@/test/fake-api'
+import { clickWhenClickable } from '@/test/click-when-clickable'
 import { ACC1, ACC2, account, tx } from './fixtures'
 import { merchant, mid } from '@/features/merchants/fixtures'
 import { byDay, dayHeading, activePill, PILLS, refinements } from './transactions-model'
@@ -553,9 +554,11 @@ describe('payment match in the panel', () => {
     await waitFor(() => expect(reject).toBeEnabled())
     await user.click(reject)
     const notice = (await screen.findByText('Rejected: Coffee club')).closest<HTMLElement>('[data-toast]')!
-    expect(notice).toHaveTextContent('You can undo this until you decide another match or something else changes this occurrence.')
-    await user.click(within(notice).getByRole('button', { name: 'Undo' }))
-    await waitFor(() => expect(notice).toHaveTextContent('Not undone You decided another match since'))
+    expect(notice).toHaveTextContent('until you decide another match or something else changes this occurrence.')
+    // Only here: the panel has no control left once the notification closes, so it names the other place.
+    expect(notice).toHaveTextContent('You can undo this here, or in Review under Recently decided,')
+    await clickWhenClickable('Undo', async () => within(notice).getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(notice).toHaveTextContent('Not undone. You decided another match since'))
     expect(calls.find((c) => c.path.endsWith('/unreject'))!.headers['If-Match']).toBe('"3"')
     expect(within(notice).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })

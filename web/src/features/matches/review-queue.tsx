@@ -74,7 +74,8 @@ function ReviewCard({ labelledBy, current, onFocus, tone, busy, attrs, children 
       onFocus={onFocus}
       className={cn(
         'min-w-0 grow scroll-mt-4 rounded-card border border-border p-4 outline-none',
-        tone === 'done' ? 'bg-muted' : 'bg-surface shadow-card',
+        // The page's own ground: a decided card steps back in both themes (muted is lighter than a card in the dark one).
+        tone === 'done' ? 'bg-background' : 'bg-surface shadow-card',
         tone === 'error' && 'border-l-4 border-l-status-error',
         current && 'ring-2 ring-primary',
       )}
@@ -500,9 +501,14 @@ export function RecentlyDecided({ offline, occurrence }: { offline: boolean; occ
       ) : (
         <ul className="divide-y divide-border" aria-label="Recently decided matches">
           {items.map((m) => (
-            <li key={m.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0" data-recent={m.id}>
-              <div className="min-w-0 flex-1">
+            // Undo goes under the words when there is no room beside them (large text).
+            <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 first:pt-0 last:pb-0" data-recent={m.id}>
+              <div className="min-w-0 flex-1 basis-32">
                 <p className="font-semibold break-words"><MatchName m={m} withMonth /></p>
+                {/* Two decisions on one occurrence (Reject both) read alike; the bank's words tell them apart. */}
+                {m.transaction && items.some((o) => o.id !== m.id && o.occurrence_id === m.occurrence_id) && (
+                  <p className="text-small break-words text-muted-foreground">{bankWords(m.transaction, m.bank_text_redacted) ?? 'Bank transaction'}</p>
+                )}
                 <p className="text-small text-muted-foreground">
                   {decidedVerb(m)} by {actorPhrase(m.decided_by, me)}
                   {m.decided_at && <> · <RelativeTime value={m.decided_at} /></>}

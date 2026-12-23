@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils'
 import { cashFlowPrefix } from '@/features/cash-flow/api'
 import { matchAction, matchQuery, refreshMatches, useCommitmentName, useOccurrence } from '@/features/matches/api'
 import { plainReason } from '@/features/matches/explain'
-import { REJECT_UNDO_RULE, canUndo, takeBack, undoEnds, undoneToast } from '@/features/matches/undo'
+import { REJECT_UNDO_ELSEWHERE, canUndo, takeBack, undoEnds, undoneToast } from '@/features/matches/undo'
 import { MerchantPanel } from '@/features/merchants/transaction-merchant'
 import { useObjectOrganisation } from '@/features/organisation/api'
 import { OrganisePanel } from '@/features/organisation/organise-panel'
@@ -298,7 +298,7 @@ function MatchBlock({ link, canWrite }: { link: TransactionMatchLink; canWrite: 
       toast({
         title: action === 'confirm' ? 'Payment confirmed for ' + name : 'Rejected: ' + name,
         description: action === 'confirm' ? 'This bank transaction now counts as the payment.' : 'It will not be suggested again.',
-        undoNote: action === 'reject' ? REJECT_UNDO_RULE : undefined,
+        undoNote: action === 'reject' ? REJECT_UNDO_ELSEWHERE : undefined,
         undoEnds: undoEnds(saved),
         undo: canUndo(saved)
           ? async () => {

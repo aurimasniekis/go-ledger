@@ -123,7 +123,7 @@ test('import, commitments, monthly view, match, correction, reload, outlook and 
       await card.getByRole('button', { name }).click()
       await back()
       await reject()
-      await toasts.filter({ hasText: 'Rejected' }).getByRole('button', { name: 'Undo', exact: true }).click()
+      await toasts.filter({ hasText: 'Rejected' }).getByRole('button', { name: /^Undo( both)?$/ }).click()
       await back()
       await reject()
       await recent.getByRole('button', { name }).first().click()

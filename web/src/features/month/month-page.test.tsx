@@ -7,6 +7,7 @@ import { waitClickable } from '@/test/clickable'
 import { makeQueryClient } from '@/lib/query'
 import { installApi, renderApp, session, signedIn, type Reply, type Req } from '@/test/fake-api'
 import { manualPaymentsKey } from './api'
+import { matchesKey } from '@/features/matches/api'
 import { bankPaidCount } from './month-model'
 import { item, payment, summary } from './fixtures'
 import type { MonthSummary } from './types'
@@ -109,6 +110,8 @@ describe('Month page', () => {
       return json(200, paid ? summary([item('a', { payment: payment({ status: 'paid' }) })]) : summary([item('a')]))
     }
     const client = makeQueryClient()
+    // A payment also changes which match decisions can still be undone: the match lists load again (ADR-0045).
+    client.setQueryData([...matchesKey, 'recent'], [])
     open(client)
     await userEvent.click(await screen.findByRole('button', { name: 'Record a payment' }))
     const dialog = await sheet()
@@ -125,6 +128,7 @@ describe('Month page', () => {
     paid = true
     release(saved(3, '12.50')) // the server's answer, not the 10.00 typed in the form
     const root = (await toast('Payment recorded for Rent a')).closest('li')!
+    await waitFor(() => expect(client.getQueryState([...matchesKey, 'recent'])?.isInvalidated).toBe(true))
     // The Toast shows the amount the server saved (the POST answer), exact and with its currency.
     expect(root.querySelector('[data-amount="visual"]')).toHaveTextContent('12.50' + '\u202f' + 'EUR', { normalizeWhitespace: false })
     expect(within(root).getByText('12.50 Euro')).toHaveClass('sr-only')

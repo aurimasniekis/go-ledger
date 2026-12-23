@@ -446,7 +446,7 @@ describe('Toast', () => {
     await waitClickable(undoButton)
     await userEvent.click(undoButton)
     // The same toast now says the undo failed; no fourth toast was added, so nothing was evicted.
-    expect(await screen.findByText('Could not undo')).toBeInTheDocument()
+    expect(await screen.findByText('Could not undo.')).toBeInTheDocument()
     expect(screen.getByText('First')).toBeInTheDocument()
     expect(screen.getByText('Second')).toBeInTheDocument()
     expect(screen.getByText('Third')).toBeInTheDocument()
@@ -454,7 +454,7 @@ describe('Toast', () => {
     // A new toast evicts the oldest evictable one (Second), never the failed Undo.
     await userEvent.click(screen.getByRole('button', { name: 'fourth' }))
     expect(await screen.findByText('Fourth')).toBeInTheDocument()
-    expect(screen.getByText('Could not undo')).toBeInTheDocument()
+    expect(screen.getByText('Could not undo.')).toBeInTheDocument()
     await act(async () => {
       await new Promise((r) => setTimeout(r, 300))
     })
@@ -468,7 +468,7 @@ describe('Toast', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 300))
     })
-    expect(screen.queryByText('Could not undo')).not.toBeInTheDocument()
+    expect(screen.queryByText('Could not undo.')).not.toBeInTheDocument()
   })
   it('cancels a pending removal when the provider unmounts, so no timer is left to fire later', async () => {
     vi.useFakeTimers()
@@ -512,7 +512,7 @@ describe('Toast', () => {
       // A click that neither focuses nor hovers the toast (a touch tap): its 8 s timer is running, not paused.
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
       await act(async () => {})
-      expect(screen.getByText('Could not undo')).toBeInTheDocument()
+      expect(screen.getByText('Could not undo.')).toBeInTheDocument()
       await act(async () => {
         vi.advanceTimersByTime(20_000)
       })
@@ -720,7 +720,7 @@ describe('Toast failure', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: 'Fail' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Retry' }))
-    expect(await screen.findByText('Retry failed')).toBeInTheDocument()
+    expect(await screen.findByText('Retry failed.')).toBeInTheDocument()
     expect(screen.getByText('Could not save')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
   })
@@ -738,7 +738,7 @@ describe('Toast failure', () => {
     const undoButton = await screen.findByRole('button', { name: 'Undo' })
     await waitClickable(undoButton)
     await userEvent.click(undoButton)
-    expect(await screen.findByText('Could not undo')).toBeInTheDocument()
+    expect(await screen.findByText('Could not undo.')).toBeInTheDocument()
     expect(screen.getByText('Marked Rent as paid')).toBeInTheDocument()
   })
   it('closes when something else ends its Undo, but not while its own Undo runs or for another subject', async () => {

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Toast as T } from 'radix-ui'
 import { CircleCheck, OctagonX, RotateCw, Undo2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { guardSpot } from '@/lib/press-guard'
 import { onSessionLeft } from '@/lib/session-end'
 import { onUndoEnded } from '@/lib/undo-window'
 
@@ -21,6 +22,10 @@ export interface ToastInput {
   undoNote?: string
   /** What ends this Undo (lib/undo-window): the toast closes then, rather than offer an Undo that would be refused. */
   undoEnds?: string[]
+  /** The Undo button's word where it says more than "Undo" ("Undo both"), so it reads as the page's own button does. */
+  undoLabel?: string
+  /** What makes a notice without an action out of date (lib/undo-window): "Undone: …" goes when the next decision is saved. */
+  staleOn?: string[]
   /**
    * For a failed save: tries again. A toast with Retry stays until it is dismissed (spec v2 2.4), so the failure cannot
    * time out unseen. Keep the failure on the page as well where the user has to act.
@@ -52,9 +57,9 @@ type Update = (id: number, patch: Partial<Pick<Item, 'undo' | 'undoing' | 'faile
  * Retry failed are never evicted: they stay until dismissed, so only the others make room, and with several open
  * failures the stack may hold more than three.
  */
-export function capToasts<T extends { open: boolean; retry?: unknown; failed?: unknown }>(all: T[], added: T, max = 3): T[] {
+export function capToasts<T extends { open: boolean; retry?: unknown; failed?: unknown; duration?: number }>(all: T[], added: T, max = 3): T[] {
   const open = all.filter((i) => i.open)
-  const sticky = (i: T) => !!i.retry || !!i.failed
+  const sticky = (i: T) => !!i.retry || !!i.failed || i.duration === STICKY
   const room = Math.max(0, max - 1 - open.filter(sticky).length)
   const evictable = open.filter((i) => !sticky(i))
   const keep = new Set(room ? evictable.slice(-room) : [])
@@ -182,7 +187,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           className={cn(
             'pointer-events-none fixed right-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-50 m-0 flex max-h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom))] w-full max-w-full list-none flex-col gap-2 overflow-x-hidden overflow-y-auto p-[min(1rem,16px)] outline-none sm:w-[min(23.75rem,100%)] lg:bottom-0 lg:max-h-dvh',
             place?.right !== undefined && 'lg:right-(--toast-right)',
-            top !== undefined && 'max-lg:top-[max(var(--toast-top),env(safe-area-inset-top))] max-lg:bottom-auto max-lg:max-h-[calc(100dvh-3.5rem-max(var(--toast-top),env(safe-area-inset-top)))]',
+            // At most a quarter down: with large text the page's header is so tall that the buttons would be behind the tab bar.
+            top !== undefined && 'max-lg:top-[max(min(var(--toast-top),25dvh),env(safe-area-inset-top))] max-lg:bottom-auto max-lg:max-h-[calc(100dvh-3.5rem-max(min(var(--toast-top),25dvh),env(safe-area-inset-top)))]',
           )}
         />
       </T.Provider>
@@ -199,7 +205,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 export const STICKY = 2 ** 31 - 1
 
 /** The change this Undo takes back is final now (undoEnds), and the toast is not busy saying so itself. */
-const endedBy = (i: Item, what: string) => !!i.undo && !i.undoing && !!i.undoEnds?.includes(what)
+const endedBy = (i: Item, what: string) => (!!i.undo && !i.undoing && !!i.undoEnds?.includes(what)) || !!i.staleOn?.includes(what)
 
 // Targets are 44 px below lg (touch), 32 px from lg up, and no larger with larger text: the words need that room.
 const ACTION =
@@ -212,6 +218,19 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
   // A refused Undo removes its own button: focus moves to Dismiss, in the same toast, rather than falling to the page.
   const close = useRef<HTMLButtonElement>(null)
   const refocus = useRef(false)
+  const root = useRef<HTMLLIElement>(null)
+  // Where the toast stood when its action was pressed: a new toast may have moved it by the time it closes.
+  const pressedAt = useRef<DOMRect | null>(null)
+  const guards = () => {
+    if (!item.undo && !item.retry && !item.failed) return
+    const now = root.current?.getBoundingClientRect()
+    if (now) guardSpot(now)
+    if (pressedAt.current) guardSpot(pressedAt.current)
+  }
+  const leave = () => {
+    guards()
+    onOpenChange(false)
+  }
   useEffect(() => {
     if (refocus.current && !item.undo) {
       refocus.current = false
@@ -220,9 +239,10 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
   }, [item.undo])
   return (
     <T.Root
+      ref={root}
       data-toast=""
       open={item.open}
-      onOpenChange={onOpenChange}
+      onOpenChange={(open) => (open ? onOpenChange(true) : leave())}
       duration={item.retry || item.failed ? STICKY : (item.duration ?? (item.undo ? 8000 : 5000))}
       type={error ? 'foreground' : 'background'}
       className={cn(
@@ -248,12 +268,14 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
             onClick={async (e) => {
               e.preventDefault()
               setBusy(true)
+              pressedAt.current = root.current?.getBoundingClientRect() ?? null
               try {
                 await item.retry?.()
-                onOpenChange(false)
+                leave()
               } catch {
+                pressedAt.current = null
                 // The failed-save toast stays with its Retry and now says the retry failed too: never swallowed.
-                update(item.id, { failed: { title: 'Retry failed', description: 'Still not saved. Try again, or dismiss to leave it.' } })
+                update(item.id, { failed: { title: 'Retry failed.', description: 'Still not saved. Try again, or dismiss to leave it.' } })
               } finally {
                 setBusy(false)
               }
@@ -266,7 +288,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
         </T.Action>
       )}
       {item.undo && (
-        <T.Action altText={item.undoHint ?? 'Press F8 to move to the notifications, then choose Undo.'} asChild>
+        <T.Action altText={item.undoHint ?? 'Press F8 to move to the notifications, then choose ' + (item.undoLabel ?? 'Undo') + '.'} asChild>
           <button
             type="button"
             disabled={busy}
@@ -275,17 +297,19 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
               e.preventDefault()
               setBusy(true)
               update(item.id, { undoing: true })
+              pressedAt.current = root.current?.getBoundingClientRect() ?? null
               try {
                 await item.undo?.()
-                onOpenChange(false)
+                leave()
               } catch (err) {
+                pressedAt.current = null
                 // A final refusal: the toast says why and no longer offers an Undo that cannot work.
                 if (err instanceof UndoRefused) {
-                  update(item.id, { undo: undefined, failed: { title: 'Not undone', description: err.message } })
+                  update(item.id, { undo: undefined, failed: { title: 'Not undone.', description: err.message } })
                   refocus.current = true
                 }
                 // The change still stands: this toast says so and keeps its Undo, and is no longer evicted or timed out.
-                else update(item.id, { failed: { title: 'Could not undo', description: 'The change still stands. Try Undo again.' } })
+                else update(item.id, { failed: { title: 'Could not undo.', description: 'The change still stands. Try Undo again.' } })
               } finally {
                 setBusy(false)
                 update(item.id, { undoing: false })
@@ -294,7 +318,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
             className={ACTION}
           >
             <Undo2 aria-hidden className="size-4" />
-            {busy ? 'Undoing…' : 'Undo'}
+            {busy ? 'Undoing…' : (item.undoLabel ?? 'Undo')}
           </button>
         </T.Action>
       )}
@@ -303,6 +327,7 @@ function ToastView({ item, update, onOpenChange }: { item: Item; update: Update;
         <T.Close
           ref={close}
           aria-label="Dismiss notification"
+          data-dismiss=""
           className="relative my-[calc((1.25rem-44px)/2)] -mr-[6px] grid size-[44px] shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:my-[calc((1.25rem-32px)/2)] lg:-mr-[4px] lg:size-[32px]"
         >
           <X aria-hidden className="size-[16px]" />

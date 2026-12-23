@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { setCsrfToken } from '@/lib/api'
 import { makeQueryClient } from '@/lib/query'
 import { fail, installApi, ok, renderApp, signedIn, type Handler, type Req } from '@/test/fake-api'
+import { clickWhenClickable } from '@/test/click-when-clickable'
 import { match, occurrence } from './fixtures'
 import { latestRunKey } from './api'
 import { replacedIds } from './replace-manual'
@@ -44,18 +45,6 @@ const start = (path = '/matches') => {
   return renderApp(path, makeQueryClient())
 }
 const posts = () => calls.filter((c) => c.method === 'POST')
-
-/**
- * A Toast's button, once neither it nor an ancestor has pointer-events: none (a closing layer leaves them off for a
- * moment under load). The same wait as the e2e helper; the click itself is unchanged.
- */
-async function clickWhenClickable(name: string) {
-  const button = await screen.findByRole('button', { name })
-  await waitFor(() => {
-    for (let el: Element | null = button; el; el = el.parentElement) expect(getComputedStyle(el).pointerEvents).not.toBe('none')
-  })
-  await userEvent.click(button)
-}
 
 /** Opens a match's full card from the Confirmed or Closed table (its Details) and returns the card. */
 async function details(name: string, scope: HTMLElement = document.body) {
@@ -665,9 +654,25 @@ describe('reject in one step, with Undo (D-REJECT-UNDO)', () => {
     await reject()
     const card = await within(queue()).findByRole('article', { name: /^Rejected: Rent/ })
     await userEvent.click(within(card).getByRole('button', { name: 'Undo this rejection' }))
-    expect((await screen.findByText('Not undone')).closest('[data-toast]')).toHaveTextContent('It stays rejected.')
+    const refused = (await screen.findByText('Not undone: Rent, November 2026')).closest<HTMLElement>('[data-toast]')!
+    expect(refused).toHaveTextContent('It stays rejected.')
+    // The notification of the rejection offered the same Undo: it goes too.
+    await waitFor(() => expect(screen.queryByText('Rejected: Rent, November 2026')).not.toBeInTheDocument())
     await waitFor(() => expect(within(card).queryByRole('button')).not.toBeInTheDocument())
     await waitFor(() => expect(card).toHaveFocus())
+  })
+
+  it('"Undone: …" goes when the next decision is saved', async () => {
+    rejectable()
+    undoable()
+    start()
+    await reject()
+    await noticeOf()
+    await clickWhenClickable('Undo')
+    await screen.findByText('Undone: Rent is a suggestion again')
+    await reject()
+    await noticeOf()
+    expect(screen.queryByText('Undone: Rent is a suggestion again')).not.toBeInTheDocument()
   })
 
   it('an undo that failed on the way keeps its Undo for another try', async () => {
@@ -678,7 +683,7 @@ describe('reject in one step, with Undo (D-REJECT-UNDO)', () => {
     await reject()
     const notice = await noticeOf()
     await clickWhenClickable('Undo')
-    await waitFor(() => expect(notice).toHaveTextContent('Could not undo'))
+    await waitFor(() => expect(notice).toHaveTextContent('Could not undo.'))
     await clickWhenClickable('Undo')
     expect(await screen.findByText('Undone: Rent is a suggestion again')).toBeInTheDocument()
   })
@@ -695,7 +700,7 @@ describe('reject in one step, with Undo (D-REJECT-UNDO)', () => {
     await reject()
     const notice = await noticeOf()
     await clickWhenClickable('Undo')
-    await waitFor(() => expect(notice).toHaveTextContent('Could not undo'))
+    await waitFor(() => expect(notice).toHaveTextContent('Could not undo.'))
     await clickWhenClickable('Undo')
     expect(await screen.findByText('Undone: Rent is a suggestion again')).toBeInTheDocument()
   })
@@ -755,7 +760,7 @@ describe('reject in one step, with Undo (D-REJECT-UNDO)', () => {
       expect(posts()).toHaveLength(1)
       expect(posts()[0]!.body).toEqual({ matches: [{ id: 'a', version: 1 }, { id: 'b', version: 1 }] })
       await userEvent.click(within(card).getByRole('button', { name: 'Undo both rejections' }))
-      expect(await screen.findByText('Undone: 2 suggestions are back')).toBeInTheDocument()
+      expect(await screen.findByText('Undone: 2 suggestions for Rent, November 2026 are back')).toBeInTheDocument()
       expect(posts()[1]!.path).toBe('/api/v1/payment-matches/unreject-group')
       expect(posts()[1]!.body).toEqual({ matches: refs })
       expect(within(await within(queue()).findByRole('article', { name: 'Rent' })).getAllByRole('radio')).toHaveLength(2)
@@ -766,7 +771,8 @@ describe('reject in one step, with Undo (D-REJECT-UNDO)', () => {
       await pressBoth()
       const notice = (await screen.findByText(/^Rejected 2 suggestions for/)).closest<HTMLElement>('[data-toast]')!
       expect(notice).toHaveTextContent('You can undo this until you decide another match')
-      await clickWhenClickable('Undo')
+      // The card beside it says "Undo both" too.
+      await clickWhenClickable('Undo both', async () => within(notice).getByRole('button', { name: 'Undo both' }))
       expect(await screen.findByText('Undone: 2 suggestions for Rent, November 2026 are back')).toBeInTheDocument()
       expect(posts()[1]!.body).toEqual({ matches: refs })
     })
@@ -808,7 +814,7 @@ describe('reject in one step, with Undo (D-REJECT-UNDO)', () => {
     const buttons = await within(await list()).findAllByRole('button', { name: /^Undo/ })
     expect(buttons).toHaveLength(1)
     await userEvent.click(buttons[0]!)
-    expect(await screen.findByText('Undone: the match is a suggestion again')).toBeInTheDocument()
+    expect(await screen.findByText('Undone: Rent is a suggestion again')).toBeInTheDocument()
     expect(posts().map((p) => p.path)).toEqual(['/api/v1/payment-matches/a/unreject'])
     await waitFor(async () => expect(within(await list()).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument())
   })

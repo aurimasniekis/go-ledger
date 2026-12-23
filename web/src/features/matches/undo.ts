@@ -1,19 +1,22 @@
 import { useRef, useState } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { UndoRefused, useToast, type ToastInput } from '@/components/toast'
+import { STICKY, UndoRefused, useToast, type ToastInput } from '@/components/toast'
 import { ApiError } from '@/lib/api'
 import { isVersionConflict } from '@/lib/optimistic-save'
-import { MATCH_DECISION, occurrenceChange } from '@/lib/undo-window'
+import { MATCH_DECISION, endsUndo, occurrenceChange } from '@/lib/undo-window'
 import { matchAction, refreshMatches, unrejectGroup } from './api'
 import type { PaymentMatch } from './types'
 
 /** The server's rule for taking back a reject (ADR-0045 amendments, D-REJECT-UNDO), in plain words. */
 export const REJECT_UNDO_RULE = 'You can undo this until you decide another match or something else changes this occurrence.'
 
+/** The same rule where the Undo's notification closes with no control left in sight (the transaction panel): it names the other place. */
+export const REJECT_UNDO_ELSEWHERE = 'You can undo this here, or in Review under Recently decided, until you decide another match or something else changes this occurrence.'
+
 /** What ends the Undo of a decision on this match, for its notification (ToastInput.undoEnds). */
 export const undoEnds = (m: Pick<PaymentMatch, 'occurrence_id'>) => [MATCH_DECISION, occurrenceChange(m.occurrence_id)]
 
-type Undoable = Pick<PaymentMatch, 'id' | 'version' | 'undo' | 'undo_matches'>
+type Undoable = Pick<PaymentMatch, 'id' | 'version' | 'occurrence_id' | 'undo' | 'undo_matches'>
 
 /** Whether the server would take the decision back now. The browser never works this out for itself. */
 export const canUndo = (m: Pick<PaymentMatch, 'undo'> | undefined) => !!m && !!m.undo && m.undo !== 'none'
@@ -31,8 +34,11 @@ export function undoWords(m: Undoable): { label: string; of: string } {
 /** What the notification says once the decision is taken back. */
 export function undoneToast(m: Undoable, name = 'the match', where?: string): ToastInput {
   const n = size(m)
-  if (n > 1) return { title: 'Undone: ' + n + ' suggestions' + (where ? ' for ' + where : '') + ' are back', description: 'They wait under To review for your decision.' }
+  // It goes with the next decision, so it never stands beside that decision's own notification.
+  const staleOn = [MATCH_DECISION]
+  if (n > 1) return { staleOn, title: 'Undone: ' + n + ' suggestions' + (where ? ' for ' + where : '') + ' are back', description: 'They wait under To review for your decision.' }
   return {
+    staleOn,
     title: 'Undone: ' + name + ' is a suggestion again',
     description: m.undo === 'unconfirm' ? 'It waits under To review' + (where ? ' and no longer pays ' + where + '.' : '; the occurrence is no longer paid by this transaction.') : 'It waits under To review for your decision' + (where ? ' on ' + where : '') + '.',
   }
@@ -85,10 +91,11 @@ export async function takeBack(m: Undoable): Promise<void> {
 }
 
 /** The Undo of a decision's notification: only when the server says it would take it back, and gone once that ends. */
-export function undoOffer(saved: PaymentMatch, qc: QueryClient, show: (t: ToastInput) => void, name?: string, where?: string): Pick<ToastInput, 'undo' | 'undoEnds'> {
+export function undoOffer(saved: PaymentMatch, qc: QueryClient, show: (t: ToastInput) => void, name?: string, where?: string): Pick<ToastInput, 'undo' | 'undoEnds' | 'undoLabel'> {
   if (!canUndo(saved)) return {}
   return {
     undoEnds: undoEnds(saved),
+    undoLabel: undoWords(saved).label,
     undo: async () => {
       try {
         await takeBack(saved)
@@ -110,16 +117,21 @@ export function useTakeBack() {
   const running = useRef(false)
   const [undoing, setUndoing] = useState(false)
   const [refused, setRefused] = useState(false)
-  const undo = async (m: Undoable) => {
+  const undo = async (m: Undoable, name?: string, where?: string) => {
     if (running.current) return
     running.current = true
     setUndoing(true)
     try {
       await takeBack(m)
-      toast(undoneToast(m))
+      toast(undoneToast(m, name, where))
     } catch (e) {
-      if (e instanceof UndoRefused) setRefused(true)
-      toast({ title: 'Not undone', tone: 'error', description: e instanceof Error ? e.message : 'The request failed.' })
+      if (e instanceof UndoRefused) {
+        setRefused(true)
+        // Its notification may still offer the same Undo, which would only be refused again.
+        endsUndo(occurrenceChange(m.occurrence_id))(undefined)
+      }
+      // It stays until dismissed and says which match: the card or row may be far away by the time it is read.
+      toast({ title: 'Not undone' + (where ? ': ' + where : ''), tone: 'error', duration: STICKY, description: e instanceof Error ? e.message : 'The request failed.' })
     } finally {
       await refreshMatches(qc)
       running.current = false
